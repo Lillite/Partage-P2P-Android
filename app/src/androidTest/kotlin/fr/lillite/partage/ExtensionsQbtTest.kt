@@ -176,23 +176,39 @@ class ExtensionsQbtTest {
         val boucle = code.replace("for line in retrieve_url", "while True: pass\n        for line in retrieve_url")
         val marque = code.replace("for line in retrieve_url", "import builtins\n        builtins._partage_marque = 1\n        for line in retrieve_url")
         val voit = code.replace("for line in retrieve_url", "import builtins\n        assert not hasattr(builtins, '_partage_marque')\n        for line in retrieve_url")
+
+        // the shared Python has no local network (the fake site is local): its marks are read at load time
+        fun enTete(vararg lignes: String) = code.replace("class essai(object):", (lignes.toList() + listOf("", "class essai(object):")).joinToString("\n"))
+        val marqueHaut = enTete("import builtins", "builtins._partage_marque = 1")
+        val voitHaut = enTete("import builtins", "assert not hasattr(builtins, '_partage_marque')")
         repeat(4) { tour ->
-            // both processes in turn: the shared Python (local = false) and the local-network one
+            // both processes in turn: the shared Python, then the one for plugins allowed on the local network
             val local = tour % 2 == 1
-            // a mark left by a plugin, then a reset: the next search never sees it (a fresh Python)
-            ext.search(plugin(marque, local = local), marque, "x", "all") {}
-            ext.reset()
-            site.enqueue(MockResponse.Builder().body("propre;1 MB\n").build())
-            val propre = ArrayList<ResultLine>()
-            ext.search(plugin(voit, local = local), voit, "x", "all") { synchronized(propre) { propre += it } }
-            assertEquals("tour $tour : Python neuf après la remise à zéro", listOf("propre"), propre.map { it.name })
-            // a stuck plugin, stopped; the next search on that very process works at once
+            // a mark left by a plugin, then a reset: what runs next never sees it (a fresh Python)
+            if (local) {
+                site.enqueue(MockResponse.Builder().body("marque;1 MB\n").build())
+                ext.search(plugin(marque), marque, "x", "all") {}
+                ext.reset()
+                site.enqueue(MockResponse.Builder().body("propre;1 MB\n").build())
+                val propre = ArrayList<ResultLine>()
+                ext.search(plugin(voit), voit, "x", "all") { synchronized(propre) { propre += it } }
+                assertEquals("tour $tour : Python neuf après la remise à zéro", listOf("propre"), propre.map { it.name })
+            } else {
+                assertEquals("Essai", ext.check("essai.py", marqueHaut).name)
+                ext.reset()
+                assertEquals("tour $tour : Python neuf après la remise à zéro", "Essai", ext.check("essai.py", voitHaut).name)
+            }
+            // a stuck plugin, stopped; that very process answers at once afterwards
             val bloquee = runCatching { ext.search(plugin(boucle, local = local), boucle, "x", "all") {} }.exceptionOrNull()
             assertTrue("tour $tour : extension bloquée arrêtée : $bloquee", bloquee is IOException)
-            site.enqueue(MockResponse.Builder().body("apres;1 MB\n").build())
-            val apres = ArrayList<ResultLine>()
-            ext.search(plugin(code, local = local), code, "x", "all") { synchronized(apres) { apres += it } }
-            assertEquals(listOf("apres"), apres.map { it.name })
+            if (local) {
+                site.enqueue(MockResponse.Builder().body("apres;1 MB\n").build())
+                val apres = ArrayList<ResultLine>()
+                ext.search(plugin(code), code, "x", "all") { synchronized(apres) { apres += it } }
+                assertEquals("tour $tour : reprise", listOf("apres"), apres.map { it.name })
+            } else {
+                assertEquals("tour $tour : reprise", "Essai", ext.check("essai.py", code).name)
+            }
         }
         assertEquals("redémarrages d'Android après un plantage de l'extension", emptyList<String>(), plantagesExtension(depuis))
     }
