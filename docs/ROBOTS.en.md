@@ -211,7 +211,10 @@ every PR is no longer blocked on a defect that is already tracked:
   that triggered it, then every run of the commit at the final verdict) (once per job; the ticket is reopened if it was closed; nothing
   runs after a robot that was skipped entirely, since it ran no test). For a PR
   from a fork, the annotation stays, without a comment or reopening the ticket. GitHub keeps only
-  10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows.
+  10 warnings per step: a job that reaches them fails the reporting, so that a lost relapse shows. So as not to reach
+  it for no reason, the Performances comparison (`comparer-mesures.py`) gives one annotation per gap
+  up to 5 gaps; beyond that, 4 single annotations and a fifth one that quotes all the others (all of
+  them also stay in the summary table).
   A PR of the repository can print such an annotation itself: at worst one comment too many on a
   ticket of main's list, never a test acceptance;
 - two failures before passing, a test that is not listed, a failure of a lifecycle method

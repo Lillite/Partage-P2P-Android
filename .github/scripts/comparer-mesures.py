@@ -153,6 +153,33 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
     return {k: mediane([e[k] for e in executions if k in e]) for k in cles}, len(executions)
 
 
+# GitHub ne garde que 10 annotations de chaque niveau par étape : au-delà, les suivantes sont
+# perdues, et le robot « Tests instables signalés » ne peut plus garantir qu'aucune rechute n'a
+# été perdue dans le job (il échoue à 10 avertissements). Les premières restent chacune une
+# annotation, les autres sont réunies dans une seule, qui les cite toutes : rien n'est perdu.
+# 4 (donc 5 annotations au plus) laisse la place aux avertissements des autres étapes du job :
+# 2 essais ratés du NDK et 2 de CMake (.github/actions/ndk), soit 9 au pire, sous la limite.
+ANNOTATIONS_SEULES = 4
+
+
+def annoncer(niveau: str, messages: list, sortie=sys.stderr) -> None:
+    """Une annotation par message tant qu'il y en a au plus ANNOTATIONS_SEULES + 1 ; sinon les
+    ANNOTATIONS_SEULES premières, puis une seule qui réunit toutes les autres."""
+    if len(messages) <= ANNOTATIONS_SEULES + 1:
+        seules, reste = messages, []
+    else:
+        seules, reste = messages[:ANNOTATIONS_SEULES], messages[ANNOTATIONS_SEULES:]
+    def echappe(m: str) -> str:
+        # Seuls %, retour chariot et retour à la ligne sont décodés dans le message d'une annotation.
+        return m.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    for m in seules:
+        print(f"::{niveau}::{echappe(m)}", file=sortie)
+    if reste:
+        # %0A : retour à la ligne dans une annotation GitHub.
+        print(f"::{niveau}::{len(reste)} autres écarts (tous dans le tableau du résumé) :%0A"
+              + "%0A".join(echappe(m) for m in reste), file=sortie)
+
+
 def main() -> None:
     actuelles = lire(sys.argv[1])
     reference, n = lire_reference(sys.argv[2]) if len(sys.argv) > 2 else ({}, 0)
@@ -167,6 +194,7 @@ def main() -> None:
               "par rapport à la référence ; les temps sont jugés après correction.\n")
     print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
     print("|---|---|---:|---:|---:|---:|")
+    degrades, expliques = [], []
     for (nom, metrique), v in sorted(actuelles.items()):
         ref = reference.get((nom, metrique))
         brut = ecart = ""
@@ -177,17 +205,19 @@ def main() -> None:
             ecart = f"{rc:+.0%}"
             if r > seuil(metrique):
                 ecart += " (dégradé)"
-                print(f"::warning::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)", file=sys.stderr)
+                degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)")
             elif r < -seuil(metrique):
                 ecart += " (mieux)"
             if r <= seuil(metrique) and (v - ref) / ref > seuil(metrique):
                 # Rien n'est caché : l'écart brut dépasse le seuil, la correction l'explique.
-                print(f"::notice::{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({(v - ref) / ref:+.0%} brut, "
-                      f"{r:+.0%} après correction de la vitesse de la machine)", file=sys.stderr)
+                expliques.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({(v - ref) / ref:+.0%} brut, "
+                                 f"{r:+.0%} après correction de la vitesse de la machine)")
         elif ref:
             brut = f"{(v - ref) / ref:+.0%}"
             ecart = "étalon"
         print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {brut} | {ecart} |")
+    annoncer("warning", degrades)
+    annoncer("notice", expliques)
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:

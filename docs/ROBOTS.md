@@ -213,7 +213,10 @@ exception, pour ne plus bloquer toutes les PR sur un défaut déjà suivi :
   n'est lancé après un robot entièrement sauté, qui n'a lancé aucun test). Pour
   une PR venue d'un fork, l'annotation reste, sans commentaire ni réouverture du ticket. GitHub ne
   garde que 10 avertissements par étape : un job qui les atteint fait échouer le signalement, pour
-  qu'une rechute perdue se voie. Une PR du dépôt peut imprimer elle-même une telle annotation : au
+  qu'une rechute perdue se voie. Pour ne pas l'atteindre sans raison, la comparaison
+  des Performances (`comparer-mesures.py`) donne une annotation par écart jusqu'à 5 écarts ;
+  au-delà, 4 annotations seules et une cinquième qui cite tous les autres (tous restent aussi
+  dans le tableau du résumé). Une PR du dépôt peut imprimer elle-même une telle annotation : au
   pire un commentaire de trop sur un ticket de la liste de main, jamais une acceptation de test ;
 - deux échecs avant la réussite, un test non inscrit, un échec d'une méthode de cycle de vie
   (`@BeforeClass`…) rattrapé par la relance de la classe, ou un rapport JUnit illisible : la tâche
