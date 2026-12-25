@@ -33,6 +33,8 @@ data class FeedSettings(
     val nextAlertId: Long = 1,
     /** DG-19 : version des flux prêts à l'emploi déjà proposés (0 = jamais) ; un flux retiré n'est jamais réajouté. */
     val recommendedRev: Int = 0,
+    /** RS-24: BEP 46 links read in the Flux only (nothing downloaded), oldest added first. */
+    val mutableLinks: List<FeedMutableLink> = emptyList(),
 )
 
 /** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */

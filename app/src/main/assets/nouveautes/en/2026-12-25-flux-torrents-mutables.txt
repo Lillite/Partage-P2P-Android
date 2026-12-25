@@ -1,0 +1,5 @@
+## 2026-12-25
+# Feed: mutable torrents
+- A BEP 46 link (mutable torrent) can be added to the Feed like a feed: each new version its author publishes on the DHT comes in, with no server nor site.
+- These links are read only: nothing downloads by itself, and « Download too » follows them in BitTorrent in one tap.
+- Links already followed in BitTorrent › Tools › Mutable torrents show in the Feed too, with the version waiting for your choice.
