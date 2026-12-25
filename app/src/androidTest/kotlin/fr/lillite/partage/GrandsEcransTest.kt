@@ -16,12 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -31,7 +33,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -177,8 +179,9 @@ class GrandsEcransTest {
             } finally {
                 lecteur.cancel()
             }
-            // on a small phone (320 × 640 px on the CI) the row sits under the filters: brought into view first
-            compose.onAllNodes(hasText("Album de test")).onFirst().performScrollTo().performClick()
+            // on a small phone (320 × 640 px on the CI) the row sits below the filters, out of the window,
+            // where a touch lands nowhere: the row's own click action, the one TalkBack uses, opens it
+            compose.onAllNodes(hasText("Album de test") and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
             try {
                 attendre("détail à côté de la liste ($nom)") { present("detail-cote") }
             } catch (e: ComposeTimeoutException) {
