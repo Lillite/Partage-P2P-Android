@@ -1,0 +1,5 @@
+## 2026-12-25
+# Chromecast: the device is verified
+- Before sending a film, the app asks the Chromecast to prove that it is a genuine Google Cast device, as Chrome does. The proof is checked up to Google's root certificates.
+- A TV that proved its identity once is known by its name: its new daily certificate is taken without a question, and another device pretending to be it is refused.
+- The fingerprint kept at the first connection stays in place. A TV that cannot answer this check keeps the previous rule.

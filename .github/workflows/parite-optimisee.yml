@@ -108,7 +108,8 @@ jobs:
     needs: moteur
     name: Tests Android sur la version optimisée, Android ${{ matrix.nom }} (API ${{ matrix.api }})
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
-    # Même budget que tests-android.yml (compilation, deux passes de tests possibles).
+    # Même budget que tests-android.yml (compilation, série des tests de 40 min au plus, seconde
+    # tentative comprise).
     timeout-minutes: 90
     strategy:
       fail-fast: false

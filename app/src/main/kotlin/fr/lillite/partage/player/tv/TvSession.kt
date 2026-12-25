@@ -47,6 +47,10 @@ object TvSession {
         val starting: Boolean = true,
         /** The TV showed another certificate than the one kept (a Chromecast renews its own): its fingerprint. */
         val newCertificate: String? = null,
+        /** #287: the Google Cast device name the TV proved on this connection. */
+        val verified: String? = null,
+        /** #287: the proven device plays sound only (Chromecast Audio, speakers). */
+        val audioOnly: Boolean = false,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -87,12 +91,19 @@ object TvSession {
                     close()
                     if (session.get() != n) return@onFailure
                     _state.value = State(
-                        device, item.title, error = e.message ?: e.javaClass.simpleName, starting = false,
+                        device, item.title, error = said(app, e), starting = false,
                         newCertificate = (e as? CastTrust.Changed)?.fingerprint,
                     )
                 }
             }
         }
+    }
+
+    /** #287: a TV that proves nothing, or another device, said in the person's language. */
+    private fun said(app: Context, e: Throwable): String = when (e) {
+        is CastTrust.NotAuthentic -> app.getString(fr.lillite.partage.R.string.tele_pas_authentique, e.why)
+        is CastTrust.OtherDevice -> app.getString(fr.lillite.partage.R.string.tele_autre_appareil, e.name)
+        else -> e.message ?: e.javaClass.simpleName
     }
 
     /** LG-13: the person keeps the TV's new certificate; the file starts again where it was asked. */
@@ -116,7 +127,7 @@ object TvSession {
         val sub = a.subtitle?.let { f -> runCatching { SubtitleShift.decode(SubtitleSwap.read(app, f.uri)) }.getOrNull()?.let { f to it } }
         val start = Start(device, url, mime, item.title, a.positionMs, net)
         when (device.kind) {
-            TvDevice.Kind.CHROMECAST -> openCast(app, s, start, sub)
+            TvDevice.Kind.CHROMECAST -> openCast(app, s, start, sub, n)
             TvDevice.Kind.DLNA -> openDlna(s, start, sub, n)
         }
         if (session.get() != n) return
@@ -126,14 +137,20 @@ object TvSession {
 
     private class Start(val device: TvDevice, val url: String, val mime: String, val title: String, val positionMs: Long, val net: CastNet.Iface)
 
-    private fun openCast(app: Context, s: CastStream, st: Start, sub: Pair<SubFile, String>?) {
+    private fun openCast(app: Context, s: CastStream, st: Start, sub: Pair<SubFile, String>?, n: Int) {
         val vtt = sub?.let { (f, text) -> f to s.add("st", "sous-titres.vtt", CastStream.Item.Text(SubtitleVtt.convert(text, f.ext), "text/vtt; charset=utf-8")) }
         val pins = TvPins(app)
-        val trust = CastTrust(pins[st.device.id])
+        // #287: once the TV proved its Google Cast name, it must prove it again at every connection
+        val trust = CastTrust(pins[st.device.id], pins.device(st.device.id))
         val c = CastClient(requireNotNull(st.device.host.hostAddress), st.device.port, trust, st.net.sockets).also { cast = it }
         c.onClosed = { e -> if (cast === c) fail(e?.message ?: app.getString(fr.lillite.partage.R.string.tele_coupee)) }
         c.connect()
         trust.seen?.let { pins[st.device.id] = it }
+        trust.authenticated?.let { d ->
+            pins.device(st.device.id, d.name)
+            // a slow old connection must not mark a newer one
+            if (session.get() == n) _state.value = _state.value?.copy(verified = d.name, audioOnly = d.audioOnly)
+        }
         val tracks = listOfNotNull(vtt?.let { (f, u) -> CastClient.Track(1, u, f.language, f.label) })
         c.load(st.url, st.mime, st.title, st.positionMs / 1000.0, tracks, showFirst = tracks.isNotEmpty())
     }
@@ -292,6 +309,13 @@ internal class TvPins(context: Context) {
         prefs.edit { putString(id, pin) }
     }
 
+    /** #287: the Google Cast device name the TV proved, kept beside its fingerprint (cleared with it). */
+    fun device(id: String): String? = prefs.getString(DEVICE + id, null)
+
+    fun device(id: String, name: String) {
+        prefs.edit { putString(DEVICE + id, name) }
+    }
+
     /** « Oublier les télés connues »: every kept certificate dropped. */
     fun clear() {
         prefs.edit { clear() }
@@ -299,5 +323,6 @@ internal class TvPins(context: Context) {
 
     companion object {
         const val PREFS = "tele-empreintes"
+        private const val DEVICE = "appareil-cast:"
     }
 }

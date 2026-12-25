@@ -26,10 +26,13 @@ diagnostic_systeme() {
   echo "::endgroup::"
 }
 
-# Tests bloqués : la série dure normalement 1 à 2 minutes. Au-delà de 20 minutes (plus de 10 fois
-# la normale), on montre ce qui bloque (écran affiché, activité au premier plan, fils de l'appli,
-# journal) au lieu d'attendre en silence la limite du job, puis on échoue : un blocage est un vrai
-# problème, jamais relancé en silence.
+# Tests bloqués (#111) : la série complète dure maintenant 11 à 20 minutes (108 tests, chacun dans
+# son processus avec l'orchestrateur). Elle n'est arrêtée que si elle n'avance plus : aucun test qui
+# démarre ou qui finit dans le logcat, et rien d'écrit par Gradle, pendant 8 minutes. Une limite de
+# 40 minutes pour toute la série, seconde tentative comprise, reste comme garde-fou de la durée du
+# job (veille-progression.py). Dans les deux cas, on montre ce qui bloque (écran affiché, activité au
+# premier plan, fils de l'appli, journal) puis on échoue : un blocage est un vrai problème, jamais
+# relancé en silence, et il fait échouer le job même si une seconde tentative réussit.
 diagnostic_blocage() {
   echo "::group::Diagnostic du blocage des tests"
   adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
@@ -66,12 +69,24 @@ else
   taches=(:app:connectedDebugAndroidTest)
 fi
 
+bloque=0
+debut_serie=
 lancer_tests() {
-  timeout --kill-after=60 20m ./gradlew "${taches[@]}" 2>&1 | tee emulateur/tests.txt
-  status=${PIPESTATUS[0]}
-  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-    echo "::error::Les tests sur l'émulateur sont bloqués depuis 20 minutes (normalement 1 à 2). Diagnostic ci-dessous, capture d'écran dans l'artefact (blocage.png)."
+  # Une seule durée maximale pour toute la série : la seconde tentative n'a que le temps qui reste
+  # (au moins 5 minutes), pour que le job finisse avant sa propre limite et garde son diagnostic.
+  local duree_max=${PARTAGE_TESTS_DUREE_MAX:-2400} reste
+  [ -n "$debut_serie" ] || debut_serie=$SECONDS
+  reste=$(( duree_max - (SECONDS - debut_serie) ))
+  [ "$reste" -ge 300 ] || reste=300
+  # 124 : la veille a arrêté la série et a déjà écrit pourquoi (blocage ou durée maximale).
+  python3 .github/scripts/veille-progression.py --journal emulateur/logcat.txt --sortie emulateur/tests.txt \
+    --sans-progres "${PARTAGE_TESTS_SANS_PROGRES:-480}" --total "$reste" \
+    -- ./gradlew "${taches[@]}"
+  status=$?
+  if [ "$status" -eq 124 ]; then
+    echo "::error::Diagnostic de la série arrêtée ci-dessous, capture d'écran dans l'artefact (blocage.png)."
     diagnostic_blocage
+    bloque=1
     status=1
   fi
 }
@@ -98,13 +113,23 @@ if systeme_tombe; then
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1
   rm -rf app/build/outputs/androidTest-results/connected
-  echo "--- seconde tentative ---" >> emulateur/logcat.txt
+  # Le journal est le signe de vie des tests pour la veille : si adb logcat s'est arrêté avec le
+  # système, on le relance (à la suite du fichier), sinon une série saine passerait pour bloquée.
+  if ! kill -0 "$logcat" 2>/dev/null; then
+    adb logcat -v threadtime >> emulateur/logcat.txt 2>&1 &
+    logcat=$!
+  fi
+  adb shell log -t PartageCI "Seconde tentative des tests" >/dev/null 2>&1 || true
   lancer_tests
   if systeme_tombe; then
     diagnostic_systeme
     echo "::error::Le système de l'émulateur est retombé pendant la seconde tentative : tests incomplets."
     status=1
   fi
+fi
+# Un blocage arrêté par la veille reste un échec, même si la seconde tentative a réussi.
+if [ "$bloque" -eq 1 ]; then
+  status=1
 fi
 # Si l'appli plante avant le premier test, Gradle peut annoncer un succès sans rien avoir lancé.
 # Tests distincts (classe + nom) : un même test peut figurer dans plusieurs rapports XML.

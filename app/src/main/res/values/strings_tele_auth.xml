@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #287 : authentification des Chromecast (deviceauth CASTV2) -->
+    <string name="tele_pas_authentique">Cette télé ne prouve pas qu\'elle est un appareil Google Cast (%1$s). Rien n\'a été envoyé. Si c\'est bien votre télé, redémarrez-la puis réessayez ; sinon, quelqu\'un sur ce réseau se fait peut-être passer pour elle.</string>
+    <string name="tele_autre_appareil">Un autre appareil Google Cast (%1$s) répond à l\'adresse de cette télé. Rien n\'a été envoyé. Si vous avez changé de télé, oubliez les télés connues dans les réglages du lecteur, puis réessayez.</string>
+    <string name="tele_authentifiee">Appareil Google Cast vérifié : %1$s</string>
+    <string name="tele_authentifiee_audio">Appareil Google Cast audio vérifié : %1$s. Il ne lit que le son : la vidéo ne s\'affichera pas.</string>
+</resources>

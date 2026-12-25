@@ -27,7 +27,7 @@ Details, requirements and interoperability counterparts (aMule, i2psnark, i2pd, 
    (families of [ORIGINES.md](ORIGINES.md) ([reader's guide](ORIGINES.en.md))) and its origin (client, mod, protocol).
 3. **One automated test per requirements-document line**, and in the PR description a table "ligne du
    cahier / test / résultat" (requirements line / test / result).
-4. **Documentation updated in the same PR**: [ORIGINES.md](ORIGINES.md) for each function,
+4. **Documentation updated in the same PR**: [ORIGINES.md](ORIGINES.md) for each function (its row in `docs/origines/XX.md`, the file of its family),
    [PROJETS.md](PROJETS.md) ([reader's guide](PROJETS.en.md)) for each dependency, [CORRECTIFS.en.md](CORRECTIFS.en.md) for each
    native patch, [REGLAGES.md](REGLAGES.md) ([reader's guide](REGLAGES.en.md)) regenerated for each setting, an
    [ADR](adr/README.en.md) for each major technical choice, a [specification](specs/README.en.md)

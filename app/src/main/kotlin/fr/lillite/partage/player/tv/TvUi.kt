@@ -123,6 +123,9 @@ fun TvRemote(s: TvSession.State, onStop: () -> Unit) {
             Icon(if (s.device.kind == TvDevice.Kind.CHROMECAST) Icons.Filled.Cast else Icons.Filled.Tv, null, Modifier.size(56.dp), tint = Color.White)
             Text(stringResource(R.string.tele_en_cours, s.device.name), color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(s.title, color = Color(0xFFB0BEC5), maxLines = 2)
+            s.verified?.let {
+                Text(stringResource(if (s.audioOnly) R.string.tele_authentifiee_audio else R.string.tele_authentifiee, it), color = Color(0xFFA5D6A7), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("tele-verifiee"))
+            }
             s.error?.let { Text(stringResource(R.string.tele_erreur, it), color = Color(0xFFFF8A80), modifier = Modifier.testTag("tele-erreur")) }
             s.newCertificate?.let { f ->
                 Text(stringResource(R.string.tele_certificat_change, f.take(CERT_SHOWN)), color = Color.White, style = MaterialTheme.typography.bodySmall)

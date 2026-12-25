@@ -28,7 +28,22 @@ class AmuleInteropTest {
     internal val fakes = java.util.concurrent.CopyOnWriteArrayList<FakeEd2kServer>()
     private val fakeEngines = java.util.concurrent.CopyOnWriteArrayList<Ed2kEngine>()
 
+    /** Closed at the end of each test, whatever happened (samplers such as [AmuleSourceTrail]). */
+    internal val closeables = java.util.concurrent.CopyOnWriteArrayList<AutoCloseable>()
+
     internal fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    /**
+     * Starts [e] and gives the TCP port it listens on. [freePort] lets the port go before the
+     * engine takes it: when something else took it meanwhile, the engine moves to the next free
+     * one (CX-41) and every source, forwarding and watch must follow it (tickets #254 and #306: a
+     * source given on the asked port was refused, and aMule dropped it as dead).
+     */
+    internal fun startedOn(e: Ed2kEngine): Int {
+        val asked = e.options.tcpPort
+        e.start()
+        return e.options.tcpPort.also { port -> if (port != asked) println("port $asked pris entre-temps : le moteur écoute sur $port (CX-41)") }
+    }
 
     private fun have(cmd: String) = System.getenv("PATH").orEmpty().split(File.pathSeparator).any { File(it, cmd).canExecute() }
 
@@ -41,6 +56,7 @@ class AmuleInteropTest {
         runCatching { engine?.close() }
         fakeEngines.forEach { runCatching { it.close() } }
         fakes.forEach { runCatching { it.close() } }
+        closeables.forEach { runCatching { it.close() } }
         amule?.let { p ->
             p.destroy()
             if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
@@ -335,21 +351,19 @@ class AmuleInteropTest {
         File(liarData, "known.met").writeBytes(KnownMet.write(listOf(
             KnownFile(badFile.absolutePath, "aich.bin", size, badFile.lastModified(), genuine.md4, genuine.parts, genuine.aich),
         )))
-        val liarPort = freePort()
         val liar = Ed2kEngine(liarData, liarDir, ServerList(File(liarData, "server.met"), { emptyList() }), { null },
-            Ed2kOptions(tcpPort = liarPort, kad = false, portMapping = false))
+            Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false))
         fakeEngines += liar
-        liar.start()
+        val liarPort = startedOn(liar)
         val until0 = System.currentTimeMillis() + 30_000
         while (liar.shared.files.value.isEmpty() && System.currentTimeMillis() < until0) Thread.sleep(200)
         assertEquals("le menteur partage le faux fichier", genuine.md4Hex, liar.shared.files.value.single().known.md4Hex)
 
         val downloads = File(root, "telechargements")
-        val ourPort = freePort()
         val e = Ed2kEngine(File(root, "ed2k"), downloads, ServerList(File(root, "ed2k/server.met"), { emptyList() }), { null },
-            Ed2kOptions(tcpPort = ourPort, kad = false, portMapping = false))
+            Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false))
         engine = e
-        e.start()
+        val ourPort = startedOn(e)
         // The liar answers on 127.0.0.1, aMule on the LAN address: banning one leaves the other.
         e.add(Links.parse("ed2k://|file|aich.bin|$size|${genuine.md4Hex}|h=${genuine.aichBase32}|/|sources,127.0.0.1:$liarPort,${lan!!.hostAddress}:$amulePort|/")!!)
         // aMule's Asio bug (see AmuleStallWatch): if it stops reading one of our connections,
@@ -414,16 +428,15 @@ class AmuleInteropTest {
         // Compressible: exercises OP_COMPRESSEDPART.
         val text = buildString { var i = 0; while (length < 3_000_000) append("ligne ${i++} : partage pair à pair\n") }.toByteArray()
         File(ours, "notes.txt").writeBytes(text)
-        val port = freePort()
         val e = Ed2kEngine(
             dataDir = File(root, "ed2k"),
             downloadDir = ours,
             serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
             bundledNodes = { null },
-            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+            options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
         )
         engine = e
-        e.start()
+        val port = startedOn(e)
         val until0 = System.currentTimeMillis() + 60_000
         while (e.shared.files.value.size < 2 && System.currentTimeMillis() < until0) Thread.sleep(200)
         val files = e.shared.files.value.associateBy { it.known.name }
@@ -508,17 +521,16 @@ class AmuleInteropTest {
         val ours = File(root, "nos-telechargements").apply { mkdirs() }
         val random = ByteArray(4_000_000).also { java.util.Random(44).nextBytes(it) }
         File(ours, "chiffre.bin").writeBytes(random)
-        val port = freePort()
         val e = Ed2kEngine(
             dataDir = File(root, "ed2k"),
             downloadDir = ours,
             serverList = ServerList(File(root, "ed2k/server.met"), { emptyList() }),
             bundledNodes = { null },
-            options = Ed2kOptions(tcpPort = port, kad = false, portMapping = false),
+            options = Ed2kOptions(tcpPort = freePort(), kad = false, portMapping = false),
             security = { SecurityConfig(obfuscation = 3) },
         )
         engine = e
-        e.start()
+        val port = startedOn(e)
         val until0 = System.currentTimeMillis() + 60_000
         while (e.shared.files.value.isEmpty() && System.currentTimeMillis() < until0) Thread.sleep(200)
         val k = e.shared.files.value.single().known
@@ -539,6 +551,8 @@ class AmuleInteropTest {
             amulecmd(ec, "add ed2k://|file|chiffre.bin|${k.size}|${k.md4Hex}|/")
             return ec
         }
+        // #306: every attempt of aMule towards the source it was given, even one nothing answered
+        val trail = AmuleSourceTrail(port).also { closeables += it }
         var ec = launchAmule()
         // Same aMule Asio bug as in amuleDownloadsFromUs: restart it only on that exact signature.
         val watch = AmuleStallWatch(port)
@@ -561,7 +575,8 @@ class AmuleInteropTest {
         val until3 = System.currentTimeMillis() + 120_000
         fun enFinition() = File(incoming, "chiffre.bin").length() != random.size.toLong() && "Completing" in amulecmd(ec, "show dl")
         while (System.currentTimeMillis() < until3 && enFinition()) Thread.sleep(2_000)
-        assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}", "obfu" in fake.packets)
+        trail.close()
+        assertTrue("aMule n'a pas demandé les sources chiffrées : ${fake.packets}\n" + amulecmd(ec, "show dl") + amuleLog(), "obfu" in fake.packets)
         assertArrayEquals(
             listOf(
                 "chiffre.bin reçu par aMule (redémarrages : $restarts, réveils de son ordonnanceur : ${nudge.nudges})",
@@ -569,6 +584,7 @@ class AmuleInteropTest {
                 // ticket #306: aMule asked the obfuscated sources and kept none; did it ever reach us?
                 "--- faux serveur ---", "paquets ${fake.packets}, sources demandées ${fake.sourceRequests}, ports ${fake.loginPorts}",
                 "--- notre envoi ---", e.uploadState.value.toString(),
+                "--- sockets d'aMule vers notre port $port ---", trail.report(),
                 "--- notre journal ---", fr.lillite.partage.core.Journal.recent().takeLast(150).joinToString("\n"),
             ).joinToString("\n"),
             random, File(incoming, "chiffre.bin").takeIf { it.isFile }?.readBytes(),
@@ -592,8 +608,10 @@ class AmuleInteropTest {
             .sortedBy { if (it.hostAddress.startsWith("10.77.0.")) 0 else 1 }
             .firstOrNull()
 
-    private companion object {
+    internal companion object {
         const val EC_PASSWORD = "interop"
+
+        /** amulecmd's own connections in aMule's log, left out of the failure messages. */
         val AMULECMD_NOISE = listOf("New external connection accepted", "Connecting client: aMulecmd", "Access granted.", "External connection closed.")
     }
 }

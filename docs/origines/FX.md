@@ -1,0 +1,32 @@
+# Famille FX de docs/ORIGINES.md
+
+Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| FX-1 |Liste unifiée et dédoublonnée de tout ce qui arrive | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-2 |Recherche plein texte dans les flux, sans requête aux sites | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-3 |Alerte « Me prévenir quand ça sort » | Inoreader (alertes par mot-clé) | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-4 |Filtres combinables enregistrés en vues | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-5 |Tri (date, taille, sources, nom, provenance) | qBittorrent, Inoreader | — | qBittorrent | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : qBittorrent + Inoreader | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-6 |Lu / non lu, compteurs, tout marquer lu | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-7 |Favoris et « À voir plus tard » | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-8 |Surlignage de mots | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-9 |Fiche d'un élément (attributs Torznab/Newznab, fiche d'œuvre) | Prowlarr, Jackett | — | — | Prowlarr, Jackett | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-10 |Actions : télécharger, enregistrer/partager le .torrent, chercher ailleurs, créer une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-11 |Affichage compact ou détaillé, regroupement | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-12 |Dossiers de flux, pause, masquage | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-13 |Ajout d'un flux avec détection du type et aperçu ; flux privés scellés | Inoreader, Prowlarr, Jackett | — | — | Prowlarr, Jackett, Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Prowlarr + Jackett + Inoreader | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-14 |Import / export OPML | Inoreader, Feedly | — | — | Inoreader, Feedly | OPML | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-15 |État de santé de chaque flux | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-16 |Historique gardé pour toujours par défaut | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-17 |Sous-onglet Alertes | Inoreader | — | — | Inoreader | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-18 |Règles enrichies, verbes accepter/refuser/exiger | autobrr, NZBGet, SABnzbd | — | — | autobrr, NZBGet, SABnzbd | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet + SABnzbd | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-19 |Profils de qualité, PROPER/REPACK, attente d'une meilleure version | Sonarr, Radarr, Flexget | — | — | Sonarr, Radarr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Sonarr + Radarr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-20 |Quotas par règle et anti-doublon multi-réseaux | autobrr, NZBGet | — | — | autobrr, NZBGet | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + NZBGet | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-21 |Aperçu en direct d'une règle | qBittorrent | — | qBittorrent | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-22 |Actions d'une règle | autobrr | — | — | autobrr | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-23 |Journal des décisions | autobrr, Flexget | — | — | autobrr, Flexget | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : autobrr + Flexget | Réimplémentation | Fait, PR 63 (lot 3 du Flux) |
+| FX-24 |Liens Recherche ↔ Flux | Conception Partage P2P | — | — | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-25 |Badge de non-lus, widget, raccourci | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-26 |Nouveautés en direct (DHT, Kad, sites) comme sources du Flux | Conception Partage P2P (reprend la recherche vivante de la PR 26) | — | — | — | DHT, Kad | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |

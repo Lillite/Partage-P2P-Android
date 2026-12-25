@@ -93,6 +93,10 @@ class CastChannel(
 
     companion object {
         const val PORT = 8009
+
+        /** One daemon thread for the deadlines of the device authentication (#287). */
+        private val AUTH_TIMER = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "cast-auth-delai").apply { isDaemon = true } }
+
         const val SENDER = "sender-0"
         const val RECEIVER = "receiver-0"
         const val CONNECTION = "urn:x-cast:com.google.cast.tp.connection"
@@ -102,6 +106,54 @@ class CastChannel(
         private const val PING_S = 5L
         private const val TIMEOUT_MS = 15_000L
         private const val CONNECT_MS = 8_000
+        private const val AUTH_MS = 5_000
+        private const val AUTH_HARD_MS = 8_000L
+
+        /**
+         * #287: the device authentication challenge, sent before anything else as Chromium does. Silence for
+         * [AUTH_MS] is a receiver that does not take part; a hard deadline closes the socket after
+         * [AUTH_HARD_MS] (a receiver that drips its answer cannot hold the thread); only frames of the deviceauth namespace are read (real receivers send nothing else
+         * before CONNECT). An unreadable answer on that namespace is a false proof; a closed connection
+         * is an error.
+         */
+        @Suppress("ReturnCount") // each way a receiver answers the challenge is one proof
+        internal fun prove(s: SSLSocket, roots: List<java.security.cert.X509Certificate>): CastTrust.Proof {
+            val peer = s.session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate ?: return CastTrust.Proof.False("pas de certificat")
+            val nonce = CastDeviceAuth.nonce()
+            val before = s.soTimeout
+            val timedOut = java.util.concurrent.atomic.AtomicBoolean()
+            val guard = AUTH_TIMER.schedule({
+                timedOut.set(true)
+                runCatching { s.close() }
+            }, AUTH_HARD_MS, TimeUnit.MILLISECONDS)
+            return try {
+                s.soTimeout = AUTH_MS
+                CastMessage.writeBinary(s.outputStream, SENDER, RECEIVER, CastDeviceAuth.NAMESPACE, CastDeviceAuth.challenge(nonce))
+                val input = DataInputStream(s.inputStream)
+                var answer: ByteArray? = null
+                while (answer == null) {
+                    val frame = CastMessage.frame(input)
+                    val fields = runCatching { CastDeviceAuth.Proto.fields(frame) }.getOrNull() ?: return CastTrust.Proof.False("message illisible pendant l'authentification")
+                    val ns = (fields[4]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8)
+                    if (ns != CastDeviceAuth.NAMESPACE) continue
+                    answer = CastMessage.binary(frame).second ?: return CastTrust.Proof.False("réponse d'authentification sans contenu binaire")
+                }
+                val reply = CastDeviceAuth.reply(answer)
+                if (reply.error != null) return CastTrust.Proof.None("la télé ne s'authentifie pas (erreur ${reply.error})")
+                CastTrust.Proof.Valid(CastDeviceAuth.verify(reply, nonce, peer, roots = roots))
+            } catch (e: CastDeviceAuth.Refused) {
+                CastTrust.Proof.False(e.message.orEmpty())
+            } catch (e: java.net.SocketTimeoutException) {
+                CastTrust.Proof.None("pas de réponse d'authentification (${e.message})")
+            } catch (e: java.io.IOException) {
+                // the deadline closed the socket: silence, as above; otherwise the receiver closed or broke the connection
+                if (timedOut.get()) throw java.io.IOException("pas de réponse d'authentification à temps", e)
+                throw e
+            } finally {
+                guard.cancel(false)
+                if (!timedOut.get()) runCatching { s.soTimeout = before }
+            }
+        }
 
         /** Opens the TLS connection to [host] (its certificate checked by [trust]) and the channel on it. */
         fun open(
@@ -120,7 +172,7 @@ class CastChannel(
                 raw.soTimeout = CONNECT_MS
                 val s = trust.context().socketFactory.createSocket(raw, host, port, true) as SSLSocket
                 s.startHandshake()
-                trust.check(s.session)
+                trust.check(s.session, prove(s, trust.roots))
                 s.soTimeout = 0
                 return CastChannel(s, onMessage, onClosed).also { ok = true }
             } finally {

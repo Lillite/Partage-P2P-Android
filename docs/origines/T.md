@@ -1,0 +1,13 @@
+# Famille T de docs/ORIGINES.md
+
+Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T-1 |Catalogue unique des trackers publics : 13 listes et 4 sources de récolte, miroirs, normalisation, listes noires, score, catalogue figé dans l'APK | ngosang/trackerslist, XIU2/TrackersListCollection, newTrackon, trackerslist.com et autres listes du cahier | — | — | — | — | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | — | Réimplémentation | Fait, PR 20 (CatalogTest, TrackerListsTest) |
+| T-2 |Robot quotidien de vérification (UDP, HTTP(S), WSS, I2P, infohash aléatoire qui démasque les faux pairs), branche donnees-trackers | newTrackon (méthode de vérification), GitHub Actions | — | — | GitHub | I2P | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | — | Réimplémentation | Fait, PR 20 (workflow catalogue-trackers.yml, TrackerProbeTest) |
+| T-3 |Trackers publics ajoutés à l'ajout, à la création et aux torrents existants, étalement, mise en sommeil, 6 verrous privés | qBittorrent (ajout automatique de trackers), BiglyBT | — | qBittorrent, BiglyBT | — | — | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | Combine : qBittorrent + BiglyBT | Réimplémentation | Fait, PR 20 (PublicTrackersEngineTest) |
+| T-4 |Récolte des trackers (magnets, .torrent, RSS) et échange entre pairs BEP 28 (lt_tex, correctif 0007) | BEP 28 (retiré de libtorrent 2.0, réécrit), µTorrent | — | µTorrent, libtorrent | — | BEP 28 | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | Combine : µTorrent + libtorrent | Correctif à libtorrent (BSD-3-Clause), dans native/patches | Fait, PR 20 |
+| T-5 |Amorçage : 3 nœuds DHT en plus (router.silotis.us, dht.anacrolix.link, router.bittorrent.cloud), amorce DHT I2P | anacrolix, BitTorrent Inc | — | BitTorrent Inc, anacrolix | — | DHT, I2P | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | Combine : BitTorrent Inc + anacrolix | Réimplémentation | Fait, PR 20 (DHT_ROUTERS_ADDED_DEC_2026) |
+| T-6 |Écran « Trackers publics », réglages, migration, compteurs d'octets des trackers | qBittorrent | — | qBittorrent | — | — | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | — | Réimplémentation | Fait, PR 20 |
+| T-7 |Banc de 100 torrents et réglage final du coût en données | Partage P2P | — | — | — | — | core/trackers + net-bittorrent + libtorrent (correctifs 0006, 0007) | — | Réimplémentation | Prévu (mesure du coût à faire) |
