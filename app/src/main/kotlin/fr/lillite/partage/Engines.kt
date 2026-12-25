@@ -2958,7 +2958,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val l = fr.lillite.partage.bittorrent.mutable.MutableFeedReader.linkOf(magnet, System.currentTimeMillis()) ?: return FluxMutableAdd.NOT_A_LINK
         if (torrent.mutables.subscriptions.value.any { it.key == l.key }) return FluxMutableAdd.ALREADY_FOLLOWED
         var added = false
-        flux.book.update { s -> if (s.mutableLinks.any { it.key == l.key }) s else s.copy(mutableLinks = s.mutableLinks + l).also { added = true } }
+        flux.book.update { s ->
+            val known = s.mutableLinks.any { it.key == l.key } || torrent.mutables.subscriptions.value.any { it.key == l.key }
+            if (known) s else s.copy(mutableLinks = s.mutableLinks + l).also { added = true }
+        }
         return when {
             !added -> FluxMutableAdd.ALREADY_IN_FLUX
             fluxBtOn() -> FluxMutableAdd.ADDED
