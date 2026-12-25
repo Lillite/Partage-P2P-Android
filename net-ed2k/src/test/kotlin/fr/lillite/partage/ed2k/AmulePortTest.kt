@@ -40,7 +40,10 @@ class AmulePortTest {
         val public = base.freePort()
         val nat = natPmpGiving(public)
         val forwarded = java.util.concurrent.atomic.AtomicLong()
-        val forward = forwarder(lan!!, public, port, forwarded)
+        // as a box: to the local port the TCP mapping asked for (the engine moves off a port taken
+        // meanwhile, CX-41, and maps the one it listens on: ticket #254)
+        val forward = forwarder(lan!!, public, { natTcpInternal.get().takeIf { it > 0 } ?: port }, forwarded)
+        var trail: AmuleSourceTrail? = null
         try {
             // the source the server gives is our address with the port of our own login (the first one:
             // aMule logs in to the same server later)
@@ -55,12 +58,14 @@ class AmulePortTest {
             assertEquals("eMule annonce le port public donné par la box", public, e.advertisedTcpPort())
             while (fake.loginPorts.isEmpty() && System.currentTimeMillis() < until0) Thread.sleep(200)
             assertEquals("le serveur a reçu le port public à notre connexion", listOf(public), fake.loginPorts.toList())
-            assertTrue("notre port local n'est pas annoncé", port != public)
+            assertTrue("notre port local n'est pas annoncé", e.options.tcpPort != public)
             val k = e.shared.files.value.single().known
             val incoming = File(base.root, "amule-recus").apply { mkdirs() }
             val target = File(incoming, "redirige.bin")
             // aMule's connection ends at the box's public port (the forwarding), not at ours: that
             // is where its Asio stall shows (ticket #143: watched on our port, it was never seen)
+            // #254: every attempt of aMule towards the source it was given, even one nothing answered
+            trail = AmuleSourceTrail(public)
             val (ec, restarts) = amuleFetches(target, k.size, public) {
                 val (_, ec) = base.startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
                 Thread.sleep(2_000)
@@ -80,12 +85,14 @@ class AmulePortTest {
                     "--- faux serveur ---", "paquets ${fake.packets}, sources demandées ${fake.sourceRequests}, ports ${fake.loginPorts}",
                     // ticket #254: aMule had the source and dropped it, nothing reached us; did it connect at all?
                     "--- redirection de la box ---", "octets transmis à aMule : ${forwarded.get()}", forwardLog.joinToString("\n").ifEmpty { "aucune connexion reçue" },
+                    "--- sockets vers le port public $public ---", trail?.report(),
                     "--- notre journal ---", journal,
                 ).joinToString("\n"),
                 random, target.takeIf { it.isFile }?.readBytes(),
             )
             assertTrue("les octets sont passés par la redirection : ${forwarded.get()}", forwarded.get() >= random.size)
         } finally {
+            trail?.close()
             runCatching { forward.close() }
             nat.close()
         }
@@ -156,23 +163,29 @@ class AmulePortTest {
         if (req[0].toInt() != 0) return null
         if (req.size == 2) return java.nio.ByteBuffer.allocate(12).put(0).put(128.toByte()).putShort(0).putInt(5).put(byteArrayOf(198.toByte(), 51, 100, 9)).array()
         val b = java.nio.ByteBuffer.wrap(req)
+        // a mapping, not its removal (lifetime 0): that is where the forwarding goes
+        if (req[1].toInt() == 2 && b.getInt(8) != 0) natTcpInternal.set(b.getShort(4).toInt() and 0xFFFF)
         val ext = if (req[1].toInt() == 2) public.toShort() else b.getShort(6)
         return java.nio.ByteBuffer.allocate(16).put(0).put((128 + req[1]).toByte()).putShort(0).putInt(5).putShort(b.getShort(4)).putShort(ext).putInt(7200).array()
     }
 
+    /** The local port of the box's last TCP mapping (0: none yet), where its forwarding goes. */
+    private val natTcpInternal = java.util.concurrent.atomic.AtomicInteger()
+
     /** What the box's forwarding saw (ticket #254: did aMule's connection ever reach it, and us?). */
     private val forwardLog = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
-    /** The box's forwarding: [lan]:[public] to [lan]:[port]; [count] adds the bytes sent back (our upload). */
-    private fun forwarder(lan: java.net.InetAddress, public: Int, port: Int, count: java.util.concurrent.atomic.AtomicLong): ServerSocket {
+    /** The box's forwarding: [lan]:[public] to [lan]:[port] (read at each connection); [count] adds the bytes sent back (our upload). */
+    private fun forwarder(lan: java.net.InetAddress, public: Int, port: () -> Int, count: java.util.concurrent.atomic.AtomicLong): ServerSocket {
         val forward = ServerSocket(public, 10, lan)
         Thread({
             while (!forward.isClosed) {
                 val inside = runCatching { forward.accept() }.getOrNull() ?: break
                 val at = java.time.LocalTime.now().withNano(0)
-                val to = runCatching { java.net.Socket(lan, port) }
-                to.onSuccess { forwardLog += "$at connexion de ${inside.remoteSocketAddress} transmise au port $port" }
-                    .onFailure { forwardLog += "$at connexion de ${inside.remoteSocketAddress} NON transmise au port $port : $it" }
+                val target = port()
+                val to = runCatching { java.net.Socket(lan, target) }
+                to.onSuccess { forwardLog += "$at connexion de ${inside.remoteSocketAddress} transmise au port $target" }
+                    .onFailure { forwardLog += "$at connexion de ${inside.remoteSocketAddress} NON transmise au port $target : $it" }
                 val ok = to.getOrNull()
                 if (ok == null) inside.close() else { pump(inside, ok, null); pump(ok, inside, count) }
             }
