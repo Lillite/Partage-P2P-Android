@@ -1,0 +1,5 @@
+## 2026-12-26
+# Plus de fichiers inconnus dans les téléchargements
+- Des torrents ouverts seulement pour lire leur liste de fichiers (index, Flux, fenêtre d'ajout) pouvaient apparaître comme des téléchargements au lancement suivant : ce n'est plus le cas.
+- Un torrent retiré de la liste ne revient plus au lancement suivant.
+- Les lignes inconnues déjà présentes ne sont pas retirées toutes seules : supprimez celles que vous ne voulez pas, elles ne reviendront plus.
