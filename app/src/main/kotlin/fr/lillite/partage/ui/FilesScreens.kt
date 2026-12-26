@@ -77,6 +77,7 @@ import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.Danger
 import fr.lillite.partage.core.files.Extractor
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.files.Library
 import fr.lillite.partage.files.StartSchedules
 import fr.lillite.partage.files.Trash
@@ -165,7 +166,7 @@ fun AllTransfersScreen(vm: MainViewModel) {
                             if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
                                 IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
                             }
-                            if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
+                            if (t.state.resumable && t.state != TransferState.FINISHED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
                             else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
                         }
                         LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))

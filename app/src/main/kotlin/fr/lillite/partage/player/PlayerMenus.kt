@@ -50,6 +50,7 @@ import fr.lillite.partage.core.media.PlayerGestures
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.SubtitleNeighbours
 import fr.lillite.partage.core.media.SubtitleShift
+import fr.lillite.partage.files.openToReplace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -371,7 +372,7 @@ internal fun SheetDialog(item: PlayItem, player: ExoPlayer?, close: () -> Unit) 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
         val b = sheet ?: return@rememberLauncherForActivityResult
         if (uri != null) scope.launch(Dispatchers.IO) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { b.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) } }
+            runCatching { context.contentResolver.openToReplace(uri)?.use { b.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) } }
         }
     }
     AlertDialog(

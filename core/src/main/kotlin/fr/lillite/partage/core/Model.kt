@@ -219,6 +219,13 @@ data class SearchHit(
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }
 
+/**
+ * Whether the main button of a transfer in this state is « resume » rather than « pause »: one stopped by an
+ * error starts again that way, once its cause is gone.
+ */
+val TransferState.resumable: Boolean
+    get() = this == TransferState.PAUSED || this == TransferState.FINISHED || this == TransferState.ERROR
+
 data class TransferInfo(
     val id: String,
     val network: NetworkId,

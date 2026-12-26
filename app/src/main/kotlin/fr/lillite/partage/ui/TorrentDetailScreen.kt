@@ -70,7 +70,7 @@ import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.PeerFlags
 import fr.lillite.partage.bittorrent.WebTorrentShare
 import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -128,7 +128,7 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                 Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
             }
             if (t != null) {
-                if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
+                if (t.state.resumable) {
                     IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
                 } else {
                     IconButton({ vm.background { vm.bt.pause(id) } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }

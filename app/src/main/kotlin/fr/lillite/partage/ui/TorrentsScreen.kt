@@ -67,6 +67,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.i18n.appText
 
 private enum class StateFilter(@androidx.annotation.StringRes private val labelRes: Int) {
@@ -176,7 +177,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
     }
     fun pauseOrResume() {
         val chosen = torrents.filter { it.id in ids }
-        val resume = chosen.all { it.state == TransferState.PAUSED || it.state == TransferState.FINISHED }
+        val resume = chosen.all { it.state.resumable }
         vm.background { chosen.forEach { if (resume) vm.bt.resume(it.id) else vm.bt.pause(it.id) } }
     }
     val keys = Modifier.onKeyEvent { e ->
@@ -296,7 +297,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
                 }
                 items(shown.distinctBy { it.id }, key = { it.id }) { t ->
                     val isSel = t.id in ids
-                    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
+                    val paused = t.state.resumable
                     Box(
                         Modifier.fillMaxWidth()
                             .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
@@ -423,7 +424,7 @@ private fun TorrentRow(t: BtTorrent, vm: MainViewModel) {
     Column(Modifier.fillMaxWidth().rowPadding(16.dp, 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-            if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
+            if (t.state.resumable) {
                 IconButton({ vm.background { vm.bt.resume(t.id) } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
             } else {
                 IconButton({ vm.background { vm.bt.pause(t.id) } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }

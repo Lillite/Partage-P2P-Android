@@ -45,6 +45,7 @@ import fr.lillite.partage.bittorrent.NetBadge
 import fr.lillite.partage.bittorrent.ProxyType
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,14 +57,14 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun BtListRow(t: BtTorrent, vm: MainViewModel, s: BtTabSettings, i2pOn: Boolean, classic: @Composable () -> Unit) {
-    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
+    val paused = t.state.resumable
     BtListRow(t, s, i2pOn, onToggle = { vm.background { if (paused) vm.bt.resume(t.id) else vm.bt.pause(t.id) } }, pieces = { vm.bt.pieceStrip(it, 64) }, classic = classic)
 }
 
 /** The same row without the view model: [onToggle] pauses or resumes, [pieces] reads the piece bar (blocking, run off the main thread). */
 @Composable
 fun BtListRow(t: BtTorrent, s: BtTabSettings, i2pOn: Boolean, onToggle: () -> Unit, pieces: (String) -> FloatArray?, classic: @Composable () -> Unit) {
-    val paused = t.state == TransferState.PAUSED || t.state == TransferState.FINISHED
+    val paused = t.state.resumable
     val toggle = onToggle
     val body: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
