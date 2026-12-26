@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
@@ -142,18 +143,25 @@ class CrashReports(private val context: Context) {
     }
 
     /** The kind of report an exit deserves, null for one that is neither a crash nor a freeze. */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun kindOfExit(reason: Int): String? = when (reason) {
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
+
         // Killed by a signal without going through Android's crash handler (no tombstone):
         // a native library that resets SIGBUS/SIGSEGV to the default action and re-raises it.
         ApplicationExitInfo.REASON_SIGNALED -> "signal"
+
         ApplicationExitInfo.REASON_ANR -> "blocage"
+
         ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
+
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
+
         else -> null
     }
 
     /** What Android says of an exit, in readable lines; the same in a full report and in a short one. */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun exitFacts(i: ApplicationExitInfo, kind: String): String = buildString {
         if (i.reason == ApplicationExitInfo.REASON_SIGNALED) appendLine("Signal : ${signalName(i.status)}")
         appendLine("Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}")
@@ -166,6 +174,7 @@ class CrashReports(private val context: Context) {
     private fun time(at: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(at))
 
     /** One past exit: a line of the log, and a report when it was a crash or a freeze. */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun reportExit(i: ApplicationExitInfo) {
         fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
             time(i.timestamp) + " · PSS ${i.pss} Kio" +
@@ -179,6 +188,7 @@ class CrashReports(private val context: Context) {
     }
 
     /** The report of an exit with its trace, as Android kept it. */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun fullExit(i: ApplicationExitInfo, kind: String): String {
         val native = i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
         // A native tombstone of a busy process (threads, mappings, log buffers) can pass 512 KiB.
@@ -245,6 +255,7 @@ class CrashReports(private val context: Context) {
          * which stops by a SIGKILL it sends itself. Android does not say who sent it: one killed by the
          * phone looks the same, and the log keeps its details. Its native crashes stay reports.
          */
+        @RequiresApi(Build.VERSION_CODES.R)
         fun endedItself(process: String?, packageName: String, reason: Int, status: Int): Boolean =
             process != null && process.startsWith("$packageName:") && reason == ApplicationExitInfo.REASON_SIGNALED && status == SIGKILL
 
