@@ -123,7 +123,7 @@ class NetworkStatesTest {
         val ready = I2pStatus(true, 600, 0, 0, 3, 3, 0, 40, 1800, true, 0, 0)
         val building = router(ready.copy(inboundTunnels = 1, outboundTunnels = 0))
         assertEquals(StateKind.WAITING, building.kind)
-        assertTrue(building.reason, building.reason!!.contains("1 entrants, 0 sortants, 1800 routeurs connus"))
+        assertTrue(building.reason, building.reason!!.contains("entrants : 1, sortants : 0, routeurs connus : 1800"))
         val offline = router(ready.copy(offline = true, error = I2pStatus.ERROR_OFFLINE))
         assertEquals(StateKind.WAITING, offline.kind)
         assertTrue(offline.reason!!.contains("pas de réseau"))
