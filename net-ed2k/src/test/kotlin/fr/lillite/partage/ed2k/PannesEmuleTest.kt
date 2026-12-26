@@ -225,6 +225,23 @@ class PannesEmuleTest {
         waitFor("repris sans redémarrage", 40_000) { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
     }
 
+    @Test fun aCardRemovedDuringADownloadForgetsNothingOfIt() {
+        val e = engine()
+        e.start()
+        val id = import(e, "carte.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
+        val away = File(root, "ailleurs")
+        assertTrue(dl.renameTo(away))
+        e.writeErrorForTest(id)
+        Thread.sleep(6_000) // one try, the card still away
+        assertTrue("réessayé sans la carte", e.dl(id)?.error != null)
+        assertTrue(away.renameTo(dl))
+        assertEquals("parties oubliées", 2.toByte(), e.dl(id)?.parts?.firstOrNull())
+        e.writeErrorForTest(id)
+        waitFor("reprise") { e.dl(id)?.error == null }
+        assertEquals(2.toByte(), e.dl(id)?.parts?.firstOrNull())
+    }
+
     // ---- app killed at the end of a download ----
 
     @Test fun aDownloadCompleteWhenTheAppDiedIsFinishedAtTheNextStart() {

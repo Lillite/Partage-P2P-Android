@@ -191,9 +191,10 @@ class TransferService : LifecycleService() {
             app.io.launch { autoPaused.save(); toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
         }
         val states = list.associate { (it.network to it.id) to it.state }
-        listOf(autoPaused, pausedByWidget, pausedByRule).filterNot { it.isEmpty() }.forEach { it.follow(states) }
+        val clock = android.os.SystemClock.elapsedRealtime()
+        listOf(autoPaused, pausedByWidget, pausedByRule).filterNot { it.isEmpty() }.forEach { it.follow(states, clock) }
         if (!wifiOnlyBlocked && !autoPaused.isEmpty()) {
-            val back = autoPaused.release(list.associateBy { it.network to it.id }, android.os.SystemClock.elapsedRealtime())
+            val back = autoPaused.release(list.associateBy { it.network to it.id }, clock)
             if (back.isNotEmpty()) {
                 app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } }; autoPaused.save() }
             }

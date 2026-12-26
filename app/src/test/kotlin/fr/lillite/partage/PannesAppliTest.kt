@@ -71,10 +71,10 @@ class PannesAppliTest {
         val b = NetworkId.ED2K to "bb"
         val list = HeldTransfers(File(dir, "widget.tsv"))
         list.hold(listOf(a, b))
-        list.follow(mapOf(a to TransferState.DOWNLOADING, b to TransferState.DOWNLOADING)) // the pause is on its way
-        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED))
-        list.follow(mapOf(a to TransferState.STALLED, b to TransferState.ERROR)) // a started by hand, b in error
-        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED)) // then paused by hand
+        list.follow(mapOf(a to TransferState.DOWNLOADING, b to TransferState.DOWNLOADING), 0) // the pause is on its way
+        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED), 0)
+        list.follow(mapOf(a to TransferState.STALLED, b to TransferState.ERROR), 0) // a started by hand, b in error
+        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED), 0) // then paused by hand
         assertEquals(listOf(b), list.all())
         assertEquals(listOf(b), HeldTransfers(File(dir, "widget.tsv")).all())
     }

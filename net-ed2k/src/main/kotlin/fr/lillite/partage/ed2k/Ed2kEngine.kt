@@ -1389,9 +1389,13 @@ class Ed2kEngine(
     override fun remove(id: String, deleteFiles: Boolean) {
         synchronized(metaLock) {
             removedIds.add(id)
+            unreachable.remove(id)
             val gone = metas.remove(id)
-            // the file may be on its way to its folder at this moment ([complete])
-            if (deleteFiles && gone?.movingTo != null) deletedWhileMoving.add(id)
+            // the file may be on its way to its folder at this moment ([complete]), or there already
+            val moved = gone?.movingTo?.takeIf { deleteFiles && gone.finishedAt == 0L }?.let(::File)
+            if (moved != null) {
+                if (id in moving) deletedWhileMoving.add(id) else if (moved.length() == gone.size && handle(id)?.file?.isFile != true) moved.delete()
+            }
             store.delete(id)
             gone
         }?.let { m ->
@@ -1724,18 +1728,29 @@ class Ed2kEngine(
         writeErrors[id] = WriteError(count, now + WRITE_RETRY_MS[count.coerceAtMost(WRITE_RETRY_MS.size - 1)])
     }
 
+    internal fun writeErrorForTest(id: String) {
+        errors[id] = "plus de carte"
+        writeErrors[id] = WriteError(0, 0)
+    }
+
     private fun retryWriteErrors() {
         if (diskFull) return
         val now = System.currentTimeMillis()
         val due = writeErrors.filter { (id, e) -> now >= e.retryAt && errors.containsKey(id) && metas[id]?.status == DownloadStatus.ACTIVE }.keys
-        for (id in due) {
-            val h = handle(id) ?: continue
-            Journal.i(TAG, "Nouvel essai d'écriture pour ${metas[id]?.name}")
-            // the card may have come back repaired or replaced: what is no longer there is received again
-            h.file?.let { f -> h.with { t -> forgetMissing(t, f, h.size) } }
-            errors.remove(id)
-            h.resume()
+        for (id in due) handle(id)?.let { retryWrite(id, it) }
+    }
+
+    private fun retryWrite(id: String, h: TransferHandle) {
+        val file = h.file
+        if (file != null && isAway(file)) {
+            noteWriteError(id) // the card is not back: nothing is forgotten, tried again later
+            return
         }
+        Journal.i(TAG, "Nouvel essai d'écriture pour ${metas[id]?.name}")
+        // the card may have come back repaired or replaced: what is no longer there is received again
+        if (file != null) h.with { t -> forgetMissing(t, file, h.size) }
+        errors.remove(id)
+        h.resume()
     }
 
     private fun forgetMissing(t: org.dkf.jed2k.Transfer, f: File, size: Long) {
@@ -1794,6 +1809,20 @@ class Ed2kEngine(
         val h = handle(id)?.takeIf { it.isFinished } ?: return
         val partial = h.file ?: return
         val m = metas[id] ?: DownloadMeta(id, partial.name, size = h.size)
+        moving.add(id)
+        try {
+            finish(s, h, m, partial)
+        } finally {
+            moving.remove(id)
+            deletedWhileMoving.remove(id)
+        }
+    }
+
+    /** Downloads whose end is running ([complete]). */
+    private val moving: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun finish(s: Session, h: TransferHandle, m: DownloadMeta, partial: File) {
+        val id = m.id
         val cat = _categories.value.firstOrNull { it.id == m.category && it.id != 0 }
         val dest = placeFinished(m, cat, partial, h.size)
         if (dest == null) {
@@ -1904,7 +1933,10 @@ class Ed2kEngine(
             dest.writeAtomically { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } }
             // The original goes only once the copy is really on the other storage.
             dest.inputStream().use { it.fd.sync() }
-            check(dest.length() == src.length()) { "copie incomplète" }
+            if (src.isFile && dest.length() != src.length()) {
+                dest.delete()
+                error("copie incomplète")
+            }
             src.delete()
             dest
         }.getOrElse {
@@ -3612,7 +3644,9 @@ class Ed2kEngine(
             val target = File(atp.filepath.asString())
             if (isAway(target)) {
                 // A card not mounted yet, a folder of another run: nothing is touched, tried again later.
-                metas.putIfAbsent(id, DownloadMeta(id, target.name, size = atp.size.toLong())) // shown in the list all the same
+                // shown in the list all the same
+                val status = if (atp.paused.toInt() != 0) DownloadStatus.PAUSED else DownloadStatus.ACTIVE
+                metas.putIfAbsent(id, DownloadMeta(id, target.name, size = atp.size.toLong(), status = status))
                 if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${metas[id]?.name} : téléchargement gardé tel quel")
                 return
             }
@@ -3620,12 +3654,18 @@ class Ed2kEngine(
             atp.setExternalFileHandler(DesktopFileHandler(movedFile(id, atp, target) ?: target.also { dropMissingParts(id, atp, it) }))
             val h = s.addTransfer(atp)
             // removed by the user at this very moment: it stays removed
-            if (waiting && !unreachable.remove(id)) {
+            val kept = synchronized(metaLock) {
+                (!waiting || unreachable.remove(id)).also {
+                    if (it) {
+                        removedIds.remove(id)
+                        restoreMeta(id, h)
+                    }
+                }
+            }
+            if (!kept) {
                 s.removeTransfer(atp.hash, false)
                 return
             }
-            removedIds.remove(id)
-            restoreMeta(id, h)
             // Complete, but killed before its end: jed2k says nothing for parts it already had.
             if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis())
             restoreSources(id, h)

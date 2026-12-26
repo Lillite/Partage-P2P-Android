@@ -30,7 +30,8 @@ class HeldTransfers(private val file: File) {
      * Follows the transfers' states: one that was paused and runs again was started by the user.
      * It leaves the list: if the user pauses it later, that pause is theirs and nothing here ends it.
      */
-    fun follow(states: Map<Pair<NetworkId, String>, TransferState>) {
+    fun follow(states: Map<Pair<NetworkId, String>, TransferState>, now: Long) {
+        forgetRemoved(states.keys, now)
         val started = ids.filter { t ->
             val state = states[t]
             if (state == TransferState.PAUSED) seenPaused += t
@@ -48,20 +49,25 @@ class HeldTransfers(private val file: File) {
     /**
      * The hold is over: those of [present] that go on, taken off the list. After a restart the
      * engines give their transfers back little by little, some much later (network not started yet):
-     * the others are waited for, then dropped (removed by the user meanwhile) once their own
-     * network has been giving its transfers for [ABSENT_MS]. [now]: a clock that only goes forward.
+     * the others are waited for. [now]: a clock that only goes forward.
      */
-    @Synchronized
     fun <T> release(present: Map<Pair<NetworkId, String>, T>, now: Long): List<T> {
-        val networks = present.keys.map { it.first }.toSet()
+        forgetRemoved(present.keys, now)
+        val back = ids.filter { it in present }
+        ids -= back.toSet()
+        return back.map { present.getValue(it) }
+    }
+
+    /** Drops those removed by the user: still absent once their own network has been giving its transfers for [ABSENT_MS]. */
+    @Synchronized
+    private fun forgetRemoved(present: Set<Pair<NetworkId, String>>, now: Long) {
+        val networks = present.map { it.first }.toSet()
         givingSince.keys.retainAll(networks)
         networks.forEach { givingSince.putIfAbsent(it, now) }
-        val back = ids.filter { it in present }
         val gone = ids.filter { t -> t !in present && givingSince[t.first]?.let { now - it > ABSENT_MS } == true }
-        ids -= back.toSet()
+        if (gone.isEmpty()) return
         ids -= gone.toSet()
-        if (gone.isNotEmpty()) save()
-        return back.map { present.getValue(it) }
+        save()
     }
 
     @Synchronized

@@ -26,8 +26,7 @@ class SpeedWidget : AppWidgetProvider() {
                 try {
                     runCatching {
                         val list = TransferService.pausedByWidget
-                        // After a kill BitTorrent runs again by itself, not eMule: its list tells that a pause is still on.
-                        if (e.torrent.isAllPaused || !list.isEmpty()) {
+                        if (pauseOn(e)) {
                             e.torrent.resumeAll()
                             // Only the eMule downloads this button paused come back; the ones paused by hand stay paused.
                             // Through the service's list: those eMule has not given back yet are resumed when it does.
@@ -53,6 +52,9 @@ class SpeedWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_TOGGLE = "fr.lillite.partage.WIDGET_TOGGLE"
 
+        /** After a kill BitTorrent runs again by itself, not eMule: its list tells that a pause is still on. */
+        private fun pauseOn(e: Engines) = e.torrent.isAllPaused || !TransferService.pausedByWidget.isEmpty()
+
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SpeedWidget::class.java))
@@ -69,7 +71,7 @@ class SpeedWidget : AppWidgetProvider() {
                 e.torrent.isAllPaused -> "En pause · ${list.size} torrents$emuleText"
                 else -> "${list.count { it.isActive }} actifs sur ${list.size}$emuleText"
             })
-            v.setTextViewText(R.id.widget_toggle, if (e.started && e.torrent.isAllPaused) "Reprendre" else "Pause")
+            v.setTextViewText(R.id.widget_toggle, if (e.started && pauseOn(e)) "Reprendre" else "Pause")
             v.setOnClickPendingIntent(R.id.widget_toggle, PendingIntent.getBroadcast(context, 0,
                 Intent(context, SpeedWidget::class.java).setAction(ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE))
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0,
