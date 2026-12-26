@@ -111,13 +111,14 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
         followDetailedLog()
+        TransferService.autoPaused = HeldTransfers(java.io.File(filesDir, "transferts-en-attente.tsv"))
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         startBtWatchers()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
-        updater = fr.lillite.partage.update.Updater(this)
+        updater = fr.lillite.partage.update.Updater(this).also { u -> io.launch { runCatching { u.deleteOldPackages() } } }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.

@@ -1,0 +1,7 @@
+## 2026-12-26
+# Téléchargements et réglages protégés contre les pannes
+- eMule : stockage plein, carte mémoire retirée, appli arrêtée par Android ou téléphone redémarré, le téléchargement reprend avec ce qui était déjà reçu, sa catégorie et ses choix.
+- eMule : un fichier trop gros pour la place restante est signalé dès l'ajout, et un téléchargement en attente de place le dit sur sa ligne.
+- Les pauses faites par l'appli (Wi-Fi seulement, chargeur, batterie, widget, règles) sont levées même si l'appli a été arrêtée entre-temps.
+- Un fichier de réglages abîmé ne remet plus tout à zéro : seule la valeur illisible reprend sa valeur d'origine, et une copie est gardée.
+- Le fichier d'installation d'une mise à jour est effacé une fois utilisé, pour libérer de la place.

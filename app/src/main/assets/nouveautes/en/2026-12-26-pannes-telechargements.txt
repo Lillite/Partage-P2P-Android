@@ -1,0 +1,7 @@
+## 2026-12-26
+# Downloads and settings protected against failures
+- eMule: storage full, memory card removed, app stopped by Android or phone restarted, the download goes on with what was already received, its category and its choices.
+- eMule: a file too big for the room left is told as soon as it is added, and a download waiting for room says so on its line.
+- Pauses made by the app (Wi-Fi only, charger, battery, widget, rules) are lifted even if the app was stopped meanwhile.
+- A damaged settings file no longer resets everything: only the unreadable value goes back to its default, and a copy is kept.
+- The installation file of an update is deleted once used, to free some room.

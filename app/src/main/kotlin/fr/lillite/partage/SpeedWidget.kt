@@ -28,13 +28,19 @@ class SpeedWidget : AppWidgetProvider() {
                         if (e.torrent.isAllPaused) {
                             e.torrent.resumeAll()
                             // Only the eMule downloads this button paused come back; the ones paused by hand stay paused.
-                            pausedEmule.forEach { id -> runCatching { e.ed2k.resume(id) } }
-                            pausedEmule = emptySet()
+                            val list = paused(context)
+                            list.all().forEach { t ->
+                                runCatching { e.ed2k.resume(t.second) }
+                                list.drop(t)
+                            }
+                            list.save()
                         } else {
                             e.torrent.pauseAll()
                             val active = e.ed2k.transfers.value.filter { it.state != TransferState.PAUSED && it.state != TransferState.FINISHED && it.state != TransferState.SEEDING }
+                            val list = paused(context)
+                            list.hold(active.map { it.network to it.id })
+                            list.save()
                             active.forEach { runCatching { e.ed2k.pause(it.id) } }
-                            pausedEmule = active.map { it.id }.toSet()
                         }
                     }
                     runCatching { refresh(context) }
@@ -45,7 +51,9 @@ class SpeedWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE = "fr.lillite.partage.WIDGET_TOGGLE"
-        @Volatile private var pausedEmule: Set<String> = emptySet()
+
+        /** The eMule downloads this button paused: read again from the disk, the app may have been killed meanwhile. */
+        private fun paused(context: Context) = HeldTransfers(java.io.File(context.filesDir, "pause-widget.tsv"))
 
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)

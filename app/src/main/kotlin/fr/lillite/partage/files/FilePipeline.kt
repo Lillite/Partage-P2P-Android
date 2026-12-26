@@ -62,6 +62,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     // ---- eMule ----
 
     fun ed2kFinished(id: String, file: File, folder: String?) {
+        val step = "$ED2K$id\t${folder.orEmpty()}"
+        unfinished.begin(step)
         scope.launch {
             var f = file
             val s = settings
@@ -86,6 +88,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             check(f)
             if (s.extract) extractQuietly(f)
             FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+            unfinished.end(step)
             // The rules (CF-86) see the file once it is named, filed and unpacked: where it really is.
             runCatching { engines.automation.downloadDone(f.name, f.absolutePath) }
         }
@@ -99,7 +102,24 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
      */
     private val seenIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** What was being done to finished files when the app was killed. */
+    private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
+
     init {
+        // What a kill interrupted is taken up again, once the engines have given the download back.
+        scope.launch {
+            unfinished.resume { step ->
+                val id = step.removePrefix(ED2K).removePrefix(BT).substringBefore('\t')
+                val file = if (step.startsWith(ED2K)) engines.ed2k.finishedFile(id)?.takeIf { it.isFile } else null
+                val back = file != null || engines.torrent.torrents.value.any { step == BT + it.id && it.progress >= 1f }
+                if (back) {
+                    unfinished.end(step)
+                    Journal.i(TAG, "Traitement interrompu repris : $id")
+                    if (file != null) ed2kFinished(id, file, step.substringAfter('\t', "").ifEmpty { null }) else torrentFinished(id, again = true)
+                }
+                back
+            }
+        }
         // The trash empties itself of what is older than the user's delay.
         scope.launch { while (true) { runCatching { trash.purge() }; delay(3_600_000) } }
         scope.launch {
@@ -107,14 +127,18 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         }
     }
 
-    @Suppress("CyclomaticComplexMethod") // the lot F steps, each behind its own setting (was in the baseline before it returned its job)
-    fun torrentFinished(id: String): kotlinx.coroutines.Job? {
-        if (id !in seenIncomplete) return null
-        synchronized(done) {
-            val set = done.getStringSet("torrents", emptySet()).orEmpty()
-            if (id in set) return null
-            done.edit { putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()) }
+    /** [again]: this processing was interrupted by a kill, it is known to be due. */
+    @Suppress("CyclomaticComplexMethod") // the lot F steps, each behind its own setting (already so in the baseline)
+    fun torrentFinished(id: String, again: Boolean = false): kotlinx.coroutines.Job? {
+        if (!again) {
+            if (id !in seenIncomplete) return null
+            synchronized(done) {
+                val set = done.getStringSet("torrents", emptySet()).orEmpty()
+                if (id in set) return null
+                done.edit { putStringSet("torrents", (set + id).toList().takeLast(5_000).toSet()) }
+            }
         }
+        unfinished.begin(BT + id)
         // returned so that the end action of the lot 3a waits for this processing
         return scope.launch {
             val s = settings
@@ -160,6 +184,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 .getOrNull()?.forEach { (title, text) -> notify(title, text, t.name) }
             // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
             val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
+            unfinished.end(BT + id)
             runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
         }
     }
@@ -279,6 +304,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     companion object {
         private const val TAG = "Fichiers"
+        private const val ED2K = "ed:"
+        private const val BT = "bt:"
         private const val CHANNEL = "fichiers"
         const val EXTRA_LIBRARY = "mes-fichiers"
     }

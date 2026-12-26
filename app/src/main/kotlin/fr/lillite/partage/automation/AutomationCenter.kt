@@ -209,11 +209,13 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             "SPEED_TURTLE" -> prefs.update { it.copy(bt = it.bt?.copy(altSpeed = true), emule = it.emule.copy(altRates = true)) }
 
             "PAUSE_ALL" -> engines.transfers.value.filter { it.state != TransferState.FINISHED && it.state != TransferState.SEEDING && it.state != TransferState.PAUSED && it.state != TransferState.ERROR }
-                .forEach { t -> pausedByRule += t.network to t.id; runCatching { engines.engineFor(t).pause(t.id) } }
+                .also { l -> pausedByRule.hold(l.map { it.network to it.id }); pausedByRule.save() }
+                .forEach { t -> runCatching { engines.engineFor(t).pause(t.id) } }
 
             // Everything paused, except what a hold of the service keeps paused (it would pause it again at once).
-            "RESUME_ALL" -> engines.transfers.value.filter { it.state == TransferState.PAUSED && (it.network to it.id) !in fr.lillite.partage.TransferService.AUTO_PAUSED }
-                .forEach { t -> pausedByRule -= t.network to t.id; runCatching { engines.engineFor(t).resume(t.id) } }
+            "RESUME_ALL" -> engines.transfers.value.filter { it.state == TransferState.PAUSED && (it.network to it.id) !in fr.lillite.partage.TransferService.autoPaused }
+                .forEach { t -> pausedByRule.drop(t.network to t.id); runCatching { engines.engineFor(t).resume(t.id) } }
+                .also { pausedByRule.save() }
 
             "PROFILE" -> applyProfile(r.target, "règle « ${r.name.ifBlank { AutoRules.TRIGGERS[r.trigger] ?: r.trigger }} »")
 
@@ -243,8 +245,13 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                 val d = android.provider.DocumentsContract.createDocument(cr, parent, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, src.name) ?: error("dossier refusé")
                 src.listFiles()?.forEach { copy(it, d) }
             } else {
-                val target = android.provider.DocumentsContract.createDocument(cr, parent, "application/octet-stream", src.name) ?: error("fichier refusé")
-                cr.openOutputStream(target, "w")?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } } ?: error("écriture refusée")
+                fr.lillite.partage.FinishedFiles.copyWhole(
+                    src.name,
+                    create = { name -> android.provider.DocumentsContract.createDocument(cr, parent, "application/octet-stream", name) ?: error("fichier refusé") },
+                    write = { to -> cr.openOutputStream(to, "w")?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } } ?: error("écriture refusée") },
+                    rename = { from, name -> android.provider.DocumentsContract.renameDocument(cr, from, name) },
+                    delete = { android.provider.DocumentsContract.deleteDocument(cr, it) },
+                )
             }
         }
         copy(f, dir)
@@ -280,11 +287,11 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     private var hadWork = false
 
     /** Transfers paused by a « tout mettre en pause » rule: like the holds, they still count as unfinished. */
-    private val pausedByRule: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val pausedByRule = fr.lillite.partage.HeldTransfers(File(context.filesDir, "pauses-par-regle.tsv"))
 
     /** Paused by the user, not by a hold of the service nor by a rule. */
     private fun pausedByUser(t: fr.lillite.partage.core.TransferInfo) =
-        t.state == TransferState.PAUSED && (t.network to t.id) !in fr.lillite.partage.TransferService.AUTO_PAUSED && (t.network to t.id) !in pausedByRule
+        t.state == TransferState.PAUSED && (t.network to t.id) !in fr.lillite.partage.TransferService.autoPaused && (t.network to t.id) !in pausedByRule
 
     private fun checkStopWhenDone() {
         val s = prefs.settings.value

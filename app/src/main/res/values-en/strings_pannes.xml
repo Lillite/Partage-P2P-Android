@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panne_pas_de_place">Not enough room</string>
+    <string name="panne_pas_de_place_texte">“%1$s” is %2$s and %3$s is left. The download starts, then waits for room.</string>
+</resources>

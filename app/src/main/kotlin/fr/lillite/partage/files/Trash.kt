@@ -1,11 +1,13 @@
 package fr.lillite.partage.files
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeKeepingTheRest
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -25,8 +27,17 @@ class Trash(private val root: File, private val days: () -> Int) {
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<Item>> = _items.asStateFlow()
 
-    private fun load(): List<Item> = runCatching { json.decodeFromString<List<Item>>(index.readText()) }.getOrDefault(emptyList())
-        .filter { File(dir, it.id).exists() }
+    private fun load(): List<Item> {
+        val raw = runCatching { index.readText() }.getOrNull()
+        val known = raw?.let { json.decodeKeepingTheRest(ListSerializer(Item.serializer()), it) }.orEmpty().filter { File(dir, it.id).exists() }
+        // A file whose line was lost (index damaged) still shows, under its number, and can come back.
+        val ids = known.map { it.id }.toSet()
+        val orphans = dir.listFiles().orEmpty().filter { it.name !in ids && ID.matches(it.name) }.map { f ->
+            Item(f.name, f.name, File(root, f.name).absolutePath, System.currentTimeMillis(), size(f), f.isDirectory)
+        }
+        if (orphans.isNotEmpty()) Journal.w(TAG, "${orphans.size} élément(s) retrouvé(s) sans leur nom d'origine")
+        return known + orphans
+    }
 
     private fun save(list: List<Item>) {
         _items.value = list
@@ -40,12 +51,16 @@ class Trash(private val root: File, private val days: () -> Int) {
         val id = System.currentTimeMillis().toString(36) + "-" + (1000..9999).random()
         val bytes = size(f)
         val target = File(dir, id)
+        // Its line first: killed right after the move, the app still knows where the file comes from
+        // (a line without its file is left out at the next start).
+        val before = _items.value
+        val item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory)
+        save(before + item)
         if (!f.renameTo(target)) {
+            save(before)
             Journal.w(TAG, "Déplacement dans la corbeille impossible : ${f.name}")
             return null
         }
-        val item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, target.isDirectory)
-        save(_items.value + item)
         Journal.i(TAG, "Mis à la corbeille : ${f.name}")
         return item
     }
@@ -89,6 +104,7 @@ class Trash(private val root: File, private val days: () -> Int) {
 
     companion object {
         private const val TAG = "Corbeille"
+        private val ID = Regex("[0-9a-z]+-\\d{4}")
         fun size(f: File): Long = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length()
     }
 }

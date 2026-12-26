@@ -328,29 +328,41 @@ internal class DownloadStore(private val dir: File) {
             .onFailure { Journal.w("eMule", "Enregistrement de l'historique impossible", it) }
     }
 
-    private fun historyLine(e: HistoryEntry) =
-        listOf(e.md4, escape(e.name), e.size, e.added, e.finished, e.category, escape(e.path)).joinToString("\t") + "\n"
-
-    private fun endsInMiddleOfLine(f: File): Boolean = f.length() > 0 &&
-        java.io.RandomAccessFile(f, "r").use { it.seek(f.length() - 1); it.read() != '\n'.code }
-
-    private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
-    private fun unescape(s: String) = buildString {
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            if (c == '\\' && i + 1 < s.length) {
-                append(when (s[i + 1]) { 't' -> '\t'; 'n' -> '\n'; else -> s[i + 1] })
-                i += 2
-            } else { append(c); i++ }
-        }
-    }
-
     companion object {
         /** A relative sub-folder without ".." or absolute parts. */
         fun safeFolder(f: String): String =
             f.replace('\\', '/').split('/').map { it.trim() }.filter { it.isNotEmpty() && it != "." && it != ".." }
                 .joinToString("/") { fr.lillite.partage.core.Links.safeName(it) }
+    }
+}
+
+private fun historyLine(e: HistoryEntry) =
+    listOf(e.md4, escape(e.name), e.size, e.added, e.finished, e.category, escape(e.path)).joinToString("\t") + "\n"
+
+private fun endsInMiddleOfLine(f: File): Boolean = f.length() > 0 &&
+    java.io.RandomAccessFile(f, "r").use {
+        it.seek(f.length() - 1)
+        it.read() != '\n'.code
+    }
+
+private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+private fun unescape(s: String) = buildString {
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '\\' && i + 1 < s.length) {
+            append(
+                when (s[i + 1]) {
+                    't' -> '\t'
+                    'n' -> '\n'
+                    else -> s[i + 1]
+                },
+            )
+            i += 2
+        } else {
+            append(c)
+            i++
+        }
     }
 }
 

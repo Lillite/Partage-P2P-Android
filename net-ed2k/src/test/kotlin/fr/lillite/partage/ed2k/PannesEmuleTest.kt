@@ -2,6 +2,19 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.ParsedLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -11,14 +24,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Test
 
 /**
  * An eMule download survives what happens to a phone: storage full, file gone, folder out of
@@ -35,7 +40,7 @@ class PannesEmuleTest {
         root.deleteRecursively()
     }
 
-    private fun freeTcp(a: String) = ServerSocket().use { it.bind(InetSocketAddress(a, 0)); it.localPort }
+    private fun freeTcp(a: String) = ServerSocket(0, 1, InetAddress.getByName(a)).use { it.localPort }
     private fun freeUdp(a: String) = DatagramSocket(InetSocketAddress(a, 0)).use { it.localPort }
 
     private fun engine(
@@ -48,14 +53,20 @@ class PannesEmuleTest {
         dataDir, folder, serverList = ServerList(File(dataDir, "server.met"), { emptyList() }), bundledNodes = { null },
         options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
         bindAddress = { InetAddress.getByName(address) }, downloadConfig = config,
-    ).also { it.freeSpaceOf = { free() }; engines += it }
+    ).also {
+        it.freeSpaceOf = { free() }
+        engines += it
+    }
 
     private fun link(name: String, hash: Int, size: Long = 1_048_576) =
         ParsedLink.Ed2kFile(ContentId.Ed2kHash("%032x".format(hash)), name, size, emptyList(), null)
 
     private fun waitFor(what: String, ms: Long = 20_000, detail: () -> Any? = { "" }, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) { if (ok()) return; Thread.sleep(50) }
+        while (System.currentTimeMillis() < end) {
+            if (ok()) return
+            Thread.sleep(50)
+        }
         throw AssertionError("$what : délai dépassé. ${detail()}")
     }
 
@@ -100,12 +111,32 @@ class PannesEmuleTest {
         Thread.sleep(11_000) // two checks (every 5 s)
         assertTrue("le téléchargement a repris alors qu'il ne reste plus un octet", e.diskFull)
         assertTrue(e.pausedForTest(id))
+        waitFor("raison affichée sur la ligne") { e.dl(id)?.error != null }
         // one more, added while the storage is full: it waits too
         val late = runBlocking { e.add(link("b.bin", 2)) }
         waitFor("ajout en attente de place", 12_000) { e.pausedForTest(late) }
         free = 10L shl 30
         waitFor("reprise avec l'espace") { !e.diskFull && !e.pausedForTest(id) && !e.pausedForTest(late) }
         assertEquals(DownloadStatus.ACTIVE, e.dl(id)?.status)
+        waitFor("plus d'avertissement") { e.dl(id)?.error == null }
+    }
+
+    /** A phone almost full (2.5 GB left, 2 GB kept): a small file downloads as usual, a big one is told at once. */
+    @Test fun onAnAlmostFullPhoneOnlyAFileThatCannotFitIsTold() {
+        val e = engine(free = { 2_560L shl 20 })
+        val told = java.util.concurrent.CopyOnWriteArrayList<Ed2kEvent.NoRoom>()
+        val scope = CoroutineScope(Dispatchers.Default)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { e.events.collect { if (it is Ed2kEvent.NoRoom) told += it } }
+        e.start()
+        val small = runBlocking { e.add(link("petit.bin", 3, 100L shl 20)) }
+        val big = runBlocking { e.add(link("grand.bin", 4, 4_000L shl 20)) }
+        waitFor("avertissement") { told.isNotEmpty() }
+        assertEquals(listOf("grand.bin"), told.map { it.name })
+        Thread.sleep(6_000) // one check of the free space
+        assertFalse(e.diskFull)
+        assertFalse(e.pausedForTest(small))
+        assertFalse(e.pausedForTest(big))
+        scope.cancel()
     }
 
     @Test fun aWriteErrorIsForgottenAndTheDownloadGoesOnOnceTheStorageWorksAgain() {
@@ -267,7 +298,10 @@ class PannesEmuleTest {
         e.start()
         val ids = (1..30).map { n -> runBlocking { e.add(link("f$n.bin", 100 + n)) } }
         // a pause asks for the resume data; the removal comes before the answer is read
-        ids.forEach { e.pause(it); e.remove(it, true) }
+        ids.forEach {
+            e.pause(it)
+            e.remove(it, true)
+        }
         Thread.sleep(1_500)
         assertEquals(emptyList<String>(), File(data, "resume").list().orEmpty().toList())
         e.stop()

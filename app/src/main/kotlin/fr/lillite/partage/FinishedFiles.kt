@@ -28,12 +28,31 @@ object FinishedFiles {
                         DocumentsContract.Document.MIME_TYPE_DIR, categoryFolder,
                     )?.let { DocumentsContract.getDocumentId(it) } ?: dirId
             }
-            val target = DocumentsContract.createDocument(
-                context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, dirId), mime(file.name), file.name,
-            ) ?: error("création impossible")
-            context.contentResolver.openOutputStream(target, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, dirId)
+            val r = context.contentResolver
+            copyWhole(
+                file.name,
+                create = { name -> DocumentsContract.createDocument(r, folder, mime(name), name) ?: error("création impossible") },
+                write = { to -> r.openOutputStream(to, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } } },
+                rename = { from, name -> DocumentsContract.renameDocument(r, from, name) },
+                delete = { DocumentsContract.deleteDocument(r, it) },
+            )
             Journal.i(TAG, "Copié dans le dossier choisi : ${file.name}")
         }.onFailure { Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}") }
+    }
+
+    /**
+     * The copy gets its final name only once whole: a full storage or a killed app never leaves a
+     * cut file that looks finished. A folder that cannot rename (some cloud apps) gets it directly,
+     * erased if it fails. The original stays in the downloads whatever happens.
+     */
+    internal fun <T : Any> copyWhole(name: String, create: (String) -> T, write: (T) -> Unit, rename: (T, String) -> Unit, delete: (T) -> Unit) {
+        val partial = create("$name.partiel")
+        runCatching { write(partial) }.onFailure { runCatching { delete(partial) }; throw it }
+        if (runCatching { rename(partial, name) }.isSuccess) return
+        runCatching { delete(partial) }
+        val direct = create(name)
+        runCatching { write(direct) }.onFailure { runCatching { delete(direct) }; throw it }
     }
 
     /** Document id of the sub-folder [name] of [parentId], if it exists. */
