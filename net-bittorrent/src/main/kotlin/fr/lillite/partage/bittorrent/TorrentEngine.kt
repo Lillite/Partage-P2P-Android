@@ -3220,6 +3220,15 @@ class TorrentEngine(
         return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
     }
 
+    /** The paths of the biggest files of [h] ([BtHistoryEntry.MAX_LEFT] at most), renames included. */
+    private fun biggestPathsOf(h: TorrentHandle): List<String> {
+        val fs = h.torrentFile()?.files() ?: return emptyList()
+        val names = namesOf(h, fs)
+        val save = h.savePath()
+        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.sortedByDescending { fs.fileSize(it) }
+            .take(BtHistoryEntry.MAX_LEFT).map { File(names.path(it, save)).absolutePath }
+    }
+
     /**
      * Every path a torrent of the list uses on disk, renames included, whether it is paused, waiting
      * for its tunnels or still being restored. Null when it cannot be told (BitTorrent stopped, a
@@ -3249,11 +3258,16 @@ class TorrentEngine(
         if (ec.value() != 0) return emptySet()
         val save = File(atp.save_path?.ifEmpty { null } ?: downloadDir.absolutePath)
         val ti = atp.ti_ptr() ?: return setOfNotNull(atp.name?.ifBlank { null }?.let { File(save, it).absolutePath })
-        val fs = org.libtorrent4j.TorrentInfo(ti).files()
-        val renamed = atp.get_renamed_files()
-        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { i ->
-            val name = renamed[i] ?: fs.filePath(i)
-            (File(name).takeIf { it.isAbsolute } ?: File(save, name)).absolutePath
+        try {
+            val fs = org.libtorrent4j.TorrentInfo(ti).files()
+            val renamed = atp.get_renamed_files()
+            return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { i ->
+                val name = renamed[i] ?: fs.filePath(i)
+                (File(name).takeIf { it.isAbsolute } ?: File(save, name)).absolutePath
+            }
+        } finally {
+            // [ti] is the memory of [atp], which nothing else names any more: not freed before this point
+            java.lang.ref.Reference.reachabilityFence(atp)
         }
     }
 
@@ -3334,10 +3348,7 @@ class TorrentEngine(
         if (kept) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
         val wipe = deleteFiles && !kept
         Journal.i(TAG, "Suppression de $id" + if (wipe) " avec les fichiers" else "")
-        if (id !in fetching) runCatching {
-            val st = runCatching { h.status() }.getOrNull()
-            history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), st?.allTimeUpload() ?: -1, st?.allTimeDownload() ?: -1)
-        }
+        if (id !in fetching) noteRemoval(id, h, wipe)
         removeFromSession(id, h, wipe)
         File(resumeDir, "$id.resume").delete()
         peerSpeeds.forget(id)
@@ -3351,6 +3362,15 @@ class TorrentEngine(
         // lot 3b: what the automation kept about this torrent
         healthCache.remove(id); ownLimits.remove(id); shared.remove(id); smartForced.remove(id)
         lastReplies.keys.removeIf { it.startsWith("$id|") }
+    }
+
+    /** The history keeps its .torrent, its totals and, unless they go with it ([wipe]), the files it leaves. */
+    private fun noteRemoval(id: String, h: TorrentHandle, wipe: Boolean) {
+        runCatching {
+            val st = runCatching { h.status() }.getOrNull()
+            val left = if (wipe || meta[id].inPlace) emptyList() else runCatching { biggestPathsOf(h) }.getOrDefault(emptyList())
+            history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), st?.allTimeUpload() ?: -1, st?.allTimeDownload() ?: -1, left)
+        }
     }
 
     /** Out of its session (the main one, or its anonymous one, LH-14), with its files only when [wipe]. */

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.widget.Toast
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.i18n.appText
+import java.io.File
 
 /**
  * Copies and shares a text of any length. Android passes the clipboard and the share sheet through
@@ -17,6 +18,9 @@ import fr.lillite.partage.i18n.appText
 object TextOut {
     /** Two bytes per character, and the share sheet holds the text twice: 400 KB at most. */
     const val MAX_CHARS = 100_000
+
+    private const val PREFIX = "texte-partage-p2p-"
+    private const val KEEP_MS = 3_600_000L
 
     fun fits(text: String): Boolean = text.length <= MAX_CHARS
 
@@ -42,7 +46,12 @@ object TextOut {
     }
 
     private fun shareAsFile(ctx: Context, title: String, text: String) {
-        val said = runCatching { Diagnostic.shareText(ctx, text, "texte-partage-p2p.txt", title) }
+        val said = runCatching {
+            val now = System.currentTimeMillis()
+            // one file per share: the application chosen before may still be reading its own
+            File(ctx.cacheDir, "partage").listFiles { f -> f.name.startsWith(PREFIX) && now - f.lastModified() > KEEP_MS }?.forEach { it.delete() }
+            Diagnostic.shareText(ctx, text, "$PREFIX$now.txt", title)
+        }
             .onFailure { Journal.w("Appli", "Texte trop long, fichier non partagé", it) }
             .fold({ R.string.texte_long_fichier }, { R.string.texte_long_echec })
         Toast.makeText(ctx, appText(said), Toast.LENGTH_LONG).show()

@@ -100,4 +100,24 @@ class TorrentHistoryTest {
         assertTrue(history().entries.value.isEmpty())
         assertTrue(File(dir, "historique-bt.json.illisible").isFile)
     }
+
+    @Test fun onlyFilesTheAppDownloadedAreNotedAsLeft() {
+        val h = history()
+        val left = listOf("/dl/film.mkv")
+        fun leftBy(origin: TorrentOrigin, downloaded: Long): List<String> {
+            val id = origin.name.padEnd(40, 'a') + downloaded
+            h.recordAdd(BtHistoryEntry(id = id, origin = origin))
+            h.recordRemoved(id, null, downloaded = downloaded, left = left)
+            return h[id]!!.left
+        }
+        assertEquals(left, leftBy(TorrentOrigin.SEARCH, 10))
+        assertEquals("rien reçu : les fichiers étaient déjà là", emptyList<String>(), leftBy(TorrentOrigin.FILE, 0))
+        assertEquals(emptyList<String>(), leftBy(TorrentOrigin.CREATED, 10))
+        assertEquals(emptyList<String>(), leftBy(TorrentOrigin.CROSS_SEED, 10))
+        assertEquals(emptyList<String>(), leftBy(TorrentOrigin.IMPORT, 10))
+        // ajouté de nouveau : ses fichiers servent
+        val id = TorrentOrigin.SEARCH.name.padEnd(40, 'a') + 10
+        h.recordAdd(BtHistoryEntry(id = id))
+        assertEquals(emptyList<String>(), h[id]!!.left)
+    }
 }

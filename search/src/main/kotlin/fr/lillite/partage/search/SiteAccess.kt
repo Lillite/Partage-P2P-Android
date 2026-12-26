@@ -35,7 +35,6 @@ object SiteAccess {
     /** Sites with a pass, for the settings screen. */
     val sites: StateFlow<List<Pass>> = _sites.asStateFlow()
 
-    private var file: File? = null
     private var seal: (ByteArray) -> ByteArray = { it }
     private var open: (ByteArray) -> ByteArray = { it }
 
@@ -44,7 +43,6 @@ object SiteAccess {
      * logged-in site are as good as its password.
      */
     fun init(file: File, seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
-        this.file = file
         this.seal = seal
         this.open = open
         sealed = SealedFile(file, TAG).also { s -> s.read(::decode)?.forEach { passes[it.host] = it } }
@@ -63,6 +61,10 @@ object SiteAccess {
 
     /** The pass for [host] or one of its parent domains. */
     fun pass(host: String): Pass? {
+        sealed?.retrySometimes(::decode)?.let { l ->
+            l.forEach { passes.putIfAbsent(it.host, it) }
+            publish()
+        }
         var h = key(host)
         while (true) {
             passes[h]?.let { return it }
@@ -98,13 +100,10 @@ object SiteAccess {
 
     private fun persist() {
         publish()
-        val f = file ?: return
+        val s = sealed ?: return
         runCatching {
-            sealed?.beforeWrite()
             val text = PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList())
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeBytes(seal(text.toByteArray(Charsets.UTF_8)))
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            s.replace(seal(text.toByteArray(Charsets.UTF_8)))
         }.onFailure { Journal.w(TAG, "Accès aux sites non enregistrés : ${it.message}") }
     }
 

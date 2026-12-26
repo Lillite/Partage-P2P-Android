@@ -229,8 +229,10 @@ class TriblerHost(
         if (file.isFile) Journal.w("Tribler", "Clé Tribler illisible : une nouvelle est tirée")
         val k = Ipv8PrivateKey.generate()
         runCatching {
+            // sealed first: with the Keystore still failing, the old key stays where it is
+            val bytes = sealer?.seal(k.bin) ?: k.bin
             check(PrivateStore.keepUnreadable(file)) { "ancienne clé illisible, gardée" }
-            file.writeBytesAtomically(sealer?.seal(k.bin) ?: k.bin)
+            file.writeBytesAtomically(bytes)
         }.onFailure { Journal.w("Tribler", "Clé Tribler non enregistrée", it) }
         return k
     }

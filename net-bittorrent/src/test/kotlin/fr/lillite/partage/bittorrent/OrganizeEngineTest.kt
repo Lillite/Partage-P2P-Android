@@ -78,6 +78,12 @@ class OrganizeEngineTest {
             assertEquals(id, org.libtorrent4j.TorrentInfo(File(copies, "pack.torrent").readBytes()).infoHashes().best.toHex())
             // the list of torrents is refreshed by the status poll: the move to the final folder shows there a moment later
             waitFor(10, state) { File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath == dl.absolutePath }
+            // « Restes inutilisés »: what was downloaded and left is noted where it really is; a seeded own file never is
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left
+            assertTrue(left.toString(), left.containsAll(listOf(File(dl, "pack/a.bin").absolutePath, File(dl, "pack/b.bin").absolutePath)))
+            seeder.remove(id, deleteFiles = false)
+            assertEquals(emptyList<String>(), seeder.history[id]!!.left)
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()

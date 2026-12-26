@@ -3,7 +3,6 @@ package fr.lillite.partage.search
 import fr.lillite.partage.search.cardigann.CardigannCatalog
 import fr.lillite.partage.search.media.MediaKeys
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -13,9 +12,12 @@ class SealedKeysTest {
     private val dir: File = Files.createTempDirectory("cles").toFile()
     private var down = false
 
-    private fun seal(b: ByteArray) = ByteArray(b.size) { (b[it].toInt() xor 0x5a).toByte() }
+    private fun mask(b: ByteArray) = ByteArray(b.size) { (b[it].toInt() xor 0x5a).toByte() }
 
-    private fun open(b: ByteArray) = if (down) error("Keystore occupé") else seal(b)
+    /** En panne, le Keystore ne scelle pas plus qu'il n'ouvre. */
+    private fun seal(b: ByteArray) = if (down) error("Keystore occupé") else mask(b)
+
+    private fun open(b: ByteArray) = if (down) error("Keystore occupé") else mask(b)
 
     /** Lancement pendant la panne, puis retour à la normale. */
     private fun <T> startedWhileDown(start: () -> T): T {
@@ -27,9 +29,17 @@ class SealedKeysTest {
         fun keys() = MediaKeys(File(dir, "cles-medias.bin")).apply { init(::seal, ::open) }
         keys().set("tmdb", "ancienne")
         val k = startedWhileDown { keys() }
-        assertNull(k["tmdb"])
+        assertEquals("relue dès que possible", "ancienne", k["tmdb"])
         k.set("tvdb", "neuve")
         assertEquals(mapOf("tmdb" to "ancienne", "tvdb" to "neuve"), keys().keys.value)
+    }
+
+    @Test fun aWriteDuringTheErrorLeavesTheFileAlone() {
+        fun keys() = MediaKeys(File(dir, "cles-medias.bin")).apply { init(::seal, ::open) }
+        keys().set("tmdb", "ancienne")
+        startedWhileDown { keys().apply { set("tvdb", "perdue") } }
+        assertEquals("ancienne", keys()["tmdb"])
+        assertEquals(listOf("cles-medias.bin"), dir.list()!!.toList())
     }
 
     @Test fun siteKeysSurvive() {

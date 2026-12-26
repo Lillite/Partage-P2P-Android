@@ -28,18 +28,17 @@ class MediaKeys(private val file: File) {
 
     private fun decode(raw: ByteArray): Map<String, String> = Json.decodeFromString(SER, String(open(raw), Charsets.UTF_8))
 
-    operator fun get(key: String): String? = _keys.value[key]?.takeIf { it.isNotBlank() }
+    operator fun get(key: String): String? {
+        synchronized(this) { sealed.retrySometimes(::decode)?.let { _keys.value = it + _keys.value } }
+        return _keys.value[key]?.takeIf { it.isNotBlank() }
+    }
 
     /** Blank removes the key. */
     fun set(key: String, value: String?) = synchronized(this) {
         sealed.retry(::decode)?.let { _keys.value = it + _keys.value }
         _keys.value = if (value.isNullOrBlank()) _keys.value - key else _keys.value + (key to value.trim())
         runCatching {
-            sealed.beforeWrite()
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(seal(Json.encodeToString(SER, _keys.value).toByteArray(Charsets.UTF_8)))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            sealed.replace(seal(Json.encodeToString(SER, _keys.value).toByteArray(Charsets.UTF_8)))
         }.onFailure { Journal.w("Médias", "Clés non enregistrées : ${it.message}") }
     }
 

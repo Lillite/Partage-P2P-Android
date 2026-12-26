@@ -1,7 +1,6 @@
 package fr.lillite.partage.irc
 
 import fr.lillite.partage.bittorrent.i2p.Bencode
-import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.ed2k.SecretSealer
 import java.io.File
@@ -49,8 +48,7 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
     private fun list(raw: ByteArray): List<*> = Bencode.decode(sealer.open(raw)) as List<*>
 
     private fun write() {
-        sealed.beforeWrite()
-        file.writeBytesAtomically(sealer.seal(Bencode.encode(feeds.values.map(::encode))))
+        sealed.replace(sealer.seal(Bencode.encode(feeds.values.map(::encode))))
     }
 
     companion object {

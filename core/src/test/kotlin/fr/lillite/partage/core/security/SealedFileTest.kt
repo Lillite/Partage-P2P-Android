@@ -21,7 +21,8 @@ class SealedFileTest {
         file.writeText("clés")
         assertEquals("clés", s.read(::open))
         assertNull(s.retry(::open))
-        s.beforeWrite()
+        s.replace("neuves".toByteArray())
+        assertEquals("neuves", file.readText())
         assertEquals(listOf("cles.bin"), dir.list()!!.toList())
     }
 
@@ -34,8 +35,18 @@ class SealedFileTest {
         down = false
         assertEquals("clés", s.retry(::open))
         assertNull("déjà rendu", s.retry(::open))
-        s.beforeWrite()
         assertEquals("clés", file.readText())
+    }
+
+    @Test fun aReaderDoesNotTryAgainEveryTime() {
+        file.writeText("clés")
+        down = true
+        val s = SealedFile(file, "Test")
+        s.read(::open)
+        assertNull(s.retrySometimes(::open))
+        down = false
+        assertNull("trop tôt", s.retrySometimes(::open))
+        assertEquals("une écriture n'attend pas", "clés", s.retry(::open))
     }
 
     @Test fun aLastingErrorPutsTheFileAside() {
@@ -43,9 +54,8 @@ class SealedFileTest {
         down = true
         val s = SealedFile(file, "Test")
         s.read(::open)
-        s.beforeWrite()
-        file.writeText("neuves")
-        s.beforeWrite()
+        s.replace("neuves".toByteArray())
+        s.replace("neuves".toByteArray())
         assertEquals("neuves", file.readText())
         assertArrayEquals("clés".toByteArray(), dir.listFiles()!!.single { it.name.startsWith("cles.bin.illisible") }.readBytes())
     }

@@ -147,11 +147,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val s = seal ?: return
         readSecretsAgain()
         runCatching {
-            sealed.beforeWrite()
-            secretsFile.parentFile?.mkdirs()
-            val tmp = File(secretsFile.path + ".tmp")
-            tmp.writeBytes(s(json.encodeToString(SECRETS, HashMap(secrets)).toByteArray(Charsets.UTF_8)))
-            tmp.renameTo(secretsFile)
+            sealed.replace(s(json.encodeToString(SECRETS, HashMap(secrets)).toByteArray(Charsets.UTF_8)))
         }.onFailure { fr.lillite.partage.core.Journal.w("RSS", "Adresses des flux privés non enregistrées : ${it.javaClass.simpleName}") }
     }
 

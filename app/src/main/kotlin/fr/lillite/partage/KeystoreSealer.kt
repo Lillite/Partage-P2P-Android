@@ -14,9 +14,10 @@ import javax.crypto.spec.GCMParameterSpec
  * secure hardware). Sealed data: 12-byte IV, then the ciphertext and its tag.
  */
 class KeystoreSealer(private val alias: String = "partage-emule-identite") : SecretSealer {
+    private fun existingKey(): SecretKey? = KeyStore.getInstance(STORE).apply { load(null) }.getKey(alias, null) as? SecretKey
+
     private fun key(): SecretKey {
-        val ks = KeyStore.getInstance(STORE).apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        existingKey()?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
         gen.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -35,8 +36,10 @@ class KeystoreSealer(private val alias: String = "partage-emule-identite") : Sec
 
     override fun open(sealed: ByteArray): ByteArray {
         require(sealed.size > IV + 16) { "Données scellées trop courtes" }
+        // never a new key here: it could not open anything, and would replace the one that can
+        val key = checkNotNull(existingKey()) { "Clé absente du Keystore" }
         val c = Cipher.getInstance(TRANSFORM)
-        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
+        c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, IV))
         return c.doFinal(sealed, IV, sealed.size - IV)
     }
 

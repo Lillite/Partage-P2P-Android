@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="nettoyage_bittorrent_arrete">BitTorrent est arrêté : démarre-le pour savoir quels fichiers de son dossier ne servent plus.</string>
+    <string name="nettoyage_bittorrent_arrete">BitTorrent est arrêté ou pas encore prêt : ses fichiers inutilisés ne peuvent pas être listés pour l\'instant.</string>
 </resources>

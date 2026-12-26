@@ -3,7 +3,6 @@ package fr.lillite.partage.chat
 import fr.lillite.partage.bittorrent.i2p.Bencode
 import fr.lillite.partage.bittorrent.vuze.chat.ChatPayload
 import fr.lillite.partage.bittorrent.vuze.chat.VuzeChat
-import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.ed2k.SecretSealer
 import java.io.File
@@ -85,13 +84,12 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
     private fun map(raw: ByteArray): Map<*, *> = Bencode.decode(sealer.open(raw)) as Map<*, *>
 
     private fun write() {
-        sealed.beforeWrite()
         val m = mapOf(
             "i" to ids.map { (k, v) -> listOf(k, v) },
             "n" to nicks.map { (k, v) -> listOf(k, v) },
             "r" to rooms.toList(),
             "b" to blocked.toList(),
         )
-        file.writeBytesAtomically(sealer.seal(Bencode.encode(m)))
+        sealed.replace(sealer.seal(Bencode.encode(m)))
     }
 }

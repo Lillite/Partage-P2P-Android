@@ -1,6 +1,6 @@
 ## 2026-12-26
 # Safe cleaning, keys kept, long texts
-- Unused leftovers: only files left by a torrent removed from the list are offered. Your own files in the Download folder, the eMule folder, renamed files and those of torrents still in the list no longer are
+- Unused leftovers: in the BitTorrent folder, only files downloaded by a torrent you removed from the list (from this version on) are offered, even sorted or renamed. Your own files in the Download folder, the eMule folder and the files of torrents still in the list no longer are
 - BitTorrent stopped: none of its files is offered for cleaning, and the screen says so
 - Site keys, private feed addresses, IRC sources and rooms: a passing error of Android's protected storage no longer erases them
 - Copying or sharing a very long text (log, conversation, list of links) no longer closes the app: it is shared as a file
