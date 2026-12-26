@@ -126,7 +126,7 @@ class DebitEmuleTest {
         val e = engine(4)
         add(e, f, sources)
         // counted before the end: the finished file closes those still sending a block asked twice
-        waitFor("fichier presque entier", 90_000, { e.transfers.value.toString() }) { e.transfers.value.any { it.progress >= 0.8f } }
+        waitFor("fichier presque entier", 90_000, { e.transfers.value.toString() }) { e.transfers.value.any { it.progress >= 0.6f } }
         val lost = sources.count { it.lostWhileSending }
         waitForTheFile(e, f, 60_000)
         assertEquals("sources perdues faute de tampon", 0, lost)

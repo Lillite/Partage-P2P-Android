@@ -85,7 +85,7 @@ class AutoUpload(
         // a few readings in a row: one slow moment does not end the download
         slowDownloads = if (download < DOWNLOADING) slowDownloads + 1 else 0
         if (holding && (now >= holdUntil || extra > holdExtra + 2 * highDelta || slowDownloads >= 3)) holdUntil = 0
-        atFloor = if (!holding && extra > highDelta && limit == floor && download >= DOWNLOADING) atFloor + 1 else 0
+        atFloor = if (!holding && extra > highDelta && limit in 1..floor * 5 / 4 && download >= DOWNLOADING) atFloor + 1 else 0
         if (extra <= highDelta) {
             choked.clear()
             if (!holding) holdMs = HOLD_MS
