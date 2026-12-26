@@ -103,6 +103,24 @@ class SamUdpLink(
 }
 
 /**
+ * When each torrent was last announced on the I2P DHT. Announces are made under our destination:
+ * a new one (the router restarted) makes every torrent due at once, or the other nodes would keep
+ * pointing to the old destination, which no longer answers, for up to [intervalMs].
+ */
+internal class AnnounceClock(private val intervalMs: Long) {
+    private val last = ConcurrentHashMap<String, Long>()
+
+    fun due(id: String, now: Long): Boolean = now - (last[id] ?: Long.MIN_VALUE / 2) >= intervalMs
+
+    fun mark(id: String, now: Long) { last[id] = now }
+
+    /** Forgets the torrents no longer here. */
+    fun keepOnly(ids: Set<String>) { last.keys.retainAll(ids) }
+
+    fun newDestination() = last.clear()
+}
+
+/**
  * Runs the I2P DHT next to libtorrent's I2P session: opens the forward ports, hands their
  * numbers to libtorrent (datagram subsessions of patch 0004), starts the DHT once the session has
  * a destination, feeds it the DHT ports learned from peers, and looks up and announces the public
@@ -144,7 +162,7 @@ class I2pDhtService(
     private val peerId: ByteArray by lazy { host.peerId() }
     private var link: SamUdpLink? = null
     private var jobs: List<Job> = emptyList()
-    private val lastRun = ConcurrentHashMap<String, Long>()
+    private val announces = AnnounceClock(ANNOUNCE_INTERVAL)
     private val running = ConcurrentHashMap.newKeySet<String>()
     private val lookups = Semaphore(3)
     @Volatile private var found = 0
@@ -221,6 +239,9 @@ class I2pDhtService(
                 d = runCatching { I2pDht(l, dest, port) }.getOrNull() ?: continue
                 runCatching { if (nodesFile.isFile) d.import(nodesFile.readBytes()) }
                 dht = d
+                // a new destination (the router restarted): the torrents are announced under it at
+                // once, not after the 15 min left of the old one's announces
+                announces.newDestination()
                 Journal.i(TAG, "DHT I2P démarrée, ${d.stats().nodes} nœud(s) connu(s)")
                 // saved nodes may be gone: ping a few, the replies refill the table
                 d.knownNodes().sortedByDescending { it.lastSeen }.take(16).forEach { d.addNodeHint(it.hash, it.port, it.dest) }
@@ -241,8 +262,8 @@ class I2pDhtService(
             if (d.stats().nodes == 0) continue
             val now = System.currentTimeMillis()
             for ((id, ih, seed) in runCatching { host.torrents() }.getOrDefault(emptyList())) {
-                if (now - (lastRun[id] ?: 0L) < ANNOUNCE_INTERVAL || !running.add(id)) continue
-                lastRun[id] = now
+                if (!announces.due(id, now) || !running.add(id)) continue
+                announces.mark(id, now)
                 scope.launch {
                     try {
                         lookups.withPermit {
@@ -255,7 +276,7 @@ class I2pDhtService(
                     } finally { running.remove(id) }
                 }
             }
-            lastRun.keys.retainAll(runCatching { host.torrents().map { it.first }.toSet() }.getOrDefault(lastRun.keys.toSet()))
+            runCatching { host.torrents().map { it.first }.toSet() }.onSuccess(announces::keepOnly)
         }
     }
 

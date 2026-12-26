@@ -79,14 +79,26 @@ data class I2pStatus(
     /** CX-56: i2pd's RouterStatus in IPv4 (the box's forwarding) and in IPv6: [OK], [FIREWALLED] or [UNKNOWN]. */
     val statusV4: Int = UNKNOWN,
     val statusV6: Int = UNKNOWN,
+    /** i2pd's RouterError: [ERROR_NONE], [ERROR_OFFLINE] (told by the app that the phone has no network)… */
+    val error: Int = ERROR_NONE,
+    /** The app has told the router that the phone has no network ([I2pRouter.setOnline]): it sends nothing. */
+    val offline: Boolean = false,
 ) {
     /** Ready for torrents: the SAM bridge answers and tunnels exist both ways. */
     val ready: Boolean get() = samReady && inboundTunnels > 0 && outboundTunnels > 0
+
+    /** The phone's clock is too far from the routers' time: I2P refuses it until the clock is right. */
+    val clockSkew: Boolean get() = error == ERROR_CLOCK_SKEW
 
     companion object {
         const val OK = 0
         const val FIREWALLED = 1
         const val UNKNOWN = 2
+
+        /** RouterError of i2pd (RouterContext.h): none, clock skew, offline, symmetric NAT, full cone NAT, no descriptors. */
+        const val ERROR_NONE = 0
+        const val ERROR_CLOCK_SKEW = 1
+        const val ERROR_OFFLINE = 2
 
         /** RouterStatus of i2pd: 0 OK, 1 firewalled, 2 unknown, 3 proxy, 4 mesh. */
         fun from(v: LongArray) = I2pStatus(
@@ -95,7 +107,7 @@ data class I2pStatus(
             inboundTunnels = v[6].toInt(), outboundTunnels = v[7].toInt(), transitTunnels = v[8].toInt(),
             tunnelSuccessPercent = v[9].toInt(), knownRouters = v[10].toInt(), samReady = v[11] != 0L,
             received = v[12], sent = v[13],
-            statusV4 = v[0].toInt(), statusV6 = v[1].toInt(),
+            statusV4 = v[0].toInt(), statusV6 = v[1].toInt(), error = v[2].toInt(),
         )
     }
 }
@@ -153,6 +165,8 @@ object I2pRouter {
                     lastError = r
                     if (r == null) {
                         running = true
+                        // the network was lost while i2pd started: said now (i2pd starts online)
+                        if (!wantOnline) runCatching { I2pdNative.setOnline(false) }
                         // a stop asked while starting is done now, and said to the caller
                         if (stopWhenStarted) { stopLocked(); r = STOPPED }
                     }
@@ -193,10 +207,39 @@ object I2pRouter {
         running = false
     }
 
+    /**
+     * Whether the phone has a network, as i2pd's Android app tells it: offline, i2pd sends nothing
+     * and stops judging the routers it cannot reach (it would forget most of them during a network
+     * loss); online again, it tests its addresses and reachability anew. Kept for a router still
+     * starting and given to it once it runs.
+     */
+    fun setOnline(online: Boolean) {
+        synchronized(lock) {
+            wantOnline = online
+            if (running) I2pdNative.setOnline(online)
+        }
+    }
+
+    /**
+     * After the phone moved to another network: i2pd tests its new addresses and reachability at
+     * once (offline then online again), instead of keeping those of the old network for an hour.
+     */
+    fun networkChanged() {
+        synchronized(lock) {
+            wantOnline = true
+            if (!running) return
+            I2pdNative.setOnline(false)
+            I2pdNative.setOnline(true)
+        }
+    }
+
+    /** What the app last said of the network; given to the router when its start ends. */
+    @Volatile private var wantOnline = true
+
     fun status(): I2pStatus? {
         if (!running) return null
         val v = LongArray(14)
-        return if (I2pdNative.status(v)) I2pStatus.from(v) else null
+        return if (I2pdNative.status(v)) I2pStatus.from(v).copy(offline = !wantOnline) else null
     }
 
     /** True when a SAM bridge answers on [port] (built-in router or another I2P app). */

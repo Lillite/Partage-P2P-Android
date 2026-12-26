@@ -230,6 +230,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                engines.onNetworkLost()
                 runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })

@@ -26,6 +26,15 @@ class I2pService : Service() {
      */
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (code == CODE_NETWORK) {
+                // the app's view of the network (the router's process has no callback of its own)
+                when (data.readInt()) {
+                    NETWORK_LOST -> I2pRouter.setOnline(false)
+                    NETWORK_CHANGED -> I2pRouter.networkChanged()
+                    else -> I2pRouter.setOnline(true)
+                }
+                return true
+            }
             if (code != CODE_STATUS || reply == null) return super.onTransact(code, data, reply, flags)
             reply.writeString(startError)
             reply.writeLongArray(fr.lillite.partage.networks.I2pStatusCodec.encode(runCatching { I2pRouter.status() }.getOrNull()))
@@ -92,5 +101,11 @@ class I2pService : Service() {
 
         /** Binder transaction that reads the router's state (first user code). */
         const val CODE_STATUS = IBinder.FIRST_CALL_TRANSACTION
+
+        /** Binder transaction that says the phone's network: [NETWORK_UP], [NETWORK_LOST] or [NETWORK_CHANGED]. */
+        const val CODE_NETWORK = IBinder.FIRST_CALL_TRANSACTION + 1
+        const val NETWORK_UP = 0
+        const val NETWORK_LOST = 1
+        const val NETWORK_CHANGED = 2
     }
 }

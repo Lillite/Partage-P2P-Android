@@ -1,0 +1,7 @@
+## 2026-12-26
+# I2P plus stable
+- Le routeur I2P intégré sait maintenant quand le téléphone perd son réseau : il se met en pause au lieu d'oublier la plupart des routeurs qu'il connaît, et reprend plus vite au retour du réseau.
+- Après un passage du Wi-Fi aux données mobiles (ou l'inverse), le routeur teste aussitôt sa nouvelle adresse au lieu de garder celle de l'ancien réseau.
+- Avec la coupure générale du VPN, le routeur I2P s'arrête lui aussi pendant la coupure et repart au retour du VPN.
+- Après un redémarrage du routeur, la DHT I2P annonce de nouveau les torrents tout de suite, sans attendre 15 minutes.
+- La recherche, Réglages › BitTorrent › Sécurité et « Tous les réseaux » disent où en est le routeur quand il est lent (tunnels en construction, routeurs connus, pas de réseau, horloge du téléphone refusée) ; « Prêt » n'apparaît plus avant que les tunnels existent.

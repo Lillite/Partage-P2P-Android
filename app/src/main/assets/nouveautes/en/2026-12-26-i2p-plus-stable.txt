@@ -1,0 +1,7 @@
+## 2026-12-26
+# Steadier I2P
+- The built-in I2P router now knows when the phone loses its network: it pauses instead of forgetting most of the routers it knows, and recovers faster when the network is back.
+- After moving from Wi-Fi to mobile data (or back), the router tests its new address at once instead of keeping the old network's.
+- With the VPN kill switch, the I2P router stops too while the VPN is down and starts again when it is back.
+- After the router restarts, the I2P DHT announces the torrents again at once, without waiting 15 minutes.
+- Search, Settings › BitTorrent › Security and "All networks" say where the router stands when it is slow (tunnels being built, routers known, no network, phone clock refused); "Ready" no longer shows before the tunnels exist.

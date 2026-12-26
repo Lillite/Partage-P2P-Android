@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where the built-in I2P router stands when it is not ready yet (search, BitTorrent › Security, All networks) -->
+    <string name="i2p_etat_hors_ligne">paused: the phone has no network, the router resumes with the next one</string>
+    <string name="i2p_etat_horloge">the phone\'s clock is off and the I2P network refuses it: turn on automatic date and time</string>
+    <string name="i2p_etat_tunnels">the router is building its tunnels (%1$d inbound, %2$d outbound, %3$d routers known)</string>
+    <plurals name="recherche_i2p_routeur_pas_pret">
+        <item quantity="one">%1$d I2P search site is waiting for the router: %2$s. It will answer as soon as the router is ready.</item>
+        <item quantity="other">%1$d I2P search sites are waiting for the router: %2$s. They will answer as soon as the router is ready.</item>
+    </plurals>
+</resources>

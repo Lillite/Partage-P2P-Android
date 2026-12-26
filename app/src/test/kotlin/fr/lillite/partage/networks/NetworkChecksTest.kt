@@ -212,5 +212,9 @@ class NetworkChecksTest {
         val walled = st.copy(networkOk = true, statusV4 = I2pStatus.FIREWALLED, statusV6 = I2pStatus.OK)
         assertEquals(walled, I2pStatusCodec.decode(I2pStatusCodec.encode(walled)))
         assertEquals(I2pStatus.UNKNOWN, I2pStatusCodec.decode(I2pStatusCodec.encode(walled).copyOf(12))?.statusV4)
+        // the router's error and the network said to it cross too; a router of an older build reads as fine
+        val off = st.copy(error = I2pStatus.ERROR_OFFLINE, offline = true)
+        assertEquals(off, I2pStatusCodec.decode(I2pStatusCodec.encode(off)))
+        assertEquals(st, I2pStatusCodec.decode(I2pStatusCodec.encode(off).copyOf(14)))
     }
 }
