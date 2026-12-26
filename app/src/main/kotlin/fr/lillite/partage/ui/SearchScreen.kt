@@ -1180,7 +1180,7 @@ private fun I2pSearchNotice(vm: MainViewModel, on: Boolean, keys: List<Any?>) {
     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("i2p-recherche-etat"), shape = MaterialTheme.shapes.small) {
         Text(
             // a router that runs but is not ready yet: where it stands, so that slow sites are not taken for dead ones
-            if (reachable) androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.recherche_i2p_routeur_pas_pret, count, count, progress)
+            if (reachable && progress != null) androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.recherche_i2p_routeur_pas_pret, count, count, progress)
             else androidx.compose.ui.res.pluralStringResource(fr.lillite.partage.R.plurals.recherche_i2p_sans_routeur, count, count),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

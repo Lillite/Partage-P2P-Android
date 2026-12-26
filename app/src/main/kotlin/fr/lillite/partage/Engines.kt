@@ -1394,7 +1394,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     @Synchronized fun applyI2p() {
         val bt = btSettings()
-        val want = fr.lillite.partage.networks.I2pRules.routerWanted(started, prefs.settings.value.bittorrent, bt.i2pBuiltIn, killSwitchReason())
+        val want = fr.lillite.partage.networks.I2pRules.routerWanted(started, prefs.settings.value.bittorrent, bt.i2pBuiltIn, killSwitchReason(), anyNetwork())
         val config = i2pWanted(bt, want)
         if (i2pConnection != null && (!want || config != i2pConfig)) {
             Journal.i("I2P", "Arrêt du routeur I2P intégré")
@@ -1820,7 +1820,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // a refused start counts only while the router is still wanted
         val wanted = started && prefs.settings.value.bittorrent && prefs.settings.value.bt?.i2pBuiltIn == true
         val b = i2pBinder
+        // held by the VPN kill switch: said as such, not « starting »
+        val held = if (wanted && i2pConnection == null) killSwitchReason()?.takeIf { anyNetwork() } else null
         return when {
+            held != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = held)
             wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
             i2pConnection == null -> null
             b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
@@ -1934,6 +1937,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * Android validates the new network; a burst of callbacks gives a single recovery.
      */
     private val networkDebouncer = fr.lillite.partage.core.net.NetworkChangeDebouncer(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+        // a new network is a network, networks running or not (a router started later must not start offline)
+        phoneOnline = true
         if (!started) return@NetworkChangeDebouncer
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
@@ -1950,13 +1955,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         networkChangedAt = android.os.SystemClock.elapsedRealtime()
         // the I2P router tests its addresses and reachability on the new network at once
-        phoneOnline = true
         tellI2pNetwork(I2pService.NETWORK_CHANGED)
         scheduleAutoPortTest()
     }
 
+    /** True when the phone has a network at all (a kill switch with no network at all leaks nothing). */
+    private fun anyNetwork(): Boolean = phoneOnline && runCatching { context.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null }.getOrDefault(true)
+
     /** What the default network callback said last: false between a loss and the next network. */
     @Volatile private var phoneOnline = true
+
+    private val i2pNetworkWriter = Dispatchers.IO.limitedParallelism(1)
 
     /**
      * Says the phone's network to the built-in I2P router (its process has no callback of its own),
@@ -1964,11 +1973,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * network loss, and keeps the addresses of the old network after a switch.
      */
     private fun tellI2pNetwork(what: Int) {
-        val b = i2pBinder ?: return
-        scope.launch(Dispatchers.IO) {
+        if (i2pBinder == null) return
+        // one at a time, in order, and the state as it is when sent: a loss sent after the network
+        // came back would leave the router offline until the next change
+        scope.launch(i2pNetworkWriter) {
+            val b = i2pBinder ?: return@launch
+            val now = when {
+                !phoneOnline -> I2pService.NETWORK_LOST
+                what == I2pService.NETWORK_CHANGED -> I2pService.NETWORK_CHANGED
+                else -> I2pService.NETWORK_UP
+            }
             val data = android.os.Parcel.obtain()
             try {
-                data.writeInt(what)
+                data.writeInt(now)
                 b.transact(I2pService.CODE_NETWORK, data, null, android.os.IBinder.FLAG_ONEWAY)
             } catch (e: android.os.RemoteException) {
                 Journal.w("I2P", "Réseau non transmis au routeur : ${e.message}")
@@ -2523,9 +2540,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun i2pSearchState(): I2pSearchState {
         val s = prefs.settings.value
         // counted again only when what decides it changes (or once a minute, for a definition file
-        // replaced in place): the screen asks every 5 s, and building every source each time cost
+        // replaced in place or the Python extension installed): the screen asks every 5 s, and building every source each time cost
         // the work of a search setup for one number
-        val key = listOf(s, sites.state.value, qbt.plugins.value, qbt.extension.ready)
+        val key = listOf(s, sites.state.value, qbt.plugins.value)
         val now = android.os.SystemClock.elapsedRealtime()
         val cached = i2pCount
         val count = if (cached != null && cached.first == key && now - cached.second < i2pCountMs) cached.third else {

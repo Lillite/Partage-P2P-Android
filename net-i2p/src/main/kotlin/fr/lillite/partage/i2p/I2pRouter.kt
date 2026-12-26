@@ -41,6 +41,13 @@ data class I2pConfig(
         "--datadir=${dataDir.absolutePath}",
         "--log=file", "--logfile=${File(dataDir, "i2pd.log").absolutePath}", "--loglevel=$logLevel",
         "--sam.enabled=true", "--sam.address=127.0.0.1", "--sam.port=$samPort",
+        // Each SAM session (libtorrent's) gets its own thread and io_context instead of the bridge's.
+        // With the bridge's (i2pd's default), stopping the router deletes the bridge, and with it the
+        // io_context, while the sessions' destinations live on in messages still queued in the
+        // transports; a message dropped then posts to the freed io_context and i2pd aborts
+        // (« pthread_mutex_lock called on a destroyed mutex », seen on a phone when the app was ended
+        // by Android with torrents on I2P).
+        "--sam.singlethread=false",
         "--httpproxy.enabled=true", "--httpproxy.address=127.0.0.1", "--httpproxy.port=$httpProxyPort",
         "--socksproxy.enabled=false", "--http.enabled=false", "--bob.enabled=false", "--i2cp.enabled=false",
         "--i2pcontrol.enabled=false", "--upnp.enabled=false",

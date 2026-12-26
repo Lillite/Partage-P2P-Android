@@ -5,3 +5,4 @@
 - Avec la coupure générale du VPN, le routeur I2P s'arrête lui aussi pendant la coupure et repart au retour du VPN.
 - Après un redémarrage du routeur, la DHT I2P annonce de nouveau les torrents tout de suite, sans attendre 15 minutes.
 - La recherche, Réglages › BitTorrent › Sécurité et « Tous les réseaux » disent où en est le routeur quand il est lent (tunnels en construction, routeurs connus, pas de réseau, horloge du téléphone refusée) ; « Prêt » n'apparaît plus avant que les tunnels existent.
+- Le routeur I2P ne plante plus quand Android ferme l'appli alors que des torrents passent par I2P (ses sessions de torrents ont maintenant chacune leur propre fil).

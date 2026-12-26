@@ -181,6 +181,8 @@ class PartageApp : Application() {
 
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
+        // no callback comes while there is no network at all: said at once (the I2P router starts offline)
+        if (cm.activeNetwork == null) engines.onNetworkLost()
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)

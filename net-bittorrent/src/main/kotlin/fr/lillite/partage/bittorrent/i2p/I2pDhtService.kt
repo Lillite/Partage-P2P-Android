@@ -163,6 +163,9 @@ class I2pDhtService(
     private var link: SamUdpLink? = null
     private var jobs: List<Job> = emptyList()
     private val announces = AnnounceClock(ANNOUNCE_INTERVAL)
+
+    /** The destination the torrents were last announced under (a session that only blinks keeps it). */
+    @Volatile private var lastDestHash: ByteArray? = null
     private val running = ConcurrentHashMap.newKeySet<String>()
     private val lookups = Semaphore(3)
     @Volatile private var found = 0
@@ -241,7 +244,9 @@ class I2pDhtService(
                 dht = d
                 // a new destination (the router restarted): the torrents are announced under it at
                 // once, not after the 15 min left of the old one's announces
-                announces.newDestination()
+                val hash = I2pAddr.hashOf(dest)
+                if (lastDestHash?.contentEquals(hash) != true) announces.newDestination()
+                lastDestHash = hash
                 Journal.i(TAG, "DHT I2P démarrée, ${d.stats().nodes} nœud(s) connu(s)")
                 // saved nodes may be gone: ping a few, the replies refill the table
                 d.knownNodes().sortedByDescending { it.lastSeen }.take(16).forEach { d.addNodeHint(it.hash, it.port, it.dest) }

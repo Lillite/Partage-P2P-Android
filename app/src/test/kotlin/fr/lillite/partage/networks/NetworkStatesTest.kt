@@ -130,6 +130,8 @@ class NetworkStatesTest {
         val skew = router(ready.copy(error = I2pStatus.ERROR_CLOCK_SKEW))
         assertEquals(StateKind.WAITING, skew.kind)
         assertTrue(skew.reason!!.contains("horloge"))
+        // tunnels both ways, the torrents' SAM bridge not yet: said as such
+        assertTrue(router(ready.copy(samReady = false)).reason!!.contains("pont SAM"))
         assertEquals(StateKind.RUNNING, router(ready).kind)
         // the same sentence for the search and BitTorrent › Sécurité; nothing once ready or not wanted
         assertEquals(building.reason, I2pProgress.text(I2pRouterState(true, status = ready.copy(inboundTunnels = 1, outboundTunnels = 0))))
@@ -142,6 +144,8 @@ class NetworkStatesTest {
     @Test fun i2pRouterStopsWithTheKillSwitch() {
         assertTrue(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = null))
         assertFalse(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = "VPN coupé"))
+        // no network at all: nothing can leak, the router stays (offline) and keeps its tunnels
+        assertTrue(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = "VPN coupé", network = false))
         assertFalse(I2pRules.routerWanted(started = true, bittorrent = false, builtIn = true, killSwitch = null))
         assertFalse(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = false, killSwitch = null))
         assertFalse(I2pRules.routerWanted(started = false, bittorrent = true, builtIn = true, killSwitch = null))

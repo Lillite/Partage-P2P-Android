@@ -41,6 +41,8 @@ class I2pRouterTest {
         assertTrue("--sam.address=127.0.0.1" in a)
         assertTrue("--sam.port=1234" in a)
         assertTrue("--http.enabled=false" in a) // no web console
+        // SAM sessions on their own threads: a stop never posts to the freed bridge's io_context
+        assertTrue("--sam.singlethread=false" in a)
         assertTrue("--notransit" in a)
         assertFalse("--notransit" in I2pConfig().args(Files.createTempDirectory("i2p").toFile()))
         assertTrue(a.none { it.startsWith("--sam.address=0") })
@@ -97,6 +99,7 @@ class I2pRouterTest {
             // A second init in the same process is refused, not a crash.
             assertEquals("déjà initialisé dans ce processus", I2pdNative.init(dir.absolutePath, emptyArray()))
         } finally {
+            I2pRouter.setOnline(true)
             val t0 = System.currentTimeMillis()
             I2pRouter.stop()
             assertTrue("Arrêt trop long", System.currentTimeMillis() - t0 < 30_000)

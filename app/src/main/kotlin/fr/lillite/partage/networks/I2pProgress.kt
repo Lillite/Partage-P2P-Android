@@ -20,6 +20,7 @@ object I2pProgress {
             st.offline -> appText(R.string.i2p_etat_hors_ligne)
             st.clockSkew -> appText(R.string.i2p_etat_horloge)
             st.ready -> null
+            st.inboundTunnels > 0 && st.outboundTunnels > 0 -> appText(R.string.i2p_etat_pont_sam)
             st.inboundTunnels == 0 && st.outboundTunnels == 0 -> appText(R.string.rx_networkstates_routeur_rejoint_reseau, st.knownRouters)
             else -> appText(R.string.i2p_etat_tunnels, st.inboundTunnels, st.outboundTunnels, st.knownRouters)
         }
@@ -30,9 +31,10 @@ object I2pProgress {
 object I2pRules {
     /**
      * While BitTorrent runs with the built-in router on, never while the VPN kill switch holds the
-     * networks ([killSwitch], its reason): the router carries other users' tunnels and would reach
-     * them without the VPN.
+     * networks ([killSwitch], its reason) on a network without the VPN: the router carries other
+     * users' tunnels and would reach them without it. With no network at all ([network] false)
+     * nothing can leak: the router stays, offline, and keeps its tunnels and routers.
      */
-    fun routerWanted(started: Boolean, bittorrent: Boolean, builtIn: Boolean, killSwitch: String?): Boolean =
-        started && bittorrent && builtIn && killSwitch == null
+    fun routerWanted(started: Boolean, bittorrent: Boolean, builtIn: Boolean, killSwitch: String?, network: Boolean = true): Boolean =
+        started && bittorrent && builtIn && (killSwitch == null || !network)
 }

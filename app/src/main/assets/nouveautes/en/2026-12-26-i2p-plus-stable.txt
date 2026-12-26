@@ -5,3 +5,4 @@
 - With the VPN kill switch, the I2P router stops too while the VPN is down and starts again when it is back.
 - After the router restarts, the I2P DHT announces the torrents again at once, without waiting 15 minutes.
 - Search, Settings › BitTorrent › Security and "All networks" say where the router stands when it is slow (tunnels being built, routers known, no network, phone clock refused); "Ready" no longer shows before the tunnels exist.
+- The I2P router no longer crashes when Android ends the app while torrents go through I2P (its torrent sessions now each have their own thread).
