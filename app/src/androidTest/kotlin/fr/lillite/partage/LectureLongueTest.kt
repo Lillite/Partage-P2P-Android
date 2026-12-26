@@ -143,6 +143,25 @@ class LectureLongueTest {
     @Test
     fun unFilmLourdSeLitQuaranteSecondes() = regarder(filmLourd(60, 200_000), 40)
 
+    /**
+     * The app already holds most of its heap (feeds, lists, downloads): [LEFT_MIB] MiB are left, less
+     * than the video the player would like to keep ahead. It must play with less, never end the app.
+     */
+    @Test
+    fun unFilmLourdSeLitQuandLaMemoireEstDejaPrise() {
+        val film = filmLourd(60, 200_000)
+        val rt = Runtime.getRuntime()
+        val held = ArrayList<ByteArray>()
+        fun left(): Long {
+            Runtime.getRuntime().gc()
+            return (rt.maxMemory() - rt.totalMemory() + rt.freeMemory()) / MIB
+        }
+        while (left() > LEFT_MIB) held += ByteArray(2 * MIB)
+        Log.i(TAG, "mémoire prise avant la lecture : ${held.size * 2} Mo, reste ${left()} Mo sur ${rt.maxMemory() / MIB}")
+        regarder(film, 40)
+        assertTrue("mémoire toujours prise", held.isNotEmpty() && held.all { it.size == 2 * MIB })
+    }
+
     @Test
     fun desSousTitresAssSeLisentQuaranteSecondes() {
         app.prefs.update { it.copy(player = it.player.copy(subtitlesOn = true)) }
@@ -152,6 +171,7 @@ class LectureLongueTest {
     private companion object {
         const val TAG = "PartageEssai"
         const val MIB = 1024 * 1024
+        const val LEFT_MIB = 40L
         const val FRAME_US = 41_667L
     }
 }
