@@ -1,9 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.SharePriority
 import fr.lillite.partage.ed2k.SharedEntry
@@ -101,8 +98,7 @@ fun EmuleSharedTab(vm: MainViewModel) {
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri -> uri?.let { u -> vm.writeCollection(u, shown.map { it.known.md4Hex }) } }
     if (copyAll) BatchLinksDialog(shown, { copyAll = false }) { text, n ->
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", text))
-        vm.copyMessage(appText(R.string.em_emulesharingtabs_lien_copie, n))
+        if (TextOut.copy(ctx, "ed2k", text)) vm.copyMessage(appText(R.string.em_emulesharingtabs_lien_copie, n))
         copyAll = false
     }
 
@@ -333,10 +329,10 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 }
                 Row(Modifier.padding(top = 8.dp)) {
                     TextButton({
-                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ed2k", k.link()))
+                        TextOut.copy(ctx, "ed2k", k.link())
                     }) { Text(appText(R.string.em_emulesharingtabs_copier_lien2)) }
                     TextButton({
-                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, k.link()), null))
+                        TextOut.share(ctx, null, k.link())
                     }) { Text(appText(R.string.em_emuledownloads_partager)) }
                 }
             }

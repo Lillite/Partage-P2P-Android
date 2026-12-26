@@ -1,8 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.BtLog
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.i18n.appText
@@ -71,8 +69,9 @@ fun BtLogTab(vm: MainViewModel) {
             FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, label = { Text(appText(R.string.bt_btlogtab_erreurs_avertissements_seulement)) })
             TextButton({
                 val text = lines.joinToString("\n") { it.text() }
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_btlogtab_journal_bittorrent), text))
-                android.widget.Toast.makeText(ctx, appText(R.string.bt_btlogtab_ligne_copiee, lines.size), android.widget.Toast.LENGTH_SHORT).show()
+                if (TextOut.copy(ctx, appText(R.string.bt_btlogtab_journal_bittorrent), text)) {
+                    android.widget.Toast.makeText(ctx, appText(R.string.bt_btlogtab_ligne_copiee, lines.size), android.widget.Toast.LENGTH_SHORT).show()
+                }
             }, enabled = lines.isNotEmpty()) { Text(appText(R.string.bt_bthistoryscreen_copier)) }
             TextButton({
                 BtLog.detailCategories.forEach { Journal.setLevel(it, Journal.Level.DEBUG, 30 * 60_000L) }

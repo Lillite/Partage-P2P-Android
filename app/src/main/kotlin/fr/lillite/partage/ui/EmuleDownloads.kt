@@ -72,6 +72,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.AddOptions
 import fr.lillite.partage.ed2k.DownloadStatus
@@ -1083,16 +1084,10 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
             Text(value, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
             Row {
                 TextButton({
-                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
-                    vm.copyMessage(appText(R.string.em_emuledownloads_copie, label))
+                    if (TextOut.copy(ctx, label, value)) vm.copyMessage(appText(R.string.em_emuledownloads_copie, label))
                 }) { Text(appText(R.string.em_emuledownloads_copier)) }
                 TextButton({
-                    ctx.startActivity(
-                        android.content.Intent.createChooser(
-                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, value), null,
-                        ),
-                    )
+                    TextOut.share(ctx, null, value)
                 }) { Text(appText(R.string.em_emuledownloads_partager)) }
             }
         }
@@ -1103,19 +1098,13 @@ private fun LinksTab(vm: MainViewModel, d: Ed2kDownload) {
             TextButton({
                 scope.launch {
                     val r = vm.ed2kReport(d.id) ?: return@launch
-                    (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                        .setPrimaryClip(android.content.ClipData.newPlainText(appText(R.string.em_emuledownloads_rapport), r))
-                    vm.copyMessage(appText(R.string.em_emuledownloads_rapport_copie))
+                    if (TextOut.copy(ctx, appText(R.string.em_emuledownloads_rapport), r)) vm.copyMessage(appText(R.string.em_emuledownloads_rapport_copie))
                 }
             }) { Text(appText(R.string.em_emuledownloads_copier_rapport)) }
             TextButton({
                 scope.launch {
                     val r = vm.ed2kReport(d.id) ?: return@launch
-                    ctx.startActivity(
-                        android.content.Intent.createChooser(
-                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, r), null,
-                        ),
-                    )
+                    TextOut.share(ctx, null, r)
                 }
             }) { Text(appText(R.string.em_emuledownloads_partager)) }
         }

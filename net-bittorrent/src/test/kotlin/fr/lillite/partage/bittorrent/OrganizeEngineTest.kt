@@ -78,6 +78,12 @@ class OrganizeEngineTest {
             assertEquals(id, org.libtorrent4j.TorrentInfo(File(copies, "pack.torrent").readBytes()).infoHashes().best.toHex())
             // the list of torrents is refreshed by the status poll: the move to the final folder shows there a moment later
             waitFor(10, state) { File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath == dl.absolutePath }
+            // « Restes inutilisés »: what was downloaded and left is noted where it really is; a seeded own file never is
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left
+            assertEquals(setOf(File(dl, "pack/a.bin").absolutePath, File(dl, "pack/b.bin").absolutePath), left.map { it.path }.toSet())
+            seeder.remove(id, deleteFiles = false)
+            assertEquals(emptyList<BtLeftFile>(), seeder.history[id]!!.left)
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()
@@ -108,6 +114,63 @@ class OrganizeEngineTest {
             val other = "0123456789abcdef0123456789abcdef01234567"
             engine.addMagnet("magnet:?xt=urn:btih:$other&dn=x&as=https%3A%2F%2Fmiroir.example%2Fx")
             waitFor(30) { engine.detail(other)?.webSeeds?.contains("https://miroir.example/x") == true }
+        } finally {
+            engine.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** « Restes inutilisés »: a file the user already had is never noted as left by the torrent that completed the pack. */
+    @Test fun aFileThatWasAlreadyThereIsNotLeftByTheTorrent() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        val dl = File(root, "leech/dl")
+        val mine = File(dl, "pack/a.bin").apply { parentFile.mkdirs() }.apply { writeBytes(pack.a) }
+        mine.setLastModified(System.currentTimeMillis() - 86_400_000)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort))
+        try {
+            seeder.start(); leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left.map { it.path }
+            assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
+            assertFalse(left.toString(), mine.absolutePath in left)
+        } finally {
+            seeder.close(); leecher.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** « Restes inutilisés » asks which files are used: renamed ones too, from the first moment, and never while stopped. */
+    @Test fun pathsInUseFollowRenamesAndAreUnknownWhileStopped() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        fun engine() = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val before = File(pack.dir, "pack/a.bin").absolutePath
+        val after = File(pack.dir, "pack/renomme.bin").absolutePath
+        var engine = engine()
+        try {
+            assertEquals(null, engine.pathsInUse())
+            engine.start()
+            assertEquals(emptySet<String>(), engine.pathsInUse())
+            val id = engine.addTorrentBytes(pack.bytes)
+            waitFor(60) { engine.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            assertTrue(before in engine.pathsInUse().orEmpty())
+            val index = engine.detail(id)!!.files.first { it.path.endsWith("a.bin") }.index
+            engine.renameFile(id, index, "pack/renomme.bin")
+            waitFor(30, { engine.pathsInUse().toString() }) { engine.pathsInUse().orEmpty().let { after in it && before !in it } }
+            engine.close()
+            assertEquals(null, engine.pathsInUse())
+            // right after a start the torrent is still being restored: its files are already known
+            engine = engine()
+            engine.start()
+            assertTrue(engine.pathsInUse().toString(), after in engine.pathsInUse().orEmpty())
         } finally {
             engine.close()
             root.deleteRecursively()

@@ -1,8 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +58,7 @@ import fr.lillite.partage.Display
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.i18n.appText
@@ -127,7 +125,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         item(key = "resume") {
             Summary(settings, model.context, allWait, ALL in model.running, onStart = { vm.startNetworks() }, onCheckAll = { check(NetworkCatalog.items, ALL) }) {
                 val text = NetworkChecker.report(model.results.values.toList(), vm.settings.value, model.context)
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.ui_allnetworksscreen_tous_reseaux), text))
+                TextOut.copy(ctx, appText(R.string.ui_allnetworksscreen_tous_reseaux), text)
                 Journal.action("tous les réseaux : rapport copié")
             }
         }

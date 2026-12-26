@@ -39,6 +39,10 @@ enum class TorrentOrigin(private val labelKey: String) {
     val label: String get() = Texts.get(labelKey)
 }
 
+/** A file a removed torrent left on the disk, and when it was last written: with another date, it is another file. */
+@Serializable
+data class BtLeftFile(val path: String, val modified: Long)
+
 /**
  * One torrent ever added (maintainer's rule, 9 Dec. 2026: a file found through the DHT must never be lost).
  * Kept after the torrent is removed. [trackers] are the torrent's own ones, as received: for a
@@ -75,12 +79,25 @@ data class BtHistoryEntry(
     /** LD-24: bytes sent and received when it was removed (-1 = not known), for the final ratio. */
     val uploadedAtRemoval: Long = -1,
     val downloadedAtRemoval: Long = -1,
+    /**
+     * The files it had downloaded and left on the disk when it was removed (the biggest ones, [MAX_LEFT] at
+     * most), for « Restes inutilisés ». Empty when they were deleted with it, or were not its own:
+     * added in place, created from the user's files, taken over from another client.
+     */
+    val left: List<BtLeftFile> = emptyList(),
 ) {
     /** LD-24: ratio when it was removed, null when not known. */
     val finalRatio: Float? get() {
         if (uploadedAtRemoval < 0 || downloadedAtRemoval < 0) return null
         val base = if (downloadedAtRemoval > 0) downloadedAtRemoval else size
         return if (base <= 0) null else uploadedAtRemoval.toFloat() / base
+    }
+
+    /** Whether its files were downloaded by the app, as far as its origin tells. */
+    val downloadedHere: Boolean get() = origin != TorrentOrigin.CREATED && origin != TorrentOrigin.CROSS_SEED && origin != TorrentOrigin.IMPORT
+
+    companion object {
+        const val MAX_LEFT = 1_000
     }
 }
 
@@ -157,8 +174,12 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
 
     fun recordFinished(id: String) = touch(id) { it.copy(finishedAt = it.finishedAt.takeIf { f -> f > 0 } ?: System.currentTimeMillis()) }
 
-    fun recordRemoved(id: String, torrentBytes: ByteArray?, uploaded: Long = -1, downloaded: Long = -1) {
-        touch(id) { it.copy(removedAt = System.currentTimeMillis(), uploadedAtRemoval = uploaded, downloadedAtRemoval = downloaded) }
+    fun recordRemoved(id: String, torrentBytes: ByteArray?, uploaded: Long = -1, downloaded: Long = -1, left: List<BtLeftFile> = emptyList()) {
+        touch(id) {
+            // nothing received by the app: the files were already the user's
+            val own = if (it.downloadedHere && downloaded > 0) left else emptyList()
+            it.copy(removedAt = System.currentTimeMillis(), uploadedAtRemoval = uploaded, downloadedAtRemoval = downloaded, left = (own + it.left).distinctBy(BtLeftFile::path).take(BtHistoryEntry.MAX_LEFT))
+        }
         if (torrentBytes != null && get(id) != null) keepTorrentFile(id, torrentBytes)
     }
 
