@@ -1,0 +1,7 @@
+## 2026-12-26
+# Recherche dans l'appli plus fiable
+- « Rechercher partout » montre les pages et les réglages dès la première lettre utile ; les messages et le Flux s'ajoutent ensuite. Tant que tout n'a pas été cherché, la recherche dit « Recherche… » au lieu de « Rien trouvé ».
+- Les petits mots ne gênent plus : « journal des plantages », « signaler un bug » ou « plan de l'appli » trouvent leur page.
+- Plus de mots de tous les jours : erreur, crash, log, langue, espace, poubelle, proxy, mot de passe…
+- La recherche de Réglages et celle de BitTorrent › Réglages trouvent aussi les autres pages de l'appli, chacune à sa place.
+- Limitée à un réseau sans rien y trouver, la recherche montre ce qu'elle trouve ailleurs dans l'appli.

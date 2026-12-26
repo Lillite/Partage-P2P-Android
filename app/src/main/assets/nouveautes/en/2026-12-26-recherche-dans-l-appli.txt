@@ -1,0 +1,7 @@
+## 2026-12-26
+# More reliable search in the app
+- "Search everywhere" shows pages and settings from the first useful letter; messages and the Feed are added after. Until everything has been searched, it says "Searching…" instead of "Nothing found".
+- Little words no longer get in the way: "journal des plantages", "signaler un bug" or "plan de l'appli" find their page.
+- More everyday words: error, crash, log, language, space, bin, proxy, password…
+- The search of Settings and that of BitTorrent › Settings also find the other pages of the app, each at its place.
+- Limited to one network with nothing found there, the search shows what it finds elsewhere in the app.
