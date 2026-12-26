@@ -7,6 +7,7 @@
 #  - chaque lien relatif de docs/ mène à un fichier existant et à une ancre existante ;
 #  - docs/REGLAGES.md correspond aux réglages du code ;
 #  - les versions minimales forcées de docs/PROJETS.md sont celles de build.gradle.kts ;
+#  - aucune fonction de Java absente d'Android 9 dans les moteurs (verifier-api-android.py) ;
 #  - aucun nouveau texte d'écran écrit en dur dans l'appli (cliquet config/textes-en-dur.txt) ;
 #  - la documentation publique ne contient rien des communautés privées (domaines et noms de
 #    trackers privés, passkeys, adresses IP réelles) ; les ressources de l'appli ne sont pas lues ;
@@ -44,6 +45,8 @@ jobs:
         run: python3 .github/scripts/verifier-origines.py
       - name: Versions minimales forcées de PROJETS.md égales à celles du build
         run: python3 .github/scripts/verifier-versions-forcees.py
+      - name: Aucune fonction de Java absente d'Android 9 dans les moteurs
+        run: python3 .github/scripts/verifier-api-android.py
       - name: Aucun nouveau texte d'écran en dur (LG-10, cliquet config/textes-en-dur.txt)
         run: python3 .github/scripts/textes-en-dur.py
       - name: Fichiers de la communauté (README, modèle de PR, formulaires, robots décrits, OpenSSF, traduction)
