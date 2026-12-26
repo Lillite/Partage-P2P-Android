@@ -43,11 +43,15 @@ class SealedFile(private val file: File, private val tag: String) {
     }
 
     /**
-     * Writes [sealed], already sealed: sealing fails with the same Keystore error as reading, so
-     * nothing may be touched before it. A file that never opened is kept under another name, once
-     * the new one is whole on the disk.
+     * Writes what [seal] gives. Nothing is touched before it: sealing fails with the same Keystore
+     * error as reading. When it works again, the file that could not be read is given one last
+     * chance: [recover] reads it ([retry]), adds what it held to its owner's content and says
+     * whether it did. One that still does not open is kept under another name, once the new one is
+     * whole on the disk. The owner holds one lock around its reads and its writes.
      */
-    @Synchronized fun replace(sealed: ByteArray) {
+    @Synchronized fun replace(recover: () -> Boolean, seal: () -> ByteArray) {
+        var sealed = seal()
+        if (unread && recover()) sealed = seal()
         file.parentFile?.mkdirs()
         if (!unread) {
             file.writeBytesAtomically(sealed)

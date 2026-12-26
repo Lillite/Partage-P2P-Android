@@ -307,18 +307,24 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private fun decodeSecrets(raw: ByteArray): Map<String, Map<String, String>> = json.decodeFromString(SECRETS, String(open(raw), Charsets.UTF_8))
 
     /** The keys a passing Keystore error hid at the start, once they can be read. */
-    private fun readSecretsAgain() = synchronized(this) {
-        sealed.retrySometimes(::decodeSecrets)?.let { _secrets.value = it + _secrets.value }
+    private fun readSecretsAgain() {
+        synchronized(this) { mergeSecrets(sealed.retrySometimes(::decodeSecrets)) }
+    }
+
+    /** Whether [missed], just read, was added to the keys (a key typed since then wins). */
+    private fun mergeSecrets(missed: Map<String, Map<String, String>>?): Boolean {
+        if (missed != null) _secrets.value = missed + _secrets.value.mapValues { (id, now) -> missed[id].orEmpty() + now }
+        return missed != null
     }
 
     /** A key of a site; blank removes it. */
     fun setSecret(id: String, key: String, value: String?) = synchronized(this) {
-        sealed.retry(::decodeSecrets)?.let { _secrets.value = it + _secrets.value }
+        mergeSecrets(sealed.retry(::decodeSecrets))
         val cur = _secrets.value[id].orEmpty()
         val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
         _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
         runCatching {
-            sealed.replace(seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)))
+            sealed.replace({ mergeSecrets(sealed.retry(::decodeSecrets)) }) { seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w(TAG, "Clés non enregistrées : ${it.message}") }
     }
 

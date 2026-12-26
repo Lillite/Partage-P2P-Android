@@ -1,6 +1,7 @@
 package fr.lillite.partage.files
 
 import fr.lillite.partage.bittorrent.BtHistoryEntry
+import fr.lillite.partage.bittorrent.BtLeftFile
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,10 +19,10 @@ class RemovedLeftoversTest {
 
     /** Un torrent retiré de la liste, qui a laissé [left]. */
     private fun removed(vararg left: String, at: Long = now) =
-        BtHistoryEntry(id = left.first(), name = left.first(), removedAt = at, left = left.map { File(dir, it).path })
+        BtHistoryEntry(id = left.first(), name = left.first(), removedAt = at, left = left.map { BtLeftFile(File(dir, it).path, File(dir, it).lastModified()) })
 
     private fun leftovers(used: Set<String>, vararg history: BtHistoryEntry) =
-        RemovedLeftovers.find(dir, used.mapTo(HashSet()) { File(dir, it).path }, history.toList()).map { it.relativeTo(dir).path }.sorted()
+        RemovedLeftovers.find(dir, used.mapTo(HashSet()) { File(dir, it).path }, history.toList()).flatMap { it.files }.map { it.relativeTo(dir).path }.sorted()
 
     @Test fun theUsersOwnFilesAreNeverLeftovers() {
         file("facture.pdf")
@@ -29,9 +30,13 @@ class RemovedLeftoversTest {
         // le nom d'un ancien torrent ne suffit pas : l'historique n'a rien noté de laissé
         file("ancien.iso")
         assertEquals(emptyList<String>(), leftovers(emptySet(), BtHistoryEntry(id = "a", name = "ancien.iso", savePath = dir.path, removedAt = now)))
-        // un fichier écrit après le retrait est un autre fichier, sous le même nom
-        file("notes.iso")
-        assertEquals(emptyList<String>(), leftovers(emptySet(), removed("notes.iso", at = now - 3_600_000)))
+        // un fichier d'une autre date, plus récente ou plus ancienne, est un autre fichier sous le même nom
+        val notes = file("notes.iso")
+        val history = removed("notes.iso", at = now - 3_600_000)
+        notes.setLastModified(now - 7_200_000)
+        assertEquals(emptyList<String>(), leftovers(emptySet(), history))
+        notes.setLastModified(now + 10_000)
+        assertEquals(emptyList<String>(), leftovers(emptySet(), history))
     }
 
     @Test fun whatARemovedTorrentLeftIsListedWhereverItWasSorted() {
@@ -48,7 +53,10 @@ class RemovedLeftoversTest {
         file("Pack/a.bin")
         file("Pack/b.bin")
         file("Pack/mes notes.txt")
-        assertEquals(listOf("Pack/a.bin", "Pack/b.bin"), leftovers(emptySet(), removed("Pack/a.bin", "Pack/b.bin")))
+        val history = removed("Pack/a.bin", "Pack/b.bin")
+        assertEquals(listOf("Pack/a.bin", "Pack/b.bin"), leftovers(emptySet(), history))
+        // une seule ligne à l'écran pour le torrent
+        assertEquals(listOf(File(dir, "Pack")), RemovedLeftovers.find(dir, emptySet(), listOf(history)).map { it.shown })
     }
 
     @Test fun aFileStillUsedIsKept() {

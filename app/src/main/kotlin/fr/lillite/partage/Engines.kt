@@ -2921,13 +2921,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
+        val keys = mediaKeys.current()
         val st = prefs.settings.value
         val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet()) +
             (if (st.animeOffline) setOf("animeoffline") else emptySet())
-        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, keys, mediaDir, fr.lillite.partage.search.Http.client)
         // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
         // TheTVDB's tokens) is not thrown away at each search.
-        val keys = mediaKeys.keys.value
         val dbs = synchronized(mediaDbCache) {
             if (mediaDbCache.size > 64) mediaDbCache.clear()
             built.map { db ->

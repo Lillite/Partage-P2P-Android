@@ -68,6 +68,18 @@ class BtChatStoreTest {
     }
 
     @Test
+    fun anIdentityMadeDuringTheErrorNeverReplacesTheOldOne() {
+        BtChatStore(file, Turned).save("salon", byteArrayOf(1, 2, 3))
+        val keystore = Capricious(down = true)
+        val s = BtChatStore(file, keystore)
+        assertEquals(null, s.load("salon"))
+        keystore.down = false
+        s.save("salon", byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(1, 2, 3), s.load("salon"))
+        assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
+    }
+
+    @Test
     fun aFileThatNoLongerOpensIsPutAsideNotReplaced() {
         BtChatStore(file, Turned).join("salon")
         val before = file.readBytes()

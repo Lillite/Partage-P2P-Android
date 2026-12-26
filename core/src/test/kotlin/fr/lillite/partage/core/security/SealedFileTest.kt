@@ -21,7 +21,7 @@ class SealedFileTest {
         file.writeText("clés")
         assertEquals("clés", s.read(::open))
         assertNull(s.retry(::open))
-        s.replace("neuves".toByteArray())
+        s.replace({ s.retry(::open) != null }) { "neuves".toByteArray() }
         assertEquals("neuves", file.readText())
         assertEquals(listOf("cles.bin"), dir.list()!!.toList())
     }
@@ -54,9 +54,23 @@ class SealedFileTest {
         down = true
         val s = SealedFile(file, "Test")
         s.read(::open)
-        s.replace("neuves".toByteArray())
-        s.replace("neuves".toByteArray())
+        s.replace({ s.retry(::open) != null }) { "neuves".toByteArray() }
+        s.replace({ s.retry(::open) != null }) { "neuves".toByteArray() }
         assertEquals("neuves", file.readText())
         assertArrayEquals("clés".toByteArray(), dir.listFiles()!!.single { it.name.startsWith("cles.bin.illisible") }.readBytes())
+    }
+
+    @Test fun whatOpensAgainAtTheLastMomentIsMergedNotPutAside() {
+        file.writeText("clés")
+        down = true
+        val s = SealedFile(file, "Test")
+        s.read(::open)
+        var content = "neuves"
+        s.replace({ s.retry(::open)?.also { content = "$it et $content" } != null }) {
+            down = false // sceller marche : ouvrir aussi
+            content.toByteArray()
+        }
+        assertEquals("clés et neuves", file.readText())
+        assertEquals(listOf("cles.bin"), dir.list()!!.toList())
     }
 }

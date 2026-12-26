@@ -528,12 +528,12 @@ fun SpaceScreen(vm: MainViewModel) {
                 Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(l.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${l.why} · ${Format.size(l.bytes)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${l.why} · ${Format.size(l.bytes)}" + if (l.files.size > 1) " · ${l.files.size}" else "", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ scope.launch { vm.trash(l.file); reload++ } }) { Text(appText(R.string.fichiers_ecran_nettoyer)) }
+                    TextButton({ scope.launch { l.files.forEach { vm.trash(it) }; reload++ } }) { Text(appText(R.string.fichiers_ecran_nettoyer)) }
                 }
             }
-            Button({ scope.launch { s.leftovers.forEach { vm.trash(it.file) }; reload++ } }, Modifier.padding(top = 6.dp)) {
+            Button({ scope.launch { s.leftovers.flatMap { it.files }.forEach { vm.trash(it) }; reload++ } }, Modifier.padding(top = 6.dp)) {
                 Text(appText(R.string.fichiers_ecran_tout_nettoyer, Format.size(s.leftovers.sumOf { it.bytes })))
             }
         }

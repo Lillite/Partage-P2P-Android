@@ -221,16 +221,18 @@ class TriblerHost(
 
     private fun key(): Ipv8PrivateKey {
         val file = File(dir, KEY_FILE)
-        val read = runCatching {
+        fun read() = runCatching {
             val raw = file.readBytes()
             Ipv8PrivateKey.fromBin(sealer?.open(raw) ?: raw)
         }.getOrNull()
-        if (read != null) return read
-        if (file.isFile) Journal.w("Tribler", "Clé Tribler illisible : une nouvelle est tirée")
+        read()?.let { return it }
         val k = Ipv8PrivateKey.generate()
         runCatching {
             // sealed first: with the Keystore still failing, the old key stays where it is
             val bytes = sealer?.seal(k.bin) ?: k.bin
+            // sealing works: so may opening, after an error that has passed
+            read()?.let { return it }
+            if (file.isFile) Journal.w("Tribler", "Clé Tribler illisible : une nouvelle est tirée")
             check(PrivateStore.keepUnreadable(file)) { "ancienne clé illisible, gardée" }
             file.writeBytesAtomically(bytes)
         }.onFailure { Journal.w("Tribler", "Clé Tribler non enregistrée", it) }

@@ -41,7 +41,26 @@ class IdentityStoreTest {
         }
         val second = IdentityStore(dir, other).loadOrCreate()
         assertNotEquals(first.n, second.n)
-        assertTrue(File(dir, "cryptkey.sealed.illisible").isFile)
+        assertTrue(dir.list()!!.any { it.startsWith("cryptkey.sealed.illisible") })
+    }
+
+    @Test fun aPassingKeystoreErrorKeepsTheIdentity() {
+        val dir = Files.createTempDirectory("id").toFile()
+        val first = IdentityStore(dir, XorSealer(1)).loadOrCreate()
+        var failures = 1
+        val capricious = object : SecretSealer {
+            override fun seal(plain: ByteArray) = XorSealer(1).seal(plain)
+            override fun open(sealed: ByteArray): ByteArray = if (failures-- > 0) error("Keystore occupé") else XorSealer(1).open(sealed)
+        }
+        // l'erreur passe avant la fin du lancement
+        assertEquals(first.n, IdentityStore(dir, capricious).loadOrCreate().n)
+        // elle dure tout le lancement, et ne scelle pas non plus : la clé revient au lancement suivant
+        val down = object : SecretSealer {
+            override fun seal(plain: ByteArray): ByteArray = error("Keystore occupé")
+            override fun open(sealed: ByteArray): ByteArray = error("Keystore occupé")
+        }
+        IdentityStore(dir, down).loadOrCreate()
+        assertEquals(first.n, IdentityStore(dir, XorSealer(1)).loadOrCreate().n)
     }
 
     @Test fun withoutSealerStaysCompatibleWithEmule() {

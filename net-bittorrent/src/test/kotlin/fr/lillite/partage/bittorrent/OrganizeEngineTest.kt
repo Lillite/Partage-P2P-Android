@@ -81,9 +81,9 @@ class OrganizeEngineTest {
             // « Restes inutilisés »: what was downloaded and left is noted where it really is; a seeded own file never is
             leecher.remove(id, deleteFiles = false)
             val left = leecher.history[id]!!.left
-            assertTrue(left.toString(), left.containsAll(listOf(File(dl, "pack/a.bin").absolutePath, File(dl, "pack/b.bin").absolutePath)))
+            assertEquals(setOf(File(dl, "pack/a.bin").absolutePath, File(dl, "pack/b.bin").absolutePath), left.map { it.path }.toSet())
             seeder.remove(id, deleteFiles = false)
-            assertEquals(emptyList<String>(), seeder.history[id]!!.left)
+            assertEquals(emptyList<BtLeftFile>(), seeder.history[id]!!.left)
         } finally {
             seeder.close(); leecher.close()
             root.deleteRecursively()
@@ -116,6 +116,33 @@ class OrganizeEngineTest {
             waitFor(30) { engine.detail(other)?.webSeeds?.contains("https://miroir.example/x") == true }
         } finally {
             engine.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** « Restes inutilisés »: a file the user already had is never noted as left by the torrent that completed the pack. */
+    @Test fun aFileThatWasAlreadyThereIsNotLeftByTheTorrent() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        val dl = File(root, "leech/dl")
+        val mine = File(dl, "pack/a.bin").apply { parentFile.mkdirs() }.apply { writeBytes(pack.a) }
+        mine.setLastModified(System.currentTimeMillis() - 86_400_000)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort))
+        try {
+            seeder.start(); leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left.map { it.path }
+            assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
+            assertFalse(left.toString(), mine.absolutePath in left)
+        } finally {
+            seeder.close(); leecher.close()
             root.deleteRecursively()
         }
     }

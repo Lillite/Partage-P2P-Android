@@ -59,6 +59,18 @@ class SealedKeysTest {
         assertEquals(url, rss().realUrl(feed))
     }
 
+    @Test fun aClearAddressStaysUntilItIsSealed() {
+        val url = "https://tracker.example/rss.php?passkey=0123456789abcdef0123456789abcdef"
+        val file = File(dir, "rss.json")
+        file.writeText("""{"feeds":[{"url":"$url","name":"Ancien"}]}""")
+        fun rss() = RssAutomation(file).apply { initSecrets(::seal, ::open) }
+        val a = startedWhileDown { rss() }
+        assertEquals("pas encore scellée, pas perdue", url, a.realUrl(a.feeds.single()))
+        assertEquals(url, rss().run { realUrl(feeds.single()) })
+        assertEquals("scellée au lancement suivant", false, file.readText().contains("passkey"))
+        assertEquals(url, rss().run { realUrl(feeds.single()) })
+    }
+
     @Test fun siteAccessSurvives() {
         val file = File(dir, "acces.bin")
         SiteAccess.init(file, ::seal, ::open)

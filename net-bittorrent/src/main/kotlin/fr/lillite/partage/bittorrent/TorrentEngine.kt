@@ -3220,13 +3220,19 @@ class TorrentEngine(
         return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
     }
 
-    /** The paths of the biggest files of [h] ([BtHistoryEntry.MAX_LEFT] at most), renames included. */
-    private fun biggestPathsOf(h: TorrentHandle): List<String> {
+    /**
+     * The files [h] wrote and leaves on the disk, the biggest ones first ([BtHistoryEntry.MAX_LEFT] at most),
+     * renames included. Not the unticked ones, nor those already there before the add: they are the user's.
+     */
+    private fun filesLeftBy(id: String, h: TorrentHandle): List<BtLeftFile> {
         val fs = h.torrentFile()?.files() ?: return emptyList()
+        val since = (meta[id].addedAt.takeIf { it > 0 } ?: return emptyList()) - FILE_CLOCK_MS
+        val wanted = h.filePriorities()
         val names = namesOf(h, fs)
         val save = h.savePath()
-        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.sortedByDescending { fs.fileSize(it) }
-            .take(BtHistoryEntry.MAX_LEFT).map { File(names.path(it, save)).absolutePath }
+        return (0 until fs.numFiles()).filter { !fs.padFileAt(it) && wanted.getOrNull(it) != org.libtorrent4j.Priority.IGNORE }
+            .sortedByDescending { fs.fileSize(it) }.take(BtHistoryEntry.MAX_LEFT)
+            .map { File(names.path(it, save)).absoluteFile }.map { BtLeftFile(it.path, it.lastModified()) }.filter { it.modified >= since }
     }
 
     /**
@@ -3368,7 +3374,7 @@ class TorrentEngine(
     private fun noteRemoval(id: String, h: TorrentHandle, wipe: Boolean) {
         runCatching {
             val st = runCatching { h.status() }.getOrNull()
-            val left = if (wipe || meta[id].inPlace) emptyList() else runCatching { biggestPathsOf(h) }.getOrDefault(emptyList())
+            val left = if (wipe || meta[id].inPlace) emptyList() else runCatching { filesLeftBy(id, h) }.getOrDefault(emptyList())
             history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), st?.allTimeUpload() ?: -1, st?.allTimeDownload() ?: -1, left)
         }
     }
@@ -7031,6 +7037,9 @@ class TorrentEngine(
 }
 
 private const val TAG = "BitTorrent"
+
+/** Some storages date a file to 2 s. */
+private const val FILE_CLOCK_MS = 2_000L
 
 /** RS-43: libtorrent's reading of a Flux entry's metadata gives up after this many seconds. */
 private const val FEED_METADATA_S = 20

@@ -102,7 +102,8 @@ object Library {
 
     data class Usage(val label: String, val bytes: Long, val files: Int)
 
-    data class Leftover(val file: File, val bytes: Long, val why: String)
+    /** [file] is what is shown, [files] what is cleaned. */
+    data class Leftover(val file: File, val bytes: Long, val why: String, val files: List<File> = listOf(file))
 
     data class Space(
         val parts: List<Usage>, val folders: List<Usage>, val leftovers: List<Leftover>, val trash: Long, val free: Long, val total: Long,
@@ -146,8 +147,8 @@ object Library {
             // the folders of the torrents too: one that has no file yet will write there
             val folders = e.torrent.torrents.value.mapNotNull { t -> t.savePath.ifBlank { null }?.let { File(it).absolutePath } }
             val others = listOf(e.downloadRoot.absolutePath, e.ed2k.downloadDir.absolutePath) + e.ed2k.shared.files.value.map { it.known.path }
-            RemovedLeftovers.find(e.btDownloadDir, used + busy + kept + folders + others, e.torrent.history.entries.value).forEach { f ->
-                out += Leftover(f, if (f.isDirectory) Trash.size(f) else f.length(), "torrent retiré de la liste")
+            RemovedLeftovers.find(e.btDownloadDir, used + busy + kept + folders + others, e.torrent.history.entries.value).forEach { l ->
+                out += Leftover(l.shown, l.files.sumOf(Trash::size), "torrent retiré de la liste", l.files)
             }
         }
         return out.sortedByDescending { it.bytes }

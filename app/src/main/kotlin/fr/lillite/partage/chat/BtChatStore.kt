@@ -25,7 +25,11 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
 
     @Synchronized override fun load(room: String): ByteArray? = state { ids[room] }
 
-    @Synchronized override fun save(room: String, identity: ByteArray) = change { ids[room] = identity }
+    @Synchronized override fun save(room: String, identity: ByteArray) {
+        // the room seemed to have none (a new one is made only then): one that can be read now is kept
+        val known = loaded && room in ids
+        change { if (known || room !in ids) ids[room] = identity }
+    }
 
     /** The nickname used in [room] (its own: nothing links two rooms), empty: BiglyBT shows a name of its key. */
     @Synchronized fun nick(room: String): String = state { nicks[room].orEmpty() }
@@ -60,15 +64,17 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
         write()
     }
 
-    private fun read() {
+    /** Whether the file was read, at the first call or after an error. */
+    private fun read(): Boolean {
         val first = !loaded
         loaded = true
         // a file that did not open is tried again each time, until something is written
-        val m = (if (first) sealed.read(::map) else sealed.retry(::map)) ?: return
+        val m = (if (first) sealed.read(::map) else sealed.retry(::map)) ?: return false
         pairs(m["i"]).forEach { (k, v) -> ids[k.utf8()] = v }
-        pairs(m["n"]).forEach { (k, v) -> nicks[k.utf8()] = v.utf8() }
+        pairs(m["n"]).forEach { (k, v) -> nicks.putIfAbsent(k.utf8(), v.utf8()) }
         (m["r"] as? List<*>)?.forEach { v -> if (v is ByteArray) rooms += v.utf8() }
         (m["b"] as? List<*>)?.forEach { v -> if (v is ByteArray) blocked += v.utf8() }
+        return true
     }
 
     // room names are UTF-8: kept as [name, value] pairs, never as bencode keys (read back as ISO-8859-1)
@@ -83,13 +89,12 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
 
     private fun map(raw: ByteArray): Map<*, *> = Bencode.decode(sealer.open(raw)) as Map<*, *>
 
-    private fun write() {
-        val m = mapOf(
-            "i" to ids.map { (k, v) -> listOf(k, v) },
-            "n" to nicks.map { (k, v) -> listOf(k, v) },
-            "r" to rooms.toList(),
-            "b" to blocked.toList(),
-        )
-        sealed.replace(sealer.seal(Bencode.encode(m)))
-    }
+    private fun write() = sealed.replace(::read) { sealer.seal(Bencode.encode(content())) }
+
+    private fun content() = mapOf(
+        "i" to ids.map { (k, v) -> listOf(k, v) },
+        "n" to nicks.map { (k, v) -> listOf(k, v) },
+        "r" to rooms.toList(),
+        "b" to blocked.toList(),
+    )
 }

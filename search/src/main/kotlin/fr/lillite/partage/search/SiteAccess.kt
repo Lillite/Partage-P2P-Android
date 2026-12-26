@@ -51,8 +51,15 @@ object SiteAccess {
 
     private var sealed: SealedFile? = null
 
-    /** The accesses a passing Keystore error hid at the start, once they can be read; before any change. */
-    private fun readAgain() { sealed?.retry(::decode)?.forEach { passes.putIfAbsent(it.host, it) } }
+    /** Held from a reading of the file to the write that follows: what was just read is never written over. */
+    private val lock = Any()
+
+    /** Whether the accesses a passing Keystore error hid at the start were just read; [now]: before a change, never put off. */
+    private fun readAgain(now: Boolean = true): Boolean {
+        val missed = if (now) sealed?.retry(::decode) else sealed?.retrySometimes(::decode)
+        missed?.forEach { passes.putIfAbsent(it.host, it) }
+        return missed != null
+    }
 
     private fun decode(raw: ByteArray): List<Pass> = PublicSources.json.decodeFromString(ListSerializer(Pass.serializer()), String(open(raw), Charsets.UTF_8))
 
@@ -61,10 +68,7 @@ object SiteAccess {
 
     /** The pass for [host] or one of its parent domains. */
     fun pass(host: String): Pass? {
-        sealed?.retrySometimes(::decode)?.let { l ->
-            l.forEach { passes.putIfAbsent(it.host, it) }
-            publish()
-        }
+        synchronized(lock) { if (readAgain(now = false)) publish() }
         var h = key(host)
         while (true) {
             passes[h]?.let { return it }
@@ -81,19 +85,29 @@ object SiteAccess {
             if (i <= 0) null else part.substring(0, i).trim() to part.substring(i + 1).trim()
         }.toMap()
         if (cookies.isEmpty()) return
-        readAgain()
-        passes[key(host)] = Pass(key(host), cookies, userAgent, now)
+        synchronized(lock) {
+            readAgain()
+            passes[key(host)] = Pass(key(host), cookies, userAgent, now)
+            persist()
+        }
         Journal.i(TAG, "Accès enregistré pour ${key(host)} (${cookies.size} cookies)")
+    }
+
+    fun forget(host: String) = synchronized(lock) {
+        readAgain()
+        passes.remove(key(host))
         persist()
     }
 
-    fun forget(host: String) { readAgain(); passes.remove(key(host)); persist() }
-
     private fun update(host: String, name: String, value: String) {
-        val p = pass(host) ?: return
-        if (p.cookies[name] == value) return
-        passes[p.host] = p.copy(cookies = p.cookies + (name to value))
-        persist()
+        if (pass(host) == null) return
+        synchronized(lock) {
+            readAgain()
+            val p = pass(host) ?: return
+            if (p.cookies[name] == value) return
+            passes[p.host] = p.copy(cookies = p.cookies + (name to value))
+            persist()
+        }
     }
 
     private fun publish() { _sites.value = passes.values.sortedBy { it.host } }
@@ -102,8 +116,7 @@ object SiteAccess {
         publish()
         val s = sealed ?: return
         runCatching {
-            val text = PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList())
-            s.replace(seal(text.toByteArray(Charsets.UTF_8)))
+            s.replace({ readAgain() }) { seal(PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList()).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w(TAG, "Accès aux sites non enregistrés : ${it.message}") }
     }
 

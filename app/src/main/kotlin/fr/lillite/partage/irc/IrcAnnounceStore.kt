@@ -37,18 +37,20 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
         if (feeds.remove(id) != null) write()
     }
 
-    private fun load() {
+    /** Whether the file was read, at the first call or after an error. */
+    private fun load(): Boolean {
         val first = !loaded
         loaded = true
         // a file that did not open is tried again each time, until something is written
-        val list = (if (first) sealed.read(::list) else sealed.retry(::list)) ?: return
-        list.forEach { e -> runCatching { decode(e) }.getOrNull()?.let { feeds[it.id] = it } }
+        val list = (if (first) sealed.read(::list) else sealed.retry(::list)) ?: return false
+        list.forEach { e -> runCatching { decode(e) }.getOrNull()?.let { feeds.putIfAbsent(it.id, it) } }
+        return true
     }
 
     private fun list(raw: ByteArray): List<*> = Bencode.decode(sealer.open(raw)) as List<*>
 
     private fun write() {
-        sealed.replace(sealer.seal(Bencode.encode(feeds.values.map(::encode))))
+        sealed.replace(::load) { sealer.seal(Bencode.encode(feeds.values.map(::encode))) }
     }
 
     companion object {
