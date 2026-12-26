@@ -22,21 +22,28 @@ class FluxMemoireTest {
         FluxMemoireSonde.write(file, ITEMS)
         // a Java machine of its own, with a heap of [LIMIT_MB]: the Flux read again from the disk and used
         val java = File(System.getProperty("java.home"), "bin/java").path
-        val p = ProcessBuilder(java, "-Xmx${LIMIT_MB}m", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path)
-            .redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        assertTrue("sonde trop longue", p.waitFor(10, TimeUnit.MINUTES))
+        val log = File(dir.root, "sonde.txt")
+        // one garbage collector whatever the machine's processors, the output in a file (read once it ended)
+        val p = ProcessBuilder(
+            java, "-Xmx${LIMIT_MB}m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path,
+        ).redirectErrorStream(true).redirectOutput(log).start()
+        val ended = p.waitFor(10, TimeUnit.MINUTES)
+        if (!ended) p.destroyForcibly()
+        val out = log.readText()
+        assertTrue("sonde trop longue :\n$out", ended)
         assertEquals("limite $LIMIT_MB Mo :\n$out", 0, p.exitValue())
         assertTrue(out, out.contains("lus $ITEMS"))
     }
 
     @Test fun theSameItemsComeBackFromTheDisk() {
         val file = File(dir.root, "flux.jsonl")
-        FluxMemoireSonde.write(file, 2_000)
-        val written = FeedStore(file).all()
+        val written = FluxMemoireSonde.write(file, 2_000)
         val read = FeedStore(file).all()
         assertEquals(2_000, read.size)
-        assertEquals(written, read)
+        // the items as they were made (but the time the Flux received them), not as an other reading kept them
+        val asMade = read.associateBy { it.key }
+        assertEquals(2_000, written.size)
+        for (w in written) assertEquals(w.copy(received = asMade.getValue(w.key).received), asMade[w.key])
         // the texts the items repeat are one copy, the items themselves are the same
         assertTrue(read.zipWithNext().all { (a, b) -> a.seen[0].sourceName === b.seen[0].sourceName })
     }
@@ -51,6 +58,27 @@ class FluxMemoireTest {
         }
         val words = FeedFilter(text = "matrix")
         assertEquals(store.query(words).take(40), store.query(words, limit = 40))
+    }
+
+    @Test fun aSearchFindsTheSameItemsWithAccentsAndAfterAChange() {
+        val file = File(dir.root, "flux.jsonl")
+        val store = FeedStore(file)
+        val titles = listOf("Amélie.Poulain.1080p", "AMELIE.2001", "Été.Indien", "東京.Story", "The.Matrix", "Café.Society", "Mátrix.Reloaded")
+        store.add(titles.mapIndexed { i, t -> FeedItem(FeedItem.keyOf(t, i.toLong()), FeedNetwork.entries.first(), t, published = i.toLong()) })
+        val expected = { text: String ->
+            val expr = FeedSearch.parse(text)
+            store.all().filter { FeedSearch.matches(expr, it) }.map { it.title }.toSet()
+        }
+        for (text in listOf("amelie", "été", "東京", "matrix", "cafe", "-amelie")) {
+            assertEquals(text, expected(text), store.query(FeedFilter(text = text)).map { it.title }.toSet())
+            // a second time, with the texts kept for the search
+            assertEquals(text, expected(text), store.query(FeedFilter(text = text)).map { it.title }.toSet())
+        }
+        // an item changed: its new state is searched, never the text kept for the old one
+        val amelie = store.all().first { it.title.startsWith("Amélie") }
+        store.change(listOf(amelie.key)) { it.copy(title = "Rien.à.voir") }
+        assertEquals(setOf("AMELIE.2001"), store.query(FeedFilter(text = "amelie")).map { it.title }.toSet())
+        assertEquals(setOf("Rien.à.voir"), store.query(FeedFilter(text = "rien a voir")).map { it.title }.toSet())
     }
 
     @Test fun theFastNormalizationGivesTheSameText() {
@@ -101,8 +129,12 @@ object FluxMemoireSonde {
         "Saison", "S01E02", "Complete", "VOSTFR", "2160p", "HDR", "Remux", "Linux", "ISO", "Album", "FLAC",
     )
 
-    fun write(file: File, n: Int) {
+    /** Up to this many, the items made are given back (to compare them with those read). */
+    private const val KEPT_MADE = 10_000
+
+    fun write(file: File, n: Int): List<FeedItem> {
         val r = java.util.Random(1)
+        val made = ArrayList<FeedItem>(n)
         val store = FeedStore(file)
         val batch = ArrayList<FeedItem>()
         for (i in 0 until n) {
@@ -114,12 +146,14 @@ object FluxMemoireSonde {
                 magnet = "magnet:?xt=urn:btih:$h&dn=" + java.net.URLEncoder.encode(title, "UTF-8"), infoHash = h, seeders = r.nextInt(100),
                 seen = listOf(FeedSeen("direct:dht", "En direct : DHT", 1_766_000_000_000 + i * 1000L, null)),
             )
+            if (n <= KEPT_MADE) made += batch.last()
             if (batch.size == 5_000) {
                 store.add(batch)
                 batch.clear()
             }
         }
         store.add(batch)
+        return made
     }
 
     @JvmStatic fun main(args: Array<String>) {

@@ -31,6 +31,30 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
 
     private fun shared(s: String): String = shared.getOrPut(s) { s }
 
+    /**
+     * PF-E6: while texts are searched, the searched text of the items with letters outside ASCII
+     * (accents, other alphabets), whose normalization is slow; an ASCII text is normalized again
+     * each time, fast. Dropped [SEARCH_KEPT_NANOS] after the last search by text, so that the
+     * memory is only taken while the user searches. An item changed is a new object: its old text
+     * is never used for it.
+     */
+    private var slowTexts: java.util.IdentityHashMap<FeedItem, String>? = null
+    private var lastTextSearch = 0L
+
+    private fun searchableOf(i: FeedItem): String {
+        val raw = i.searchedText
+        if (raw.all { it.code < ASCII_END }) return fr.lillite.partage.core.normalize(raw)
+        val texts = slowTexts ?: java.util.IdentityHashMap<FeedItem, String>().also { slowTexts = it }
+        return texts.getOrPut(i) { fr.lillite.partage.core.normalize(raw) }
+    }
+
+    /** PF-E6: [expr] is searched now; the texts kept for it are let go once nobody searched for a while. */
+    private fun searching(expr: fr.lillite.partage.core.SearchExpr?) {
+        val now = System.nanoTime()
+        if (expr != null) lastTextSearch = now
+        else if (slowTexts != null && now - lastTextSearch > SEARCH_KEPT_NANOS) slowTexts = null
+    }
+
     init { load() }
 
     val size: Int @Synchronized get() = items.size
@@ -48,6 +72,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
     @Synchronized fun add(incoming: List<FeedItem>): List<FeedItem> {
+        searching(null)
         val fresh = ArrayList<FeedItem>()
         val changed = ArrayList<FeedItem>()
         val newKeys = ArrayList<String>()
@@ -75,16 +100,17 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
     private fun lean(i: FeedItem): FeedItem {
         val seen = when (i.seen.size) {
             0 -> emptyList()
-            1 -> listOf(leanSeen(i.seen[0]))
-            else -> i.seen.mapTo(ArrayList(i.seen.size)) { leanSeen(it) }
+            1 -> listOf(leanSeen(i.seen[0], i.title))
+            else -> i.seen.mapTo(ArrayList(i.seen.size)) { leanSeen(it, i.title) }
         }
         val attrs = if (i.attrs.isEmpty()) emptyMap() else i.attrs.entries.associateTo(LinkedHashMap(i.attrs.size * 2)) { (k, v) -> shared(k) to v }
         return i.copy(category = shared(i.category), seen = seen, attrs = attrs)
     }
 
-    private fun leanSeen(s: FeedSeen): FeedSeen {
+    private fun leanSeen(s: FeedSeen, title: String): FeedSeen {
         val id = shared(s.sourceId)
-        val name = shared(s.sourceName)
+        // a name that is the item's own title (a page followed for its changes) is not one many items repeat
+        val name = if (s.sourceName == title) title else shared(s.sourceName)
         return if (id === s.sourceId && name === s.sourceName) s else s.copy(sourceId = id, sourceName = name)
     }
 
@@ -132,6 +158,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
      */
     @Synchronized fun markAllRead(filter: FeedFilter = FeedFilter(), olderThan: Long = 0, muted: Set<String> = emptySet()) {
         val expr = FeedSearch.parse(filter.text)
+        searching(expr)
         markRead(
             items.values.filter {
                 !it.read && accepts(filter, expr, it) && (olderThan == 0L || it.received < olderThan) && shown(it, filter, muted)
@@ -147,6 +174,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
     /** The items the filter keeps, sorted (FX-4, FX-5). */
     @Synchronized fun query(filter: FeedFilter = FeedFilter(), sort: FeedSort = FeedSort.DATE, limit: Int = Int.MAX_VALUE): List<FeedItem> {
         val expr = FeedSearch.parse(filter.text)
+        searching(expr)
         val kept = items.values.filter { accepts(filter, expr, it) }
         val comparator: Comparator<FeedItem> = when (sort) {
             FeedSort.DATE -> compareByDescending<FeedItem> { it.published }.thenByDescending { it.received }
@@ -236,7 +264,7 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
             (!f.unreadOnly || !i.read) &&
             (!f.favoritesOnly || i.favorite) &&
             (!f.laterOnly || i.later) &&
-            FeedSearch.matches(expr, i)
+            (expr == null || expr.matches(searchableOf(i)))
 
     private fun load() {
         if (file.exists()) runCatching {
@@ -268,6 +296,16 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
 
     private fun compact() {
         version++
+        // PF-E6: the shared texts again from the items kept, those of items gone let go
+        shared.clear()
+        items.values.forEach { i ->
+            shared(i.category)
+            i.seen.forEach {
+                shared(it.sourceId)
+                if (it.sourceName != i.title) shared(it.sourceName)
+            }
+            i.attrs.keys.forEach { shared(it) }
+        }
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         runCatching {
@@ -283,5 +321,9 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
 
         /** PF-E6: fewer items asked than the Flux holds divided by this: the first ones are picked, not all sorted. */
         private const val FEW = 8
+        private const val ASCII_END = 0x80
+
+        /** PF-E6: how long the slow texts of a search are kept after the last search by text (30 s). */
+        private const val SEARCH_KEPT_NANOS = 30_000_000_000L
     }
 }

@@ -84,8 +84,11 @@ data class FeedItem(
      * worked out when asked, not kept by each item: with the Flux kept forever, a lazy value per
      * item and its text once searched took tens of megabytes of the app's memory.
      */
-    val searchable: String get() =
-        normalize(listOf(title, category, attrs["group"].orEmpty(), description.take(DESCRIPTION_SEARCHED)).joinToString(" "))
+    val searchable: String get() = normalize(searchedText)
+
+    /** PF-E6: the text [searchable] is made from, before it is normalized. */
+    val searchedText: String get() =
+        listOf(title, category, attrs["group"].orEmpty(), description.take(DESCRIPTION_SEARCHED)).joinToString(" ")
 
     val sourceIds: Set<String> get() = seen.mapTo(LinkedHashSet()) { it.sourceId }
 
