@@ -3,15 +3,69 @@
 
 Lit un ou plusieurs mapping.txt. Pour chaque occurrence de la fonction privée
 emitAbort$FlowKt__LimitKt, écrit la classe qui la contient et la ligne « residualsignature »
-qui la suit, s'il y en a une. Avertit (annotation GitHub) si la fonction est rangée sous une autre
-classe que FlowKt__LimitKt ou si ses types ont été resserrés : la règle R8 de #332 ne s'applique
-alors plus. Code de sortie toujours 0 : c'est un diagnostic.
+qui la suit, s'il y en a une. R8 écrit cette ligne avec les noms raccourcis des types : ils sont
+retraduits par les lignes de classes du même mapping, puis comparés aux types d'origine.
+Avertit (annotation GitHub) si la fonction est rangée sous une autre classe que FlowKt__LimitKt
+ou si un de ses types a changé : la règle R8 de #332 ne s'applique alors plus.
+Code de sortie toujours 0 : c'est un diagnostic.
 """
+import json
+import re
 import sys
 
 METHODE = "kotlinx.coroutines.flow.FlowKt__LimitKt.emitAbort$FlowKt__LimitKt("
 METHODE_LOCALE = " emitAbort$FlowKt__LimitKt("
 CLASSE = "kotlinx.coroutines.flow.FlowKt__LimitKt -> "
+PRIMITIFS = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I",
+             "long": "J", "float": "F", "double": "D"}
+
+
+def descripteur(type_java):
+    """« java.lang.Object[] » -> « [Ljava/lang/Object; » ; « int » -> « I »."""
+    t, dims = type_java.strip(), 0
+    while t.endswith("[]"):
+        t, dims = t[:-2], dims + 1
+    return "[" * dims + (PRIMITIFS.get(t) or "L" + t.replace(".", "/") + ";")
+
+
+def origine(ligne):
+    """Descripteur d'origine écrit sur la ligne du membre : « 1:2:java.lang.Object f(a.B,int):0 -> c »."""
+    m = re.search(r"(?:\d+:)*([\w.$\[\]]+) [\w.$]+\(([^)]*)\)", ligne)
+    if not m:
+        return None
+    params = [p for p in m.group(2).split(",") if p.strip()]
+    return "(" + "".join(descripteur(p) for p in params) + ")" + descripteur(m.group(1))
+
+
+def noms_raccourcis(lignes):
+    """Nom raccourci -> nom d'origine, d'après les lignes de classes « a.B -> c: »."""
+    table = {}
+    for ligne in lignes:
+        if (ligne and not ligne[0].isspace() and not ligne.startswith("#") and " -> " in ligne
+                and ligne.rstrip().endswith(":")):
+            origine, court = ligne.rstrip()[:-1].split(" -> ", 1)
+            table[court.strip()] = origine.strip()
+    return table
+
+
+def retraduire(signature, table):
+    """Remplace dans un descripteur chaque type raccourci par son nom d'origine."""
+    def un(m):
+        nom = m.group(1).replace("/", ".")
+        return "L" + table.get(nom, nom).replace(".", "/") + ";"
+    return re.sub(r"L([^;]+);", un, signature)
+
+
+def types_changes(resid, table, ligne):
+    """Rend la signature retraduite si elle diffère de celle de la ligne du membre, sinon None."""
+    if not resid:
+        return None
+    try:
+        signature = json.loads(resid.lstrip("# "))["signature"]
+    except (ValueError, KeyError, TypeError):
+        return resid
+    traduite = retraduire(signature, table)
+    return None if traduite == origine(ligne) else traduite
 
 
 def analyser(lignes):
@@ -40,14 +94,21 @@ def main(chemins):
             print(f"mapping absent ou illisible : {e}")
             continue
         vus = analyser(lignes)
+        table = noms_raccourcis(lignes)
         if not vus:
             print("emitAbort absente (retirée par R8, ou kotlinx.coroutines l'a renommée)")
             continue
         for classe, ligne, resid in vus:
-            print(f"  classe : {classe}\n  {ligne}\n  {resid or 'pas de residualsignature (attendu)'}")
-            if not (classe or "").startswith(CLASSE) or resid:
+            change = types_changes(resid, table, ligne)
+            etat = ("pas de residualsignature" if not resid else
+                    "types d'origine (noms raccourcis seulement)" if not change else f"types changés : {change}")
+            print(f"  classe : {classe}\n  {ligne}")
+            if resid:
+                print(f"  {resid}")
+            print(f"  {etat}")
+            if not (classe or "").startswith(CLASSE) or change:
                 print(f"::warning::{chemin} : emitAbort rangée sous « {classe} »"
-                      f"{' avec types resserrés' if resid else ''} : la règle R8 de #332 ne s'applique plus.")
+                      f"{' avec types changés' if change else ''} : la règle R8 de #332 ne s'applique plus.")
     return 0
 
 

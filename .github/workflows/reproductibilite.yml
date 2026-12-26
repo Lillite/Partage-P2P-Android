@@ -242,9 +242,10 @@ jobs:
         run: python3 -I .github/scripts/comparer-sorties-r8.py r8/repro-r8-1 r8/repro-r8-2 | head -c 60000
       - name: Signature d'emitAbort gardée par la règle R8 de #332
         # Diagnostic seulement : montre, à chaque comparaison, sous quelle classe R8 a rangé cette
-        # fonction et s'il a resserré ses types (ligne « residualsignature » sous elle). Résultat
-        # attendu : rangée sous kotlinx.coroutines.flow.FlowKt__LimitKt, sans residualsignature.
-        # Sinon, avertissement : la règle de app/proguard-rules.pro ne s'applique plus.
+        # fonction et s'il a changé ses types. Une ligne « residualsignature » écrite avec les noms
+        # raccourcis est normale : le script la retraduit. Résultat attendu : rangée sous
+        # kotlinx.coroutines.flow.FlowKt__LimitKt, avec ses types d'origine. Sinon, avertissement :
+        # la règle de app/proguard-rules.pro ne s'applique plus.
         continue-on-error: true
         run: python3 -I .github/scripts/signature-emitabort.py r8/repro-r8-1/mapping.txt r8/repro-r8-2/mapping.txt
       - name: Classes qui diffèrent dans les dex (#332)
