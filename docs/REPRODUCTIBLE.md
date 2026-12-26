@@ -34,6 +34,7 @@ Il affiche `REPRODUCTIBLE` (code 0) ou les différences (code 1). En cas d'écar
 | Moteur natif (libtorrent, Boost, OpenSSL, i2pd) | sources vérifiées par sha256 ou commit (`native/versions.properties`), NDK r30 vérifié par sha256, chemins effacés (`-ffile-prefix-map`), date fixe (`source_date_epoch`), fuseau UTC, langue C |
 | Décodeurs du lecteur (FFmpeg, dav1d, cpu_features, enveloppes JNI de Media3) | `native/build-decodeurs.sh` dans le même environnement : commits vérifiés (`native/decodeurs/versions.properties`), même NDK, mêmes chemins effacés, même date fixe ; Meson et NASM viennent des paquets Ubuntu figés |
 | Chemin du dépôt | toujours monté sur `/src` dans l'environnement : le dossier de la machine ne compte pas |
+| Ordre des fichiers d'un dossier | toujours trié par nom dans l'environnement (`reproductible/tri-dossiers.c`, chargé par `LD_PRELOAD` : le JDK, donc Gradle, AGP et R8, ainsi que Python, Rust, CMake, make et ls) : l'ordre rendu par le système de fichiers change d'une machine à l'autre, et les règles R8 d'une même bibliothèque arrivaient alors dans un autre ordre (#332) |
 
 La CI publie ses APK depuis ce même environnement (`reproductible/compiler.sh`, appelé par `build.yml` et `moteur-natif.yml`).
 

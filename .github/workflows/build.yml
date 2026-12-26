@@ -150,7 +150,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] image construite depuis le Dockerfile épinglé ; une PR ne peut écrire que dans son propre espace de cache
         with:
           path: ${{ runner.temp }}/repro-images
-          key: repro-image-${{ hashFiles('reproductible/Dockerfile') }}
+          key: repro-image-${{ hashFiles('reproductible/Dockerfile', 'reproductible/tri-dossiers.c') }}
       # Profil de démarrage produit par performances.yml sur main (branche donnees-profil), contrôlé
       # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
       # Ici pour la version publiée (PF-A15) ; les fichiers du profil entrent dans le kit de reproduction.

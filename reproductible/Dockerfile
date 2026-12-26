@@ -49,4 +49,15 @@ RUN curl -fsSL --retry 5 -o /tmp/rustup-init "https://static.rust-lang.org/rustu
       --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android \
  && rm /tmp/rustup-init && chmod -R a+rwX /opt/rustup /opt/cargo
 
+# Liste des dossiers toujours triée par nom (#332) : l'ordre rendu par le système de fichiers
+# change d'une machine à l'autre, et les règles R8 d'une même bibliothèque arrivaient alors dans
+# un autre ordre. tri-dossiers.c est compilé ici et chargé par LD_PRELOAD dans les programmes de
+# l'image (le JDK, Python, Rust, CMake, make, ls ; pas les programmes liés statiquement).
+COPY tri-dossiers.c /opt/partage/tri-dossiers.c
+RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC -o /opt/partage/libtri-dossiers.so /opt/partage/tri-dossiers.c -ldl -lpthread \
+ && mkdir -p /tmp/essai-tri && touch /tmp/essai-tri/b /tmp/essai-tri/a /tmp/essai-tri/c \
+ && test "$(LD_PRELOAD=/opt/partage/libtri-dossiers.so ls -f /tmp/essai-tri | tr '\n' ' ')" = ". .. a b c " \
+ && rm -rf /tmp/essai-tri
+ENV LD_PRELOAD=/opt/partage/libtri-dossiers.so
+
 WORKDIR /src
