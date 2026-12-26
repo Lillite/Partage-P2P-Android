@@ -5,6 +5,7 @@ import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.net.MethodMemory
 import fr.lillite.partage.core.net.PortMapper
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -202,6 +203,31 @@ class ConnexionRapideTest {
         Thread.sleep(3_000)
         assertEquals(1, e.relogsForHighId)
         assertEquals(2, srv.logins.get())
+    }
+
+    /**
+     * Coupures du 26 déc.: a low ID got with the ports already open (a box that says yes but does not
+     * forward) is left alone when the automatic port test opens them again; « Réessayer » by the
+     * user still gives its one reconnection.
+     */
+    @Test fun portsOpenedAgainByTheAutomaticTestReconnectNothing() {
+        val box = FakeBox(InetAddress.getLoopbackAddress(), delayMs = 50).also { closers += it }
+        val srv = FakeEd2kServer("A", lowIdFor = { 77 }).also { closers += it } // never reachable
+        val e = engine(serverList(srv), mapping = true, gateway = { InetAddress.getLoopbackAddress() })
+        e.mapper = PortMapper(gateway = { InetAddress.getLoopbackAddress() }, natPort = box.port, ssdpTarget = silentUdp())
+        e.start()
+        waitFor(what = "connexion en ID basse, ports déjà ouverts") { e.state.value.server != null && e.state.value.portStatus == PortStatus.OPEN }
+        Thread.sleep(1_000)
+        assertEquals("connexion après l'ouverture des ports : pas de reconnexion", 1, srv.logins.get())
+        val before = box.requests.get()
+        assertTrue(e.retryPortMapping(byUser = false))
+        waitFor(what = "ports rouverts par le test automatique") { box.requests.get() > before && e.state.value.portStatus == PortStatus.OPEN }
+        Thread.sleep(3_000)
+        assertEquals("test automatique : aucune reconnexion", 1, srv.logins.get())
+        assertEquals(0, e.relogsForHighId)
+        assertTrue(e.retryPortMapping())
+        waitFor(what = "« Réessayer » : une reconnexion pour l'ID haute") { srv.logins.get() == 2 && e.state.value.server != null }
+        assertEquals(1, e.relogsForHighId)
     }
 
     /** CX-7 bound: a box that never answers delays the first login by [Ed2kEngine.PORTS_WAIT_MS] at most. */
@@ -444,6 +470,34 @@ class ConnexionRapideTest {
         Thread.sleep(2_000)
         assertEquals("une seule nouvelle connexion", 2, srv.logins.get())
         assertTrue("toujours connecté", e.state.value.server != null)
+    }
+
+    /**
+     * Coupures « Serveur eMule perdu » (26 déc.): a server link that drops and comes back by itself
+     * says nothing; a server still lost after the wait is told once.
+     */
+    @Test fun serverLostIsToldOnlyWhenItLasts() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        val list = serverList(srv)
+        val e = engine(list, mapping = false, gateway = { null })
+        e.serverLostGraceMs = 3_000
+        val got = java.util.concurrent.CopyOnWriteArrayList<Ed2kEvent>()
+        val watch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { e.events.collect { got += it } }
+        try {
+            e.start()
+            waitFor(what = "connexion") { e.state.value.server != null }
+            // the same server picked again: its link closes and opens at once
+            e.connect(list.candidates().first())
+            waitFor(what = "reconnecté") { srv.logins.get() >= 2 && e.state.value.server != null }
+            Thread.sleep(4_000)
+            assertTrue("coupure brève réparée seule : rien à dire ($got)", got.none { it is Ed2kEvent.ServerLost })
+            // the only server goes away for good
+            srv.close()
+            waitFor(what = "serveur perdu") { e.state.value.server == null }
+            waitFor(15_000, "perte durable signalée") { got.any { it is Ed2kEvent.ServerLost } }
+            Thread.sleep(2_000)
+            assertEquals("signalée une fois", 1, got.count { it is Ed2kEvent.ServerLost })
+        } finally { watch.cancel() }
     }
 
     /** CX-31: a method turned off is never asked; the lease asked is the setting, applied without a restart. */

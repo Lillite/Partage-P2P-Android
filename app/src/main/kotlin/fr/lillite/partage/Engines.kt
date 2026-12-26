@@ -1211,12 +1211,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * IPv4 only for the box), and for UDP the real incoming traffic and each network's own check
      * (Kad, I2P's peer test), CX-56. Off the main thread; a second call waits for the first.
      */
-    suspend fun checkPortsNow(settleMs: Long = 5_000): List<fr.lillite.partage.core.net.PortCheck> = portCheck.withLock {
+    suspend fun checkPortsNow(settleMs: Long = 5_000, byUser: Boolean = true): List<fr.lillite.partage.core.net.PortCheck> = portCheck.withLock {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (!started) return@withContext emptyList()
             // a test begun on one network and ended on another speaks of neither: not shown
             val gen = inboundGen
-            runCatching { ed2k.retryPortMapping() }
+            runCatching { ed2k.retryPortMapping(byUser) }
             runCatching { torrent.remapPorts() }
             syncIpv6Firewall()
             kotlinx.coroutines.delay(settleMs)
@@ -1963,7 +1963,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (portRegistry.declared().isEmpty()) return@launch
             if (!autoPortTest.take(networkKey(), prefs.settings.value.autoPortTest)) return@launch
             Journal.i("Réseaux", "Test des ports lancé seul sur ce réseau (CX-59)")
-            runCatching { checkPortsNow() }.onFailure { Journal.w("Réseaux", "Test des ports automatique", it) }
+            runCatching { checkPortsNow(byUser = false) }.onFailure { Journal.w("Réseaux", "Test des ports automatique", it) }
         }
     }
 

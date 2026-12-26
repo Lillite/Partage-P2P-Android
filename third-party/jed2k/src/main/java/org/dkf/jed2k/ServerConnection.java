@@ -32,6 +32,14 @@ import static org.dkf.jed2k.protocol.tag.Tag.tag;
 public class ServerConnection extends Connection {
     private static Logger log = LoggerFactory.getLogger(ServerConnection.class);
     private long lastPingTime = Time.currentTime();
+    /** Last OP_GETSERVERLIST sent as a probe on this link, 0 before the first. */
+    private long lastProbeTime = 0;
+    /** Last answer of the server to a probe (server list, status or info). */
+    private long lastAnswerTime = 0;
+    /** The server answered a probe on this link: only then can its silence end the link. */
+    private boolean answersProbes = false;
+    /** Probes left unanswered in a row: the link is cut at the second one only. */
+    private int missedProbes = 0;
     private boolean handshakeCompleted = false;
 
     /**
@@ -158,6 +166,8 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerIdChange(IdChange value) throws JED2KException {
         log.debug("server id changed to {}", value);
+        // the intervals count from the login, not from the connection attempt
+        if (!handshakeCompleted) lastPingTime = Time.currentTime();
         clientId = value.clientId;
         tcpFlags = value.tcpFlags;
         if (primary) {
@@ -178,6 +188,7 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerInfo(ServerInfo value) throws JED2KException {
         log.debug("server info {}", value);
+        lastAnswerTime = Time.currentTime();
         session.pushAlert(new ServerInfoAlert(identifier, value));
         final ServerNatTHook natt = session.serverNatT;
         if (natt != null) {
@@ -242,6 +253,7 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerList(ServerList value) throws JED2KException {
         log.debug("server list {}", value);
+        lastAnswerTime = Time.currentTime();
         final List<Endpoint> v4 = value.getList() != null ? new ArrayList<Endpoint>(value.getList()) : new ArrayList<Endpoint>();
         if (!v4.isEmpty() || !value.ipv6.isEmpty()) {
             session.pushAlert(new ServerListAlert(identifier, v4, new ArrayList<>(value.ipv6)));
@@ -257,6 +269,7 @@ public class ServerConnection extends Connection {
     @Override
     public void onServerStatus(Status value) throws JED2KException {
         log.debug("server status {}", value);
+        lastAnswerTime = Time.currentTime();
         session.pushAlert(new ServerStatusAlert(identifier, value.filesCount, value.usersCount));
     }
 
@@ -486,13 +499,26 @@ public class ServerConnection extends Connection {
         if (session.settings.serverPingTimeout > 0) {
             // server ping enabled + server connection timeout verification
             long currentTime = Time.currentTime();
-            if (linkTimedOut(currentTime, lastReceive, lastPingTime, session.settings.serverPingTimeout)) {
-                log.info("server connection timeout");
-                close(ErrorCode.CONNECTION_TIMEOUT);
+            if (lastProbeTime > 0 && lastAnswerTime >= lastProbeTime) { answersProbes = true; missedProbes = 0; }
+            if (answersProbes && linkTimedOut(currentTime, lastReceive, lastProbeTime, session.settings.serverPingTimeout)) {
+                // a server may skip one answer (busy, rate limit): one more probe before the cut
+                if (++missedProbes >= 2) {
+                    log.info("server connection timeout");
+                    close(ErrorCode.CONNECTION_TIMEOUT);
+                } else {
+                    lastPingTime = currentTime;
+                    lastProbeTime = currentTime;
+                    write(new GetList());
+                }
             } else if (currentTime - lastPingTime > session.settings.serverPingTimeout*1000) {
-                log.debug("send ping message to server");
                 lastPingTime = currentTime;
-                write(new GetList());
+                if (sendsProbe(lastProbeTime, answersProbes, currentTime - lastReceive, session.settings.serverPingTimeout)) {
+                    log.debug("send ping message to server");
+                    lastProbeTime = currentTime;
+                    write(new GetList());
+                } else {
+                    keepAlive();
+                }
             }
         }
     }
@@ -504,11 +530,33 @@ public class ServerConnection extends Connection {
      * of silence, and the link was cut before the ping that would have kept it.
      */
     public static boolean linkTimedOut(long now, long lastReceive, long lastPing, long intervalSeconds) {
+        if (lastPing <= 0) return false;
         if (intervalSeconds <= 0) return false;
         final long interval = intervalSeconds * 1000;
         final boolean silent = now - lastReceive > interval * 3 / 2;
         final boolean pingUnanswered = lastReceive < lastPing && now - lastPing > Math.max(interval / 2, 2000);
         return silent && pingUnanswered;
+    }
+
+    /**
+     * Ticket of the 26 Dec. (coupures « Serveur eMule perdu »): OP_GETSERVERLIST is no keep-alive,
+     * a server may answer it once or never. It goes out once to learn whether this server answers,
+     * then only to a server that did, and only when the link has been quiet a whole interval (a
+     * check, not a flood). Every other tick sends aMule's keep-alive (an empty OP_OFFERFILES, no
+     * answer expected), and a server that never answers is never cut for its silence.
+     */
+    public static boolean sendsProbe(long lastProbe, boolean answersProbes, long silenceMs, long intervalSeconds) {
+        if (lastProbe <= 0) return true;
+        return answersProbes && silenceMs >= intervalSeconds * 1000;
+    }
+
+    /** aMule's keep-alive of the server link (CServerConnect::KeepConnectionAlive): no files offered. */
+    private void keepAlive() {
+        if (!handshakeCompleted) return;
+        final ByteBuffer packet = ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        packet.putInt(0);
+        write(new org.dkf.jed2k.protocol.RawPacket((byte) 0xE3, (byte) 0x15, packet.array()));
+        log.debug("keep-alive to {}", identifier);
     }
 
     @Override

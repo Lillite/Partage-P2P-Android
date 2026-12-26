@@ -55,6 +55,9 @@ class FakeEd2kServer(
 
     /** CX-41: from now on nothing is answered (a link dead somewhere on the way). */
     @Volatile var silent = false
+
+    /** Like a server that answers OP_GETSERVERLIST once at most, or never (false): no answer to the probes. */
+    @Volatile var answersServerList = true
     private val clients = CopyOnWriteArrayList<Socket>()
     @Volatile private var closed = false
 
@@ -115,7 +118,7 @@ class FakeEd2kServer(
             if (proto != 0xE3 || silent) continue
             when (data[0].toInt() and 0xFF) {
                 // OP_GETSERVERLIST (the ping): OP_SERVERSTATUS
-                0x14 -> send(out, 0x34) { putInt(1234).putInt(56789) }
+                0x14 -> if (answersServerList) send(out, 0x34) { putInt(1234).putInt(56789) }
 
                 0x01 -> { // OP_LOGINREQUEST: hash, ID, port, tags
                     logins.incrementAndGet()
@@ -134,7 +137,8 @@ class FakeEd2kServer(
 
                 0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
 
-                0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int // OP_OFFERFILES
+                // OP_OFFERFILES (an empty one may also be aMule's keep-alive, after one ping interval)
+                0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
 
                 0x19 -> { // OP_GETSOURCES
                     plainSourcesTo(out, data.copyOfRange(1, 17))
