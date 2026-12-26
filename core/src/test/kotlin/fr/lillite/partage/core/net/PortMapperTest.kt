@@ -613,4 +613,21 @@ class PortMapperTest {
         assertEquals(null, PortMapper(gateway = { loopback }, natPort = port, methods = { setOf(MapMethod.UPNP) }).checkEpoch())
         assertEquals(0, v0.get() + v2.get())
     }
+
+    /** DG-36 : une box sans pare-feu IPv6 pilotable n'est cherchée qu'une fois pour tous les ports, puis à nouveau sur demande. */
+    @Test fun ipv6FirewallSearchedOncePerBox() {
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val ssdp = udpServer { req -> if (String(req).startsWith("M-SEARCH")) searches.incrementAndGet(); null }
+        val mapper = PortMapper(gateway = { loopback }, natPort = udpServer { null }, ssdpTarget = InetSocketAddress(loopback, ssdp))
+        val me = InetAddress.getByName("::1") as java.net.Inet6Address
+        fun ask(port: Int) = assertTrue(mapper.openPinhole(MapProtocol.TCP, me, port, gateway6 = InetAddress.getByName("::1")) is PinholeResult.Failed)
+        ask(6881)
+        val once = searches.get()
+        assertTrue(once > 0)
+        ask(6882); ask(6883)
+        assertEquals(once, searches.get())
+        mapper.forgetFailures()
+        ask(6881)
+        assertEquals(2 * once, searches.get())
+    }
 }

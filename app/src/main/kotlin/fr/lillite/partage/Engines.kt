@@ -1004,7 +1004,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val ipv6Firewall = fr.lillite.partage.core.net.Ipv6Firewall(
         fr.lillite.partage.core.net.PortMapper(gateway = { gateway() }, log = { Journal.i("Réseaux", it) }),
-        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) },
+        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) }, routed = { ipv6Routed() },
     )
 
     /**
@@ -1321,6 +1321,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet6Address && !it.gateway!!.isAnyLocalAddress }?.gateway
     }.getOrNull()
 
+    /** DG-36: whether the home network (Wi-Fi or cable, never the VPN) has a default IPv6 route; true when Android does not say. */
+    @Suppress("DEPRECATION") // allNetworks: the active network alone may be the VPN
+    private fun ipv6Routed(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val home = cm.allNetworks.filter { n ->
+            val c = cm.getNetworkCapabilities(n) ?: return@filter false
+            !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+        }.mapNotNull(cm::getLinkProperties)
+        home.isEmpty() || home.any { lp -> lp.routes.any { it.isDefaultRoute && it.destination.address is java.net.Inet6Address } }
+    }.getOrDefault(true)
+
     /** Retries the networks that failed to start (called every minute by the service). */
     @Synchronized fun retryFailed() {
         if (!started) return
@@ -1634,7 +1646,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val sam = bridge?.let { Triple(it.first, it.second, tunnels) }
         if (sam != chatI2pOn) closeAnonymousChat()
         if (sam == null || chatI2p != null) return
-        val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else java.net.InetAddress.getLoopbackAddress()
+        val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else fr.lillite.partage.core.net.Loopback.IPV4
         chatI2p = VuzeI2pChat(chatStore, log = { Journal.i("BitTorrent", it) }, opener = VuzeI2pChat.opener(host, sam.second, tunnels)).also { c ->
             c.onMessage = { _ -> _chatChanges.value++ }
             c.onReady = { ready -> chatStore.rooms().filter(VuzeI2pChat::isAnonymous).forEach { ready.open(VuzeI2pChat.nameOf(it)) } }

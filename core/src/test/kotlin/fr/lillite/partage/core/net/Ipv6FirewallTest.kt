@@ -59,4 +59,28 @@ class Ipv6FirewallTest {
             assertTrue(it, !Ipv6Firewall.isGlobal(InetAddress.getByName(it) as Inet6Address))
         }
     }
+
+    /** DG-36 : une adresse IPv6 sans route vers l'Internet IPv6 : rien n'est demandé à la box, puis tout s'ouvre dès que la route existe. */
+    @Test fun noRouteAsksNothing() {
+        var routed = false
+        var asked = 0
+        val said = mutableListOf<String>()
+        val fw = Ipv6Firewall(
+            open = { p, a, port, life, _, _ -> asked++; PinholeResult.Opened(Pinhole(p, a, port, MapMethod.PCP, life, null, obtainedAtMillis = 0)) },
+            close = { _, _ -> }, addresses = { listOf(a1, a2) }, log = { said += it }, routed = { routed },
+        )
+        val ports = setOf(MapProtocol.TCP to 6881, MapProtocol.UDP to 6881)
+        fw.sync(ports, now = 0)
+        fw.sync(ports, now = 60_000)
+        assertEquals(0, asked)
+        assertTrue(fw.status, fw.status.contains("Internet IPv6"))
+        assertEquals("dit une seule fois", 1, said.size)
+        routed = true
+        fw.sync(ports, now = 120_000)
+        assertEquals(4, fw.openCount)
+        // the route lost for a moment closes nothing
+        routed = false
+        fw.sync(ports, now = 180_000)
+        assertEquals(4, fw.openCount)
+    }
 }

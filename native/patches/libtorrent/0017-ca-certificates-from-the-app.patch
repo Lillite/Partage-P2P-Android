@@ -1,0 +1,99 @@
+diff --git a/include/libtorrent/ca_certificates.hpp b/include/libtorrent/ca_certificates.hpp
+new file mode 100644
+index 0000000..239219d
+--- /dev/null
++++ b/include/libtorrent/ca_certificates.hpp
+@@ -0,0 +1,27 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#ifndef TORRENT_CA_CERTIFICATES_HPP_INCLUDED
++#define TORRENT_CA_CERTIFICATES_HPP_INCLUDED
++
++#include "libtorrent/config.hpp"
++
++#include <string>
++
++namespace libtorrent {
++
++	// the certificate authorities (concatenated PEM) every session started from
++	// now on trusts for HTTPS and WSS trackers and web seeds, on top of the ones
++	// found at the usual paths. Android has none of these paths: without this
++	// call every certificate is refused there. An empty string adds none.
++	// Safe to call from any thread.
++	TORRENT_EXPORT void set_ca_certificates(std::string pem);
++}
++
++#endif
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 52c29d8..1a9c7c9 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -34,6 +34,7 @@ see LICENSE file.
+ #include <cstdio> // for snprintf
+ #include <cinttypes> // for PRId64 et.al.
+ #include <functional>
++#include <mutex>
+ #include <type_traits>
+ #include <numeric> // for accumulate
+ 
+@@ -47,6 +48,7 @@ see LICENSE file.
+ #include "libtorrent/aux_/disable_warnings_pop.hpp"
+ 
+ #include "libtorrent/aux_/ssl.hpp"
++#include "libtorrent/ca_certificates.hpp"
+ #include "libtorrent/peer_id.hpp"
+ #include "libtorrent/torrent_info.hpp"
+ #include "libtorrent/aux_/tracker_manager.hpp"
+@@ -163,6 +165,27 @@ namespace boost {
+ }
+ #endif
+ 
++namespace libtorrent {
++namespace {
++	std::mutex g_ca_mutex;
++	std::string g_ca_certificates;
++
++#if TORRENT_USE_SSL
++	std::string ca_certificates()
++	{
++		std::lock_guard<std::mutex> l(g_ca_mutex);
++		return g_ca_certificates;
++	}
++#endif
++}
++
++	void set_ca_certificates(std::string pem)
++	{
++		std::lock_guard<std::mutex> l(g_ca_mutex);
++		g_ca_certificates = std::move(pem);
++	}
++}
++
+ namespace libtorrent::aux {
+ 
+ #if defined TORRENT_ASIO_DEBUGGING
+@@ -639,6 +662,17 @@ bool ssl_server_name_callback(ssl::stream_handle_type stream_handle, std::string
+ #endif
+ 		ec.clear();
+ #endif // __linux__
++		// the authorities given by the application (Android has no such file)
++		std::string const authorities = libtorrent::ca_certificates();
++		if (!authorities.empty())
++		{
++			m_ssl_ctx.add_certificate_authority(boost::asio::const_buffer(
++				authorities.data(), authorities.size()), ec);
++#ifndef TORRENT_DISABLE_LOGGING
++			if (ec) session_log("SSL add_certificate_authority failed: %s", ec.message().c_str());
++#endif
++			ec.clear();
++		}
+ #endif // TORRENT_USE_SSL
+ #ifdef TORRENT_SSL_PEERS
+ 		m_peer_ssl_ctx.set_verify_mode(ssl::context::verify_none, ec);

@@ -28,6 +28,7 @@
 #include <libtorrent/i2p_stream.hpp>
 #include <libtorrent/extensions/i2p_dht.hpp>
 #include <libtorrent/remove_tracker.hpp>
+#include <libtorrent/ca_certificates.hpp>
 #include <libtorrent/extensions/lt_tex.hpp>
 
 namespace lt = libtorrent;
@@ -439,6 +440,12 @@ std::vector<std::int8_t> bdecode_string_bytes_ex(lt::bdecode_node const& n)
     if (n.type() != lt::bdecode_node::string_t) return {};
     auto const v = n.string_value();
     return std::vector<std::int8_t>(v.begin(), v.end());
+}
+
+// Certificate authorities (PEM) trusted by the sessions started from now on (native patch 0017).
+void set_ca_certificates_ex(std::string const& pem)
+{
+    lt::set_ca_certificates(pem);
 }
 
 #if defined(__ANDROID__) || defined(ANDROID)

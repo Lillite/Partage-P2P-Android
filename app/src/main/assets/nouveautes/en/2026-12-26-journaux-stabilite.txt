@@ -1,0 +1,6 @@
+## 2026-12-26
+# HTTPS trackers, playback and I2P repaired
+- HTTPS trackers and web seeds work: the app checks them with the phone's certificates, instead of refusing them all.
+- Playing a video while it downloads, the I2P network, the anonymous tunnels and eMule's IPv6 links no longer hit an internal address that cannot be reached.
+- Start-up and settings read the storage less, and the router is no longer asked for nothing when the network has no IPv6.
+- The Log is easier to read: repeated DHT answers take one line per torrent.

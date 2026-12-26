@@ -227,6 +227,12 @@ class PortMapper(
     /** Box where the last discovery found nothing, and when: the other ports of the same series do not search again. */
     @Volatile private var discoveryFailed: Triple<String, Long, Throwable>? = null
 
+    /**
+     * DG-36: box without an IPv6 firewall service, until when it is not searched again: each port and
+     * each address used to wait for the same 2.5 s search, one after the other.
+     */
+    @Volatile private var noFw6: Triple<String, Long, String>? = null
+
     /** Key of the box behind [gw] on the current network (CX-9). */
     fun boxKey(gw: InetAddress): String = gw.hostAddress + (networkKey()?.let { "|$it" } ?: "")
 
@@ -242,10 +248,10 @@ class PortMapper(
     fun boxWithoutMapping(): Boolean = gateway()?.let { memory.isNone(boxKey(it)) } ?: true
 
     /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
-    fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null }
+    fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null; noFw6 = null }
 
     /** CX-35: a new try on a box that did not answer: the cached « nothing found » is dropped, the rest kept. */
-    fun forgetFailures() { discoveryFailed = null; noUpnpUntil.clear() }
+    fun forgetFailures() { discoveryFailed = null; noFw6 = null; noUpnpUntil.clear() }
 
     /**
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
@@ -569,11 +575,17 @@ class PortMapper(
 
     private fun discoverFw6(): Igd {
         val gw = gateway() ?: throw MappingException(Texts.get("net.portmap.noBox"))
+        val key = boxKey(gw)
+        noFw6?.takeIf { it.first == key && System.currentTimeMillis() < it.second }?.let { throw MappingException(it.third) }
+        fun none(text: String): Nothing {
+            noFw6 = Triple(key, System.currentTimeMillis() + NO_FW6_MS, text)
+            throw MappingException(text)
+        }
         val locations = ssdpSearch(listOf(
             "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1",
             "urn:schemas-upnp-org:device:InternetGatewayDevice:2",
         ))
-        if (locations.isEmpty()) throw MappingException(Texts.get("net.portmap.noUpnp"))
+        if (locations.isEmpty()) none(Texts.get("net.portmap.noUpnp"))
         val candidates = locations.mapNotNull { loc ->
             val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
             if (!isLocal(host)) null else loc to host
@@ -588,7 +600,7 @@ class PortMapper(
                 Igd(control, ctl.first, local)
             }.getOrNull()?.let { return it }
         }
-        throw MappingException(Texts.get("net.portmap.noFirewallControl"))
+        none(Texts.get("net.portmap.noFirewallControl"))
     }
 
     /** Removes a mapping; failures are ignored (the lease expires anyway). */
@@ -900,6 +912,9 @@ class PortMapper(
 
         /** How long a box found without UPnP is not searched again when checking a NAT-PMP or PCP « yes ». */
         private const val NO_UPNP_MS = 30 * 60_000L
+
+        /** DG-36: long enough for every port and address of one pass, short enough to see a box setting changed. */
+        private const val NO_FW6_MS = 2 * 60_000L
 
         /** PCP server anycast address (RFC 7723), for when the IPv6 router is not known. */
         val PCP_ANYCAST6: InetAddress = InetAddress.getByName("2001:1::1")

@@ -77,4 +77,24 @@ class StrictModeTextTest {
         assertTrue(StrictModeText.cleartextCheck(29))
         assertTrue(StrictModeText.cleartextCheck(37))
     }
+
+    private fun http(request: String, port: String = "00 50"): String {
+        val ip = "45 00 00 3C 00 00 40 00 40 06 00 00 C0 00 02 05 C0 00 02 06 "
+        val tcp = "C3 50 $port 00 00 00 00 00 00 00 00 80 18 00 00 00 00 00 00 01 01 08 0A 00 00 00 00 00 00 00 00 "
+        return dump(ip + tcp + request.toByteArray().joinToString(" ") { "%02X".format(it) })
+    }
+
+    /** DG-38 : l'annonce à un tracker HTTP est attendue, une page web en clair reste une anomalie. */
+    @Test fun httpTrackerIsExpected() {
+        val end = "%01%02&port=6881 HTTP/1.1\r\nHost: tracker.example.org\r\n\r\n"
+        for (r in listOf("GET /announce?info_hash=$end", "GET /cle/announce.php?a=1&info_hash=$end", "GET /scrape?info_hash=$end")) {
+            val p = StrictModeText.packet(http(r))
+            assertEquals(r, StrictModeText.Packet("TCP", 80, tracker = true), p)
+            assertFalse(StrictModeText.isPlainWeb(p))
+            assertEquals("tracker", StrictModeText.throttleKey(p))
+        }
+        for (r in listOf("GET /index.html HTTP/1.1\r\n", "GET /announce HTTP/1.1\r\nReferer: /announce?info_hash=1", "POST /announce?info_hash=1 HTTP/1.1", "")) {
+            assertTrue(r, StrictModeText.isPlainWeb(StrictModeText.packet(http(r))))
+        }
+    }
 }

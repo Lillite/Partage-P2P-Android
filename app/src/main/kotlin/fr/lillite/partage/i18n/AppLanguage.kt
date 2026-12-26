@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.core.content.edit
 import fr.lillite.partage.core.i18n.Texts
+import java.io.File
 import java.util.Locale
 
 /**
@@ -40,19 +41,25 @@ object AppLanguage {
 
     /** The tag chosen by the user, empty for « Automatique ». */
     fun chosen(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return keptHere(context)
+        val manager = context.getSystemService(LocaleManager::class.java) ?: return keptHere(context)
+        val system = manager.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
+        // DG-37: this runs on the main thread before the first screen. Android knows the choice, and our
+        // own file only exists on a phone that chose a language before Android 13: not read otherwise.
+        if (system.isNotEmpty() || !File(context.dataDir, "shared_prefs/$FILE.xml").exists()) return system
         val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val kept = saved.getString(KEY, "").orEmpty()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return kept
-        val manager = context.getSystemService(LocaleManager::class.java) ?: return kept
-        val system = manager.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
         // A choice made before the phone moved to Android 13: handed over to Android once.
-        if (system.isEmpty() && kept.isNotEmpty()) {
+        if (kept.isNotEmpty()) {
             manager.applicationLocales = LocaleList.forLanguageTags(kept)
             saved.edit { remove(KEY) }
             return kept
         }
         return system
     }
+
+    private fun keptHere(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
 
     /** The language the app really speaks for [chosen] and the phone's [system] language. */
     fun resolve(chosen: String, system: Locale): Locale = when {

@@ -84,6 +84,8 @@ class TorrentEngine(
     private val dataDir: File,
     downloadDir: File,
     settings: BtSettings = BtSettings(),
+    /** DG-39: who may sign the certificate of an HTTPS tracker or web seed; changed only by tests. */
+    private val authorities: () -> List<java.security.cert.X509Certificate> = CaCertificates::system,
 ) : TransferEngine {
     /** Default folder of new torrents; torrents already added keep theirs. */
     @Volatile var downloadDir: File = downloadDir
@@ -490,7 +492,7 @@ class TorrentEngine(
         )
 
         override fun alert(alert: Alert<*>) {
-            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && !isNoisyAlert(alert)) {
+            if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && !isNoisyAlert(alert) && !writtenByAlertJournal(alert.type().name)) {
                 Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
@@ -621,6 +623,7 @@ class TorrentEngine(
         session.addListener(torrentLogListener)
         insights.forgetNetwork()
         sessionStartedAt = System.currentTimeMillis()
+        CaCertificates.install(authorities)
         session.start(sp)
         Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque ${if (settings.diskIo == DiskIo.PREAD) "pread multi-fils" else "mono-fil"})")
         session.applySettings(effectivePack())
