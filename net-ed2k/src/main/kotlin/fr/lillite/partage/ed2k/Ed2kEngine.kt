@@ -320,6 +320,7 @@ class Ed2kEngine(
         val close = mappings.values.filter { it.method !in o.mapMethods || (it.alsoBy != null && it.alsoBy !in o.mapMethods) }
             .map { if (it.method in o.mapMethods) it.copy(method = it.alsoBy!!, alsoBy = null) else it.copy(alsoBy = it.alsoBy?.takeIf { a -> a !in o.mapMethods }) }
         mapper.forgetFailures() // a method just turned on is not skipped by an old failure
+        srv.portsTargetChanged()
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts(close = close)
     }
 
@@ -523,8 +524,22 @@ class Ed2kEngine(
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
     /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
     val events: kotlinx.coroutines.flow.SharedFlow<Ed2kEvent> = _events
-    private var wasHighId = false
-    private var lastServer: String? = null
+
+    @Volatile private var wasHighId = false
+
+    @Volatile private var lastServer: String? = null
+
+    /** Server lost and not back yet, with when (« Serveur eMule perdu » waits [serverLostGraceMs]). */
+    @Volatile private var lostServer: String? = null
+
+    @Volatile private var lostAt = 0L
+
+    /**
+     * A server link that drops and comes back by itself (a reconnection for a high ID or a new
+     * public port, the next server after a failure) says nothing; a server still lost after this
+     * wait is told (« Serveur eMule perdu »). Tests shorten it.
+     */
+    @Volatile internal var serverLostGraceMs = SERVER_LOST_GRACE
     private var diskWarnedAt = 0L
 
     private val MAX_FORBIDDEN = 500
@@ -1218,6 +1233,10 @@ class Ed2kEngine(
     override fun stop() {
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
+        // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
+        lostServer = null
+        lastServer = null
+        wasHighId = false
         pump?.cancel()
         harvestJob?.cancel()
         // Wait for each transfer's resume alert (3 s at most) before shutting down.
@@ -1295,11 +1314,13 @@ class Ed2kEngine(
      * « Réessayer l'ouverture du port »: forgets what is known of the box and opens the ports again,
      * without restarting eMule; once they are open, a low-ID login gets its one reconnection for a
      * high ID (same rules as at start). False when eMule is stopped or the setting is off.
+     * [byUser] false (the automatic port test, CX-59): the ports are checked, no reconnection.
      */
     @Synchronized
-    fun retryPortMapping(): Boolean {
+    fun retryPortMapping(byUser: Boolean = true): Boolean {
         if (session == null || !options.portMapping) return false
-        Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé")
+        Journal.i(TAG, "Nouvel essai d'ouverture des ports demandé" + if (byUser) "" else " (test automatique)")
+        if (byUser) srv.portsReopenedByUser()
         mappingJob?.cancel()
         mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
         return true
@@ -2274,15 +2295,29 @@ class Ed2kEngine(
         )
     }
 
+    /** « Serveur eMule perdu » only for a server still lost after [serverLostGraceMs] (part of [watchEvents]). */
+    private fun watchServerLost(server: String?, now: Long) {
+        if (lastServer != null && server == null) {
+            lostServer = lastServer
+            lostAt = now
+        }
+        // back (any server), or left by hand: nothing to tell
+        if (server != null || srv.stoppedByUser) lostServer = null
+        lostServer?.takeIf { now - lostAt >= serverLostGraceMs }?.let {
+            _events.tryEmit(Ed2kEvent.ServerLost(it))
+            lostServer = null
+        }
+    }
+
     /** Turns state changes into events, once each (ED-72). */
     private fun watchEvents(s: Session, st: Ed2kState) {
         val high = st.server?.let { !org.dkf.jed2k.Utils.isLowId(it.clientId) } ?: false
         if (wasHighId && st.server != null && !high) _events.tryEmit(Ed2kEvent.HighIdLost)
         if (st.server != null) wasHighId = high
         val server = st.server?.server?.name
-        if (lastServer != null && server == null) _events.tryEmit(Ed2kEvent.ServerLost(lastServer!!))
-        lastServer = server
         val now = System.currentTimeMillis()
+        watchServerLost(server, now)
+        lastServer = server
         if (now - diskWarnedAt > 3_600_000L) {
             val free = freeSpaceOf(downloadDir)
             if (free in 1 until LOW_DISK && _downloads.value.any { !it.finished }) { diskWarnedAt = now; _events.tryEmit(Ed2kEvent.DiskLow(free)) }
@@ -2735,6 +2770,7 @@ class Ed2kEngine(
         if (now - lastRestartRemap < RESTART_REMAP_GAP_MS) return
         lastRestartRemap = now
         Journal.i(TAG, "La box a redémarré : tous les ports eMule sont rouverts")
+        srv.portsTargetChanged()
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts()
     }
 
@@ -2857,6 +2893,7 @@ class Ed2kEngine(
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
         if (options.portMapping) {
+            srv.portsTargetChanged()
             mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
             if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
         } else {
@@ -2969,6 +3006,7 @@ class Ed2kEngine(
                 mappingJob?.cancel()
                 mappings.clear()
                 mappedFor = null
+                srv.portsTargetChanged()
                 mapper.forgetBox()
                 pendingTarget = target
                 mapPorts()
@@ -4009,3 +4047,6 @@ class Ed2kEngine(
 private const val TAG = "eMule"
 /** Below this free space with downloads running, the user is warned. */
 private const val LOW_DISK = 2L * 1024 * 1024 * 1024
+
+/** A server lost longer than this is told to the user (1 min). */
+private const val SERVER_LOST_GRACE = 60_000L

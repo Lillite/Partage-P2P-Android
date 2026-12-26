@@ -79,4 +79,33 @@ class MultiServerTest {
         assertNotNull(list.get("127.0.0.1:${b.port}")!!.lastSeen.takeIf { it > 0 })
         assertTrue(b.logins.get() >= 2)
     }
+
+    /** Coupures du 26 déc.: while the primary (re)connects, the secondary links stay (none dropped). */
+    @Test fun secondariesStayWhileThePrimaryConnects() {
+        val a = FakeEd2kServer("A").also { fakes += it }
+        val b = FakeEd2kServer("B").also { fakes += it }
+        val c = FakeEd2kServer("C").also { fakes += it }
+        c.silent = true // its login hangs: the primary stays « connecting »
+        val list = ServerList(File(root, "data/server.met"), { emptyList() })
+        list.load()
+        list.add(ServerEntry("Serveur A", "127.0.0.1", a.port, priority = ServerPriority.HIGH))
+        list.add(ServerEntry("Serveur B", "127.0.0.1", b.port))
+        val e = Ed2kEngine(
+            File(root, "data"), File(root, "dl"), serverList = list, bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
+            serverPolicy = { ServerPolicy(secondary = 1, udpSources = false) },
+        )
+        engine = e
+        e.start()
+        waitFor(what = "connexion secondaire") { e.state.value.server != null && e.state.value.secondary.isNotEmpty() }
+        val secondary = e.state.value.secondary.single().server.name
+        val fake = if (secondary == "Serveur B") b else a
+        e.connect(ServerEntry("Serveur C", "127.0.0.1", c.port))
+        waitFor(what = "principal en connexion") { e.state.value.server == null }
+        Thread.sleep(3_000)
+        assertEquals("le secondaire reste pendant la connexion du principal", listOf(secondary), e.state.value.secondary.map { it.server.name })
+        assertEquals(1, fake.logins.get())
+        // the hanging login gives up (20 s): the secondary already logged in becomes the primary
+        waitFor(40_000, "le secondaire reprend la place du principal") { e.state.value.server?.server?.name == secondary }
+    }
 }
