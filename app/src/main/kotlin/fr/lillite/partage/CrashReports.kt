@@ -106,7 +106,12 @@ class CrashReports(private val context: Context) {
         // belong to the previous life of the app (clearing the data itself stops it). They are
         // logged, but not shown as « stopped from outside ».
         val firstStart = !prefs.contains("derniereSortie")
-        val infos = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
+        val all = am.getHistoricalProcessExitReasons(context.packageName, 0, 10).filter { it.timestamp > last }
+        // The built-in I2P router ends its own process each time it is turned off or the app stops
+        // (I2pService.onUnbind): noted in the log, but neither a crash nor a stop from outside.
+        val (ended, infos) = all.partition { endedItself(it.processName, context.packageName, it.reason, it.status) }
+        for (i in ended) fr.lillite.partage.core.Journal.i("Appli", "Fin du processus ${i.processName.substringAfter(':')} · " +
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)))
         // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
         abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
         // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
@@ -148,11 +153,11 @@ class CrashReports(private val context: Context) {
             val signed = tomb?.crashText ?: text
             val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
             if (isBug(i.reason, i.status)) prefs.edit { putBoolean("aSignaler", true) }
-            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
+            write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nProcessus : ${i.processName}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
                 "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
         }
         // Always written (now when Android lists no exit yet): the next start is no longer the first.
-        prefs.edit { putLong("derniereSortie", infos.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())) }
+        prefs.edit { putLong("derniereSortie", all.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())) }
     }
 
     private fun signalName(n: Int): String = when (n) {
@@ -194,6 +199,13 @@ class CrashReports(private val context: Context) {
             ApplicationExitInfo.REASON_SIGNALED -> status != SIGKILL
             else -> false
         }
+
+        /**
+         * Whether an exit is the normal end of a process of the app other than the main one: such a
+         * process stops by a SIGKILL it sends itself. Its native crashes stay reports like any other.
+         */
+        fun endedItself(process: String?, packageName: String, reason: Int, status: Int): Boolean =
+            process != null && process.startsWith("$packageName:") && reason == ApplicationExitInfo.REASON_SIGNALED && status == SIGKILL
 
         private const val SIGKILL = 9
 

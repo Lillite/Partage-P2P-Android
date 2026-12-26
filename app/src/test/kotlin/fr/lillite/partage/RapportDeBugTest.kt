@@ -23,4 +23,16 @@ class RapportDeBugTest {
         assertTrue(CrashReports.isBug(ApplicationExitInfo.REASON_CRASH_NATIVE, 0))
         assertTrue(CrashReports.isBug(ApplicationExitInfo.REASON_ANR, 0))
     }
+
+    @Test fun laFinDuRouteurI2pNEstNiUnPlantageNiUnArretExterieur() {
+        val appli = "fr.lillite.partage"
+        // I2pService arrête son propre processus par un SIGKILL à chaque arrêt du routeur
+        assertTrue(CrashReports.endedItself("$appli:i2p", appli, ApplicationExitInfo.REASON_SIGNALED, 9))
+        // un vrai plantage du routeur garde son rapport
+        assertFalse(CrashReports.endedItself("$appli:i2p", appli, ApplicationExitInfo.REASON_CRASH_NATIVE, 11))
+        assertFalse(CrashReports.endedItself("$appli:i2p", appli, ApplicationExitInfo.REASON_SIGNALED, 11))
+        // l'appli elle-même tuée de l'extérieur reste signalée
+        assertFalse(CrashReports.endedItself(appli, appli, ApplicationExitInfo.REASON_SIGNALED, 9))
+        assertFalse(CrashReports.endedItself(null, appli, ApplicationExitInfo.REASON_SIGNALED, 9))
+    }
 }
