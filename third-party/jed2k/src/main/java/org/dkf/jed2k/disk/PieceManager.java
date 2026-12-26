@@ -26,9 +26,19 @@ public class PieceManager extends BlocksEnumerator {
     private final FileHandler handler;
     private LinkedList<BlockManager> blockMgrs = new LinkedList<BlockManager>();
 
+    /** The session's limit of blocks kept in memory out of order (null: none). */
+    private final HeldBlocks held;
+    /** Buffers of a piece hashed after a failed read: given back with the next block written. */
+    private final List<ByteBuffer> leftover = new LinkedList<ByteBuffer>();
+
     public PieceManager(final FileHandler handler, int pieceCount, int blocksInLastPiece) {
+        this(handler, pieceCount, blocksInLastPiece, null);
+    }
+
+    public PieceManager(final FileHandler handler, int pieceCount, int blocksInLastPiece, final HeldBlocks held) {
         super(pieceCount, blocksInLastPiece);
         this.handler = handler;
+        this.held = held;
         assert handler != null;
     }
 
@@ -37,8 +47,27 @@ public class PieceManager extends BlocksEnumerator {
             if (mgr.getPieceIndex() == piece) return mgr;
         }
 
-        blockMgrs.addLast(new BlockManager(piece, blocksInPiece(piece)));
+        blockMgrs.addLast(new BlockManager(piece, blocksInPiece(piece), held));
         return blockMgrs.getLast();
+    }
+
+    /** Reads the blocks of [piece] back from the file, for those not kept in memory. */
+    private BlockManager.BlockReader reader(final int piece) {
+        return new BlockManager.BlockReader() {
+            @Override
+            public void read(int blockIndex, ByteBuffer into) throws JED2KException {
+                try {
+                    FileChannel c = handler.getReadChannel();
+                    c.position(new PieceBlock(piece, blockIndex).blocksOffset() * Constants.BLOCK_SIZE);
+                    while (into.hasRemaining()) {
+                        if (c.read(into) < 0) throw new JED2KException(ErrorCode.END_OF_STREAM);
+                    }
+                    into.flip();
+                } catch (IOException e) {
+                    throw new JED2KException(ErrorCode.IO_EXCEPTION);
+                }
+            }
+        };
     }
 
     /**
@@ -79,7 +108,10 @@ public class PieceManager extends BlocksEnumerator {
         }
 
         // stage 2 - prepare getHash and return obsolete blocks if possible
-        return mgr.registerBlock(b.pieceBlock, buffer);
+        List<ByteBuffer> res = mgr.registerBlock(b.pieceBlock, buffer, reader(b.pieceIndex));
+        res.addAll(leftover);
+        leftover.clear();
+        return res;
     }
 
     /**
@@ -119,7 +151,7 @@ public class PieceManager extends BlocksEnumerator {
 
         // register buffer as usual in blocks manager and return free blocks
         assert(buffer.remaining() == b.size(fileSize));
-        List<ByteBuffer> res = mgr.registerBlock(b.pieceBlock, buffer);
+        List<ByteBuffer> res = mgr.registerBlock(b.pieceBlock, buffer, reader(b.pieceIndex));
         assert res != null;
         return res;
     }
@@ -127,8 +159,10 @@ public class PieceManager extends BlocksEnumerator {
     public Hash hashPiece(int pieceIndex) {
         BlockManager mgr = getBlockManager(pieceIndex);
         assert(mgr != null);
-        assert(mgr.getByteBuffersCount() == 0); // all buffers must be released
+        leftover.addAll(mgr.finish(reader(pieceIndex)));
+        leftover.addAll(mgr.getBuffers());
         blockMgrs.remove(mgr);
+        mgr.forget();
         return mgr.pieceHash();
     }
 
@@ -152,9 +186,11 @@ public class PieceManager extends BlocksEnumerator {
      * @return
      */
     public List<ByteBuffer> abort() {
-        List<ByteBuffer> res = new LinkedList<>();
+        List<ByteBuffer> res = new LinkedList<>(leftover);
+        leftover.clear();
         for(BlockManager mgr: blockMgrs) {
             res.addAll(mgr.getBuffers());
+            mgr.forget();
         }
 
         blockMgrs.clear();

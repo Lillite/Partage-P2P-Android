@@ -1025,7 +1025,7 @@ class TorrentEngine(
         while (pingTimes.peekFirst()?.let { now - it.first > 4_000 } == true) pingTimes.pollFirst()
         val rtts = pingTimes.map { it.second }.sorted()
         val rtt = if (rtts.isEmpty()) null else rtts[rtts.size / 2]
-        val applied = autoUpload.step(now, rtt, session.uploadRate().toInt())
+        val applied = autoUpload.step(now, rtt, session.uploadRate().toInt(), session.downloadRate().toInt())
         if (applied != autoUploadApplied) {
             if (applied == 0 || autoUploadApplied == 0) Journal.i(TAG, "Limite d'envoi automatique : ${if (applied == 0) "levée" else "${applied / 1024} Kio/s"} (délai ${rtt} ms, ligne libre ${autoUpload.baseline} ms)")
             autoUploadApplied = applied

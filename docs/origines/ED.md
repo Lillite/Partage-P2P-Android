@@ -1,6 +1,6 @@
 # Famille ED de docs/ORIGINES.md
 
-Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026).
+Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) ; ED-79 à ED-81, vitesse de réception (26 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -82,6 +82,9 @@ Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (valid
 | ED-76 |Drapeaux pays des clients et serveurs (base GeoIP locale) | mods eMule, aMule | aMule, mods, eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | Combine : aMule + mods + eMule | Réimplémentation | Fait, PR 9 (étapes 1 à 10 du cahier eMule) |
 | ED-77 |Envoi de rapport de fichier (« feedback ») : copie du résumé d'un fichier, sources, progression | mods eMule | mods, eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | Combine : mods + eMule | Réimplémentation | Fait, PR 9 (étapes 1 à 10 du cahier eMule) |
 | ED-78 |Profils de réglages complets (simple, équilibré, vitesse maximale, discret), importables et exportables | Nouveau (conçu pour Partage P2P) | — | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (étapes 1 à 10 du cahier eMule) |
+| ED-79 |Trois blocs demandés en permanence à chaque source : le suivant part dès qu'un bloc arrive | eMule, aMule | eMule | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | Combine : eMule + aMule | Réimplémentation | Fait, PR 364 (DebitEmuleTest) : source de 1 Mio/s à 300 ms, 604 → 858 Kio/s |
+| ED-80 |Tampons de réception pris : la source attend au lieu d'être fermée ; blocs hors ordre relus du disque au-delà de la moitié des tampons | Nouveau (conçu pour Partage P2P) | — | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 364 (DebitEmuleTest, BlocsHorsOrdreTest) |
+| ED-81 |Redémarrage : tous les blocs déjà reçus sont repris, quel que soit le nombre de tampons | Nouveau (conçu pour Partage P2P) | — | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 364 (DebitEmuleTest) |
 | ED-NF-01 |Compatibilité avec eMule 0.70b, aMule 3.2, MLDonkey et les mods courants | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-02 |Comportement de bon citoyen du réseau | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-03 |Débits | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
