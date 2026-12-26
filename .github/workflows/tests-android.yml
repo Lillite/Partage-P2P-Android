@@ -98,6 +98,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Compiler l'appli et les tests
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :extension-python:assembleDebug
+      - name: Garde du démarrage de l'émulateur (#352)
+        # Débloque l'attente du démarrage de l'action si un appel adb ne rend jamais la main (puis
+        # arrête l'émulateur s'il reste bloqué 15 min) : l'étape de l'émulateur échoue alors en le
+        # disant, au lieu d'un job bloqué jusqu'à sa propre limite. Rien n'est masqué : voir
+        # .github/scripts/garde-demarrage-emulateur.py.
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
       - name: Tests et singe sur l'émulateur
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
@@ -113,6 +119,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/tests-emulateur.sh
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Tests en échec (résumé et annotations dans la PR)
         if: always()
         run: python3 .github/scripts/resume-tests.py app/build/outputs/androidTest-results

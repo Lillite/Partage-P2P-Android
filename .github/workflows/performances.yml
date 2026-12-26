@@ -90,6 +90,12 @@ jobs:
           path: mesures-main
           key: mesures-main-${{ github.run_id }}
           restore-keys: mesures-main-
+      - name: Garde du démarrage de l'émulateur (#352)
+        # Débloque l'attente du démarrage de l'action si un appel adb ne rend jamais la main (puis
+        # arrête l'émulateur s'il reste bloqué 15 min) : l'étape de l'émulateur échoue alors en le
+        # disant, au lieu d'un job bloqué jusqu'à sa propre limite. Rien n'est masqué : voir
+        # .github/scripts/garde-demarrage-emulateur.py.
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
       - name: Profil de démarrage et mesures sur l'émulateur
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -112,6 +118,9 @@ jobs:
           # Sur main, elle mesure tout, pour qu'une vraie baisse cachée par une machine rapide
           # soit quand même vue au premier passage après la fusion.
           PARTAGE_REFERENCE_PARTIELLE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'oui' || '' }}
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Comparer avec main
         id: comparaison
         if: always() && hashFiles('mesures/*.json') != ''
