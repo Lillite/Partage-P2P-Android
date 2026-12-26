@@ -68,7 +68,10 @@ class DiagnosticPageTest {
     /** JD-13 : rien d'écrit ni lu sur le fil principal. */
     @Test fun heavyWorkIsOffTheMainThread() {
         val c = hub.substringAfter("fun DiagnosticComposer(").substringBefore("\nprivate fun size(")
-        assertTrue(c.contains("withContext(Dispatchers.IO) { export.prepare(choice()) }"))
+        // JD-33: made in the app's own scope (Dispatchers.IO), not the page's
+        assertTrue(c.contains("vm.prepareDiagnostic(choice())"))
+        val job = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticJob.kt").readText()
+        assertTrue(job.contains("job = app.io.launch {") && job.contains("DiagnosticExport(app).prepare("))
         assertTrue(c.contains("withContext(Dispatchers.IO) { export.saveToDownloads(r) }"))
         assertTrue(c.contains("withContext(Dispatchers.IO) { export.saveTo(r, uri) }"))
         assertTrue(c.contains("withContext(Dispatchers.IO) { export.outgoing(r) }"))

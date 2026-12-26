@@ -68,8 +68,17 @@ class DiagnosticExport(private val app: PartageApp) {
         return { line -> if (line.startsWith(CLEANED)) mask.mask(line.substring(1)) else mask.mask(scrubber.scrub(line)) }
     }
 
-    /** Writes the chosen parts into the cache (JD-13). */
-    fun prepare(c: Choice): Ready {
+    /**
+     * Writes the chosen parts into the cache (JD-13). [part] is told when each part starts and
+     * [progress] how far the journal of several days is (JD-33); [stop] ends the journal early
+     * when another file was asked.
+     */
+    fun prepare(
+        c: Choice,
+        part: (Part) -> Unit = {},
+        progress: DiagnosticSections.Progress = DiagnosticSections.Progress { _, _ -> },
+        stop: () -> Boolean = { false },
+    ): Ready {
         Journal.i("Diagnostic", "Fichier demandé : ${c.parts.joinToString(",") { it.id }} · nettoyé ${c.clean} · gz ${c.gzip}")
         Journal.flush()
         val dir = File(app.cacheDir, "partage/journal-unique").apply { mkdirs() }
@@ -81,8 +90,14 @@ class DiagnosticExport(private val app: PartageApp) {
             "\nParties : " + c.parts.sortedBy { it.ordinal }.joinToString { it.title } +
             "\nNettoyé des données personnelles : " + (if (c.clean) "oui" else "non (secrets et trackers privés masqués)")
         val scrubber = scrubber(c.clean)
-        val result = plain.outputStream().use { DiagnosticFile.write(it, header, DiagnosticSections(app).sections(c, scrubber), c.parts, filter(scrubber)) }
-        Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt")
+        val filter = filter(scrubber)
+        val started = System.nanoTime()
+        val sections = DiagnosticSections(app).sections(c, scrubber, filter, progress, stop).map { s ->
+            DiagnosticFile.Section(s.part, s.filtered) { w -> part(s.part); s.write(w) }
+        }
+        val result = plain.outputStream().use { DiagnosticFile.write(it, header, sections, c.parts, filter) }
+        if (stop()) error("remplacé par une autre demande")
+        Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
         return Ready(plain, DiagnosticFile.fileName(now, c.gzip), c.gzip, result, c.clean)
     }
 

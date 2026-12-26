@@ -6,6 +6,7 @@ import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.OrderedLines
 import fr.lillite.partage.core.ReportScrubber
 
 /**
@@ -13,14 +14,34 @@ import fr.lillite.partage.core.ReportScrubber
  * diagnostic and bug report. Called off the main thread by [DiagnosticExport.prepare].
  */
 internal class DiagnosticSections(private val app: PartageApp) {
+    private companion object {
+        /** Lines read between two progress reports. */
+        const val PROGRESS_LINES = 2_000
+    }
+
     /** PF-D4: built once per diagnostic, not per section. */
     private val settingsJson = kotlinx.serialization.json.Json {
         prettyPrint = true
         encodeDefaults = true
     }
 
-    /** Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report (BugReport.build). */
-    fun sections(c: DiagnosticExport.Choice, cleaner: ReportScrubber?): List<DiagnosticFile.Section> {
+    /** How far the journal of several days is (JD-33): bytes of its files read, out of their total. */
+    fun interface Progress {
+        fun at(done: Long, total: Long)
+    }
+
+    /**
+     * Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report
+     * (BugReport.build). [filter] is the file's filter: the journal part applies it itself, on
+     * several threads (JD-32); [stop] ends the journal part early (a new file was asked).
+     */
+    fun sections(
+        c: DiagnosticExport.Choice,
+        cleaner: ReportScrubber?,
+        filter: (String) -> String,
+        progress: Progress = Progress { _, _ -> },
+        stop: () -> Boolean = { false },
+    ): List<DiagnosticFile.Section> {
         /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
         fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { DiagnosticExport.CLEANED + it } ?: ev.text()
         return listOf(
@@ -34,7 +55,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
                 val files = c.crash?.let { listOf(it) } ?: app.crashes.list().take(10)
                 files.filter { it.isFile }.forEach { f -> w("--- ${f.name}"); w(f.readText().take(200_000)) }
             },
-            DiagnosticFile.Section(Part.JOURNAL) { w -> writeJournal(w, cleaner, ::event) },
+            DiagnosticFile.Section(Part.JOURNAL, filtered = true) { w -> writeJournal(w, Journaling(cleaner, filter, progress, stop)) },
             DiagnosticFile.Section(Part.RECENT) { w -> Journal.ring().takeLast(1_500).forEach { ev -> w(event(ev)) } },
             DiagnosticFile.Section(Part.CONTEXT) { w -> w(ReportContext.build(app)) },
             DiagnosticFile.Section(Part.ANOMALIES) { w ->
@@ -156,18 +177,69 @@ internal class DiagnosticSections(private val app: PartageApp) {
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }
 
-    /** The journal of several days: readable lines, or each event cleaned with its private fields. */
-    private fun writeJournal(w: (String) -> Unit, cleaner: ReportScrubber?, event: (Journal.Event) -> String) {
-        Journal.files().forEach { f ->
-            w("--- ${f.name}")
-            if (cleaner == null) Journal.readable(f).forEach(w)
-            else {
-                val input = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(f.inputStream()) else f.inputStream()
-                input.bufferedReader(Charsets.UTF_8).use { r ->
-                    r.lineSequence().forEach { line -> w(Journal.Event.parse(line)?.let(event) ?: line) }
-                }
+    /** What the journal part needs besides the lines: the cleaner, the file's filter, where to tell its progress, when to stop. */
+    private class Journaling(val cleaner: ReportScrubber?, val filter: (String) -> String, val progress: Progress, val stop: () -> Boolean) {
+        /** One line of a journal file as the file holds it: an event read back, cleaned when asked, then filtered. */
+        fun turn(line: String): List<String> {
+            val ev = Journal.Event.parse(line)
+            val text = when {
+                ev == null -> return listOf(filter(line))
+
+                // already cleaned as a whole event: the filter only masks (DiagnosticExport.filter)
+                cleaner != null -> cleaner.scrub(ev).lineSequence().map { DiagnosticExport.CLEANED + it }
+
+                else -> ev.text().lineSequence()
             }
+            return text.map(filter).toList()
         }
+    }
+
+    /**
+     * The journal of several days (JD-32, JD-33): readable lines, or each event cleaned with its
+     * private fields, then the file's filter. The reading thread learns the private fields of each
+     * line in order (a value is hidden on its line and every line after), other threads clean the
+     * lines below the screen's priority, and the lines are written back in their order. The bytes
+     * read are told as they go.
+     */
+    private fun writeJournal(w: (String) -> Unit, j: Journaling) {
+        val files = Journal.files()
+        val total = files.sumOf { it.length() }
+        var before = 0L
+        val cleaner = j.cleaner
+        j.progress.at(0, total)
+        for (f in files) {
+            if (j.stop()) return
+            w(j.filter("--- ${f.name}"))
+            val counted = CountingInput(f.inputStream())
+            val input = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(counted, 64 * 1024) else counted
+            input.bufferedReader(Charsets.UTF_8).use { r ->
+                var read = 0
+                OrderedLines.map(
+                    r.lineSequence().iterator(),
+                    turn = j::turn,
+                    emit = w,
+                    first = { line ->
+                        // only a line with a private field (« "!name": ») is read twice
+                        if (cleaner != null && line.contains("\"!")) Journal.Event.parse(line)?.let(cleaner::learn)
+                        if (++read % PROGRESS_LINES == 0) j.progress.at(before + counted.count, total)
+                    },
+                    stop = j.stop,
+                )
+            }
+            before += f.length()
+            j.progress.at(before, total)
+        }
+    }
+
+    /** Bytes read from a journal file, for the progress (a compressed file counts its compressed bytes). */
+    private class CountingInput(input: java.io.InputStream) : java.io.FilterInputStream(input) {
+        @Volatile var count = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) count++ }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
+
+        override fun skip(n: Long): Long = super.skip(n).also { count += it }
     }
 
     private fun writeAndroidLog(w: (String) -> Unit) {

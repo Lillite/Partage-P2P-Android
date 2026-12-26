@@ -27,6 +27,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +64,7 @@ import fr.lillite.partage.core.DiagnosticFile.Preset
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.diag.BugReport
 import fr.lillite.partage.diag.DiagnosticExport
+import fr.lillite.partage.diag.DiagnosticJob
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -248,14 +250,18 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         s.parts = parts; s.clean = clean; s.gzip = gzip; s.ready = null; s.saved = null
         if (!fromCrashOffer) vm.updateUiOnly { it.copy(diagnosticParts = parts.sortedBy { p -> p.ordinal }.mapTo(LinkedHashSet()) { p -> p.id }, diagnosticClean = clean, diagnosticGzip = gzip) }
     }
+    // JD-33: the file is made by the app, not by this page: leaving it or turning the phone does
+    // not stop it, and the page takes the file back when it is ready for the choice shown
+    val job by DiagnosticJob.state.collectAsState()
+    LaunchedEffect(job) {
+        if (job.running || job.choice != choice()) return@LaunchedEffect
+        job.ready?.let { if (s.ready == null) s.ready = it }
+        job.error?.let { s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, it.message ?: it.javaClass.simpleName) }
+    }
+    val preparing = job.running && job.choice == choice()
     fun prepare() {
-        s.busy = true; s.message = null
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { export.prepare(choice()) } }
-                .onSuccess { s.ready = it }
-                .onFailure { s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, it.message ?: it.javaClass.simpleName) }
-            s.busy = false
-        }
+        s.message = null; s.ready = null
+        vm.prepareDiagnostic(choice())
     }
     fun handled() { if (fromCrashOffer) vm.crashes.reportHandled() }
     fun saved(r: Result<DiagnosticExport.Saved>) {
@@ -351,9 +357,12 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         val r = s.ready
         if (r == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ prepare() }, enabled = !s.busy && s.parts.isNotEmpty()) { Text(if (s.busy) appText(R.string.diag_diagnostichub_preparation) else appText(R.string.diag_diagnostichub_preparer_fichier)) }
+                Button({ prepare() }, enabled = !s.busy && !preparing && s.parts.isNotEmpty()) {
+                    Text(if (preparing) appText(R.string.diag_diagnostichub_preparation) else appText(R.string.diag_diagnostichub_preparer_fichier))
+                }
                 if (s.parts.isEmpty()) Text(appText(R.string.diag_diagnostichub_coche_moins_partie), Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
             }
+            if (preparing) PreparingProgress(job)
         } else {
             Text(appText(R.string.diag_diagnostichub_fichier_pret_touche, r.name, size(r.result.bytes), if (r.gzip) appText(R.string.diag_diagnostichub_avant_compression) else ""),
                 Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium,
@@ -405,6 +414,29 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 TextButton({ runCatching { DiagnosticExport.shareUri(ctx, sv.uri, s.ready?.mime ?: "text/plain") } }) { Text(appText(R.string.diag_diagnostichub_partager_fichier)) }
             }
         }
+    }
+}
+
+/**
+ * Where the file under way is (JD-33): the part being written and, for the journal of several
+ * days, how much of it is read; the work goes on if the page is left.
+ */
+@Composable
+private fun PreparingProgress(job: DiagnosticJob.State) {
+    val journal = job.part == Part.JOURNAL && job.total > 0
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        if (journal) {
+            val f = (job.done.toFloat() / job.total).coerceIn(0f, 1f)
+            LinearProgressIndicator(progress = { f }, Modifier.fillMaxWidth())
+            Text(
+                appText(R.string.diag_diagnostichub_avancement_journal, (f * 100).toInt(), job.done / 1_048_576, job.total / 1_048_576),
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            job.part?.let { Text(appText(R.string.diag_diagnostichub_avancement_partie, it.title), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
+        }
+        Text(appText(R.string.diag_diagnostichub_continue_page_quittee), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

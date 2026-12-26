@@ -53,7 +53,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [ED](#ed) | Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) |
 | [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) |
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026) |
-| [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-30 (accepté d'avance le 14 déc. 2026) |
+| [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-33 (accepté d'avance le 14 déc. 2026, JD-31 à JD-33 ajoutés le 26 déc. 2026) |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) |
 | [LA](#la) | Cahier du lot 1a, l'onglet BitTorrent, LA-1 à LA-24 (accepté d'avance le 10 déc. 2026) |
 | [LB](#lb) | Cahier du lot 1b, le détail du torrent et la fenêtre d'ajout, LB-1 à LB-36 (accepté d'avance le 14 déc. 2026) |

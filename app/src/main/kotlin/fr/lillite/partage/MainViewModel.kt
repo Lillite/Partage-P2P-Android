@@ -1985,6 +1985,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The single diagnostic file of « Journal, plantages et rapports » (cahier JD). */
     fun diagnosticExport() = fr.lillite.partage.diag.DiagnosticExport(app)
 
+    /** Makes the diagnostic file in the app's own scope (JD-33): leaving the page does not stop it. */
+    fun prepareDiagnostic(c: fr.lillite.partage.diag.DiagnosticExport.Choice) = fr.lillite.partage.diag.DiagnosticJob.start(app, c)
+
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
