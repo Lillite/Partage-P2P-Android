@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -52,9 +53,7 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
             val text = byKey.values.filter { it.active(t) }.joinToString("") {
                 listOf(it.userHash.orEmpty(), it.address.orEmpty(), esc(it.name), esc(it.reason), it.since.toString(), it.until.toString(), if (it.uploadOnly) "envoi" else "tout").joinToString("\t") + "\n"
             }
-            val tmp = File(dir, "bans.tsv.tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeTextAtomically(text)
         }.onFailure { Journal.w(TAG, "Enregistrement des bannis impossible", it) }
     }
 

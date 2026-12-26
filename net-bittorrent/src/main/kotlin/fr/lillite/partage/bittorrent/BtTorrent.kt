@@ -110,6 +110,8 @@ data class TorrentMeta(
     val awayPause: AwayPause = AwayPause.NONE,
     /** Its resume data was damaged: its files are being checked again, from its .torrent. */
     val rebuilt: Boolean = false,
+    /** Paused, out of the queue: known here too, so that damaged resume data never starts it again. */
+    val paused: Boolean = false,
     /** Where its files were last moved, empty = never: they are found again there if its resume data is damaged. */
     val movedTo: String = "",
 )
@@ -134,6 +136,14 @@ class MetaStore(private val file: File) {
     @Synchronized
     fun update(id: String, change: (TorrentMeta) -> TorrentMeta) {
         map = map + (id to change(get(id)))
+        save()
+    }
+
+    /** The same [change] for all of [ids], written once. */
+    @Synchronized
+    fun updateAll(ids: Collection<String>, change: (String, TorrentMeta) -> TorrentMeta) {
+        if (ids.isEmpty()) return
+        map = map + ids.map { it to change(it, get(it)) }
         save()
     }
 

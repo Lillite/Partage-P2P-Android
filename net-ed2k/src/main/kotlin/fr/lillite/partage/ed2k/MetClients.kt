@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,9 +132,7 @@ class MetClients(dataDir: File, private val now: () -> Long = System::currentTim
     }.getOrElse { emptyMap() }
 
     private fun saveNotes() = runCatching {
-        val tmp = File(notesFile.path + ".tmp")
-        tmp.writeText(_notes.value.entries.joinToString("") { "${it.key}\t${it.value}\n" })
-        if (!tmp.renameTo(notesFile)) { notesFile.delete(); tmp.renameTo(notesFile) }
+        notesFile.writeTextAtomically(_notes.value.entries.joinToString("") { "${it.key}\t${it.value}\n" })
     }.onFailure { Journal.w(TAG, "Notes des clients non enregistrées : ${it.message}") }
 
     companion object {

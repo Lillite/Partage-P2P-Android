@@ -103,7 +103,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
 
     private fun load(): List<BtHistoryEntry> = runCatching {
         fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { raw -> json.decodeStored(serializer, raw, file).orEmpty().sortedByDescending { e -> e.lastAddedAt } } ?: emptyList()
-    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible, gardé à côté : ${it.message}"); runCatching { file.copyTo(File(file.path + ".illisible").let { a -> if (a.exists()) File(file.path + ".illisible-" + System.currentTimeMillis()) else a }, false) } }
+    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible", it) }
         .getOrDefault(emptyList())
 
     /** Strictly increasing times: two adds in the same millisecond keep their order. */

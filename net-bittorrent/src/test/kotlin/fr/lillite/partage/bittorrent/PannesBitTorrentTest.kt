@@ -214,6 +214,43 @@ class PannesBitTorrentTest {
         assertTrue("left paused by the app", waitFor(25_000) { row(id)?.state == TransferState.SEEDING && row(id)?.error == null })
     }
 
+    @Test fun aPauseMadeWhileTheCardIsOutIsNotUndoneByItsReturn() {
+        val card = Card()
+        start()
+        val id = add(torrent(card.dir), AddOptions(savePath = card.dir.path))
+        assertTrue(waitFor { row(id)?.state == TransferState.SEEDING })
+        card.pull()
+        assertTrue(waitFor(25_000) { row(id)?.error == Texts.get("bt.storage.away") })
+        engine!!.pause(id)
+        // two more looks at the storage, then the card is back for two
+        Thread.sleep(21_000)
+        card.back()
+        Thread.sleep(21_000)
+        assertTrue("started against the user's pause: ${row(id)}", row(id)?.state in listOf(TransferState.PAUSED, TransferState.FINISHED))
+        assertFalse(row(id)!!.autoManaged)
+    }
+
+    @Test fun aPausedTorrentWhoseResumeDataIsDamagedStaysPaused() {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor { row(id)?.state == TransferState.SEEDING })
+        engine!!.pause(id)
+        assertTrue(waitFor { row(id)?.autoManaged == false })
+        kill()
+        resumeOf(id).writeBytes(ByteArray(0))
+        start()
+        assertTrue("files not found again: ${row(id)}", waitFor { row(id)?.progress == 1f && row(id)?.state == TransferState.FINISHED })
+        assertNull(row(id)?.error)
+        // the damaged file was replaced, not only put aside
+        assertTrue(waitFor { resumeOf(id).length() > 0 })
+    }
+
+    @Test fun aFolderNotMadeYetIsMeasuredWhereItWillBe() {
+        start()
+        assertEquals(engine!!.freeSpace(dl.path) shr 30, engine!!.freeSpace(File(dl, "films/2026").path) shr 30)
+        assertTrue(engine!!.freeSpace(File(dl, "films/2026").path) > 0)
+    }
+
     @Test fun aFullStorageHoldsTheDownloadSaysSoAndLetsGoWithAMargin() {
         val min = 512L * 1024 * 1024
         var free = 4 * min

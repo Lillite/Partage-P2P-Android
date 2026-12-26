@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1062,11 +1063,9 @@ class Ed2kUploads(
      */
     fun saveQueue(f: java.io.File) {
         runCatching {
-            val tmp = java.io.File(f.path + ".tmp")
-            tmp.writeText(queue.values.joinToString("") { w ->
+            f.writeTextAtomically(queue.values.joinToString("") { w ->
                 listOf(w.user, w.file, w.since, w.point.ip, w.point.port, w.ip, w.udpPort, w.udpVersion, clean(w.name), clean(w.software)).joinToString("\t") + "\n"
             })
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         }.onFailure { Journal.w(TAG, "File d'attente non enregistrée : ${it.message}") }
     }
 

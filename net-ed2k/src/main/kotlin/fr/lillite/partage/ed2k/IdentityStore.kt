@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import java.io.File
 
 /** Seals small secrets with a key that never leaves the phone (the app uses the Android Keystore). */
@@ -39,9 +40,7 @@ class IdentityStore(private val dataDir: File, private val sealer: SecretSealer?
         val s = sealer
         val data = if (s != null) runCatching { s.seal(bytes) }.onFailure { Journal.w(TAG, "Scellement de la clé RSA impossible : copie en clair", it) }.getOrNull() else null
         val target = if (data != null) sealed else plain
-        val tmp = File(target.path + ".tmp")
-        tmp.writeBytes(data ?: bytes)
-        if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+        target.writeBytesAtomically(data ?: bytes)
         if (data != null) erasePlain()
     }
 
