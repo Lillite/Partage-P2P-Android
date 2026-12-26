@@ -6,8 +6,9 @@ package fr.lillite.partage.core.trackers
  * in the report only.
  *
  * A list noted closed in [TrackerSources.Source.closed] that still fails is a note, not a problem:
- * it is kept, read every day, and its trackers stay in the catalogue. If it answers again, that is
- * a problem, so that the note is taken off.
+ * it is kept, read every day, and its trackers stay in the catalogue. If it answers again with at
+ * least one tracker, that is a problem, so that the note is taken off; an answer without any
+ * tracker (an empty or parked page) stays a note.
  */
 object SourceProblems {
     data class Outcome(val problems: List<String>, val notes: List<String>)
@@ -26,6 +27,8 @@ object SourceProblems {
                 !s.ok && note != null -> notes += "La liste ${s.id} est notée fermée ($note) : toujours injoignable (${s.error})."
 
                 !s.ok -> problems += "La liste ${s.id} est injoignable (${s.error})."
+
+                note != null && s.count == 0 -> notes += "La liste ${s.id} est notée fermée ($note) : elle répond, mais sans aucun tracker."
 
                 note != null -> problems += "La liste ${s.id}, notée fermée ($note), répond de nouveau " +
                     "(${s.count} entrées) : retirer sa note « closed » dans TrackerSources.kt."

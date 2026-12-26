@@ -29,6 +29,24 @@ class SourceProblemsTest {
         assertTrue(o.problems.single().contains("répond de nouveau (40 entrées)"))
     }
 
+    @Test fun aListNotedClosedThatAnswersWithoutTrackersStaysANote() {
+        val o = of(SourceStatus("fermee", true, count = 0))
+        assertTrue(o.problems.isEmpty())
+        assertTrue(o.notes.single().contains("sans aucun tracker"))
+    }
+
+    @Test fun aClosedListThatAnswersAgainAndShrankGivesBothProblems() {
+        val o = of(SourceStatus("fermee", true, count = 4), before = mapOf("fermee" to 20))
+        assertEquals(2, o.problems.size)
+        assertTrue(o.problems[1].contains("(20 → 4)"))
+    }
+
+    @Test fun theDefaultReadsTheNoteOfTrackerSources() {
+        val o = SourceProblems.of(listOf(SourceStatus("tinytorrent", false, error = "HTTP 500")), emptyMap(), 100)
+        assertTrue(o.problems.isEmpty())
+        assertEquals(1, o.notes.size)
+    }
+
     @Test fun shrinkingAndTooFewUsableStayProblems() {
         val o = of(SourceStatus("ouverte", true, count = 4), before = mapOf("ouverte" to 20), usable = 12)
         assertEquals(
