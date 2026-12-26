@@ -4,3 +4,4 @@
 - Un torrent retiré pendant que BitTorrent est arrêté ne revient plus au démarrage suivant, et ses fichiers partent aussi si vous l'avez demandé
 - Une sauvegarde enregistrée par-dessus une autre plus grosse reste lisible ; même correction pour un fichier .torrent créé et pour la liste de serveurs eMule
 - Listes de blocage : si l'une d'elles ne se télécharge pas, ses adresses restent bloquées
+- Amis eMule : un ami ajouté pendant que la liste se mettait à jour ne disparaît plus

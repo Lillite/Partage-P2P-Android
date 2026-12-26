@@ -4,3 +4,4 @@
 - A torrent removed while BitTorrent is stopped no longer comes back at the next start, and its files go too if you asked for it
 - A backup saved over a bigger one can still be read; same fix for a created .torrent file and for the eMule server list
 - Block lists: when one of them cannot be downloaded, its addresses stay blocked
+- eMule friends: a friend added while the list was being updated no longer disappears
