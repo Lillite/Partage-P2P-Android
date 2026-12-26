@@ -81,6 +81,16 @@ class FindSynonyms private constructor(private val groups: List<List<List<String
 
 /** OA-32: how the search folds a text into words: accents, case, punctuation and plurals left out. */
 object FindText {
+    /**
+     * Little words left out of a query that holds others (« journal des plantages », « signaler un
+     * bug », « plan de l'appli »): a line need not hold them. Still searched inside a synonym of
+     * several words (« mot de passe ») and when the query holds nothing else.
+     */
+    val STOP: Set<String> = setOf(
+        "a", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "un", "une", "pour", "par", "sur", "dans", "avec",
+        "mes", "mon", "ma", "ton", "ta", "tes", "the", "of", "my", "an", "to", "for", "in", "on", "and",
+    ).map(::fold).toSet()
+
     fun tokens(s: String): List<String> = normalize(s).split(' ').filter { it.isNotEmpty() }.map(::fold)
 
     /** The words of an indexed text, plus its hyphenated words joined (« Wi-Fi » is found by « wifi » too). */
@@ -171,7 +181,7 @@ class FindIndex private constructor(
                 }
             }
             if (taken == 0) {
-                out += listOf(listOf(q[i]))
+                if (q[i] !in FindText.STOP || q.all { it in FindText.STOP }) out += listOf(listOf(q[i]))
                 taken = 1
             }
             i += taken

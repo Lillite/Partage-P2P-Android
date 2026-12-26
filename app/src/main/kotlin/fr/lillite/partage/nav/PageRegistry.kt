@@ -102,56 +102,78 @@ object PageRegistry {
                 keywords = listOf("réseaux", "i2p", "i2pd", "kad", "dht", "activer", "vérifier", "réseaux et sources", "wi-fi uniquement", "connexion instable", "ipv6", "commun à tous les réseaux"),
             ),
         )
-        add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème")))
-        add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème")))
-        add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré")))
-        add(route("changes", "Ce que j'ai changé", Place(S), keywords = listOf("modifié", "historique", "défaut")))
+        add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème", "notifications", "dossier de téléchargement", "démarrage automatique")))
+        add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème", "langue", "anglais", "français", "english", "mode sombre", "couleur")))
+        add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré", "code", "code pin", "mot de passe", "verrouillage", "empreinte digitale", "confidentialité")))
+        add(route("changes", "Ce que j'ai changé", Place(S), keywords = listOf("modifié", "historique", "défaut", "réglages modifiés", "réinitialiser", "valeurs par défaut")))
         add(route("fullbackup", "Sauvegarde complète", Place(S), keywords = listOf("chiffré", "mot de passe", "automatique")))
         add(route("passage", "Nouveau téléphone et synchronisation", Place(S), keywords = listOf("qr", "transfert", "synchroniser")))
         add(route("netprofiles", "Profils et règles réseau", Place(S), keywords = listOf("wi-fi", "profil", "données mobiles", "vpn")))
         add(route("rules", "Règles automatiques", Place(S), keywords = listOf("si", "alors", "chargeur", "heure")))
-        add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois")))
+        add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois", "data", "quota", "forfait")))
         add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
         add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))
         add(route("remote-notify", "Notifications à distance", Place(S), keywords = listOf("telegram", "bot", "e-mail", "mail", "smtp", "alerte", "avis")))
         add(route("remote", "Piloter un autre Partage P2P", Place(S), keywords = listOf("tablette", "interface web", "distance")))
         // LG-10: the built-in player's settings, shared by BitTorrent, eMule and « Mes fichiers » (one place, OA-7)
         add(route("player-settings", "Lecteur", Place(S), keywords = listOf("vidéo", "film", "sous-titres", "audio", "vlc", "lecture", "reprise", "gestes", "image dans l'image", "décodage")))
-        add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal")))
+        add(route("files", "Fichiers terminés", Place(S), Place(S, "Fichiers"), keywords = listOf("renommer", "rangement", "extraction", "virustotal", "téléchargements terminés", "renommage")))
         add(route("fingerprint", "Empreintes d'un fichier", Place(S), Place(S, "Fichiers"), keywords = listOf("ed2k", "sha-1", "sha-256", "hash")))
-        add(route("space", "Place occupée", Place(S), Place(S, "Fichiers"), keywords = listOf("stockage", "restes")))
-        add(route("trash", "Corbeille", Place(S), Place(S, "Fichiers"), keywords = listOf("restaurer", "supprimés")))
+        add(route("space", "Place occupée", Place(S), Place(S, "Fichiers"), keywords = listOf("stockage", "restes", "espace", "espace disque", "mémoire du téléphone", "nettoyer")))
+        add(route("trash", "Corbeille", Place(S), Place(S, "Fichiers"), keywords = listOf("restaurer", "supprimés", "poubelle", "supprimer", "fichiers supprimés")))
         // OA-50: the Centre de santé, at the top of Réglages; OA-52: its « Diagnostic » part holds the four pages below
         add(
             route(
                 "sante", "Centre de santé", Place(S),
-                keywords = listOf("santé", "état", "réparer", "tout réparer", "ports", "vpn", "batterie", "autorisations", "problème", "ça marche pas"),
+                keywords = listOf(
+                    "santé", "état", "réparer", "tout réparer", "ports", "vpn", "batterie", "autorisations", "problème", "ça marche pas",
+                    "diagnostic", "ça ne marche pas",
+                ),
             ),
         )
-        add(route("keepalive", "Garder l'appli active", Place(Host.HEALTH, "Diagnostic"), keywords = listOf("écran éteint", "optimisation", "batterie")))
+        add(
+            route(
+                "keepalive", "Garder l'appli active", Place(Host.HEALTH, "Diagnostic"),
+                keywords = listOf("écran éteint", "optimisation", "batterie", "arrière-plan", "l'appli s'arrête", "tuée en arrière-plan", "optimisation de la batterie"),
+            ),
+        )
         // JD-2: one page, opened by its own key and by the keys of the four pages it gathers
         add(
             route(
                 "diagnostic", "Journal, plantages et rapports", Place(Host.HEALTH, "Diagnostic"),
-                aliases = setOf("journal", "crashes", "health", "bug"), keywords = listOf("journal", "plantage", "bug", "santé", "rapport", "logs"),
+                aliases = setOf("journal", "crashes", "health", "bug"),
+                keywords = listOf(
+                    "journal", "plantage", "bug", "santé", "rapport", "logs", "journaux", "crash", "erreur", "logcat", "rapport de plantage",
+                    "signaler un problème", "anomalie", "débogage", "debug",
+                ),
             ),
         )
-        add(route("update", "Mises à jour", Place(S), keywords = listOf("version", "installer")))
-        add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions")))
-        add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json")))
-        add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot")))
+        add(
+            route(
+                "update", "Mises à jour", Place(S),
+                keywords = listOf("version", "installer", "nouvelle version", "apk", "mettre à jour"),
+            ),
+        )
+        add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions", "changements", "nouvelle version")))
+        add(route("backup", "Sauvegarde des réglages", Place(S), keywords = listOf("exporter", "importer", "json", "sauvegarder", "restaurer")))
+        add(route("help", "Aide et glossaire", Place(S), keywords = listOf("glossaire", "id basse", "ratio", "mot", "aide", "comment faire", "explication", "définition", "tutoriel")))
         // OA-80: the plan of the app, computed from this register (AppPlan), next to the help
-        add(route("plan", "Plan de l'appli", Place(S), keywords = listOf("plan", "arborescence", "toutes les pages", "carte de l'appli", "où est")))
+        add(route("plan", "Plan de l'appli", Place(S), keywords = listOf("plan", "arborescence", "toutes les pages", "carte de l'appli", "où est", "sommaire", "menu", "toutes les pages de l'appli")))
         add(route("origins", "Origines, projets et licences", Place(S), keywords = listOf("licence", "projets", "sources")))
-        add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers")))
-        add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts")))
+        add(route("library", "Mes fichiers", Place(S), Place(Host.HOME, "Mes fichiers"), keywords = listOf("fichiers téléchargés", "vidéos", "musique", "documents", "images")))
+        add(route("transfers", "Tous les transferts", Place(S), Place(Host.HOME, "Tous les transferts"), keywords = listOf("téléchargements", "en cours", "envois", "file d'attente")))
 
         // pages that belong to a network or another tab (cahier OA, table de correspondance)
         // titled « Réglages eMule », not « eMule » as its header: « eMule » is already the title of the eMule tab
-        add(route("emule", "Réglages eMule", Place(S), Place(EM, "Réglages"), keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse", "données mobiles", "serveurs secondaires", "liste de serveurs")))
+        add(
+            route(
+                "emule", "Réglages eMule", Place(S), Place(EM, "Réglages"),
+                keywords = listOf("serveurs", "kad", "ports", "crédits", "id basse", "données mobiles", "serveurs secondaires", "liste de serveurs", "ed2k", "edonkey", "id haute", "low id"),
+            ),
+        )
         // OA-62: eMule › Outils, its health page and its assistant (dialogs of the sub-tab)
         add(route("emule-outils", "Outils eMule", Place(EM, "Outils"), keywords = listOf("état d'emule", "santé", "assistant emule", "revoir l'assistant", "correction")))
-        add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api")))
+        add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api", "identifiants", "connexion au tracker")))
         // OA-23: the search sources of « Réseaux et sources », in the search settings (Tous les réseaux opens them)
         add(
             route(
@@ -163,8 +185,8 @@ object PageRegistry {
         add(route("where", "Où je cherche", Place(Host.SEARCH, "Réglages de la recherche › Où je cherche"), keywords = listOf("sources mortes", "muet", "bloqué", "répond", "ce qu'apporte chaque site", "état des sites")))
         // LD-39: the qBittorrent search plugins, sites of the search like the others
         add(route("qbt-plugins", "Extensions de recherche qBittorrent", Place(S), Place(Host.SEARCH, "Sites › Extensions qBittorrent"), keywords = listOf("qbittorrent", "python", "plugin", "extension", "nova")))
-        add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode")))
-        add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes")))
+        add(route("wishes", "Liste de souhaits et séries", Place(S), Place(Host.SEARCH, "Liste de souhaits"), keywords = listOf("souhait", "série", "épisode", "envie", "plus tard")))
+        add(route("rss", "Flux RSS et téléchargement automatique", Place(S), Place(Host.FEED, "Gestion des flux et règles"), keywords = listOf("rss", "règles", "regex", "épisodes", "flux", "abonnement", "téléchargement automatique")))
         add(route("create", "Créer un torrent", Place(S), Place(BT, "Outils"), keywords = listOf("créer", "fabriquer", "magnet", "v1", "v2", "hybride", "privé", "web seeds", "partage immédiat")))
         add(route("trackers", "Trackers publics", Place(S), Place(BT, "Outils"), keywords = listOf("trackers", "annonces", "listes publiques", "vérifiées chaque jour")))
         add(route("seedbox", "Seedbox", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "deluge", "rtorrent", "flood", "aria2", "synology")))
@@ -178,13 +200,18 @@ object PageRegistry {
         add(route("bt-chat", "Salons de discussion BiglyBT", Place(BT, "Outils"), keywords = listOf("chat", "discussion", "biglybt", "vuze", "salon", "azmsgsync")))
         // LE-37: drive a qBittorrent or Transmission elsewhere, or another phone running the app
         add(route("remotes", "Clients distants", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "télécommande", "piloter", "nas", "ordinateur", "autre téléphone")))
-        add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours")))
+        add(route("stats", "Statistiques", Place(S), Place(BT, "Statistiques"), keywords = listOf("totaux", "ratio", "depuis toujours", "statistiques")))
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
         // LF-1..7: lists of other clients brought in or sent out, a .torrent edited
         add(route("bt-import", "Importer et exporter la liste", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "µtorrent", "utorrent", "bt_backup", "resume.dat", "migrer", "exporter", "zip")))
         add(route("bt-edit", "Modifier un .torrent", Place(S), Place(BT, "Outils"), keywords = listOf("éditeur", "trackers", "commentaire", "web seeds", "privé", "source")))
-        add(route("ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique")))
+        add(
+            route(
+                "ipfilter", "Filtre IP et pairs bannis", Place(S), Place(BT, "Réglages › Sécurité"),
+                keywords = listOf("peerguardian", "cidr", "blocage", "bannis", "listes emule", "téléchargement automatique", "bloquer", "blocklist", "liste de blocage"),
+            ),
+        )
         add(route("bt-security", "Sécurité BitTorrent", Place(S), Place(BT, "Réglages › Sécurité"), keywords = listOf("sangsues", "clients bannis", "pays", "listes de blocage", "coupure vpn", "nat-pmp", "état d'i2p")))
         add(route("schedule", "Vitesse réduite et planificateur", Place(S), Place(BT, "Réglages › Automatisation"), keywords = listOf("tortue", "horaires", "planificateur", "jours et heures")))
         add(
@@ -199,7 +226,7 @@ object PageRegistry {
         // OA-19: the BitTorrent settings as a whole, the root of BitTorrent › Réglages (Tous les réseaux opens it)
         add(route("bt-reglages", "Réglages BitTorrent", Place(S), Place(BT, "Réglages"), keywords = listOf("bittorrent", "profil", "réglages")))
         btSections.forEach { (id, title, family) ->
-            add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent")))
+            add(route(id, title, Place(S), Place(BT, "Réglages › $family"), keywords = listOf("bittorrent") + BT_SECTION_WORDS[id].orEmpty()))
         }
 
         // OA-63: the screens of lot 6f of the cahier CX (CX-43, CX-55), reached today from the settings
@@ -212,6 +239,19 @@ object PageRegistry {
 
     /** The ids of the eight BitTorrent sections, in the order of the catalogue. */
     val btSectionIds: List<String> = btSections.map { it.first }
+
+    /** The words of each section of the BitTorrent catalogue, those of its summary first, for the page search fields. */
+    private val BT_SECTION_WORDS: Map<String, List<String>>
+        get() = mapOf(
+            "CONNECTION" to listOf("port", "upnp", "nat-pmp", "tcp", "µtp", "utp", "connexions", "écoute"),
+            "DISCOVERY" to listOf("dht", "pex", "lsd", "trackers", "pairs", "torrents pauvres"),
+            "RATES" to listOf("limite", "vitesse", "envoi", "réception"),
+            "QUEUE" to listOf("torrents actifs", "file d'attente", "pièces", "fin de partie", "téléchargements simultanés"),
+            "DISK" to listOf("threads", "cache", "tampons", "écriture"),
+            "SEEDING" to listOf("ratio", "durée de partage", "seed"),
+            "SECURITY" to listOf("chiffrement", "mode anonyme", "proxy", "socks", "filtre ip"),
+            "ADVANCED" to listOf("alertes", "éditeur brut", "libtorrent", "expert"),
+        )
 
     /**
      * OA-6: the families of the Réglages sub-tab of every network, in this order (OA-60). Profil is

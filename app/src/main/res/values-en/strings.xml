@@ -195,6 +195,9 @@
     <string name="find_intro">Type at least two letters. The search covers every page and every setting (app, BitTorrent, eMule) with its value, All networks and their state, the transfers and the history, My files and the shared files, the friends, conversations and messages, the Feed and its rules, the saved searches, the wish list, the glossary and What\'s new. Accents, plurals, one typo per word and synonyms (port, NAT, UPnP…) are accepted. Everything stays on the phone.</string>
     <string name="find_nothing">Nothing found.</string>
     <string name="find_reading">Reading the index…</string>
+    <string name="find_searching">Searching…</string>
+    <string name="find_nothing_here">Nothing in %1$s.</string>
+    <string name="find_elsewhere">Elsewhere in the app</string>
     <string name="find_recent">Recent searches</string>
     <string name="find_recent_clear">Clear all</string>
     <string name="find_recent_keep">Keep the recent searches (on the phone only)</string>

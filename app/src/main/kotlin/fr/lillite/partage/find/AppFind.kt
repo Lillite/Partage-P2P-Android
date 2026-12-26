@@ -127,3 +127,27 @@ private val FRENCH_TITLES = java.util.concurrent.ConcurrentHashMap<String, Strin
 
 /** The French title of [e], the one the catalogue of eMule knows; [FindEntry.title] when it has none. */
 internal fun frenchTitleOf(e: FindEntry): String = FRENCH_TITLES[e.id] ?: e.title
+
+/**
+ * The pages of the register alone, searched like « Rechercher partout » (same words, synonyms,
+ * accents, plurals, one letter wrong), for the other search fields of the app: Réglages and
+ * BitTorrent › Réglages find every page, not only their own settings.
+ */
+object PageFind {
+    /** Pages listed at most by one search field. */
+    const val MAX = 12
+
+    /** The index once made, or null: a field opened again shows its pages at once. */
+    @Volatile var cached: fr.lillite.partage.core.find.FindIndex? = null
+        private set
+
+    /** The index of the pages, made once ([synonyms]: the text of the synonyms file; not kept when it could not be read). */
+    fun index(synonyms: () -> String): fr.lillite.partage.core.find.FindIndex = cached ?: synonyms().let { text ->
+        fr.lillite.partage.core.find.FindIndex.EMPTY.withSynonyms(fr.lillite.partage.core.find.FindSynonyms.parse(text))
+            .withPart("pages", AppFind.pages()).also { if (text.isNotBlank()) cached = it }
+    }
+
+    /** The ids of the pages [query] finds, best first. */
+    fun search(index: fr.lillite.partage.core.find.FindIndex, query: String, max: Int = MAX): List<String> =
+        index.search(query, setOf(fr.lillite.partage.core.find.FindGroup.PAGES), max).map { it.entry.id.removePrefix("route:") }
+}
