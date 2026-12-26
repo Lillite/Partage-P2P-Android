@@ -44,7 +44,10 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
             n = map.getOrPut(fold(cp)) { Node() }
             i += Character.charCount(cp)
         }
-        if (!n.end) { n.end = true; size++ }
+        if (!n.end) {
+            n.end = true
+            size++
+        }
     }
 
     /** The spans of [text] covered by phrases, in order, overlapping ones merged; [IntRange.last] included. */

@@ -58,7 +58,10 @@ object OrderedLines {
     ): Long {
         var count = 0L
         val pool: ExecutorService = Executors.newFixedThreadPool(threads) { r ->
-            Thread(r, "diagnostic-" + NUMBER.incrementAndGet()).apply { isDaemon = true; priority = Thread.MIN_PRIORITY + 2 }
+            Thread(r, "diagnostic-" + NUMBER.incrementAndGet()).apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY + 2
+            }
         }
         val waiting = ArrayDeque<Future<List<String>>>()
         try {

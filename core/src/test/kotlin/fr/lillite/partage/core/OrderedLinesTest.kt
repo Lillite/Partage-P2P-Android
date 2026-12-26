@@ -11,7 +11,10 @@ class OrderedLinesTest {
         val lines = List(20_000) { "ligne $it" }
         val out = ArrayList<String>()
         val threads = Collections.synchronizedSet(HashSet<String>())
-        val n = OrderedLines.map(lines.iterator(), turn = { l -> threads += Thread.currentThread().name; listOf(l.uppercase(), "-") }, emit = { out += it }, threads = 4)
+        val n = OrderedLines.map(lines.iterator(), turn = { l ->
+            threads += Thread.currentThread().name
+            listOf(l.uppercase(), "-")
+        }, emit = { out += it }, threads = 4)
         assertEquals(20_000L, n)
         assertEquals(lines.flatMap { listOf(it.uppercase(), "-") }, out)
         assertTrue("plusieurs fils", threads.size > 1)
@@ -20,7 +23,10 @@ class OrderedLinesTest {
     @Test fun firstRunsOnEachLineBeforeItIsTurned() {
         val seen = Collections.synchronizedSet(HashSet<String>())
         val lines = List(5_000) { "v$it" }
-        OrderedLines.map(lines.iterator(), turn = { l -> check(l in seen) { "non appris : $l" }; listOf(l) }, emit = {}, first = { seen += it }, threads = 3)
+        OrderedLines.map(lines.iterator(), turn = { l ->
+            check(l in seen) { "non appris : $l" }
+            listOf(l)
+        }, emit = {}, first = { seen += it }, threads = 3)
         assertEquals(5_000, seen.size)
     }
 
@@ -38,7 +44,10 @@ class OrderedLinesTest {
     @Test fun oneThreadStaysOnTheCaller() {
         val out = ArrayList<String>()
         val caller = Thread.currentThread().name
-        OrderedLines.map(listOf("a", "b").iterator(), turn = { check(Thread.currentThread().name == caller); listOf(it) }, emit = { out += it }, threads = 1)
+        OrderedLines.map(listOf("a", "b").iterator(), turn = {
+            check(Thread.currentThread().name == caller)
+            listOf(it)
+        }, emit = { out += it }, threads = 1)
         assertEquals(listOf("a", "b"), out)
     }
 }

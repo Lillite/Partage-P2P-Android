@@ -267,7 +267,8 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         DiagnosticJob.taken(job.choice)
     }
     fun prepare() {
-        s.message = null; s.ready = null
+        s.message = null
+        s.ready = null
         vm.prepareDiagnostic(choice())
     }
     fun handled() { if (fromCrashOffer) vm.crashes.reportHandled() }

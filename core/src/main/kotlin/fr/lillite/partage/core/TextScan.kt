@@ -80,8 +80,7 @@ internal object NumberScan {
         var copied = 0
         var i = 0
         while (i < s.length) {
-            if (!startsNumber(s, i)) { i++; continue }
-            val j = dottedEnd(s, i)
+            val j = if (startsNumber(s, i)) dottedEnd(s, i) else -(i + 1)
             if (j > 0) {
                 val b = out ?: StringBuilder(s.length + 16).also { out = it }
                 b.append(s, copied, i).append(replace(s.substring(i, j)))

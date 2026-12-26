@@ -31,7 +31,8 @@ class PhraseSetTest {
     @Test fun phrasesAddedLaterAreFoundAndCounted() {
         val set = PhraseSet()
         assertEquals("rien ici", hide(set, "rien ici"))
-        set.add("ici"); set.add("ICI")
+        set.add("ici")
+        set.add("ICI")
         assertEquals(1, set.size)
         assertEquals("rien #", hide(set, "rien ici"))
     }

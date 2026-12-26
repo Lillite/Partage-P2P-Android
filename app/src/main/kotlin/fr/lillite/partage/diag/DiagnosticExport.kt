@@ -73,7 +73,7 @@ class DiagnosticExport(private val app: PartageApp) {
      * [progress] how far the journal of several days is (JD-33); [stop] ends the journal early
      * when another file was asked.
      */
-    fun prepare(
+    internal fun prepare(
         c: Choice,
         part: (Part) -> Unit = {},
         progress: DiagnosticSections.Progress = DiagnosticSections.Progress { _, _ -> },
