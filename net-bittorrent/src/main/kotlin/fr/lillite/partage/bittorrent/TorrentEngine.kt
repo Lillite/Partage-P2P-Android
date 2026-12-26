@@ -3019,6 +3019,7 @@ class TorrentEngine(
             }
             if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.RESET_SAVE_PATH)
+            clearError(id, h)
             h.swig().force_recheck()
             torrentLog.add(id, "Données cherchées dans $folder, vérification lancée")
         }
@@ -3210,7 +3211,26 @@ class TorrentEngine(
     fun queuePosition(id: String): Int = withHandle(id) { it.swig().queue_position_ex() } ?: -1
 
     /** Starts now, outside the queue's limits. */
-    fun forceStart(id: String) { withHandle(id) { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.unsetFlags(TorrentFlags.PAUSED); it.resume() } }
+    fun forceStart(id: String) {
+        withHandle(id) {
+            if (!clearError(id, it)) return@withHandle
+            it.unsetFlags(TorrentFlags.AUTO_MANAGED)
+            it.unsetFlags(TorrentFlags.PAUSED)
+            it.resume()
+        }
+    }
+
+    /**
+     * The user starts or checks the torrent again: an error of the past (full disk, card taken out, file
+     * refused) is forgotten here and in libtorrent, which otherwise never touches the torrent again. A
+     * cause still there gives a new error at once. False for an anonymous torrent found private (LH-14):
+     * it must not start, and its error stays.
+     */
+    private fun clearError(id: String, h: TorrentHandle): Boolean {
+        if (anonymous.isAnonymous(id) && isPrivate(h)) return false
+        if (errors.remove(id) != null) h.swig().clear_error()
+        return true
+    }
 
     /** Connects to a peer given by hand (address and port). */
     fun connectPeer(id: String, host: String, port: Int) {
@@ -3220,7 +3240,12 @@ class TorrentEngine(
         withHandle(id) { it.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port)) }
     }
 
-    fun recheck(id: String) { withHandle(id) { it.swig().force_recheck() } }
+    fun recheck(id: String) {
+        withHandle(id) {
+            clearError(id, it)
+            it.swig().force_recheck()
+        }
+    }
 
     fun reannounce(id: String) {
         withHandle(id) {
@@ -3379,7 +3404,7 @@ class TorrentEngine(
 
     override fun resume(id: String) {
         synchronized(sessionLock) {
-            handle(id)?.let {
+            handle(id)?.takeIf { clearError(id, it) }?.let {
                 // LF-12, LF-16: a torrent added in place stays out of the queue, so it never leaves upload mode
                 if (!meta[id].inPlace) it.setFlags(TorrentFlags.AUTO_MANAGED)
                 it.resume()
@@ -3390,6 +3415,7 @@ class TorrentEngine(
     override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
     private fun removeLocked(id: String, deleteFiles: Boolean) {
+        if (!session.isRunning) return removeStopped(id, deleteFiles)
         if (id in anonymous.waiting()) {
             // LH-14: still waiting for its tunnels: nothing in a session, only the list and its files
             anonymous.forget(id)
@@ -3411,9 +3437,56 @@ class TorrentEngine(
             // the one written under a magnet's first id too, or the torrent would be back at the next start
             ids.forEach { File(resumeDir, "$it.resume").delete() }
         }
+        forgetTorrent(id)
+    }
+
+    /**
+     * BitTorrent is stopped but its list is still shown: the torrent leaves for good. Without its
+     * resume file it does not come back at the next start; its files go too when asked, except those
+     * another torrent of the list uses.
+     */
+    private fun removeStopped(id: String, deleteFiles: Boolean) {
+        val own = File(resumeDir, "$id.resume")
+        val atp = own.takeIf { it.isFile }?.let { readResume(it) }
+        val paths = if (deleteFiles && !meta[id].inPlace) atp?.let { filesOf(it) }.orEmpty() else emptySet()
+        val shared = paths.isNotEmpty() && resumeDir.listFiles { f -> f.name.endsWith(".resume") && f != own }.orEmpty()
+            .any { f -> readResume(f)?.let { filesOf(it) }.orEmpty().any { it in paths } }
+        if (shared || (deleteFiles && meta[id].inPlace)) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
+        val wipe = deleteFiles && !shared && !meta[id].inPlace
+        Journal.i(TAG, "Suppression de $id, BitTorrent arrêté" + if (wipe) ", avec les fichiers" else "")
+        runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
+        val ids = atp?.let { idsOf(it) }.orEmpty() + id
+        ids.forEach { File(resumeDir, "$it.resume").delete() }
+        if (wipe && atp != null) {
+            val save = File(atp.save_path.orEmpty().ifEmpty { downloadDir.absolutePath })
+            StoppedRemoval.delete(save, paths.map(::File) + ids.map { File(save, ".$it.parts") })
+        }
+        anonymous.forget(id)
+        forgetTorrent(id)
+        _torrents.value = _torrents.value.filter { it.id != id }
+        _transfers.value = _transfers.value.filter { it.id != id }
+    }
+
+    private fun readResume(f: File): add_torrent_params? = runCatching {
+        val ec = error_code()
+        libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec).takeIf { ec.value() == 0 }
+    }.getOrNull()
+
+    /** Where the files of a torrent that is in no session are on disk, renames included (pad files left out). */
+    private fun filesOf(atp: add_torrent_params): Set<String> {
+        val fs = atp.ti_ptr()?.let { org.libtorrent4j.TorrentInfo(it).files() } ?: return emptySet()
+        val names = Names(fs, org.libtorrent4j.swig.renamed_files().apply { import_filenames_ex(fs.swig(), atp.get_renamed_files()) })
+        val save = atp.save_path.orEmpty().ifEmpty { downloadDir.absolutePath }
+        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
+    }
+
+    /** What the engine kept about a torrent that has left the list. */
+    private fun forgetTorrent(id: String) {
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
+        // the pieces known to be on disk: added again later, the torrent starts from nothing
+        flushState.remove(id)
         torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
@@ -7042,7 +7115,7 @@ class TorrentEngine(
                 .onFailure { Journal.w(TAG, "Liste de blocage illisible : ${it.message}") }.getOrNull()
         }
         if (got.isEmpty()) return
-        val merged = Blocklists.merge(got)
+        val merged = Blocklists.refreshed(blocklist, got, complete = got.size == urls.size)
         blocklist = merged
         blocklistsAt = System.currentTimeMillis()
         runCatching { blocklistFile.writeTextAtomically(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }

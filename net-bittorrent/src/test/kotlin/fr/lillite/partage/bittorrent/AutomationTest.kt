@@ -300,6 +300,13 @@ class AutomationTest {
         assertFalse(CountryFilter(CountryFilter.Mode.ONLY, setOf("FR")).allows("DE"))
     }
 
+    @Test fun aBlocklistThatDidNotComeKeepsBlocking() {
+        val known = IpFilterParser.parse("1.0.0.0 - 1.0.0.9\n5.0.0.0 - 5.0.0.9")
+        val fresh = IpFilterParser.parse("1.0.0.0 - 1.0.0.19")
+        assertEquals(30L, Blocklists.ipv4Count(Blocklists.refreshed(known, listOf(fresh), complete = false)))
+        assertEquals(20L, Blocklists.ipv4Count(Blocklists.refreshed(known, listOf(fresh), complete = true)))
+    }
+
     @Test fun ld29BlocklistsMergedWithoutDuplicates() {
         val a = IpFilterParser.parse("1.0.0.0 - 1.0.0.10\n2.0.0.0 - 2.0.0.5")
         val b = IpFilterParser.parse("1.0.0.5 - 1.0.0.20\n1.0.0.21 - 1.0.0.30\n::1 - ::5")

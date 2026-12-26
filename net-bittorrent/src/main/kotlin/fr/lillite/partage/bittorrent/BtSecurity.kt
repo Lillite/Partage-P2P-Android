@@ -124,6 +124,10 @@ object Blocklists {
         return mergeOne(v4) + mergeOne(v6)
     }
 
+    /** The ranges after a refresh: when a list did not come ([complete] false), those already [known] still block. */
+    fun refreshed(known: List<IpRange>, got: List<List<IpRange>>, complete: Boolean): List<IpRange> =
+        merge(if (complete) got else got + listOf(known))
+
     private fun mergeOne(ranges: List<IpRange>): List<IpRange> {
         if (ranges.isEmpty()) return emptyList()
         val sorted = ranges.sortedWith { a, b -> IpFilterParser.compare(a.first, b.first) }
