@@ -1,8 +1,8 @@
 package fr.lillite.partage.core.trackers
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class SourceProblemsTest {
     private val closed = mapOf("fermee" to "HTTP 500 depuis le 11 déc.")
@@ -58,6 +58,6 @@ class SourceProblemsTest {
     @Test fun onlyTinytorrentIsNotedClosedAndItIsStillRead() {
         val notees = TrackerSources.all.filter { it.closed != null }
         assertEquals(listOf("tinytorrent"), notees.map { it.id })
-        assertTrue(notees.single().mirrors.isNotEmpty(), "une liste fermée reste lue chaque jour")
+        assertTrue("une liste fermée reste lue chaque jour", notees.single().mirrors.isNotEmpty())
     }
 }
