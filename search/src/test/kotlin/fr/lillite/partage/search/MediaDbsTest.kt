@@ -273,6 +273,23 @@ class MediaDbsTest {
         }
     }
 
+    /** A slow update holds back the search that began it at most, never the next ones: the old copy answers. */
+    @Test fun aniDbOldCopyAnswersDuringASlowUpdate() = runBlocking {
+        MockWebServer().use { srv ->
+            val body = Buffer().write(gz(titlesXml))
+            srv.enqueue(MockResponse.Builder().body(body.copy()).build())
+            srv.enqueue(MockResponse.Builder().body(body).throttleBody(body.size / 4, 2, java.util.concurrent.TimeUnit.SECONDS).build())
+            srv.start()
+            var clock = System.currentTimeMillis()
+            val db = AniDbTitles(Files.createTempDirectory("anidb").toFile(), Http.client, srv.url("/t.xml.gz").toString(), now = { clock })
+            db.search("seikai")
+            clock += 37L * 3600 * 1000
+            assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(300) { db.search("seikai") })
+            assertEquals("Crest of the Stars", kotlinx.coroutines.withTimeout(1_000) { db.search("seikai") }.single().title)
+            assertEquals(2, srv.requestCount)
+        }
+    }
+
     @Test fun aniDbTitleEntitiesAreRead() {
         val list = AniDbTitles.parseTitles(titlesXml)
         assertEquals(listOf(9541, 1), list.map { it.aid })
