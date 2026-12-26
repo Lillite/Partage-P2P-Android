@@ -500,11 +500,14 @@ class Ed2kEngine(
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
     /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
     val events: kotlinx.coroutines.flow.SharedFlow<Ed2kEvent> = _events
+
     @Volatile private var wasHighId = false
+
     @Volatile private var lastServer: String? = null
 
     /** Server lost and not back yet, with when (« Serveur eMule perdu » waits [serverLostGraceMs]). */
     @Volatile private var lostServer: String? = null
+
     @Volatile private var lostAt = 0L
 
     /**
@@ -1206,7 +1209,9 @@ class Ed2kEngine(
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
         // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
-        lostServer = null; lastServer = null; wasHighId = false
+        lostServer = null
+        lastServer = null
+        wasHighId = false
         pump?.cancel()
         harvestJob?.cancel()
         // Wait for each transfer's resume alert (3 s at most) before shutting down.
@@ -2038,7 +2043,10 @@ class Ed2kEngine(
 
     /** « Serveur eMule perdu » only for a server still lost after [serverLostGraceMs] (part of [watchEvents]). */
     private fun watchServerLost(server: String?, now: Long) {
-        if (lastServer != null && server == null) { lostServer = lastServer; lostAt = now }
+        if (lastServer != null && server == null) {
+            lostServer = lastServer
+            lostAt = now
+        }
         // back (any server), or left by hand: nothing to tell
         if (server != null || srv.stoppedByUser) lostServer = null
         lostServer?.takeIf { now - lostAt >= serverLostGraceMs }?.let {
