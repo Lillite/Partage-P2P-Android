@@ -105,5 +105,7 @@ class MultiServerTest {
         Thread.sleep(3_000)
         assertEquals("le secondaire reste pendant la connexion du principal", listOf(secondary), e.state.value.secondary.map { it.server.name })
         assertEquals(1, fake.logins.get())
+        // the hanging login gives up (20 s): the secondary already logged in becomes the primary
+        waitFor(40_000, "le secondaire reprend la place du principal") { e.state.value.server?.server?.name == secondary }
     }
 }

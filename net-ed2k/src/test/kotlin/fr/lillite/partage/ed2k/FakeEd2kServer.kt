@@ -58,6 +58,9 @@ class FakeEd2kServer(
 
     /** Like a server that answers OP_GETSERVERLIST once at most, or never (false): no answer to the probes. */
     @Volatile var answersServerList = true
+
+    /** Server lists still to send (a real server may answer the request once only). */
+    @Volatile var listAnswersLeft = Int.MAX_VALUE
     private val clients = CopyOnWriteArrayList<Socket>()
     @Volatile private var closed = false
 
@@ -118,7 +121,7 @@ class FakeEd2kServer(
             if (proto != 0xE3 || silent) continue
             when (data[0].toInt() and 0xFF) {
                 // OP_GETSERVERLIST (the ping): OP_SERVERSTATUS
-                0x14 -> if (answersServerList) send(out, 0x34) { putInt(1234).putInt(56789) }
+                0x14 -> if (answersServerList && listAnswersLeft-- > 0) send(out, 0x34) { putInt(1234).putInt(56789) }
 
                 0x01 -> { // OP_LOGINREQUEST: hash, ID, port, tags
                     logins.incrementAndGet()

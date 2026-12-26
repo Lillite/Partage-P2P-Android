@@ -126,14 +126,28 @@ class SocketsEmuleTest {
         assertTrue("maintien en vie comme aMule", srv.packets.count { it == "15" } - offersAtLogin >= 2)
     }
 
+    /** Review of the 26 Dec.: a server that answers the list once, then never, is not cut either. */
+    @Test fun serverThatAnswersTheListOnceStaysConnected() {
+        val srv = FakeEd2kServer("A").also { closers += it }
+        srv.listAnswersLeft = 1
+        val e = engine(srv, Ed2kOptions(tcpPort = freeBlock(), kad = false, portMapping = false, serverPingSeconds = 2))
+        e.start()
+        waitFor(what = "connexion") { e.state.value.server != null }
+        Thread.sleep(16_000)
+        assertNotNull("serveur qui ne répond qu'une fois : le lien reste", e.state.value.server)
+        assertEquals("un seul login", 1, srv.logins.get())
+        assertEquals("deux demandes de liste, puis maintien en vie seul", 2, srv.packets.count { it == "14" })
+    }
+
     /** A server link that goes silent (dead on the way) is dropped after 1.5 pings; an answering one is kept. */
     @Test fun deadServerLinkIsSeen() {
         val srv = FakeEd2kServer("A").also { closers += it }
         val e = engine(srv, Ed2kOptions(tcpPort = freeBlock(), kad = false, portMapping = false, serverPingSeconds = 2))
         e.start()
         waitFor(what = "connexion") { e.state.value.server != null }
-        Thread.sleep(6_000)
+        Thread.sleep(12_000)
         assertNotNull("pings répondus : le lien reste", e.state.value.server)
+        assertTrue("trois contrôles répondus avant de faire confiance au serveur", srv.packets.count { it == "14" } >= 3)
         assertEquals("un seul login", 1, srv.logins.get())
         val t0 = System.currentTimeMillis()
         srv.silent = true

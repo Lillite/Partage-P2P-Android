@@ -296,6 +296,7 @@ class Ed2kEngine(
         val close = mappings.values.filter { it.method !in o.mapMethods || (it.alsoBy != null && it.alsoBy !in o.mapMethods) }
             .map { if (it.method in o.mapMethods) it.copy(method = it.alsoBy!!, alsoBy = null) else it.copy(alsoBy = it.alsoBy?.takeIf { a -> a !in o.mapMethods }) }
         mapper.forgetFailures() // a method just turned on is not skipped by an old failure
+        srv.portsTargetChanged()
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts(close = close)
     }
 
@@ -499,12 +500,12 @@ class Ed2kEngine(
     private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Ed2kEvent>(extraBufferCapacity = 16)
     /** What deserves a notification (ED-72): high ID lost, server lost, disk almost full, file finished. */
     val events: kotlinx.coroutines.flow.SharedFlow<Ed2kEvent> = _events
-    private var wasHighId = false
-    private var lastServer: String? = null
+    @Volatile private var wasHighId = false
+    @Volatile private var lastServer: String? = null
 
     /** Server lost and not back yet, with when (« Serveur eMule perdu » waits [serverLostGraceMs]). */
-    private var lostServer: String? = null
-    private var lostAt = 0L
+    @Volatile private var lostServer: String? = null
+    @Volatile private var lostAt = 0L
 
     /**
      * A server link that drops and comes back by itself (a reconnection for a high ID or a new
@@ -1204,7 +1205,8 @@ class Ed2kEngine(
     override fun stop() {
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
-        lostServer = null
+        // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
+        lostServer = null; lastServer = null; wasHighId = false
         pump?.cancel()
         harvestJob?.cancel()
         // Wait for each transfer's resume alert (3 s at most) before shutting down.
@@ -2506,6 +2508,7 @@ class Ed2kEngine(
         if (now - lastRestartRemap < RESTART_REMAP_GAP_MS) return
         lastRestartRemap = now
         Journal.i(TAG, "La box a redémarré : tous les ports eMule sont rouverts")
+        srv.portsTargetChanged()
         mappingJob?.cancel(); mappings.clear(); mappedFor = null; pendingTarget = mappingTarget(); mapPorts()
     }
 
@@ -2628,6 +2631,7 @@ class Ed2kEngine(
         Journal.i(TAG, "Ouverture des ports : ${if (options.portMapping) "activée" else "coupée"}, sans redémarrer eMule")
         mappingJob?.cancel()
         if (options.portMapping) {
+            srv.portsTargetChanged()
             mappings.clear(); mappedFor = null; mapper.forgetBox(); pendingTarget = mappingTarget(); mapPorts()
             if (announcements == null) announcements = mapper.listenAnnouncements(announcePort)
         } else {
@@ -2740,6 +2744,7 @@ class Ed2kEngine(
                 mappingJob?.cancel()
                 mappings.clear()
                 mappedFor = null
+                srv.portsTargetChanged()
                 mapper.forgetBox()
                 pendingTarget = target
                 mapPorts()

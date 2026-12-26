@@ -230,6 +230,27 @@ class ConnexionRapideTest {
         assertEquals(1, e.relogsForHighId)
     }
 
+    /** Review of the 26 Dec.: on a new box (server link kept), its first port opening may relog for a high ID. */
+    @Test fun aNewBoxMayGiveTheHighIdAgain() {
+        val port = DatagramSocket(0, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val boxA = FakeBox(InetAddress.getByName("127.0.0.1"), port, delayMs = 50).also { closers += it }
+        val boxB = runCatching { FakeBox(InetAddress.getByName("127.0.0.2"), port, delayMs = 50) }.getOrNull()
+        assumeTrue("127.0.0.2 indisponible sur cette machine", boxB != null)
+        closers += boxB!!
+        val gw = java.util.concurrent.atomic.AtomicReference(InetAddress.getByName("127.0.0.1"))
+        val srv = FakeEd2kServer("A", lowIdFor = { 77 }).also { closers += it }
+        val e = engine(serverList(srv), mapping = true, gateway = { gw.get() })
+        e.mapper = PortMapper(gateway = { gw.get() }, natPort = port, ssdpTarget = silentUdp())
+        e.start()
+        waitFor(what = "connexion en ID basse sur la box A") { boxA.mapped.get() && e.state.value.server != null }
+        Thread.sleep(1_000)
+        assertEquals(1, srv.logins.get())
+        gw.set(InetAddress.getByName("127.0.0.2"))
+        e.networkChanged()
+        waitFor(what = "ports ouverts sur la box B, puis une reconnexion pour l'ID haute") { boxB.mapped.get() && srv.logins.get() == 2 }
+        assertEquals(1, e.relogsForHighId)
+    }
+
     /** CX-7 bound: a box that never answers delays the first login by [Ed2kEngine.PORTS_WAIT_MS] at most. */
     @Test fun aSilentBoxDelaysTheLoginBoundedly() {
         val srv = FakeEd2kServer("A").also { closers += it }

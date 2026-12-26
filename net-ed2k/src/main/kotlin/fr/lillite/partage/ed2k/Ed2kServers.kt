@@ -404,6 +404,16 @@ internal class Ed2kServers(
     fun portsReopenedByUser() { portsOpenedAt = 0L }
 
     /**
+     * The ports are asked of another box, or again after a box restart, a method change or the
+     * setting turned on (review of the 26 Dec.): their next opening may give a high ID again.
+     * No lock, as [onNetworkDropped]: called from the engine under its own lock.
+     */
+    fun portsTargetChanged() {
+        portsOpenedAt = 0L
+        relogsForHighId = 0
+    }
+
+    /**
      * A low ID from a login that began before the ports opened: one reconnection (CX-8). A login
      * made after they opened is left alone: its low ID has another cause (double NAT, operator NAT).
      */
@@ -487,20 +497,7 @@ internal class Ed2kServers(
             slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
             slots.clear()
         }
-        // Primary login that hangs: next server.
-        primary?.let { p ->
-            if (!p.loggedIn && t - p.since > LOGIN_TIMEOUT) {
-                Journal.w(TAG, "Pas de réponse de ${p.entry.name} en ${LOGIN_TIMEOUT / 1000} s, serveur suivant")
-                slots.remove(p.entry.id)
-                failedAt[p.entry.id] = t
-                list.onFailure(p.entry.id)
-                // the hanging link still closes with an alert: it must not end the next one (ticket #202)
-                closing.forget(p.entry.id)
-                closing += p.entry.id
-                s.disconnectFrom()
-                connectNext()
-            }
-        } ?: connectNext()
+        primary?.let { dropHungPrimary(s, it, t) } ?: connectNext()
         manageSecondaries(s, t)
         if (p.udpSources) {
             pingServers(t)
@@ -536,6 +533,21 @@ internal class Ed2kServers(
             Journal.reconnect("serveur eD2k", next.id)
             s.connectSecondary(next.id, next.host, next.port)
         }
+    }
+
+    /** Primary login that hangs: next server. */
+    private fun dropHungPrimary(s: Session, p: ServerSlot, t: Long) {
+        if (p.loggedIn || t - p.since <= LOGIN_TIMEOUT) return
+        Journal.w(TAG, "Pas de réponse de ${p.entry.name} en ${LOGIN_TIMEOUT / 1000} s, serveur suivant")
+        slots.remove(p.entry.id)
+        failedAt[p.entry.id] = t
+        list.onFailure(p.entry.id)
+        // the hanging link still closes with an alert: it must not end the next one (ticket #202)
+        closing.forget(p.entry.id)
+        closing += p.entry.id
+        s.disconnectFrom()
+        // a secondary already logged in takes over at once (kept during the reconnection)
+        if (autoConnect) promoteOrReconnect() else connectNext()
     }
 
     /** Secondary logins that hang. */
