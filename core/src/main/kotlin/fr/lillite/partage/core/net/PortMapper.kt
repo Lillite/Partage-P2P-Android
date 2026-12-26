@@ -596,11 +596,7 @@ class PortMapper(
         }
         silentFw6 = null
         var described = false
-        val candidates = locations.mapNotNull { loc ->
-            val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
-            if (!isLocal(host)) null else loc to host
-        }.sortedByDescending { it.second == gw }
-        for ((loc, host) in candidates) {
+        for ((loc, host) in localHosts(locations).sortedByDescending { it.second == gw }) {
             runCatching {
                 val (base, services) = services(loc)
                 described = true
@@ -614,6 +610,11 @@ class PortMapper(
         // a description that could not be read says nothing of the box
         if (described) none(Texts.get("net.portmap.noFirewallControl"))
         throw MappingException(Texts.get("net.portmap.noFirewallControl"))
+    }
+
+    /** The descriptions served by a machine of the local network, with its address. */
+    private fun localHosts(locations: Collection<String>): List<Pair<String, InetAddress>> = locations.mapNotNull { loc ->
+        runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull()?.takeIf { isLocal(it) }?.let { loc to it }
     }
 
     /** Removes a mapping; failures are ignored (the lease expires anyway). */

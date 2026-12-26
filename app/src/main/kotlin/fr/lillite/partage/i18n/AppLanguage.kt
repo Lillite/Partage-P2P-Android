@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
@@ -49,16 +50,20 @@ object AppLanguage {
         // Looked at once per process (the application asks first, before any screen).
         if (system.isNotEmpty() || handedOver) return system
         handedOver = true
-        if (!File(context.dataDir, "shared_prefs/$FILE.xml").exists()) return system
+        return handOver(context, manager)
+    }
+
+    /** A choice made before the phone moved to Android 13: handed over to Android once. Empty when there is none. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun handOver(context: Context, manager: LocaleManager): String {
+        if (!File(context.dataDir, "shared_prefs/$FILE.xml").exists()) return ""
         val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val kept = saved.getString(KEY, "").orEmpty()
-        // A choice made before the phone moved to Android 13: handed over to Android once.
         if (kept.isNotEmpty()) {
             manager.applicationLocales = LocaleList.forLanguageTags(kept)
             saved.edit { remove(KEY) }
-            return kept
         }
-        return system
+        return kept
     }
 
     /** Whether a choice older than Android 13 was already looked for in this process. */

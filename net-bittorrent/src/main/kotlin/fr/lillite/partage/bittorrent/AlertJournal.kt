@@ -5,6 +5,7 @@ import org.libtorrent4j.AlertListener
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.alerts.DhtReplyAlert
+import org.libtorrent4j.alerts.ExternalIpAlert
 import org.libtorrent4j.alerts.SessionStatsAlert
 import org.libtorrent4j.alerts.TorrentAlert
 import org.libtorrent4j.swig.libtorrent
@@ -33,34 +34,43 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
     override fun alert(alert: Alert<*>) {
         runCatching {
-            if (alert is SessionStatsAlert) { dhtSummaries(); stats(alert); return }
-            if (alert is org.libtorrent4j.alerts.ExternalIpAlert) {
-                runCatching { alert.externalAddress() }.getOrNull()?.let { a ->
-                    val text = a.toString().takeIf { it.isNotBlank() } ?: return@let
-                    externalIps = externalIps + ((if (a.isV6) "v6" else "v4") to text)
-                }
+            if (alert is SessionStatsAlert) {
+                dhtSummaries()
+                stats(alert)
+            } else {
+                write(alert)
             }
-            val name = alert.type().name
-            val kind = kinds[name] ?: return
-            // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
-            // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
-            if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
-                if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
-                    runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
-                    null, mapOf("alerte" to name.lowercase()))
-                return
-            }
-            if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
-            val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
-            // every answer one by one only when the category is in full detail (TRACE)
-            if (alert is DhtReplyAlert && !Journal.enabled(Journal.Level.TRACE, kind.tag) && !dhtReplies.add(id ?: "session", alert.numPeers())) return
-            val fields = buildMap<String, Any?> {
-                put("alerte", name.lowercase())
-                id?.let { put("torrent", it) }
-            }
-            Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
-            watch(name, alert)
         }
+    }
+
+    private fun write(alert: Alert<*>) {
+        if (alert is ExternalIpAlert) learnt(alert)
+        val name = alert.type().name
+        val kind = kinds[name] ?: return
+        // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
+        // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
+        if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
+            if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
+                runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
+                null, mapOf("alerte" to name.lowercase()))
+            return
+        }
+        if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
+        val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
+        // every answer one by one only when the category is in full detail (TRACE)
+        if (alert is DhtReplyAlert && !Journal.enabled(Journal.Level.TRACE, kind.tag) && !dhtReplies.add(id ?: "session", alert.numPeers())) return
+        val fields = buildMap<String, Any?> {
+            put("alerte", name.lowercase())
+            id?.let { put("torrent", it) }
+        }
+        Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
+        watch(name, alert)
+    }
+
+    private fun learnt(alert: ExternalIpAlert) {
+        val address = runCatching { alert.externalAddress() }.getOrNull() ?: return
+        val text = address.toString()
+        if (text.isNotBlank()) externalIps = externalIps + ((if (address.isV6) "v6" else "v4") to text)
     }
 
     private val dhtReplies = DhtReplyTally()
