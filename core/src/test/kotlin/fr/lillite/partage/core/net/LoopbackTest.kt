@@ -16,7 +16,7 @@ class LoopbackTest {
     /** getLoopbackAddress() rend 127.0.0.1 ici mais ::1 sur Android : aucun test JVM ne verrait la panne, d'où ce contrôle du code. */
     @Test fun nobodyAsksTheSystem() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
-        val modules = root.listFiles()!!.filter { File(it, "src/main").isDirectory }
+        val modules = (root.listFiles()!!.asList() + File(root, "third-party").listFiles()!!).filter { File(it, "src/main").isDirectory }
         assertTrue(modules.size > 5)
         val guilty = modules.flatMap { m ->
             File(m, "src/main").walkTopDown().filter { it.extension == "kt" || it.extension == "java" }

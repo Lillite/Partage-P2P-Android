@@ -46,7 +46,10 @@ object AppLanguage {
         val system = manager.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
         // DG-37: this runs on the main thread before the first screen. Android knows the choice, and our
         // own file only exists on a phone that chose a language before Android 13: not read otherwise.
-        if (system.isNotEmpty() || !File(context.dataDir, "shared_prefs/$FILE.xml").exists()) return system
+        // Looked at once per process (the application asks first, before any screen).
+        if (system.isNotEmpty() || handedOver) return system
+        handedOver = true
+        if (!File(context.dataDir, "shared_prefs/$FILE.xml").exists()) return system
         val saved = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val kept = saved.getString(KEY, "").orEmpty()
         // A choice made before the phone moved to Android 13: handed over to Android once.
@@ -57,6 +60,9 @@ object AppLanguage {
         }
         return system
     }
+
+    /** Whether a choice older than Android 13 was already looked for in this process. */
+    @Volatile private var handedOver = false
 
     private fun keptHere(context: Context): String =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()

@@ -32,7 +32,7 @@ index 0000000..239219d
 +
 +#endif
 diff --git a/src/session_impl.cpp b/src/session_impl.cpp
-index 52c29d8..1a9c7c9 100644
+index 52c29d8..4729405 100644
 --- a/src/session_impl.cpp
 +++ b/src/session_impl.cpp
 @@ -34,6 +34,7 @@ see LICENSE file.
@@ -79,20 +79,26 @@ index 52c29d8..1a9c7c9 100644
  namespace libtorrent::aux {
  
  #if defined TORRENT_ASIO_DEBUGGING
-@@ -639,6 +662,17 @@ bool ssl_server_name_callback(ssl::stream_handle_type stream_handle, std::string
+@@ -639,6 +662,23 @@ bool ssl_server_name_callback(ssl::stream_handle_type stream_handle, std::string
  #endif
  		ec.clear();
  #endif // __linux__
 +		// the authorities given by the application (Android has no such file)
 +		std::string const authorities = libtorrent::ca_certificates();
-+		if (!authorities.empty())
++		std::string const end_mark = "-----END CERTIFICATE-----";
++		// one at a time: a certificate that cannot be read does not discard
++		// the ones after it
++		for (std::size_t pos = 0, end = authorities.find(end_mark);
++			end != std::string::npos; end = authorities.find(end_mark, pos))
 +		{
++			end += end_mark.size();
 +			m_ssl_ctx.add_certificate_authority(boost::asio::const_buffer(
-+				authorities.data(), authorities.size()), ec);
++				authorities.data() + pos, end - pos), ec);
 +#ifndef TORRENT_DISABLE_LOGGING
 +			if (ec) session_log("SSL add_certificate_authority failed: %s", ec.message().c_str());
 +#endif
 +			ec.clear();
++			pos = end;
 +		}
  #endif // TORRENT_USE_SSL
  #ifdef TORRENT_SSL_PEERS

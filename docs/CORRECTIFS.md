@@ -39,7 +39,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
-| libtorrent 0017-ca-certificates-from-the-app | +61 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
+| libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -434,7 +434,9 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
 - **Correctif.** `lt::set_ca_certificates(pem)` garde les autorités données par l'appli ; chaque
   session démarrée ensuite les ajoute à celles des emplacements habituels. L'appli donne la liste
   qu'Android applique au reste de l'appli (`CaCertificates.kt`) : une autorité désactivée sur le
-  téléphone y est refusée aussi. La vérification des certificats n'est jamais coupée.
+  téléphone y est refusée aussi, au démarrage suivant de la session. Chaque certificat est ajouté à
+  part : un certificat illisible n'écarte pas les autres. Ce correctif ne coupe jamais la
+  vérification des certificats (réglage « validateHttpsTrackers », actif par défaut).
 - **Vérification.** `TrackerHttpsTest` : un tracker HTTPS local dont l'autorité est donnée reçoit
   l'annonce ; le même, autorité non donnée, ne la reçoit pas ; le PEM rend toutes les autorités du
   système. Ces tests ne tournent qu'en CI (moteur natif Linux).

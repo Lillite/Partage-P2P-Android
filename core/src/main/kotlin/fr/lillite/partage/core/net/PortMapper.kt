@@ -233,6 +233,9 @@ class PortMapper(
      */
     @Volatile private var noFw6: Triple<String, Long, String>? = null
 
+    /** DG-36: box that did not answer the last search for that service. */
+    @Volatile private var silentFw6: String? = null
+
     /** Key of the box behind [gw] on the current network (CX-9). */
     fun boxKey(gw: InetAddress): String = gw.hostAddress + (networkKey()?.let { "|$it" } ?: "")
 
@@ -248,10 +251,10 @@ class PortMapper(
     fun boxWithoutMapping(): Boolean = gateway()?.let { memory.isNone(boxKey(it)) } ?: true
 
     /** The phone changed network (CX-2): the old box's UPnP control point is forgotten. */
-    fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null; noFw6 = null }
+    fun forgetBox() { igd = null; igdOf = null; discoveryFailed = null; noFw6 = null; silentFw6 = null }
 
     /** CX-35: a new try on a box that did not answer: the cached « nothing found » is dropped, the rest kept. */
-    fun forgetFailures() { discoveryFailed = null; noFw6 = null; noUpnpUntil.clear() }
+    fun forgetFailures() { discoveryFailed = null; noFw6 = null; silentFw6 = null; noUpnpUntil.clear() }
 
     /**
      * Several ports at once (CX-10): each request runs on its own thread, so the box's answers
@@ -585,7 +588,14 @@ class PortMapper(
             "urn:schemas-upnp-org:service:WANIPv6FirewallControl:1",
             "urn:schemas-upnp-org:device:InternetGatewayDevice:2",
         ))
-        if (locations.isEmpty()) none(Texts.get("net.portmap.noUpnp"))
+        if (locations.isEmpty()) {
+            // one lost packet is no proof: believed at the second silence in a row
+            if (silentFw6 == key) none(Texts.get("net.portmap.noUpnp"))
+            silentFw6 = key
+            throw MappingException(Texts.get("net.portmap.noUpnp"))
+        }
+        silentFw6 = null
+        var described = false
         val candidates = locations.mapNotNull { loc ->
             val host = runCatching { InetAddress.getByName(URI(loc).host) }.getOrNull() ?: return@mapNotNull null
             if (!isLocal(host)) null else loc to host
@@ -593,6 +603,7 @@ class PortMapper(
         for ((loc, host) in candidates) {
             runCatching {
                 val (base, services) = services(loc)
+                described = true
                 val ctl = services.firstOrNull { it.first.startsWith("urn:schemas-upnp-org:service:WANIPv6FirewallControl:") } ?: return@runCatching null
                 val control = URI(base).resolve(ctl.second).toString()
                 if (!isLocal(InetAddress.getByName(URI(control).host))) return@runCatching null
@@ -600,7 +611,9 @@ class PortMapper(
                 Igd(control, ctl.first, local)
             }.getOrNull()?.let { return it }
         }
-        none(Texts.get("net.portmap.noFirewallControl"))
+        // a description that could not be read says nothing of the box
+        if (described) none(Texts.get("net.portmap.noFirewallControl"))
+        throw MappingException(Texts.get("net.portmap.noFirewallControl"))
     }
 
     /** Removes a mapping; failures are ignored (the lease expires anyway). */

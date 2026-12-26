@@ -614,7 +614,7 @@ class PortMapperTest {
         assertEquals(0, v0.get() + v2.get())
     }
 
-    /** DG-36 : une box sans pare-feu IPv6 pilotable n'est cherchée qu'une fois pour tous les ports, puis à nouveau sur demande. */
+    /** DG-36 : une box sans pare-feu IPv6 pilotable n'est plus cherchée après deux silences de suite, quel que soit le port, puis à nouveau sur demande. */
     @Test fun ipv6FirewallSearchedOncePerBox() {
         val searches = java.util.concurrent.atomic.AtomicInteger()
         val ssdp = udpServer { req -> if (String(req).startsWith("M-SEARCH")) searches.incrementAndGet(); null }
@@ -624,10 +624,12 @@ class PortMapperTest {
         ask(6881)
         val once = searches.get()
         assertTrue(once > 0)
-        ask(6882); ask(6883)
-        assertEquals(once, searches.get())
+        ask(6882) // a lost packet is no proof: searched a second time
+        assertEquals(2 * once, searches.get())
+        ask(6883); ask(6884)
+        assertEquals(2 * once, searches.get())
         mapper.forgetFailures()
         ask(6881)
-        assertEquals(2 * once, searches.get())
+        assertEquals(3 * once, searches.get())
     }
 }
