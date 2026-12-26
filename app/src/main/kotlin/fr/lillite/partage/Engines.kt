@@ -3139,7 +3139,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val fluxScreens = java.util.concurrent.atomic.AtomicInteger()
 
     /** RS-43: the Flux tab is on screen, the app in front. */
-    private val fluxScreenOpen: Boolean get() = fluxScreens.get() > 0 && appVisible
+    val fluxScreenOpen: Boolean get() = fluxScreens.get() > 0 && appVisible
 
     @Volatile private var fluxNotCountableCache: Pair<Long, Set<String>> = 0L to emptySet()
 

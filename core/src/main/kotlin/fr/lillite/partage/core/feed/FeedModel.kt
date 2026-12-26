@@ -79,12 +79,24 @@ data class FeedItem(
      */
     val noCount: Boolean = false,
 ) {
-    /** What the search looks in (FX-2): title, category, release group and description. */
-    val searchable: String by lazy(LazyThreadSafetyMode.NONE) {
-        normalize(listOf(title, category, attrs["group"].orEmpty(), description.take(DESCRIPTION_SEARCHED)).joinToString(" "))
-    }
+    /**
+     * What the search looks in (FX-2): title, category, release group and description. PF-E6:
+     * worked out when asked, not kept by each item: with the Flux kept forever, a lazy value per
+     * item and its text once searched took tens of megabytes of the app's memory.
+     */
+    val searchable: String get() = normalize(searchedText)
+
+    /** PF-E6: the text [searchable] is made from, before it is normalized. */
+    val searchedText: String get() =
+        listOf(title, category, attrs["group"].orEmpty(), description.take(DESCRIPTION_SEARCHED)).joinToString(" ")
 
     val sourceIds: Set<String> get() = seen.mapTo(LinkedHashSet()) { it.sourceId }
+
+    /** PF-E6: [sourceIds] is empty, without making the set. */
+    val noSource: Boolean get() = seen.isEmpty()
+
+    /** PF-E6: some source of [sourceIds] is not in [ids], without making the set. */
+    fun hasSourceOutside(ids: Set<String>): Boolean = seen.any { it.sourceId !in ids }
 
     /** The first source it came from, for the list. */
     val firstSource: String get() = seen.firstOrNull()?.sourceName.orEmpty()
