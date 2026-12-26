@@ -75,6 +75,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
      */
     fun screenShown(open: Boolean) {
         if (open) app.engines.fluxScreens.incrementAndGet() else app.engines.fluxScreens.decrementAndGet()
+        // PF-E6: the list is worked out while a page of the Flux is shown: read it now
+        if (open) work { }
     }
 
     init {
@@ -100,6 +102,14 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         shownVersion = store.version
         shownQuery = query
         shownMuted = muted
+        // the badge of the tab and the size, always (counted in place)
+        _unread.value = store.unread(muted)
+        _stats.value = store.size to store.diskBytes
+        // PF-E6: the whole list sorted, its counts per feed and its categories only while a page of the
+        // Flux is on screen (it says so, and reads them again when it opens). With the Flux kept forever
+        // (hundreds of thousands of items) and new ones every few seconds from the live feed, doing it
+        // every 3 s in the background filled the app's memory with lists made and thrown away.
+        if (!force && app.engines.fluxScreens.get() <= 0) return
         val shown = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
         _items.value = shown
         // RS-43: what is on top of the list is enriched first
@@ -109,10 +119,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             completenessAt = now
             _completeness.value = fr.lillite.partage.core.feed.FeedFacts.completeness(store.all())
         }
-        _unread.value = store.unread(muted)
         _unreadBySource.value = store.unreadBySource()
         _categories.value = store.categories()
-        _stats.value = store.size to store.diskBytes
     }
 
     private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {

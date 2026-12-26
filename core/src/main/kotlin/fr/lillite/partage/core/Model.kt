@@ -243,8 +243,37 @@ data class EngineStatus(
     val details: List<String> = emptyList(),
 )
 
-fun normalize(s: String): String =
-    java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+/**
+ * Lower case, accents taken off, every run of other characters than letters and digits one space.
+ * PF-E6: a name in plain ASCII (most of them) takes a fast path giving the same text, without
+ * the Unicode decomposition and the two expressions: the Flux and the search read hundreds of
+ * thousands of names.
+ */
+fun normalize(s: String): String = asciiNormalized(s)
+    ?: java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(MARKS, "")
+        .replace(NOT_WORD, " ")
         .trim()
+
+private val MARKS = Regex("\\p{M}+")
+private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
+/** [normalize] of a name in plain ASCII, or null when it holds another character. */
+private fun asciiNormalized(s: String): String? {
+    val out = StringBuilder(s.length)
+    var gap = false
+    for (c in s) {
+        if (c.code >= ASCII_END) return null
+        val lower = if (c in 'A'..'Z') c + ('a' - 'A') else c
+        if (lower in 'a'..'z' || lower in '0'..'9') {
+            if (gap && out.isNotEmpty()) out.append(' ')
+            gap = false
+            out.append(lower)
+        } else {
+            gap = true
+        }
+    }
+    return out.toString()
+}
+
+private const val ASCII_END = 0x80
