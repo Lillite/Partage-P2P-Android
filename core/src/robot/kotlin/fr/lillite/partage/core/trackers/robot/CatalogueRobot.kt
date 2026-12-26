@@ -3,6 +3,7 @@ package fr.lillite.partage.core.trackers.robot
 import fr.lillite.partage.core.trackers.CatalogBuilder
 import fr.lillite.partage.core.trackers.CatalogLoader
 import fr.lillite.partage.core.trackers.ProbeResult
+import fr.lillite.partage.core.trackers.SourceProblems
 import fr.lillite.partage.core.trackers.SourceStatus
 import fr.lillite.partage.core.trackers.TrackerCatalog
 import fr.lillite.partage.core.trackers.TrackerEntry
@@ -214,14 +215,8 @@ private fun writeOutputs(out: File, c: TrackerCatalog, previous: TrackerCatalog?
     family("ipv6") { it.ipv6 == true && it.ipv4 == false || TrackerUrl.parse(it.url)?.ipv6Literal == true }
 
     // Report and problems (the workflow opens an issue when problems.txt is not empty).
-    val problems = ArrayList<String>()
     val prevCounts = previous?.sources?.associate { it.id to it.count }.orEmpty()
-    c.sources.forEach { s ->
-        if (!s.ok) problems += "La liste ${s.id} est injoignable (${s.error})."
-        val before = prevCounts[s.id] ?: 0
-        if (s.ok && before >= 10 && s.count * 2 < before) problems += "La liste ${s.id} a perdu plus de la moitié de ses entrées ($before → ${s.count})."
-    }
-    if (c.usable.size < 50) problems += "Seulement ${c.usable.size} trackers utilisables."
+    val (problems, notes) = SourceProblems.of(c.sources, prevCounts, c.usable.size)
     File(out, "problems.txt").writeText(problems.joinToString("\n"))
     val byState = c.entries.groupingBy { it.state }.eachCount().toSortedMap()
     val prevUsable = previous?.usable?.map { it.url }?.toSet().orEmpty()
@@ -237,5 +232,6 @@ private fun writeOutputs(out: File, c: TrackerCatalog, previous: TrackerCatalog?
         appendLine("| Liste | Lue | Entrées | Depuis |\n| --- | --- | --- | --- |")
         c.sources.forEach { appendLine("| ${it.id} | ${if (it.ok) "oui" else "non : ${it.error}"} | ${it.count} | ${it.from ?: ""} |") }
         if (problems.isNotEmpty()) { appendLine(); appendLine("## Problèmes"); problems.forEach { appendLine("- $it") } }
+        if (notes.isNotEmpty()) { appendLine(); appendLine("## Listes notées fermées (gardées)"); notes.forEach { appendLine("- $it") } }
     })
 }
