@@ -76,6 +76,9 @@ private data class RssState(
 /** Feeds, rules and memory of what was already downloaded, stored as one JSON file. */
 class RssAutomation(private val file: File, private val client: OkHttpClient = Http.client) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    /** The file could be neither read nor put aside: it is not written over. */
+    private var locked = false
     @Volatile private var state: RssState = load()
 
     val feeds: List<RssFeed> get() = state.feeds
@@ -480,15 +483,15 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     private fun load(): RssState {
         if (!file.isFile) return RssState()
         return runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrElse {
-            val aside = File(file.parentFile, file.name + ".illisible-" + System.currentTimeMillis())
-            val kept = runCatching { file.copyTo(aside) }.isSuccess
-            fr.lillite.partage.core.Journal.w("RSS", "Flux et règles illisibles : ${it.javaClass.simpleName}" + if (kept) ", gardés dans ${aside.name}" else "")
+            locked = !fr.lillite.partage.core.security.PrivateStore.keepUnreadable(file)
+            fr.lillite.partage.core.Journal.w("RSS", "Flux et règles illisibles, fichier gardé à part : ${it.javaClass.simpleName}")
             RssState()
         }
     }
 
     /** A write that fails (phone full) is only logged: what changed stays in memory, for the next one. */
     private fun save() {
+        if (locked) return
         runCatching { file.writeTextAtomically(json.encodeToString(RssState.serializer(), state)) }
             .onFailure { fr.lillite.partage.core.Journal.w("RSS", "Flux et règles non enregistrés : ${it.javaClass.simpleName}") }
     }

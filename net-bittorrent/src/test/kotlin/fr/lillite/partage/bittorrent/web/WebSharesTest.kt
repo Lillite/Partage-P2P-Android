@@ -26,6 +26,22 @@ class WebSharesTest {
         method, WebShares.PREFIX + token, listOfNotNull(range?.let { "range" to it }).toMap(), ByteArray(0), InetAddress.getByName(from), secure = true,
     )
 
+    @Test
+    fun aLinkRevokedOnAFullPhoneIsClosedAndStaysListedUntilItIsWritten() {
+        val folder = File(dir, "liens")
+        val s = WebShares(File(folder, "shares.bin"), { now })
+        val link = s.create(data, "film.mkv", 3_600_000, 0, anyNetwork = true)
+        // the folder becomes a plain file: nothing can be written there any more
+        folder.deleteRecursively()
+        folder.writeText("x")
+        assertTrue(runCatching { s.revoke(link.token) }.isFailure)
+        assertEquals(404, s.serve(request(link.token), reachable = true).code)
+        assertEquals("still listed, to be revoked again", listOf(link.token), s.list.value.map { it.token })
+        folder.delete()
+        assertTrue(s.revoke(link.token))
+        assertEquals(emptyList<WebShare>(), s.list.value)
+    }
+
     /** The answer written as the server writes it: what really leaves is what is counted. */
     private fun deliver(r: HttpResponse, head: Boolean = false, out: OutputStream = ByteArrayOutputStream()): HttpResponse {
         HttpResponse.Writer(out, secure = true).write(r, keepAlive = false, head = head)

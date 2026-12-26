@@ -39,7 +39,8 @@ class RssAutomationTest {
         val dir = Files.createTempDirectory("rss").toFile()
         val file = File(dir, "rss.json")
         file.writeText("{\"feeds\": [")
-        val a = RssAutomation(file)
+        RssAutomation(file)
+        val a = RssAutomation(file) // a second start puts nothing more aside
         a.setFeeds(listOf(RssFeed("https://example.org/rss", "Ex")))
         assertEquals("{\"feeds\": [", dir.listFiles().orEmpty().single { ".illisible-" in it.name }.readText())
         assertEquals(1, RssAutomation(file).feeds.size)

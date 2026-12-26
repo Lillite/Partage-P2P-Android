@@ -2361,8 +2361,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val secret = fr.lillite.partage.core.security.Totp.newSecret()
         val tmp = File(context.filesDir, "webui-totp.bin.tmp")
         tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
-        if (!tmp.renameTo(totpFile)) { totpFile.delete(); tmp.renameTo(totpFile) }
-        applyWebUi()
+        if (!tmp.renameTo(totpFile)) { totpFile.delete(); if (!tmp.renameTo(totpFile)) throw java.io.IOException(totpFile.name) }
+        // the new key is written: it is shown whatever the server does next
+        runCatching { applyWebUi() }.onFailure { Journal.w("Interface web", "Nouvelle clé non prise en compte tout de suite", it) }
         return secret
     }
 

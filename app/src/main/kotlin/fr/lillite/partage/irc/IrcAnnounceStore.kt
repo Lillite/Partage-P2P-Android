@@ -28,13 +28,19 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
 
     @Synchronized fun save(feed: IrcFeed) {
         load()
-        feeds[feed.id] = feed
-        write()
+        val before = feeds.put(feed.id, feed)
+        orUndo(feed.id, before) { write() }
     }
 
     @Synchronized fun remove(id: String) {
         load()
-        if (feeds.remove(id) != null) write { feeds.remove(id) }
+        val before = feeds.remove(id) ?: return
+        orUndo(id, before) { write { feeds.remove(id) } }
+    }
+
+    /** A change that could not be written is undone: what the screen shows is what the next start will find. */
+    private fun orUndo(id: String, before: IrcFeed?, write: () -> Unit) {
+        runCatching(write).onFailure { if (before == null) feeds.remove(id) else feeds[id] = before }.getOrThrow()
     }
 
     /** Whether the file was read, at the first call or after an error. */

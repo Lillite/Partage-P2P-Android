@@ -225,9 +225,12 @@ fun FullBackupScreen(vm: MainViewModel) {
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({
-                val pw = schedPass.toCharArray(); schedPass = ""
+                val pw = schedPass.toCharArray()
                 scope.launch {
-                    if (vm.saving { Backups.setSchedulePassword(ctx, pw) } != null) hasSchedPass = true
+                    if (vm.saving { Backups.setSchedulePassword(ctx, pw) } != null) {
+                        hasSchedPass = true
+                        schedPass = ""
+                    }
                     pw.fill(' ')
                 }
             }, enabled = schedPass.length >= 8) { Text(appText(R.string.auto_ecran_enregistrer_mot_passe)) }
@@ -709,11 +712,12 @@ fun ExternalCommandScreen(vm: MainViewModel) {
                 Text(appText(R.string.auto_ecran_coupe_defaut_chaque), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(s.externalCommands, { v ->
-                vm.update { it.copy(externalCommands = v) }
                 scope.launch {
+                    // turned on only once its code is written: without one every command is refused
                     vm.saving {
                         if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
                         ExternalCommands.setEnabled(ctx, v)
+                        vm.update { it.copy(externalCommands = v) }
                     }
                     code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) }
                 }
