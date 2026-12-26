@@ -53,3 +53,15 @@
 # exception à la liberté d'optimiser donnée plus haut pour ce code ; écrite ici plutôt que confiée à la seule
 # règle d'androidx.annotation pour @Keep.
 -keep class fr.lillite.partage.diag.ThermalWatch { public static void install(...); }
+
+# #332 : R8 9.5.29 ne choisit pas toujours le même type pour le dernier argument (la continuation)
+# d'emitAbort, dans kotlinx.coroutines.flow (appelée par Flow.take). Selon la compilation, il le
+# resserre sur l'une ou l'autre de deux classes sœurs, et le dex change alors dans 3 classes, même
+# avec des règles et des entrées identiques (vu dans chaque comparaison en échec du 25 déc.). La
+# cause dans R8 reste inconnue : cette règle contourne ce cas précis. R8 n'optimise plus cette
+# fonction (types, arguments, intégration, déplacement) ; elle peut toujours être renommée ou retirée
+# si elle ne sert pas. À revérifier à chaque mise à jour de kotlinx.coroutines : l'étape « Signature
+# d'emitAbort » de reproductibilite.yml avertit si la règle ne s'applique plus.
+-keepclassmembers,allowobfuscation,allowshrinking class kotlinx.coroutines.flow.FlowKt__LimitKt {
+    *** emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, java.lang.Object, kotlin.coroutines.Continuation);
+}
