@@ -76,6 +76,12 @@ jobs:
       # Sans la clé de l'appli (absente des PR) : signée avec la clé de débogage de la machine.
       - name: Compiler la version optimisée
         run: ./gradlew :app:assembleRelease
+      - name: Garde du démarrage de l'émulateur (#352)
+        # Débloque l'attente du démarrage de l'action si un appel adb ne rend jamais la main (puis
+        # arrête l'émulateur s'il reste bloqué 15 min) : l'étape de l'émulateur échoue alors en le
+        # disant, au lieu d'un job bloqué jusqu'à sa propre limite. Rien n'est masqué : voir
+        # .github/scripts/garde-demarrage-emulateur.py.
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
       - name: Parcours et singe sur la version optimisée
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
@@ -89,6 +95,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/parite-optimisee.sh
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Journal du parcours
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -154,6 +163,12 @@ jobs:
       # clé de débogage de la machine.
       - name: Compiler la version optimisée et ses tests
         run: ./gradlew -Ppartage.testsOptimises :app:assembleOptimiseeTests :app:assembleOptimiseeTestsAndroidTest :extension-python:assembleDebug
+      - name: Garde du démarrage de l'émulateur (#352)
+        # Débloque l'attente du démarrage de l'action si un appel adb ne rend jamais la main (puis
+        # arrête l'émulateur s'il reste bloqué 15 min) : l'étape de l'émulateur échoue alors en le
+        # disant, au lieu d'un job bloqué jusqu'à sa propre limite. Rien n'est masqué : voir
+        # .github/scripts/garde-demarrage-emulateur.py.
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
       - name: Tests sur l'émulateur (version optimisée)
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
@@ -168,6 +183,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: .github/scripts/tests-emulateur.sh
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Tests en échec (résumé et annotations dans la PR)
         if: always()
         run: python3 .github/scripts/resume-tests.py app/build/outputs/androidTest-results
