@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.qbtapi
 
 import fr.lillite.partage.bittorrent.web.HttpError
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -22,13 +23,7 @@ class QbtClientData(private val file: File) {
         val next = (read() + values).filterValues { it != JsonNull }
         val text = JsonObject(next).toString()
         if (text.length > MAX_BYTES) throw HttpError(413, "Données trop grandes")
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        file.writeTextAtomically(text)
     }
 
     private fun read(): Map<String, JsonElement> =

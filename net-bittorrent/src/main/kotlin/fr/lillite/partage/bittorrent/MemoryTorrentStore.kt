@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.index.IndexCounts
 import fr.lillite.partage.core.index.IndexQuality
@@ -178,8 +179,13 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
 
     private fun rewrite(keep: List<DhtEntry>) {
         updates = 0
-        val tmp = File(file.path + ".tmp")
-        tmp.bufferedWriter().use { w -> keep.forEach { w.write(json.encodeToString(DhtEntry.serializer(), it)); w.write("\n") } }
-        tmp.renameTo(file)
+        file.writeAtomically { out ->
+            val w = out.bufferedWriter()
+            keep.forEach {
+                w.write(json.encodeToString(DhtEntry.serializer(), it))
+                w.write("\n")
+            }
+            w.flush()
+        }
     }
 }

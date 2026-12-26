@@ -1,0 +1,7 @@
+## 2026-12-26
+# BitTorrent protected against failures
+- App stopped by Android or phone restarted: a torrent's resume, pause, chosen files and progress are saved within seconds, no longer every 5 minutes.
+- Memory card removed or not ready yet: the torrent stays in the list with its progress, says so on its line and starts again by itself when the card is back.
+- Storage almost full: a torrent too large for the room left is reported as soon as it is added, and a torrent waiting for room says so on its line.
+- Damaged resume data: the torrent is no longer lost, its files are checked again and what was already received is found again.
+- Saving torrents no longer slows down the engine or the screen.

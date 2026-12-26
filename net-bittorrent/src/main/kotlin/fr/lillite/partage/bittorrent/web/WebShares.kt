@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.web
 
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.security.PrivateStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,7 +147,7 @@ class WebShares(
     private fun live(): List<WebShare> = _list.value.filter { clock() < it.expiresAt }
 
     private fun load(): List<WebShare> = runCatching {
-        PrivateStore.readText(file)?.let { json.decodeFromString(ListSerializer(WebShare.serializer()), it) }
+        PrivateStore.readText(file)?.let { json.decodeStored(ListSerializer(WebShare.serializer()), it, file) }
     }.getOrNull().orEmpty().map { it.withSpentKnown() }
 
     private fun save(list: List<WebShare>) {

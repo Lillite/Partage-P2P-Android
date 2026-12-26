@@ -1,11 +1,15 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -98,20 +102,13 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
     override val subscriptions: StateFlow<List<MutableSubscription>> = state.asStateFlow()
 
     private fun load(): List<MutableSubscription> = runCatching {
-        if (file.isFile) json.decodeFromString<List<MutableSubscription>>(file.readText()) else emptyList()
-    }.getOrDefault(emptyList())
+        if (file.isFile) json.decodeStored(ListSerializer(MutableSubscription.serializer()), file.readText(), file) else null
+    }.getOrNull().orEmpty()
 
     private fun save(list: List<MutableSubscription>) {
         state.value = list
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(list))
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
-        }
+        runCatching { file.writeTextAtomically(json.encodeToString(list)) }
+            .onFailure { Journal.w("BitTorrent", "Liens suivis non enregistrés", it) }
     }
 
     private fun update(key: String, change: (MutableSubscription) -> MutableSubscription) = synchronized(lock) {

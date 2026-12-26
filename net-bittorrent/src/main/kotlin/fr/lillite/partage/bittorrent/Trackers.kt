@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.File
 import java.net.HttpURLConnection
@@ -73,9 +74,7 @@ object Trackers {
                     val text = c.inputStream.use { it.readUpTo(1024 * 1024) }.toString(Charsets.UTF_8)
                     val list = sanitize(text.lineSequence())
                     if (list.size >= minimum) {
-                        val tmp = File(cache.path + ".tmp")
-                        tmp.writeText(list.joinToString("\n"))
-                        tmp.renameTo(cache)
+                        cache.writeTextAtomically(list.joinToString("\n"))
                     }
                 }
             } finally {

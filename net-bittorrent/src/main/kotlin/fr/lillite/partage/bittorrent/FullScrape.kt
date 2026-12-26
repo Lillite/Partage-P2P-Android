@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -124,15 +126,12 @@ class FullScrape(
 
     @Synchronized private fun save() {
         runCatching {
-            dataDir.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(MapSerializer(String.serializer(), State.serializer()), states))
-            tmp.renameTo(file)
+            file.writeTextAtomically(json.encodeToString(MapSerializer(String.serializer(), State.serializer()), states))
         }
     }
 
     private fun load(): MutableMap<String, State> = runCatching {
-        if (!file.isFile) null else json.decodeFromString(MapSerializer(String.serializer(), State.serializer()), file.readText()).toMutableMap()
+        if (!file.isFile) null else json.decodeStored(MapSerializer(String.serializer(), State.serializer()), file.readText(), file)?.toMutableMap()
     }.getOrNull() ?: HashMap()
 
     /** Our own limit on an answer's size was reached. */
