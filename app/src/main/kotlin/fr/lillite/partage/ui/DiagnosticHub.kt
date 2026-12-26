@@ -448,7 +448,7 @@ private fun PreparingProgress(job: DiagnosticJob.State) {
             val f = (job.done.toFloat() / job.total).coerceIn(0f, 1f)
             LinearProgressIndicator(progress = { f }, Modifier.fillMaxWidth())
             Text(
-                appText(R.string.diag_diagnostichub_avancement_journal, (f * 100).toInt(), job.done / 1_048_576, job.total / 1_048_576),
+                appText(R.string.diag_diagnostichub_avancement_journal, (f * 100).toInt(), size(job.done), size(job.total)),
                 Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
             )
         } else {

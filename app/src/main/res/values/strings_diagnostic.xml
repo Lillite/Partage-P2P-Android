@@ -27,7 +27,7 @@
     <string name="diag_diagnostichub_compresser_fichier">Compresser le fichier (.gz)</string>
     <string name="diag_diagnostichub_beaucoup_plus_petit">Beaucoup plus petit quand le journal complet est coché</string>
     <string name="diag_diagnostichub_preparation">Préparation…</string>
-    <string name="diag_diagnostichub_avancement_journal">Journal complet : %1$d %% (%2$d sur %3$d Mio lus)</string>
+    <string name="diag_diagnostichub_avancement_journal">Journal complet : %1$d %% (%2$s lus sur %3$s)</string>
     <string name="diag_diagnostichub_avancement_partie">En cours : %1$s</string>
     <string name="diag_diagnostichub_continue_page_quittee">La préparation continue si tu quittes la page.</string>
     <string name="diag_diagnostichub_preparer_fichier">Préparer le fichier</string>
