@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 
 /**
  * JR-34 : seul un vrai bug propose d'envoyer un rapport. Un SIGKILL vient toujours de l'extérieur
@@ -46,12 +47,23 @@ class RapportDeBugTest {
 
     @Test fun uneSortieDejaTraiteeNEstJamaisReprise() {
         val vues = ArrayList<Int>()
-        val traitees = ArrayList<Int>()
-        CrashReports.eachOnce(listOf(1, 2, 3), seen = { vues += it }) {
-            if (it == 2) error("trace illisible")
-            traitees += it
+        // le disque est plein à la 2e : la 1re ne revient pas, les autres attendent le lancement suivant
+        assertFalse(CrashReports.eachOnce(listOf(1, 2, 3), seen = { vues += it }) { if (it == 2) error("disque plein") })
+        assertEquals("un rapport déjà écrit revenait à chaque lancement", listOf(1), vues)
+        assertTrue(CrashReports.eachOnce(listOf(2, 3), seen = { vues += it }) {})
+        assertEquals(listOf(1, 2, 3), vues)
+    }
+
+    @Test fun deuxRapportsDeLaMemeSecondeSontGardes() {
+        val dir = Files.createTempDirectory("rapports").toFile()
+        try {
+            val un = CrashReports.freeName(dir, "20261226-141737-natif").apply { writeText("un") }
+            val deux = CrashReports.freeName(dir, "20261226-141737-natif").apply { writeText("deux") }
+            assertEquals("un", un.readText())
+            assertEquals("deux", deux.readText())
+            assertTrue(deux.name.endsWith(".txt"))
+        } finally {
+            dir.deleteRecursively()
         }
-        assertEquals(listOf(1, 3), traitees)
-        assertEquals("un rapport en échec revenait à chaque lancement", listOf(1, 2, 3), vues)
     }
 }

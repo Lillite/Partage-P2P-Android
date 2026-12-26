@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.player.PlayItems
 import fr.lillite.partage.player.PlayRequests
@@ -112,10 +113,11 @@ class LectureLongueTest {
     private fun regarder(film: File, seconds: Int, repeat: Boolean = false) {
         val items = PlayItems.ofFile(film, nearby = false).take(1)
         val intent = Intent(app, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_TICKET, PlayRequests.put(PlayRequests.Request(items, 0)))
+        val avantLecture = Journal.actions().size
         ActivityScenario.launch<PlayerActivity>(intent).use {
             val limit = SystemClock.elapsedRealtime() + 30_000
             while (!main { PlaybackService.current?.isPlaying == true } && SystemClock.elapsedRealtime() < limit) Thread.sleep(200)
-            val p = main { PlaybackService.current!! }
+            val p = main { PlaybackService.current?.takeIf { it.isPlaying } } ?: throw AssertionError("la lecture n'a pas commencé en 30 s")
             if (repeat) main { p.repeatMode = Player.REPEAT_MODE_ONE }
             val rt = Runtime.getRuntime()
             var peak = 0L
@@ -137,6 +139,10 @@ class LectureLongueTest {
             assertTrue("la lecture n'avance plus : $at ms après $seconds s", repeat || at > seconds * 500L)
             assertTrue("images affichées : $images", images > seconds * 5)
             assertTrue("fil principal figé $slowest ms", slowest < 3_000)
+            // a crash report lists the last actions: the player is there, the name of the file never
+            val gestes = Journal.actions().drop(avantLecture)
+            assertTrue("lecteur absent des dernières actions", gestes.any { "lecteur ouvert" in it })
+            assertTrue("nom du fichier dans les dernières actions", gestes.none { film.name in it })
         }
     }
 
@@ -153,7 +159,8 @@ class LectureLongueTest {
         val rt = Runtime.getRuntime()
         val held = ArrayList<ByteArray>()
         fun left(): Long {
-            Runtime.getRuntime().gc()
+            @Suppress("ExplicitGarbageCollectionCall") // what is left only counts once the garbage is gone
+            rt.gc()
             return (rt.maxMemory() - rt.totalMemory() + rt.freeMemory()) / MIB
         }
         while (left() > LEFT_MIB) held += ByteArray(2 * MIB)

@@ -44,12 +44,12 @@ object DisplayCaches {
         else -> 1f
     }
 
-    /** Called by PartageApp.onTrimMemory; returns the share kept. */
-    fun trim(level: Int): Float {
+    /** Called by PartageApp.onTrimMemory, or by the app itself ([asker]) when it needs room; returns the share kept. */
+    fun trim(level: Int, asker: String = "Android"): Float {
         val share = shareKept(level)
         if (share < 1f) {
             caches.forEach { it.second.trimTo(share) }
-            Journal.d("Mémoire", "Android demande de la mémoire (niveau $level) : caches d'affichage ramenés à ${(share * 100).toInt()} %")
+            Journal.d("Mémoire", "$asker demande de la mémoire (niveau $level) : caches d'affichage ramenés à ${(share * 100).toInt()} %")
         }
         return share
     }

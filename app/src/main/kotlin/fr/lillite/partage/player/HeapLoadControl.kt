@@ -19,14 +19,16 @@ internal class HeapLoadControl(
     maxBufferMs: Int,
     startMs: Int,
     rebufferMs: Int,
+    private val room: () -> Long = { PlayerMemory.free() },
+    private val maxHeap: Long = Runtime.getRuntime().maxMemory(),
 ) : DefaultLoadControl(
     blocks, minBufferMs, minBufferMs, maxBufferMs, maxBufferMs, startMs, startMs, rebufferMs, rebufferMs,
-    PlayerMemory.cap(Runtime.getRuntime().maxMemory()).toInt(), false, false, 0, false,
+    PlayerMemory.cap(maxHeap).toInt(), false, false, 0, false,
 ) {
     private fun budget(): Int = PlayerMemory.budget(
         held = blocks.totalBytesAllocated.toLong() + blocks.unusedBytesAllocated,
-        free = PlayerMemory.free(),
-        maxHeap = Runtime.getRuntime().maxMemory(),
+        free = room(),
+        maxHeap = maxHeap,
     ).toInt()
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
@@ -34,6 +36,8 @@ internal class HeapLoadControl(
         val budget = budget()
         // the blocks already played are kept for reuse up to this size, the others go back to the heap
         blocks.setTargetBufferSize(budget)
+        // the allocator only lets go by itself when that size falls, not when blocks are played
+        blocks.trim()
         // under half a second ahead playback would stop: only Media3's own limit holds then
         return asked && (parameters.bufferedDurationUs < LOW_US || blocks.totalBytesAllocated < budget)
     }

@@ -207,7 +207,7 @@ class PlayerActivity : ComponentActivity() {
         // a heap already full: the posters and thumbnails of the screens behind make room for the video
         if (PlayerMemory.tight(PlayerMemory.free(), Runtime.getRuntime().maxMemory())) {
             @Suppress("DEPRECATION")
-            fr.lillite.partage.diag.DisplayCaches.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            fr.lillite.partage.diag.DisplayCaches.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, "Le lecteur")
         }
         note("lecteur ouvert")
         val p = PlaybackService.instance?.fresh(settings) ?: PlaybackService.current ?: return finish()
@@ -391,8 +391,15 @@ class PlayerActivity : ComponentActivity() {
         Journal.action("$what (tas ${(max - PlayerMemory.free()) shr 20}/${max shr 20} Mio)")
     }
 
+    /** A screen made again (language, text size) is not a player closed, and audio may go on without it. */
+    private fun noteClosing(p: ExoPlayer) {
+        if (!isFinishing) return
+        val goesOn = p.isPlaying && p.videoSize.width == 0 && settings.backgroundAudio
+        note(if (goesOn) "écran du lecteur fermé, l'audio continue" else "lecteur fermé")
+    }
+
     override fun onDestroy() {
-        if (player != null) note("lecteur fermé")
+        player?.let(::noteClosing)
         player?.removeListener(watcher)
         // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote),
         // and the place to resume is where the TV was (LG-5), saved just below

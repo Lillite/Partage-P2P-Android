@@ -37,10 +37,16 @@ class CrashReports(private val context: Context) {
      * the last lines of the log, all written before the process dies.
      */
     private fun around(): List<() -> String> = listOf(
-        { appState?.invoke()?.let { "\n--- Contexte\n$it" }.orEmpty() },
-        { "\n--- Dernières actions\n" + fr.lillite.partage.core.Journal.actions().takeLast(30).joinToString("\n") + "\n" },
-        { "\n--- Dernières lignes du journal\n" + fr.lillite.partage.core.Journal.ring().takeLast(300).joinToString("\n") { it.text() } + "\n" },
+        { appState?.invoke()?.let { section("Contexte", listOf(it)) }.orEmpty() },
+        { section("Dernières actions", fr.lillite.partage.core.Journal.actions().takeLast(30)) },
+        { section("Dernières lignes du journal", fr.lillite.partage.core.Journal.ring().takeLast(300).map { it.text() }) },
     )
+
+    private fun section(title: String, lines: List<String>): String = buildString {
+        appendLine()
+        appendLine("--- $title")
+        lines.forEach { appendLine(it) }
+    }
 
     /** Kept aside, and given back to the heap at a crash: a full heap left no room for the report itself. */
     private val spare = AtomicReference<ByteArray?>(ByteArray(SPARE))
@@ -53,8 +59,7 @@ class CrashReports(private val context: Context) {
             spare.set(null)
             runCatching {
                 val trace = e.stackTraceToString()
-                val signature = { "Signature : ${fr.lillite.partage.core.CrashSignature.of(trace)} · ${fr.lillite.partage.core.CrashSignature.title(trace)}\n" }
-                write("java", "Fil : ${t.name}\n\n$trace\n\n" + assemble(listOf(signature) + around()))
+                write("java", assemble(listOf({ "Fil : ${t.name}" }, { "\n\n$trace" }, { "\n\n" + signature(trace) }) + around()))
                 prefs.edit(commit = true) { putBoolean("aSignaler", true) }
             }
             runCatching { fr.lillite.partage.core.Journal.e("Plantage", "Exception non gérée dans ${t.name}", e); fr.lillite.partage.core.Journal.flush() }
@@ -95,8 +100,8 @@ class CrashReports(private val context: Context) {
     }
 
     private fun write(kind: String, body: String) {
-        val name = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + "-$kind.txt"
-        File(dir, name).writeTextAtomically(header(kind) + body)
+        val at = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+        freeName(dir, "$at-$kind").writeTextAtomically(header(kind) + body)
         // Keep the last 30.
         list().drop(30).forEach { it.delete() }
     }
@@ -113,8 +118,10 @@ class CrashReports(private val context: Context) {
         // The built-in I2P router ends its own process each time it is turned off or the app stops
         // (I2pService.onUnbind): noted in the log, but neither a crash nor a stop from outside.
         val (ended, infos) = all.partition { endedItself(it.processName, context.packageName, it.reason, it.status) }
-        for (i in ended) fr.lillite.partage.core.Journal.i("Appli", "Fin du processus ${i.processName.substringAfter(':')} · " +
-            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)))
+        for (i in ended) {
+            fr.lillite.partage.core.Journal.i("Appli", "Fin du processus ${i.processName.substringAfter(':')} · ${time(i.timestamp)} · " +
+                "${i.description ?: "-"} · importance ${i.importance} · PSS ${i.pss} Kio · RSS ${i.rss} Kio")
+        }
         // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
         abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
         // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
@@ -126,47 +133,72 @@ class CrashReports(private val context: Context) {
                 fr.lillite.partage.core.Journal.anomaly("arrêt par le téléphone", "appli", "L'appli a été arrêtée de l'extérieur (${i.description ?: i.reason}) : réglages de batterie du téléphone à vérifier")
             }
         }
-        // Each exit is noted as seen on the disk as soon as it is dealt with, even if its report failed:
-        // an app that dies again within seconds would otherwise report the same one at every start.
-        eachOnce(infos.sortedBy { it.timestamp }, seen = { prefs.edit(commit = true) { putLong("derniereSortie", it.timestamp) } }, ::reportExit)
+        // Each exit is noted as seen on the disk as soon as its report is written: an app that dies again
+        // within seconds would otherwise report the same one at every start.
+        val done = eachOnce(infos.sortedBy { it.timestamp }, seen = { prefs.edit(commit = true) { putLong("derniereSortie", it.timestamp) } }, ::reportExit)
+        if (!done) return
         // Always written (now when Android lists no exit yet): the next start is no longer the first.
         prefs.edit { putLong("derniereSortie", all.maxOfOrNull { it.timestamp } ?: maxOf(last, System.currentTimeMillis())) }
     }
 
+    /** The kind of report an exit deserves, null for one that is neither a crash nor a freeze. */
+    private fun kindOfExit(reason: Int): String? = when (reason) {
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
+        // Killed by a signal without going through Android's crash handler (no tombstone):
+        // a native library that resets SIGBUS/SIGSEGV to the default action and re-raises it.
+        ApplicationExitInfo.REASON_SIGNALED -> "signal"
+        ApplicationExitInfo.REASON_ANR -> "blocage"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
+        else -> null
+    }
+
+    /** What Android says of an exit, in readable lines; the same in a full report and in a short one. */
+    private fun exitFacts(i: ApplicationExitInfo, kind: String): String = buildString {
+        if (i.reason == ApplicationExitInfo.REASON_SIGNALED) appendLine("Signal : ${signalName(i.status)}")
+        appendLine("Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}")
+        appendLine("Processus : ${i.processName}")
+        appendLine("Importance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio")
+        appendLine("Survenu : ${time(i.timestamp)}")
+        appendLine()
+    }
+
+    private fun time(at: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(at))
+
     /** One past exit: a line of the log, and a report when it was a crash or a freeze. */
     private fun reportExit(i: ApplicationExitInfo) {
         fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
-            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + " · PSS ${i.pss} Kio" +
+            time(i.timestamp) + " · PSS ${i.pss} Kio" +
             if (i.reason == ApplicationExitInfo.REASON_SIGNALED) " · signal ${signalName(i.status)}" else "")
-        val kind = when (i.reason) {
-            ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
-            // Killed by a signal without going through Android's crash handler (no tombstone):
-            // a native library that resets SIGBUS/SIGSEGV to the default action and re-raises it.
-            ApplicationExitInfo.REASON_SIGNALED -> "signal"
-            ApplicationExitInfo.REASON_ANR -> "blocage"
-            ApplicationExitInfo.REASON_LOW_MEMORY -> "memoire"
-            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
-            else -> null
-        } ?: return
+        val kind = kindOfExit(i.reason) ?: return
+        if (isBug(i.reason, i.status)) prefs.edit { putBoolean("aSignaler", true) }
+        runCatching { write(kind, fullExit(i, kind)) }.getOrElse { e ->
+            fr.lillite.partage.core.Journal.w("Appli", "Rapport « $kind » abrégé : ${e.javaClass.simpleName}")
+            write(kind, exitFacts(i, kind) + "(trace non lue : ${e.javaClass.simpleName})")
+        }
+    }
+
+    /** The report of an exit with its trace, as Android kept it. */
+    private fun fullExit(i: ApplicationExitInfo, kind: String): String {
+        val native = i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
         // A native tombstone of a busy process (threads, mappings, log buffers) can pass 512 KiB.
-        val cap = if (i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) 4 * 1024 * 1024 else 512 * 1024
+        val cap = if (native) 4 * 1024 * 1024 else 512 * 1024
         val trace = runCatching { i.traceInputStream?.use { it.readUpTo(cap) } }.getOrNull()
         // Native crash: the tombstone is a protobuf, decoded into the usual text (DG-2); the
         // signature is taken on the faulting thread only (DG-3). If it does not decode, the
         // readable runs of bytes are kept as before.
-        val tomb = if (trace != null && i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) fr.lillite.partage.core.TombstoneText.decode(trace) else null
+        val tomb = if (trace != null && native) fr.lillite.partage.core.TombstoneText.decode(trace) else null
         val text = when {
             trace == null -> "(pas de trace fournie par Android)"
             tomb != null -> tomb.text
-            i.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> printable(trace) // tombstone (protobuf): keep the readable parts
+            native -> printable(trace) // tombstone (protobuf): keep the readable parts
             else -> trace.toString(Charsets.UTF_8)
         }
-        val signed = tomb?.crashText ?: text
-        val signal = if (i.reason == ApplicationExitInfo.REASON_SIGNALED) "Signal : ${signalName(i.status)}\n" else ""
-        if (isBug(i.reason, i.status)) prefs.edit { putBoolean("aSignaler", true) }
-        write(kind, "Signature : ${fr.lillite.partage.core.CrashSignature.of(signed)} · ${fr.lillite.partage.core.CrashSignature.title(signed)}\n" + signal + "Raison : ${i.description?.takeIf { it.isNotBlank() } ?: kind}\nProcessus : ${i.processName}\nImportance : ${i.importance} · PSS : ${i.pss} Kio · RSS : ${i.rss} Kio\n" +
-            "Survenu : " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(i.timestamp)) + "\n\n" + text)
+        return signature(tomb?.crashText ?: text) + exitFacts(i, kind) + text
     }
+
+    private fun signature(trace: String): String =
+        "Signature : ${fr.lillite.partage.core.CrashSignature.of(trace)} · ${fr.lillite.partage.core.CrashSignature.title(trace)}\n"
 
     private fun signalName(n: Int): String = when (n) {
         4 -> "4 (SIGILL)"; 6 -> "6 (SIGABRT)"; 7 -> "7 (SIGBUS, accès mémoire à un fichier impossible)"
@@ -209,8 +241,9 @@ class CrashReports(private val context: Context) {
         }
 
         /**
-         * Whether an exit is the normal end of a process of the app other than the main one: such a
-         * process stops by a SIGKILL it sends itself. Its native crashes stay reports like any other.
+         * Whether an exit is the end of a process of the app other than the main one (the I2P router),
+         * which stops by a SIGKILL it sends itself. Android does not say who sent it: one killed by the
+         * phone looks the same, and the log keeps its details. Its native crashes stay reports.
          */
         fun endedItself(process: String?, packageName: String, reason: Int, status: Int): Boolean =
             process != null && process.startsWith("$packageName:") && reason == ApplicationExitInfo.REASON_SIGNALED && status == SIGKILL
@@ -222,13 +255,17 @@ class CrashReports(private val context: Context) {
         internal fun assemble(parts: List<() -> String>): String =
             parts.joinToString("") { part -> runCatching(part).getOrElse { "\n(partie non lue : ${it.javaClass.simpleName})\n" } }
 
-        /** Deals with each of [items] and marks it [seen], even when [handle] fails: the next ones and the next start go on. */
-        internal fun <T> eachOnce(items: List<T>, seen: (T) -> Unit, handle: (T) -> Unit) {
-            for (i in items) {
-                runCatching { handle(i) }
-                seen(i)
-            }
+        /**
+         * Deals with each of [items] and marks it [seen] at once, so it never comes back. Stops at the
+         * first that [handle] could not deal with (a full disk): it and the next ones wait for the next start.
+         */
+        internal fun <T> eachOnce(items: List<T>, seen: (T) -> Unit, handle: (T) -> Unit): Boolean = items.all { item ->
+            runCatching { handle(item) }.isSuccess.also { if (it) seen(item) }
         }
+
+        /** A report file not taken yet: two exits of the same kind read in the same second keep one each. */
+        internal fun freeName(dir: File, base: String): File =
+            generateSequence(1) { it + 1 }.map { File(dir, if (it == 1) "$base.txt" else "$base-$it.txt") }.first { !it.exists() }
 
         /** The kind in a report's first line (« rapport « natif » »), null when absent. */
         fun kindOf(report: String): String? = Regex("rapport « ([\\w-]{1,40}) »").find(report.take(300))?.groupValues?.get(1)
