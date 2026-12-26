@@ -29,6 +29,8 @@ data class I2pRouterState(
     val bound: Boolean,
     val error: String? = null,
     val status: fr.lillite.partage.i2p.I2pStatus? = null,
+    /** Stopped on purpose for this reason (the VPN kill switch): a wait, not a failure. */
+    val held: String? = null,
 )
 
 /**
@@ -192,6 +194,7 @@ private object OwnStates {
 
     // offline or a refused clock first: tunnels left from before do not make it ready
     fun router(r: I2pRouterState?): ItemState = when {
+        r?.held != null -> ItemState(StateKind.WAITING, r.held)
         r?.error != null -> ItemState(StateKind.ERROR, r.error)
         r == null || !r.bound -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_routeur_demarre))
         r.status == null -> ItemState(StateKind.WAITING, appText(R.string.rx_networkstates_routeur_demarre))

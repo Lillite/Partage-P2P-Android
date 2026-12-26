@@ -1823,7 +1823,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // held by the VPN kill switch: said as such, not « starting »
         val held = if (wanted && i2pConnection == null) killSwitchReason()?.takeIf { anyNetwork() } else null
         return when {
-            held != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = held)
+            held != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, held = held)
             wanted && i2pConnection == null && i2pBindError != null -> fr.lillite.partage.networks.I2pRouterState(bound = false, error = i2pBindError)
             i2pConnection == null -> null
             b == null -> fr.lillite.partage.networks.I2pRouterState(bound = false)
@@ -1937,8 +1937,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * Android validates the new network; a burst of callbacks gives a single recovery.
      */
     private val networkDebouncer = fr.lillite.partage.core.net.NetworkChangeDebouncer(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
-        // a new network is a network, networks running or not (a router started later must not start offline)
-        phoneOnline = true
+        // a new network is a network, networks running or not (a router started later must not start
+        // offline); unless it was lost again during the 2 s of the burst
+        if (anyNetwork()) phoneOnline = true
         if (!started) return@NetworkChangeDebouncer
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
@@ -1954,13 +1955,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
             torrent.forgetInbound()
         }
         networkChangedAt = android.os.SystemClock.elapsedRealtime()
-        // the I2P router tests its addresses and reachability on the new network at once
+        // the I2P router tests its addresses and reachability on the new network at once, once the
+        // kill switch has stopped it if that network is not the VPN
+        runCatching { applyI2p() }
         tellI2pNetwork(I2pService.NETWORK_CHANGED)
         scheduleAutoPortTest()
     }
 
     /** True when the phone has a network at all (a kill switch with no network at all leaks nothing). */
-    private fun anyNetwork(): Boolean = phoneOnline && runCatching { context.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null }.getOrDefault(true)
+    private fun anyNetwork(): Boolean = runCatching { context.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null }.getOrDefault(true)
 
     /** What the default network callback said last: false between a loss and the next network. */
     @Volatile private var phoneOnline = true
@@ -1978,8 +1981,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // came back would leave the router offline until the next change
         scope.launch(i2pNetworkWriter) {
             val b = i2pBinder ?: return@launch
+            // never online outside the VPN while the kill switch holds the networks
             val now = when {
-                !phoneOnline -> I2pService.NETWORK_LOST
+                !phoneOnline || killSwitchReason() != null -> I2pService.NETWORK_LOST
                 what == I2pService.NETWORK_CHANGED -> I2pService.NETWORK_CHANGED
                 else -> I2pService.NETWORK_UP
             }
@@ -2036,11 +2040,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Android validated the default network: a pending recovery runs now (CX-4). */
     fun onNetworkValidated() {
         networkDebouncer.onValidated()
-        // a network back after a loss (the same one: no address change to say it)
-        if (!phoneOnline) {
-            phoneOnline = true
-            tellI2pNetwork(I2pService.NETWORK_UP)
-        }
+        onNetworkUp()
+    }
+
+    /**
+     * The default network has capabilities: a network is there, validated or not (a captive portal,
+     * a ROM that never validates). Back after a loss, the I2P router is told, after the kill switch
+     * had its say (the router stops if this network is not the VPN).
+     */
+    fun onNetworkUp() {
+        if (phoneOnline) return
+        phoneOnline = true
+        runCatching { applyI2p() }
+        tellI2pNetwork(I2pService.NETWORK_UP)
     }
 
     /**

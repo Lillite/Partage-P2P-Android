@@ -15,6 +15,7 @@ object I2pProgress {
         val st = r?.status
         return when {
             r == null -> null
+            r.held != null -> r.held
             r.error != null -> r.error
             !r.bound || st == null -> appText(R.string.rx_networkstates_routeur_demarre)
             st.offline -> appText(R.string.i2p_etat_hors_ligne)

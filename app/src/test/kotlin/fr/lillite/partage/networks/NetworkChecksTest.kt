@@ -69,6 +69,12 @@ class NetworkChecksTest {
         assertEquals(Verdict.OK, ok.verdict)
         assertTrue(ok.measured.contains("3 tunnels entrants"))
         assertEquals(Verdict.FAIL, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, error = "x"))).verdict)
+        // stopped by the VPN kill switch, offline, or a refused clock: a wait with its reason, never « fail » nor « ok »
+        val held = verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(false, held = "VPN coupé")))
+        assertEquals(Verdict.WARN, held.verdict)
+        assertEquals("VPN coupé", held.measured)
+        assertEquals(Verdict.WARN, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, status = ready.copy(offline = true)))).verdict)
+        assertEquals(Verdict.WARN, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, status = ready.copy(error = I2pStatus.ERROR_CLOCK_SKEW)))).verdict)
         assertEquals(Verdict.OK, verdict(Check.I2P_DHT, Measure(i2pDht = I2pDhtService.Status("prête", 40, 3, 2))).verdict)
     }
 

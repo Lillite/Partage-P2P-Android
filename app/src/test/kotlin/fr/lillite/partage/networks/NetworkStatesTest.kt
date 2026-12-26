@@ -138,6 +138,11 @@ class NetworkStatesTest {
         assertNull(I2pProgress.text(I2pRouterState(true, status = ready)))
         assertNull(I2pProgress.text(null))
         assertEquals("refusé", I2pProgress.text(I2pRouterState(false, error = "refusé")))
+        // stopped by the VPN kill switch: a wait with its reason, never a failure
+        val held = st("i2p.router", on, up.copy(i2p = I2pRouterState(false, held = "VPN coupé")))
+        assertEquals(StateKind.WAITING, held.kind)
+        assertTrue(held.reason!!.contains("VPN coupé"))
+        assertEquals("VPN coupé", I2pProgress.text(I2pRouterState(false, held = "VPN coupé")))
     }
 
     /** The built-in router stops with the VPN kill switch, like BitTorrent, and comes back with the VPN. */

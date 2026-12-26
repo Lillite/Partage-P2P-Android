@@ -192,6 +192,8 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                // a network is there (validated or not): the I2P router is told after a loss
+                engines.onNetworkUp()
                 // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
