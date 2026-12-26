@@ -71,7 +71,10 @@ class TrackerHttpsTest {
         }
         tracker.start()
         val racine = Files.createTempDirectory("tracker-https").toFile()
-        val fichier = File(racine, "src/f.bin").apply { parentFile.mkdirs(); writeBytes(Random(39).nextBytes(64 * 1024)) }
+        val fichier = File(racine, "src/f.bin").apply {
+            parentFile.mkdirs()
+            writeBytes(Random(39).nextBytes(64 * 1024))
+        }
         val torrent = TorrentBuilder().path(fichier).addTracker("https://127.0.0.1:${tracker.address.port}/announce", 0).generate().entry().bencode()
         val moteur = TorrentEngine(File(racine, "data"), File(racine, "dl"), BtSettings(
             listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,

@@ -41,8 +41,11 @@ class AdressesEtCertificatsAndroidTest {
     /** Au démarrage de la session, libtorrent reçoit les autorités du téléphone. */
     @Test fun libtorrentRecoitLesAutoritesDuTelephone() {
         val racine = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "autorites").apply { mkdirs() }
-        val moteur = TorrentEngine(File(racine, "data"), File(racine, "dl"),
-            BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, harvestTrackers = false))
+        val moteur = TorrentEngine(
+            File(racine, "data"),
+            File(racine, "dl"),
+            BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, harvestTrackers = false),
+        )
         try {
             moteur.start()
             val nombres = Journal.recent().mapNotNull { Regex("Trackers HTTPS : (\\d+) autorités").find(it)?.groupValues?.get(1)?.toInt() }

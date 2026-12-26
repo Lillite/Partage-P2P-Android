@@ -30,7 +30,8 @@ internal object CaCertificates {
 
     fun pem(authorities: List<X509Certificate>): String {
         val lines = Base64.getMimeEncoder(PEM_LINE, "\n".toByteArray())
-        return authorities.joinToString("") { "-----BEGIN CERTIFICATE-----\n${lines.encodeToString(it.encoded)}\n-----END CERTIFICATE-----\n" }
+        return authorities.flatMap { listOf("-----BEGIN CERTIFICATE-----", lines.encodeToString(it.encoded), "-----END CERTIFICATE-----") }
+            .joinToString("") { it + "\n" }
     }
 
     private const val PEM_LINE = 64

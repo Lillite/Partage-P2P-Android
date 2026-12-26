@@ -8,14 +8,20 @@ package fr.lillite.partage.bittorrent
 internal class DhtReplyTally(private val periodMs: Long = 30_000, private val clock: () -> Long = System::currentTimeMillis) {
     class Summary(val torrent: String, val replies: Int, val peers: Int, val seconds: Long)
 
-    private class Open(val since: Long) { var replies = 0; var peers = 0 }
+    private class Open(val since: Long) {
+        var replies = 0
+        var peers = 0
+    }
 
     private val open = LinkedHashMap<String, Open>()
 
     /** One more answer for [torrent]; true when it is the first of its period, to write in full. */
     @Synchronized fun add(torrent: String, peers: Int): Boolean {
         val o = open[torrent]
-        if (o == null) { open[torrent] = Open(clock()); return true }
+        if (o == null) {
+            open[torrent] = Open(clock())
+            return true
+        }
         o.replies++
         o.peers += peers
         return false

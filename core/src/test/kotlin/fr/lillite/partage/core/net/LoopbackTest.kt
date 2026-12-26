@@ -1,10 +1,10 @@
 package fr.lillite.partage.core.net
 
-import java.io.File
-import java.net.Inet4Address
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.net.Inet4Address
 
 /** DG-34 : les liaisons internes de l'appli passent par 127.0.0.1, jamais par l'adresse « ::1 » qu'Android rend. */
 class LoopbackTest {

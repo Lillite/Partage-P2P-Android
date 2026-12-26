@@ -86,7 +86,7 @@ class StrictModeTextTest {
 
     /** DG-38 : l'annonce à un tracker HTTP est attendue, une page web en clair reste une anomalie. */
     @Test fun httpTrackerIsExpected() {
-        val end = "%01%02&port=6881 HTTP/1.1\r\nHost: tracker.example.org\r\n\r\n"
+        val end = listOf("%01%02&port=6881 HTTP/1.1", "Host: tracker.example.org", "", "").joinToString("\r\n")
         for (r in listOf("GET /announce?info_hash=$end", "GET /cle/announce.php?a=1&info_hash=$end", "GET /scrape?info_hash=$end")) {
             val p = StrictModeText.packet(http(r))
             assertEquals(r, StrictModeText.Packet("TCP", 80, tracker = true), p)
