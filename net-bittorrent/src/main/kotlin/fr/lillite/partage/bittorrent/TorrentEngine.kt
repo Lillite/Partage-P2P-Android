@@ -586,6 +586,7 @@ class TorrentEngine(
 
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
+        savedTorrents.clear()
         dhtSavedEarly = false; portRedrawn = false; startGen++
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
@@ -1107,7 +1108,7 @@ class TorrentEngine(
 
         override fun want(id: String, first: Int, count: Int): Unit = synchronized(sessionLock) {
             val h = handle(id) ?: return
-            if (h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) resume(id)
+            if (h.status().flags().and_(TorrentFlags.PAUSED).non_zero() && !errors.containsKey(id)) resume(id)
             val total = h.torrentFile()?.numPieces() ?: return
             for (i in 0 until count) {
                 val p = first + i
@@ -3019,8 +3020,7 @@ class TorrentEngine(
             }
             if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.RESET_SAVE_PATH)
-            clearError(id, h)
-            h.swig().force_recheck()
+            checkAgain(id, h)
             torrentLog.add(id, "Données cherchées dans $folder, vérification lancée")
         }
     }
@@ -3242,9 +3242,15 @@ class TorrentEngine(
 
     fun recheck(id: String) {
         withHandle(id) {
-            clearError(id, it)
-            it.swig().force_recheck()
+            checkAgain(id, it)
         }
+    }
+
+    /** A full check; a torrent stopped by an error starts again for it, libtorrent never checks one it has paused. */
+    private fun checkAgain(id: String, h: TorrentHandle) {
+        val stopped = errors.containsKey(id)
+        if (clearError(id, h) && stopped) resume(id)
+        h.swig().force_recheck()
     }
 
     fun reannounce(id: String) {
@@ -3446,38 +3452,57 @@ class TorrentEngine(
      * another torrent of the list uses.
      */
     private fun removeStopped(id: String, deleteFiles: Boolean) {
-        val own = File(resumeDir, "$id.resume")
-        val atp = own.takeIf { it.isFile }?.let { readResume(it) }
-        val paths = if (deleteFiles && !meta[id].inPlace) atp?.let { filesOf(it) }.orEmpty() else emptySet()
-        val shared = paths.isNotEmpty() && resumeDir.listFiles { f -> f.name.endsWith(".resume") && f != own }.orEmpty()
-            .any { f -> readResume(f)?.let { filesOf(it) }.orEmpty().any { it in paths } }
-        if (shared || (deleteFiles && meta[id].inPlace)) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
-        val wipe = deleteFiles && !shared && !meta[id].inPlace
+        val own = savedTorrent(File(resumeDir, "$id.resume"))
+        val ids = own?.ids.orEmpty() + id
+        val wipe = deleteFiles && own != null && !meta[id].inPlace && !sharedWhileStopped(own, ids)
+        if (deleteFiles && !wipe) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
         Journal.i(TAG, "Suppression de $id, BitTorrent arrêté" + if (wipe) ", avec les fichiers" else "")
         runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
-        val ids = atp?.let { idsOf(it) }.orEmpty() + id
         ids.forEach { File(resumeDir, "$it.resume").delete() }
-        if (wipe && atp != null) {
-            val save = File(atp.save_path.orEmpty().ifEmpty { downloadDir.absolutePath })
-            StoppedRemoval.delete(save, paths.map(::File) + ids.map { File(save, ".$it.parts") })
-        }
+        if (wipe && own != null) StoppedRemoval.delete(own.folder, own.files.map(::File) + ids.map { File(own.folder, ".$it.parts") })
         anonymous.forget(id)
         forgetTorrent(id)
         _torrents.value = _torrents.value.filter { it.id != id }
         _transfers.value = _transfers.value.filter { it.id != id }
     }
 
-    private fun readResume(f: File): add_torrent_params? = runCatching {
-        val ec = error_code()
-        libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec).takeIf { ec.value() == 0 }
-    }.getOrNull()
+    /** What a resume file says of its torrent: its ids, its folder and where its files are, renames included (pad files left out). */
+    private class SavedTorrent(val date: Long, val ids: Set<String>, val folder: File, val files: Set<String>)
 
-    /** Where the files of a torrent that is in no session are on disk, renames included (pad files left out). */
-    private fun filesOf(atp: add_torrent_params): Set<String> {
+    /** The last [savedTorrent] of each file: removing many torrents in a row reads each one once. */
+    private val savedTorrents = ConcurrentHashMap<String, SavedTorrent>()
+
+    /** Null when [f] is missing or cannot be read. */
+    private fun savedTorrent(f: File): SavedTorrent? {
+        val date = f.lastModified()
+        savedTorrents[f.name]?.takeIf { it.date == date }?.let { return it }
+        return runCatching {
+            val ec = error_code()
+            val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
+            // freed here and not before: the file list read below lives inside it
+            try {
+                if (ec.value() != 0) return null
+                val folder = File(atp.save_path.orEmpty().ifEmpty { downloadDir.absolutePath })
+                SavedTorrent(date, idsOf(atp), folder, filesOf(atp, folder.path)).also { savedTorrents[f.name] = it }
+            } finally {
+                atp.delete()
+            }
+        }.getOrNull()
+    }
+
+    private fun filesOf(atp: add_torrent_params, save: String): Set<String> {
         val fs = atp.ti_ptr()?.let { org.libtorrent4j.TorrentInfo(it).files() } ?: return emptySet()
         val names = Names(fs, org.libtorrent4j.swig.renamed_files().apply { import_filenames_ex(fs.swig(), atp.get_renamed_files()) })
-        val save = atp.save_path.orEmpty().ifEmpty { downloadDir.absolutePath }
         return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
+    }
+
+    /** Whether another saved torrent uses a file of [own] (known by [ids]); one that cannot be read is taken as such: nothing is deleted on a doubt. */
+    private fun sharedWhileStopped(own: SavedTorrent, ids: Set<String>): Boolean {
+        val mine = own.files.mapTo(HashSet()) { it.lowercase() }
+        return resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().any { f ->
+            val other = savedTorrent(f) ?: return@any true
+            other.ids.none { it in ids } && other.files.any { it.lowercase() in mine }
+        }
     }
 
     /** What the engine kept about a torrent that has left the list. */
@@ -3487,6 +3512,7 @@ class TorrentEngine(
         meta.remove(id)
         // the pieces known to be on disk: added again later, the torrent starts from nothing
         flushState.remove(id)
+        savedTorrents.remove("$id.resume")
         torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
@@ -5956,7 +5982,9 @@ class TorrentEngine(
 
     /** After the check: complete, it seeds; anything missing, it leaves the list (files kept). */
     private fun crossJudge(id: String): CrossSeedState {
-        val done = withHandle(id) { h -> h.status().let { it.totalWanted() > 0 && it.totalWantedDone() == it.totalWanted() } } == true
+        // no handle: BitTorrent was stopped meanwhile, judged at the next start
+        val done = withHandle(id) { h -> h.status().let { it.totalWanted() > 0 && it.totalWantedDone() == it.totalWanted() } }
+            ?: return CrossSeedState.PROPOSED
         if (done) {
             resume(id)
             torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.crossSeed.added"))
@@ -7110,7 +7138,8 @@ class TorrentEngine(
         val every = settings.automation.blocklistRefreshHours.coerceIn(1, 24 * 30) * 3_600_000L
         if (!force && System.currentTimeMillis() - blocklistsAt < every && blocklistFile.isFile) return
         val got = urls.mapNotNull { u ->
-            runCatching { IpFilterParser.parse(downloadList(u)) }
+            // a page that is no list (quota reached, sign-in asked) counts as a failure, not as an empty list
+            runCatching { IpFilterParser.parse(downloadList(u)).also { require(it.isNotEmpty()) { "aucune adresse" } } }
                 .onSuccess { Journal.i(TAG, "Liste de blocage : ${it.size} plages") }
                 .onFailure { Journal.w(TAG, "Liste de blocage illisible : ${it.message}") }.getOrNull()
         }

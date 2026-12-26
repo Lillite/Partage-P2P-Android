@@ -65,8 +65,7 @@ class RetraitArreteTest {
             assertTrue(engine.history[a]!!.removedAt > 0)
 
             engine.start()
-            waitFor { engine.done(b) }
-            assertEquals(listOf(b), engine.transfers.value.map { it.id })
+            assertEquals("retiré, il ne doit pas être repris", listOf(b), engine.lastRestoreOrder)
         } finally { engine.close() }
     }
 
@@ -89,7 +88,53 @@ class RetraitArreteTest {
         } finally { engine.close() }
     }
 
-    @Test fun anErrorIsForgottenOnceItsCauseIsGone(): Unit = runBlocking {
+    @Test fun renamedFilesGoAndThoseOfATorrentAddedInPlaceStay(): Unit = runBlocking {
+        val renamed = torrent(dl, "renomme", 7)
+        val theirs = File(root, "ailleurs").apply { mkdirs() }
+        val inPlace = torrent(theirs, "a-moi", 8)
+        val engine = TorrentEngine(data, dl, opts())
+        try {
+            engine.start()
+            val a = engine.addTorrentBytes(renamed)
+            val b = engine.addTorrentBytes(inPlace, AddOptions(savePath = theirs.path, inPlace = true))
+            waitFor { engine.done(a) && engine.done(b) }
+            engine.renameFile(a, 0, "renomme/nouveau nom.bin")
+            waitFor { File(dl, "renomme/nouveau nom.bin").isFile }
+            engine.stop()
+            engine.remove(a, deleteFiles = true)
+            engine.remove(b, deleteFiles = true)
+            assertFalse(File(dl, "renomme").exists())
+            assertTrue(File(theirs, "a-moi/a.bin").isFile)
+            assertEquals(emptyList<String>(), engine.transfers.value.map { it.id })
+        } finally { engine.close() }
+    }
+
+    @Test fun anUnreadableNeighbourKeepsTheFiles(): Unit = runBlocking {
+        val bytes = torrent(dl, "pack", 9)
+        val engine = TorrentEngine(data, dl, opts())
+        try {
+            engine.start()
+            val a = engine.addTorrentBytes(bytes)
+            waitFor { engine.done(a) }
+            engine.stop()
+            File(data, "resume/${"0".repeat(40)}.resume").writeText("abîmé")
+            engine.remove(a, deleteFiles = true)
+            assertTrue(File(dl, "pack/a.bin").isFile)
+            assertFalse(File(data, "resume/$a.resume").exists())
+        } finally { engine.close() }
+    }
+
+    @Test fun anErrorIsForgottenOnceItsCauseIsGone(): Unit = runBlocking { errorThen { e, id -> e.resume(id) } }
+
+    @Test fun aCheckRestartsATorrentInError(): Unit = runBlocking {
+        errorThen { e, id -> e.recheck(id) }
+    }
+
+    @Test fun aCheckRestartsATorrentInErrorOutOfTheQueue(): Unit = runBlocking {
+        errorThen(before = { e, id -> e.forceStart(id) }) { e, id -> e.recheck(id) }
+    }
+
+    private suspend fun errorThen(before: (TorrentEngine, String) -> Unit = { _, _ -> }, restart: (TorrentEngine, String) -> Unit) {
         val seedDl = File(root, "seed").apply { mkdirs() }
         val bytes = torrent(seedDl, "pack", 5)
         val seeder = TorrentEngine(File(root, "seed-data"), seedDl, opts())
@@ -103,8 +148,10 @@ class RetraitArreteTest {
             leecher.start()
             leecher.add(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:${TestPorts.listening(seeder)}")!!)
             waitFor { leecher.transfers.value.any { it.id == id && it.state == TransferState.ERROR } }
+            before(leecher, id)
+            waitFor { leecher.transfers.value.any { it.id == id && it.state == TransferState.ERROR } }
             assertTrue(obstacle.delete())
-            leecher.resume(id)
+            restart(leecher, id)
             waitFor { leecher.done(id) }
             assertTrue(leecher.transfers.value.first { it.id == id }.state != TransferState.ERROR)
             assertArrayEquals(File(seedDl, "pack/a.bin").readBytes(), File(dl, "pack/a.bin").readBytes())
