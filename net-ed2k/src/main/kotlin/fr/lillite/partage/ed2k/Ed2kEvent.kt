@@ -5,6 +5,10 @@ sealed interface Ed2kEvent {
     data object HighIdLost : Ed2kEvent
     data class ServerLost(val name: String) : Ed2kEvent
     data class DiskLow(val freeBytes: Long) : Ed2kEvent
+
+    /** A download just added that the free space cannot hold: it starts, then waits for room. */
+    data class NoRoom(val name: String, val size: Long, val freeBytes: Long) : Ed2kEvent
+
     /** [warnings]: what the download checker found ([FileCheck]), empty when all looks fine. */
     data class Finished(val name: String, val warnings: List<String> = emptyList()) : Ed2kEvent
 }

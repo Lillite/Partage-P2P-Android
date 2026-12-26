@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
@@ -221,16 +222,19 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         }
     }
 
-    private fun load(): RuleSettings = runCatching { json.decodeFromString(RuleSettings.serializer(), file.readText()) }.getOrDefault(RuleSettings())
+    private fun load(): RuleSettings {
+        val lost = ArrayList<String>()
+        val read = runCatching { file.takeIf { it.isFile }?.let { json.decodeStored(RuleSettings.serializer(), it.readText(), it) { p -> lost += p } } }.getOrNull()
+            ?: return RuleSettings()
+        // A rule that lost one of its conditions would accept too much: it waits, turned off, for the user.
+        val gone = lost.mapNotNull { Regex("^rules\\[(\\d+)]$").find(it)?.groupValues?.get(1)?.toInt() }.toSet()
+        val cut = lost.mapNotNull { Regex("^rules\\[(\\d+)][.]").find(it)?.groupValues?.get(1)?.toInt() }.map { i -> i - gone.count { it < i } }.toSet()
+        return if (cut.isEmpty()) read else read.copy(rules = read.rules.mapIndexed { i, r -> if (i in cut) r.copy(enabled = false) else r })
+    }
 
     @Synchronized fun update(f: (RuleSettings) -> RuleSettings) {
         settings = f(settings)
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(RuleSettings.serializer(), settings))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        }
+        runCatching { file.writeTextAtomically(json.encodeToString(RuleSettings.serializer(), settings)) }
     }
 
     @Synchronized fun save(rule: FluxRule): FluxRule {

@@ -29,8 +29,6 @@ import kotlinx.coroutines.launch
 class TransferService : LifecycleService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
-    /** Transfers paused by a rule (Wi-Fi only, battery), resumed once no rule applies. */
-    private val autoPaused get() = AUTO_PAUSED
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
@@ -188,13 +186,18 @@ class TransferService : LifecycleService() {
         // start) is left running, instead of being paused again two seconds later.
         val toPause = if (wifiOnlyBlocked) active.filter { pausedThisHold.add(it.network to it.id) } else emptyList()
         if (toPause.isNotEmpty()) {
-            toPause.forEach { autoPaused += it.network to it.id }
-            app.io.launch { toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
+            autoPaused.hold(toPause.map { it.network to it.id })
+            // written before the pause itself: the engines keep a pause for ever, a killed app must know it was not the user's
+            app.io.launch { autoPaused.save(); toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
         }
-        if (!wifiOnlyBlocked && autoPaused.isNotEmpty()) {
-            val back = list.filter { (it.network to it.id) in autoPaused }
-            autoPaused.clear()
-            app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } } }
+        val states = list.associate { (it.network to it.id) to it.state }
+        val clock = android.os.SystemClock.elapsedRealtime()
+        listOf(autoPaused, pausedByWidget, pausedByRule).filterNot { it.isEmpty() }.forEach { it.follow(states, clock) }
+        if (!wifiOnlyBlocked && !autoPaused.isEmpty()) {
+            val back = autoPaused.release(list.associateBy { it.network to it.id }, clock)
+            if (back.isNotEmpty()) {
+                app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } }; autoPaused.save() }
+            }
         }
         // eMule's uploads to other clients keep the phone awake too (sharing is what earns credits).
         val busy = !wifiOnlyBlocked && (active.isNotEmpty() || runCatching { app.engines.ed2k.uploadState.value.uploads.isNotEmpty() }.getOrDefault(false))
@@ -314,7 +317,23 @@ class TransferService : LifecycleService() {
         internal val TURNS = java.util.concurrent.atomic.AtomicLong()
 
         /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
-        val AUTO_PAUSED: MutableSet<Pair<fr.lillite.partage.core.NetworkId, String>> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        lateinit var autoPaused: HeldTransfers
+            private set
+
+        /** The eMule downloads the widget's button paused. */
+        lateinit var pausedByWidget: HeldTransfers
+            private set
+
+        /** Transfers paused by a « tout mettre en pause » rule: like the holds, they still count as unfinished. */
+        lateinit var pausedByRule: HeldTransfers
+            private set
+
+        /** Before the engines: they pause and resume from their first seconds. */
+        fun readHeld(dir: java.io.File) {
+            autoPaused = HeldTransfers(java.io.File(dir, "transferts-en-attente.tsv"))
+            pausedByWidget = HeldTransfers(java.io.File(dir, "pause-widget.tsv"))
+            pausedByRule = HeldTransfers(java.io.File(dir, "pauses-par-regle.tsv"))
+        }
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"

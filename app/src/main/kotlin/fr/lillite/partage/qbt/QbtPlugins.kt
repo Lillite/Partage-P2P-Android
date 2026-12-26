@@ -2,6 +2,8 @@ package fr.lillite.partage.qbt
 
 import android.content.Context
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.python.contrat.PluginVersions
 import fr.lillite.partage.python.contrat.ResultLine
 import fr.lillite.partage.search.SearchDownloads
@@ -37,19 +39,14 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     private val serializer = ListSerializer(QbtPlugin.serializer())
 
     private val _plugins = MutableStateFlow(
-        runCatching { json.decodeFromString(serializer, index.readText()) }.getOrDefault(emptyList()).filter { File(codeDir, it.file).isFile },
+        runCatching { index.takeIf { it.isFile }?.let { json.decodeStored(serializer, it.readText(), it) } }.getOrNull().orEmpty().filter { File(codeDir, it.file).isFile },
     )
     val plugins: StateFlow<List<QbtPlugin>> = _plugins.asStateFlow()
 
     private fun save(list: List<QbtPlugin>) {
         synchronized(this) {
             _plugins.value = list.sortedBy { it.name.lowercase() }
-            val tmp = File(index.path + ".tmp")
-            tmp.writeText(json.encodeToString(serializer, _plugins.value))
-            if (!tmp.renameTo(index)) {
-                index.delete()
-                tmp.renameTo(index)
-            }
+            index.writeTextAtomically(json.encodeToString(serializer, _plugins.value))
         }
     }
 

@@ -86,14 +86,15 @@ class PrivateStoreTest {
             assertFalse(PrivateStore.isSealed(f))
             PrivateStore.sealWrites = true
             PrivateStore.writeText(f, "bonjour\tami\n")
-            // Key gone: nothing read, and the file is kept aside, never overwritten.
+            // Key gone: nothing read, and the file is kept, never overwritten.
             PrivateStore.sealer = object : PrivateStore.Sealer {
                 override fun seal(plain: ByteArray) = plain
                 override fun open(sealed: ByteArray): ByteArray = error("clé perdue")
             }
             assertNull(PrivateStore.readText(f))
             fun asides() = dir.listFiles()!!.count { it.name.startsWith("conversations.tsv.illisible-") }
-            assertEquals(1, asides())
+            assertEquals("gardé à sa place tant que rien n'est écrit", 0, asides())
+            assertTrue(PrivateStore.isSealed(f))
             // A second failure keeps both copies: none is ever written over.
             PrivateStore.sealer = object : PrivateStore.Sealer {
                 override fun seal(plain: ByteArray) = plain
@@ -101,16 +102,51 @@ class PrivateStoreTest {
                 fun plain(b: ByteArray) = b
             }
             PrivateStore.writeText(f, "autre\n")
+            assertEquals(1, asides())
             PrivateStore.sealer = object : PrivateStore.Sealer {
                 override fun seal(plain: ByteArray) = plain
                 override fun open(sealed: ByteArray): ByteArray = error("clé perdue")
             }
             assertNull(PrivateStore.readText(f))
+            PrivateStore.writeText(f, "encore\n")
             assertEquals(2, asides())
             assertTrue("aucun fichier temporaire laissé", dir.listFiles()!!.none { it.name.endsWith(".tmp") })
         } finally {
             PrivateStore.sealer = null
             PrivateStore.sealWrites = true
+            dir.deleteRecursively()
+        }
+    }
+}
+
+class CoffreIndisponibleTest {
+    private class Moody(@Volatile var failures: Int) : PrivateStore.Sealer {
+        override fun seal(plain: ByteArray) = plain.reversedArray()
+        override fun open(sealed: ByteArray): ByteArray {
+            if (failures > 0) {
+                failures--
+                error("Keystore occupé")
+            }
+            return sealed.reversedArray()
+        }
+    }
+
+    /** Keystore not ready at boot: the conversations are there again, at once or at the next start. */
+    @Test fun aPassingKeystoreErrorLosesNothing() {
+        val dir = Files.createTempDirectory("pp").toFile()
+        val f = java.io.File(dir, "amis.tsv")
+        try {
+            val sealer = Moody(0)
+            PrivateStore.sealer = sealer
+            PrivateStore.writeText(f, "ami\n")
+            sealer.failures = 1
+            assertEquals("un seul échec : lu quand même", "ami\n", PrivateStore.readText(f))
+            sealer.failures = 1_000
+            assertNull(PrivateStore.readText(f))
+            sealer.failures = 0
+            assertEquals("au lancement suivant", "ami\n", PrivateStore.readText(f))
+        } finally {
+            PrivateStore.sealer = null
             dir.deleteRecursively()
         }
     }

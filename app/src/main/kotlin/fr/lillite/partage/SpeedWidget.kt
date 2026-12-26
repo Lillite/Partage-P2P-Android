@@ -25,16 +25,22 @@ class SpeedWidget : AppWidgetProvider() {
             app.io.launch {
                 try {
                     runCatching {
-                        if (e.torrent.isAllPaused) {
+                        val list = TransferService.pausedByWidget
+                        if (pauseOn(e)) {
                             e.torrent.resumeAll()
                             // Only the eMule downloads this button paused come back; the ones paused by hand stay paused.
-                            pausedEmule.forEach { id -> runCatching { e.ed2k.resume(id) } }
-                            pausedEmule = emptySet()
+                            // Through the service's list: those eMule has not given back yet are resumed when it does.
+                            val back = list.all()
+                            TransferService.autoPaused.hold(back)
+                            TransferService.autoPaused.save()
+                            back.forEach(list::drop)
+                            list.save()
                         } else {
                             e.torrent.pauseAll()
                             val active = e.ed2k.transfers.value.filter { it.state != TransferState.PAUSED && it.state != TransferState.FINISHED && it.state != TransferState.SEEDING }
+                            list.hold(active.map { it.network to it.id })
+                            list.save()
                             active.forEach { runCatching { e.ed2k.pause(it.id) } }
-                            pausedEmule = active.map { it.id }.toSet()
                         }
                     }
                     runCatching { refresh(context) }
@@ -45,7 +51,9 @@ class SpeedWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE = "fr.lillite.partage.WIDGET_TOGGLE"
-        @Volatile private var pausedEmule: Set<String> = emptySet()
+
+        /** After a kill BitTorrent runs again by itself, not eMule: its list tells that a pause is still on. */
+        private fun pauseOn(e: Engines) = e.torrent.isAllPaused || !TransferService.pausedByWidget.isEmpty()
 
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -63,7 +71,7 @@ class SpeedWidget : AppWidgetProvider() {
                 e.torrent.isAllPaused -> "En pause · ${list.size} torrents$emuleText"
                 else -> "${list.count { it.isActive }} actifs sur ${list.size}$emuleText"
             })
-            v.setTextViewText(R.id.widget_toggle, if (e.started && e.torrent.isAllPaused) "Reprendre" else "Pause")
+            v.setTextViewText(R.id.widget_toggle, if (e.started && pauseOn(e)) "Reprendre" else "Pause")
             v.setOnClickPendingIntent(R.id.widget_toggle, PendingIntent.getBroadcast(context, 0,
                 Intent(context, SpeedWidget::class.java).setAction(ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE))
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0,

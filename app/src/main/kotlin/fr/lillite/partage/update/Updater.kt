@@ -33,6 +33,17 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
+ * The packages downloaded by an earlier run of the app: installed since, or to be downloaded and
+ * checked again anyway (nothing is remembered of the check). Each weighs tens of megabytes, which
+ * an almost full phone needs.
+ */
+internal fun deleteOldPackages(cacheDir: File) {
+    cacheDir.listFiles { d -> d.isDirectory && (d.name == "mise-a-jour" || d.name.startsWith("extension-")) }.orEmpty()
+        .flatMap { it.listFiles().orEmpty().toList() }
+        .forEach { if (it.delete()) Journal.i("Mises à jour", "Fichier d'installation déjà utilisé effacé : ${it.name}") }
+}
+
+/**
  * Built-in update (lot N): reads the project's public releases on GitHub, picks the newest one
  * the user accepts (test versions included or not), downloads the APK of the phone's processor,
  * checks its SHA-256 against the one GitHub publishes and its signing key against the installed
@@ -76,6 +87,9 @@ class Updater(private val app: PartageApp) {
     private val dir get() = File(app.cacheDir, "mise-a-jour").apply { mkdirs() }
 
     val enabled: Boolean get() = BuildConfig.MISE_A_JOUR
+
+    /** At the start of the app, before any download of this run. */
+    suspend fun deleteOldPackages() = busy.withLock { if (verified == null) deleteOldPackages(app.cacheDir) }
 
     @Suppress("DEPRECATION")
     private fun installed(): PackageInfo = app.packageManager.getPackageInfo(

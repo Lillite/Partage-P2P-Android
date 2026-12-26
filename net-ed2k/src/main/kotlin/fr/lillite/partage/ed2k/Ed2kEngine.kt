@@ -15,9 +15,12 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.TMP_PREFIX
+import fr.lillite.partage.core.files.TMP_SUFFIX
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.MapMethod
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
@@ -64,6 +68,7 @@ import org.dkf.jed2k.alert.ServerAlert
 import org.dkf.jed2k.alert.ServerConnectionAlert
 import org.dkf.jed2k.alert.TransferDiskIOErrorAlert
 import org.dkf.jed2k.alert.TransferResumeDataAlert
+import org.dkf.jed2k.data.PieceBlock
 import org.dkf.jed2k.disk.DesktopFileHandler
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.kad.NodeEntry
@@ -71,6 +76,7 @@ import org.dkf.jed2k.protocol.Container
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
+import org.dkf.jed2k.protocol.TransferResumeData
 import org.dkf.jed2k.protocol.UInt32
 import org.dkf.jed2k.protocol.kad.KadId
 import org.dkf.jed2k.protocol.kad.KadNodesDat
@@ -229,11 +235,29 @@ class Ed2kEngine(
         }
     private val foldersFile = File(dataDir, "dossiers-precedents.txt")
 
+    /** Free bytes where a folder is (replaced by tests). */
+    @Volatile internal var freeSpaceOf: (File) -> Long = { it.usableSpace }
+
+    /** Test hook: runs right after a finished file reached its folder, where a kill used to hurt. */
+    @Volatile internal var afterMove: ((File) -> Unit)? = null
+
+    /** For tests: the transfer itself is paused, whatever the user asked. */
+    internal fun pausedForTest(id: String): Boolean = handle(id)?.isPaused == true
+
     /** Adds a folder that may still hold downloads of ours (an earlier download folder). */
     @Synchronized
     fun rememberFolder(f: File) {
+        if (f.absolutePath != downloadDir.absolutePath) noteFolder(f)
+    }
+
+    /**
+     * Written at each start too, for the folder in use: when it is out of reach at the next start,
+     * the app takes another one, and the downloads left here must still be known as ours.
+     */
+    @Synchronized
+    private fun noteFolder(f: File) {
         val known = previousFolders().map { it.absolutePath }
-        if (f.absolutePath in known || f.absolutePath == downloadDir.absolutePath) return
+        if (f.absolutePath in known) return
         runCatching { foldersFile.writeTextAtomically((known + f.absolutePath).takeLast(20).joinToString("\n", postfix = "\n")) }
     }
 
@@ -1165,6 +1189,7 @@ class Ed2kEngine(
         startPortMapping()
         if (options.kad) startKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
+        noteFolder(downloadDir)
         loadDownloadsState()
         restoreTransfers(s)
         serverList.ensureLoaded()
@@ -1299,16 +1324,24 @@ class Ed2kEngine(
         val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
         val hash = Hash.fromString(f.hash.hex.uppercase())
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
+        // still on a storage that was out of reach at the start: taken back rather than started again
+        // (still away: kept waiting with what it already received, never written over by an empty one)
+        if (f.hash.hex.lowercase() in unreachable) {
+            restoreIfReachable(s, f.hash.hex.lowercase())
+            return@withContext f.hash.hex
+        }
         val file = uniqueFile(f.name)
         val cfg = downloadConfig()
         if (cfg.reserveSpace) {
-            val free = downloadDir.usableSpace
-            if (free in 1 until f.size + cfg.minFreeBytes) error("Espace insuffisant : ${f.size / 1_048_576} Mo à réserver, ${free / 1_048_576} Mo libres")
+            val free = freeSpaceOf(downloadDir)
+            if ((free > 0 || downloadDir.isDirectory) && free < f.size + cfg.minFreeBytes) error("Espace insuffisant : ${f.size / 1_048_576} Mo à réserver, ${free / 1_048_576} Mo libres")
             if (!reserve(file, f.size)) Journal.w(TAG, "Réservation de l'espace impossible pour ${f.name}")
         }
+        removedIds.remove(f.hash.hex.lowercase())
         val h = s.addTransfer(hash, f.size, file)
         newMeta(f.hash.hex, f.name, f.size, opts, h)
         Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
+        tellIfNoRoom(f.name, f.size, cfg)
         if (f.partHashes.isNotEmpty()) {
             val ok = h.with { t -> t.setPartHashes(f.partHashes.map { Hash.fromString(it.uppercase()) }) } == true
             if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
@@ -1323,27 +1356,49 @@ class Ed2kEngine(
         f.hash.hex
     }
 
+    /** A file just added that the free space cannot hold: said at once, not when the storage is full. */
+    private fun tellIfNoRoom(name: String, size: Long, cfg: DownloadConfig) {
+        val room = freeSpaceOf(downloadDir)
+        if (!downloadDir.isDirectory || size <= room - cfg.minFreeBytes) return
+        Journal.w(TAG, "Pas assez de place pour $name : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
+        _events.tryEmit(Ed2kEvent.NoRoom(name, size, room))
+    }
+
     override fun pause(id: String) {
         updateMeta(id) { it.copy(status = DownloadStatus.PAUSED) }
+        diskPaused.remove(id) // the user's own pause now: it does not end by itself
         handle(id)?.pause(); session?.saveResumeData()
     }
 
     override fun resume(id: String) {
         updateMeta(id) { it.copy(status = DownloadStatus.ACTIVE, lastStarted = System.currentTimeMillis()) }
+        writeErrors.remove(id)
+        errors.remove(id)
         handle(id)?.resume()
     }
 
     /** eMule's stop: paused and its sources forgotten (searched again at the next start). */
     fun stop(id: String) {
         updateMeta(id) { it.copy(status = DownloadStatus.STOPPED) }
+        diskPaused.remove(id)
         handle(id)?.with { t -> t.stopAndForgetSources() }
         sourceSaver.delete(id)
         session?.saveResumeData()
     }
 
     override fun remove(id: String, deleteFiles: Boolean) {
-        metas.remove(id)?.let { m ->
+        synchronized(metaLock) {
+            removedIds.add(id)
+            unreachable.remove(id)
+            val gone = metas.remove(id)
+            // the file may be on its way to its folder at this moment ([complete]), or there already
+            val moved = gone?.movingTo?.takeIf { deleteFiles && gone.finishedAt == 0L }?.let(::File)
+            if (moved != null) {
+                if (id in moving) deletedWhileMoving.add(id) else if (moved.length() == gone.size && handle(id)?.file?.isFile != true) moved.delete()
+            }
             store.delete(id)
+            gone
+        }?.let { m ->
             // a finished file: only the list entry goes, unless the file is deleted too
             if (m.finishedAt > 0) {
                 if (deleteFiles) m.path?.let { File(it).delete() }
@@ -1351,13 +1406,15 @@ class Ed2kEngine(
                 return
             }
         }
-        val s = session ?: return
-        s.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
-        File(resumeDir, "$id.atp").delete()
-        File(resumeDir, "$id.bak").delete()
+        val s = session
+        // eMule stopped: nobody holds the file, it is known only from the saved state
+        if (s == null && deleteFiles) savedFile(id)?.delete()
+        s?.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
+        forgetResume(id)
         sourceSaver.delete(id)
         aich.forget(id)
         errors.remove(id)
+        writeErrors.remove(id)
     }
 
     private fun applySources(s: Session) {
@@ -1381,6 +1438,12 @@ class Ed2kEngine(
     private val _downloads = MutableStateFlow<List<Ed2kDownload>>(emptyList())
     /** The eMule downloads with everything the eMule tab shows (part bar, sources, priority…). */
     val downloads: StateFlow<List<Ed2kDownload>> = _downloads.asStateFlow()
+
+    /** Swapped in at once, then flushed to the disk aside: a pause of 100 files must not hold the screen. */
+    private fun saveMeta(m: DownloadMeta) {
+        store.save(m, sync = false)
+        scope.launch(diskWriter) { store.sync(m.id) }
+    }
 
     private fun loadDownloadsState() {
         _categories.value = store.categories()
@@ -1409,14 +1472,14 @@ class Ed2kEngine(
             size = size, lastStarted = System.currentTimeMillis(),
         )
         metas[m.id] = m
-        store.save(m)
+        saveMeta(m)
         applyMeta(h, m)
         if (m.status != DownloadStatus.ACTIVE) h.pause()
     }
 
     private fun restoreMeta(id: String, h: TransferHandle) {
         val m = metas[id] ?: DownloadMeta(id, h.file?.name ?: id, size = h.size, status = if (h.isPaused) DownloadStatus.PAUSED else DownloadStatus.ACTIVE)
-            .also { metas[id] = it; store.save(it) }
+            .also { metas[id] = it; saveMeta(it) }
         applyMeta(h, m)
         if (m.status != DownloadStatus.ACTIVE && !h.isPaused) h.pause()
         if (m.status == DownloadStatus.ACTIVE && h.isPaused) h.resume()
@@ -1465,11 +1528,17 @@ class Ed2kEngine(
         t.droppedSources().map { (ep, left) -> "${Utils.int2Address(ep.ip).hostAddress}:${ep.port}" to ((left + 59_999) / 60_000).toInt() }
     }.orEmpty().sortedByDescending { it.second }
 
+    /** A change by the user and the end of a download, at the same moment, do not undo each other. */
+    private val metaLock = Any()
+
     private fun updateMeta(id: String, f: (DownloadMeta) -> DownloadMeta) {
-        val old = metas[id] ?: handle(id)?.let { h -> DownloadMeta(id, h.file?.name ?: id, size = h.size) } ?: return
-        val m = f(old)
-        metas[id] = m
-        store.save(m)
+        val m = synchronized(metaLock) {
+            val old = metas[id] ?: handle(id)?.let { h -> DownloadMeta(id, h.file?.name ?: id, size = h.size) } ?: return
+            f(old).also {
+                metas[id] = it
+                saveMeta(it)
+            }
+        }
         if (m.finishedAt == 0L) handle(id)?.let { applyMeta(it, m) }
     }
 
@@ -1613,7 +1682,6 @@ class Ed2kEngine(
         )
     }
 
-    /** Starts waiting downloads while fewer than the maximum run (same category first, then priority). */
     /** Downloads paused for want of space (minimum free space), resumed when it comes back. */
     private val diskPaused = ConcurrentHashMap.newKeySet<String>()
     @Volatile var diskFull = false
@@ -1621,17 +1689,81 @@ class Ed2kEngine(
 
     private fun checkFreeSpace() {
         val min = downloadConfig().minFreeBytes
-        val free = downloadDir.usableSpace
-        if (min <= 0 || free <= 0) { if (diskPaused.isNotEmpty()) resumeDiskPaused(); return }
-        if (!diskFull && free < min) {
+        val free = freeSpaceOf(downloadDir)
+        // 0 byte is « unknown » only for a folder that is not there: a storage can be full to the last byte
+        val unknown = free <= 0 && !downloadDir.isDirectory
+        if (min <= 0 || unknown) {
+            if (diskFull || diskPaused.isNotEmpty()) resumeDiskPaused()
+        } else if (!diskFull && free < min) {
             diskFull = true
-            val active = metas.values.filter { it.finishedAt == 0L && it.status == DownloadStatus.ACTIVE }
-            active.forEach { m -> handle(m.id)?.takeIf { !it.isPaused && !it.isFinished }?.let { it.pause(); diskPaused.add(m.id) } }
+            pauseForSpace()
             Journal.w(TAG, "Moins de ${min / 1_048_576} Mo libres : ${diskPaused.size} téléchargement(s) en pause")
             _events.tryEmit(Ed2kEvent.DiskLow(free))
         } else if (diskFull && free > min + 256L * 1024 * 1024) {
             resumeDiskPaused()
+        } else if (diskFull) {
+            pauseForSpace() // added or started since
         }
+    }
+
+    private fun pauseForSpace() {
+        val active = metas.values.filter { it.finishedAt == 0L && it.status == DownloadStatus.ACTIVE }
+        active.forEach { m -> handle(m.id)?.takeIf { !it.isPaused && !it.isFinished }?.let { it.pause(); diskPaused.add(m.id) } }
+    }
+
+    /** A download whose write failed: how many times in a row, and when it is tried again. */
+    private class WriteError(val count: Int, val retryAt: Long)
+    private val writeErrors = ConcurrentHashMap<String, WriteError>()
+
+    /**
+     * jed2k pauses a download at its first write error. The cause often goes away by itself (space
+     * freed, card back): it is tried again after 30 s, then less and less often, never given up.
+     */
+    private fun noteWriteError(id: String) {
+        val now = System.currentTimeMillis()
+        val old = writeErrors[id]
+        if (old != null && now < old.retryAt) return // the other blocks of the same failure
+        // long after the last try: a new problem, not the same one going on
+        val count = if (old == null || now - old.retryAt > WRITE_ERROR_FORGOTTEN_MS) 0 else old.count + 1
+        writeErrors[id] = WriteError(count, now + WRITE_RETRY_MS[count.coerceAtMost(WRITE_RETRY_MS.size - 1)])
+    }
+
+    internal fun writeErrorForTest(id: String) {
+        errors[id] = "plus de carte"
+        writeErrors[id] = WriteError(0, 0)
+    }
+
+    private fun retryWriteErrors() {
+        if (diskFull) return
+        val now = System.currentTimeMillis()
+        val due = writeErrors.filter { (id, e) -> now >= e.retryAt && errors.containsKey(id) && metas[id]?.status == DownloadStatus.ACTIVE }.keys
+        for (id in due) handle(id)?.let { retryWrite(id, it) }
+    }
+
+    private fun retryWrite(id: String, h: TransferHandle) {
+        val file = h.file
+        if (file != null && isAway(file)) {
+            noteWriteError(id) // the card is not back: nothing is forgotten, tried again later
+            return
+        }
+        Journal.i(TAG, "Nouvel essai d'écriture pour ${metas[id]?.name}")
+        // the card may have come back repaired or replaced: what is no longer there is received again
+        if (file != null) h.with { t -> forgetMissing(t, file, h.size) }
+        errors.remove(id)
+        h.resume()
+    }
+
+    private fun forgetMissing(t: org.dkf.jed2k.Transfer, f: File, size: Long) {
+        val length = f.length()
+        val piece = org.dkf.jed2k.Constants.PIECE_SIZE
+        t.partStates().forEachIndexed { i, state -> if (state == 2.toByte() && minOf(size, (i + 1) * piece) > length) t.forgetPiece(i) }
+    }
+
+    /** What the user reads on the download's line when it does not go on. */
+    private fun problem(id: String): String? = errors[id] ?: when (id) {
+        in unreachable -> Texts.get("ed2k.download.storageAway")
+        in diskPaused -> Texts.get("ed2k.download.waitsForRoom")
+        else -> null
     }
 
     private fun resumeDiskPaused() {
@@ -1642,6 +1774,7 @@ class Ed2kEngine(
         if (ids.isNotEmpty()) Journal.i(TAG, "Espace libre revenu : ${ids.size} téléchargement(s) repris")
     }
 
+    /** Starts waiting downloads while fewer than the maximum run (same category first, then priority). */
     private fun manageQueue() {
         val cfg = downloadConfig()
         val waiting = metas.values.filter { it.status == DownloadStatus.QUEUED && it.finishedAt == 0L }
@@ -1673,40 +1806,143 @@ class Ed2kEngine(
     }
 
     private fun complete(s: Session, id: String) {
-        val h = handle(id) ?: return
-        if (!h.isFinished) return
-        val src = h.file ?: return
-        val m = metas[id] ?: DownloadMeta(id, src.name, size = h.size)
-        val cat = _categories.value.firstOrNull { it.id == m.category && it.id != 0 }
-        val folder = m.folder ?: cat?.folder.orEmpty()
-        val dir = if (folder.isEmpty()) downloadDir else File(downloadDir, DownloadStore.safeFolder(folder))
-        dir.mkdirs()
-        var dest = if (src.parentFile?.canonicalPath == dir.canonicalPath && src.name == m.name) src else uniqueFile(m.name, dir)
-        if (dest != src && !src.renameTo(dest)) {
-            dest = runCatching { src.copyTo(dest); src.delete(); dest }.getOrElse {
-                Journal.w(TAG, "Déplacement impossible de ${src.name} vers ${dir.path}", it)
-                src
-            }
+        val h = handle(id)?.takeIf { it.isFinished } ?: return
+        val partial = h.file ?: return
+        val m = metas[id] ?: DownloadMeta(id, partial.name, size = h.size)
+        moving.add(id)
+        try {
+            finish(s, h, m, partial)
+        } finally {
+            moving.remove(id)
+            deletedWhileMoving.remove(id)
         }
-        s.removeTransfer(Hash.fromString(id.uppercase()), false)
-        File(resumeDir, "$id.atp").delete()
-        File(resumeDir, "$id.bak").delete()
-        sourceSaver.delete(id)
-        val now = System.currentTimeMillis()
+    }
+
+    /** Downloads whose end is running ([complete]). */
+    private val moving: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun finish(s: Session, h: TransferHandle, m: DownloadMeta, partial: File) {
+        val id = m.id
+        val cat = _categories.value.firstOrNull { it.id == m.category && it.id != 0 }
+        val dest = placeFinished(m, cat, partial, h.size)
+        if (dest == null) {
+            finishLater(id)
+            return
+        }
+        afterMove?.invoke(dest)
         val problems = runCatching { FileCheck.check(dest, h.size) }.getOrElse { emptyList() }
         if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${dest.name} : " + problems.joinToString(" ; ") { it.label })
-        val done = m.copy(finishedAt = now, path = dest.absolutePath, size = h.size, name = dest.name, status = DownloadStatus.ACTIVE, warnings = problems.map { it.name })
-        metas[id] = done
-        store.save(done)
-        val e = HistoryEntry(id, dest.name, h.size, m.added, now, m.category, dest.absolutePath)
-        store.addHistory(e)
-        _history.value = listOf(e) + _history.value.filter { it.md4 != id }
+        // The end is recorded before the resume data goes: the download is never in neither of them.
+        if (!recordEnd(m, dest, h.size, problems)) return
+        s.removeTransfer(Hash.fromString(id.uppercase()), false)
+        forgetResume(id)
+        sourceSaver.delete(id)
+        errors.remove(id)
+        writeErrors.remove(id)
         lastFinishedCategory = m.category
-        Journal.i(TAG, "Téléchargement terminé : ${dest.name} → ${dir.path}")
+        Journal.i(TAG, "Téléchargement terminé : ${dest.path}")
         stats.fileFinished()
         _events.tryEmit(Ed2kEvent.Finished(dest.name, problems.map { it.label }))
         runCatching { onFinishedDownload?.invoke(id, dest, cat) ?: onFinished(dest, cat) }
         scope.launch(Dispatchers.IO) { shared.rescan() }
+    }
+
+    /** Puts the complete file in its folder (category or chosen); null when it cannot be noted first. */
+    private fun placeFinished(m: DownloadMeta, cat: Ed2kCategory?, partial: File, size: Long): File? {
+        // moved by a previous try whose record could not be written
+        val src = m.movingTo?.let(::File)?.takeIf { !partial.isFile && it.isFile && it.length() == size } ?: partial
+        val folder = m.folder ?: cat?.folder.orEmpty()
+        val dir = if (folder.isEmpty()) downloadDir else File(downloadDir, DownloadStore.safeFolder(folder))
+        dir.mkdirs()
+        // Killed after the move, before the end was recorded: the file is already in its place.
+        val inPlace = m.movingTo == src.absolutePath || src.canonicalFile == File(dir.canonicalFile, m.name)
+        flushFile(src)
+        return if (inPlace) src else moveNoted(m, src, uniqueFile(m.name, dir))
+    }
+
+    /** Writes the end of a download: history, then its record. False: not written (tried again later), or removed meanwhile. */
+    private fun recordEnd(m: DownloadMeta, dest: File, size: Long, problems: List<FileCheck.Problem>): Boolean {
+        val now = System.currentTimeMillis()
+        val e = HistoryEntry(m.id, dest.name, size, m.added, now, m.category, dest.absolutePath)
+        val noted = _history.value.any { it.md4 == m.id && it.path == e.path && it.added == e.added } || remember(e)
+        synchronized(metaLock) {
+            // as it is now: the user may have changed or removed it during the move
+            val cur = metas[m.id] ?: m
+            if (m.id in removedIds) {
+                if (deletedWhileMoving.remove(m.id)) dest.delete()
+                return false
+            }
+            val done = cur.copy(
+                finishedAt = now, path = dest.absolutePath, size = size, name = dest.name, status = DownloadStatus.ACTIVE,
+                warnings = problems.map { it.name }, movingTo = null,
+            )
+            if (noted && store.save(done)) {
+                metas[m.id] = done
+                return true
+            }
+        }
+        finishLater(m.id)
+        return false
+    }
+
+    private fun remember(e: HistoryEntry): Boolean {
+        if (!store.addHistory(e)) return false
+        _history.value = listOf(e) + _history.value.filter { it.md4 != e.md4 }
+        return true
+    }
+
+    /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */
+    private fun finishLater(id: String) {
+        Journal.w(TAG, "Fin de ${metas[id]?.name ?: id} non enregistrée : nouvel essai dans une minute")
+        finishing[id] = System.currentTimeMillis() + finishRetryMs
+    }
+
+    /** Shorter in the tests. */
+    @Volatile internal var finishRetryMs = 60_000L
+
+    /** Removed with their file by the user while it was moving: it goes once moved. */
+    private val deletedWhileMoving: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Where the file goes is written first: a kill at any moment leaves enough to find it again. Null when it cannot be. */
+    private fun moveNoted(m: DownloadMeta, src: File, planned: File): File? {
+        synchronized(metaLock) {
+            if (m.id in removedIds) return null
+            val noted = (metas[m.id] ?: m).copy(movingTo = planned.absolutePath)
+            if (!store.save(noted)) return null
+            metas[m.id] = noted
+        }
+        return moveWhole(src, planned)
+    }
+
+    /** The temporary copies of [moveWhole] left by a kill: gigabytes, hidden, that an almost full phone needs. */
+    private fun deleteCutCopies() {
+        val folders = downloadFolders().flatMap { root -> listOf(root) + (_categories.value.map { it.folder } + metas.values.mapNotNull { it.folder }).filter { it.isNotEmpty() }.map { File(root, DownloadStore.safeFolder(it)) } }
+        folders.distinct().flatMap { d -> d.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) }.orEmpty().toList() }
+            .filter { it.lastModified() < createdAt } // never one being written now
+            .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${it.name}") }
+    }
+    private val createdAt = System.currentTimeMillis()
+
+    /**
+     * Moves a complete file. To another storage it is copied under a temporary name first: a kill or
+     * a full storage never leaves a cut file under the final name. Stays where it is when impossible.
+     */
+    private fun moveWhole(src: File, dest: File): File {
+        if (src.renameTo(dest)) return dest
+        return runCatching {
+            dest.writeAtomically { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } }
+            // The original goes only once the copy is really on the other storage.
+            dest.inputStream().use { it.fd.sync() }
+            if (src.isFile && dest.length() != src.length()) {
+                dest.delete()
+                error("copie incomplète")
+            }
+            src.delete()
+            dest
+        }.getOrElse {
+            Journal.w(TAG, "Déplacement impossible de ${src.name} vers ${dest.parent}", it)
+            src
+        }
     }
 
     /** Adds sources typed by the user ("ip:port" or "host:port"). */
@@ -1734,9 +1970,11 @@ class Ed2kEngine(
         }
         val atp = AddTransferParams(hash, System.currentTimeMillis(), pm.size, target, false)
         atp.resumeData.setData(trd)
+        removedIds.remove(id)
         writeParams(id, atp)
         val h = s.addTransfer(atp)
         newMeta(id, pm.name ?: target.name, pm.size, opts.copy(paused = opts.paused ?: pm.paused), h)
+        if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis()) // jed2k only tells it for a last part received
         Journal.i(TAG, "Import de ${pm.name} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
         id
     }
@@ -1756,7 +1994,7 @@ class Ed2kEngine(
             val (parts, avail, src) = data
             list += Ed2kDownload(
                 id = id, name = m.name, size = h.size, done = st.totalDone, downRate = st.downloadPayloadRate.toLong(),
-                status = m.status, finished = h.isFinished, error = errors[id],
+                status = m.status, finished = h.isFinished, error = problem(id),
                 category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = Ed2kPriority.of(eff),
                 sequential = m.sequential, firstLast = m.firstLast, a4af = m.a4af,
                 sources = src.size, activeSources = src.count { it.connected && it.downloadRate > 0 },
@@ -1776,6 +2014,14 @@ class Ed2kEngine(
                 parts = emptyList(), availability = emptyList(), added = m.added, finishedAt = m.finishedAt, etaSeconds = null,
                 previewable = m.path?.let { File(it).isFile } == true, path = m.path,
                 warnings = m.warnings.mapNotNull { w -> runCatching { FileCheck.Problem.valueOf(w).label }.getOrNull() },
+            )
+        }
+        list += metas.values.filter { it.id in unreachable && it.id !in handles }.map { m ->
+            Ed2kDownload(
+                id = m.id, name = m.name, size = m.size, done = 0, downRate = 0, status = m.status, finished = false, error = problem(m.id),
+                category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = m.priority,
+                sequential = m.sequential, firstLast = m.firstLast, a4af = m.a4af, sources = 0, activeSources = 0, queuedSources = 0, bestRank = 0,
+                parts = emptyList(), availability = emptyList(), added = m.added, finishedAt = 0, etaSeconds = null, previewable = false, path = null,
             )
         }
         _downloads.value = list.sortedWith(compareBy<Ed2kDownload> { it.finished }.thenBy { it.added })
@@ -1876,7 +2122,8 @@ class Ed2kEngine(
                 if (tick % 3000 == 1500 && options.portMapping && options.portCheck) checkPorts()
                 if (boxRestarted) { boxRestarted = false; if (options.portMapping) remapAfterRestart() }
                 if (tick % (downloadConfig().resumeEveryMinutes.coerceIn(1, 60) * 300) == 299) s.saveResumeData()
-                if (tick % 25 == 13) checkFreeSpace()
+                if (tick % 25 == 13) { checkFreeSpace(); retryWriteErrors() }
+                if (tick % 150 == 123) restoreWaiting(s)
                 if (tick % 5 == 2) metClients.tick()
                 if (tick % 5 == 0) community.browseTick() // VF-4, VF-5: a list request always ends
                 if (tick % 25 == 6) {
@@ -1914,12 +2161,17 @@ class Ed2kEngine(
             is ServerConnectionAlert -> Unit
             is ServerAlert -> srv.onAlert(a)
             is TransferResumeDataAlert -> {
-                writeResume(a)
-                pendingResume.remove(a.hash.toString().lowercase())
+                val id = a.hash.toString().lowercase()
+                // aside, one at a time and in order: flushing a big file must not hold the engine's loop
+                scope.launch(diskWriter) {
+                    try { writeResume(id, a.trd) } finally { pendingResume.remove(id) }
+                }
             }
             is org.dkf.jed2k.alert.TransferFinishedAlert -> finishing.putIfAbsent(a.hash.toString().lowercase(), System.currentTimeMillis())
             is TransferDiskIOErrorAlert -> {
-                errors[a.hash.toString().lowercase()] = "Erreur d'écriture sur le stockage"
+                val id = a.hash.toString().lowercase()
+                errors[id] = "Erreur d'écriture sur le stockage"
+                noteWriteError(id)
                 Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
             }
             // jed2k reports a failed listen only through this alert (details "" = listening): without
@@ -1978,10 +2230,12 @@ class Ed2kEngine(
                 peers = st.numPeers,
                 seeds = st.numPeers,
                 etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
-                error = errors[id],
+                error = problem(id),
             )
         } + metas.values.filter { it.finishedAt > 0 }.map { m ->
             TransferInfo(m.id, NetworkId.ED2K, m.name, TransferState.FINISHED, m.size, m.size, 0, 0, 0, 0, null)
+        } + metas.values.filter { m -> m.id in unreachable && handles.none { it.hash.toString().equals(m.id, true) } }.map { m ->
+            TransferInfo(m.id, NetworkId.ED2K, m.name, TransferState.ERROR, m.size, 0, 0, 0, 0, 0, null, problem(m.id))
         }
         runCatching { publishDownloads() }.onFailure { Journal.w(TAG, "Liste des téléchargements", it) }
         val rates = s.downloadUploadRate
@@ -2030,7 +2284,7 @@ class Ed2kEngine(
         lastServer = server
         val now = System.currentTimeMillis()
         if (now - diskWarnedAt > 3_600_000L) {
-            val free = downloadDir.usableSpace
+            val free = freeSpaceOf(downloadDir)
             if (free in 1 until LOW_DISK && _downloads.value.any { !it.finished }) { diskWarnedAt = now; _events.tryEmit(Ed2kEvent.DiskLow(free)) }
         }
     }
@@ -3293,51 +3547,193 @@ class Ed2kEngine(
         return h
     }
 
-    private fun writeResume(a: TransferResumeDataAlert) = writeParams(a.hash.toString().lowercase(), a.trd)
+    /** Resume data are written one at a time, in order (see [handleAlert]). */
+    private val diskWriter = Dispatchers.IO.limitedParallelism(1)
+
+    /** Downloads removed or complete: resume data still on their way must not bring them back. */
+    private val removedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val resumeLock = Any()
+
+    /** Downloads whose storage is out of reach: left as they are, taken back when it returns. */
+    private val unreachable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun writeResume(id: String, atp: AddTransferParams) {
+        if (id in removedIds) return
+        // The parts are on the disk before the resume data says so: after a power cut nothing is
+        // declared received that is not there.
+        flushFile(File(atp.filepath.asString()))
+        writeParams(id, atp)
+    }
+
+    private fun flushFile(f: File) {
+        if (f.isFile) runCatching { f.inputStream().use { it.fd.sync() } }
+    }
 
     private fun writeParams(id: String, atp: AddTransferParams) {
+        synchronized(resumeLock) { if (id !in removedIds) swapParams(id, atp) }
+    }
+
+    private fun swapParams(id: String, atp: AddTransferParams) {
+        val tmp = File(resumeDir, "$id.tmp")
         runCatching {
             val buf = ByteBuffer.allocate(atp.bytesCount()).order(ByteOrder.LITTLE_ENDIAN)
             atp.put(buf)
             // NF-07: written aside, synced, then swapped; the previous one stays as .bak
-            val tmp = File(resumeDir, "$id.tmp")
             java.io.FileOutputStream(tmp).use { o -> o.write(buf.array()); o.fd.sync() }
             val cur = File(resumeDir, "$id.atp")
             if (cur.isFile) { val bak = File(resumeDir, "$id.bak"); bak.delete(); cur.renameTo(bak) }
             if (!tmp.renameTo(cur)) error("renommage impossible")
+        }.onFailure {
+            tmp.delete()
+            Journal.w(TAG, "Enregistrement de la reprise impossible pour $id", it)
         }
     }
 
-    private fun readParams(f: File): AddTransferParams =
-        AddTransferParams().apply { get(ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)) }
+    private fun forgetResume(id: String) {
+        synchronized(resumeLock) {
+            removedIds.add(id)
+            unreachable.remove(id)
+            listOf("atp", "bak", "tmp").forEach { File(resumeDir, "$id.$it").delete() }
+        }
+    }
+
+    /** The partial file of a download, from its saved state (eMule stopped). */
+    private fun savedFile(id: String): File? = runCatching { File(readParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }
+        .getOrNull()?.takeIf(::inOurFolders)
+
+    private fun inOurFolders(f: File) = downloadFolders().any { f.canonicalPath.startsWith(it.canonicalPath + File.separator) }
+
+    /** The state in [f]; a file full of zeros (power cut) reads too, but is not that of [id]. */
+    private fun readParams(f: File, id: String): AddTransferParams {
+        val p = AddTransferParams().apply { get(ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)) }
+        val size = metas[id]?.size?.takeIf { it > 0 } ?: p.size.toLong()
+        check(p.hash.toString().equals(id, true) && p.size.toLong() == size && size > 0 && p.filepath.asString().isNotEmpty()) { "contenu abîmé" }
+        return p
+    }
 
     private fun restoreTransfers(s: Session) {
+        // What the previous run was still writing comes first.
+        runBlocking { withTimeoutOrNull(5_000) { scope.launch(diskWriter) {}.join() } }
+        unreachable.clear()
         // A crash between the swap steps leaves only the .bak: take it back.
         resumeDir.listFiles { f -> f.name.endsWith(".bak") }?.forEach { b ->
             val atp = File(resumeDir, b.name.removeSuffix(".bak") + ".atp")
             if (!atp.isFile) b.renameTo(atp)
         }
-        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.forEach { f ->
-            runCatching {
-                val atp = runCatching { readParams(f) }.getOrElse { e ->
-                    val bak = File(resumeDir, f.name.removeSuffix(".atp") + ".bak")
-                    if (!bak.isFile) throw e
-                    Journal.w(TAG, "Reprise abîmée pour ${f.name} : copie de secours utilisée")
-                    readParams(bak)
+        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.forEach { restoreTransfer(s, it) }
+        scope.launch(Dispatchers.IO) { runCatching { deleteCutCopies() } }
+    }
+
+    private fun isAway(target: File) =
+        target.parentFile?.isDirectory != true || !inOurFolders(target) || (target.exists() && !target.canRead())
+
+    private fun restoreSources(id: String, h: TransferHandle) {
+        val c = sourceConfig()
+        if (!c.saveSources) return
+        val saved = sourceSaver.load(id, c.savedMaxAgeHours * 3_600_000L)
+        if (saved.isNotEmpty()) h.with { t -> t.loadSources(saved) }
+    }
+
+    /** [waiting]: it was [unreachable] until now. */
+    private fun restoreTransfer(s: Session, f: File, waiting: Boolean = false) {
+        val id = f.name.removeSuffix(".atp")
+        // Killed between the two last steps of the end: only the leftover goes.
+        if ((metas[id]?.finishedAt ?: 0) > 0) { forgetResume(id); return }
+        runCatching {
+            val atp = savedParams(f, id)
+            val target = File(atp.filepath.asString())
+            if (isAway(target)) {
+                // A card not mounted yet, a folder of another run: nothing is touched, tried again later.
+                // shown in the list all the same
+                val status = if (atp.paused.toInt() != 0) DownloadStatus.PAUSED else DownloadStatus.ACTIVE
+                metas.putIfAbsent(id, DownloadMeta(id, target.name, size = atp.size.toLong(), status = status))
+                if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${metas[id]?.name} : téléchargement gardé tel quel")
+                return
+            }
+            // The serialized form keeps the path only; reattach the file handler.
+            atp.setExternalFileHandler(DesktopFileHandler(movedFile(id, atp, target) ?: target.also { dropMissingParts(id, atp, it) }))
+            val h = s.addTransfer(atp)
+            // removed by the user at this very moment: it stays removed
+            val kept = synchronized(metaLock) {
+                (!waiting || unreachable.remove(id)).also {
+                    if (it) {
+                        removedIds.remove(id)
+                        restoreMeta(id, h)
+                    }
                 }
-                // The serialized form keeps the path only; reattach the file handler.
-                val target = File(atp.filepath.asString())
-                require(downloadFolders().any { target.canonicalPath.startsWith(it.canonicalPath + File.separator) }) { "Chemin hors du dossier" }
-                atp.setExternalFileHandler(DesktopFileHandler(target))
-                val h = s.addTransfer(atp)
-                restoreMeta(f.name.removeSuffix(".atp"), h)
-                val c = sourceConfig()
-                if (c.saveSources) {
-                    val saved = sourceSaver.load(f.name.removeSuffix(".atp"), c.savedMaxAgeHours * 3_600_000L)
-                    if (saved.isNotEmpty()) h.with { t -> t.loadSources(saved) }
-                }
-            }.onFailure { f.renameTo(File(f.path + ".bad")) }
+            }
+            if (!kept) {
+                s.removeTransfer(atp.hash, false)
+                return
+            }
+            // Complete, but killed before its end: jed2k says nothing for parts it already had.
+            if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis())
+            restoreSources(id, h)
+        }.onFailure {
+            Journal.e(TAG, "Reprise impossible pour ${metas[id]?.name ?: id}", it)
+            f.renameTo(File(f.path + ".bad"))
         }
+    }
+
+    /** The saved state, else its spare copy, else the download from its beginning rather than nothing. */
+    private fun savedParams(f: File, id: String): AddTransferParams =
+        runCatching { readParams(f, id) }.recoverCatching {
+            Journal.w(TAG, "Reprise abîmée pour ${f.name} : copie de secours utilisée")
+            readParams(File(resumeDir, "$id.bak"), id)
+        }.getOrElse { e ->
+            val m = metas[id]?.takeIf { it.size > 0 } ?: throw e
+            Journal.w(TAG, "Reprise perdue pour ${m.name} : le téléchargement repart du début", e)
+            f.copyTo(File(f.path + ".bad"), overwrite = true)
+            AddTransferParams(Hash.fromString(id.uppercase()), m.added, m.size, uniqueFile(m.name), m.status != DownloadStatus.ACTIVE)
+        }
+
+    /** The complete file already moved to its folder when the app was killed, or null. */
+    private fun movedFile(id: String, atp: AddTransferParams, partial: File): File? {
+        val size = atp.size.toLong()
+        val moved = metas[id]?.movingTo?.let(::File)?.takeIf { it.isFile && it.length() == size && inOurFolders(it) } ?: return null
+        if (partial.isFile) {
+            // copied to another storage, the original not deleted yet
+            if (partial.length() != size) return null
+            partial.delete()
+        }
+        // It moves only once complete: the saved parts may be a few minutes older.
+        val trd = atp.resumeData.data ?: TransferResumeData().also { atp.resumeData.setData(it) }
+        trd.pieces.resize(((size + org.dkf.jed2k.Constants.PIECE_SIZE - 1) / org.dkf.jed2k.Constants.PIECE_SIZE).toInt())
+        trd.pieces.setAll()
+        trd.downloadedBlocks = Container.makeShort(PieceBlock::class.java)
+        return moved
+    }
+
+    /** Parts beyond the end of the partial file (deleted, cut by a power failure) are downloaded again. */
+    private fun dropMissingParts(id: String, atp: AddTransferParams, partial: File) {
+        val trd = atp.resumeData.data ?: return
+        val size = atp.size.toLong()
+        val length = partial.length() // 0 when it is gone
+        val piece = org.dkf.jed2k.Constants.PIECE_SIZE
+        var lost = 0
+        for (i in 0 until trd.pieces.size()) {
+            if (trd.pieces.getBit(i) && minOf(size, (i + 1) * piece) > length) { trd.pieces.clearBit(i); lost++ }
+        }
+        val blocks = trd.downloadedBlocks.toList()
+        val there = blocks.filter { it.blocksOffset() * org.dkf.jed2k.Constants.BLOCK_SIZE + it.size(size) <= length }
+        if (there.size < blocks.size) {
+            trd.downloadedBlocks = Container.makeShort(PieceBlock::class.java)
+            there.forEach { trd.downloadedBlocks.add(it) }
+        }
+        if (lost > 0 || there.size < blocks.size) {
+            Journal.w(TAG, "Fichier partiel effacé ou coupé pour ${metas[id]?.name ?: id} : $lost partie(s) à recevoir de nouveau")
+        }
+    }
+
+    /** Takes back a download whose storage returned; true when it is running again. */
+    private fun restoreIfReachable(s: Session, id: String): Boolean {
+        if (id !in unreachable) return false
+        restoreTransfer(s, File(resumeDir, "$id.atp"), waiting = true)
+        return handle(id) != null
+    }
+
+    private fun restoreWaiting(s: Session) {
+        unreachable.toList().forEach { if (restoreIfReachable(s, it)) Journal.i(TAG, "Stockage revenu : ${metas[it]?.name ?: it} repris") }
     }
 
     private fun uniqueFile(name: String, dir: File = downloadDir): File {
@@ -3354,6 +3750,10 @@ class Ed2kEngine(
     }
 
     companion object {
+        /** Waits before each new try after a write error, the last one for all that follow. */
+        private val WRITE_RETRY_MS = longArrayOf(30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 30 * 60_000)
+        private const val WRITE_ERROR_FORGOTTEN_MS = 10 * 60_000L
+
         /** The first server login waits this long at most for the router's ports (CX-7). */
         const val PORTS_WAIT_MS = 8_000L
 

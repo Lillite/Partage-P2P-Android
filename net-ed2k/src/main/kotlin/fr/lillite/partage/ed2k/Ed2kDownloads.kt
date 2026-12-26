@@ -1,6 +1,8 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.util.Properties
@@ -108,6 +110,8 @@ data class DownloadMeta(
     val forbidden: List<String> = emptyList(),
     /** What the download checker found once the file was complete ([FileCheck.Problem] names). */
     val warnings: List<String> = emptyList(),
+    /** Where the complete file is being moved, until its end is recorded (null: not at its end). */
+    val movingTo: String? = null,
 )
 
 /** A finished download (history), kept after the file was moved or deleted. */
@@ -219,11 +223,13 @@ internal class DownloadStore(private val dir: File) {
                 dropNoNeeded = p.getProperty("dropNoNeeded")?.toIntOrNull() ?: -1,
                 forbidden = p.getProperty("forbidden").orEmpty().split(',').filter { it.contains(':') },
                 warnings = p.getProperty("warnings").orEmpty().split(',').filter { it.isNotBlank() },
+                movingTo = p.getProperty("movingTo")?.takeIf { it.isNotEmpty() },
             )
         }.getOrNull()
     }
 
-    fun save(m: DownloadMeta) {
+    /** [sync] false: the caller flushes it to the disk a moment later ([sync]). False when it could not be written. */
+    fun save(m: DownloadMeta, sync: Boolean = true): Boolean =
         runCatching {
             metaDir.mkdirs()
             val p = Properties()
@@ -245,10 +251,12 @@ internal class DownloadStore(private val dir: File) {
             p["dropNoNeeded"] = m.dropNoNeeded.toString()
             p["forbidden"] = m.forbidden.joinToString(",")
             p["warnings"] = m.warnings.joinToString(",")
-            val tmp = File(metaDir, "${m.id}.tmp")
-            tmp.outputStream().use { p.store(it, null) }
-            tmp.renameTo(File(metaDir, "${m.id}.properties"))
-        }.onFailure { Journal.w("eMule", "Enregistrement du téléchargement ${m.id} impossible", it) }
+            m.movingTo?.let { p["movingTo"] = it }
+            File(metaDir, "${m.id}.properties").writeAtomically(sync) { p.store(it, null) }
+        }.onFailure { Journal.w("eMule", "Enregistrement du téléchargement ${m.id} impossible", it) }.isSuccess
+
+    fun sync(id: String) {
+        runCatching { File(metaDir, "$id.properties").inputStream().use { it.fd.sync() } } // removed meanwhile: nothing to keep
     }
 
     fun delete(id: String) { File(metaDir, "$id.properties").delete() }
@@ -290,9 +298,7 @@ internal class DownloadStore(private val dir: File) {
                 p[k + "words"] = c.words.joinToString(",")
                 c.priority?.let { p[k + "priority"] = it.value.toString() }
             }
-            val tmp = File(dir, "categories.tmp")
-            tmp.outputStream().use { p.store(it, null) }
-            tmp.renameTo(catFile)
+            catFile.writeAtomically { p.store(it, null) }
         }.onFailure { Journal.w("eMule", "Enregistrement des catégories impossible", it) }
     }
 
@@ -307,31 +313,18 @@ internal class DownloadStore(private val dir: File) {
         }
     }
 
-    fun addHistory(e: HistoryEntry) {
+    /** False when it could not be written. */
+    fun addHistory(e: HistoryEntry): Boolean =
         runCatching {
             dir.mkdirs()
-            historyFile.appendText(listOf(e.md4, escape(e.name), e.size, e.added, e.finished, e.category, escape(e.path)).joinToString("\t") + "\n")
-        }
-    }
+            // a line cut by a kill is closed first: it must not swallow this one
+            val start = if (endsInMiddleOfLine(historyFile)) "\n" else ""
+            java.io.FileOutputStream(historyFile, true).use { it.write((start + historyLine(e)).toByteArray()); it.fd.sync() }
+        }.onFailure { Journal.w("eMule", "Enregistrement dans l'historique impossible", it) }.isSuccess
 
     fun rewriteHistory(list: List<HistoryEntry>) {
-        runCatching {
-            val tmp = File(dir, "history.tmp")
-            tmp.writeText(list.joinToString("") { e -> listOf(e.md4, escape(e.name), e.size, e.added, e.finished, e.category, escape(e.path)).joinToString("\t") + "\n" })
-            tmp.renameTo(historyFile)
-        }
-    }
-
-    private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
-    private fun unescape(s: String) = buildString {
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            if (c == '\\' && i + 1 < s.length) {
-                append(when (s[i + 1]) { 't' -> '\t'; 'n' -> '\n'; else -> s[i + 1] })
-                i += 2
-            } else { append(c); i++ }
-        }
+        runCatching { historyFile.writeTextAtomically(list.joinToString("") { historyLine(it) }) }
+            .onFailure { Journal.w("eMule", "Enregistrement de l'historique impossible", it) }
     }
 
     companion object {
@@ -339,6 +332,36 @@ internal class DownloadStore(private val dir: File) {
         fun safeFolder(f: String): String =
             f.replace('\\', '/').split('/').map { it.trim() }.filter { it.isNotEmpty() && it != "." && it != ".." }
                 .joinToString("/") { fr.lillite.partage.core.Links.safeName(it) }
+    }
+}
+
+private fun historyLine(e: HistoryEntry) =
+    listOf(e.md4, escape(e.name), e.size, e.added, e.finished, e.category, escape(e.path)).joinToString("\t") + "\n"
+
+private fun endsInMiddleOfLine(f: File): Boolean = f.length() > 0 &&
+    java.io.RandomAccessFile(f, "r").use {
+        it.seek(f.length() - 1)
+        it.read() != '\n'.code
+    }
+
+private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+private fun unescape(s: String) = buildString {
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        if (c == '\\' && i + 1 < s.length) {
+            append(
+                when (s[i + 1]) {
+                    't' -> '\t'
+                    'n' -> '\n'
+                    else -> s[i + 1]
+                },
+            )
+            i += 2
+        } else {
+            append(c)
+            i++
+        }
     }
 }
 

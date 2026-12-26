@@ -2861,15 +2861,29 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch { ed2k.events.collect { notifyEvent(it) } }
     }
 
-    /** eMule events worth a notification (ED-72), each behind its own switch. */
-    private fun notifyEvent(e: fr.lillite.partage.ed2k.Ed2kEvent) {
+    /** eMule events worth a notification (ED-72), each behind its own switch: its title and its text. */
+    private fun eventText(e: fr.lillite.partage.ed2k.Ed2kEvent): Pair<String, String>? {
         val s = prefs.settings.value.emule
-        val (title, text) = when (e) {
-            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> if (!s.notifyFinished) return else appText(if (e.warnings.isEmpty()) R.string.zf_dl_termine else R.string.zf_dl_termine_verifier) to (e.name + e.warnings.joinToString("") { "\n⚠ $it" })
-            fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> if (!s.notifyHighIdLost) return else appText(R.string.zf_id_basse) to appText(R.string.zf_id_basse_texte)
-            is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> if (!s.notifyServerLost) return else appText(R.string.zf_serveur_perdu) to appText(R.string.zf_serveur_perdu_texte, e.name)
-            is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> if (!s.notifyDiskLow) return else appText(R.string.zf_espace_plein) to appText(R.string.zf_espace_plein_texte, fr.lillite.partage.core.Format.size(e.freeBytes))
+        return when (e) {
+            is fr.lillite.partage.ed2k.Ed2kEvent.Finished -> (appText(if (e.warnings.isEmpty()) R.string.zf_dl_termine else R.string.zf_dl_termine_verifier) to (e.name + e.warnings.joinToString("") { "\n⚠ $it" }))
+                .takeIf { s.notifyFinished }
+
+            fr.lillite.partage.ed2k.Ed2kEvent.HighIdLost -> (appText(R.string.zf_id_basse) to appText(R.string.zf_id_basse_texte)).takeIf { s.notifyHighIdLost }
+
+            is fr.lillite.partage.ed2k.Ed2kEvent.ServerLost -> (appText(R.string.zf_serveur_perdu) to appText(R.string.zf_serveur_perdu_texte, e.name)).takeIf { s.notifyServerLost }
+
+            is fr.lillite.partage.ed2k.Ed2kEvent.DiskLow -> (appText(R.string.zf_espace_plein) to appText(R.string.zf_espace_plein_texte, fr.lillite.partage.core.Format.size(e.freeBytes)))
+                .takeIf { s.notifyDiskLow }
+
+            is fr.lillite.partage.ed2k.Ed2kEvent.NoRoom -> (
+                appText(R.string.panne_pas_de_place) to
+                    appText(R.string.panne_pas_de_place_texte, e.name, fr.lillite.partage.core.Format.size(e.size), fr.lillite.partage.core.Format.size(e.freeBytes))
+                ).takeIf { s.notifyDiskLow }
         }
+    }
+
+    private fun notifyEvent(e: fr.lillite.partage.ed2k.Ed2kEvent) {
+        val (title, text) = eventText(e) ?: return
         runCatching {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
             nm.createNotificationChannel(android.app.NotificationChannel("emule", appText(R.string.zf_canal_emule), android.app.NotificationManager.IMPORTANCE_DEFAULT))
