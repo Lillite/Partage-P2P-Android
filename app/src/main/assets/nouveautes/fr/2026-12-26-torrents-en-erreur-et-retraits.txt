@@ -5,3 +5,4 @@
 - Une sauvegarde enregistrée par-dessus une autre plus grosse reste lisible ; même correction pour un fichier .torrent créé et pour la liste de serveurs eMule
 - Listes de blocage : si l'une d'elles ne se télécharge pas, ses adresses restent bloquées
 - Amis eMule : un ami ajouté pendant que la liste se mettait à jour ne disparaît plus
+- Bases de films, séries et animés : une mise à jour arrêtée s'arrête aussitôt et ne laisse plus de fichier inachevé sur le téléphone

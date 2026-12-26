@@ -5,3 +5,4 @@
 - A backup saved over a bigger one can still be read; same fix for a created .torrent file and for the eMule server list
 - Block lists: when one of them cannot be downloaded, its addresses stay blocked
 - eMule friends: a friend added while the list was being updated no longer disappears
+- Film, series and anime databases: an update that is stopped now stops at once and no longer leaves an unfinished file on the phone
