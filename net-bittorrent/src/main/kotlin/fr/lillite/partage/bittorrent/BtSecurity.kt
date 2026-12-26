@@ -2,11 +2,13 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.zip.ZipException
 
 // Lot 3b, security (LD-26 to LD-31). Pure pieces and the NAT-PMP client.
 
@@ -127,6 +129,14 @@ object Blocklists {
     /** The ranges after a refresh: when a list did not come ([complete] false), those already [known] still block. */
     fun refreshed(known: List<IpRange>, got: List<List<IpRange>>, complete: Boolean): List<IpRange> =
         merge(if (complete) got else got + listOf(known))
+
+    /**
+     * How long to leave the sites alone after these [failures], in milliseconds. One that answered with something
+     * else than a list (quota reached, page moved) is not asked again every five minutes; a network that was
+     * down is no reason to wait.
+     */
+    fun pauseAfter(failures: List<Throwable>): Long =
+        if (failures.any { it !is IOException || it is ZipException }) 3_600_000L else 0L
 
     private fun mergeOne(ranges: List<IpRange>): List<IpRange> {
         if (ranges.isEmpty()) return emptyList()

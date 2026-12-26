@@ -131,7 +131,11 @@ class RetraitArreteTest {
     }
 
     @Test fun aCheckRestartsATorrentInErrorOutOfTheQueue(): Unit = runBlocking {
-        errorThen(before = { e, id -> e.forceStart(id) }) { e, id -> e.recheck(id) }
+        errorThen(before = { e, id ->
+            val seen = e.errorsSeen.get()
+            e.forceStart(id)
+            waitFor { e.errorsSeen.get() > seen }
+        }) { e, id -> e.recheck(id) }
     }
 
     private suspend fun errorThen(before: (TorrentEngine, String) -> Unit = { _, _ -> }, restart: (TorrentEngine, String) -> Unit) {

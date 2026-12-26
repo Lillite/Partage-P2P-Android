@@ -571,6 +571,7 @@ class TorrentEngine(
                 is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> {
                     errors[idOf(alert.handle())] = alert.error().message
+                    errorsSeen.incrementAndGet()
                     Journal.w(TAG, "Erreur du torrent ${idOf(alert.handle())} : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
                 }
                 else -> {
@@ -765,7 +766,7 @@ class TorrentEngine(
         val utpChanged = a0.utpDownloadLimit != a1.utpDownloadLimit || a0.utpUploadLimit != a1.utpUploadLimit
         val rangesChanged = a0.countryFilter != a1.countryFilter || a0.blocklistUrls != a1.blocklistUrls
         // a list taken off stops at once: the merged file of the old addresses is dropped
-        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0; runCatching { blocklistFile.delete() } }
+        if (a0.blocklistUrls != a1.blocklistUrls) { blocklist = emptyList(); blocklistsAt = 0; blocklistsNotBefore = 0; runCatching { blocklistFile.delete() } }
         if (rangesChanged && session.isRunning) applyIpFilter()
         if (utpChanged && session.isRunning) applyUtpClass()
         if (a0.autoUpload.floorKiB != a1.autoUpload.floorKiB || a0.autoUpload.highDeltaMs != a1.autoUpload.highDeltaMs) autoUpload = autoUploadOf(a1.autoUpload)
@@ -3219,6 +3220,9 @@ class TorrentEngine(
             it.resume()
         }
     }
+
+    /** Errors received since the start of the app, a torrent's second one included. */
+    internal val errorsSeen = java.util.concurrent.atomic.AtomicInteger()
 
     /**
      * The user starts or checks the torrent again: an error of the past (full disk, card taken out, file
@@ -7121,6 +7125,9 @@ class TorrentEngine(
 
     @Volatile private var blocklistsAt = 0L
 
+    /** No automatic try before then: a site that answered without a list is left alone for a while. */
+    @Volatile private var blocklistsNotBefore = 0L
+
     @Volatile private var countryKey: Triple<CountryFilter, Int, Boolean>? = null
 
     /** LD-28: the GeoIP base came (or changed) after the filter was set: the filter is applied again. */
@@ -7136,13 +7143,20 @@ class TorrentEngine(
         val urls = settings.automation.blocklistUrls.filter { it.startsWith("https://") }
         if (urls.isEmpty()) return
         val every = settings.automation.blocklistRefreshHours.coerceIn(1, 24 * 30) * 3_600_000L
-        if (!force && System.currentTimeMillis() - blocklistsAt < every && blocklistFile.isFile) return
+        val now = System.currentTimeMillis()
+        val fresh = blocklistFile.isFile && now - blocklistsAt < every
+        if (!force && (fresh || now < blocklistsNotBefore)) return
+        val failures = ArrayList<Throwable>()
         val got = urls.mapNotNull { u ->
             // a page that is no list (quota reached, sign-in asked) counts as a failure, not as an empty list
             runCatching { IpFilterParser.parse(downloadList(u)).also { require(it.isNotEmpty()) { "aucune adresse" } } }
                 .onSuccess { Journal.i(TAG, "Liste de blocage : ${it.size} plages") }
-                .onFailure { Journal.w(TAG, "Liste de blocage illisible : ${it.message}") }.getOrNull()
+                .onFailure {
+                    failures += it
+                    Journal.w(TAG, "Liste de blocage illisible : ${it.message}")
+                }.getOrNull()
         }
+        blocklistsNotBefore = now + Blocklists.pauseAfter(failures)
         if (got.isEmpty()) return
         val merged = Blocklists.refreshed(blocklist, got, complete = got.size == urls.size)
         blocklist = merged

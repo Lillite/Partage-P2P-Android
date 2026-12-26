@@ -307,6 +307,14 @@ class AutomationTest {
         assertEquals(20L, Blocklists.ipv4Count(Blocklists.refreshed(known, listOf(fresh), complete = true)))
     }
 
+    @Test fun aSiteThatGivesNoListIsLeftAloneForAnHour() {
+        val network = java.net.UnknownHostException("listes.example")
+        assertEquals(0L, Blocklists.pauseAfter(emptyList()))
+        assertEquals(0L, Blocklists.pauseAfter(listOf(network)))
+        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(network, IllegalArgumentException("aucune adresse"))))
+        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(java.util.zip.ZipException("page web"))))
+    }
+
     @Test fun ld29BlocklistsMergedWithoutDuplicates() {
         val a = IpFilterParser.parse("1.0.0.0 - 1.0.0.10\n2.0.0.0 - 2.0.0.5")
         val b = IpFilterParser.parse("1.0.0.5 - 1.0.0.20\n1.0.0.21 - 1.0.0.30\n::1 - ::5")
