@@ -71,6 +71,7 @@ class ChatTest {
         for (n in 0..list.size) assertEquals(list.take(n), AttachmentText.decode(AttachmentText.encode(list.take(n))))
         assertEquals(list.reversed(), AttachmentText.decode(AttachmentText.encode(list.reversed())))
         assertEquals(emptyList<Attachment>(), AttachmentText.decode("abîmé"))
+        assertEquals("a damaged entry does not take the next one away", list.take(1), AttachmentText.decode("ab|x|image/png|f.png/" + AttachmentText.encode(list.take(1))))
 
         val dir = Files.createTempDirectory("outbox").toFile()
         val f = java.io.File(dir, "envois.tsv")

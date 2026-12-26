@@ -124,7 +124,7 @@ object TextEscape {
  * type holds a "/" of its own (image/png): only the one after a name separates two attachments.
  */
 object AttachmentText {
-    private val ONE = Regex("""([^|/]*)\|(\d+)\|([^|]*)\|([^|/]*)(?:/|$)""")
+    private val ONE = Regex("""(?:^|/)([^|/]*)\|(\d+)\|([^|]*)\|([^|/]*)(?=/|$)""")
 
     fun encode(l: List<Attachment>): String = l.joinToString("/") { "${it.hash}|${it.size}|${it.mime}|${enc(it.name)}" }
     fun decode(s: String): List<Attachment> = ONE.findAll(s).mapNotNull { m ->
