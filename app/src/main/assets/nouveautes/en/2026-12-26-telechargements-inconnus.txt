@@ -1,0 +1,5 @@
+## 2026-12-26
+# No more unknown files in the downloads
+- A torrent whose file names were merely being read (by the index, the Feed or the add screen) could become a download at the next start: this is fixed.
+- A torrent removed from the list no longer comes back at the next start.
+- Unknown lines already there are not removed on their own: delete the ones you do not want, they will not come back.
