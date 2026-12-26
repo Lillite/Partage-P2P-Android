@@ -5,11 +5,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import fr.lillite.partage.core.media.Decoding
 import fr.lillite.partage.core.media.PlayerSettings
 
@@ -30,13 +30,9 @@ object PlayerFactory {
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(selector(s.decoding))
         val buffer = s.bufferSeconds.coerceIn(PlayerSettings.MIN_BUFFER, PlayerSettings.MAX_BUFFER) * 1000
-        val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minOf(MIN_BUFFER_MS, buffer), buffer, START_MS, REBUFFER_MS)
-            // the seconds asked are a goal under a memory cap: a 4K remux at 80 Mbit/s would need
-            // 500 MB for 50 s, more than the app's heap
-            .setTargetBufferBytes(bufferBytes())
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
+        // the seconds asked are a goal under a memory cap: a 4K remux at 80 Mbit/s would need 500 MB for
+        // 50 s, more than the app's heap; the cap itself follows the memory the rest of the app leaves
+        val load = HeapLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), minOf(MIN_BUFFER_MS, buffer), buffer, START_MS, REBUFFER_MS)
         // LG-17: full ASS (styles, positions, karaoke) by libass when its library loads; else Media3's own
         val ass = AssSupport.handler()
         val builder = ExoPlayer.Builder(context, ass?.let { AssSupport.renderers(it, renderers) } ?: renderers)
@@ -106,11 +102,6 @@ object PlayerFactory {
         }
     }
 
-    /** A quarter of the app's heap, between 32 and 150 MB. */
-    private fun bufferBytes(): Int = (Runtime.getRuntime().maxMemory() / 4).coerceIn(MIN_BUFFER_BYTES, MAX_BUFFER_BYTES).toInt()
-
-    private const val MIN_BUFFER_BYTES = 32L * 1024 * 1024
-    private const val MAX_BUFFER_BYTES = 150L * 1024 * 1024
     private const val MIN_BUFFER_MS = 50_000
     private const val START_MS = 2_500
     private const val REBUFFER_MS = 5_000

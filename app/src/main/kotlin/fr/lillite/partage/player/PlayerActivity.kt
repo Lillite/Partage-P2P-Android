@@ -28,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -36,8 +37,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.media.ExternalPlayers
+import fr.lillite.partage.core.media.PlayerMemory
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.core.media.Rotation
@@ -201,6 +204,12 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun load(r: PlayRequests.Request) {
+        // a heap already full: the posters and thumbnails of the screens behind make room for the video
+        if (PlayerMemory.tight(PlayerMemory.free(), Runtime.getRuntime().maxMemory())) {
+            @Suppress("DEPRECATION")
+            fr.lillite.partage.diag.DisplayCaches.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, "Le lecteur")
+        }
+        note("lecteur ouvert")
         val p = PlaybackService.instance?.fresh(settings) ?: PlaybackService.current ?: return finish()
         PlayerSaver.saveNow(this)
         attach(p)
@@ -233,6 +242,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private val watcher = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) = note("lecteur arrêté par une erreur : ${error.errorCodeName}")
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             follow(videoSize)
             screenOn()
@@ -371,7 +382,24 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The player among the last actions a crash report lists (JR-32), with the state of the heap and
+     * never the name of the file: a crash during a video then says so.
+     */
+    private fun note(what: String) {
+        val max = Runtime.getRuntime().maxMemory()
+        Journal.action("$what (tas ${(max - PlayerMemory.free()) shr 20}/${max shr 20} Mio)")
+    }
+
+    /** A screen made again (language, text size) is not a player closed, and audio may go on without it. */
+    private fun noteClosing(p: ExoPlayer) {
+        if (!isFinishing) return
+        val goesOn = p.isPlaying && p.videoSize.width == 0 && settings.backgroundAudio
+        note(if (goesOn) "écran du lecteur fermé, l'audio continue" else "lecteur fermé")
+    }
+
     override fun onDestroy() {
+        player?.let(::noteClosing)
         player?.removeListener(watcher)
         // LG-14: leaving the player ends the TV's stream too (nothing stays open without a remote),
         // and the place to resume is where the TV was (LG-5), saved just below
