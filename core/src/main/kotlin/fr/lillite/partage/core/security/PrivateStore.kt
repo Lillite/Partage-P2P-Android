@@ -51,12 +51,17 @@ object PrivateStore {
 
     /** A passing Keystore error is given a moment before giving up. */
     private fun open(s: Sealer, sealed: ByteArray): ByteArray? {
-        for (wait in OPEN_WAITS_MS) {
+        for (wait in if (keyLost) NO_WAIT else OPEN_WAITS_MS) {
             if (wait > 0) Thread.sleep(wait)
-            runCatching { return s.open(sealed) }
+            runCatching { return s.open(sealed).also { keyLost = false } }
         }
+        keyLost = true
         return null
     }
+
+    /** The last file did not open, even after the waits: the next ones are tried once, the start of the app is not held. */
+    @Volatile private var keyLost = false
+    private val NO_WAIT = longArrayOf(0)
     private val OPEN_WAITS_MS = longArrayOf(0, 50, 200)
 
     /** Sealed files that did not open in this run: never written over, moved aside first. */
@@ -84,13 +89,21 @@ object PrivateStore {
      * over it. Nothing when the file is absent or not opened: it is then moved aside at the next write.
      */
     fun keepCopy(f: File) {
-        if (f.isFile && f.absolutePath !in unreadable) runCatching { f.copyTo(asideOf(f)) }
+        if (!f.isFile || f.absolutePath in unreadable) return
+        runCatching {
+            val plain = readBytes(f) ?: return
+            // the same damage read again at each start is copied once
+            val copies = f.parentFile?.listFiles { c -> c.name.startsWith(f.name + ".illisible-") }.orEmpty()
+            if (copies.any { c -> readBytes(c)?.contentEquals(plain) == true }) return
+            asideOf(f).writeBytesAtomically(sealed(plain))
+        }
     }
+
+    private fun sealed(plain: ByteArray): ByteArray = sealer?.takeIf { sealWrites }?.let { MAGIC + it.seal(plain) } ?: plain
 
     /** Written aside, flushed to the disk, then swapped: neither a kill nor a power cut leaves half a file. */
     fun writeBytes(f: File, plain: ByteArray) {
-        val s = sealer?.takeIf { sealWrites }
-        val bytes = if (s == null) plain else MAGIC + s.seal(plain)
+        val bytes = sealed(plain)
         synchronized(locks.getOrPut(f.absolutePath) { Any() }) {
             if (f.absolutePath in unreadable) {
                 if (f.exists() && !moveAside(f)) error(Texts.get("store.unreadable", f.name))

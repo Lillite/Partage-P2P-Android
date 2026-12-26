@@ -111,7 +111,7 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
         followDetailedLog()
-        TransferService.autoPaused = HeldTransfers(java.io.File(filesDir, "transferts-en-attente.tsv"))
+        TransferService.readHeld(filesDir)
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }

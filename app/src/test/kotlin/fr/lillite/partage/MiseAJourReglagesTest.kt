@@ -12,7 +12,7 @@ import java.nio.file.Files
 
 /**
  * Settings and torrent notes written by the real code of build 175 (the first release with the fixed
- * signature), every value changed from its default, read by today's app: none is lost on the way.
+ * signature), every switch and number changed from its default, read by today's app: none is lost on the way.
  */
 class MiseAJourReglagesTest {
     private val json = Json {

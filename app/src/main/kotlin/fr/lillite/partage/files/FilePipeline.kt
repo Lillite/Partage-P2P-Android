@@ -108,7 +108,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     init {
         // What a kill interrupted is taken up again, once the engines have given the download back.
         scope.launch {
-            unfinished.resume { step ->
+            val up = { step: String -> if (step.startsWith(ED2K)) engines.ed2k.downloads.value.isNotEmpty() else engines.torrent.torrents.value.isNotEmpty() }
+            unfinished.resume(up) { step ->
                 val id = step.removePrefix(ED2K).removePrefix(BT).substringBefore('\t')
                 val file = if (step.startsWith(ED2K)) engines.ed2k.finishedFile(id)?.takeIf { it.isFile } else null
                 val back = file != null || engines.torrent.torrents.value.any { step == BT + it.id && it.progress >= 1f }

@@ -1004,7 +1004,10 @@ class Prefs(context: Context) {
 
     /** The document as it was, kept beside (never erased by the app) before the readable part is written over it. */
     private fun keepDamaged(raw: String, lost: List<String>) {
-        prefs.edit { putString("v1-abime", raw) }
+        // sealed whole: it may hold secrets written in clear by an old version
+        val kept = runCatching { "scelle:" + java.util.Base64.getEncoder().encodeToString(sealer!!.seal(raw.toByteArray())) }.getOrDefault(raw)
+        // the first damaged document is never written over by a later one
+        prefs.edit { putString(if (prefs.contains("v1-abime")) "v1-abime-dernier" else "v1-abime", kept) }
         fr.lillite.partage.core.Journal.anomaly("réglages abîmés", "reglages",
             if (lost.isEmpty()) "Les réglages enregistrés ne se lisent plus : valeurs par défaut, l'ancien document est gardé"
             else "Réglage(s) illisible(s) remis à leur valeur par défaut (${lost.joinToString()}) : tous les autres sont gardés", keyPrivate = false)

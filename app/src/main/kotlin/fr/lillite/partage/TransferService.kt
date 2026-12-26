@@ -29,7 +29,6 @@ import kotlinx.coroutines.launch
 class TransferService : LifecycleService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
-    private val startedAt = System.currentTimeMillis()
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
@@ -191,8 +190,10 @@ class TransferService : LifecycleService() {
             // written before the pause itself: the engines keep a pause for ever, a killed app must know it was not the user's
             app.io.launch { autoPaused.save(); toPause.forEach { t -> runCatching { app.engines.engineFor(t).pause(t.id) } } }
         }
+        val states = list.associate { (it.network to it.id) to it.state }
+        listOf(autoPaused, pausedByWidget, pausedByRule).filterNot { it.isEmpty() }.forEach { it.follow(states) }
         if (!wifiOnlyBlocked && !autoPaused.isEmpty()) {
-            val back = autoPaused.release(list.associateBy { it.network to it.id }, System.currentTimeMillis() - startedAt)
+            val back = autoPaused.release(list.associateBy { it.network to it.id }, android.os.SystemClock.elapsedRealtime())
             if (back.isNotEmpty()) {
                 app.io.launch { back.forEach { t -> runCatching { app.engines.engineFor(t).resume(t.id) } }; autoPaused.save() }
             }
@@ -316,7 +317,22 @@ class TransferService : LifecycleService() {
 
         /** Transfers paused by a hold (Wi-Fi only, charger, battery): « arrêter quand tout est fini » counts them as unfinished (CF-88). */
         lateinit var autoPaused: HeldTransfers
-            internal set
+            private set
+
+        /** The eMule downloads the widget's button paused. */
+        lateinit var pausedByWidget: HeldTransfers
+            private set
+
+        /** Transfers paused by a « tout mettre en pause » rule: like the holds, they still count as unfinished. */
+        lateinit var pausedByRule: HeldTransfers
+            private set
+
+        /** Before the engines: they pause and resume from their first seconds. */
+        fun readHeld(dir: java.io.File) {
+            autoPaused = HeldTransfers(java.io.File(dir, "transferts-en-attente.tsv"))
+            pausedByWidget = HeldTransfers(java.io.File(dir, "pause-widget.tsv"))
+            pausedByRule = HeldTransfers(java.io.File(dir, "pauses-par-regle.tsv"))
+        }
         private const val ID = 1
         private const val CHANNEL = "transferts"
         private const val ACTION_STOP = "arreter"

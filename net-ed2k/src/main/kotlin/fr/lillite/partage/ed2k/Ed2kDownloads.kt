@@ -228,8 +228,8 @@ internal class DownloadStore(private val dir: File) {
         }.getOrNull()
     }
 
-    /** [sync] false: the caller flushes it to the disk a moment later ([sync]). */
-    fun save(m: DownloadMeta, sync: Boolean = true) {
+    /** [sync] false: the caller flushes it to the disk a moment later ([sync]). False when it could not be written. */
+    fun save(m: DownloadMeta, sync: Boolean = true): Boolean =
         runCatching {
             metaDir.mkdirs()
             val p = Properties()
@@ -253,8 +253,7 @@ internal class DownloadStore(private val dir: File) {
             p["warnings"] = m.warnings.joinToString(",")
             m.movingTo?.let { p["movingTo"] = it }
             File(metaDir, "${m.id}.properties").writeAtomically(sync) { p.store(it, null) }
-        }.onFailure { Journal.w("eMule", "Enregistrement du téléchargement ${m.id} impossible", it) }
-    }
+        }.onFailure { Journal.w("eMule", "Enregistrement du téléchargement ${m.id} impossible", it) }.isSuccess
 
     fun sync(id: String) {
         runCatching { File(metaDir, "$id.properties").inputStream().use { it.fd.sync() } } // removed meanwhile: nothing to keep
@@ -314,14 +313,14 @@ internal class DownloadStore(private val dir: File) {
         }
     }
 
-    fun addHistory(e: HistoryEntry) {
+    /** False when it could not be written. */
+    fun addHistory(e: HistoryEntry): Boolean =
         runCatching {
             dir.mkdirs()
             // a line cut by a kill is closed first: it must not swallow this one
             val start = if (endsInMiddleOfLine(historyFile)) "\n" else ""
             java.io.FileOutputStream(historyFile, true).use { it.write((start + historyLine(e)).toByteArray()); it.fd.sync() }
-        }.onFailure { Journal.w("eMule", "Enregistrement dans l'historique impossible", it) }
-    }
+        }.onFailure { Journal.w("eMule", "Enregistrement dans l'historique impossible", it) }.isSuccess
 
     fun rewriteHistory(list: List<HistoryEntry>) {
         runCatching { historyFile.writeTextAtomically(list.joinToString("") { historyLine(it) }) }

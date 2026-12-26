@@ -33,11 +33,14 @@ class Trash(private val root: File, private val days: () -> Int) {
         // A file whose line was lost (index damaged) still shows, under its number, and can come back.
         val ids = known.map { it.id }.toSet()
         val orphans = dir.listFiles().orEmpty().filter { it.name !in ids && ID.matches(it.name) }.map { f ->
-            Item(f.name, f.name, File(root, f.name).absolutePath, System.currentTimeMillis(), size(f), f.isDirectory)
+            Item(f.name, f.name, File(root, f.name).absolutePath, putAt(f.name), size(f), f.isDirectory)
         }
         if (orphans.isNotEmpty()) Journal.w(TAG, "${orphans.size} élément(s) retrouvé(s) sans leur nom d'origine")
         return known + orphans
     }
+
+    /** When it was put there: its number starts with it. */
+    private fun putAt(id: String): Long = id.substringBefore('-').toLongOrNull(36) ?: System.currentTimeMillis()
 
     private fun save(list: List<Item>) {
         _items.value = list

@@ -36,6 +36,7 @@ object FinishedFiles {
                 write = { to -> r.openOutputStream(to, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } } },
                 rename = { from, name -> DocumentsContract.renameDocument(r, from, name) },
                 delete = { DocumentsContract.deleteDocument(r, it) },
+                old = { name -> child(context, tree, dirId, name, folder = false)?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) } },
             )
             Journal.i(TAG, "Copié dans le dossier choisi : ${file.name}")
         }.onFailure { Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}") }
@@ -46,7 +47,9 @@ object FinishedFiles {
      * cut file that looks finished. A folder that cannot rename (some cloud apps) gets it directly,
      * erased if it fails. The original stays in the downloads whatever happens.
      */
-    internal fun <T : Any> copyWhole(name: String, create: (String) -> T, write: (T) -> Unit, rename: (T, String) -> Unit, delete: (T) -> Unit) {
+    internal fun <T : Any> copyWhole(name: String, create: (String) -> T, write: (T) -> Unit, rename: (T, String) -> Unit, delete: (T) -> Unit, old: (String) -> T?) {
+        // the one a kill cut before: as large as the file, for nothing
+        runCatching { old("$name.partiel")?.let(delete) }
         val partial = create("$name.partiel")
         runCatching { write(partial) }.onFailure { runCatching { delete(partial) }; throw it }
         if (runCatching { rename(partial, name) }.isSuccess) return
@@ -55,13 +58,13 @@ object FinishedFiles {
         runCatching { write(direct) }.onFailure { runCatching { delete(direct) }; throw it }
     }
 
-    /** Document id of the sub-folder [name] of [parentId], if it exists. */
-    private fun child(context: Context, tree: Uri, parentId: String, name: String): String? {
+    /** Document id of the sub-folder (or of the file, [folder] false) [name] of [parentId], if it exists. */
+    internal fun child(context: Context, tree: Uri, parentId: String, name: String, folder: Boolean = true): String? {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
         val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
         context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                if (c.getString(1) == name && c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) return c.getString(0)
+                if (c.getString(1) == name && (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) == folder) return c.getString(0)
             }
         }
         return null

@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -17,21 +18,49 @@ class HeldTransfers(private val file: File) {
     operator fun contains(t: Pair<NetworkId, String>): Boolean = t in ids
     fun all(): List<Pair<NetworkId, String>> = ids.toList()
     fun isEmpty(): Boolean = ids.isEmpty()
-    fun hold(list: Collection<Pair<NetworkId, String>>) { ids += list }
+    fun hold(list: Collection<Pair<NetworkId, String>>) {
+        seenPaused -= list.toSet()
+        ids += list
+    }
     fun drop(t: Pair<NetworkId, String>) { ids -= t }
+
+    private val seenPaused: MutableSet<Pair<NetworkId, String>> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Follows the transfers' states: one that was paused and runs again was started by the user.
+     * It leaves the list: if the user pauses it later, that pause is theirs and nothing here ends it.
+     */
+    fun follow(states: Map<Pair<NetworkId, String>, TransferState>) {
+        val started = ids.filter { t ->
+            val state = states[t]
+            if (state == TransferState.PAUSED) seenPaused += t
+            state in RUNNING && t in seenPaused
+        }
+        if (started.isEmpty()) return
+        ids -= started.toSet()
+        seenPaused -= started.toSet()
+        save()
+    }
+
+    /** Since when each network gives transfers ([release]'s clock). */
+    private val givingSince = HashMap<NetworkId, Long>()
 
     /**
      * The hold is over: those of [present] that go on, taken off the list. After a restart the
-     * engines give their transfers back little by little: the others are waited for, then dropped
-     * (removed by the user meanwhile) once the service has run for [ABSENT_MS].
+     * engines give their transfers back little by little, some much later (network not started yet):
+     * the others are waited for, then dropped (removed by the user meanwhile) once their own
+     * network has been giving its transfers for [ABSENT_MS]. [now]: a clock that only goes forward.
      */
-    fun <T> release(present: Map<Pair<NetworkId, String>, T>, runningMs: Long): List<T> {
+    @Synchronized
+    fun <T> release(present: Map<Pair<NetworkId, String>, T>, now: Long): List<T> {
+        val networks = present.keys.map { it.first }.toSet()
+        givingSince.keys.retainAll(networks)
+        networks.forEach { givingSince.putIfAbsent(it, now) }
         val back = ids.filter { it in present }
+        val gone = ids.filter { t -> t !in present && givingSince[t.first]?.let { now - it > ABSENT_MS } == true }
         ids -= back.toSet()
-        if (runningMs > ABSENT_MS && ids.isNotEmpty()) {
-            ids.clear()
-            save()
-        }
+        ids -= gone.toSet()
+        if (gone.isNotEmpty()) save()
         return back.map { present.getValue(it) }
     }
 
@@ -52,5 +81,6 @@ class HeldTransfers(private val file: File) {
 
     companion object {
         const val ABSENT_MS = 10 * 60_000L
+        private val RUNNING = setOf(TransferState.DOWNLOADING, TransferState.STALLED, TransferState.METADATA, TransferState.SEEDING)
     }
 }

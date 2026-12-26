@@ -26,17 +26,22 @@ internal class UnfinishedWork(private val file: File) {
     }
 
     /**
-     * Takes up again what a kill interrupted: [again] is asked every ten seconds, for ten minutes
-     * (the engines give their downloads back little by little), until it says that a step is started.
+     * Takes up again what a kill interrupted: [again] is asked every ten seconds until it says that
+     * a step is started. Given up (download removed meanwhile) after ten minutes during which its
+     * network was [up]: one started much later is waited for.
      */
-    suspend fun resume(again: (String) -> Boolean) {
-        val waiting = left.toMutableList()
-        repeat(60) {
-            if (waiting.isEmpty()) return
+    suspend fun resume(up: (String) -> Boolean, again: (String) -> Boolean) {
+        val turns = left.associateWith { 0 }.toMutableMap()
+        while (turns.isNotEmpty()) {
             delay(10_000)
-            waiting.removeAll { step -> again(step) }
+            turns.keys.toList().forEach { step ->
+                if (again(step)) turns -= step else if (up(step)) turns[step] = turns.getValue(step) + 1
+            }
+            turns.filterValues { it >= 60 }.keys.toList().forEach {
+                end(it)
+                turns -= it
+            }
         }
-        waiting.forEach(::end) // removed from the list meanwhile
     }
 
     private fun save() {

@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import android.app.ApplicationExitInfo
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.decodeKeepingTheRest
 import fr.lillite.partage.files.Trash
 import fr.lillite.partage.files.UnfinishedWork
@@ -64,6 +65,35 @@ class PannesAppliTest {
         assertTrue(HeldTransfers(file).isEmpty())
     }
 
+    /** The user started it again, then paused it: that pause is theirs, whatever list it was on. */
+    @Test fun aTransferPausedByHandAfterwardsIsNotStartedAgain() {
+        val a = NetworkId.ED2K to "aa"
+        val b = NetworkId.ED2K to "bb"
+        val list = HeldTransfers(File(dir, "widget.tsv"))
+        list.hold(listOf(a, b))
+        list.follow(mapOf(a to TransferState.DOWNLOADING, b to TransferState.DOWNLOADING)) // the pause is on its way
+        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED))
+        list.follow(mapOf(a to TransferState.STALLED, b to TransferState.ERROR)) // a started by hand, b in error
+        list.follow(mapOf(a to TransferState.PAUSED, b to TransferState.PAUSED)) // then paused by hand
+        assertEquals(listOf(b), list.all())
+        assertEquals(listOf(b), HeldTransfers(File(dir, "widget.tsv")).all())
+    }
+
+    /** eMule may start long after the app (mobile data refused, VPN awaited): its downloads still go on. */
+    @Test fun aNetworkStartedLongAfterStillGetsItsTransfersBack() {
+        val a = NetworkId.ED2K to "aa"
+        val removed = NetworkId.ED2K to "retire"
+        val list = HeldTransfers(File(dir, "tard.tsv"))
+        list.hold(listOf(a, removed))
+        val torrents = mapOf((NetworkId.BITTORRENT to "t") to "T")
+        list.release(torrents, 0)
+        assertEquals(emptyList<String>(), list.release(torrents, 2 * HeldTransfers.ABSENT_MS))
+        assertEquals(listOf("A"), list.release(torrents + (a to "A"), 3 * HeldTransfers.ABSENT_MS))
+        assertTrue(removed in list)
+        list.release(torrents + (a to "A"), 5 * HeldTransfers.ABSENT_MS)
+        assertTrue("retiré par l'utilisateur : oublié", list.isEmpty())
+    }
+
     @Test fun theTidyingOfAFinishedFileInterruptedByAKillIsTakenUpAgainOnce() {
         val file = File(dir, "a-ranger.txt")
         UnfinishedWork(file).apply {
@@ -120,11 +150,13 @@ class PannesAppliTest {
                 n.append(to)
             },
             delete = { folder.remove(it.toString()) },
+            old = { n -> n.takeIf { it in folder }?.let(::StringBuilder) },
         )
         assertTrue(runCatching { copy(full = true) }.isFailure)
         assertEquals(emptyMap<String, String>(), folder)
         assertTrue(runCatching { copy(full = true, canRename = false) }.isFailure)
         assertEquals(emptyMap<String, String>(), folder)
+        folder["film.mkv.partiel"] = "mor" // cut by a kill
         copy(full = false)
         assertEquals(mapOf("film.mkv" to "morceaux"), folder)
         folder.clear()

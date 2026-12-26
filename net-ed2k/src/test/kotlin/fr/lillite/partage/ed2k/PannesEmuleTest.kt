@@ -203,7 +203,7 @@ class PannesEmuleTest {
 
         e = engine()
         e.start()
-        waitFor("le téléchargement est toujours là") { e.dl(id)?.parts?.first() == 2.toByte() }
+        waitFor("le téléchargement est toujours là") { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
         assertTrue("ajouté sur le dossier de secours, puis perdu", e.dl(meanwhile) != null)
     }
 
@@ -218,22 +218,54 @@ class PannesEmuleTest {
         e = engine(folder = File(root, "secours").apply { mkdirs() })
         e.start()
         Thread.sleep(1_000)
-        assertEquals(null, e.dl(id))
+        waitFor("toujours affiché, avec la raison") { e.dl(id)?.error != null }
+        // the user gives the same link again: what was received is not written over
+        runBlocking { e.add(ParsedLink.Ed2kFile(ContentId.Ed2kHash(id), "carte.bin", PART + 500_000, emptyList(), null)) }
         assertTrue(away.renameTo(dl))
-        waitFor("repris sans redémarrage", 40_000) { e.dl(id)?.parts?.first() == 2.toByte() }
+        waitFor("repris sans redémarrage", 40_000) { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
     }
 
     // ---- app killed at the end of a download ----
 
     @Test fun aDownloadCompleteWhenTheAppDiedIsFinishedAtTheNextStart() {
         val bytes = content(PART.toInt() + 500_000)
-        val e = engine()
+        var e = engine()
         e.start()
         val id = import(e, "fini.bin", bytes, 2) // every part is there, nothing has run its end yet
+        e.stop()
+        assertEquals("la fin a déjà eu lieu : le test ne prouve rien", emptyList<HistoryEntry>(), e.history.value)
+        e = engine()
+        e.start()
         waitFor("fin du téléchargement", detail = { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
         assertArrayEquals(bytes, File(dl, "fini.bin").readBytes())
         assertEquals(1, e.history.value.size)
         assertFalse(File(data, "resume/$id.atp").exists())
+    }
+
+    @Test fun aDownloadThatEndsOnAFullStorageIsNeverForgotten() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val id = import(e, "plein.bin", bytes, 2)
+        // not one more file can be written in the app's own folder
+        val notes = File(data, "downloads")
+        assertTrue(notes.deleteRecursively())
+        notes.writeText("")
+        Thread.sleep(8_000)
+        assertFalse(e.dl(id)!!.finishedAt > 0)
+        assertTrue("état de reprise effacé alors que la fin n'est écrite nulle part", File(data, "resume/$id.atp").isFile)
+        assertTrue(notes.delete())
+        waitFor("fin enregistrée une fois la place revenue", 90_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertEquals(1, e.history.value.size)
+        assertArrayEquals(bytes, File(dl, "plein.bin").readBytes())
+    }
+
+    @Test fun aHugeCopyCutByAKillDoesNotStayHiddenOnThePhone() {
+        val cut = File(dl, ".~a123.tmp").apply { writeText("4 Go") }
+        cut.setLastModified(System.currentTimeMillis() - 60_000)
+        engine().start()
+        waitFor("copie coupée effacée") { !cut.exists() }
     }
 
     @Test fun aKillRightAfterTheMoveKeepsTheFinishedFileAndNoEmptyCopy() {
@@ -280,7 +312,15 @@ class PannesEmuleTest {
         val state = runBlocking { e.add(link("deux.bin", 6)) }
         val both = runBlocking { e.add(link("trois.bin", 8)) }
         listOf(resume, state, both).forEach { e.pause(it) }
+        val zeros = import(e, "zeros.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(zeros) != null }
+        e.pause(zeros)
         e.stop()
+        // the blocks were never written: a file full of zeros, its spare copy whole
+        File(data, "resume/$zeros.atp").let {
+            it.copyTo(File(data, "resume/$zeros.bak"), overwrite = true)
+            it.writeBytes(ByteArray(it.length().toInt()))
+        }
         // a power cut left an empty file: the rename reached the disk, not the content
         File(data, "resume/$resume.atp").writeText("")
         File(data, "downloads/$state.properties").writeText("")
@@ -288,6 +328,7 @@ class PannesEmuleTest {
         e = engine()
         e.start()
         waitFor("toujours dans la liste") { listOf(resume, state, both).all { e.dl(it) != null } }
+        assertEquals("copie de secours ignorée", 2.toByte(), e.dl(zeros)?.parts?.firstOrNull())
         assertEquals(DownloadStatus.PAUSED, e.dl(resume)!!.status)
         assertEquals(DownloadStatus.PAUSED, e.dl(state)!!.status)
         assertEquals(DownloadStatus.PAUSED, e.dl(both)!!.status)

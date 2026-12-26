@@ -251,6 +251,10 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                     write = { to -> cr.openOutputStream(to, "w")?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } } ?: error("écriture refusée") },
                     rename = { from, name -> android.provider.DocumentsContract.renameDocument(cr, from, name) },
                     delete = { android.provider.DocumentsContract.deleteDocument(cr, it) },
+                    old = { name ->
+                        fr.lillite.partage.FinishedFiles.child(context, uri, android.provider.DocumentsContract.getDocumentId(parent), name, folder = false)
+                            ?.let { android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, it) }
+                    },
                 )
             }
         }
@@ -287,7 +291,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     private var hadWork = false
 
     /** Transfers paused by a « tout mettre en pause » rule: like the holds, they still count as unfinished. */
-    private val pausedByRule = fr.lillite.partage.HeldTransfers(File(context.filesDir, "pauses-par-regle.tsv"))
+    private val pausedByRule get() = fr.lillite.partage.TransferService.pausedByRule
 
     /** Paused by the user, not by a hold of the service nor by a rule. */
     private fun pausedByUser(t: fr.lillite.partage.core.TransferInfo) =
