@@ -35,6 +35,13 @@ object TrackerSources {
         val robotOnly: Boolean = false,
         /** Page to show the user for this list. */
         val home: String,
+        /**
+         * The list no longer answers and no new address was found (ticket 82): it is kept, read every
+         * day all the same, and its trackers stay in the catalogue. Says since when and why. Its
+         * failure is then written in the report, not raised as a problem; if it answers again, the
+         * robot raises it so that this note is taken off.
+         */
+        val closed: String? = null,
     )
 
     private fun ngosang(name: String) = listOf(
@@ -160,6 +167,7 @@ object TrackerSources {
             "tinytorrent", "tinytorrent.net", Kind.RAW, Format.HTML,
             listOf("https://tinytorrent.net/best-torrent-tracker-list-updated/"), robotOnly = true,
             home = "https://tinytorrent.net/best-torrent-tracker-list-updated/",
+            closed = "HTTP 500 à chaque relevé depuis le 11 déc. 2026, aucune nouvelle adresse trouvée le 26 déc. (ticket 82)",
         ),
     )
 
