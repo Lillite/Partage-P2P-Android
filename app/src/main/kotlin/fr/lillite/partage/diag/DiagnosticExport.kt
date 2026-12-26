@@ -105,7 +105,10 @@ class DiagnosticExport(private val app: PartageApp) {
         val result = try {
             partial.outputStream().use { DiagnosticFile.write(it, header, sections, c.parts, filter) }.also {
                 if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
-                if (!partial.renameTo(plain)) { plain.delete(); check(partial.renameTo(plain)) { "fichier impossible à nommer" } }
+                if (!partial.renameTo(plain)) {
+                    plain.delete()
+                    check(partial.renameTo(plain)) { "fichier impossible à nommer" }
+                }
             }
         } finally {
             partial.delete()

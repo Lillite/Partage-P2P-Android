@@ -258,7 +258,13 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     // left (its typed text and picked crash are gone then) or for a file asked elsewhere
     LaunchedEffect(job.choice, job.running) {
         val c = job.choice ?: return@LaunchedEffect
-        if (c != choice()) { s.parts = c.parts; s.clean = c.clean; s.gzip = c.gzip; s.description = c.description; s.crash = c.crash }
+        if (c != choice()) {
+            s.parts = c.parts
+            s.clean = c.clean
+            s.gzip = c.gzip
+            s.description = c.description
+            s.crash = c.crash
+        }
     }
     LaunchedEffect(job.running, job.ready, job.error) {
         if (job.running || job.choice == null) return@LaunchedEffect
@@ -339,8 +345,12 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 label = { Text(appText(R.string.diag_diagnostichub_passe_facultatif)) },
             )
             if (p == Part.CRASHES && p in s.parts && crashes.isNotEmpty()) FlowRow(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(s.crash == null, { s.crash = null; s.ready = null }, { Text(appText(R.string.diag_diagnostichub_tous_derniers)) }, enabled = !preparing)
-                crashes.forEach { c -> FilterChip(s.crash == c.file, { s.crash = c.file; s.ready = null }, { Text(c.title) }, enabled = !preparing) }
+                fun pickCrash(f: File?) {
+                    s.crash = f
+                    s.ready = null
+                }
+                FilterChip(s.crash == null, { pickCrash(null) }, { Text(appText(R.string.diag_diagnostichub_tous_derniers)) }, enabled = !preparing)
+                crashes.forEach { c -> FilterChip(s.crash == c.file, { pickCrash(c.file) }, { Text(c.title) }, enabled = !preparing) }
             }
         }
         if (fromCrashOffer && s.crash != null) Text(appText(R.string.diag_diagnostichub_rapport_dernier_plantage), style = MaterialTheme.typography.bodySmall)
