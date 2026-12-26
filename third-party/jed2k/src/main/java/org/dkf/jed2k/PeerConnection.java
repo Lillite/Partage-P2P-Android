@@ -1674,6 +1674,8 @@ public class PeerConnection extends Connection {
                 return;
             }
             pb.buffer = session.allocatePoolBuffer();
+            // read again before its turn (a write turns reading back on): it has its buffer, it waits no more
+            if (session.noLongerWaiting(this)) resumeReading();
             placeBuffer(pb);
         }
 

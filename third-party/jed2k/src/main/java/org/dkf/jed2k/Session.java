@@ -73,7 +73,8 @@ public class Session extends Thread {
 
     void waitForBuffer(PeerConnection c) { waitingBuffer.add(c); }
 
-    void noLongerWaiting(PeerConnection c) { waitingBuffer.remove(c); }
+    /** True when [c] was waiting for a buffer. */
+    boolean noLongerWaiting(PeerConnection c) { return waitingBuffer.remove(c); }
 
     private void refillDownload() {
         long now = Time.currentTime();

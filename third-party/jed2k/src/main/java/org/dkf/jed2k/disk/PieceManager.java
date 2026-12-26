@@ -109,8 +109,6 @@ public class PieceManager extends BlocksEnumerator {
 
         // stage 2 - prepare getHash and return obsolete blocks if possible
         List<ByteBuffer> res = mgr.registerBlock(b.pieceBlock, buffer, reader(b.pieceIndex));
-        res.addAll(leftover);
-        leftover.clear();
         return res;
     }
 
@@ -166,6 +164,13 @@ public class PieceManager extends BlocksEnumerator {
         return mgr.pieceHash();
     }
 
+    /** Buffers the last hashes freed, to give back to the pool. */
+    List<ByteBuffer> takeLeftover() {
+        List<ByteBuffer> res = new LinkedList<>(leftover);
+        leftover.clear();
+        return res;
+    }
+
     /**
      * close file and release resources
      * @return list of ByteBuffers for buffer pool deallocation
@@ -186,8 +191,7 @@ public class PieceManager extends BlocksEnumerator {
      * @return
      */
     public List<ByteBuffer> abort() {
-        List<ByteBuffer> res = new LinkedList<>(leftover);
-        leftover.clear();
+        List<ByteBuffer> res = takeLeftover();
         for(BlockManager mgr: blockMgrs) {
             res.addAll(mgr.getBuffers());
             mgr.forget();

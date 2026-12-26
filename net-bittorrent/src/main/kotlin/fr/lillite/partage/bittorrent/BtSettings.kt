@@ -537,7 +537,19 @@ data class BtSettings(
             dhtSearchBranching = base.dhtSearchBranching, dhtAggressiveLookups = base.dhtAggressiveLookups,
             multipleConnectionsPerIp = base.multipleConnectionsPerIp, boostBelowPeers = base.boostBelowPeers,
             dhtIndexer = base.dhtIndexer, dhtIndexerOnMobile = base.dhtIndexerOnMobile,
+        ).withConnectDelaysOf(p, base, from = profile)
+    }
+
+    /** A poor link needs its longer connection delays (OPT-13) and gives them back when left; the other profiles keep the user's. */
+    private fun withConnectDelaysOf(p: BtProfile, base: BtSettings, from: BtProfile): BtSettings = when {
+        p == BtProfile.POOR_LINK -> copy(
+            peerConnectTimeout = maxOf(peerConnectTimeout, base.peerConnectTimeout), utpConnectTimeoutMs = maxOf(utpConnectTimeoutMs, base.utpConnectTimeoutMs),
         )
+        from == BtProfile.POOR_LINK -> copy(
+            peerConnectTimeout = if (peerConnectTimeout in setOf(10, 20)) base.peerConnectTimeout else peerConnectTimeout,
+            utpConnectTimeoutMs = if (utpConnectTimeoutMs == 3000) base.utpConnectTimeoutMs else utpConnectTimeoutMs,
+        )
+        else -> this
     }
 
     /**
@@ -906,7 +918,7 @@ data class BtSettings(
         )
 
         /** The preset of [p], its active limits raised to the phone's measured safe value (RS-92, [ActiveLimits.raised]). */
-        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p))
+        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p)).copy(connectRev = CONNECT_REV)
 
         /** The preset of [p] as shipped before RS-92: fixed active limits, for [withMeasuredActive]. */
         fun presetBeforeRs92(p: BtProfile): BtSettings = when (p) {

@@ -23,6 +23,8 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
         private BlockState   state  = BlockState.STATE_NONE;
         private short downloadersCount = 0;
         private Peer lastDownloader = null;
+        /** The other source asked for this block (end game), so that it is never given it a second time. */
+        private Peer otherDownloader = null;
         /** Who sent the data written for this block (for AICH: ban the sender of corrupt data). */
         public org.dkf.jed2k.protocol.Endpoint writer = null;
         private PeerConnection.PeerSpeed speed = PeerConnection.PeerSpeed.SLOW;
@@ -38,6 +40,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             assert state != BlockState.STATE_WRITING;
             ++downloadersCount;
             assert downloadersCount <= 2;
+            if (otherDownloader == null) otherDownloader = lastDownloader;
             lastDownloader = p;
             state = BlockState.STATE_REQUESTED;
             this.speed = speed;
@@ -48,6 +51,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             assert state == BlockState.STATE_REQUESTED || state == BlockState.STATE_NONE;
             downloadersCount = 0;
             lastDownloader = null;
+            otherDownloader = null;
             state = BlockState.STATE_WRITING;
         }
 
@@ -63,6 +67,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
 
             if (downloadersCount > 0) downloadersCount--;
             if (lastDownloader != null && lastDownloader.equals(p)) lastDownloader = null;
+            else if (otherDownloader != null && otherDownloader.equals(p)) otherDownloader = null;
 
             // A source going away frees only a block still waiting for its data: one another
             // source already wrote (end game: two downloaders) keeps it (#152). A failed disk
@@ -79,6 +84,11 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
 
         public Peer getLastDownloader() {
             return lastDownloader;
+        }
+
+        /** [p] was asked for this block and did not give it up. */
+        boolean isAskedTo(Peer p) {
+            return p.equals(lastDownloader) || p.equals(otherDownloader);
         }
 
         public PeerConnection.PeerSpeed getDownloadingSpeed() {
@@ -204,7 +214,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             }
 
             if (endGame && blocks[i].isRequested()) {
-                if (blocks[i].getDownloadersCount() < 2 && blocks[i].getDownloadingSpeed().compareTo(speed) < 0 && !peer.equals(blocks[i].getLastDownloader())) {
+                if (blocks[i].getDownloadersCount() < 2 && blocks[i].getDownloadingSpeed().compareTo(speed) < 0 && !blocks[i].isAskedTo(peer)) {
                     blocks[i].request(peer, speed);
                     rq.add(new PieceBlock(pieceIndex, i));
                     ++res;

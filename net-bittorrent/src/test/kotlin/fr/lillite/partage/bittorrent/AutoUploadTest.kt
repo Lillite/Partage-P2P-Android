@@ -120,4 +120,36 @@ class AutoUploadTest {
         val run = simulate(line, auto, 500, demand = 2_000_000, download = 2_000_000) { s -> if (s == 200) line.capacity = 60_000 }
         assertTrue("délai médian ${run.rtts.takeLast(50).median()} ms", run.rtts.takeLast(50).median() < 40 + 250)
     }
+
+    /** OPT-12: the download ends while the upload is let go: an uplink that chokes is cut again at once, not 10 minutes later. */
+    @Test fun theUploadIsHeldAgainOnceTheDownloadEnds() {
+        val auto = AutoUpload()
+        var demand: Int
+        val line = Line(125_000, bufferMs = 450)
+        var now = 0L; var limit = 0; var held = false
+        val after = ArrayList<Int>()
+        for (step in 0 until 200) {
+            val downloading = step < 60
+            demand = if (step < 5) 1_000 else if (downloading) 120_000 else 1_250_000
+            var sent = 0.0
+            repeat(20) { sent += line.tick(limit, demand) }
+            now += 2000
+            limit = auto.step(now, line.rtt + if (downloading && step > 5) 240 else 0, (sent / 20).toInt(), if (downloading) 2_000_000 else 0)
+            held = held || auto.holding
+            if (step in 90..119) after += line.rtt
+        }
+        assertTrue("la limite a bien été mise à l'écart pendant la réception", held)
+        assertTrue("délai médian ${after.median()} ms une minute après la fin", after.median() < 40 + 250)
+    }
+
+    /** OPT-12: already at the floor when the big download starts: it does not stay there. */
+    @Test fun theFloorIsLeftWhenOnlyTheDownloadDelays() {
+        val auto = AutoUpload()
+        var now = 0L
+        auto.step(now, 40, 1000)
+        repeat(60) { now += 2000; auto.step(now, 3000, 20_000) }
+        assertEquals(16 * 1024, auto.limit)
+        repeat(200) { now += 2000; auto.step(now, 280, auto.limit, 5_000_000) }
+        assertTrue("limite ${auto.limit}", auto.limit > 32 * 1024)
+    }
 }

@@ -28,6 +28,22 @@ class DelaisConnexionTest {
         assertEquals(listOf(30, 3000), listOf(poor.peerConnectTimeout, poor.utpConnectTimeoutMs))
     }
 
+    /** « Connexion faible » chosen, or forced over another profile, waits longer; leaving it gives the short delays back. */
+    @Test fun thePoorLinkBringsItsDelaysAndGivesThemBack() {
+        val usual = BtSettings.preset(BtProfile.MAX_SPEED)
+        val poor = usual.withProfile(BtProfile.POOR_LINK)
+        assertEquals(listOf(20, 3000), listOf(poor.peerConnectTimeout, poor.utpConnectTimeoutMs))
+        val back = poor.withProfile(BtProfile.MAX_SPEED)
+        assertEquals(listOf(BtSettings.CONNECT_SECONDS, BtSettings.UTP_CONNECT_MS), listOf(back.peerConnectTimeout, back.utpConnectTimeoutMs))
+        val mine = usual.copy(peerConnectTimeout = 15).withProfile(BtProfile.MOBILE_DATA)
+        assertEquals("le choix de l'utilisateur reste sur données mobiles", 15, mine.peerConnectTimeout)
+    }
+
+    /** Everything put back to the defaults, then a delay chosen: it is not moved at the next start. */
+    @Test fun aPresetIsNeverMovedAgain() {
+        assertEquals(60, BtSettings.preset(BtProfile.MAX_SPEED).copy(peerConnectTimeout = 60).withFasterConnects().peerConnectTimeout)
+    }
+
     /** One byte in libtorrent: 256 gave no boost at all, 512 neither, 500 gave 244. */
     @Test fun theStartBoostNeverWrapsAround() {
         for ((set, sent) in listOf(0 to 0, 200 to 200, 255 to 255, 256 to 255, 500 to 255, 1000 to 255)) {

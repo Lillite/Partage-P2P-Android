@@ -208,6 +208,17 @@ public class Transfer {
         }
     }
 
+    /** The file ends before [last]: the blocks after it are not there either, they are downloaded again. */
+    private void forgetRestoreAfter(final PieceBlock last) {
+        for (Iterator<PieceBlock> it = toRestore.iterator(); it.hasNext(); ) {
+            PieceBlock b = it.next();
+            if (b.compareTo(last) < 0) continue;
+            it.remove();
+            restoring.remove(b);
+            picker.abortDownload(b, null);
+        }
+    }
+
     /** Some block of this piece was received before the restart and is not read back yet. */
     private boolean isRestoring(int pieceIndex) {
         for (PieceBlock b : restoring) if (b.pieceIndex == pieceIndex) return true;
@@ -216,6 +227,7 @@ public class Transfer {
 
     /** Hashes a piece whose blocks all came, unless some still have to be read back (it follows then). */
     void hashWhenRestored(int pieceIndex) {
+        if (abort) return; // removed meanwhile: its file is closed
         if (!isRestoring(pieceIndex)) session.submitDiskTask(new AsyncHash(this, pieceIndex));
     }
 
@@ -676,16 +688,17 @@ public class Transfer {
         session.pushAlert(new TransferFinishedAlert(getHash()));
     }
 
+    public void returnBuffers(final List<ByteBuffer> buffers) {
+        for (ByteBuffer buffer : buffers) session.getBufferPool().deallocate(buffer, Time.currentTime());
+    }
+
     public void onBlockWriteCompleted(final PieceBlock b, final List<ByteBuffer> buffers, final BaseErrorCode ec) {
         log.debug("block {} write completed: {} free buffers: {}",
                 b, ec, (buffers!=null)?buffers.size():0);
 
         // return buffers to pool
         if (buffers != null) {
-            for (ByteBuffer buffer : buffers) {
-                session.getBufferPool().deallocate(buffer, Time.currentTime());
-            }
-
+            returnBuffers(buffers);
             buffers.clear();
         }
 
@@ -699,10 +712,11 @@ public class Transfer {
         }
 
         if (restoring.remove(b)) {
-            if (ec != ErrorCode.NO_ERROR) restoreFailed = true;
+            if (ec == ErrorCode.END_OF_STREAM) forgetRestoreAfter(b); // shorter file: the rest is not in it
+            else if (ec != ErrorCode.NO_ERROR) restoreFailed = true;
             if (ec == ErrorCode.NO_ERROR && picker.isPieceFinished(b.pieceIndex)) hashWhenRestored(b.pieceIndex);
             // last block from resume data, switch state
-            if (restoring.isEmpty() && ec == ErrorCode.NO_ERROR) setState(TransferStatus.TransferState.DOWNLOADING);
+            if (restoring.isEmpty()) setState(TransferStatus.TransferState.DOWNLOADING);
         }
         restoreNext();
     }
@@ -745,9 +759,7 @@ public class Transfer {
                 , deleteFile?"delete":"save");
 
 
-        for (ByteBuffer buffer : buffers) {
-            session.getBufferPool().deallocate(buffer, Time.currentTime());
-        }
+        returnBuffers(buffers);
 
         log.debug("buffers status: {}", session.getBufferPool().toString());
     }
