@@ -38,6 +38,18 @@ class VuzeChatTest {
     }
 
     @Test
+    fun aRoomOpensEvenWhenItsIdentityCannotBeWritten() {
+        val full = object : VuzeChat.Identities {
+            override fun load(room: String): ByteArray? = null
+
+            override fun save(room: String, identity: ByteArray): Unit = throw java.io.IOException("No space left on device")
+        }
+        val c = VuzeChat(VuzeDht(node()), full).also { chats += it }
+        assertTrue(c.open("salon"))
+        assertTrue(c.isOpen("salon"))
+    }
+
+    @Test
     fun aMessageReachesTheOtherNodeOfTheRoom() {
         val seeds = List(3) { node() }
         val a = node()

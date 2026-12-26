@@ -123,19 +123,21 @@ fun ChatRoomPane(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)?
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
             items(shown.lines, key = { it.id }) { l ->
                 ChatLine(vm, l, l.author in blocked) { action ->
-                    scope.launch(Dispatchers.IO) {
-                        when (action) {
-                            LineAction.BLOCK -> engines.chatStore.block(l.author)
+                    scope.launch {
+                        vm.saving {
+                            when (action) {
+                                LineAction.BLOCK -> engines.chatStore.block(l.author)
 
-                            LineAction.UNBLOCK -> engines.chatStore.unblock(l.author)
+                                LineAction.UNBLOCK -> engines.chatStore.unblock(l.author)
 
-                            LineAction.REPORT -> {
-                                // no report travels in BiglyBT's open rooms: the author is blocked here and the fact kept in the log
-                                engines.chatStore.block(l.author)
-                                Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans « $room », auteur ${l.author} bloqué")
+                                LineAction.REPORT -> {
+                                    // no report travels in BiglyBT's open rooms: the author is blocked here and the fact kept in the log
+                                    engines.chatStore.block(l.author)
+                                    Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans « $room », auteur ${l.author} bloqué")
+                                }
                             }
                         }
-                        blocked = engines.chatStore.blocked()
+                        blocked = withContext(Dispatchers.IO) { engines.chatStore.blocked() }
                     }
                 }
             }
@@ -149,7 +151,7 @@ fun ChatRoomPane(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)?
         OutlinedTextField(
             nick, { v ->
                 nick = v.take(fr.lillite.partage.bittorrent.vuze.chat.ChatPayload.MAX_NICK)
-                scope.launch(Dispatchers.IO) { engines.chatStore.setNick(room, nick) }
+                scope.launch { vm.saving { engines.chatStore.setNick(room, nick) } }
             },
             Modifier.fillMaxWidth().testTag("chat-bt-pseudo"), singleLine = true,
             label = { Text(stringResource(R.string.chat_bt_pseudo)) },

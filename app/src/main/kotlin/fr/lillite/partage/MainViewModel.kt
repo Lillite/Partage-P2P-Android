@@ -12,6 +12,7 @@ import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.ui.saving
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1168,7 +1169,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val webLoginCount get() = engines.webLoginCount
     fun clearWebLogins() = background { engines.clearWebLogins() }
     fun webUiTotpSecret(): String? = engines.webUiTotpSecret()
-    suspend fun newWebUiTotpSecret(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.newWebUiTotpSecret() }
+    /** The new secret, or null (and the reason shown) when it could not be written: the old one still works. */
+    suspend fun newWebUiTotpSecret(): String? = saving { engines.newWebUiTotpSecret() }
     fun setSearchHistoryOff(off: Boolean) = app.prefs.update { it.copy(searchHistoryOff = off) }
 
     /** OA-33: a search of « Rechercher partout » kept among the recent ones (unless they are off). */
@@ -2364,7 +2366,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         var f = java.io.File(dir, safe)
         var n = 1
         while (f.exists()) { f = java.io.File(dir, safe.substringBeforeLast('.') + " ($n)" + (safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" })); n++ }
-        cr.openInputStream(u)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        // a copy cut short (phone full) is not left in the folder of the files sent
+        runCatching { cr.openInputStream(u)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } } }.onFailure { f.delete() }.getOrThrow()
         return f
     }
 

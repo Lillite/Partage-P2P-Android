@@ -46,7 +46,9 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     private fun save(list: List<QbtPlugin>) {
         synchronized(this) {
             _plugins.value = list.sortedBy { it.name.lowercase() }
-            index.writeTextAtomically(json.encodeToString(serializer, _plugins.value))
+            // only logged when it fails (phone full): the list stays right in memory, for the next write
+            runCatching { index.writeTextAtomically(json.encodeToString(serializer, _plugins.value)) }
+                .onFailure { Journal.w(TAG, "Liste des extensions non enregistrée", it) }
         }
     }
 

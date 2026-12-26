@@ -111,19 +111,17 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
     val l = logOf?.let { id -> feeds.firstOrNull { it.id == id } }
     when {
         e != null -> IrcFeedEditor(e, onBack = { editing = null }, onSave = { f ->
-            scope.launch(Dispatchers.IO) {
-                engines.ircStore.save(f)
-                engines.applyIrc()
+            scope.launch {
+                vm.saving { engines.ircStore.save(f) }
+                changed()
             }
             editing = null
-            tick++
         }, onDelete = {
-            scope.launch(Dispatchers.IO) {
-                engines.ircStore.remove(e.id)
-                engines.applyIrc()
+            scope.launch {
+                vm.saving { engines.ircStore.remove(e.id) }
+                changed()
             }
             editing = null
-            tick++
         })
 
         l != null -> IrcFeedLog(engines.ircAnnounces, l) { logOf = null }
@@ -138,11 +136,10 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
             }
             items(feeds, key = { it.id }) { f ->
                 IrcFeedCard(f, states[f.id], onSwitch = { on ->
-                    scope.launch(Dispatchers.IO) {
-                        engines.ircStore.save(f.copy(enabled = on))
-                        engines.applyIrc()
+                    scope.launch {
+                        vm.saving { engines.ircStore.save(f.copy(enabled = on)) }
+                        changed()
                     }
-                    changed()
                 }, onEdit = { editing = f.id }, onLog = { logOf = f.id })
             }
         }

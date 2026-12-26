@@ -1582,13 +1582,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val c = chatOf(room) ?: return false
         val name = VuzeI2pChat.nameOf(room)
         if (!c.open(name)) return false
-        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) keepRooms { join(room) }
         return true
     }
 
     fun leaveChat(room: String) {
-        chatStore.leave(room)
+        keepRooms { leave(room) }
         chatOf(room)?.close(VuzeI2pChat.nameOf(room))
+    }
+
+    /** The room opens or closes even when the list of rooms cannot be written (phone full, key store unavailable). */
+    private fun keepRooms(change: fr.lillite.partage.chat.BtChatStore.() -> Unit) {
+        runCatching { chatStore.change() }.onFailure { Journal.w("BitTorrent", "Chat BiglyBT : liste des salons non enregistrée", it) }
     }
 
     // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----

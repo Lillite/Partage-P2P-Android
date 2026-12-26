@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.security.SealedFile
 import kotlinx.serialization.Serializable
@@ -475,13 +476,21 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         save()
     }
 
-    private fun load(): RssState = runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrDefault(RssState())
+    /** A file that cannot be read is put aside, never written over: it holds every feed and rule. */
+    private fun load(): RssState {
+        if (!file.isFile) return RssState()
+        return runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrElse {
+            val aside = File(file.parentFile, file.name + ".illisible-" + System.currentTimeMillis())
+            val kept = runCatching { file.copyTo(aside) }.isSuccess
+            fr.lillite.partage.core.Journal.w("RSS", "Flux et règles illisibles : ${it.javaClass.simpleName}" + if (kept) ", gardés dans ${aside.name}" else "")
+            RssState()
+        }
+    }
 
+    /** A write that fails (phone full) is only logged: what changed stays in memory, for the next one. */
     private fun save() {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.encodeToString(RssState.serializer(), state))
-        tmp.renameTo(file)
+        runCatching { file.writeTextAtomically(json.encodeToString(RssState.serializer(), state)) }
+            .onFailure { fr.lillite.partage.core.Journal.w("RSS", "Flux et règles non enregistrés : ${it.javaClass.simpleName}") }
     }
 
     companion object {

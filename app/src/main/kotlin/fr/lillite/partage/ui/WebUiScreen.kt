@@ -74,7 +74,7 @@ private fun WebUiPage(vm: MainViewModel, store: WebUiSecrets) {
         WHeading(stringResource(R.string.webui_section_api))
         WToggle(stringResource(R.string.webui_api), stringResource(R.string.webui_api_resume), s.webUiQbtApi, "webui-api") { v -> vm.update { it.copy(webUiQbtApi = v) } }
         WSmall(stringResource(R.string.webui_api_aide))
-        ApiKeys(store, secrets) { scope.launch { withContext(Dispatchers.IO) { e.applyWebUi() } } }
+        ApiKeys(vm, store, secrets) { scope.launch { withContext(Dispatchers.IO) { e.applyWebUi() } } }
         WHeading(stringResource(R.string.webui_section_reseaux))
         WebUiNetworks(vm)
         WToggle(stringResource(R.string.webui_mdns), stringResource(R.string.webui_mdns_resume), s.webUiMdns, "webui-mdns") { v -> vm.update { it.copy(webUiMdns = v) } }
@@ -213,11 +213,11 @@ private fun Https(vm: MainViewModel, say: (String) -> Unit) {
     val cert = vm.engines.webUiCert
     WSmall(stringResource(if (cert.imported) R.string.webui_cert_importe else R.string.webui_cert_appli))
     Row(Modifier.padding(horizontal = 8.dp)) {
-        TextButton({ scope.launch { withContext(Dispatchers.IO) { vm.engines.renewWebUiCert() } } }, Modifier.testTag("webui-renouveler")) { Text(stringResource(R.string.webui_cert_renouveler)) }
+        TextButton({ scope.launch { vm.saving { vm.engines.renewWebUiCert() } } }, Modifier.testTag("webui-renouveler")) { Text(stringResource(R.string.webui_cert_renouveler)) }
         TextButton({ pick.launch(arrayOf("application/x-pkcs12", "application/octet-stream", "*/*")) }) { Text(stringResource(R.string.webui_cert_importer)) }
     }
     if (cert.imported) {
-        TextButton({ scope.launch { withContext(Dispatchers.IO) { vm.engines.forgetWebUiCertImport() } } }, Modifier.padding(horizontal = 8.dp)) {
+        TextButton({ scope.launch { vm.saving { vm.engines.forgetWebUiCertImport() } } }, Modifier.padding(horizontal = 8.dp)) {
             Text(stringResource(R.string.webui_cert_oublier))
         }
     }
@@ -244,7 +244,7 @@ private fun Https(vm: MainViewModel, say: (String) -> Unit) {
 }
 
 @Composable
-private fun ApiKeys(secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUiSecrets.State, changed: () -> Unit) {
+private fun ApiKeys(vm: MainViewModel, secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUiSecrets.State, changed: () -> Unit) {
     val scope = rememberCoroutineScope()
     var label by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf<String?>(null) }
@@ -261,7 +261,7 @@ private fun ApiKeys(secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUi
             }
             TextButton({
                 scope.launch {
-                    withContext(Dispatchers.IO) { secrets.removeKey(k.secret) }
+                    vm.saving { secrets.removeKey(k.secret) }
                     changed()
                 }
             }) { Text(stringResource(R.string.webui_cle_supprimer, k.label.ifEmpty { k.secret.take(KEY_SHOWN) })) }
@@ -273,7 +273,8 @@ private fun ApiKeys(secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUi
             OutlinedButton(
                 {
                     scope.launch {
-                        shown = withContext(Dispatchers.IO) { secrets.newKey(full, label.trim()) }
+                        val key = vm.saving { secrets.newKey(full, label.trim()) } ?: return@launch
+                        shown = key
                         label = ""
                         changed()
                     }
