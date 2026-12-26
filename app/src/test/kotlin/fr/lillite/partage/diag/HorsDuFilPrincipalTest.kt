@@ -47,7 +47,11 @@ class HorsDuFilPrincipalTest {
     @Test fun fichierDeDiagnosticEcritHorsDuFilPrincipal() {
         val page = source("src/main/kotlin/fr/lillite/partage/ui/DiagnosticHub.kt")
         assertTrue("withContext(Dispatchers.IO) { export.outgoing(r) }" in page)
-        assertTrue("withContext(Dispatchers.IO) { export.prepare(choice()) }" in page)
+        // JD-33 : préparé par l'appli dans sa portée d'arrière-plan (PartageApp.io), pas par la page
+        assertTrue("vm.prepareDiagnostic(choice())" in page)
+        val job = source("src/main/kotlin/fr/lillite/partage/diag/DiagnosticJob.kt")
+        assertTrue("job = app.io.launch {" in job && "DiagnosticExport(app).prepare(" in job)
+        assertTrue("Dispatchers.IO" in source("src/main/kotlin/fr/lillite/partage/PartageApp.kt").substringAfter("val io").substringBefore("\n"))
     }
 
     /** PF-D1 : StrictMode surveille aussi la construction des moteurs (posé avant Engines). */

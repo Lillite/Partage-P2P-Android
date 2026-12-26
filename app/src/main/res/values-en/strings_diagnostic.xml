@@ -27,6 +27,9 @@
     <string name="diag_diagnostichub_compresser_fichier">Compress the file (.gz)</string>
     <string name="diag_diagnostichub_beaucoup_plus_petit">Much smaller when the full log is checked</string>
     <string name="diag_diagnostichub_preparation">Preparing…</string>
+    <string name="diag_diagnostichub_avancement_journal">Full log: %1$d%% (%2$s read of %3$s)</string>
+    <string name="diag_diagnostichub_avancement_partie">Working on: %1$s</string>
+    <string name="diag_diagnostichub_continue_page_quittee">Preparation goes on if you leave the page.</string>
     <string name="diag_diagnostichub_preparer_fichier">Prepare the file</string>
     <string name="diag_diagnostichub_coche_moins_partie">Check at least one part.</string>
     <string name="diag_diagnostichub_fichier_pret_touche">File ready: %1$s, %2$s%3$s. Tap a part to read it; uncheck what you do not want to send.</string>
