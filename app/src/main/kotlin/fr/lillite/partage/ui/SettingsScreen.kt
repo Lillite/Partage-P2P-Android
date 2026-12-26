@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
@@ -815,7 +816,7 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
         Text(appText(R.string.zf_reg_reglages_bittorrent_sont), style = MaterialTheme.typography.bodyMedium)
         TextButton({
             val text = json.encodeToString(BtSettings.serializer(), bt.copy(proxyPassword = ""))
-            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_TEXT, text), appText(R.string.zf_reg_exporter_reglages)))
+            TextOut.share(ctx, appText(R.string.zf_reg_exporter_reglages), text, type = "application/json")
         }) { Text(appText(R.string.zf_reg_exporter)) }
         TextButton({ importing = true }) { Text(appText(R.string.zf_reg_importer)) }
         TextButton({ vm.updateBt { BtSettings.preset(it.profile) } }) { Text(appText(R.string.zf_reg_tout_retablir_valeurs, bt.profile.label)) }

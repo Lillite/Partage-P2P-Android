@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.LruCache
 import android.util.Size
 import fr.lillite.partage.Engines
+import fr.lillite.partage.bittorrent.BtHistoryEntry
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.diag.trimmable
 import java.io.File
@@ -104,7 +105,11 @@ object Library {
 
     data class Leftover(val file: File, val bytes: Long, val why: String)
 
-    data class Space(val parts: List<Usage>, val folders: List<Usage>, val leftovers: List<Leftover>, val trash: Long, val free: Long, val total: Long)
+    data class Space(
+        val parts: List<Usage>, val folders: List<Usage>, val leftovers: List<Leftover>, val trash: Long, val free: Long, val total: Long,
+        /** False while BitTorrent is stopped: which of its files are unused cannot be told, none is listed. */
+        val torrentsKnown: Boolean = true,
+    )
 
     fun space(e: Engines, trash: Trash): Space {
         val items = scan(e)
@@ -119,30 +124,51 @@ object Library {
         val folders = items.groupBy { it.file.parentFile?.relativeTo(e.downloadRoot)?.path?.split(File.separator)?.take(3)?.joinToString("/").orEmpty() }
             .map { (k, v) -> Usage(k.ifEmpty { "(racine)" }, v.sumOf { it.size }, v.size) }
             .sortedByDescending { it.bytes }.take(30)
-        return Space(parts, folders, leftovers(e, busy, e.files.extractedFolders()), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace)
+        val used = e.torrent.pathsInUse()
+        return Space(
+            parts, folders, leftovers(e, used, busy, e.files.extractedFolders()), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace,
+            torrentsKnown = used != null,
+        )
     }
 
     /**
      * What nothing uses any more: extraction folders left by a stopped extraction, empty
      * folders, and in the BitTorrent folder the files of torrents that were removed from the
      * list (nothing seeds them; an eMule file is always shared, so it is never listed here).
+     * [used]: every path a torrent of the list uses, or null when it cannot be told.
      */
-    fun leftovers(e: Engines, busy: Set<String> = busy(e), kept: Set<String> = emptySet()): List<Leftover> {
+    private fun leftovers(e: Engines, used: Set<String>?, busy: Set<String>, kept: Set<String>): List<Leftover> {
         val out = ArrayList<Leftover>()
         e.downloadRoot.walkTopDown().maxDepth(8).forEach { f ->
             if (f.isDirectory && f.name.startsWith(".") && f.name.endsWith(".extraction")) out += Leftover(f, Trash.size(f), "extraction interrompue")
             else if (f.isDirectory && f != e.downloadRoot && !f.name.startsWith(".") && f.list()?.isEmpty() == true) out += Leftover(f, 0, "dossier vide")
         }
-        val torrents = e.torrent.torrents.value
-        val owned = torrents.map { File(it.savePath, it.name).absolutePath }.toSet()
-        val roots = torrents.map { File(it.savePath).absolutePath }.toSet() + e.btDownloadDir.absolutePath
-        // Only the default folder's direct entries: a folder the user organises himself is never judged.
-        e.btDownloadDir.listFiles()?.forEach { f ->
-            if (f.name.startsWith(".") || f.absolutePath in owned || f.absolutePath in busy || f.absolutePath in kept) return@forEach
-            if (f.isDirectory && torrents.any { File(it.savePath).absolutePath.startsWith(f.absolutePath + File.separator) || File(it.savePath).absolutePath == f.absolutePath }) return@forEach
-            if (f.absolutePath in roots) return@forEach
-            out += Leftover(f, if (f.isDirectory) Trash.size(f) else f.length(), "torrent retiré de la liste")
+        if (used != null) {
+            // the folders of the torrents too: one that has no file yet will write there
+            val folders = e.torrent.torrents.value.mapNotNull { t -> t.savePath.ifBlank { null }?.let { File(it).absolutePath } }
+            val empty = out.mapTo(HashSet()) { it.file.absolutePath }
+            val others = listOf(e.downloadRoot.absolutePath, e.ed2k.downloadDir.absolutePath) + e.ed2k.shared.files.value.map { it.known.path }
+            unusedEntries(e.btDownloadDir, used + busy + kept + folders + others, e.torrent.history.entries.value).filter { it.absolutePath !in empty }.forEach { f ->
+                out += Leftover(f, if (f.isDirectory) Trash.size(f) else f.length(), "torrent retiré de la liste")
+            }
         }
         return out.sortedByDescending { it.bytes }
+    }
+
+    /**
+     * The direct entries of [dir] that a removed torrent of [history] left there and that no path of
+     * [used] is, or is inside of. [dir] is the phone's own Download folder by default: a file the
+     * history does not know is the user's, and is never listed.
+     */
+    internal fun unusedEntries(dir: File, used: Set<String>, history: List<BtHistoryEntry>): List<File> {
+        val root = dir.absolutePath + File.separator
+        val taken = used.filter { it.startsWith(root) }.mapTo(HashSet()) { it.substring(root.length).substringBefore(File.separatorChar) }
+        val removed = history.filter { it.removedAt > 0 && it.name.isNotBlank() && it.savePath.isNotBlank() && File(it.savePath).absolutePath == dir.absolutePath }
+            .groupBy { it.name }
+        return dir.listFiles().orEmpty().filter { f ->
+            val was = removed[f.name].orEmpty()
+            // a single file larger than the torrent of that name is another file
+            !f.name.startsWith(".") && f.name !in taken && was.any { if (f.isDirectory) it.files != 1 else it.size <= 0 || f.length() <= it.size }
+        }
     }
 }

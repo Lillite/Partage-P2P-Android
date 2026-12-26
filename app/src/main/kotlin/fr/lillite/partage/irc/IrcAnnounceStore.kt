@@ -2,6 +2,7 @@ package fr.lillite.partage.irc
 
 import fr.lillite.partage.bittorrent.i2p.Bencode
 import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.ed2k.SecretSealer
 import java.io.File
 
@@ -14,6 +15,7 @@ import java.io.File
 class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer) {
     private val feeds = LinkedHashMap<String, IrcFeed>()
     private var loaded = false
+    private val sealed = SealedFile(file, "IRC")
 
     @Synchronized fun feeds(): List<IrcFeed> {
         load()
@@ -37,13 +39,19 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
     }
 
     private fun load() {
-        if (loaded) return
+        val first = !loaded
         loaded = true
-        val list = runCatching { file.takeIf { it.isFile }?.readBytes()?.let(sealer::open)?.let(Bencode::decode) as? List<*> }.getOrNull() ?: return
+        // a file that did not open is tried again each time, until something is written
+        val list = (if (first) sealed.read(::list) else sealed.retry(::list)) ?: return
         list.forEach { e -> runCatching { decode(e) }.getOrNull()?.let { feeds[it.id] = it } }
     }
 
-    private fun write() = file.writeBytesAtomically(sealer.seal(Bencode.encode(feeds.values.map(::encode))))
+    private fun list(raw: ByteArray): List<*> = Bencode.decode(sealer.open(raw)) as List<*>
+
+    private fun write() {
+        sealed.beforeWrite()
+        file.writeBytesAtomically(sealer.seal(Bencode.encode(feeds.values.map(::encode))))
+    }
 
     companion object {
         private const val SEP = "\n"

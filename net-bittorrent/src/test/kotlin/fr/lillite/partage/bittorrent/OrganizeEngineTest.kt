@@ -114,6 +114,36 @@ class OrganizeEngineTest {
         }
     }
 
+    /** « Restes inutilisés » asks which files are used: renamed ones too, from the first moment, and never while stopped. */
+    @Test fun pathsInUseFollowRenamesAndAreUnknownWhileStopped() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root)
+        fun engine() = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val before = File(pack.dir, "pack/a.bin").absolutePath
+        val after = File(pack.dir, "pack/renomme.bin").absolutePath
+        var engine = engine()
+        try {
+            assertEquals(null, engine.pathsInUse())
+            engine.start()
+            assertEquals(emptySet<String>(), engine.pathsInUse())
+            val id = engine.addTorrentBytes(pack.bytes)
+            waitFor(60) { engine.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            assertTrue(before in engine.pathsInUse().orEmpty())
+            val index = engine.detail(id)!!.files.first { it.path.endsWith("a.bin") }.index
+            engine.renameFile(id, index, "pack/renomme.bin")
+            waitFor(30, { engine.pathsInUse().toString() }) { engine.pathsInUse().orEmpty().let { after in it && before !in it } }
+            engine.close()
+            assertEquals(null, engine.pathsInUse())
+            // right after a start the torrent is still being restored: its files are already known
+            engine = engine()
+            engine.start()
+            assertTrue(engine.pathsInUse().toString(), after in engine.pathsInUse().orEmpty())
+        } finally {
+            engine.close()
+            root.deleteRecursively()
+        }
+    }
+
     private fun waitFor(seconds: Int, condition: () -> Boolean) = waitFor(seconds, { "" }, condition)
 
     /** Waits for [condition]; on timeout the message carries [state], to see where it stopped. */

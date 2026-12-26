@@ -1,0 +1,6 @@
+## 2026-12-26
+# Nettoyage sans risque, clés gardées, textes longs
+- Restes inutilisés : seuls les fichiers laissés par un torrent retiré de la liste sont proposés. Tes propres fichiers du dossier Download, le dossier eMule, les fichiers renommés et ceux des torrents encore dans la liste ne le sont plus
+- BitTorrent arrêté : aucun de ses fichiers n'est proposé au nettoyage, et l'écran le dit
+- Clés de sites, adresses de flux privés, sources IRC et salons : une erreur passagère de l'écriture protégée d'Android ne les efface plus
+- Copier ou partager un très long texte (journal, conversation, liste de liens) ne ferme plus l'appli : il est partagé en fichier

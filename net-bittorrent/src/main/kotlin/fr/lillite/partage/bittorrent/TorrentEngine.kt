@@ -3220,6 +3220,43 @@ class TorrentEngine(
         return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { File(names.path(it, save)).absolutePath }
     }
 
+    /**
+     * Every path a torrent of the list uses on disk, renames included, whether it is paused, waiting
+     * for its tunnels or still being restored. Null when it cannot be told (BitTorrent stopped, a
+     * torrent that cannot be read): nothing may then be called « unused ».
+     */
+    fun pathsInUse(): Set<String>? = synchronized(sessionLock) {
+        if (!session.isRunning) return null
+        runCatching {
+            val known = HashSet<String>()
+            val used = HashSet<String>()
+            (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { h ->
+                val hashes = h.swig().info_hashes()
+                known += hashes.get_best().to_hex()
+                if (hashes.has_v1()) known += hashes.getV1().to_hex()
+                used += pathsOf(h)
+            }
+            // on the disk but not in the session: still being restored, waiting for its tunnels, or refused
+            resumeDir.listFiles { f -> f.name.endsWith(".resume") && f.name.removeSuffix(".resume") !in known }.orEmpty().forEach { used += pathsOfResume(it) }
+            used
+        }.onFailure { Journal.w(TAG, "Fichiers utilisés par les torrents illisibles", it) }.getOrNull()
+    }
+
+    /** The paths kept in the resume data [f] (none when libtorrent refuses it: the torrent will not come back). */
+    private fun pathsOfResume(f: File): Set<String> {
+        val ec = error_code()
+        val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
+        if (ec.value() != 0) return emptySet()
+        val save = File(atp.save_path?.ifEmpty { null } ?: downloadDir.absolutePath)
+        val ti = atp.ti_ptr() ?: return setOfNotNull(atp.name?.ifBlank { null }?.let { File(save, it).absolutePath })
+        val fs = org.libtorrent4j.TorrentInfo(ti).files()
+        val renamed = atp.get_renamed_files()
+        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { i ->
+            val name = renamed[i] ?: fs.filePath(i)
+            (File(name).takeIf { it.isAbsolute } ?: File(save, name)).absolutePath
+        }
+    }
+
     fun setFilePriorities(id: String, priorities: List<FilePriority>) {
         withHandle(id) {
             it.prioritizeFiles(priorities.map { p -> org.libtorrent4j.Priority.fromSwig(p.value) }.toTypedArray())

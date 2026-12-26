@@ -3,6 +3,7 @@ package fr.lillite.partage.search.cardigann
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.trackers.NativeTracker
 import fr.lillite.partage.search.trackers.NativeTrackers
@@ -290,6 +291,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private var seal: (ByteArray) -> ByteArray = { it }
     private var open: (ByteArray) -> ByteArray = { it }
     private val secretsFile = File(dir, "cles.bin")
+    private val sealed = SealedFile(secretsFile, TAG)
     private val _secrets = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     /** The keys typed per site (shown masked in the site's settings). */
     val secrets: StateFlow<Map<String, Map<String, String>>> = _secrets.asStateFlow()
@@ -297,18 +299,20 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     /** Where the keys are kept, sealed by [seal] (the Android Keystore in the app). */
     fun initSecrets(seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
         this.seal = seal; this.open = open
-        _secrets.value = runCatching {
-            json.decodeFromString(SECRETS, String(open(secretsFile.readBytes()), Charsets.UTF_8))
-        }.getOrDefault(emptyMap())
+        _secrets.value = sealed.read(::decodeSecrets).orEmpty()
     }
+
+    private fun decodeSecrets(raw: ByteArray): Map<String, Map<String, String>> = json.decodeFromString(SECRETS, String(open(raw), Charsets.UTF_8))
 
     /** A key of a site; blank removes it. */
     fun setSecret(id: String, key: String, value: String?) = synchronized(this) {
+        sealed.retry(::decodeSecrets)?.let { _secrets.value = it + _secrets.value }
         val cur = _secrets.value[id].orEmpty()
         val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
         _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
         runCatching {
             dir.mkdirs()
+            sealed.beforeWrite()
             val tmp = File(dir, "cles.bin.tmp")
             tmp.writeBytes(seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)))
             tmp.renameTo(secretsFile)

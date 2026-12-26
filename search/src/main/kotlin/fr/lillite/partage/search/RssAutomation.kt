@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.security.SealedFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -103,15 +104,19 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     private val secretsFile = File(file.parentFile, "rss-cles.bin")
     /** Real addresses of the sealed feeds; in memory only when the phone has no Keystore. */
     private val secrets = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sealed = SealedFile(secretsFile, "RSS")
+
+    private fun decodeSecrets(raw: ByteArray): Map<String, String> = json.decodeFromString(SECRETS, String(checkNotNull(open)(raw), Charsets.UTF_8))
+
+    /** The addresses a passing Keystore error hid at the start, once they can be read. */
+    private fun readSecretsAgain() { sealed.retry(::decodeSecrets)?.forEach { (ref, url) -> secrets.putIfAbsent(ref, url) } }
 
     /** Reads the sealed addresses of the private feeds (Android Keystore on the phone). */
     @Synchronized
     fun initSecrets(seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
         this.seal = seal; this.open = open
         val pending = HashMap(secrets) // added before the Keystore was ready: kept in memory only so far
-        runCatching {
-            if (secretsFile.exists()) json.decodeFromString(SECRETS, String(open(secretsFile.readBytes()), Charsets.UTF_8)).let { secrets.putAll(it) }
-        }.onFailure { fr.lillite.partage.core.Journal.w("RSS", "Adresses des flux privés illisibles : ${it.javaClass.simpleName}") }
+        sealed.read(::decodeSecrets)?.let { secrets.putAll(it) }
         secrets.putAll(pending)
         val migrated = sealClearFeeds()
         if (pending.isNotEmpty() || migrated) saveSecrets()
@@ -140,7 +145,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     private fun saveSecrets() {
         val s = seal ?: return
+        readSecretsAgain()
         runCatching {
+            sealed.beforeWrite()
             secretsFile.parentFile?.mkdirs()
             val tmp = File(secretsFile.path + ".tmp")
             tmp.writeBytes(s(json.encodeToString(SECRETS, HashMap(secrets)).toByteArray(Charsets.UTF_8)))
@@ -148,10 +155,14 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         }.onFailure { fr.lillite.partage.core.Journal.w("RSS", "Adresses des flux privés non enregistrées : ${it.javaClass.simpleName}") }
     }
 
-    private fun dropSecrets(urls: Set<String>) { urls.forEach { secrets.remove(it) }; saveSecrets() }
+    private fun dropSecrets(urls: Set<String>) { readSecretsAgain(); urls.forEach { secrets.remove(it) }; saveSecrets() }
 
     /** The address to fetch: the sealed one for a private feed; null when it is lost (to paste again). */
-    fun realUrl(f: RssFeed): String? = if (f.url.startsWith(SEALED)) secrets[f.url] else f.url
+    fun realUrl(f: RssFeed): String? {
+        if (!f.url.startsWith(SEALED)) return f.url
+        if (!secrets.containsKey(f.url)) readSecretsAgain()
+        return secrets[f.url]
+    }
 
     /** LD-33: keeps [value] sealed and gives the reference to store in [RssFeed.headers]. */
     @Synchronized

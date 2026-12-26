@@ -63,6 +63,9 @@ object PrivateStore {
         return f.renameTo(aside)
     }
 
+    /** Puts [f], which could not be opened, aside under that name: what is written next never replaces it. */
+    fun keepUnreadable(f: File): Boolean = !f.isFile || moveAside(f)
+
     /** One lock per file: two writers never share the temporary file nor publish half a file. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 

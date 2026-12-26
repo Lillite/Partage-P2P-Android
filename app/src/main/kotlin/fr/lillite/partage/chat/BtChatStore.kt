@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.i2p.Bencode
 import fr.lillite.partage.bittorrent.vuze.chat.ChatPayload
 import fr.lillite.partage.bittorrent.vuze.chat.VuzeChat
 import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.ed2k.SecretSealer
 import java.io.File
 
@@ -21,6 +22,7 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
     private val rooms = LinkedHashSet<String>()
     private val blocked = LinkedHashSet<String>()
     private var loaded = false
+    private val sealed = SealedFile(file, "BitTorrent")
 
     @Synchronized override fun load(room: String): ByteArray? = state { ids[room] }
 
@@ -49,19 +51,21 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
     @Synchronized fun unblock(author: String) = change { blocked -= author }
 
     private fun <T> state(get: () -> T): T {
-        if (!loaded) read()
+        read()
         return get()
     }
 
     private fun change(edit: () -> Unit) {
-        if (!loaded) read()
+        read()
         edit()
         write()
     }
 
     private fun read() {
+        val first = !loaded
         loaded = true
-        val m = runCatching { file.takeIf { it.isFile }?.readBytes()?.let(sealer::open)?.let(Bencode::decode) as? Map<*, *> }.getOrNull() ?: return
+        // a file that did not open is tried again each time, until something is written
+        val m = (if (first) sealed.read(::map) else sealed.retry(::map)) ?: return
         pairs(m["i"]).forEach { (k, v) -> ids[k.utf8()] = v }
         pairs(m["n"]).forEach { (k, v) -> nicks[k.utf8()] = v.utf8() }
         (m["r"] as? List<*>)?.forEach { v -> if (v is ByteArray) rooms += v.utf8() }
@@ -78,7 +82,10 @@ class BtChatStore(private val file: File, private val sealer: SecretSealer) : Vu
 
     private fun ByteArray.utf8() = toString(Charsets.UTF_8)
 
+    private fun map(raw: ByteArray): Map<*, *> = Bencode.decode(sealer.open(raw)) as Map<*, *>
+
     private fun write() {
+        sealed.beforeWrite()
         val m = mapOf(
             "i" to ids.map { (k, v) -> listOf(k, v) },
             "n" to nicks.map { (k, v) -> listOf(k, v) },

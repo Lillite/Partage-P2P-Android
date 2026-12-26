@@ -3,6 +3,7 @@ package fr.lillite.partage.search
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NeedsVerification
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.security.SealedFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,14 +47,16 @@ object SiteAccess {
         this.file = file
         this.seal = seal
         this.open = open
-        runCatching {
-            if (file.isFile) {
-                val text = String(open(file.readBytes()), Charsets.UTF_8)
-                PublicSources.json.decodeFromString(ListSerializer(Pass.serializer()), text).forEach { passes[it.host] = it }
-            }
-        }.onFailure { Journal.w(TAG, "Accès aux sites illisibles, oubliés : ${it.message}") }
+        sealed = SealedFile(file, TAG).also { s -> s.read(::decode)?.forEach { passes[it.host] = it } }
         publish()
     }
+
+    private var sealed: SealedFile? = null
+
+    /** The accesses a passing Keystore error hid at the start, once they can be read; before any change. */
+    private fun readAgain() { sealed?.retry(::decode)?.forEach { passes.putIfAbsent(it.host, it) } }
+
+    private fun decode(raw: ByteArray): List<Pass> = PublicSources.json.decodeFromString(ListSerializer(Pass.serializer()), String(open(raw), Charsets.UTF_8))
 
     /** Registrable part used as key: "www.1337x.to" and "1337x.to" share a pass. */
     fun key(host: String): String = host.lowercase().removePrefix("www.")
@@ -76,12 +79,13 @@ object SiteAccess {
             if (i <= 0) null else part.substring(0, i).trim() to part.substring(i + 1).trim()
         }.toMap()
         if (cookies.isEmpty()) return
+        readAgain()
         passes[key(host)] = Pass(key(host), cookies, userAgent, now)
         Journal.i(TAG, "Accès enregistré pour ${key(host)} (${cookies.size} cookies)")
         persist()
     }
 
-    fun forget(host: String) { passes.remove(key(host)); persist() }
+    fun forget(host: String) { readAgain(); passes.remove(key(host)); persist() }
 
     private fun update(host: String, name: String, value: String) {
         val p = pass(host) ?: return
@@ -96,6 +100,7 @@ object SiteAccess {
         publish()
         val f = file ?: return
         runCatching {
+            sealed?.beforeWrite()
             val text = PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList())
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.writeBytes(seal(text.toByteArray(Charsets.UTF_8)))

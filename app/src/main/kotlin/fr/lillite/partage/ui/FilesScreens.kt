@@ -520,6 +520,7 @@ fun SpaceScreen(vm: MainViewModel) {
         Text(appText(R.string.fichiers_ecran_dossiers_plus_lourds), style = MaterialTheme.typography.titleSmall)
         s.folders.forEach { u -> Row(Modifier.padding(vertical = 2.dp)) { Text(u.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Format.size(u.bytes)) } }
         Text(appText(R.string.fichiers_ecran_restes_inutilises), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+        if (!s.torrentsKnown) Text(appText(R.string.nettoyage_bittorrent_arrete), style = MaterialTheme.typography.bodySmall)
         if (s.leftovers.isEmpty()) Text(appText(R.string.fichiers_ecran_rien_nettoyer), style = MaterialTheme.typography.bodySmall)
         else {
             Text(appText(R.string.fichiers_ecran_rien_utilise_telechargement), style = MaterialTheme.typography.bodySmall)
