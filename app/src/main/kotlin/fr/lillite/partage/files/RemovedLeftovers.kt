@@ -35,15 +35,13 @@ internal object RemovedLeftovers {
             }.map { File(it.path).absoluteFile }
         }
         val free = byTorrent.flatten().mapTo(HashSet(), ::key)
+        val whole = byTorrent.mapNotNull { files -> commonFolder(files, dir)?.takeIf { isFree(it, taken, free) } }.distinctBy(::key)
+            .let { all -> all.filter { f -> all.none { it != f && f.startsWith(it) } } }
         val listed = HashSet<String>()
-        return byTorrent.flatMap { all ->
-            val files = all.filter { listed.add(key(it)) }
-            val folder = commonFolder(files, dir)
-            when {
-                folder == null -> files.map { Left(it, listOf(it)) }
-                isFree(folder, taken, free) -> listOf(Left(folder, listOf(folder)))
-                else -> listOf(Left(folder, files))
-            }
+        return whole.map { Left(it, listOf(it)) } + byTorrent.flatMap { all ->
+            // never twice: not inside a folder already given whole, nor with another torrent
+            val files = all.filter { f -> whole.none { f.startsWith(it) } && listed.add(key(f)) }
+            commonFolder(files, dir)?.let { listOf(Left(it, files)) } ?: files.map { Left(it, listOf(it)) }
         }
     }
 

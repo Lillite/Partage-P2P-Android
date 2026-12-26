@@ -161,12 +161,12 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         return true
     }
 
-    /** Whether the addresses are on the disk. */
-    @Synchronized private fun saveSecrets(): Boolean {
+    /** Whether the addresses are on the disk. [dropped]: those just removed, for what is read again at the last moment. */
+    @Synchronized private fun saveSecrets(dropped: Set<String> = emptySet()): Boolean {
         val s = seal ?: return false
         readSecretsAgain()
         return runCatching {
-            sealed.replace(::readSecretsAgain) { s(json.encodeToString(SECRETS, HashMap(secrets)).toByteArray(Charsets.UTF_8)) }
+            sealed.replace({ readSecretsAgain().also { dropped.forEach(secrets::remove) } }) { s(json.encodeToString(SECRETS, HashMap(secrets)).toByteArray(Charsets.UTF_8)) }
             unsavedSince = 0
         }.onFailure {
             unsavedSince = System.currentTimeMillis()
@@ -174,7 +174,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         }.isSuccess
     }
 
-    private fun dropSecrets(urls: Set<String>) { readSecretsAgain(); urls.forEach { secrets.remove(it) }; saveSecrets() }
+    private fun dropSecrets(urls: Set<String>) { readSecretsAgain(); urls.forEach { secrets.remove(it) }; saveSecrets(urls) }
 
     /** The address to fetch: the sealed one for a private feed; null when it is lost (to paste again). */
     fun realUrl(f: RssFeed): String? {

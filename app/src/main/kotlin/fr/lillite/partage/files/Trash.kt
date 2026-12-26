@@ -35,9 +35,17 @@ class Trash(
     val items: StateFlow<List<Item>> = _items.asStateFlow()
 
     private fun load(): List<Item> = runCatching { json.decodeFromString<List<Item>>(index.readText()) }.getOrDefault(emptyList())
-        .filter { place(it).exists() }
+        // an item beside its file stays listed while its storage is away (SD card): it comes back with it
+        .filter { place(it).exists() || isAway(it) }
 
     private fun place(item: Item): File = if (item.at.isEmpty()) File(dir, item.id) else File(item.at)
+
+    private fun isAway(item: Item) = item.at.isNotEmpty() && File(item.at).parentFile?.parentFile?.exists() == false
+
+    /** The items kept inside [from] follow it to [to]; with null, they went with it. */
+    private fun follow(list: List<Item>, from: File, to: File?): List<Item> = list.mapNotNull { i ->
+        if (i.at.isEmpty() || !File(i.at).startsWith(from)) i else to?.let { i.copy(at = File(it, File(i.at).relativeTo(from).path).path) }
+    }
 
     /** Erased for good, with the hidden folder that held it once it is empty. */
     private fun wipe(item: Item) {
@@ -72,7 +80,7 @@ class Trash(
             return null
         }
         val item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, target.isDirectory, if (beside) target.absolutePath else "")
-        save(_items.value + item)
+        save(follow(_items.value, f.absoluteFile, target) + item)
         Journal.i(TAG, "Mis à la corbeille : ${f.name}")
         return item
     }
@@ -80,6 +88,7 @@ class Trash(
     /** Puts the item back where it was (beside it, under another name, if that place is taken). */
     @Synchronized fun restore(item: Item): File? {
         val src = place(item)
+        if (isAway(item)) return null
         if (!src.exists()) { save(_items.value - item); return null }
         val wanted = File(item.from)
         wanted.parentFile?.mkdirs()
@@ -88,14 +97,14 @@ class Trash(
         while (to.exists()) { to = File(wanted.parentFile, wanted.nameWithoutExtension + " ($i)" + wanted.extension.let { if (it.isEmpty()) "" else ".$it" }); i++ }
         if (!move(src, to)) return null
         if (item.at.isNotEmpty()) src.parentFile?.delete()
-        save(_items.value.filter { it.id != item.id })
+        save(follow(_items.value.filter { it.id != item.id }, src, to))
         Journal.i(TAG, "Restauré : ${to.name}")
         return to
     }
 
     @Synchronized fun erase(item: Item) {
         wipe(item)
-        save(_items.value.filter { it.id != item.id })
+        save(follow(_items.value.filter { it.id != item.id }, place(item), null))
     }
 
     @Synchronized fun empty() {
@@ -106,10 +115,10 @@ class Trash(
     /** Erases what is older than the delay; [graceMs]: never before « Annuler » has had its time. */
     @Synchronized fun purge(now: Long = System.currentTimeMillis(), graceMs: Long = 15_000) {
         val keep = maxOf(graceMs, days().coerceAtLeast(0) * 86_400_000L)
-        val old = _items.value.filter { now - it.deletedAt > keep }
+        val old = _items.value.filter { now - it.deletedAt > keep && !isAway(it) }
         if (old.isEmpty()) return
         old.forEach(::wipe)
-        save(_items.value - old.toSet())
+        save(old.fold(_items.value - old.toSet()) { list, i -> follow(list, place(i), null) })
         Journal.i(TAG, "Corbeille : ${old.size} élément(s) effacé(s) pour de bon")
     }
 

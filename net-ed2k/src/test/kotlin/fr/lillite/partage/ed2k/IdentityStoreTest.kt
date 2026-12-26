@@ -60,6 +60,8 @@ class IdentityStoreTest {
             override fun open(sealed: ByteArray): ByteArray = error("Keystore occupé")
         }
         IdentityStore(dir, down).loadOrCreate()
+        failures = 1 // et sa première lecture échoue encore
+        assertEquals(first.n, IdentityStore(dir, capricious).loadOrCreate().n)
         assertEquals(first.n, IdentityStore(dir, XorSealer(1)).loadOrCreate().n)
     }
 

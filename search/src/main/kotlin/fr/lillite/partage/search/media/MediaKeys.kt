@@ -45,9 +45,10 @@ class MediaKeys(private val file: File) {
     /** Blank removes the key. */
     fun set(key: String, value: String?) = synchronized(this) {
         merge(sealed.retry(::decode))
-        _keys.value = if (value.isNullOrBlank()) _keys.value - key else _keys.value + (key to value.trim())
+        fun change() { _keys.value = if (value.isNullOrBlank()) _keys.value - key else _keys.value + (key to value.trim()) }
+        change()
         runCatching {
-            sealed.replace({ merge(sealed.retry(::decode)) }) { seal(Json.encodeToString(SER, _keys.value).toByteArray(Charsets.UTF_8)) }
+            sealed.replace({ merge(sealed.retry(::decode)).also { if (it) change() } }) { seal(Json.encodeToString(SER, _keys.value).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w("Médias", "Clés non enregistrées : ${it.message}") }
     }
 

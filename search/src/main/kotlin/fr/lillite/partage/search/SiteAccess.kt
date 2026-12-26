@@ -96,7 +96,7 @@ object SiteAccess {
     fun forget(host: String) = synchronized(lock) {
         readAgain()
         passes.remove(key(host))
-        persist()
+        persist { passes.remove(key(host)) }
     }
 
     private fun update(host: String, name: String, value: String) {
@@ -112,11 +112,12 @@ object SiteAccess {
 
     private fun publish() { _sites.value = passes.values.sortedBy { it.host } }
 
-    private fun persist() {
+    /** [again]: the change, for what is read again at the last moment. */
+    private fun persist(again: () -> Unit = {}) {
         publish()
         val s = sealed ?: return
         runCatching {
-            s.replace({ readAgain() }) { seal(PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList()).toByteArray(Charsets.UTF_8)) }
+            s.replace({ readAgain().also { if (it) again() } }) { seal(PublicSources.json.encodeToString(ListSerializer(Pass.serializer()), passes.values.toList()).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w(TAG, "Accès aux sites non enregistrés : ${it.message}") }
     }
 

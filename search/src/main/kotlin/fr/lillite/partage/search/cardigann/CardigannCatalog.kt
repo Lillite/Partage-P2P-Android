@@ -320,11 +320,14 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     /** A key of a site; blank removes it. */
     fun setSecret(id: String, key: String, value: String?) = synchronized(this) {
         mergeSecrets(sealed.retry(::decodeSecrets))
-        val cur = _secrets.value[id].orEmpty()
-        val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
-        _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
+        fun change() {
+            val cur = _secrets.value[id].orEmpty()
+            val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
+            _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
+        }
+        change()
         runCatching {
-            sealed.replace({ mergeSecrets(sealed.retry(::decodeSecrets)) }) { seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)) }
+            sealed.replace({ mergeSecrets(sealed.retry(::decodeSecrets)).also { if (it) change() } }) { seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w(TAG, "Clés non enregistrées : ${it.message}") }
     }
 

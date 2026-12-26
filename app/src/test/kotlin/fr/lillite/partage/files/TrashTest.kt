@@ -46,6 +46,30 @@ class TrashTest {
         assertEquals(listOf("index.json"), File(root, ".corbeille").list()!!.toList())
     }
 
+    @Test fun aFolderTakesAlongWhatWasTrashedInsideIt() {
+        val pack = File(shared, "Pack").apply { mkdirs() }
+        val a = File(pack, "a.bin").apply { writeText("a") }
+        File(pack, "b.bin").writeText("b")
+        val t = trash()
+        val inner = t.put(a)!!
+        val outer = t.put(pack)!!
+        t.restore(outer)
+        assertEquals("a", t.restore(t.items.value.single { it.id == inner.id })!!.readText())
+        assertEquals(setOf("a.bin", "b.bin"), pack.list()!!.toSet())
+    }
+
+    @Test fun anItemOfAStorageThatIsAwayStaysListed() {
+        val t = trash()
+        t.put(File(shared, "film.mkv").apply { writeText("film") })
+        val away = File(dir, "retirée")
+        shared.renameTo(away)
+        val without = trash()
+        without.purge(now = Long.MAX_VALUE / 2)
+        assertEquals(1, without.items.value.size)
+        away.renameTo(shared)
+        assertEquals("film", trash().run { restore(items.value.single()) }!!.readText())
+    }
+
     @Test fun aFileThatCannotMoveAtAllStaysInPlace() {
         val f = File(shared, "film.mkv").apply { writeText("film") }
         assertNull(Trash(root, { _, _ -> false }) { 7 }.put(f))

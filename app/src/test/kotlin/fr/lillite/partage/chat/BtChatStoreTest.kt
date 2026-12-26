@@ -75,6 +75,9 @@ class BtChatStoreTest {
         assertEquals(null, s.load("salon"))
         keystore.down = false
         s.save("salon", byteArrayOf(9))
+        // le salon ouvert garde son identité provisoire en mémoire et l'enregistre de nouveau
+        s.save("salon", byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
         assertArrayEquals(byteArrayOf(1, 2, 3), s.load("salon"))
         assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
     }

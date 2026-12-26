@@ -34,7 +34,7 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
 
     @Synchronized fun remove(id: String) {
         load()
-        if (feeds.remove(id) != null) write()
+        if (feeds.remove(id) != null) write { feeds.remove(id) }
     }
 
     /** Whether the file was read, at the first call or after an error. */
@@ -49,8 +49,9 @@ class IrcAnnounceStore(private val file: File, private val sealer: SecretSealer)
 
     private fun list(raw: ByteArray): List<*> = Bencode.decode(sealer.open(raw)) as List<*>
 
-    private fun write() {
-        sealed.replace(::load) { sealer.seal(Bencode.encode(feeds.values.map(::encode))) }
+    /** [again]: the change, for what is read again at the last moment. */
+    private fun write(again: () -> Unit = {}) {
+        sealed.replace({ load().also { if (it) again() } }) { sealer.seal(Bencode.encode(feeds.values.map(::encode))) }
     }
 
     companion object {

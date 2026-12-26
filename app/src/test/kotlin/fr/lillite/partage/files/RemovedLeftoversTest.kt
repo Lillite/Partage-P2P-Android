@@ -59,6 +59,11 @@ class RemovedLeftoversTest {
         assertEquals(listOf(File(dir, "Pack")), RemovedLeftovers.find(dir, emptySet(), listOf(history)).map { it.shown })
     }
 
+    @Test fun twoTorrentsInOneFolderAreListedOnce() {
+        listOf("Pack/a.bin", "Pack/b.bin", "Pack/c.bin").forEach(::file)
+        assertEquals(listOf("Pack"), leftovers(emptySet(), removed("Pack/c.bin"), removed("Pack/a.bin", "Pack/b.bin"), removed("Pack/a.bin", "Pack/b.bin")))
+    }
+
     @Test fun aFileStillUsedIsKept() {
         file("repris.iso")
         file("Pack/a.bin")
