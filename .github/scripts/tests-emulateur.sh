@@ -55,6 +55,13 @@ diagnostic_blocage() {
 # optimisée (variante optimiseeTests, R8, non débogable) au lieu du débogage. Le singe, lui, est
 # déjà fait sur la vraie version optimisée par parite-optimisee.sh.
 optimises=${PARTAGE_TESTS_OPTIMISES:-}
+# Rejeu à la demande (#326, lancement à la main de tests-android.yml) : PARTAGE_SINGE_GRAINE
+# rejouée PARTAGE_SINGE_FOIS fois (20 au plus), sans les tests ; vide = passage normal.
+rejouer=${PARTAGE_SINGE_GRAINE:-}
+fois=${PARTAGE_SINGE_FOIS:-1}
+case "$rejouer" in ''|*[!0-9]*) [ -n "$rejouer" ] && { echo "::error::Graine à rejouer invalide : « ${rejouer} »."; exit 1; } ;; esac
+case "$fois" in ''|*[!0-9]*|0|???*) fois=1 ;; esac  # trois chiffres ou plus : hors des bornes
+[ "$fois" -gt 20 ] && fois=20
 if [ -n "$optimises" ]; then
   taches=(:app:connectedOptimiseeTestsAndroidTest -Ppartage.testsOptimises)
   echo "Tests Android sur la version optimisée (R8, non débogable)."
@@ -91,6 +98,9 @@ adb install -r extension-python/build/outputs/apk/debug/extension-python-debug.a
   echo "::error::Impossible d'installer l'extension Python sur l'émulateur."
   exit 1
 }
+if [ -n "$rejouer" ]; then
+  echo "Rejeu de la graine ${rejouer}, ${fois} fois : tests sur l'émulateur sautés."
+else
 lancer_tests
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
@@ -177,6 +187,7 @@ if [ "${n:-0}" -eq 0 ]; then
   adb logcat -b crash -d | tail -60 || true
   status=1
 fi
+fi
 
 .github/scripts/attendre-android.sh || exit 1
 
@@ -242,6 +253,26 @@ analyser_tas() { # vidage (.hprof) : classes, objets, puis qui les garde
   gzip -f "$1" || true  # gardé dans l'artefact, compressé
 }
 
+pic_du_tas() { # courbe (.txt), graine : le plus haut relevé, pour suivre le tas de passage en passage
+  local pic
+  pic=$(awk '$2 ~ /^[0-9]+$/ && $2 > m {m = $2} END {print m + 0}' "$1" 2>/dev/null)
+  echo "Pic du tas Java relevé : $(( ${pic:-0} / 1024 )) Mo (graine $2, un relevé toutes les 3 s environ)"
+}
+
+tas_de_l_appli() { # destination (.hprof) : le vidage fait par l'appli à son manque de mémoire (OomDump)
+  local taille
+  # L'appli écrit le vidage avant de mourir ; on attend que sa taille ne bouge plus (2 min au plus).
+  for _ in $(seq 40); do
+    taille=$(adb shell run-as "$pkg" stat -c %s files/tas-oom.hprof < /dev/null 2>/dev/null | tr -d '\r')
+    case "$taille" in ''|*[!0-9]*) return 1 ;; esac
+    sleep 3
+    [ "$taille" = "$(adb shell run-as "$pkg" stat -c %s files/tas-oom.hprof < /dev/null 2>/dev/null | tr -d '\r')" ] && break
+  done
+  adb exec-out run-as "$pkg" cat files/tas-oom.hprof < /dev/null > "$1" 2>/dev/null || true
+  adb shell run-as "$pkg" rm -f files/tas-oom.hprof < /dev/null >/dev/null 2>&1 || true
+  [ -s "$1" ] || { echo "::warning::Vidage du tas fait par l'appli illisible ($1)."; return 1; }
+}
+
 releve_tas() { # graine, nombre de gestes
   local graine=$1 gestes=$2 limite seuil hprof="emulateur/tas-$1.hprof" courbe="emulateur/tas-$1.txt" pris=1
   limite=$(limite_tas)
@@ -252,6 +283,7 @@ releve_tas() { # graine, nombre de gestes
            android.permission.WRITE_EXTERNAL_STORAGE; do
     adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
   done
+  adb shell run-as "$pkg" sh -c "'mkdir -p files && touch files/vidage-oom'" < /dev/null >/dev/null 2>&1 || true
   adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
     --ignore-security-exceptions -v "$gestes" > "emulateur/singe-${graine}-tas.txt" 2>&1 < /dev/null &
   local singe_pid=$!
@@ -259,6 +291,9 @@ releve_tas() { # graine, nombre de gestes
   wait "$singe_pid" 2>/dev/null || true
   echo "Évolution du tas Java pendant le second passage (toutes les 3 s environ) :"
   tail -40 "$courbe"
+  if [ ! -s "$hprof" ]; then
+    tas_de_l_appli "$hprof" && echo "Vidage fait par l'appli au moment du manque de mémoire."
+  fi
   if [ -s "$hprof" ]; then
     analyser_tas "$hprof"
   elif [ "$pris" = 1 ]; then
@@ -281,6 +316,9 @@ singe() { # graine, nombre de gestes, [essai]
            android.permission.WRITE_EXTERNAL_STORAGE; do
     adb shell pm grant "$pkg" "$p" >/dev/null 2>&1 || true
   done
+  # #326 : l'appli de débogage vide elle-même son tas si elle manque de mémoire (OomDump), à la
+  # demande du robot seulement (fichier témoin dans son propre dossier, posé par run-as).
+  adb shell run-as "$pkg" sh -c "'mkdir -p files && touch files/vidage-oom'" < /dev/null >/dev/null 2>&1 || true
   adb logcat -b crash -c >/dev/null 2>&1 || true
   echo "Singe : graine ${graine}, ${gestes} gestes"
   adb shell monkey -p "$pkg" -s "$graine" --throttle 50 --pct-syskeys 0 --pct-appswitch 0 \
@@ -291,14 +329,25 @@ singe() { # graine, nombre de gestes, [essai]
   surveiller_tas "$singe_pid" "$seuil" "$hprof" "emulateur/tas-${graine}-premier-${essai}.txt" && plein=0
   wait "$singe_pid" 2>/dev/null || true
   [ -s "$hprof" ] && vide=0
+  pic_du_tas "emulateur/tas-${graine}-premier-${essai}.txt" "$graine"
   verdict=$(.github/scripts/singe-verdict.sh "$sortie" "$pkg")
+  local oom="emulateur/tas-${graine}-oom-${essai}.hprof"
+  # Sans regarder la sortie du singe : l'écriture du vidage peut faire geler l'appli, et le singe
+  # s'arrête alors sur le gel avant d'avoir écrit OutOfMemoryError. pm clear efface tout vidage
+  # ancien au début du passage : un vidage présent vient forcément de celui-ci.
+  if tas_de_l_appli "$oom"; then
+    echo "::group::Tas Java vidé par l'appli au moment du manque de mémoire (graine ${graine}, essai ${essai})"
+    analyser_tas "$oom"
+    echo "::endgroup::"
+    vide=0
+  fi
   if [ "$plein" = 0 ]; then
     # Un tas au-delà de 75 % de la limite n'est pas normal (une vingtaine de Mo d'habitude),
     # même si l'appli a tenu jusqu'au bout : c'est le défaut à corriger.
     echo "::warning::Tas Java au-delà de $(( seuil / 1024 )) Mo pendant le singe (graine ${graine}, essai ${essai}) : vidage demandé (#326)."
     echo "::group::Relevé du tas Java pendant le singe (graine ${graine}, essai ${essai}, vidage à $(( seuil / 1024 )) Mo)"
     tail -40 "emulateur/tas-${graine}-premier-${essai}.txt"
-    if [ "$vide" = 0 ]; then analyser_tas "$hprof"; else echo "::warning::Vidage du tas demandé mais non récupéré (graine ${graine})."; fi
+    if [ -s "$hprof" ]; then analyser_tas "$hprof"; else echo "::warning::Vidage du tas demandé mais non récupéré (graine ${graine})."; fi
     echo "::endgroup::"
   fi
   if [ "${verdict%% *}" = autre ]; then
@@ -362,11 +411,25 @@ fi
 ./gradlew :app:installDebug || status=$?
 # Lecture par le descripteur 3 : les « adb shell » du singe lisent l'entrée standard et
 # avaleraient sinon les lignes suivantes du fichier (graines sautées sans message).
-while read -r graine gestes _ <&3; do
-  case "$graine" in ''|'#'*) continue ;; esac
-  singe "$graine" "${gestes:-3000}"
-done 3< .github/scripts/graines-singe.txt
-singe "$SEED" 3000
+if [ -n "$rejouer" ]; then
+  # Rejeu à la demande (#326) : une seule graine, plusieurs fois, pour provoquer un défaut
+  # intermittent ; chaque passage garde sa sortie.
+  for i in $(seq "$fois"); do
+    echo "--- Rejeu ${i} sur ${fois} de la graine ${rejouer} ---"
+    singe "$rejouer" 3000
+    # Tous les fichiers de ce passage (seconde tentative et second passage compris) dans son dossier.
+    mkdir -p "emulateur/rejeu-${i}"
+    for f in emulateur/singe-"${rejouer}"*.txt emulateur/tas-"${rejouer}"[.-]* emulateur/anr-"${rejouer}"[.-]*; do
+      [ -f "$f" ] && mv "$f" "emulateur/rejeu-${i}/"
+    done
+  done
+else
+  while read -r graine gestes _ <&3; do
+    case "$graine" in ''|'#'*) continue ;; esac
+    singe "$graine" "${gestes:-3000}"
+  done 3< .github/scripts/graines-singe.txt
+  singe "$SEED" 3000
+fi
 
 kill "$logcat" 2>/dev/null || true
 exit "$status"

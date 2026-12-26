@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -385,14 +386,38 @@ class ServerList(
          * address is tried in https first: Android refuses plain HTTP except for the eMule list
          * sites allowed in network_security_config, and https hides what is fetched.
          */
-        fun download(url: String, max: Int): ByteArray {
+        fun download(url: String, max: Int): ByteArray = request(url) { s ->
+            val b = s.readUpTo(max + 1)
+            if (b.size > max) error(Texts.get("ed2k.serverList.fichierTropGros"))
+            b
+        }
+
+        /**
+         * As [download], written straight to [to] (#326: the IP filter list, 13 MB packed, is
+         * never held in memory). [to] is left partly written when it fails: the caller deletes it.
+         */
+        fun downloadTo(url: String, max: Int, to: File) = request(url) { s ->
+            to.outputStream().use { out ->
+                val buf = ByteArray(1 shl 16)
+                var total = 0L
+                while (true) {
+                    val n = s.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > max) error(Texts.get("ed2k.serverList.fichierTropGros"))
+                    out.write(buf, 0, n)
+                }
+            }
+        }
+
+        private fun <T> request(url: String, read: (InputStream) -> T): T {
             val uri = URI(url)
             require(uri.scheme == "http" || uri.scheme == "https") { Texts.get("ed2k.serverList.adresseNonPrise") }
-            if (uri.scheme == "https") return fetch(url, max)
-            val secure = runCatching { fetch("https" + url.substring(4), max) }
+            if (uri.scheme == "https") return fetch(url, read)
+            val secure = runCatching { fetch("https" + url.substring(4), read) }
             secure.getOrNull()?.let { return it }
             return try {
-                fetch(url, max)
+                fetch(url, read)
             } catch (e: Exception) {
                 val plain = generateSequence<Throwable>(e) { it.cause }.any { it is fr.lillite.partage.core.LocalHosts.PlainHttpRefused }
                 if (plain || e.message.orEmpty().let { it.contains("Cleartext", ignoreCase = true) || it.contains("non chiffré") })
@@ -401,7 +426,7 @@ class ServerList(
             }
         }
 
-        private fun fetch(url: String, max: Int): ByteArray {
+        private fun <T> fetch(url: String, read: (InputStream) -> T): T {
             val uri = URI(url)
             require(uri.scheme == "http" || uri.scheme == "https") { Texts.get("ed2k.serverList.adresseNonPrise") }
             var target = uri.toURL()
@@ -414,11 +439,8 @@ class ServerList(
                 c.setRequestProperty("User-Agent", "PartageP2P")
                 try {
                     when (c.responseCode) {
-                        200 -> return c.inputStream.use { s ->
-                            val b = s.readUpTo(max + 1)
-                            if (b.size > max) error(Texts.get("ed2k.serverList.fichierTropGros"))
-                            b
-                        }
+                        200 -> return c.inputStream.use(read)
+
                         301, 302, 303, 307, 308 -> {
                             val next = c.getHeaderField("Location") ?: error(Texts.get("ed2k.serverList.redirectionSansAdresse"))
                             val u = target.toURI().resolve(next)

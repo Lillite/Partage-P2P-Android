@@ -2,7 +2,6 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.i18n.Texts
-import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -179,9 +178,17 @@ class GeoIp(private val file: File) {
         for (m in 0..1) {
             val d = today.minusMonths(m.toLong())
             val url = "https://download.db-ip.com/free/dbip-country-lite-%04d-%02d.csv.gz".format(d.year, d.monthValue)
+            // Downloaded to a file, then read from it (#326: about 13 MB packed, never held in memory)
+            val got = File(file.path + ".download")
             try {
-                return import(ByteArrayInputStream(ServerList.download(url, MAX_DOWNLOAD)))
-            } catch (t: Throwable) { last = t }
+                file.parentFile?.mkdirs()
+                ServerList.downloadTo(url, MAX_DOWNLOAD, got)
+                return got.inputStream().use { import(it) }
+            } catch (t: Throwable) {
+                last = t
+            } finally {
+                got.delete()
+            }
         }
         throw last ?: IllegalStateException(Texts.get("ed2k.geoIp.telechargementImpossible"))
     }

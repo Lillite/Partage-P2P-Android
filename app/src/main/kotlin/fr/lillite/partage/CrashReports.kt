@@ -47,6 +47,8 @@ class CrashReports(private val context: Context) {
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            // #326: the heap first, while it still holds what filled it (robot only, see OomDump).
+            fr.lillite.partage.diag.OomDump.dumpIfAsked(context, e)
             runCatching {
                 val trace = e.stackTraceToString()
                 write("java", "Fil : ${t.name}\n\n" + trace + "\n\n" + runCatching { around(trace) }.getOrDefault(""))
