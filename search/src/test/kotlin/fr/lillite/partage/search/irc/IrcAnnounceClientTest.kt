@@ -91,6 +91,42 @@ class IrcAnnounceClientTest {
         }
     }
 
+    /** A cut always ends in an error: hours of listening counted for nothing, and the wait grew to 10 minutes for good. */
+    @Test
+    fun aCutAfterListeningIsRetriedSoon() {
+        val waits = LinkedBlockingQueue<Long>()
+        val config = IrcAnnounceClient.Config("irc.example", tls = false, nick = "moi", channels = listOf("#annonces"), announcers = listOf("robot"))
+        val announces = AutodlAnnounces(AutodlTracker.parse(definition), emptyMap())
+        var session = 0
+        var slept = 0
+        val connect = { _: IrcAnnounceClient.Config, _: (Socket) -> Unit ->
+            // refused twice, then a channel joined and cut, then refused again
+            if (++session != 3) throw java.io.IOException("refusé")
+            CutSocket(":moi!u@h JOIN #annonces\r\n")
+        }
+        val client = IrcAnnounceClient(config, announces, {}, {}, connect, sleep = {
+            waits.put(it)
+            if (++slept >= 4) Thread.sleep(60_000)
+        })
+        client.start()
+        try {
+            val first = IrcAnnounceClient.FIRST_WAIT_MS
+            assertEquals(listOf(first, 2 * first, first, 2 * first), List(4) { waits.poll(10, TimeUnit.SECONDS) })
+        } finally {
+            client.close()
+        }
+    }
+
+    /** Says [text], then its connection is reset. */
+    private class CutSocket(text: String) : Socket() {
+        private val said = text.byteInputStream()
+        override fun setSoTimeout(timeout: Int) = Unit
+        override fun getOutputStream(): java.io.OutputStream = java.io.ByteArrayOutputStream()
+        override fun getInputStream() = object : java.io.InputStream() {
+            override fun read(): Int = said.read().also { if (it < 0) throw java.net.SocketException("Connection reset") }
+        }
+    }
+
     @Test
     fun linesAreReadAsRfc1459() {
         val m = IrcAnnounceClient.IrcMessage.parse(":n!u@h PRIVMSG #c :bonjour : le monde")!!

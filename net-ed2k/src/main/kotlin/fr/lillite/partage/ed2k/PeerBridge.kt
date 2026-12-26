@@ -74,7 +74,7 @@ class PeerBridge {
             try {
                 while (!ss.isClosed) {
                     val c = runCatching { ss.accept() }.getOrNull() ?: break
-                    val stream = pending ?: open()
+                    val stream = pending ?: runCatching { open() }.getOrNull()
                     pending = null
                     if (stream == null) { runCatching { c.close() }; continue }
                     val seen = InetSocketAddress(c.inetAddress, c.port)
@@ -111,7 +111,7 @@ class PeerBridge {
 
     private fun join(c: Socket, stream: PeerStream, at: InetSocketAddress, link: Link) {
         links[key(at)] = link
-        c.tcpNoDelay = true
+        runCatching { c.tcpNoDelay = true } // refused by a socket its other end already left
         Journal.d(TAG, "Pont ${stream.kind} ouvert avec ${stream.remote}")
         val done = java.util.concurrent.atomic.AtomicBoolean()
         fun end() {
@@ -121,14 +121,17 @@ class PeerBridge {
             links.remove(key(at))
             Journal.d(TAG, "Pont ${stream.kind} fermé avec ${stream.remote}")
         }
-        Thread({ pump(c.getInputStream(), stream.output); end() }, "pont-sortie").apply { isDaemon = true; start() }
-        pump(stream.input, c.getOutputStream())
+        Thread({ pump({ c.getInputStream() }, { stream.output }); end() }, "pont-sortie").apply { isDaemon = true; start() }
+        pump({ stream.input }, { c.getOutputStream() })
         end()
     }
 
-    private fun pump(from: InputStream, to: OutputStream) {
+    /** The streams are asked for here: a socket closed meanwhile refuses them, which ends the join and nothing else. */
+    private fun pump(source: () -> InputStream, target: () -> OutputStream) {
         val buf = ByteArray(16 * 1024)
         runCatching {
+            val from = source()
+            val to = target()
             while (true) {
                 val n = from.read(buf)
                 if (n < 0) break

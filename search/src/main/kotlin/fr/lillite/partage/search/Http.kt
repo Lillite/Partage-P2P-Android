@@ -150,7 +150,7 @@ object Http {
                 // reading blocks its thread: something else has to cut the connection when the caller gives up
                 val stop = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
                 try {
-                    call.execute().use { r -> save(r, tmp, target, maxBytes) }
+                    call.execute().use { r -> BigDownload.save(r, tmp, target, maxBytes) }
                 } catch (e: IOException) {
                     ensureActive() // cut by the caller giving up: a cancellation, not a failure of the network
                     throw e
@@ -160,23 +160,6 @@ object Http {
                 }
             }
         }
-
-    private fun save(r: Response, tmp: java.io.File, target: java.io.File, maxBytes: Long): Long {
-        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-        target.parentFile?.mkdirs()
-        var n = 0L
-        r.body.byteStream().use { input -> tmp.outputStream().buffered().use { out ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val k = input.read(buf); if (k < 0) break
-                n += k
-                if (n > maxBytes) throw IOException(Texts.get("search.http.fichierTropVolumineux"))
-                out.write(buf, 0, k)
-            }
-        } }
-        if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException(Texts.get("search.http.impossibleEnregistrer", target.name)) }
-        return n
-    }
 
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
         execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P")
