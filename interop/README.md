@@ -1,6 +1,6 @@
 # Interopérabilité
 
-75/75 cases réussies (2026-12-25T07:19:48+00:00).
+75/75 cases réussies (2026-12-26T07:01:22+00:00).
 
 
 ## API qBittorrent
@@ -49,15 +49,15 @@
 | aria2 | 1.37.0 | Torrent hybride v1+v2 (BEP 52) | Réussi |
 | aria2 | 1.37.0 | Torrent v2 seul (BEP 52) | Non applicable |
 | aria2 | 1.37.0 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Ils envoient, nous recevons (.torrent v1) | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Nous envoyons, ils reçoivent | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Lien magnet : ils reçoivent de nous | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Chiffrement MSE/PE obligatoire | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | uTP seul (BEP 29) | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Torrent hybride v1+v2 (BEP 52) | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Torrent v2 seul (BEP 52) | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Nous envoyons, ils reçoivent | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Lien magnet : ils reçoivent de nous | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Chiffrement MSE/PE obligatoire | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | uTP seul (BEP 29) | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Torrent v2 seul (BEP 52) | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
 | rTorrent | 0.16.17-1 | Ils envoient, nous recevons (.torrent v1) | Réussi |
 | rTorrent | 0.16.17-1 | Nous envoyons, ils reçoivent | Réussi |
 | rTorrent | 0.16.17-1 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
@@ -86,7 +86,7 @@
 |---|---|---|---|
 | Transmission | transmission-daemon 4.1.5 (004527f8d1) | Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression | Réussi |
 | Transmission 4.0 | transmission-daemon 4.0.5 (a6fe2a64aa) | Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression | Réussi |
-| qBittorrent | qBittorrent v5.3.1 | Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression | Réussi |
+| qBittorrent | qBittorrent v5.3.2 | Pilotage à distance : état, ajout, fichiers, démarrer et arrêter, limites, tortue, suppression | Réussi |
 
 ## DHT Vuze
 
