@@ -18,7 +18,8 @@ search:
         type: json
         noResultsMessage: "[]"
   inputs:
-    f: search
+    # an empty search gets no JSON: the newest episodes have their own function, same answer
+    f: "{{ if .Keywords }}search{{ else }}latest{{ end }}"
     tz: UTC
     s: "{{ .Keywords }}"
   keywordsfilters:

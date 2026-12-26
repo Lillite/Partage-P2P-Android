@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.web
 
+import fr.lillite.partage.core.net.Loopback
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -79,7 +80,7 @@ class WebServer(
     /** LE-35: a link open to every network exists: an outside address is let in, for such a route only. */
     private val openToAll: () -> Boolean = { false },
 ) : AutoCloseable {
-    private val server = ServerSocket(port, BACKLOG, if (bindAll) null else InetAddress.getLoopbackAddress())
+    private val server = ServerSocket(port, BACKLOG, if (bindAll) null else Loopback.IPV4)
     private val slots = Slots(MAX_CONNECTIONS, MAX_PER_ADDRESS)
 
     /** LE-35: addresses outside the allowed networks have their own few places: they never crowd out the home's. */

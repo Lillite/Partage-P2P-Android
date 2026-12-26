@@ -533,4 +533,8 @@ public class libtorrent {
     return new byte_vector(libtorrent_jni.bdecode_string_bytes_ex(bdecode_node.getCPtr(n), n), true);
   }
 
+  public static void set_ca_certificates_ex(String pem) {
+    libtorrent_jni.set_ca_certificates_ex(pem);
+  }
+
 }

@@ -21,11 +21,16 @@ class Ipv6Firewall(
     private val addresses: () -> List<Inet6Address> = ::globalIpv6Addresses,
     private val log: (String) -> Unit = {},
     private val lifetimeSeconds: Long = 7200,
+    /**
+     * DG-36: whether this network leads to the IPv6 Internet at all. An address without a route (a box
+     * that hands out addresses while the operator gives no IPv6) can never be reached: nothing to open.
+     */
+    private val routed: () -> Boolean = { true },
 ) {
-    constructor(mapper: PortMapper, gateway6: () -> InetAddress? = { null }, log: (String) -> Unit = {}) : this(
+    constructor(mapper: PortMapper, gateway6: () -> InetAddress? = { null }, log: (String) -> Unit = {}, routed: () -> Boolean = { true }) : this(
         { p, a, port, life, gw, old -> mapper.openPinhole(p, a, port, life, gw, old) },
         { h, gw -> mapper.closePinhole(h, gw) },
-        gateway6, log = log,
+        gateway6, log = log, routed = routed,
     )
 
     private data class Key(val address: String, val protocol: MapProtocol, val port: Int)
@@ -45,6 +50,14 @@ class Ipv6Firewall(
         val want = addrs.flatMap { a -> ports.map { (p, port) -> Key(a.hostAddress.substringBefore('%'), p, port) to a } }.toMap()
         for ((k, h) in holes.entries.toList()) if (k !in want) { close(h, gateway6()); holes.remove(k) }
         failedUntil.keys.retainAll(want.keys)
+        // the holes already open keep their lease: a route lost for a moment closes nothing
+        if (want.isNotEmpty() && holes.isEmpty() && !routed()) {
+            failedUntil.clear() // tried at once when the route comes
+            val text = Texts.get("ipv6.noRoute")
+            if (status != text) log(text)
+            status = text
+            return
+        }
         val reasons = LinkedHashSet<String>()
         for ((k, addr) in want) {
             val have = holes[k]

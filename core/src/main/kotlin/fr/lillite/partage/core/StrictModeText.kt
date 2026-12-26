@@ -25,8 +25,11 @@ object StrictModeText {
     private const val ANDROID_10 = 29
 
 
-    /** Protocol and destination port of the first packet in a cleartext report. */
-    data class Packet(val protocol: String, val port: Int)
+    /**
+     * Protocol and destination port of the first packet in a cleartext report; [tracker] when it is a
+     * BitTorrent request to an HTTP tracker (DG-38): many public trackers have no HTTPS at all.
+     */
+    data class Packet(val protocol: String, val port: Int, val tracker: Boolean = false)
 
     private val DUMP_LINE = Regex("0x[0-9A-Fa-f]{8}((?: {1,3}[0-9A-Fa-f]{2}){1,16})")
 
@@ -34,7 +37,7 @@ object StrictModeText {
     fun packet(message: String?): Packet? {
         if (message == null) return null
         val bytes = DUMP_LINE.findAll(message).flatMap { m -> m.groupValues[1].trim().split(Regex(" +")).asSequence() }
-            .take(64).map { it.toInt(16) }.toList()
+            .take(HEAD_BYTES).map { it.toInt(16) }.toList()
         if (bytes.size < 20) return null
         val (proto, l4) = when (bytes[0] ushr 4) {
             4 -> bytes[9] to (bytes[0] and 0x0F) * 4
@@ -43,8 +46,19 @@ object StrictModeText {
         }
         if (bytes.size < l4 + 4) return null
         val port = (bytes[l4 + 2] shl 8) or bytes[l4 + 3]
-        return Packet(when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port)
+        return Packet(when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port, proto == 6 && isTrackerRequest(bytes, l4))
     }
+
+    /** « GET …announce?…info_hash=… » or the same with « scrape », in the TCP segment starting at [l4]. */
+    private fun isTrackerRequest(bytes: List<Int>, l4: Int): Boolean {
+        val data = l4 + ((bytes.getOrNull(l4 + 12) ?: return false) ushr 4) * 4
+        val text = bytes.drop(data).joinToString("") { it.toChar().toString() }.lineSequence().first()
+        return TRACKER_REQUEST.containsMatchIn(text)
+    }
+    private val TRACKER_REQUEST = Regex("^GET /\\S*(?:announce|scrape)\\S*[?&]info_hash=")
+
+    /** Enough for the headers and the start of a tracker request; the rest of the packet is not needed. */
+    private const val HEAD_BYTES = 512
 
     /**
      * The throttle's key: peers use random ports, so only well-known ports (DHT 6881, SSDP 1900,
@@ -52,13 +66,14 @@ object StrictModeText {
      */
     fun throttleKey(p: Packet?): String = when {
         p == null -> "?"
+        p.tracker -> "tracker"
         p.port in KNOWN_PORTS -> "${p.protocol}/${p.port}"
         else -> "${p.protocol}/autre"
     }
     private val KNOWN_PORTS = setOf(6881, 1900, 5351, 4661, 4662, 4665, 4672, 25401, 42069)
 
     /** True for plain web traffic, the one kind of cleartext worth fixing. */
-    fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS
+    fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS && !p.tracker
     private val WEB_PORTS = setOf(80, 8080)
 
     /** What a VM-policy violation means, in a few words, by its class name. */

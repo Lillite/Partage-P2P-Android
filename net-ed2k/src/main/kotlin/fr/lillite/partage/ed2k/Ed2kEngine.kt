@@ -18,6 +18,7 @@ import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.net.Loopback
 import fr.lillite.partage.core.net.MapMethod
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
@@ -1907,8 +1908,18 @@ class Ed2kEngine(
         }
     }
 
+    /**
+     * DG-35: a server's welcome draws banners with lines of dashes or blanks, and ServerInfoAlert says
+     * nothing of what it holds: neither goes to the log (the messages stay whole on the servers' screen).
+     */
+    private fun worthALine(a: Alert): Boolean = when (a) {
+        is SearchResultAlert, is org.dkf.jed2k.alert.ServerInfoAlert -> false
+        is org.dkf.jed2k.alert.ServerMessageAlert -> a.msg.any(Char::isLetterOrDigit)
+        else -> true
+    }
+
     private fun handleAlert(a: Alert) {
-        if (a !is SearchResultAlert) Journal.debug("jed2k") { a.javaClass.simpleName + " · " + a }
+        if (worthALine(a)) Journal.debug("jed2k") { a.javaClass.simpleName + " · " + a }
         when (a) {
             is SearchResultAlert -> results.tryEmit(a)
             is ServerConnectionAlert -> Unit
@@ -2366,7 +2377,7 @@ class Ed2kEngine(
             val on = c.enabled && c.host.isNotBlank() && c.port in 1..65535
             val addr = if (!on) null else runCatching { InetSocketAddress(InetAddress.getByName(c.host.trim()), c.port) }
                 .onFailure { Journal.w(TAG, "Proxy ${c.host} introuvable : connexions sortantes bloquées") }
-                .getOrElse { InetSocketAddress(InetAddress.getLoopbackAddress(), 9) }
+                .getOrElse { InetSocketAddress(Loopback.IPV4, 9) }
             s.proxyUser = c.user.takeIf { on && it.isNotEmpty() }
             s.proxyPass = c.password
             s.proxyLocalToo = c.localToo

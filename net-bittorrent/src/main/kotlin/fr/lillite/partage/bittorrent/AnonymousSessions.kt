@@ -173,6 +173,7 @@ internal class AnonymousSessions(
         s.addListener(filter)
         val params = SessionParams()
         params.settings = pack(base, socks, limits)
+        CaCertificates.install()
         s.start(params)
         // started while everything is paused (pause button, schedule, network rule): paused too
         if (paused) runCatching { s.pause() }

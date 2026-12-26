@@ -1947,7 +1947,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
 
     /** The BitTorrent download folder in use (the chosen one, or the default). */
-    fun btFolderPath(): String = engines.btFolder().absolutePath
+    fun btFolderPath(): String = engines.btDownloadDir.absolutePath
 
     /** LC-18: write speed of [dir] and advice compared with the internal memory, measured off the main thread. */
     suspend fun writeSpeed(dir: java.io.File): Pair<fr.lillite.partage.core.files.WriteSpeed.Result, String?> =

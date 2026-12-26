@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent.i2p
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.Loopback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,10 +32,10 @@ class SamUdpLink(
     private val trackerPort: Int = 0,
 ) : DatagramLink, I2pUdpTracker.Link, AutoCloseable {
     private val out = DatagramSocket()
-    val queryIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
-    val replyIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+    val queryIn = DatagramSocket(InetSocketAddress(Loopback.IPV4, 0))
+    val replyIn = DatagramSocket(InetSocketAddress(Loopback.IPV4, 0))
     /** UDP trackers: their raw replies (and any signed datagram sent to our tracker port). */
-    val trackerIn = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+    val trackerIn = DatagramSocket(InetSocketAddress(Loopback.IPV4, 0))
 
     override fun sendRepliable(dest: String, toPort: Int, payload: ByteArray) = send("q", dest, toPort, payload)
     override fun sendRaw(dest: String, toPort: Int, payload: ByteArray) = send("r", dest, toPort, payload)
