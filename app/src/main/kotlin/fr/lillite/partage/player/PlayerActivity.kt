@@ -38,6 +38,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.media.ExternalPlayers
+import fr.lillite.partage.core.media.PlayerMemory
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.core.media.Rotation
@@ -201,6 +202,11 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun load(r: PlayRequests.Request) {
+        // a heap already full: the posters and thumbnails of the screens behind make room for the video
+        if (PlayerMemory.tight(PlayerMemory.free(), Runtime.getRuntime().maxMemory())) {
+            @Suppress("DEPRECATION")
+            fr.lillite.partage.diag.DisplayCaches.trim(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+        }
         val p = PlaybackService.instance?.fresh(settings) ?: PlaybackService.current ?: return finish()
         PlayerSaver.saveNow(this)
         attach(p)
