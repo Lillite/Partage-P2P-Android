@@ -13,8 +13,10 @@ partage, share, seed, seeder
 pair, peer
 serveur, server
 chiffrement, cryptage, encryption, obfuscation
-journal, log, logs, trace
-plantage, crash
+journal, log, logs, trace, logcat
+plantage, crash, planté, fermeture forcée
+erreur, error, bug, bogue, anomalie, problème
+rapport, report, signalement, signaler
 batterie, battery, économie d'énergie
 données mobiles, mobile data, 4g, 5g, forfait
 wi-fi, wifi, wlan
@@ -31,8 +33,14 @@ kad, kademlia
 dht, mainline
 tracker, traqueur
 thème, theme, apparence, sombre, clair, dark, light
-langue, language, traduction
+langue, language, traduction, anglais, english, français, french
 sauvegarde, backup, export
 notification, alerte, alert
 statistique, stats, statistics
 santé, health
+espace, stockage, storage, espace disque
+corbeille, poubelle, trash
+verrou, verrouillage, lock, code pin, mot de passe, password
+mise à jour, update, nouvelle version, upgrade
+aide, help, guide, tutoriel
+historique, history
