@@ -1,0 +1,4 @@
+## 2026-12-26
+# Journal complet créé rapidement
+- Le fichier de diagnostic avec « Journal complet de l'appli » se crée en quelques secondes au lieu de plusieurs minutes, avec le même contenu et le même masquage des données privées.
+- La création continue si tu quittes la page ou tournes le téléphone, et la page affiche la partie en cours et la part du journal déjà lue.
