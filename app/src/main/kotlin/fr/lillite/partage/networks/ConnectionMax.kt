@@ -11,7 +11,8 @@ import fr.lillite.partage.bittorrent.BtSettings
  * stays: the ports, the interface or gateway typed in, the networks used, the IP version, the
  * UPnP lease of a box that refuses a duration. Nothing is lowered: a limit, a count of tries, a
  * delay or a lease the user raised keeps the higher of the two, and a socket buffer the user set
- * stays (0 = the system's). BitTorrent's profile becomes « Vitesse maximale », so that on mobile
+ * stays (0 = the system's). One exception, OPT-13: the time a BitTorrent peer has to answer goes
+ * back to the measured best, since a longer one is slower. BitTorrent's profile becomes « Vitesse maximale », so that on mobile
  * data the carrier's limit of connections still applies (Engines.torrentSettings).
  */
 object ConnectionMax {
@@ -66,7 +67,7 @@ object ConnectionMax {
             seedingOutgoingConnections = m.seedingOutgoingConnections, connectionsLimit = maxOf(b.connectionsLimit, m.connectionsLimit),
             connectionsPerTorrent = maxOf(b.connectionsPerTorrent, m.connectionsPerTorrent), uploadSlots = maxOf(b.uploadSlots, m.uploadSlots),
             uploadSlotsPerTorrent = maxOf(b.uploadSlotsPerTorrent, m.uploadSlotsPerTorrent),
-            connectionsPerSecond = maxOf(b.connectionsPerSecond, m.connectionsPerSecond), peerConnectTimeout = maxOf(b.peerConnectTimeout, m.peerConnectTimeout),
+            connectionsPerSecond = maxOf(b.connectionsPerSecond, m.connectionsPerSecond), peerConnectTimeout = m.peerConnectTimeout,
             torrentConnectBoost = maxOf(b.torrentConnectBoost, m.torrentConnectBoost),
             peerTimeout = maxOf(b.peerTimeout, m.peerTimeout), requestTimeout = maxOf(b.requestTimeout, m.requestTimeout), multipleConnectionsPerIp = m.multipleConnectionsPerIp,
             blockPrivilegedPorts = m.blockPrivilegedPorts, socketSendBufferKiB = ownBuffer(b.socketSendBufferKiB, m.socketSendBufferKiB),
@@ -74,7 +75,7 @@ object ConnectionMax {
             listenQueueSize = maxOf(b.listenQueueSize, m.listenQueueSize), natpmpLeaseSeconds = maxOf(b.natpmpLeaseSeconds, m.natpmpLeaseSeconds),
             upnpIgnoreNonRouters = m.upnpIgnoreNonRouters, maxFailcount = maxOf(b.maxFailcount, m.maxFailcount), minReconnectSeconds = m.minReconnectSeconds,
             handshakeTimeout = maxOf(b.handshakeTimeout, m.handshakeTimeout), inactivityTimeout = maxOf(b.inactivityTimeout, m.inactivityTimeout), closeRedundantConnections = m.closeRedundantConnections,
-            smoothConnects = m.smoothConnects, utpConnectTimeoutMs = maxOf(b.utpConnectTimeoutMs, m.utpConnectTimeoutMs),
+            smoothConnects = m.smoothConnects, utpConnectTimeoutMs = m.utpConnectTimeoutMs,
             utpSynResends = maxOf(b.utpSynResends, m.utpSynResends),
             maxRetryPortBind = maxOf(b.maxRetryPortBind, m.maxRetryPortBind), listenSystemPortFallback = m.listenSystemPortFallback,
         )

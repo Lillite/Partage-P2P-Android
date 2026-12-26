@@ -1,0 +1,6 @@
+## 2026-12-26
+# Téléchargements plus rapides
+- BitTorrent : un pair qui ne répond pas libère sa place en 6 secondes. Un délai de connexion réglé très long (jusqu'à 2 minutes) ralentissait beaucoup les téléchargements : il est ramené une fois à 6 secondes, et reste modifiable.
+- BitTorrent : la limite d'envoi automatique ne se resserre plus à tort quand c'est votre propre téléchargement qui remplit la connexion.
+- eMule : chaque source envoie sans temps mort entre deux blocs, et aucune source n'est perdue quand elles sont très nombreuses.
+- eMule : au redémarrage, tous les blocs déjà enregistrés sont repris au lieu d'être en partie téléchargés de nouveau.

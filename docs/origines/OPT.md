@@ -1,6 +1,6 @@
 # Famille OPT de docs/ORIGINES.md
 
-Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026).
+Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026), puis OPT-12 et OPT-13 (vitesse de réception, 26 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -15,3 +15,5 @@
 | OPT-9 |Redémarrage à chaud : état de session enregistré toutes les 10 min | Transmission (dht.dat), rqbit | — | Transmission, rqbit | — | dht | net-bittorrent + libtorrent 2.1.3 | Combine : Transmission + rqbit | Réimplémentation | Fait, PR 20 (RestartTest) |
 | OPT-10 |Reprise sans revérification après arrêt brutal | rqbit (fastresume), Transmission | — | Transmission, rqbit | — | — | net-bittorrent + libtorrent 2.1.3 | Combine : Transmission + rqbit | Réimplémentation | Fait, PR 20 (RestartTest) |
 | OPT-11 |Web seeds en parallèle par morceaux | aria2 | — | aria2 | — | — | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Mesuré, PR 20 : réglage existant (3) déjà au maximum utile |
+| OPT-12 |Limite d'envoi automatique : ne plus réduire l'envoi quand c'est la réception qui remplit la ligne (l'envoi baisse, le délai reste) | Nouveau (conçu pour Partage P2P) | — | — | — | DHT | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait, PR 364 (AutoUploadTest) : envoi gardé à 95 % au lieu de tomber à 16-24 Kio/s |
+| OPT-13 |Délais de connexion courts : un pair muet rend sa place en 6 s, 1,5 s pour le premier paquet uTP ; réglages enregistrés déplacés une fois ; départ jamais remis à zéro au-delà de 255 pairs | Nouveau (conçu pour Partage P2P) | — | — | — | uTP | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait, PR 364 (DelaisConnexionTest) : 400 sources et 1 000 pairs muets, 11,1 (120 s) et 12,9 (10 s) → 15,4 Mio/s |

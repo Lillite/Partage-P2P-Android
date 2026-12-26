@@ -104,7 +104,13 @@ data class BtSettings(
     val uploadSlots: Int = 20,
     val uploadSlotsPerTorrent: Int = 8,
     val connectionsPerSecond: Int = 30,
-    val peerConnectTimeout: Int = 10,
+    /**
+     * Seconds a peer has to answer. Most known peers are gone and never answer: each holds a slot
+     * that long, so shorter is faster. Measured (OPT-13, 400 sources and 1,000 silent peers, 30 s):
+     * 120 s → 11.1 MiB/s, 10 s and 3 s for the first µTP packet → 12.9, 6 s and 1.5 s → 15.4.
+     * 6 s still leaves three tries of TCP's own (at 0, 1 and 3 s).
+     */
+    val peerConnectTimeout: Int = CONNECT_SECONDS,
     /**
      * Peers contacted at once when a torrent starts, beyond the per-second pace; best equal to
      * [connectionsPerTorrent] (everyone known is tried at once). Measured (StartTest, 200 dead
@@ -151,8 +157,8 @@ data class BtSettings(
     val closeRedundantConnections: Boolean = true,
     /** New connections spread over time rather than in bursts (gentler on the box). */
     val smoothConnects: Boolean = true,
-    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000). */
-    val utpConnectTimeoutMs: Int = 3000,
+    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000), then TCP is tried: see [peerConnectTimeout]. */
+    val utpConnectTimeoutMs: Int = UTP_CONNECT_MS,
     /** Times the first µTP packet is sent again before giving up (libtorrent: 2). */
     val utpSynResends: Int = 2,
     /** Peers kept for a paused torrent; 0 = a quarter of the active list (as before). Never fewer by default. */
@@ -508,6 +514,8 @@ data class BtSettings(
     val alertQueueSize: Int = 5000,
     /** [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). */
     val activeRev: Int = 0,
+    /** [CONNECT_REV] once the connection delays saved before were moved (OPT-13, [withFasterConnects]). */
+    val connectRev: Int = 0,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
     /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
@@ -529,7 +537,19 @@ data class BtSettings(
             dhtSearchBranching = base.dhtSearchBranching, dhtAggressiveLookups = base.dhtAggressiveLookups,
             multipleConnectionsPerIp = base.multipleConnectionsPerIp, boostBelowPeers = base.boostBelowPeers,
             dhtIndexer = base.dhtIndexer, dhtIndexerOnMobile = base.dhtIndexerOnMobile,
+        ).withConnectDelaysOf(p, base, from = profile)
+    }
+
+    /** A poor link needs its longer connection delays (OPT-13) and gives them back when left; the other profiles keep the user's. */
+    private fun withConnectDelaysOf(p: BtProfile, base: BtSettings, from: BtProfile): BtSettings = when {
+        p == BtProfile.POOR_LINK -> copy(
+            peerConnectTimeout = maxOf(peerConnectTimeout, base.peerConnectTimeout), utpConnectTimeoutMs = maxOf(utpConnectTimeoutMs, base.utpConnectTimeoutMs),
         )
+        from == BtProfile.POOR_LINK -> copy(
+            peerConnectTimeout = if (peerConnectTimeout in setOf(10, 20)) base.peerConnectTimeout else peerConnectTimeout,
+            utpConnectTimeoutMs = if (utpConnectTimeoutMs == 3000) base.utpConnectTimeoutMs else utpConnectTimeoutMs,
+        )
+        else -> this
     }
 
     /**
@@ -564,6 +584,21 @@ data class BtSettings(
             boostBelowPeers = m(boostBelowPeers, { it.boostBelowPeers }, n.boostBelowPeers),
             dhtIndexer = m(dhtIndexer, { it.dhtIndexer }, n.dhtIndexer),
             dhtIndexerOnMobile = m(dhtIndexerOnMobile, { it.dhtIndexerOnMobile }, n.dhtIndexerOnMobile),
+        )
+    }
+
+    /**
+     * OPT-13: connection delays saved before, moved once: the old defaults, and a delay over
+     * [CONNECT_SECONDS_LONG] whoever set it (« plus haut » looked like more, and every silent peer
+     * held its slot up to two minutes). Set again afterwards, it stays. « Connexion faible » keeps its own.
+     */
+    fun withFasterConnects(): BtSettings {
+        if (connectRev >= CONNECT_REV) return this
+        if (profile == BtProfile.POOR_LINK) return copy(connectRev = CONNECT_REV)
+        return copy(
+            peerConnectTimeout = if (peerConnectTimeout == 10 || peerConnectTimeout > CONNECT_SECONDS_LONG) CONNECT_SECONDS else peerConnectTimeout,
+            utpConnectTimeoutMs = if (utpConnectTimeoutMs == 3000) UTP_CONNECT_MS else utpConnectTimeoutMs,
+            connectRev = CONNECT_REV,
         )
     }
 
@@ -626,7 +661,8 @@ data class BtSettings(
         i(int_types.connections_limit, connectionsLimit)
         i(int_types.unchoke_slots_limit, uploadSlots)
         i(int_types.connection_speed, connectionsPerSecond)
-        i(int_types.torrent_connect_boost, torrentConnectBoost)
+        // libtorrent keeps it in one byte: 256 became 0 and 500 became 244
+        i(int_types.torrent_connect_boost, torrentConnectBoost.coerceIn(0, 255))
         i(int_types.peer_connect_timeout, peerConnectTimeout)
         i(int_types.peer_timeout, peerTimeout)
         i(int_types.request_timeout, requestTimeout)
@@ -855,6 +891,14 @@ data class BtSettings(
             "router.bittorrent.cloud:42069",
         )
 
+        /** OPT-13: default seconds for a peer to answer, and milliseconds for its first µTP packet. */
+        const val CONNECT_SECONDS = 6
+        const val UTP_CONNECT_MS = 1500
+
+        /** Past this, a delay is not patience for a slow peer but slots held by the silent ones. */
+        const val CONNECT_SECONDS_LONG = 20
+        const val CONNECT_REV = 1
+
         /** Routers added to [DHT_ROUTERS] on 9 Dec. 2026: given to settings saved before. */
         val DHT_ROUTERS_ADDED_DEC_2026 = listOf("router.silotis.us:6881", "dht.anacrolix.link:42069", "router.bittorrent.cloud:42069")
 
@@ -874,7 +918,7 @@ data class BtSettings(
         )
 
         /** The preset of [p], its active limits raised to the phone's measured safe value (RS-92, [ActiveLimits.raised]). */
-        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p))
+        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p)).copy(connectRev = CONNECT_REV)
 
         /** The preset of [p] as shipped before RS-92: fixed active limits, for [withMeasuredActive]. */
         fun presetBeforeRs92(p: BtProfile): BtSettings = when (p) {
@@ -908,7 +952,7 @@ data class BtSettings(
                 connectionsPerSecond = 8, torrentConnectBoost = 30, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
                 maxOutRequestQueue = 300, maxPeerlistSize = 2000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 256, filePoolSize = 40, dhtSearchBranching = 5,
-                peerConnectTimeout = 20, requestTimeout = 60, peerTimeout = 240,
+                peerConnectTimeout = 20, utpConnectTimeoutMs = 3000, requestTimeout = 60, peerTimeout = 240,
             )
         }
     }

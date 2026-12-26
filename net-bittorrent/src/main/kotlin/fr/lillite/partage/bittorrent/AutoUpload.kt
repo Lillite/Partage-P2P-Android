@@ -10,6 +10,12 @@ package fr.lillite.partage.bittorrent
  * The idle-line delay (the baseline) comes from moments when little is sent. When there has
  * been none for a while, a short probe holds the upload at [floor] for a few seconds to get one.
  *
+ * The same delay also climbs when it is the download that fills the line (or the Wi-Fi): lowering
+ * the upload then changes nothing. When the upload fell and the delay did not follow while a
+ * download runs, the cut is undone and the controller stands aside for a while ([HOLD_MS], doubled
+ * each time in a row up to [HOLD_MAX_MS], ended with the download): sending less gains nothing and the peers that answer
+ * tit for tat would send less too.
+ *
  * It only limits what we send to the point where the line stops choking and never goes below
  * [floor], so sharing goes on. Times are in milliseconds, rates in bytes per second.
  */
@@ -33,6 +39,19 @@ class AutoUpload(
     private var probeUntil = 0L
     private var limitBeforeProbe = 0
 
+    /** One reading taken while the line is choked: what was sent, the extra delay, the limit before it was lowered. */
+    private class Choked(val upload: Int, val extra: Int, val limitBefore: Int)
+
+    private val choked = ArrayDeque<Choked>()
+    private var holdUntil = 0L
+    private var holdExtra = 0
+    private var holdMs = HOLD_MS
+    private var slowDownloads = 0
+    private var atFloor = 0
+
+    /** The delay is not ours: the limit is not lowered until this ends (or the delay climbs further). */
+    val holding: Boolean get() = holdUntil != 0L
+
     /** Whether a probe is holding the upload down right now. */
     val probing: Boolean get() = probeUntil != 0L
 
@@ -41,9 +60,10 @@ class AutoUpload(
 
     /**
      * One step, every couple of seconds. [rtt] is the median of the latest pings (null if none
-     * came back), [upload] what is being sent now. Returns the limit to apply (0 = none).
+     * came back), [upload] what is being sent now, [download] what is being
+     * received. Returns the limit to apply (0 = none).
      */
-    fun step(now: Long, rtt: Int?, upload: Int): Int {
+    fun step(now: Long, rtt: Int?, upload: Int, download: Int = 0): Int {
         while (quiet.isNotEmpty() && now - quiet.first().first > BASELINE_WINDOW_MS) quiet.removeFirst()
         if (probing) {
             // The queue needs a moment to drain; the end of the probe gives the idle delay.
@@ -62,14 +82,33 @@ class AutoUpload(
             return applied
         }
         val extra = rtt - base
+        // a few readings in a row: one slow moment does not end the download
+        slowDownloads = if (download < DOWNLOADING) slowDownloads + 1 else 0
+        if (holding && (now >= holdUntil || extra > holdExtra + 2 * highDelta || slowDownloads >= 3)) holdUntil = 0
+        atFloor = if (!holding && extra > highDelta && limit == floor && download >= DOWNLOADING) atFloor + 1 else 0
+        if (extra <= highDelta) {
+            choked.clear()
+            if (!holding) holdMs = HOLD_MS
+        } else if (!holding) {
+            choked.addLast(Choked(upload, extra, limit))
+            // At the floor for a minute and the line still chokes: sending less cannot help either.
+            if (notOurs(download) || atFloor >= FLOOR_STEPS) {
+                if (atFloor < FLOOR_STEPS) limit = choked.first().limitBefore
+                holdExtra = extra; holdUntil = now + holdMs; holdMs = minOf(holdMs * 2, HOLD_MAX_MS)
+                choked.clear(); atFloor = 0; lastChange = now
+                return applied
+            }
+            if (choked.size > CHOKED_STEPS) choked.removeFirst()
+        }
+        val free = if (holding) holdExtra + lowDelta else lowDelta
         when {
-            extra > highDelta && upload > floor -> {
+            extra > highDelta && upload > floor && !holding -> {
                 // Queue filling: below what actually got out, so the queue drains.
                 val from = if (limit == 0) upload else minOf(limit, maxOf(upload, floor))
                 limit = maxOf(floor, (from * 0.8).toInt())
                 lastChange = now
             }
-            limit != 0 && extra < lowDelta && upload >= limit * 0.8 && now - lastChange >= RAISE_EVERY_MS -> {
+            limit != 0 && extra < free && upload >= limit * 0.8 && now - lastChange >= RAISE_EVERY_MS -> {
                 // Free line and we use what we have: try a little more.
                 limit = (limit * 1.1).toInt() + 2 * 1024
                 lastChange = now
@@ -78,12 +117,33 @@ class AutoUpload(
         return applied
     }
 
+    /** [CHOKED_STEPS] steps ago more was sent and the delay was about the same, while we download: the upload does not make it. */
+    private fun notOurs(download: Int): Boolean {
+        if (choked.size <= CHOKED_STEPS || download < DOWNLOADING) return false
+        val then = choked.first(); val last = choked.last()
+        return last.upload <= then.upload * 0.7 && last.extra > then.extra * 0.7
+    }
+
     /** Back to no limit (option turned off, network changed: the new line is another story). */
-    fun reset() { limit = 0; quiet.clear(); lastChange = 0; probeUntil = 0; baseline = null }
+    fun reset() {
+        limit = 0; quiet.clear(); lastChange = 0; probeUntil = 0; baseline = null
+        choked.clear(); holdUntil = 0; holdMs = HOLD_MS; slowDownloads = 0; atFloor = 0
+    }
 
     companion object {
         const val BASELINE_WINDOW_MS = 10 * 60_000L
         const val RAISE_EVERY_MS = 6_000L
         const val PROBE_MS = 8_000L
+
+        /** Steps of 2 s between the two readings compared: enough for a modem's queue of 2 s to drain. */
+        const val CHOKED_STEPS = 6
+
+        /** Steps spent at the floor, the line still choked by a download, before trying more again. */
+        const val FLOOR_STEPS = 30
+
+        /** Bytes per second from which a download may be what fills the line. */
+        const val DOWNLOADING = 64 * 1024
+        const val HOLD_MS = 60_000L
+        const val HOLD_MAX_MS = 10 * 60_000L
     }
 }

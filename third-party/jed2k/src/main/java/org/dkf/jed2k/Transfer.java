@@ -2,6 +2,7 @@ package org.dkf.jed2k;
 
 import org.dkf.jed2k.alert.*;
 import org.dkf.jed2k.data.PieceBlock;
+import org.dkf.jed2k.disk.AsyncHash;
 import org.dkf.jed2k.disk.AsyncRelease;
 import org.dkf.jed2k.disk.AsyncRestore;
 import org.dkf.jed2k.disk.PieceManager;
@@ -92,7 +93,10 @@ public class Transfer {
 
     private TransferStatus.TransferState state = TransferStatus.TransferState.LOADING_RESUME_DATA;
 
-    private PieceBlock lastResumeBlock = null;
+    /** Blocks received before the restart: those whose reading back has not started, and all those not done. */
+    private final ArrayDeque<PieceBlock> toRestore = new ArrayDeque<PieceBlock>();
+    private final LinkedHashSet<PieceBlock> restoring = new LinkedHashSet<PieceBlock>();
+    private boolean restoreFailed = false;
 
     private SpeedMonitor speedMon = new SpeedMonitor(30);
 
@@ -124,7 +128,7 @@ public class Transfer {
         // create piece picker always now
         picker = new PiecePicker(numPieces, blocksInLastPiece);
         policy = new Policy(this);
-        pm = new PieceManager(atp.getHandler(), numPieces, blocksInLastPiece);
+        pm = new PieceManager(atp.getHandler(), numPieces, blocksInLastPiece, s.heldBlocks);
 
         if (atp.resumeData.haveData()) {
             restore(atp.resumeData.getData());
@@ -165,37 +169,66 @@ public class Transfer {
             if (rd.pieces.getBit(i)) picker.restoreHave(i);
         }
 
+        // every block is taken out of the picker now: none is asked again while it waits its turn
         for(final PieceBlock b: rd.downloadedBlocks) {
-            // allouer d'abord : le picker ne change qu'après une allocation réussie
-            ByteBuffer buffer = null;
-            try {
-                buffer = session.allocatePoolBuffer();
-            } catch(JED2KException e) {
-                log.warn("[transfer] restore stopped, no buffer for block {}: {}", b, e.toString());
-            }
-
-            if (buffer == null) {
-                log.warn("{} have no enough buffers to restore transfer {} "
-                        , session.getBufferPool()
-                        , b);
-                // blocs restants re-téléchargés plus tard
-                if (lastResumeBlock == null) setState(TransferStatus.TransferState.DOWNLOADING);
-                break;
-            }
-
+            if (picker.havePiece(b.pieceIndex) || !restoring.add(b)) continue;
             picker.downloadPiece(b.pieceIndex);
-            setState(TransferStatus.TransferState.LOADING_RESUME_DATA);
-            lastResumeBlock = b;
-            asyncRestoreBlock(b, buffer);
-            //aioFutures.addLast(session.submitDiskTask(new AsyncRestore(this, b, size, buffer)));
-
+            picker.markAsWriting(b);
+            toRestore.add(b);
         }
+        if (toRestore.isEmpty()) setState(TransferStatus.TransferState.DOWNLOADING);
+        else setState(TransferStatus.TransferState.LOADING_RESUME_DATA);
+        restoreNext();
 
         if (isFinished()) {
             // for finished transfers no need to save resume data
             setState(TransferStatus.TransferState.FINISHED);
             needSaveResumeData = false;
         }
+    }
+
+    /**
+     * Reads the blocks already received back from the file, as many at once as there are buffers;
+     * called again as buffers come back. Blocks past the pool's size used to be dropped and
+     * downloaded again.
+     */
+    private void restoreNext() {
+        // the file could not be read (card taken out...): the rest waits, still known, until the user resumes
+        if (abort || (restoreFailed && pause)) return;
+        restoreFailed = false;
+        while (!toRestore.isEmpty() && session.hasPoolBuffer()) {
+            ByteBuffer buffer;
+            try {
+                buffer = session.allocatePoolBuffer();
+            } catch(JED2KException e) {
+                log.warn("[transfer] restore waits, no buffer: {}", e.toString());
+                return;
+            }
+            asyncRestoreBlock(toRestore.poll(), buffer);
+        }
+    }
+
+    /** The file ends before [last]: the blocks after it are not there either, they are downloaded again. */
+    private void forgetRestoreAfter(final PieceBlock last) {
+        for (Iterator<PieceBlock> it = toRestore.iterator(); it.hasNext(); ) {
+            PieceBlock b = it.next();
+            if (b.compareTo(last) < 0) continue;
+            it.remove();
+            restoring.remove(b);
+            picker.abortDownload(b, null);
+        }
+    }
+
+    /** Some block of this piece was received before the restart and is not read back yet. */
+    private boolean isRestoring(int pieceIndex) {
+        for (PieceBlock b : restoring) if (b.pieceIndex == pieceIndex) return true;
+        return false;
+    }
+
+    /** Hashes a piece whose blocks all came, unless some still have to be read back (it follows then). */
+    void hashWhenRestored(int pieceIndex) {
+        if (abort) return; // removed meanwhile: its file is closed
+        if (!isRestoring(pieceIndex)) session.submitDiskTask(new AsyncHash(this, pieceIndex));
     }
 
     public Hash getHash() {
@@ -436,6 +469,8 @@ public class Transfer {
     }
 
 	void secondTick(final Statistics accumulator, long tickIntervalMS) {
+        // other transfers may have held every buffer
+        restoreNext();
 
         if (!isPaused() && !isAborted() && !isFinished()) {
             // eMule's pace (SERVERREASKTIME, 800 s): a server is asked again for a file every
@@ -653,16 +688,17 @@ public class Transfer {
         session.pushAlert(new TransferFinishedAlert(getHash()));
     }
 
+    public void returnBuffers(final List<ByteBuffer> buffers) {
+        for (ByteBuffer buffer : buffers) session.getBufferPool().deallocate(buffer, Time.currentTime());
+    }
+
     public void onBlockWriteCompleted(final PieceBlock b, final List<ByteBuffer> buffers, final BaseErrorCode ec) {
         log.debug("block {} write completed: {} free buffers: {}",
                 b, ec, (buffers!=null)?buffers.size():0);
 
         // return buffers to pool
         if (buffers != null) {
-            for (ByteBuffer buffer : buffers) {
-                session.getBufferPool().deallocate(buffer, Time.currentTime());
-            }
-
+            returnBuffers(buffers);
             buffers.clear();
         }
 
@@ -675,10 +711,14 @@ public class Transfer {
             pause();
         }
 
-        // reached last piece block from resume data, switch state
-        if (lastResumeBlock != null && lastResumeBlock.equals(b)) {
-            setState(TransferStatus.TransferState.DOWNLOADING);
+        if (restoring.remove(b)) {
+            if (ec == ErrorCode.END_OF_STREAM) forgetRestoreAfter(b); // shorter file: the rest is not in it
+            else if (ec != ErrorCode.NO_ERROR) restoreFailed = true;
+            if (ec == ErrorCode.NO_ERROR && picker.isPieceFinished(b.pieceIndex)) hashWhenRestored(b.pieceIndex);
+            // last block from resume data, switch state
+            if (restoring.isEmpty()) setState(TransferStatus.TransferState.DOWNLOADING);
         }
+        restoreNext();
     }
 
     public void onPieceHashCompleted(final int pieceIndex, final Hash hash) {
@@ -719,9 +759,7 @@ public class Transfer {
                 , deleteFile?"delete":"save");
 
 
-        for (ByteBuffer buffer : buffers) {
-            session.getBufferPool().deallocate(buffer, Time.currentTime());
-        }
+        returnBuffers(buffers);
 
         log.debug("buffers status: {}", session.getBufferPool().toString());
     }
@@ -746,7 +784,8 @@ public class Transfer {
             for(final DownloadingPiece dp: downloadingQueue) {
                 if (aichPending.contains(dp.pieceIndex)) continue; // corrupt: download again after a restart
                 for(int j = 0; j < dp.getBlocksCount(); ++j) {
-                    if (dp.isFinished(j)) trd.downloadedBlocks.add(new PieceBlock(dp.pieceIndex, j));
+                    PieceBlock b = new PieceBlock(dp.pieceIndex, j);
+                    if (dp.isFinished(j) || restoring.contains(b)) trd.downloadedBlocks.add(b);
                 }
             }
         }

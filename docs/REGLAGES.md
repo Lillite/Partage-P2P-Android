@@ -439,7 +439,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `uploadSlots` | `Int` | `20` | Envois simultanés max. (tous) | Nombre de pairs à qui on envoie en même temps. |
 | `uploadSlotsPerTorrent` | `Int` | `8` | Envois simultanés max. par torrent | — |
 | `connectionsPerSecond` | `Int` | `30` | Nouvelles connexions par seconde | Vitesse à laquelle on contacte de nouveaux pairs. |
-| `peerConnectTimeout` | `Int` | `10` | Délai de connexion | Temps laissé à un pair pour répondre avant de l'abandonner. |
+| `peerConnectTimeout` | `Int` | `CONNECT_SECONDS` | Délai de connexion | Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. 6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement. |
 | `torrentConnectBoost` | `Int` | `200` | Pairs contactés au démarrage | Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent. |
 | `peerTimeout` | `Int` | `120` | Délai d'inactivité d'un pair | — |
 | `requestTimeout` | `Int` | `30` | Délai d'une requête de pièce | — |
@@ -461,7 +461,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `inactivityTimeout` | `Int` | `600` | Délai sans intérêt mutuel | Temps sans rien à échanger avant de libérer la place d'un pair. |
 | `closeRedundantConnections` | `Boolean` | `true` | Fermer les connexions inutiles | Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile. |
 | `smoothConnects` | `Boolean` | `true` | Connexions étalées | Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box. |
-| `utpConnectTimeoutMs` | `Int` | `3000` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande. |
+| `utpConnectTimeoutMs` | `Int` | `UTP_CONNECT_MS` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide. |
 | `utpSynResends` | `Int` | `2` | µTP : renvois du premier paquet | Nombre de nouveaux envois de la première demande µTP avant d'abandonner. |
 | `pausedPeerlistSize` | `Int` | `0` | Pairs gardés pour un torrent en pause | Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif. |
 | `maxRetryPortBind` | `Int` | `10` | Ports essayés si le port est pris | Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés. |
@@ -640,6 +640,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | **Fin LH-13 à LH-18** | | | | |
 | `activeRev` | `Int` | `0` | — | [ActiveLimits.ACTIVE_REV] once the active limits were moved to this phone's measured safe value (RS-92, [withMeasuredActive]). |
+| `connectRev` | `Int` | `0` | — | [CONNECT_REV] once the connection delays saved before were moved (OPT-13, [withFasterConnects]). |
 | `rawOverrides` | `Map<String, String>` | `emptyMap()` | — | Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. |
 | `organize` | `BtOrganizeSettings` | `BtOrganizeSettings()` | — | Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). |
 | `automation` | `BtAutomationSettings` | `BtAutomationSettings()` | — | Lot 3b: trackers, rates, planning, automation and security (Réglages › BitTorrent › Automatisation, Débits avancés, Sécurité). |
@@ -1098,3 +1099,4 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
+| `utpConnectTimeoutMs` | — | — | — | — | `3000` |

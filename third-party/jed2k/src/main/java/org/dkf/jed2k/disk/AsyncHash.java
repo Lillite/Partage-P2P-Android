@@ -17,6 +17,6 @@ public class AsyncHash extends TransferCallable<AsyncOperationResult> {
     @Override
     public AsyncOperationResult call() throws Exception {
         Hash h = getTransfer().getPieceManager().hashPiece(pieceIndex);
-        return new AsyncHashResult(h, getTransfer(), pieceIndex);
+        return new AsyncHashResult(h, getTransfer(), pieceIndex, getTransfer().getPieceManager().takeLeftover());
     }
 }

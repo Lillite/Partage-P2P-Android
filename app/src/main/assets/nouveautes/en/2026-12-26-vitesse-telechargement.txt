@@ -1,0 +1,6 @@
+## 2026-12-26
+# Faster downloads
+- BitTorrent: a peer that does not answer gives its slot back within 6 seconds. A very long connection timeout (up to 2 minutes) slowed downloads down a lot: it is set back to 6 seconds once, and can still be changed.
+- BitTorrent: the automatic upload limit no longer tightens by mistake when your own download is what fills the connection.
+- eMule: each source sends without a pause between two blocks, and no source is lost when there are very many.
+- eMule: after a restart, every block already saved is kept, instead of part of them being downloaded again.

@@ -2350,7 +2350,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
         // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
         val saved = prefs.settings.value.bt ?: run {
-            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = ActiveLimits.ACTIVE_REV)
+            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = ActiveLimits.ACTIVE_REV, connectRev = BtSettings.CONNECT_REV)
             // a real new install only: settings imported or reset without BitTorrent keep their own sources
             prefs.update { s ->
                 when {
@@ -2361,8 +2361,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             return prefs.settings.value.bt ?: preset
         }
-        return saved.withMeasuredActive().also { moved ->
-            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
+        return saved.withMeasuredActive().withFasterConnects().also { moved ->
+            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()?.withFasterConnects()) }
         }
     }
 
