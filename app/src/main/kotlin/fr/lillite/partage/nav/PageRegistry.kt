@@ -125,26 +125,33 @@ object PageRegistry {
         add(
             route(
                 "sante", "Centre de santé", Place(S),
-                keywords = listOf("santé", "état", "réparer", "tout réparer", "ports", "vpn", "batterie", "autorisations", "problème", "ça marche pas"),
+                keywords = listOf(
+                    "santé", "état", "réparer", "tout réparer", "ports", "vpn", "batterie", "autorisations", "problème", "ça marche pas",
+                    "diagnostic", "ça ne marche pas",
+                ),
             ),
         )
         add(
             route(
                 "keepalive", "Garder l'appli active", Place(Host.HEALTH, "Diagnostic"),
-                keywords = listOf("écran éteint", "optimisation", "batterie", "arrière-plan", "l'appli s'arrête", "tuée en arrière-plan", "optimisation de la batterie", "diagnostic", "ça ne marche pas"),
+                keywords = listOf("écran éteint", "optimisation", "batterie", "arrière-plan", "l'appli s'arrête", "tuée en arrière-plan", "optimisation de la batterie"),
             ),
         )
         // JD-2: one page, opened by its own key and by the keys of the four pages it gathers
         add(
             route(
                 "diagnostic", "Journal, plantages et rapports", Place(Host.HEALTH, "Diagnostic"),
-                aliases = setOf("journal", "crashes", "health", "bug"), keywords = listOf("journal", "plantage", "bug", "santé", "rapport", "logs"),
+                aliases = setOf("journal", "crashes", "health", "bug"),
+                keywords = listOf(
+                    "journal", "plantage", "bug", "santé", "rapport", "logs", "journaux", "crash", "erreur", "logcat", "rapport de plantage",
+                    "signaler un problème", "anomalie", "débogage", "debug",
+                ),
             ),
         )
         add(
             route(
                 "update", "Mises à jour", Place(S),
-                keywords = listOf("version", "installer", "journaux", "crash", "erreur", "logcat", "rapport de plantage", "signaler un problème", "anomalie", "débogage", "debug", "nouvelle version", "apk", "mettre à jour"),
+                keywords = listOf("version", "installer", "nouvelle version", "apk", "mettre à jour"),
             ),
         )
         add(route("news", "Nouveautés", Place(S), keywords = listOf("quoi de neuf", "versions", "changements", "nouvelle version")))
@@ -166,7 +173,7 @@ object PageRegistry {
         )
         // OA-62: eMule › Outils, its health page and its assistant (dialogs of the sub-tab)
         add(route("emule-outils", "Outils eMule", Place(EM, "Outils"), keywords = listOf("état d'emule", "santé", "assistant emule", "revoir l'assistant", "correction")))
-        add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api", "identifiants", "login", "connexion au tracker")))
+        add(route("privatetrackers", "Trackers privés", Place(S), Place(Host.SEARCH, "Sites › Comptes"), keywords = listOf("compte", "passkey", "clé api", "identifiants", "connexion au tracker")))
         // OA-23: the search sources of « Réseaux et sources », in the search settings (Tous les réseaux opens them)
         add(
             route(

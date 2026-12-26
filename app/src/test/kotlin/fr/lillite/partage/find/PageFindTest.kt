@@ -68,7 +68,7 @@ class PageFindTest {
         "journal" to "diagnostic", "journaux" to "diagnostic", "log" to "diagnostic", "logs" to "diagnostic",
         "plantage" to "diagnostic", "plantages" to "diagnostic", "crash" to "diagnostic", "bug" to "diagnostic",
         "bugs" to "diagnostic", "erreur" to "diagnostic", "rapport de plantage" to "diagnostic", "jounral" to "diagnostic",
-        "plantge" to "diagnostic", "Journal des plantages" to "diagnostic", "signaler un bug" to "diagnostic",
+        "plantge" to "diagnostic", "Journal des plantages" to "diagnostic", "signaler un bug" to "diagnostic", "debug" to "diagnostic", "logcat" to "diagnostic",
         "langue" to "display", "anglais" to "display", "thème sombre" to "display", "police" to "display",
         "mot de passe" to "protection", "code pin" to "protection", "verrou" to "protection",
         "mise à jour" to "update", "mises a jour" to "update", "nouvelle version" to "update",
@@ -89,20 +89,27 @@ class PageFindTest {
     @Test fun theWordsOfEverydayFindTheirPageAmongTheFirstLines() {
         val missed = everyday.filter { (w, page) -> page !in found(w, 5) }.map { (w, page) -> "« $w » -> $page, trouvé : ${found(w, 5)}" }
         assertTrue("Mots courants sans leur page :\n" + missed.joinToString("\n"), missed.isEmpty())
+        // and the words of the journal lead to it, not to an unrelated page
+        listOf("journal", "crash", "plantage", "erreur", "debug").forEach { w -> assertTrue("« $w » : ${found(w, 5)}", "update" !in found(w, 5) && found(w, 5).first() == "diagnostic") }
     }
 
     @Test fun theOtherSearchFieldsFindThePagesToo() {
         val main = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
         val settings = File(main, "fr/lillite/partage/ui/SettingsScreen.kt").readText()
         // Réglages and BitTorrent › Réglages list the pages found by the same index, at their single place
-        assertTrue(settings.substringAfter("private fun Home(").substringBefore("\n}\n").contains("fr.lillite.partage.find.PageFind.search(it, query)"))
-        assertTrue(settings.substringAfter("fun BtSettingsHome(").substringBefore("\n}\n").contains("fr.lillite.partage.find.PageFind.search(it, typed)"))
+        assertTrue(settings.substringAfter("private fun Home(").substringBefore("\n}\n").contains("fr.lillite.partage.find.PageFind.search(it, query)") &&
+            settings.substringAfter("private fun Home(").substringBefore("\n}\n").contains("val otherPages = pagesFound.filter"))
+        assertTrue(settings.substringAfter("fun BtSettingsHome(").substringBefore("\n}\n").contains("fr.lillite.partage.find.PageFind.search(it, typed)") &&
+            settings.substringAfter("fun BtSettingsHome(").substringBefore("\n}\n").contains("val toolPages = pagesFound"))
         val search = File(main, "fr/lillite/partage/ui/UniversalSearch.kt").readText()
         // « Rien trouvé » only once all was searched; the pages never wait for the Flux
         assertTrue(search.contains("searching -> R.string.find_searching"))
         assertTrue(search.indexOf("quickFind(index, typed") < search.indexOf("askedSlow(vm, typed"))
         // a setting saved or the state of the networks read does not start the search again
-        assertTrue(search.contains("produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, limited)"))
+        assertTrue(search.contains("LaunchedEffect(typed, groups, index, messagesLocked, limited)"))
+        assertTrue(search.contains("produceState(emptyList<Shown>(), found, settings, net, messagesLocked)"))
+        // fast typing reads the messages and the Flux once, for the last letter, one reading at a time
+        assertTrue(search.contains("delay(SLOW_PAUSE_MS)") && search.contains("SLOW_GATE.withLock { askedSlow("))
         // limited to a network and nothing there: the rest of the app below
         assertTrue(search.contains("R.string.find_elsewhere"))
     }

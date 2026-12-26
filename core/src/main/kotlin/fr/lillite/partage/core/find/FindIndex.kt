@@ -89,7 +89,7 @@ object FindText {
     val STOP: Set<String> = setOf(
         "a", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les", "un", "une", "pour", "par", "sur", "dans", "avec",
         "mes", "mon", "ma", "ton", "ta", "tes", "the", "of", "my", "an", "to", "for", "in", "on", "and",
-    )
+    ).map(::fold).toSet()
 
     fun tokens(s: String): List<String> = normalize(s).split(' ').filter { it.isNotEmpty() }.map(::fold)
 

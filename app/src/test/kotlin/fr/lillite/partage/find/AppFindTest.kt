@@ -154,6 +154,6 @@ class AppFindTest {
         val ui = src("ui/UniversalSearch.kt")
         assertTrue(ui.contains("withContext(Dispatchers.Default) { quickFind(index, typed, groups, "))
         // the messages and the Flux, which read files, off the main thread too
-        assertTrue(ui.contains("withContext(Dispatchers.IO) { askedSlow(vm, typed, groups, messagesLocked) }"))
+        assertTrue(ui.contains("withContext(Dispatchers.IO) { SLOW_GATE.withLock { askedSlow(vm, typed, groups, messagesLocked) } }"))
     }
 }

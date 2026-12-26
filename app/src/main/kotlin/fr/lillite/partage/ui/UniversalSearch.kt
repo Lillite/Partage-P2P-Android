@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +57,8 @@ import fr.lillite.partage.find.AppFind
 import fr.lillite.partage.find.FindModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
@@ -125,35 +126,41 @@ fun UniversalSearch(
     val recent by vm.findRecent.collectAsState()
     val pins by vm.pins.collectAsState()
     val enough = enough(typed)
-    // the values shown beside the lines are read when the lines are made: a setting saved or the state of
-    // the networks read meanwhile does not start the search again (it was restarted before each answer came)
-    val settingsNow by rememberUpdatedState(settings)
-    val netNow by rememberUpdatedState(net)
     // « Rien trouvé » only once everything was searched: « Recherche… » until then
     var searching by remember { mutableStateOf(false) }
+    // the lines found; their values (a setting, the state of a network) are added apart, so a setting saved or the
+    // state of the networks read meanwhile shows at once without searching again (it restarted before each answer)
+    var found by remember { mutableStateOf(emptyList<FindEntry>()) }
     // OA-36: limited to a network and nothing there, the lines of the rest of the app are offered below
-    var elsewhere by remember { mutableStateOf(emptyList<Shown>()) }
-    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, limited) {
-        elsewhere = emptyList()
+    var foundElsewhere by remember { mutableStateOf(emptyList<FindEntry>()) }
+    LaunchedEffect(typed, groups, index, messagesLocked, limited) {
         if (!enough) {
-            value = emptyList()
+            found = emptyList()
+            foundElsewhere = emptyList()
             searching = false
-            return@produceState
+            return@LaunchedEffect
         }
         searching = true
         // a short pause: a letter typed meanwhile starts again without searching for nothing
         delay(SEARCH_PAUSE_MS)
-        fun inScope(list: List<Shown>) = list.filter { limited == null || it.entry.path.firstOrNull() == limited }
+        fun inScope(list: List<FindEntry>) = list.filter { limited == null || it.path.firstOrNull() == limited }
         // first the index and the pages of whole subjects, at once (pages and settings never wait for the Flux)
         val quick = withContext(Dispatchers.Default) { quickFind(index, typed, groups, if (limited == null) PER_GROUP else PER_GROUP_LIMITED) }
-        value = withContext(Dispatchers.Default) { inScope(withValues(vm, quick, settingsNow, netNow, messagesLocked)) }
-        // then the messages and the items of the Flux, slower (the Flux may hold years of items), added after
-        val slow = withContext(Dispatchers.IO) { askedSlow(vm, typed, groups, messagesLocked) }
-        if (slow.isNotEmpty()) value = withContext(Dispatchers.Default) { inScope(withValues(vm, merged(quick, slow), settingsNow, netNow, messagesLocked)) }
-        if (limited != null && value.isEmpty()) {
-            elsewhere = withContext(Dispatchers.Default) { withValues(vm, merged(quickFind(index, typed, groups, PER_GROUP), slow), settingsNow, netNow, messagesLocked) }
-        }
+        found = inScope(quick)
+        // then the messages and the items of the Flux (the Flux may hold years of items): a longer pause, so fast
+        // typing reads them for the last letter only, and one reading at a time (a reading started cannot be stopped)
+        delay(SLOW_PAUSE_MS)
+        val slow = withContext(Dispatchers.IO) { SLOW_GATE.withLock { askedSlow(vm, typed, groups, messagesLocked) } }
+        val all = merged(quick, slow)
+        found = inScope(all)
+        foundElsewhere = if (limited != null && found.isEmpty()) merged(quickFind(index, typed, groups, PER_GROUP), slow) else emptyList()
         searching = false
+    }
+    val shown by produceState(emptyList<Shown>(), found, settings, net, messagesLocked) {
+        value = withContext(Dispatchers.Default) { withValues(vm, found, settings, net, messagesLocked) }
+    }
+    val elsewhere by produceState(emptyList<Shown>(), foundElsewhere, settings, net, messagesLocked) {
+        value = withContext(Dispatchers.Default) { withValues(vm, foundElsewhere, settings, net, messagesLocked) }
     }
 
     fun go(e: FindEntry) {
@@ -201,7 +208,7 @@ fun UniversalSearch(
                         // OA-70, OA-71: the pinned lines and those opened last, at the top of the search
                         item { PinsBlock(vm, limited, recents = limited == null, open = ::go) }
                         item { RecentSearches(vm, recent, settings.findRecentOff) { q = it } }
-                    } else if (shown.isEmpty()) {
+                    } else if (found.isEmpty()) {
                         val said = when {
                             !ready -> R.string.find_reading
                             searching -> R.string.find_searching
@@ -211,8 +218,9 @@ fun UniversalSearch(
                         item { Text(stringResource(said, limited.orEmpty()), Modifier.padding(16.dp).testTag("partout-etat")) }
                     }
                     // OA-36: nothing in this network, the same search in the rest of the app
-                    val lines = if (shown.isEmpty() && limited != null) elsewhere else shown
-                    if (lines !== shown && lines.isNotEmpty()) {
+                    val outside = enough && found.isEmpty() && limited != null
+                    val lines = if (!enough) emptyList() else if (outside) elsewhere else shown
+                    if (outside && lines.isNotEmpty()) {
                         item {
                             Text(
                                 stringResource(R.string.find_elsewhere), Modifier.padding(start = 16.dp, top = 8.dp).testTag("partout-ailleurs"),
@@ -233,7 +241,7 @@ fun UniversalSearch(
                         Column(
                             Modifier.fillMaxWidth()
                                 .combinedClickable(onLongClick = if (pinnable) ({ vm.togglePin(r.entry) }) else null, onLongClickLabel = pinLabel.takeIf { pinnable }) { go(r.entry) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp).testTag("partout-ligne"),
+                                .padding(horizontal = 16.dp, vertical = 8.dp).testTag(if (outside) "partout-ailleurs-ligne" else "partout-ligne"),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(r.entry.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -335,6 +343,12 @@ private fun enough(typed: String) = fr.lillite.partage.core.find.FindText.tokens
 
 /** OA-35: the pause before searching, so fast typing searches only once. */
 private const val SEARCH_PAUSE_MS = 60L
+
+/** The longer pause before reading the messages and the Flux, which a new letter cannot stop once started. */
+private const val SLOW_PAUSE_MS = 250L
+
+/** One reading of the messages and the Flux at a time. */
+private val SLOW_GATE = Mutex()
 
 /** Lines kept per group of results; more when limited to a network, whose lines are then kept. */
 private const val PER_GROUP = 40

@@ -137,12 +137,15 @@ object PageFind {
     /** Pages listed at most by one search field. */
     const val MAX = 12
 
-    @Volatile private var cached: fr.lillite.partage.core.find.FindIndex? = null
+    /** The index once made, or null: a field opened again shows its pages at once. */
+    @Volatile var cached: fr.lillite.partage.core.find.FindIndex? = null
+        private set
 
-    /** The index of the pages, made once ([synonyms]: the text of the synonyms file). */
-    fun index(synonyms: () -> String): fr.lillite.partage.core.find.FindIndex = cached
-        ?: fr.lillite.partage.core.find.FindIndex.EMPTY.withSynonyms(fr.lillite.partage.core.find.FindSynonyms.parse(synonyms()))
-            .withPart("pages", AppFind.pages()).also { cached = it }
+    /** The index of the pages, made once ([synonyms]: the text of the synonyms file; not kept when it could not be read). */
+    fun index(synonyms: () -> String): fr.lillite.partage.core.find.FindIndex = cached ?: synonyms().let { text ->
+        fr.lillite.partage.core.find.FindIndex.EMPTY.withSynonyms(fr.lillite.partage.core.find.FindSynonyms.parse(text))
+            .withPart("pages", AppFind.pages()).also { if (text.isNotBlank()) cached = it }
+    }
 
     /** The ids of the pages [query] finds, best first. */
     fun search(index: fr.lillite.partage.core.find.FindIndex, query: String, max: Int = MAX): List<String> =

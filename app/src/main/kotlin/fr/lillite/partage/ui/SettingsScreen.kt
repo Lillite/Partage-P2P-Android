@@ -398,6 +398,7 @@ private val ALL_NETWORKS_SUMMARY: String get() = appText(R.string.zf_reg_chaque_
 @Composable
 private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (String) -> Unit, open: (String) -> Unit) {
     val pageIndex = rememberPageIndex()
+    val pagesFound = remember(pageIndex, query) { pageIndex?.let { fr.lillite.partage.find.PageFind.search(it, query) }.orEmpty() }
     LazyColumn(Modifier.fillMaxSize().testTag("accueil-reglages")) {
         // OA-36: « Rechercher partout » at the top of the Réglages, with what is typed below
         item {
@@ -439,7 +440,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             if (communaute) item { CommunauteEntry() }
             // every other page of the app by its words too, at its single place (« journal », « plantage », « corbeille »…)
             val shortcutPages = setOfNotNull("display".takeIf { display }, "diagnostic".takeIf { diagnostic }, "allnetworks".takeIf { networks }) + autoPages
-            val otherPages = pageIndex?.let { fr.lillite.partage.find.PageFind.search(it, query) }.orEmpty().filter { it !in shortcutPages }
+            val otherPages = pagesFound.filter { it !in shortcutPages }
             items(otherPages, key = { "g:$it" }) { id -> Entry(shownPageTitle(id), fr.lillite.partage.find.AppFind.placeOf(id).joinToString(" › ")) { openPageAtItsPlace(vm, id, open) } }
             val shortcut = display || diagnostic || networks || communaute || autoPages.isNotEmpty() || otherPages.isNotEmpty()
             if (found.isEmpty() && !shortcut) item { Text(appText(R.string.zf_reg_aucun_reglage_trouve), Modifier.padding(16.dp)) }
@@ -549,6 +550,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
     var profileDialog by remember { mutableStateOf(false) }
     var typed by rememberSaveable(query) { mutableStateOf(query) }
     val pageIndex = rememberPageIndex()
+    val pagesFound = remember(pageIndex, typed) { pageIndex?.let { fr.lillite.partage.find.PageFind.search(it, typed) }.orEmpty() }
     LazyColumn(Modifier.fillMaxSize().testTag("reglages-bittorrent")) {
         item {
             OutlinedTextField(
@@ -567,9 +569,13 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
             val pages = (BtAutomationPages.matches(typed) + btPages).distinct()
             items(pages, key = { "p:$it" }) { Entry(shownPageTitle(it), BT_PAGE_SUMMARIES[it]?.let { appText(it) } ?: appText(R.string.zf_reg_page_reglages_bittorrent)) { open(it) } }
             // the other pages of BitTorrent (its Outils: journal, statistiques, créer un torrent…), opened at their place
-            val toolPages = pageIndex?.let { fr.lillite.partage.find.PageFind.search(it, typed) }.orEmpty()
+            val toolPages = pagesFound
                 .filter { it !in pages && fr.lillite.partage.nav.PageRegistry.resolve(it)?.target?.host == fr.lillite.partage.nav.PageRegistry.Host.BITTORRENT }
-            items(toolPages, key = { "o:$it" }) { id -> Entry(shownPageTitle(id), fr.lillite.partage.find.AppFind.placeOf(id).joinToString(" › ")) { vm.openSettings(id) } }
+            items(toolPages, key = { "o:$it" }) { id ->
+                // a page of BitTorrent › Réglages opens here, like those above; an Outils page at its place
+                val here = fr.lillite.partage.nav.PageRegistry.resolve(id)?.target?.path?.startsWith("Réglages") == true
+                Entry(shownPageTitle(id), fr.lillite.partage.find.AppFind.placeOf(id).joinToString(" › ")) { if (here) open(id) else vm.openSettings(id) }
+            }
             if (found.isEmpty() && pages.isEmpty() && toolPages.isEmpty()) item { Text(appText(R.string.zf_reg_aucun_reglage_trouve), Modifier.padding(16.dp)) }
             items(found, key = { "s:" + it.key }) { ItemRow(vm, bt, it, showSection = true) }
             return@LazyColumn
@@ -595,7 +601,7 @@ internal fun BtSettingsHome(vm: MainViewModel, bt: BtSettings, query: String = "
 @Composable
 private fun rememberPageIndex(): fr.lillite.partage.core.find.FindIndex? {
     val ctx = LocalContext.current.applicationContext
-    return androidx.compose.runtime.produceState<fr.lillite.partage.core.find.FindIndex?>(null) {
+    return androidx.compose.runtime.produceState(fr.lillite.partage.find.PageFind.cached) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             fr.lillite.partage.find.PageFind.index {
                 runCatching { ctx.assets.open(fr.lillite.partage.find.FindModel.SYNONYMS).bufferedReader().use { it.readText() } }.getOrDefault("")
