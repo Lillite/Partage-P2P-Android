@@ -32,6 +32,9 @@ internal object TextScan {
         return false
     }
 
+    /** Upper then lower case, as a Unicode case-insensitive pattern compares two letters. */
+    fun fold(c: Char): Char = Character.toLowerCase(Character.toUpperCase(c))
+
     private fun isAsciiLetter(c: Char) = c in 'a'..'z' || c in 'A'..'Z'
 
     /**
@@ -39,8 +42,9 @@ internal object TextScan {
      * spaces, by « = » or « : », as the secret patterns of [Journal.redact] need.
      */
     fun mayNameSecret(s: String, words: List<String>): Boolean {
-        // ASCII letters folded by hand: the same length as [s], so the positions stay those of [s]
-        val low = CharArray(s.length) { i -> s[i].let { c -> if (c in 'A'..'Z') c + ('a' - 'A') else c } }.concatToString()
+        // folded char by char (the same length as [s], so the positions stay those of [s]), as a
+        // Unicode case-insensitive pattern folds: « ſ » is « s » and the Kelvin sign « k » on Android
+        val low = CharArray(s.length) { i -> fold(s[i]) }.concatToString()
         return words.any { w ->
             var at = low.indexOf(w)
             while (at >= 0 && !valueFollows(s, at + w.length)) at = low.indexOf(w, at + 1)
@@ -51,16 +55,17 @@ internal object TextScan {
     /** From [from]: letters or « _ », an optional quote, spaces, then « = » or « : ». */
     private fun valueFollows(s: String, from: Int): Boolean {
         var i = from
-        while (i < s.length && (isAsciiLetter(s[i]) || s[i] == '_')) i++
+        while (i < s.length && (s[i].isLetter() || s[i] == '_')) i++
         if (i < s.length && (s[i] == '"' || s[i] == '\'')) i++
-        while (i < s.length && s[i].isWhitespace()) i++
+        while (i < s.length && (s[i].isWhitespace() || Character.isSpaceChar(s[i]))) i++
         return i < s.length && (s[i] == '=' || s[i] == ':')
     }
 }
 
 /** The cheap tests of the number patterns (JD-31): IPv4 addresses and eD2k client ids. */
 internal object NumberScan {
-    private fun isDigit(c: Char) = c in '0'..'9'
+    /** Any decimal digit: `\d` is ASCII on a computer, but every script's digits under Android's ICU. */
+    private fun isDigit(c: Char) = Character.isDigit(c)
 
     /** A number may start at [i]: a digit, not right after a digit or a dot (the look-behind of the IPv4 pattern). */
     private fun startsNumber(s: String, i: Int): Boolean = isDigit(s[i]) && (i == 0 || !(isDigit(s[i - 1]) || s[i - 1] == '.'))
@@ -110,7 +115,7 @@ internal object NumberScan {
     private fun isIdGap(c: Char) = c.isLetter() || c.isWhitespace() || c == '=' || c == ':'
 
     /** « i » or « I » then « d » or « D » at [i], as the case-insensitive (ASCII) pattern reads them. */
-    private fun isId(s: String, i: Int) = (s[i].code or CASE_BIT) == 'i'.code && (s[i + 1].code or CASE_BIT) == 'd'.code
+    private fun isId(s: String, i: Int) = TextScan.fold(s[i]) == 'i' && TextScan.fold(s[i + 1]) == 'd'
 
     /** An « id » followed, after its gap, by a digit, as the client id pattern needs: « Android » or « video » alone are not. */
     fun mayHoldClientId(s: String): Boolean {
@@ -125,7 +130,4 @@ internal object NumberScan {
 
     /** Four numbers or more make an IPv4 address in the pattern: three dots. */
     private const val DOTS = 3
-
-    /** Lower case of an ASCII letter: the same letter with this bit set. */
-    private const val CASE_BIT = 0x20
 }

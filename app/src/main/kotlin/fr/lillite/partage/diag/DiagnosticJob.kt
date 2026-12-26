@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
  * replaces the one under way.
  */
 object DiagnosticJob {
-    /** Where the file is: [part] being written, [done] / [total] bytes of the journal read. */
+    /**
+     * Where the file is: [part] being written, [done] / [total] bytes of the journal read. [ready]
+     * and [error] wait for the page to take them ([taken]), once.
+     */
     data class State(
         val choice: DiagnosticExport.Choice? = null,
         val running: Boolean = false,
@@ -32,22 +35,43 @@ object DiagnosticJob {
     val state: StateFlow<State> = _state.asStateFlow()
     private var job: Job? = null
 
-    /** Makes the file of [c] off the main thread, in the app's own scope. */
+    /** The progress shown at most this often: the page is not drawn again for every batch of lines. */
+    private const val PROGRESS_MS = 200L
+
+    /**
+     * Makes the file of [c] off the main thread, in the app's own scope. A file under way is
+     * stopped first, and this one starts only once that one has stopped.
+     */
     @Synchronized fun start(app: PartageApp, c: DiagnosticExport.Choice) {
-        job?.cancel()
-        _state.value = State(choice = c, running = true)
+        val previous = job
+        previous?.cancel()
+        val mine = State(choice = c, running = true)
+        _state.value = mine
         job = app.io.launch {
+            previous?.join()
             val ctx = coroutineContext
-            fun mine(s: State) = s.choice === c
+            fun ours(s: State) = s.choice === c
+            var shown = 0L
             val r = runCatching {
                 DiagnosticExport(app).prepare(
                     c,
-                    part = { p -> _state.update { if (mine(it)) it.copy(part = p) else it } },
-                    progress = { done, total -> _state.update { if (mine(it)) it.copy(done = done, total = total) else it } },
+                    part = { p -> _state.update { if (ours(it)) it.copy(part = p) else it } },
+                    progress = { done, total ->
+                        val now = System.nanoTime()
+                        if (done >= total || now - shown >= PROGRESS_MS * 1_000_000) {
+                            shown = now
+                            _state.update { if (ours(it)) it.copy(done = minOf(done, total), total = total) else it }
+                        }
+                    },
                     stop = { !ctx.isActive },
                 )
             }
-            if (ctx.isActive) _state.update { if (mine(it)) it.copy(running = false, ready = r.getOrNull(), error = r.exceptionOrNull()) else it }
+            if (ctx.isActive) _state.update { if (ours(it)) it.copy(running = false, ready = r.getOrNull(), error = r.exceptionOrNull()) else it }
         }
+    }
+
+    /** The page took the file or the error of [c]: it is not offered again on a later visit. */
+    fun taken(c: DiagnosticExport.Choice?) {
+        _state.update { if (it.choice === c && !it.running) State() else it }
     }
 }

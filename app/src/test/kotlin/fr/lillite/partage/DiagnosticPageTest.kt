@@ -78,6 +78,25 @@ class DiagnosticPageTest {
         assertTrue(hub.contains("crashes = withContext(Dispatchers.IO) { crashRows(vm) }"))
     }
 
+    /**
+     * JD-33 : un fichier en cours garde ses choix (cases, nettoyage, description verrouillés), une
+     * nouvelle demande attend l'arrêt de l'ancienne, chacune écrit sous un nom à elle et ne prend
+     * son vrai nom qu'une fois complète, et un fichier déjà repris n'est plus proposé plus tard.
+     */
+    @Test fun fileUnderWayKeepsItsChoicesAndNeverMixes() {
+        val c = hub.substringAfter("fun DiagnosticComposer(").substringBefore("\nprivate fun size(")
+        assertTrue(c.contains("val preparing = job.running"))
+        listOf("FilterChip(current == p", "toggleable(p in s.parts", "Checkbox(p in s.parts", "toggleable(s.clean", "Switch(s.clean", "toggleable(s.gzip", "Switch(s.gzip").forEach { k ->
+            assertTrue(k, c.substringAfter(k).substringBefore("\n").contains("enabled = !preparing"))
+        }
+        assertTrue(c.contains("DiagnosticJob.taken(job.choice)") && c.contains("r.plain.isFile"))
+        val job = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticJob.kt").readText()
+        assertTrue(job.contains("previous?.cancel()") && job.contains("previous?.join()"))
+        val export = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticExport.kt").readText()
+        assertTrue(export.contains("Files.createTempFile(dir.toPath()") && export.contains("partial.renameTo(plain)"))
+        assertTrue(export.substringAfter("DiagnosticFile.Section(s.part, s.filtered) { w ->").substringBefore("s.write(w)").contains("if (stop())"))
+    }
+
     /** JD-15 à JD-19 : toutes les sorties sont là. */
     @Test fun everyWayOut() {
         val c = hub.substringAfter("fun DiagnosticComposer(").substringBefore("\nprivate fun size(")

@@ -86,6 +86,9 @@ class DiagnosticExport(private val app: PartageApp) {
         // Old files go, but not those of the last hour: a share menu may still be reading one.
         listOfNotNull(dir, dir.parentFile).forEach { d -> d.listFiles()?.filter { it.isFile && now - it.lastModified() > HOUR }?.forEach { it.delete() } }
         val plain = File(dir, DiagnosticFile.fileName(now, false))
+        // JD-33: written under a name of its own, given its real name only once complete: a file
+        // replaced by a newer request never mixes with it, and a half-written file is never shown
+        val partial = java.nio.file.Files.createTempFile(dir.toPath(), "en-cours-", ".part").toFile()
         val header = "Diagnostic Partage P2P · " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(now)) +
             "\nParties : " + c.parts.sortedBy { it.ordinal }.joinToString { it.title } +
             "\nNettoyé des données personnelles : " + (if (c.clean) "oui" else "non (secrets et trackers privés masqués)")
@@ -93,10 +96,20 @@ class DiagnosticExport(private val app: PartageApp) {
         val filter = filter(scrubber)
         val started = System.nanoTime()
         val sections = DiagnosticSections(app).sections(c, scrubber, filter, progress, stop).map { s ->
-            DiagnosticFile.Section(s.part, s.filtered) { w -> part(s.part); s.write(w) }
+            DiagnosticFile.Section(s.part, s.filtered) { w ->
+                if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
+                part(s.part)
+                s.write(w)
+            }
         }
-        val result = plain.outputStream().use { DiagnosticFile.write(it, header, sections, c.parts, filter) }
-        if (stop()) error("remplacé par une autre demande")
+        val result = try {
+            partial.outputStream().use { DiagnosticFile.write(it, header, sections, c.parts, filter) }.also {
+                if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
+                if (!partial.renameTo(plain)) { plain.delete(); check(partial.renameTo(plain)) { "fichier impossible à nommer" } }
+            }
+        } finally {
+            partial.delete()
+        }
         Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
         return Ready(plain, DiagnosticFile.fileName(now, c.gzip), c.gzip, result, c.clean)
     }

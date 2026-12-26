@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWords: Boolean = false) {
     private class Node {
-        @Volatile var next: ConcurrentHashMap<Char, Node>? = null
+        @Volatile var next: ConcurrentHashMap<Int, Node>? = null
 
         @Volatile var end = false
     }
@@ -37,10 +37,12 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
     @Synchronized fun add(phrase: String) {
         if (phrase.isEmpty()) return
         var n = root
-        for (c in phrase) {
-            val k = fold(c)
-            val map = n.next ?: ConcurrentHashMap<Char, Node>(4).also { n.next = it }
-            n = map.getOrPut(k) { Node() }
+        var i = 0
+        while (i < phrase.length) {
+            val cp = Character.codePointAt(phrase, i)
+            val map = n.next ?: ConcurrentHashMap<Int, Node>(4).also { n.next = it }
+            n = map.getOrPut(fold(cp)) { Node() }
+            i += Character.charCount(cp)
         }
         if (!n.end) { n.end = true; size++ }
     }
@@ -52,7 +54,9 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
         var start = -1
         var stop = -1
         for (i in text.indices) {
-            val end = longestAt(text, i)
+            // a phrase starts on a whole character, never on the second half of a surrogate pair
+            val inPair = Character.isLowSurrogate(text[i]) && i > 0 && Character.isHighSurrogate(text[i - 1])
+            val end = if (inPair) -1 else longestAt(text, i)
             if (end < 0) continue
             if (start >= 0 && i <= stop) {
                 stop = maxOf(stop, end)
@@ -66,16 +70,19 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
         return out
     }
 
-    /** Where the longest phrase starting at [i] ends (included), or -1. */
+    /** Where the longest phrase starting at [i] ends (its last char included), or -1. */
     private fun longestAt(text: String, i: Int): Int {
-        var n = root.next?.get(fold(text[i])) ?: return -1
+        val first = Character.codePointAt(text, i)
+        var n = root.next?.get(fold(first)) ?: return -1
         if (wholeWords && i > 0 && isWordChar(Character.codePointBefore(text, i))) return -1
-        var j = i
+        var j = i + Character.charCount(first) - 1
         var best = -1
         while (true) {
             if (n.end && endsWord(text, j)) best = j
-            n = (if (j + 1 < text.length) n.next?.get(fold(text[j + 1])) else null) ?: return best
-            j++
+            if (j + 1 >= text.length) return best
+            val cp = Character.codePointAt(text, j + 1)
+            n = n.next?.get(fold(cp)) ?: return best
+            j += Character.charCount(cp)
         }
     }
 
@@ -96,8 +103,11 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
     }
 
     private companion object {
-        /** The same folding as a case-insensitive Unicode regular expression: upper then lower case. */
-        fun fold(c: Char): Char = Character.toLowerCase(Character.toUpperCase(c))
+        /**
+         * The same folding as a case-insensitive Unicode regular expression, upper then lower
+         * case, by whole character: letters beyond the first 65 536 (Deseret, Osage, Adlam…) too.
+         */
+        fun fold(cp: Int): Int = Character.toLowerCase(Character.toUpperCase(cp))
 
         /** A letter or a number (`\p{L}` or `\p{N}`): a whole phrase may not touch one. */
         fun isWordChar(cp: Int): Boolean = Character.isLetter(cp) || when (Character.getType(cp).toByte()) {

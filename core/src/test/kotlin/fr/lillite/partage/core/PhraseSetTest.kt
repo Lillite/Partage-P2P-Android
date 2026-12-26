@@ -43,4 +43,20 @@ class PhraseSetTest {
         adder.join()
         assertEquals("#", hide(set, "valeur 4999"))
     }
+
+    @Test fun lettersBeyondTheFirst65536FoldToo() {
+        // Deseret: U+10428 is the small form of U+10400, as a case-insensitive regex knows it
+        val set = PhraseSet(listOf("ab\uD801\uDC28"))
+        assertEquals("voir #", hide(set, "voir AB\uD801\uDC00"))
+        assertEquals("#", hide(set, "ab\uD801\uDC28"))
+        // a phrase never starts on the second half of a pair
+        val lone = PhraseSet(listOf("\uDC28x"))
+        assertEquals("\uD801\uDC28x", hide(lone, "\uD801\uDC28x"))
+    }
+
+    @Test fun signsThatFoldLikeLettersAreFound() {
+        // the Kelvin sign and the long s fold to « k » and « s », as Unicode case folding does
+        val set = PhraseSet(listOf("kass"))
+        assertEquals("#", hide(set, "\u212Aa\u017Fs"))
+    }
 }
