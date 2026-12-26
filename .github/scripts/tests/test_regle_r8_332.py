@@ -26,15 +26,20 @@ _spec = importlib.util.spec_from_file_location("signature_emitabort", RACINE / "
 sig = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sig)
 
-DEPLACEE = """org.jsoup.helper.Validate -> n26:
+TYPES = """kotlin.coroutines.Continuation -> yq0:
+kotlinx.coroutines.flow.FlowCollector -> yx1:
+kotlinx.coroutines.flow.internal.Sœur -> zq0:
+"""
+DEPLACEE = TYPES + """org.jsoup.helper.Validate -> n26:
     22:24:java.lang.Object kotlinx.coroutines.flow.FlowKt__LimitKt.emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector,java.lang.Object,java.lang.Object,kotlin.coroutines.Continuation):0 -> o
       # {"id":"com.android.tools.r8.residualsignature","signature":"(Lxx1;Ljava/lang/Object;Ljava/lang/Object;Lyq0;)V"}
     25:26:java.lang.Object autre():0 -> p
 """
 GARDEE = """# compiler: R8
-kotlinx.coroutines.flow.FlowKt__LimitKt -> kotlinx.coroutines.flow.a:
+""" + TYPES + """kotlinx.coroutines.flow.FlowKt__LimitKt -> kotlinx.coroutines.flow.a:
     java.lang.Object access$emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector,java.lang.Object,java.lang.Object,kotlin.coroutines.Continuation) -> b
     1:3:java.lang.Object emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector,java.lang.Object,java.lang.Object,kotlin.coroutines.Continuation):0:0 -> c
+      # {"id":"com.android.tools.r8.residualsignature","signature":"(Lyx1;Ljava/lang/Object;Ljava/lang/Object;Lyq0;)Ljava/lang/Object;"}
     4:5:void suivante():0 -> d
       # {"id":"com.android.tools.r8.residualsignature","signature":"()V"}
 """
@@ -46,11 +51,45 @@ class SignatureEmitAbort(unittest.TestCase):
         self.assertTrue(classe.startswith("org.jsoup.helper.Validate"))
         self.assertIn("Lyq0;", resid)
 
-    def test_gardee_sans_residualsignature_la_ligne_suivante_n_est_pas_prise(self):
-        (classe, ligne, resid), = sig.analyser(GARDEE.splitlines(True))
+    def test_gardee_noms_raccourcis_seulement_et_ligne_suivante_non_prise(self):
+        lignes = GARDEE.splitlines(True)
+        (classe, ligne, resid), = sig.analyser(lignes)
         self.assertTrue(classe.startswith(sig.CLASSE))
         self.assertIn("-> c", ligne)
-        self.assertIsNone(resid)
+        self.assertIsNone(sig.types_changes(resid, sig.noms_raccourcis(lignes), ligne))
+
+    def test_continuation_resserree_sur_une_classe_soeur_est_vue(self):
+        lignes = DEPLACEE.splitlines(True)
+        (_, ligne, resid), = sig.analyser(lignes)
+        resid = resid.replace("Lyq0;)V", "Lzq0;)Ljava/lang/Object;")
+        self.assertIn("internal/Sœur", sig.types_changes(resid, sig.noms_raccourcis(lignes), ligne))
+
+    def test_sans_residualsignature_rien_ne_change(self):
+        self.assertIsNone(sig.types_changes(None, {}, ""))
+
+    def test_descripteurs_tableaux_primitifs_et_classes_imbriquees(self):
+        ligne = "    1:2:int[] f(a.B$C[][],long,java.lang.Object):0 -> c"
+        self.assertEqual(sig.origine(ligne), "([[La/B$C;JLjava/lang/Object;)[I")
+        table = sig.noms_raccourcis(["a.B$C -> d:\n", "# x -> y:\n"])
+        self.assertEqual(table, {"d": "a.B$C"})
+        resid = '# {"id":"com.android.tools.r8.residualsignature","signature":"([[Ld;JLjava/lang/Object;)[I"}'
+        self.assertIsNone(sig.types_changes(resid, table, ligne))
+
+    def test_commentaire_illisible_compte_comme_un_changement(self):
+        for resid in ("# [1]", "# pas du json", '# {"id":"x"}'):
+            self.assertEqual(sig.types_changes(resid, {}, "    f() -> a"), resid)
+
+    def test_types_changes_sous_la_bonne_classe_avertit(self):
+        import contextlib, io, os, tempfile  # noqa: E401
+        texte = GARDEE.replace("Lyq0;)Ljava/lang/Object;", "Lzq0;)Ljava/lang/Object;")
+        with tempfile.TemporaryDirectory() as d:
+            chemin = os.path.join(d, "m")
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(texte)
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                sig.main([chemin])
+        self.assertIn("avec types changés", sortie.getvalue())
 
     def test_avertissement_seulement_si_la_regle_ne_s_applique_plus(self):
         import contextlib, io, os, tempfile  # noqa: E401
