@@ -1,7 +1,7 @@
 {
   "cacheSeconds": 3600,
-  "color": "brightgreen",
+  "color": "red",
   "label": "reproductible",
-  "message": "oui (v1.0.0-alpha1-build.02180)",
+  "message": "non (v1.0.0-alpha1-build.02228)",
   "schemaVersion": 1
 }
