@@ -1,6 +1,6 @@
 # Famille DG de docs/ORIGINES.md
 
-Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-33, puis correctifs des journaux du 26 déc. (builds 2161 à 2180), DG-34 à DG-39 (accepté d'avance le 10 déc. 2026).
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-33, puis correctifs des journaux du 26 déc. (builds 2161 à 2180), DG-34 à DG-40 (accepté d'avance le 10 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -43,3 +43,4 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-37 |Disque hors du fil principal : langue lue auprès d'Android, dossier BitTorrent affiché sans fichier d'essai | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | Android (StrictMode) | — | app (AppLanguage, MainViewModel) | — | Réimplémentation | Fait |
 | DG-38 |Annonce à un tracker HTTP reconnue comme attendue, plus signalée en « trafic web non chiffré » | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | Android StrictMode | BEP 3, BEP 48 | core (StrictModeText), app (AppWatch) | — | Réimplémentation | Fait |
 | DG-39 |Trackers et sources web HTTPS et WSS vérifiés avec les autorités de certification du téléphone (correctif 0017) | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | libtorrent | Android (TrustManager) | TLS, X.509 | native (0017), net-bittorrent (CaCertificates) | — | Réimplémentation | Fait |
+| DG-40 |Nouveautés de SubsPlease dans le Flux : fonction « latest » de son API au lieu d'une recherche vide sans réponse lisible | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | SubsPlease (API publique) | HTTP | search (subsplease.yml) | — | Réimplémentation | Fait |

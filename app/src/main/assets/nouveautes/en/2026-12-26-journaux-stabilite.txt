@@ -4,3 +4,4 @@
 - Playing a video while it downloads, the I2P network, the anonymous tunnels and eMule's IPv6 links no longer hit an internal address that cannot be reached.
 - Start-up and settings read the storage less, and the router is no longer asked for nothing when the network has no IPv6.
 - The Log is easier to read: repeated DHT answers take one line per torrent.
+- SubsPlease's newest releases show up in the Feed again.
