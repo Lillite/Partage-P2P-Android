@@ -5,6 +5,6 @@
 - A backup saved over a bigger one can still be read; same fix for a created .torrent file and for the eMule server list
 - Block lists: when one of them cannot be downloaded, its addresses stay blocked
 - eMule friends: a friend added while the list was being updated no longer disappears
-- Film, series and anime databases: an update that is stopped now stops at once and no longer leaves an unfinished file on the phone
+- Film, series and anime databases: an update that is interrupted no longer leaves an unfinished file on the phone
 - eMule: a contact that hangs up just as the link is being set up can no longer crash the app
 - IRC announces: after a cut, the app reconnects within 30 seconds again instead of waiting up to 10 minutes

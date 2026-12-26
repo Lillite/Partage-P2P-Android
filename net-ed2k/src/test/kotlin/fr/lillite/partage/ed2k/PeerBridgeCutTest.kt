@@ -60,6 +60,13 @@ class PeerBridgeCutTest {
         }
     }
 
+    @Test fun aPhoneWithoutASocketLeftOnlyGivesThePeerUp() {
+        val gone = Gone()
+        val at = PeerBridge { throw IOException("Too many open files") }.outgoing("IPv6", gone.remote, null, gone) { null }
+        assertEquals(null, at)
+        assertEquals("flux jamais fermé", 0L, gone.closed.count)
+    }
+
     @Test fun aPeerThatCannotBeReachedAgainIsOnlyRefused() {
         val bridge = PeerBridge()
         val at = bridge.outgoing("IPv6", "[2001:db8::1]:4662", null, null, idleMs = 1_000) { throw IOException("Too many open files") }

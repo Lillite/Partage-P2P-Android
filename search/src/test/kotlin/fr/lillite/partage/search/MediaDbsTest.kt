@@ -260,6 +260,19 @@ class MediaDbsTest {
         }
     }
 
+    /** The day's only try: a search given up while the file arrives leaves it to the next one. */
+    @Test fun aniDbTitlesOutliveTheSearchThatAskedForThem() = runBlocking {
+        MockWebServer().use { srv ->
+            val body = Buffer().write(gz(titlesXml))
+            srv.enqueue(MockResponse.Builder().body(body).throttleBody(body.size / 3, 400, java.util.concurrent.TimeUnit.MILLISECONDS).build())
+            srv.start()
+            val db = AniDbTitles(Files.createTempDirectory("anidb").toFile(), Http.client, srv.url("/t.xml.gz").toString())
+            assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(300) { db.search("seikai") })
+            assertEquals("Crest of the Stars", db.search("seikai").single().title)
+            assertEquals(1, srv.requestCount)
+        }
+    }
+
     @Test fun aniDbTitleEntitiesAreRead() {
         val list = AniDbTitles.parseTitles(titlesXml)
         assertEquals(listOf(9541, 1), list.map { it.aid })

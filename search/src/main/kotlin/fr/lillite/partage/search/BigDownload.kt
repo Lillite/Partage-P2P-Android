@@ -4,6 +4,8 @@ import fr.lillite.partage.core.i18n.Texts
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** The answer of a data dump, written to a temporary file which then takes the place of the old copy. */
 internal object BigDownload {
@@ -36,8 +38,8 @@ internal object BigDownload {
     }
 
     private fun replace(part: File, target: File) {
-        if (part.renameTo(target)) return
-        target.delete()
-        if (!part.renameTo(target)) throw IOException(Texts.get("search.http.impossibleEnregistrer", target.name))
+        // over the old copy in one step: a failure leaves it as it was
+        runCatching { Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            .onFailure { throw IOException(Texts.get("search.http.impossibleEnregistrer", target.name), it) }
     }
 }

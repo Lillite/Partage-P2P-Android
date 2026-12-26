@@ -10,7 +10,11 @@ import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -50,6 +54,10 @@ class AniDbTitles(
     private val file get() = File(dir, "anime-titles.xml.gz")
     private val attempt get() = File(dir, "anime-titles.essai")
     private val lock = Mutex()
+
+    /** The one try of the day outlives the search that began it: a search given up must not lose it until tomorrow. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var fetching: Deferred<Result<Long>>? = null
     @Volatile private var loaded: Pair<Long, List<Anime>>? = null
 
     /** The titles file, fetched again only when old enough and not tried in the last 24 hours. */
@@ -59,9 +67,14 @@ class AniDbTitles(
         val lastTry = attempt.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L
         if (age > REFRESH_MS && now() - lastTry > RETRY_MS) {
             withContext(Dispatchers.IO) { attempt.writeTextAtomically(now().toString()) }
-            runCatching { Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20) }
-                .onSuccess { f.setLastModified(now()) }
-                .onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
+            fetching = scope.async {
+                runCatching { Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20) }.onSuccess { f.setLastModified(now()) }
+            }
+        }
+        fetching?.let { running ->
+            val done = running.await()
+            fetching = null
+            done.onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
         }
         loaded?.let { (stamp, list) -> if (stamp == f.lastModified()) return@withLock list }
         val list = withContext(Dispatchers.IO) { GZIPInputStream(f.inputStream()).bufferedReader().use { parseTitles(it.readText()) } }

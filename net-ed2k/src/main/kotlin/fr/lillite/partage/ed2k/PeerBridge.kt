@@ -34,7 +34,7 @@ class SocketStream(private val s: Socket, override val kind: String) : PeerStrea
  * incoming, the bridge connects to jed2k's listening port. jed2k then runs the whole eD2k
  * protocol unchanged (hello, identification, uploads, downloads).
  */
-class PeerBridge {
+class PeerBridge(private val listen: (InetAddress) -> ServerSocket = { ServerSocket(0, 4, it) }) {
     data class Link(val kind: String, val remote: String, val since: Long, val userHash: String?, val outgoing: Boolean)
 
     /** Live joins, by the "host:port" jed2k sees as the remote end. */
@@ -61,10 +61,15 @@ class PeerBridge {
      * Outgoing: returns the loopback address jed2k must connect to (added as a source). Each
      * connection jed2k makes there is joined to a stream from [open] ([first] for the first
      * one, when already open), so that jed2k can come back later (reasks, a new session).
-     * After [idleMs] without a connection, the address closes.
+     * After [idleMs] without a connection, the address closes. Null, with [first] closed, when the
+     * phone has no socket left to give.
      */
-    fun outgoing(kind: String, remote: String, userHash: String?, first: PeerStream?, idleMs: Long = IDLE_MS, open: () -> PeerStream?): InetSocketAddress {
-        val ss = ServerSocket(0, 4, loopback)
+    fun outgoing(kind: String, remote: String, userHash: String?, first: PeerStream?, idleMs: Long = IDLE_MS, open: () -> PeerStream?): InetSocketAddress? {
+        val ss = runCatching { listen(loopback) }.onFailure { Journal.w(TAG, "Pont $kind impossible : ${it.message}") }.getOrNull()
+        if (ss == null) {
+            first?.close()
+            return null
+        }
         ss.soTimeout = idleMs.toInt().coerceAtLeast(1_000)
         val at = InetSocketAddress(loopback, ss.localPort)
         listeners[key(at)] = Link(kind, remote, System.currentTimeMillis(), userHash, true)

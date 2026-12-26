@@ -213,6 +213,10 @@ class Ed2kLinks(
                 return@execute
             }
             val at = bridge.outgoing(first.kind, first.remote, user, first, open = open)
+            if (at == null) {
+                bridged.remove("$user/$file")
+                return@execute
+            }
             session()?.addPeer(file, Endpoint.fromInet(at), PEER_DHT, crypt, 0x01)
         }
     }
@@ -228,7 +232,7 @@ class Ed2kLinks(
     fun bridgeSource(stream: PeerStream, userHash: Hash, file: Hash, overKad: Boolean = false) {
         if (!allowed && !overKad) { stream.close(); return }
         val user = userHash.toString().lowercase()
-        val at = bridge.outgoing(stream.kind, stream.remote, user, stream, open = { null })
+        val at = bridge.outgoing(stream.kind, stream.remote, user, stream, open = { null }) ?: return
         session()?.addPeer(file, Endpoint.fromInet(at), PEER_DHT, userHash.getValue(), 0)
     }
 
@@ -258,6 +262,10 @@ class Ed2kLinks(
                 return@execute
             }
             val local = bridge.outgoing(first.kind, first.remote, hash?.let { Hash.fromBytes(it).toString().lowercase() }, first, open = open)
+            if (local == null) {
+                bridged.remove(key)
+                return@execute
+            }
             session()?.addPeer(file, Endpoint.fromInet(local), PEER_SERVER, hash, if (hash != null) cryptOptions and 0x07 else 0)
         }
     }
@@ -268,7 +276,7 @@ class Ed2kLinks(
         work.execute {
             val open = { ipv6.connect(at) }
             val first = open() ?: return@execute
-            val local = bridge.outgoing(first.kind, first.remote, obfuscate?.let { Hash.fromBytes(it).toString().lowercase() }, first, open = open)
+            val local = bridge.outgoing(first.kind, first.remote, obfuscate?.let { Hash.fromBytes(it).toString().lowercase() }, first, open = open) ?: return@execute
             session()?.let { s -> s.post { s.connectForUpload(Endpoint.fromInet(local), obfuscate) } }
         }
     }
@@ -309,7 +317,7 @@ class Ed2kLinks(
         work.execute {
             val open = { v6ok?.let { ipv6.connect(it) } ?: nt?.let { nat?.connect(it, PUNCH_MS) } }
             val first = open() ?: return@execute
-            val at = bridge.outgoing(first.kind, first.remote, userHex, first, open = open)
+            val at = bridge.outgoing(first.kind, first.remote, userHex, first, open = open) ?: return@execute
             session()?.let { s -> s.post { s.connectForUpload(Endpoint.fromInet(at), obfuscate) } }
         }
         return true
