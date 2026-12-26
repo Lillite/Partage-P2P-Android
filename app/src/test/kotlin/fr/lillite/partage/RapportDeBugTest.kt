@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.app.ApplicationExitInfo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,5 +35,23 @@ class RapportDeBugTest {
         // l'appli elle-même tuée de l'extérieur reste signalée
         assertFalse(CrashReports.endedItself(appli, appli, ApplicationExitInfo.REASON_SIGNALED, 9))
         assertFalse(CrashReports.endedItself(null, appli, ApplicationExitInfo.REASON_SIGNALED, 9))
+    }
+
+    @Test fun unRapportGardeSesAutresPartiesQuandLaMemoireManque() {
+        val rapport = CrashReports.assemble(listOf({ "signature\n" }, { throw OutOfMemoryError() }, { "actions\n" }))
+        assertTrue(rapport.startsWith("signature\n"))
+        assertTrue(rapport.contains("partie non lue : OutOfMemoryError"))
+        assertTrue(rapport.endsWith("actions\n"))
+    }
+
+    @Test fun uneSortieDejaTraiteeNEstJamaisReprise() {
+        val vues = ArrayList<Int>()
+        val traitees = ArrayList<Int>()
+        CrashReports.eachOnce(listOf(1, 2, 3), seen = { vues += it }) {
+            if (it == 2) error("trace illisible")
+            traitees += it
+        }
+        assertEquals(listOf(1, 3), traitees)
+        assertEquals("un rapport en échec revenait à chaque lancement", listOf(1, 2, 3), vues)
     }
 }

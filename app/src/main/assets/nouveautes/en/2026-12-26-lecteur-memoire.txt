@@ -1,0 +1,5 @@
+## 2026-12-26
+# Steadier video player
+- The built-in player adjusts how much video it keeps ahead to the memory that is really free: when the app is already busy, the video goes on instead of freezing and closing the app.
+- The normal stop of the I2P router is no longer reported as a crash, and one crash is no longer reported several times.
+- A crash report now says whether the video player was open, never giving the name of the file.

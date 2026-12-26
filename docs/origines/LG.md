@@ -1,6 +1,6 @@
 # Famille LG de docs/ORIGINES.md
 
-Cahier du lot 6 BitTorrent, médias, LG-1 à LG-23 (accepté d'avance le 24 déc. 2026, demande du mainteneur). Couvre BU-89, BU-90, BU-91, BU-128 et BU-129.
+Cahier du lot 6 BitTorrent, médias, LG-1 à LG-23 (accepté d'avance le 24 déc. 2026, demande du mainteneur), complété le 26 déc. 2026 (LG-24, LG-25). Couvre BU-89, BU-90, BU-91, BU-128 et BU-129.
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -27,3 +27,5 @@ Cahier du lot 6 BitTorrent, médias, LG-1 à LG-23 (accepté d'avance le 24 déc
 | LG-21 |Textes FR et EN, réglages déclarés et documentés | Règles du projet | — | — | — | — | app | — | Réimplémentation | En cours, lot 6a |
 | LG-22 |Docs : famille LG, Media3 dans PROJETS, sécurité du flux vers la télé | Règles du projet | — | — | — | — | docs | — | Réimplémentation | En cours, lot 6a |
 | LG-23 |Inventaire des modules Media3 1.11.2 exploités ; HLS, DASH, RTSP et transformateur laissés hors de l'appli | AndroidX Media3 | — | — | — | — | app (build.gradle.kts) | — | Réimplémentation | En cours, lot 6a |
+| LG-24 |Réserve de vidéo du lecteur réglée sur la mémoire vraiment libre (12 Mio au moins, un quart du tas au plus), vignettes rendues avant la lecture si la mémoire manque, lecteur noté dans les dernières actions des rapports | Demande du mainteneur (26 déc. 2026) | — | — | — | — | core (media/PlayerMemory) + app (player/HeapLoadControl, PlayerActivity) | — | Réimplémentation | Fait, PR XXX |
+| LG-25 |Fin normale du processus I2P jamais comptée comme un plantage, une même fin d'appli signalée une seule fois | Rapports du 26 déc. 2026 | — | — | — | — | app (CrashReports) | — | Réimplémentation | Fait, PR XXX |
