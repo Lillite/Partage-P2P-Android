@@ -7,6 +7,8 @@ import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.i2p.I2pStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -112,6 +114,46 @@ class NetworkStatesTest {
         assertEquals(StateKind.RUNNING, st("i2p.sam", on, up.copy(samAnswers = true)).kind)
         assertEquals(StateKind.WAITING, st("i2p.sam", on, up.copy(samAnswers = false)).kind)
         assertEquals(StateKind.RUNNING, st("i2p.dht", on, up.copy(samAnswers = true)).kind)
+    }
+
+    /** A slow router says where it stands; offline or a refused clock is never « ready », even with tunnels left. */
+    @Test fun i2pRouterSaysWhereItStands() {
+        val on = s.copy(bt = s.bt!!.copy(i2pBuiltIn = true))
+        fun router(st: I2pStatus) = st("i2p.router", on, up.copy(i2p = I2pRouterState(true, status = st)))
+        val ready = I2pStatus(true, 600, 0, 0, 3, 3, 0, 40, 1800, true, 0, 0)
+        val building = router(ready.copy(inboundTunnels = 1, outboundTunnels = 0))
+        assertEquals(StateKind.WAITING, building.kind)
+        assertTrue(building.reason, building.reason!!.contains("entrants : 1, sortants : 0, routeurs connus : 1800"))
+        val offline = router(ready.copy(offline = true, error = I2pStatus.ERROR_OFFLINE))
+        assertEquals(StateKind.WAITING, offline.kind)
+        assertTrue(offline.reason!!.contains("pas de réseau"))
+        val skew = router(ready.copy(error = I2pStatus.ERROR_CLOCK_SKEW))
+        assertEquals(StateKind.WAITING, skew.kind)
+        assertTrue(skew.reason!!.contains("horloge"))
+        // tunnels both ways, the torrents' SAM bridge not yet: said as such
+        assertTrue(router(ready.copy(samReady = false)).reason!!.contains("pont SAM"))
+        assertEquals(StateKind.RUNNING, router(ready).kind)
+        // the same sentence for the search and BitTorrent › Sécurité; nothing once ready or not wanted
+        assertEquals(building.reason, I2pProgress.text(I2pRouterState(true, status = ready.copy(inboundTunnels = 1, outboundTunnels = 0))))
+        assertNull(I2pProgress.text(I2pRouterState(true, status = ready)))
+        assertNull(I2pProgress.text(null))
+        assertEquals("refusé", I2pProgress.text(I2pRouterState(false, error = "refusé")))
+        // stopped by the VPN kill switch: a wait with its reason, never a failure
+        val held = st("i2p.router", on, up.copy(i2p = I2pRouterState(false, held = "VPN coupé")))
+        assertEquals(StateKind.WAITING, held.kind)
+        assertTrue(held.reason!!.contains("VPN coupé"))
+        assertEquals("VPN coupé", I2pProgress.text(I2pRouterState(false, held = "VPN coupé")))
+    }
+
+    /** The built-in router stops with the VPN kill switch, like BitTorrent, and comes back with the VPN. */
+    @Test fun i2pRouterStopsWithTheKillSwitch() {
+        assertTrue(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = null))
+        assertFalse(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = "VPN coupé"))
+        // no network at all: nothing can leak, the router stays (offline) and keeps its tunnels
+        assertTrue(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = true, killSwitch = "VPN coupé", network = false))
+        assertFalse(I2pRules.routerWanted(started = true, bittorrent = false, builtIn = true, killSwitch = null))
+        assertFalse(I2pRules.routerWanted(started = true, bittorrent = true, builtIn = false, killSwitch = null))
+        assertFalse(I2pRules.routerWanted(started = false, bittorrent = true, builtIn = true, killSwitch = null))
     }
 
     @Test fun ircVpnAndWebUi() {

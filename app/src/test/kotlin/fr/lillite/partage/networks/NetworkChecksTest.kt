@@ -69,6 +69,12 @@ class NetworkChecksTest {
         assertEquals(Verdict.OK, ok.verdict)
         assertTrue(ok.measured.contains("3 tunnels entrants"))
         assertEquals(Verdict.FAIL, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, error = "x"))).verdict)
+        // stopped by the VPN kill switch, offline, or a refused clock: a wait with its reason, never « fail » nor « ok »
+        val held = verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(false, held = "VPN coupé")))
+        assertEquals(Verdict.WARN, held.verdict)
+        assertEquals("VPN coupé", held.measured)
+        assertEquals(Verdict.WARN, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, status = ready.copy(offline = true)))).verdict)
+        assertEquals(Verdict.WARN, verdict(Check.I2P_ROUTER, Measure(), up.copy(i2p = I2pRouterState(true, status = ready.copy(error = I2pStatus.ERROR_CLOCK_SKEW)))).verdict)
         assertEquals(Verdict.OK, verdict(Check.I2P_DHT, Measure(i2pDht = I2pDhtService.Status("prête", 40, 3, 2))).verdict)
     }
 
@@ -212,5 +218,9 @@ class NetworkChecksTest {
         val walled = st.copy(networkOk = true, statusV4 = I2pStatus.FIREWALLED, statusV6 = I2pStatus.OK)
         assertEquals(walled, I2pStatusCodec.decode(I2pStatusCodec.encode(walled)))
         assertEquals(I2pStatus.UNKNOWN, I2pStatusCodec.decode(I2pStatusCodec.encode(walled).copyOf(12))?.statusV4)
+        // the router's error and the network said to it cross too; a router of an older build reads as fine
+        val off = st.copy(error = I2pStatus.ERROR_OFFLINE, offline = true)
+        assertEquals(off, I2pStatusCodec.decode(I2pStatusCodec.encode(off)))
+        assertEquals(st, I2pStatusCodec.decode(I2pStatusCodec.encode(off).copyOf(14)))
     }
 }

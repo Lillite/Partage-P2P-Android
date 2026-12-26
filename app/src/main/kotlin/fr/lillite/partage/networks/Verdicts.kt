@@ -74,9 +74,12 @@ object Verdicts {
     private fun router(i: In): CheckResult {
         val r = i.c.i2p
         val st = r?.status
+        // stopped on purpose by the VPN kill switch: a wait with its reason, not a failure
         return when {
+            r?.held != null -> i.warn(r.held)
             r?.error != null -> i.fail(appText(R.string.rx_verdicts_routeur_demarre, r.error), remedy = Remedy.OPEN_I2P)
             st == null -> i.warn(appText(R.string.rx_networkstates_routeur_demarre), appText(R.string.rx_verdicts_attends_peu_puis))
+            st.offline || st.clockSkew -> i.warn(I2pProgress.text(r) ?: i2pLine(st))
             !st.ready -> i.warn(i2pLine(st), appText(R.string.rx_verdicts_routeur_rejoint_reseau))
             else -> i.okIf(st.networkOk, i2pLine(st), appText(R.string.rx_verdicts_routeur_derriere_pare))
         }

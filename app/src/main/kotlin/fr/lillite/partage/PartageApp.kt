@@ -181,6 +181,8 @@ class PartageApp : Application() {
 
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
+        // no callback comes while there is no network at all: said at once (the I2P router starts offline)
+        if (cm.activeNetwork == null) engines.onNetworkLost()
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -190,6 +192,8 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                // a network is there (validated or not): the I2P router is told after a loss
+                engines.onNetworkUp()
                 // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
@@ -230,6 +234,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                engines.onNetworkLost()
                 runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })

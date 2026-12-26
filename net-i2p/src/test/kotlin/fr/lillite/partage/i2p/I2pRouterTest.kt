@@ -29,6 +29,11 @@ class I2pRouterTest {
         assertFalse(status(2, 1).networkOk)
         // proxy (3) and mesh (4) are neither OK nor firewalled
         assertEquals(3, status(3, 4).statusV4)
+        // RouterError (v[2]): the phone's clock refused by the network is said, not « joining »
+        val skew = I2pStatus.from(longArrayOf(0, 0, 1, 60, 0, 0, 0, 0, 0, 0, 100, 1, 0, 0))
+        assertTrue(skew.clockSkew)
+        assertEquals(I2pStatus.ERROR_CLOCK_SKEW, skew.error)
+        assertFalse(status(0, 0).clockSkew)
     }
 
     @Test fun optionsKeepEverythingLocal() {
@@ -36,6 +41,8 @@ class I2pRouterTest {
         assertTrue("--sam.address=127.0.0.1" in a)
         assertTrue("--sam.port=1234" in a)
         assertTrue("--http.enabled=false" in a) // no web console
+        // SAM sessions on their own threads: a stop never posts to the freed bridge's io_context
+        assertTrue("--sam.singlethread=false" in a)
         assertTrue("--notransit" in a)
         assertFalse("--notransit" in I2pConfig().args(Files.createTempDirectory("i2p").toFile()))
         assertTrue(a.none { it.startsWith("--sam.address=0") })
@@ -62,6 +69,8 @@ class I2pRouterTest {
         assertTrue(I2pdNative.version().isNotBlank())
         // No reseed: the test must not depend on the I2P network (nor wait for it when stopping).
         val port = freePort()
+        // the phone has no network when the router starts: it starts offline (i2pd itself starts online)
+        I2pRouter.setOnline(false)
         assertNull(I2pRouter.start(dir, I2pConfig(samPort = sam, httpProxyPort = freePort(), reseed = false, port = port)))
         try {
             var ok = false
@@ -70,6 +79,16 @@ class I2pRouterTest {
             val st = I2pRouter.status()
             assertNotNull(st)
             assertTrue(st!!.samReady)
+            assertTrue("hors ligne demandé avant le démarrage", st.offline)
+            assertEquals(I2pStatus.ERROR_OFFLINE, st.error)
+            // a new network: online again and tested anew (i2pd keeps its error until a peer answers)
+            I2pRouter.networkChanged()
+            assertFalse(I2pRouter.status()!!.offline)
+            I2pRouter.setOnline(false)
+            assertTrue(I2pRouter.status()!!.offline)
+            assertEquals(I2pStatus.ERROR_OFFLINE, I2pRouter.status()!!.error)
+            I2pRouter.setOnline(true)
+            assertFalse(I2pRouter.status()!!.offline)
             assertFalse(I2pRouter.samAnswers(freePort()))
             // CX-49: NTCP2 listens in TCP and SSU2 holds the UDP port on the port given, the one the app opens on the box
             var tcp = false
@@ -80,6 +99,7 @@ class I2pRouterTest {
             // A second init in the same process is refused, not a crash.
             assertEquals("déjà initialisé dans ce processus", I2pdNative.init(dir.absolutePath, emptyArray()))
         } finally {
+            I2pRouter.setOnline(true)
             val t0 = System.currentTimeMillis()
             I2pRouter.stop()
             assertTrue("Arrêt trop long", System.currentTimeMillis() - t0 < 30_000)
