@@ -82,10 +82,16 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
                 val item = lean(it.copy(received = clock()))
                 items[item.key] = item
                 changed += item
-                if (this.known.add(item.key)) { fresh += item; newKeys += item.key }
+                if (this.known.add(item.key)) {
+                    fresh += item
+                    newKeys += item.key
+                }
             } else {
                 val merged = merge(known, it)
-                if (merged != known) { items[it.key] = lean(merged); changed += merged }
+                if (merged != known) {
+                    items[it.key] = lean(merged)
+                    changed += merged
+                }
             }
         }
         write(changed)
@@ -201,7 +207,10 @@ class FeedStore(private val file: File, private val clock: () -> Long = System::
         list.forEachIndexed { index, item ->
             val candidate = IndexedValue(index, item)
             if (kept.size < limit) kept += candidate
-            else if (order.compare(candidate, kept.peek()) < 0) { kept.poll(); kept += candidate }
+            else if (order.compare(candidate, kept.peek()) < 0) {
+                kept.poll()
+                kept += candidate
+            }
         }
         return kept.sortedWith(order).map { it.value }
     }
