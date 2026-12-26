@@ -5,7 +5,7 @@ import java.io.InputStream
 
 /**
  * Reads at most [max] bytes (fewer at end of stream). InputStream.readNBytes would do,
- * but Android only has it from API 33 and the app starts at API 26.
+ * but Android only has it from API 33 and the app starts at API 28.
  */
 fun InputStream.readUpTo(max: Int): ByteArray {
     val out = ByteArrayOutputStream(minOf(max, 64 * 1024).coerceAtLeast(0))
@@ -18,4 +18,19 @@ fun InputStream.readUpTo(max: Int): ByteArray {
         left -= n
     }
     return out.toByteArray()
+}
+
+/**
+ * Fills [buf] as far as the stream allows, whatever the size of each read, and returns the number of
+ * bytes put in it (less than its size only at the end of the stream). Stands for
+ * InputStream.readNBytes(byte[], int, int), which Android only has from API 33.
+ */
+fun InputStream.readInto(buf: ByteArray): Int {
+    var n = 0
+    while (n < buf.size) {
+        val r = read(buf, n, buf.size - n)
+        if (r < 0) break
+        n += r
+    }
+    return n
 }

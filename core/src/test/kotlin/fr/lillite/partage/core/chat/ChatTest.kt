@@ -60,6 +60,25 @@ class ChatTest {
         dir.deleteRecursively()
     }
 
+    /** The type holds a "/" (image/png), which also separates two attachments. */
+    @Test fun attachmentsSurviveARestart() {
+        val list = listOf(
+            Attachment("photo d'été / plage|1+1 %.png", 123_456, "0123456789abcdef0123456789abcdef", "image/png"),
+            Attachment("dessin.svg", 0, "ff", "image/svg+xml"),
+            Attachment("sans type.bin", 5_000_000_000, "ab"),
+            Attachment("", 1, "cd", "application/octet-stream"),
+        )
+        for (n in 0..list.size) assertEquals(list.take(n), AttachmentText.decode(AttachmentText.encode(list.take(n))))
+        assertEquals(list.reversed(), AttachmentText.decode(AttachmentText.encode(list.reversed())))
+        assertEquals(emptyList<Attachment>(), AttachmentText.decode("abîmé"))
+
+        val dir = Files.createTempDirectory("outbox").toFile()
+        val f = java.io.File(dir, "envois.tsv")
+        Outbox(f).add(Outbox.Item(7, "abc", "10.0.0.1", 4662, "", list, created = 1))
+        assertEquals(list, Outbox(f).all().single().attachments)
+        dir.deleteRecursively()
+    }
+
     @Test fun learnerLearns() {
         val dir = Files.createTempDirectory("filtre").toFile()
         val l = SpamLearner(java.io.File(dir, "f.tsv"))
