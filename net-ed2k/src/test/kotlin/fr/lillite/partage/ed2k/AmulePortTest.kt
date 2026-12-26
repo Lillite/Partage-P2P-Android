@@ -66,14 +66,11 @@ class AmulePortTest {
             // is where its Asio stall shows (ticket #143: watched on our port, it was never seen)
             // #254: every attempt of aMule towards the source it was given, even one nothing answered
             trail = AmuleSourceTrail(public)
-            val (ec, restarts) = amuleFetches(target, k.size, public) {
+            val (ec, restarts) = amuleFetches(target, k.size, public, fake.port) {
                 val (_, ec) = base.startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)))
                 Thread.sleep(2_000)
                 val logins = fake.logins.get()
-                base.amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
-                val until1 = System.currentTimeMillis() + 30_000
-                while (fake.logins.get() == logins && System.currentTimeMillis() < until1) Thread.sleep(200)
-                assertTrue("aMule ne s'est pas connecté au faux serveur\n" + base.amuleLog(), fake.logins.get() > logins)
+                assertLogsIn(fake, logins, base.amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}"))
                 if (target.length() != k.size) base.amulecmd(ec, "add ed2k://|file|redirige.bin|${k.size}|${k.md4Hex}|/")
                 ec
             }
@@ -115,15 +112,27 @@ class AmulePortTest {
         return e
     }
 
+    /** Waits 30 s for aMule's login on [fake]; else says what amulecmd answered ([said]) and what reached the server. */
+    private fun assertLogsIn(fake: FakeEd2kServer, logins: Int, said: String) {
+        val until = System.currentTimeMillis() + 30_000
+        while (fake.logins.get() == logins && System.currentTimeMillis() < until) Thread.sleep(200)
+        // to tell a frozen aMule from a lost login (#254)
+        assertTrue(
+            listOf("aMule ne s'est pas connecté au faux serveur", said, "paquets reçus par le serveur : ${fake.packets}", base.amuleLog()).joinToString("\n"),
+            fake.logins.get() > logins,
+        )
+    }
+
     /**
      * aMule downloads [target] ([size] bytes) from us through [port] (the one its connections end
      * at); [launch] starts it and returns its EC port.
      * Restarted on aMule's own Asio stall (see [AmuleStallWatch]); left to finish its « Completing ».
      * Returns the last EC port and the restarts made.
      */
-    private fun amuleFetches(target: File, size: Long, port: Int, launch: () -> Int): Pair<Int, Int> {
+    private fun amuleFetches(target: File, size: Long, port: Int, serverPort: Int, launch: () -> Int): Pair<Int, Int> {
         var ec = launch()
-        val watch = AmuleStallWatch(port)
+        // #254: its connection to the server freezes too, before the sources come: watched as well
+        val watch = AmuleStallWatch(port, serverPort = serverPort, amulePid = { base.amule?.pid() })
         val nudge = AmuleCompletionNudge(target.parentFile, { base.amulecmd(ec, it) })
         var restarts = 0
         val until = System.currentTimeMillis() + 300_000
@@ -132,7 +141,7 @@ class AmulePortTest {
             nudge.check()
             if (restarts < 30 && watch.stalled()) {
                 restarts++
-                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                println("aMule ne lit plus ${watch.lastOn} (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
                 base.amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
                 watch.reset()
                 ec = launch()

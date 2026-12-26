@@ -544,18 +544,22 @@ class AmuleInteropTest {
             val (_, ec) = startAmule(incoming, listOf(ServerEntry("faux", lan.hostAddress, fake.port)), cryptRequired = true)
             Thread.sleep(2_000)
             val logins = fake.logins.get()
-            amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
+            val said = amulecmd(ec, "connect ${lan.hostAddress}:${fake.port}")
             val until1 = System.currentTimeMillis() + 30_000
             while (fake.logins.get() == logins && System.currentTimeMillis() < until1) Thread.sleep(200)
-            assertTrue("aMule ne s'est pas connecté au faux serveur\n" + amuleLog(), fake.logins.get() > logins)
+            assertTrue(
+                listOf("aMule ne s'est pas connecté au faux serveur", said, "paquets reçus par le serveur : ${fake.packets}", amuleLog()).joinToString("\n"),
+                fake.logins.get() > logins,
+            )
             amulecmd(ec, "add ed2k://|file|chiffre.bin|${k.size}|${k.md4Hex}|/")
             return ec
         }
         // #306: every attempt of aMule towards the source it was given, even one nothing answered
         val trail = AmuleSourceTrail(port).also { closeables += it }
         var ec = launchAmule()
-        // Same aMule Asio bug as in amuleDownloadsFromUs: restart it only on that exact signature.
-        val watch = AmuleStallWatch(port)
+        // Same aMule Asio bug as in amuleDownloadsFromUs: restart it only on that exact signature,
+        // also on its connection to the server, the only one to give it our address (#254)
+        val watch = AmuleStallWatch(port, serverPort = fake.port, amulePid = { amule?.pid() })
         val nudge = AmuleCompletionNudge(incoming, { amulecmd(ec, it) })
         var restarts = 0
         val until = System.currentTimeMillis() + 300_000
@@ -564,7 +568,7 @@ class AmuleInteropTest {
             nudge.check()
             if (restarts < 30 && watch.stalled()) {
                 restarts++
-                println("aMule ne lit plus sa connexion (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
+                println("aMule ne lit plus ${watch.lastOn} (bogue Asio d'aMule 2.3.3) : redémarrage $restarts")
                 amule?.let { p -> p.destroy(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly() }
                 watch.reset()
                 ec = launchAmule()
