@@ -125,7 +125,8 @@ class ReportScrubber(
             if (k.startsWith("!")) "${k.removePrefix("!")}=" + privateToken(v) else "$k=${scrub(v)}"
         }
         val short = PhraseSet(e.fields.filter { (k, v) -> k.startsWith("!") && isShort(v.trim()) }.values.map { it.trim() }, wholeWords = true)
-        val message = short.replace(e.message) { token("privé", it) }
+        // the long values first: « Up » inside « Up and Down » must not leave « and Down » visible
+        val message = if (short.size == 0) e.message else short.replace(phrases.replace(e.message) { token("privé", it) }, ::isWholeItem) { token("privé", it) }
         val head = Journal.Event(e.session, e.seq, e.wall, e.tzMinutes, e.mono, e.level, e.tag, e.thread, message, emptyMap(), null).text()
         return scrub(head) + (if (fields.isNotEmpty()) " {$fields}" else "") + (e.stack?.let { "\n" + scrub(it) } ?: "")
     }
@@ -149,7 +150,13 @@ class ReportScrubber(
         /** One or two characters, none of them a letter of another script: « 君の » is hidden everywhere, « Up » is not. */
         private fun isShort(v: String): Boolean = v.length < LONG_ENOUGH && v.codePoints().noneMatch { it > LAST_LATIN && Character.isLetter(it) }
 
-        /** Whether the span is a whole item of the line: between its ends, « · », « : », quotes or an « = ». */
+        /** Not a piece of something longer that has its own rule, glued by a sign: « 12 » in an address, a clock, « IP-12 ». */
+        private fun isWholeItem(text: String, span: IntRange): Boolean {
+            fun glued(sign: Int, beyond: Int) = (text.getOrNull(sign) ?: ' ') in ".:-/_@%" && text.getOrNull(beyond)?.isLetterOrDigit() == true
+            return !glued(span.first - 1, span.first - 2) && !glued(span.last + 1, span.last + 2)
+        }
+
+        /** Whether the span is a whole item of the line: between its ends, « · », « : », « ( », quotes or an « = ». */
         private fun standsAlone(text: String, span: IntRange): Boolean {
             var i = span.first - 1
             while (i >= 0 && text[i] == ' ') i--
@@ -158,12 +165,17 @@ class ReportScrubber(
             if (!opens) return false
             var j = span.last + 1
             while (j < text.length && text[j] == ' ') j++
-            return j >= text.length || text[j] in "\n·»\"" || (text[j] == ':' && (j + 1 >= text.length || text[j + 1] == ' '))
+            return j >= text.length || text[j] in "\n·»\"(" || (text[j] == ':' && (j + 1 >= text.length || text[j + 1] == ' '))
         }
 
         /** The rest of an address, hidden; a bracket that closes the text around it is kept (DG-41: « [OkHttp https://site/…] »). */
         private fun hiddenPath(path: String): String {
-            val closing = if (path.endsWith("]") && '[' !in path) "]" else ""
+            val opener = when (path.lastOrNull()) {
+                ']' -> '['
+                ')' -> '('
+                else -> null
+            }
+            val closing = if (opener != null && opener !in path) path.takeLast(1) else ""
             return (if (path.length - closing.length > 1) "/…" else path.removeSuffix(closing)) + closing
         }
 

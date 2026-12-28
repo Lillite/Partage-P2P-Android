@@ -213,7 +213,7 @@ object Journal {
         val f = if (fields.isEmpty()) emptyMap() else fields.entries.associate { it.key to redact(it.value.toString()) }
         if (avalanche(lv, tag, clean, f, e)) return
         emit(lv, tag, clean, f, e?.let { redact(stack(it)) })
-        if (lv.ordinal >= Level.WARN.ordinal) watchRepeats(lv, tag, clean, f)
+        if (lv.ordinal >= Level.WARN.ordinal) watchRepeats(lv, tag, clean)
     }
 
     /** Shorthand for a line with fields: `Journal.event(Level.INFO, "eMule", "Source ajoutée", "id" to id, "!nom" to name)`. */
@@ -448,7 +448,10 @@ object Journal {
     private val repeats = HashMap<String, Int>()
     private var repeatsHour = 0L
 
-    private fun watchRepeats(lv: Level, tag: String, msg: String, fields: Map<String, String>) {
+    /** The number of each error that came back too often, the same until the app stops (DG-41). */
+    private val repeatNumbers = HashMap<String, Int>()
+
+    private fun watchRepeats(lv: Level, tag: String, msg: String) {
         val sig = "$tag: " + msg.replace(Regex("[0-9a-fA-F]{6,}|\\d+"), "#").take(100)
         val hour = System.currentTimeMillis() / 3_600_000
         val n = synchronized(repeats) {
@@ -457,11 +460,12 @@ object Journal {
             repeats.merge(sig, 1, Int::plus)!!
         }
         if (n != 21) return
-        // DG-41: the last message as it is, not the shape compared (cut, without digits): a report hides
-        // the private names it holds as on its own line, and what remains says which error it is. As a
-        // private key, the shape was hidden with every line it came from. The marked values stay out.
-        val shown = fields.entries.filter { it.key.startsWith("!") && it.value.isNotBlank() }.fold(msg) { m, f -> m.replace(f.value, "…") }
-        anomaly("erreurs répétées", "$tag ${"%08x".format(sig.hashCode())}", "Revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)}) : $tag: $shown", keyPrivate = false)
+        // DG-41: the category and a number are public and say which error it is; the message stays between
+        // « », hidden in a report (it may name a torrent already removed, that nothing else knows). As a
+        // private key, it was hidden in the very lines it came from too.
+        val number = synchronized(repeats) { repeatNumbers.getOrPut(sig) { repeatNumbers.size + 1 } }
+        val quoted = sig.replace('«', '"').replace('»', '"').replace('\n', ' ')
+        anomaly("erreurs répétées", "$tag n°$number", "$tag, erreur n°$number : « $quoted » est revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)})", keyPrivate = false)
     }
 
     // Loops: the same server, tracker or peer reconnected more than [limit] times in [windowMs].
