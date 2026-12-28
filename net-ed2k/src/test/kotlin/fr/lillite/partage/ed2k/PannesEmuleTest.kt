@@ -1,0 +1,399 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.ParsedLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * An eMule download survives what happens to a phone: storage full, file gone, folder out of
+ * reach, app killed by Android at the worst moment, file of the app damaged by a power cut.
+ */
+class PannesEmuleTest {
+    private val root: File = Files.createTempDirectory("pannes-emule").toFile()
+    private val data = File(root, "data")
+    private val dl = File(root, "recus").apply { mkdirs() }
+    private val engines = mutableListOf<Ed2kEngine>()
+
+    @After fun tearDown() {
+        engines.forEach { runCatching { it.close() } }
+        root.deleteRecursively()
+    }
+
+    private fun freeTcp(a: String) = ServerSocket(0, 1, InetAddress.getByName(a)).use { it.localPort }
+    private fun freeUdp(a: String) = DatagramSocket(InetSocketAddress(a, 0)).use { it.localPort }
+
+    private fun engine(
+        dataDir: File = data,
+        folder: File = dl,
+        address: String = "127.0.0.1",
+        config: () -> DownloadConfig = { DownloadConfig() },
+        free: () -> Long = { 1L shl 40 },
+    ) = Ed2kEngine(
+        dataDir, folder, serverList = ServerList(File(dataDir, "server.met"), { emptyList() }), bundledNodes = { null },
+        options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
+        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config,
+    ).also {
+        it.freeSpaceOf = { free() }
+        engines += it
+    }
+
+    private fun link(name: String, hash: Int, size: Long = 1_048_576) =
+        ParsedLink.Ed2kFile(ContentId.Ed2kHash("%032x".format(hash)), name, size, emptyList(), null)
+
+    private fun waitFor(what: String, ms: Long = 20_000, detail: () -> Any? = { "" }, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (ok()) return
+            Thread.sleep(50)
+        }
+        throw AssertionError("$what : délai dépassé. ${detail()}")
+    }
+
+    private fun Ed2kEngine.dl(id: String) = downloads.value.firstOrNull { it.id == id }
+
+    /** A download in progress: [content] with its first [complete] parts checked, taken in through eMule's own files. */
+    private fun import(e: Ed2kEngine, name: String, content: ByteArray, complete: Int): String {
+        val part = File(dl, "$name.import").apply { writeBytes(content) }
+        val h = java.nio.channels.FileChannel.open(part.toPath()).use { Ed2kHasher.hash(it, content.size.toLong()) }
+        val gapFrom = complete * PART
+        val met = partMet(h.md4, h.parts, name, content.size.toLong(), if (gapFrom < content.size) gapFrom else null)
+        return runBlocking { e.importPart(met, part) }
+    }
+
+    /** eMule's NNN.part.met, version 0xE0. */
+    private fun partMet(hash: ByteArray, parts: List<ByteArray>, name: String, size: Long, gapFrom: Long?): ByteArray {
+        val b = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
+        b.put(0xE0.toByte()).putInt(0).put(hash).putShort(parts.size.toShort())
+        parts.forEach { b.put(it) }
+        b.putInt(if (gapFrom == null) 2 else 4)
+        b.put(0x82.toByte()).put(1).putShort(name.length.toShort()).put(name.toByteArray())
+        b.put(0x83.toByte()).put(2).putInt(size.toInt())
+        if (gapFrom != null) {
+            b.put(3).putShort(2).put(9).put('0'.code.toByte()).putInt(gapFrom.toInt())
+            b.put(3).putShort(2).put(10).put('0'.code.toByte()).putInt(size.toInt())
+        }
+        return b.array().copyOf(b.position())
+    }
+
+    private fun content(size: Int, seed: Long = 1) = ByteArray(size).also { java.util.Random(seed).nextBytes(it) }
+
+    // ---- storage full ----
+
+    @Test fun aStorageCompletelyFullKeepsDownloadsPausedAndTheyComeBackWithTheSpace() {
+        var free = 10L shl 30
+        val e = engine(free = { free })
+        e.start()
+        val id = runBlocking { e.add(link("a.bin", 1)) }
+        free = 100L shl 20
+        waitFor("pause sous l'espace minimal") { e.diskFull }
+        free = 0
+        Thread.sleep(11_000) // two checks (every 5 s)
+        assertTrue("le téléchargement a repris alors qu'il ne reste plus un octet", e.diskFull)
+        assertTrue(e.pausedForTest(id))
+        waitFor("raison affichée sur la ligne") { e.dl(id)?.error != null }
+        // one more, added while the storage is full: it waits too
+        val late = runBlocking { e.add(link("b.bin", 2)) }
+        waitFor("ajout en attente de place", 12_000) { e.pausedForTest(late) }
+        free = 10L shl 30
+        waitFor("reprise avec l'espace") { !e.diskFull && !e.pausedForTest(id) && !e.pausedForTest(late) }
+        assertEquals(DownloadStatus.ACTIVE, e.dl(id)?.status)
+        waitFor("plus d'avertissement") { e.dl(id)?.error == null }
+    }
+
+    /** A phone almost full (2.5 GB left, 2 GB kept): a small file downloads as usual, a big one is told at once. */
+    @Test fun onAnAlmostFullPhoneOnlyAFileThatCannotFitIsTold() {
+        val e = engine(free = { 2_560L shl 20 })
+        val told = java.util.concurrent.CopyOnWriteArrayList<Ed2kEvent.NoRoom>()
+        val scope = CoroutineScope(Dispatchers.Default)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { e.events.collect { if (it is Ed2kEvent.NoRoom) told += it } }
+        e.start()
+        val small = runBlocking { e.add(link("petit.bin", 3, 100L shl 20)) }
+        val big = runBlocking { e.add(link("grand.bin", 4, 4_000L shl 20)) }
+        waitFor("avertissement") { told.isNotEmpty() }
+        assertEquals(listOf("grand.bin"), told.map { it.name })
+        Thread.sleep(6_000) // one check of the free space
+        assertFalse(e.diskFull)
+        assertFalse(e.pausedForTest(small))
+        assertFalse(e.pausedForTest(big))
+        scope.cancel()
+    }
+
+    @Test fun aWriteErrorIsForgottenAndTheDownloadGoesOnOnceTheStorageWorksAgain() {
+        assumeTrue("adresses 10.77.0.2-3 absentes : test ignoré", listOf(A, B).all { a -> runCatching { ServerSocket().use { it.bind(InetSocketAddress(a, 0)) } }.isSuccess })
+        assumeTrue("/dev/full absent : test ignoré", File("/dev/full").exists())
+        val bytes = content(700_000)
+        val share = File(root, "partage").apply { mkdirs() }
+        File(share, "film.mkv").writeBytes(bytes)
+        val seed = engine(File(root, "b"), share, B).also { it.start() }
+        waitFor("fichier partagé") { seed.shared.files.value.isNotEmpty() }
+        val k = seed.shared.files.value.single().known
+        val e = engine(address = A)
+        e.start()
+        val id = runBlocking { e.add(ParsedLink.Ed2kFile(ContentId.Ed2kHash(k.md4Hex.lowercase()), "film.mkv", k.size, emptyList(), null), AddOptions(paused = true)) }
+        // every write answers « no space left on device »
+        val target = File(dl, "film.mkv")
+        target.delete()
+        Files.createSymbolicLink(target.toPath(), File("/dev/full").toPath())
+        e.resume(id)
+        e.addSources(id, listOf("$B:${seed.options.tcpPort}"))
+        waitFor("erreur d'écriture vue", 60_000, { e.downloads.value }) { e.dl(id)?.error != null }
+        Files.delete(target.toPath())
+        waitFor("téléchargement fini une fois le stockage revenu", 120_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertEquals(null, e.dl(id)?.error)
+        assertArrayEquals(bytes, target.readBytes())
+    }
+
+    // ---- file or folder gone ----
+
+    @Test fun aPartialFileDeletedOrCutIsDownloadedAgainNeverDeclaredComplete() {
+        var e = engine()
+        e.start()
+        val bytes = content(2 * PART.toInt() + 500_000)
+        val id = import(e, "gros.bin", bytes, 2)
+        val gone = import(e, "parti.bin", content(PART.toInt() + 500_000, 2), 1)
+        waitFor("parties importées") { e.dl(id)?.parts?.count { it == 2.toByte() } == 2 && e.dl(gone)?.parts?.count { it == 2.toByte() } == 1 }
+        e.stop()
+        java.io.RandomAccessFile(File(dl, "gros.bin"), "rw").use { it.setLength(PART + 1000) } // the second part is no longer whole
+        assertTrue(File(dl, "parti.bin").delete())
+
+        e = engine()
+        e.start()
+        waitFor("reprise") { e.dl(id) != null && e.dl(gone) != null }
+        assertEquals(listOf<Byte>(2, 0, 0), e.dl(id)!!.parts)
+        assertEquals("parties d'un fichier effacé déclarées reçues", listOf<Byte>(0, 0), e.dl(gone)!!.parts)
+    }
+
+    @Test fun aFolderOutOfReachAtStartNeverLosesTheDownload() {
+        var e = engine()
+        e.start()
+        val id = import(e, "carte.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(id) != null }
+        e.stop()
+        // the storage is not there yet: the app starts on its fallback folder, as Engines.usable does
+        val away = File(root, "ailleurs")
+        assertTrue(dl.renameTo(away))
+        val fallback = File(root, "secours").apply { mkdirs() }
+        e = engine(folder = fallback)
+        e.start()
+        val meanwhile = runBlocking { e.add(link("secours.bin", 7)) }
+        Thread.sleep(1_000)
+        e.stop()
+        assertTrue(away.renameTo(dl))
+
+        e = engine()
+        e.start()
+        waitFor("le téléchargement est toujours là") { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
+        assertTrue("ajouté sur le dossier de secours, puis perdu", e.dl(meanwhile) != null)
+    }
+
+    @Test fun aStorageThatComesBackWhileRunningGivesItsDownloadsBack() {
+        var e = engine()
+        e.start()
+        val id = import(e, "carte.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(id) != null }
+        e.stop()
+        val away = File(root, "ailleurs")
+        assertTrue(dl.renameTo(away))
+        e = engine(folder = File(root, "secours").apply { mkdirs() })
+        e.start()
+        Thread.sleep(1_000)
+        waitFor("toujours affiché, avec la raison") { e.dl(id)?.error != null }
+        // the user gives the same link again: what was received is not written over
+        runBlocking { e.add(ParsedLink.Ed2kFile(ContentId.Ed2kHash(id), "carte.bin", PART + 500_000, emptyList(), null)) }
+        assertTrue(away.renameTo(dl))
+        waitFor("repris sans redémarrage", 40_000) { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
+    }
+
+    @Test fun aCardRemovedDuringADownloadForgetsNothingOfIt() {
+        val e = engine()
+        e.start()
+        val id = import(e, "carte.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(id)?.parts?.firstOrNull() == 2.toByte() }
+        val away = File(root, "ailleurs")
+        assertTrue(dl.renameTo(away))
+        e.writeErrorForTest(id)
+        Thread.sleep(6_000) // one try, the card still away
+        assertTrue("réessayé sans la carte", e.dl(id)?.error != null)
+        assertTrue(away.renameTo(dl))
+        assertEquals("parties oubliées", 2.toByte(), e.dl(id)?.parts?.firstOrNull())
+        e.writeErrorForTest(id)
+        waitFor("reprise") { e.dl(id)?.error == null }
+        assertEquals(2.toByte(), e.dl(id)?.parts?.firstOrNull())
+    }
+
+    // ---- app killed at the end of a download ----
+
+    @Test fun aDownloadCompleteWhenTheAppDiedIsFinishedAtTheNextStart() {
+        val bytes = content(PART.toInt() + 500_000)
+        var e = engine()
+        e.start()
+        val id = import(e, "fini.bin", bytes, 2) // every part is there, nothing has run its end yet
+        e.stop()
+        assertEquals("la fin a déjà eu lieu : le test ne prouve rien", emptyList<HistoryEntry>(), e.history.value)
+        e = engine()
+        e.start()
+        waitFor("fin du téléchargement", detail = { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(dl, "fini.bin").readBytes())
+        assertEquals(1, e.history.value.size)
+        assertFalse(File(data, "resume/$id.atp").exists())
+    }
+
+    @Test fun aDownloadThatEndsOnAFullStorageIsNeverForgotten() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val id = import(e, "plein.bin", bytes, 2)
+        // not one more file can be written in the app's own folder
+        val notes = File(data, "downloads")
+        assertTrue(notes.deleteRecursively())
+        notes.writeText("")
+        Thread.sleep(8_000)
+        assertFalse(e.dl(id)!!.finishedAt > 0)
+        assertTrue("état de reprise effacé alors que la fin n'est écrite nulle part", File(data, "resume/$id.atp").isFile)
+        assertTrue(notes.delete())
+        waitFor("fin enregistrée une fois la place revenue", 90_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertEquals(1, e.history.value.size)
+        assertArrayEquals(bytes, File(dl, "plein.bin").readBytes())
+    }
+
+    @Test fun aHugeCopyCutByAKillDoesNotStayHiddenOnThePhone() {
+        val cut = File(dl, ".~a123.tmp").apply { writeText("4 Go") }
+        cut.setLastModified(System.currentTimeMillis() - 60_000)
+        engine().start()
+        waitFor("copie coupée effacée") { !cut.exists() }
+    }
+
+    @Test fun aKillRightAfterTheMoveKeepsTheFinishedFileAndNoEmptyCopy() {
+        val bytes = content(PART.toInt() + 500_000)
+        val before = File(root, "data-tuee")
+        val seen = AtomicReference<File>()
+        val e = engine()
+        e.start()
+        val cat = e.saveCategory(Ed2kCategory(0, "Films", folder = "Films"))
+        e.afterMove = { f ->
+            // what is on the disk if Android kills the app now
+            if (seen.compareAndSet(null, f)) data.copyRecursively(before)
+        }
+        val id = import(e, "film.bin", bytes, 1)
+        e.setCategory(id, cat.id)
+        e.stop()
+        // the last part arrives, then the end of the download runs
+        val again = engine()
+        again.afterMove = e.afterMove
+        again.start()
+        again.remove(id, true)
+        waitFor("retiré") { again.dl(id) == null }
+        val whole = import(again, "film.bin", bytes, 2)
+        again.setCategory(whole, cat.id)
+        waitFor("fin", detail = { again.downloads.value }) { again.dl(whole)?.let { it.finishedAt > 0 } == true }
+        again.stop()
+        val moved = seen.get()
+
+        val restarted = engine(before)
+        restarted.start()
+        waitFor("fichier fini retrouvé", detail = { restarted.downloads.value }) { restarted.dl(whole)?.let { it.finishedAt > 0 } == true }
+        assertEquals(moved.absolutePath, restarted.finishedFile(whole)?.absolutePath)
+        assertArrayEquals(bytes, moved.readBytes())
+        assertEquals("un seul fichier au total", listOf(moved.absolutePath), dl.walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList())
+        assertEquals(1, restarted.history.value.size)
+    }
+
+    // ---- the app's own files ----
+
+    @Test fun aPausedDownloadStaysInTheListAndPausedWhenOneOfItsFilesIsDamaged() {
+        var e = engine()
+        e.start()
+        val resume = runBlocking { e.add(link("un.bin", 5)) }
+        val state = runBlocking { e.add(link("deux.bin", 6)) }
+        val both = runBlocking { e.add(link("trois.bin", 8)) }
+        listOf(resume, state, both).forEach { e.pause(it) }
+        val zeros = import(e, "zeros.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(zeros) != null }
+        e.pause(zeros)
+        e.stop()
+        // the blocks were never written: a file full of zeros, its spare copy whole
+        File(data, "resume/$zeros.atp").let {
+            it.copyTo(File(data, "resume/$zeros.bak"), overwrite = true)
+            it.writeBytes(ByteArray(it.length().toInt()))
+        }
+        // a power cut left an empty file: the rename reached the disk, not the content
+        File(data, "resume/$resume.atp").writeText("")
+        File(data, "downloads/$state.properties").writeText("")
+        listOf("atp", "bak").forEach { File(data, "resume/$both.$it").writeText("") }
+        e = engine()
+        e.start()
+        waitFor("toujours dans la liste") { listOf(resume, state, both).all { e.dl(it) != null } }
+        assertEquals("copie de secours ignorée", 2.toByte(), e.dl(zeros)?.parts?.firstOrNull())
+        assertEquals(DownloadStatus.PAUSED, e.dl(resume)!!.status)
+        assertEquals(DownloadStatus.PAUSED, e.dl(state)!!.status)
+        assertEquals(DownloadStatus.PAUSED, e.dl(both)!!.status)
+    }
+
+    @Test fun aRemovedDownloadIsNotWrittenBackByALateSave() {
+        var e = engine()
+        e.start()
+        val ids = (1..30).map { n -> runBlocking { e.add(link("f$n.bin", 100 + n)) } }
+        // a pause asks for the resume data; the removal comes before the answer is read
+        ids.forEach {
+            e.pause(it)
+            e.remove(it, true)
+        }
+        Thread.sleep(1_500)
+        assertEquals(emptyList<String>(), File(data, "resume").list().orEmpty().toList())
+        e.stop()
+        e = engine()
+        e.start()
+        Thread.sleep(1_000)
+        assertEquals(emptyList<Ed2kDownload>(), e.downloads.value)
+    }
+
+    @Test fun aDownloadRemovedWhileTheEngineIsStoppedDoesNotComeBack() {
+        var e = engine()
+        e.start()
+        val id = import(e, "retire.bin", content(PART.toInt() + 500_000), 1)
+        waitFor("import") { e.dl(id) != null }
+        e.stop()
+        e.remove(id, true)
+        assertFalse(File(dl, "retire.bin").exists())
+        e = engine()
+        e.start()
+        Thread.sleep(1_000)
+        assertEquals(emptyList<Ed2kDownload>(), e.downloads.value)
+    }
+
+    @Test fun aHistoryLineCutByAKillDoesNotEatTheNextOne() {
+        val store = DownloadStore(data)
+        store.addHistory(HistoryEntry("a".repeat(32), "un", 1, 1, 1, 0, "/un"))
+        File(data, "history.tsv").appendText("bbbbbbbb\tdeu") // killed in the middle of the line
+        store.addHistory(HistoryEntry("c".repeat(32), "trois", 3, 3, 3, 0, "/trois"))
+        assertEquals(listOf("un", "trois"), store.history().map { it.name })
+    }
+
+    private companion object {
+        const val PART = 9_728_000L
+        const val A = "10.77.0.2"
+        const val B = "10.77.0.3"
+    }
+}

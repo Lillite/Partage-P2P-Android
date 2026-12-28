@@ -1,0 +1,5 @@
+## 2026-12-26
+# Archives, fingerprints and attachments fixed
+- Android 9 to 12: downloaded archives are recognised and unpacked, and the fingerprints of a file (checking it and the VirusTotal scan included) are computed.
+- Android 9 to 12: conversations and waiting messages are saved when a message has an attachment too.
+- On every version, an attachment stays in the conversation after the app restarts.

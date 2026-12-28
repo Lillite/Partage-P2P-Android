@@ -43,6 +43,7 @@ object NewsLinks {
         "Notifications à distance" to "route:remote-notify",
         "Chat compatible BiglyBT" to "route:bt-chat",
         "Annonces IRC" to "route:bt-irc",
+        "Recherche dans l'appli plus fiable" to FIND,
     )
 
     /** Where « Y aller » leads for the section [title], or null when it has no button. */
