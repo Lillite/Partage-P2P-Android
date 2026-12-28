@@ -67,7 +67,10 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
         _state.value = IrcState(connecting = true, nick = nick)
         chats.clear()
         chats[SERVER] = IrcChat(SERVER)
-        Thread({ run(c, nick) }, "irc").apply { isDaemon = true; start() }
+        // Known from now on, so that disconnect() also ends a connection still being made (DG-49).
+        val raw = Socket()
+        socket = raw
+        Thread({ run(c, nick, raw) }, "irc").apply { isDaemon = true; start() }
     }
 
     @Synchronized
@@ -79,9 +82,9 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
         _state.value = _state.value.copy(connected = false, connecting = false)
     }
 
-    private fun run(c: IrcConfig, firstNick: String) {
+    private fun run(c: IrcConfig, firstNick: String, raw: Socket) {
+        var mine = raw // another connection may have taken its place: its state is left alone
         try {
-            val raw = Socket()
             raw.connect(InetSocketAddress(c.server, c.port), 20_000)
             val s = if (c.tls) {
                 // A bare SSLSocket does not check the server name: ask for the HTTPS rule, then shake hands now.
@@ -91,7 +94,11 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
                 ssl
             } else raw
             s.soTimeout = 300_000
-            socket = s; out = s.getOutputStream()
+            synchronized(this) {
+                if (socket !== raw) return
+                mine = s
+                socket = s; out = s.getOutputStream()
+            }
             send("NICK $firstNick")
             send("USER ${firstNick.take(9).lowercase()} 0 * :Partage P2P")
             val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
@@ -101,11 +108,16 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
                 runCatching { handle(line) }.onFailure { Journal.d(TAG, "Ligne IRC ignorée : ${it.message}") }
             }
         } catch (e: Exception) {
-            if (socket != null || _state.value.connecting) _state.value = _state.value.copy(error = e.message ?: e.javaClass.simpleName)
+            if (socket === mine) _state.value = _state.value.copy(error = e.message ?: e.javaClass.simpleName)
             Journal.w(TAG, "IRC : ${e.message}")
         } finally {
-            socket = null; out = null
-            _state.value = _state.value.copy(connected = false, connecting = false)
+            runCatching { mine.close() }
+            synchronized(this) {
+                if (socket === mine) {
+                    socket = null; out = null
+                    _state.value = _state.value.copy(connected = false, connecting = false)
+                }
+            }
         }
     }
 

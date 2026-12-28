@@ -15,6 +15,23 @@ class IrcTest {
         assertEquals("Partage_1", IrcClient.clean("9Partage_1 é"))
     }
 
+    /** DG-49 : couper le chat pendant la connexion la ferme ; il se connectait quand même ensuite. */
+    @Test fun disconnectEndsAConnectionStillBeingMade() {
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { srv ->
+            srv.soTimeout = 10_000
+            val c = IrcClient()
+            c.connect(IrcConfig(server = "127.0.0.1", port = srv.localPort, tls = true, nick = "Moi")) // the TLS handshake never gets its answer
+            srv.accept().use { s ->
+                s.soTimeout = 10_000
+                assertTrue(s.getInputStream().read() >= 0)
+                c.disconnect()
+                val ended = runCatching { while (s.getInputStream().read() >= 0) Unit }.exceptionOrNull()
+                assertTrue("la connexion est restée ouverte", ended !is java.net.SocketTimeoutException)
+            }
+            assertTrue(!c.state.value.connecting && !c.state.value.connected)
+        }
+    }
+
     @Test fun talksWithAServer() {
         val srv = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
         val got = java.util.concurrent.LinkedBlockingQueue<String>()

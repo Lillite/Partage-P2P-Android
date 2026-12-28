@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** DG-42 : BitTorrent allumé alors que les réseaux tournent déjà démarre aussitôt, sans les redémarrer. */
+/** DG-42 : BitTorrent allumé alors que les réseaux tournent déjà démarre aussitôt. */
 @RunWith(AndroidJUnit4::class)
 class BitTorrentAllumeTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
@@ -25,7 +25,7 @@ class BitTorrentAllumeTest {
     }
 
     @Test
-    fun allumerDemarreSansRelancerLesReseaux() {
+    fun allumerDemarreAussitot() {
         app.engines.stop()
         app.prefs.update { it.copy(bittorrent = false, ed2k = false, kad = false, vpnKillSwitch = false) }
         app.engines.start()

@@ -114,8 +114,8 @@ object NetworkStates {
     }
 
     /**
-     * RX-10: BitTorrent was switched on or off after the networks started; libtorrent follows at
-     * the next start only. Not shown while it fails, pauses, waits for the VPN or starts: then
+     * RX-10: BitTorrent was switched off after the networks started: libtorrent stops with them only.
+     * Switched on, it starts at once (DG-42), so this shows then only if that start did not happen. Not shown while it fails, pauses, waits for the VPN or starts: then
      * the engine's own headline says something else than « arrêté ».
      */
     fun needsRestart(s: UserSettings, c: NetContext): Boolean = c.started && when {

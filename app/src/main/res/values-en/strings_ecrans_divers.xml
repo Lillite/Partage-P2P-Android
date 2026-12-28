@@ -102,7 +102,7 @@
     <string name="ui_allnetworksscreen_verifier">Check %1$s (in %2$s s)</string>
     <string name="ui_allnetworksscreen_verifier2">Check %1$s</string>
     <string name="ui_allnetworksscreen_choisir">Choose</string>
-    <string name="ui_allnetworksscreen_pris_compte_prochain">On: starts at once. Off: takes effect the next time the networks start</string>
+    <string name="ui_allnetworksscreen_pris_compte_prochain">On: starts at once if the networks are running. Off: takes effect the next time the networks start</string>
     <string name="ui_allnetworksscreen_defaut">"Default: "</string>
     <string name="ui_allnetworksscreen_modifie">" · changed"</string>
     <string name="ui_allnetworksscreen_verifier3">Check</string>

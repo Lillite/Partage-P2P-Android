@@ -96,7 +96,7 @@ data class NetItem(
     val anyParent: List<String> = emptyList(),
     val needs: Set<Need> = emptySet(),
     val check: Check? = null,
-    /** Taken into account at the next start of the networks only (RX-10). */
+    /** Switched off, taken into account at the next stop of the networks only (RX-10); on, at once (DG-42). */
     val restart: Boolean = false,
 ) {
     fun isOn(s: UserSettings): Boolean = when (val c = control) {

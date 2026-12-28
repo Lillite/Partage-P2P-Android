@@ -4,3 +4,4 @@
 - En données mobiles, l'état de BitTorrent précise que le profil est automatique et rappelle celui que vous avez choisi.
 - Les blocages de l'appli ont de nouveau leur rapport, et un même arrêt n'est plus signalé à chaque lancement.
 - Le diagnostic nettoyé masque aussi les noms très courts.
+- Le chat IRC d'eMule se connecte et se coupe de nouveau avec son interrupteur, et s'arrête si la coupure VPN le demande.

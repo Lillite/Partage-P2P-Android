@@ -133,7 +133,7 @@ fun AllNetworksScreen(vm: MainViewModel, portsFirst: Boolean = false) {
         item(key = "ports") { PortsSection(vm, owners = null) }
         // OA-23: the state of the engines and of the connection, from « Réseaux et sources » (after the ports: see portsFirst)
         item(key = "moteurs") { EnginesStatus(vm) }
-        // RX-10: BitTorrent changes at the next start only
+        // RX-10: BitTorrent switched off stops with the networks only
         if (NetworkStates.needsRestart(settings, model.context)) item(key = "rx10") {
             Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
