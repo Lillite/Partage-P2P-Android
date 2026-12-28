@@ -1,6 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.chat.Attachment
 import fr.lillite.partage.core.chat.MessageState
@@ -256,7 +256,7 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(appText(R.string.ui_messaging_exporter_conversation)) }, {
                     menu = false
-                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, vm.exportConversation(c.key)), appText(R.string.ui_messaging_exporter)))
+                    TextOut.share(ctx, appText(R.string.ui_messaging_exporter), vm.exportConversation(c.key))
                 })
                 if (!isRoom) {
                     if (c.key in blocked) DropdownMenuItem({ Text(appText(R.string.ui_messaging_debloquer)) }, { menu = false; vm.unblock(c.key) })

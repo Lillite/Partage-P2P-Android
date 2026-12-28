@@ -2,11 +2,13 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
+import java.util.zip.ZipException
 
 // Lot 3b, security (LD-26 to LD-31). Pure pieces and the NAT-PMP client.
 
@@ -116,12 +118,31 @@ data class CountryFilter(
 
 /** LD-29: several block lists, merged without duplicates. */
 object Blocklists {
+    private const val HOUR_MS = 3_600_000L
+
     /** Ranges of every list, sorted and merged where they touch or overlap. */
     fun merge(lists: List<List<IpRange>>): List<IpRange> {
         val v4 = ArrayList<IpRange>()
         val v6 = ArrayList<IpRange>()
         lists.flatten().forEach { (if (it.first.address.size == 4) v4 else v6) += it }
         return mergeOne(v4) + mergeOne(v6)
+    }
+
+    /** The ranges after a refresh: when a list did not come ([complete] false), those already [known] still block. */
+    fun refreshed(known: List<IpRange>, got: List<List<IpRange>>, complete: Boolean): List<IpRange> =
+        merge(if (complete) got else got + listOf(known))
+
+    /**
+     * How long to leave the sites alone after these [failures], in milliseconds. One that answered with something
+     * else than a list (quota reached, page moved) is not asked again every five minutes; a network that was
+     * down is no reason to wait. When [some] lists came all the same, they are not fetched again before a
+     * quarter of the delay between two refreshes ([every]).
+     */
+    fun pauseAfter(failures: List<Throwable>, some: Boolean, every: Long): Long = when {
+        failures.isEmpty() -> 0
+        some -> (every / 4).coerceAtLeast(HOUR_MS)
+        failures.any { it !is IOException || it is ZipException } -> HOUR_MS
+        else -> 0
     }
 
     private fun mergeOne(ranges: List<IpRange>): List<IpRange> {

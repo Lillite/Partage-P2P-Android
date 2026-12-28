@@ -300,6 +300,25 @@ class AutomationTest {
         assertFalse(CountryFilter(CountryFilter.Mode.ONLY, setOf("FR")).allows("DE"))
     }
 
+    @Test fun aBlocklistThatDidNotComeKeepsBlocking() {
+        val known = IpFilterParser.parse("1.0.0.0 - 1.0.0.9\n5.0.0.0 - 5.0.0.9")
+        val fresh = IpFilterParser.parse("1.0.0.0 - 1.0.0.19")
+        assertEquals(30L, Blocklists.ipv4Count(Blocklists.refreshed(known, listOf(fresh), complete = false)))
+        assertEquals(20L, Blocklists.ipv4Count(Blocklists.refreshed(known, listOf(fresh), complete = true)))
+    }
+
+    @Test fun aSiteThatGivesNoListIsLeftAloneForAnHour() {
+        val network = java.net.UnknownHostException("listes.example")
+        val day = 24 * 3_600_000L
+        fun pause(vararg failures: Throwable, some: Boolean = false) = Blocklists.pauseAfter(failures.toList(), some, day)
+        assertEquals(0L, pause())
+        assertEquals(0L, pause(network))
+        assertEquals(3_600_000L, pause(network, IllegalArgumentException("aucune adresse")))
+        assertEquals(3_600_000L, pause(java.util.zip.ZipException("page web")))
+        assertEquals("celles qui sont venues ne sont pas reprises aussitôt", day / 4, pause(network, some = true))
+        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(network), some = true, every = 3_600_000L))
+    }
+
     @Test fun ld29BlocklistsMergedWithoutDuplicates() {
         val a = IpFilterParser.parse("1.0.0.0 - 1.0.0.10\n2.0.0.0 - 2.0.0.5")
         val b = IpFilterParser.parse("1.0.0.5 - 1.0.0.20\n1.0.0.21 - 1.0.0.30\n::1 - ::5")

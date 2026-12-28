@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nettoyage_bittorrent_arrete">BitTorrent is stopped or not ready yet: its unused files cannot be listed for now.</string>
+</resources>

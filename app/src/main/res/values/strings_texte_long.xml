@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="texte_long_fichier">Texte trop long pour être copié ou partagé tel quel : il est partagé en fichier.</string>
+    <string name="texte_long_echec">Texte trop long, et le fichier n\'a pas pu être préparé (stockage plein ?).</string>
+</resources>

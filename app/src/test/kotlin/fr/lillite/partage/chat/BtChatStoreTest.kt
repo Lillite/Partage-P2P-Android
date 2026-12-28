@@ -47,6 +47,51 @@ class BtChatStoreTest {
         assertArrayEquals("l'identité reste quand on quitte un salon", byteArrayOf(1, 2, 3), c.load(room))
     }
 
+    /** Le Keystore peut refuser de lire pendant un moment, puis se remettre. */
+    private class Capricious(var down: Boolean) : SecretSealer {
+        override fun seal(plain: ByteArray) = Turned.seal(plain)
+
+        override fun open(sealed: ByteArray) = if (down) error("Keystore occupé") else Turned.open(sealed)
+    }
+
+    @Test
+    fun aPassingKeystoreErrorLosesNothing() {
+        BtChatStore(file, Turned).save("salon", byteArrayOf(1, 2, 3))
+        BtChatStore(file, Turned).join("salon")
+        val keystore = Capricious(down = true)
+        val s = BtChatStore(file, keystore)
+        assertTrue(s.rooms().isEmpty())
+        keystore.down = false
+        s.join("autre")
+        assertEquals(listOf("salon", "autre"), BtChatStore(file, Turned).rooms())
+        assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
+    }
+
+    @Test
+    fun anIdentityMadeDuringTheErrorNeverReplacesTheOldOne() {
+        BtChatStore(file, Turned).save("salon", byteArrayOf(1, 2, 3))
+        val keystore = Capricious(down = true)
+        val s = BtChatStore(file, keystore)
+        assertEquals(null, s.load("salon"))
+        keystore.down = false
+        s.save("salon", byteArrayOf(9))
+        // le salon ouvert garde son identité provisoire en mémoire et l'enregistre de nouveau
+        s.save("salon", byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
+        assertArrayEquals(byteArrayOf(1, 2, 3), s.load("salon"))
+        assertArrayEquals(byteArrayOf(1, 2, 3), BtChatStore(file, Turned).load("salon"))
+    }
+
+    @Test
+    fun aFileThatNoLongerOpensIsPutAsideNotReplaced() {
+        BtChatStore(file, Turned).join("salon")
+        val before = file.readBytes()
+        BtChatStore(file, Capricious(down = true)).join("neuf")
+        val aside = dir.listFiles().orEmpty().single { it.name.startsWith(file.name + ".illisible") }
+        assertArrayEquals(before, aside.readBytes())
+        assertEquals(listOf("neuf"), BtChatStore(file, Turned).rooms())
+    }
+
     @Test
     fun aFileThatNoLongerOpensStartsEmpty() {
         file.writeBytes(byteArrayOf(9, 9, 9))

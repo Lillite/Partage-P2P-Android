@@ -1,7 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -36,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.PeerSources
@@ -56,13 +55,11 @@ import java.util.Date
  */
 
 internal fun copyText(ctx: Context, vm: MainViewModel, label: String, text: String) {
-    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
-    vm.copyMessage(appText(R.string.bt_torrentdetailextras_copie, label))
+    if (TextOut.copy(ctx, label, text)) vm.copyMessage(appText(R.string.bt_torrentdetailextras_copie, label))
 }
 
 internal fun shareText(ctx: Context, title: String, text: String) {
-    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text)
-    ctx.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    TextOut.share(ctx, title, text, subject = title)
 }
 
 /** LB-7: the magnet link as a QR code, to add the torrent on another device. */
