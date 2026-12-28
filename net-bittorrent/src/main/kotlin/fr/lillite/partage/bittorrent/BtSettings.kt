@@ -545,10 +545,12 @@ data class BtSettings(
         p == BtProfile.POOR_LINK -> copy(
             peerConnectTimeout = maxOf(peerConnectTimeout, base.peerConnectTimeout), utpConnectTimeoutMs = maxOf(utpConnectTimeoutMs, base.utpConnectTimeoutMs),
         )
+
         from == BtProfile.POOR_LINK -> copy(
             peerConnectTimeout = if (peerConnectTimeout in setOf(10, 20)) base.peerConnectTimeout else peerConnectTimeout,
             utpConnectTimeoutMs = if (utpConnectTimeoutMs == 3000) base.utpConnectTimeoutMs else utpConnectTimeoutMs,
         )
+
         else -> this
     }
 

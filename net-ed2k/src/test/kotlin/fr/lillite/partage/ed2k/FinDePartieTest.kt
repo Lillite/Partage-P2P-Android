@@ -15,7 +15,9 @@ class FinDePartieTest {
 
     @Test fun aBlockIsNeverAskedTwiceToTheSameSource() {
         val piece = DownloadingPiece(0, 1)
-        val a = peer(1); val b = peer(2); val c = peer(3)
+        val a = peer(1)
+        val b = peer(2)
+        val c = peer(3)
         assertEquals("a demande le bloc", 1, piece.pick(a, PeerSpeed.SLOW))
         assertEquals("b, plus rapide, le redemande", 1, piece.pick(b, PeerSpeed.MEDIUM))
         piece.abortDownloading(0, b)

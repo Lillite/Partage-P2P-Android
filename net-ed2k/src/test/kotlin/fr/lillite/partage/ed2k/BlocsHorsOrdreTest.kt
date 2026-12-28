@@ -26,10 +26,13 @@ class BlocsHorsOrdreTest {
         into.flip()
     }
 
-    private fun buffer(i: Int) = ByteBuffer.allocate(1000).apply { put(blocks[i]); flip() }
+    private fun buffer(i: Int) = ByteBuffer.allocate(1000).apply {
+        put(blocks[i])
+        flip()
+    }
 
     @Test fun theHashIsRightWhateverTheOrderAndTheLimit() {
-        for (max in listOf(0, 1, 3, 100)) for (seed in 1..20) {
+        for ((max, seed) in listOf(0, 1, 3, 100).flatMap { max -> (1..20).map { max to it } }) {
             val held = HeldBlocks(max)
             val m = BlockManager(0, blocks.size, held)
             var free = 0

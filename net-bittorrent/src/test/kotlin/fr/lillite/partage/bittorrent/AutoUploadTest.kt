@@ -126,7 +126,9 @@ class AutoUploadTest {
         val auto = AutoUpload()
         var demand: Int
         val line = Line(125_000, bufferMs = 450)
-        var now = 0L; var limit = 0; var held = false
+        var now = 0L
+        var limit = 0
+        var held = false
         val after = ArrayList<Int>()
         for (step in 0 until 200) {
             val downloading = step < 60
@@ -147,9 +149,11 @@ class AutoUploadTest {
         val auto = AutoUpload()
         var now = 0L
         auto.step(now, 40, 1000)
-        repeat(60) { now += 2000; auto.step(now, 3000, 20_000) }
+        repeat(60) { now += 2000
+            auto.step(now, 3000, 20_000) }
         assertEquals(16 * 1024, auto.limit)
-        repeat(200) { now += 2000; auto.step(now, 280, auto.limit, 5_000_000) }
+        repeat(200) { now += 2000
+            auto.step(now, 280, auto.limit, 5_000_000) }
         assertTrue("limite ${auto.limit}", auto.limit > 32 * 1024)
     }
 }

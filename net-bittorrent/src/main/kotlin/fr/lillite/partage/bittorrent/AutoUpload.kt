@@ -82,24 +82,12 @@ class AutoUpload(
             return applied
         }
         val extra = rtt - base
-        // a few readings in a row: one slow moment does not end the download
-        slowDownloads = if (download < DOWNLOADING) slowDownloads + 1 else 0
-        if (holding && (now >= holdUntil || extra > holdExtra + 2 * highDelta || slowDownloads >= 3)) holdUntil = 0
-        atFloor = if (!holding && extra > highDelta && limit in 1..floor * 5 / 4 && download >= DOWNLOADING) atFloor + 1 else 0
-        if (extra <= highDelta) {
-            choked.clear()
-            if (!holding) holdMs = HOLD_MS
-        } else if (!holding) {
-            choked.addLast(Choked(upload, extra, limit))
-            // At the floor for a minute and the line still chokes: sending less cannot help either.
-            if (notOurs(download) || atFloor >= FLOOR_STEPS) {
-                if (atFloor < FLOOR_STEPS) limit = choked.first().limitBefore
-                holdExtra = extra; holdUntil = now + holdMs; holdMs = minOf(holdMs * 2, HOLD_MAX_MS)
-                choked.clear(); atFloor = 0; lastChange = now
-                return applied
-            }
-            if (choked.size > CHOKED_STEPS) choked.removeFirst()
-        }
+        if (!standAside(now, extra, upload, download)) adjust(now, extra, upload)
+        return applied
+    }
+
+    /** Lowers or raises the limit from this reading. */
+    private fun adjust(now: Long, extra: Int, upload: Int) {
         val free = if (holding) holdExtra + lowDelta else lowDelta
         when {
             extra > highDelta && upload > floor && !holding -> {
@@ -108,26 +96,67 @@ class AutoUpload(
                 limit = maxOf(floor, (from * 0.8).toInt())
                 lastChange = now
             }
+
             limit != 0 && extra < free && upload >= limit * 0.8 && now - lastChange >= RAISE_EVERY_MS -> {
                 // Free line and we use what we have: try a little more.
                 limit = (limit * 1.1).toInt() + 2 * 1024
                 lastChange = now
             }
         }
-        return applied
+    }
+
+    /** Whether the delay is not ours, from this reading and those before; true when the controller has just stood aside. */
+    private fun standAside(now: Long, extra: Int, upload: Int, download: Int): Boolean {
+        // a few readings in a row: one slow moment does not end the download
+        slowDownloads = if (download < DOWNLOADING) slowDownloads + 1 else 0
+        val holdOver = now >= holdUntil || extra > holdExtra + 2 * highDelta || slowDownloads >= 3
+        if (holdOver) holdUntil = 0
+        if (extra <= highDelta) {
+            choked.clear()
+            atFloor = 0
+            if (!holding) holdMs = HOLD_MS
+            return false
+        }
+        if (holding) return false
+        choked.addLast(Choked(upload, extra, limit))
+        val lowest = limit in 1..floor * 5 / 4 && download >= DOWNLOADING
+        atFloor = if (lowest) atFloor + 1 else 0
+        // At the floor for a minute and the line still chokes: sending less cannot help either.
+        val stuck = atFloor >= FLOOR_STEPS
+        if (!stuck && !notOurs(download)) {
+            if (choked.size > CHOKED_STEPS) choked.removeFirst()
+            return false
+        }
+        if (!stuck) limit = choked.first().limitBefore
+        holdExtra = extra
+        holdUntil = now + holdMs
+        holdMs = minOf(holdMs * 2, HOLD_MAX_MS)
+        choked.clear()
+        atFloor = 0
+        lastChange = now
+        return true
     }
 
     /** [CHOKED_STEPS] steps ago more was sent and the delay was about the same, while we download: the upload does not make it. */
     private fun notOurs(download: Int): Boolean {
         if (choked.size <= CHOKED_STEPS || download < DOWNLOADING) return false
-        val then = choked.first(); val last = choked.last()
+        val then = choked.first()
+        val last = choked.last()
         return last.upload <= then.upload * 0.7 && last.extra > then.extra * 0.7
     }
 
     /** Back to no limit (option turned off, network changed: the new line is another story). */
     fun reset() {
-        limit = 0; quiet.clear(); lastChange = 0; probeUntil = 0; baseline = null
-        choked.clear(); holdUntil = 0; holdMs = HOLD_MS; slowDownloads = 0; atFloor = 0
+        limit = 0
+        quiet.clear()
+        lastChange = 0
+        probeUntil = 0
+        baseline = null
+        choked.clear()
+        holdUntil = 0
+        holdMs = HOLD_MS
+        slowDownloads = 0
+        atFloor = 0
     }
 
     companion object {

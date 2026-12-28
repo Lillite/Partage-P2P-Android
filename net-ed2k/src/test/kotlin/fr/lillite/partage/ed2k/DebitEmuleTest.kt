@@ -60,7 +60,8 @@ class DebitEmuleTest {
             serverList = ServerList(File(root, "data/server.met"), { emptyList() }),
             bundledNodes = { null },
             options = Ed2kOptions(
-                tcpPort = ServerSocket().use { s -> s.bind(InetSocketAddress(US, 0)); s.localPort },
+                tcpPort = ServerSocket().use { s -> s.bind(InetSocketAddress(US, 0))
+                    s.localPort },
                 kadPort = DatagramSocket(InetSocketAddress(US, 0)).use { it.localPort },
                 kad = false, portMapping = false, diskBufferMb = diskBufferMb,
             ),
@@ -120,13 +121,14 @@ class DebitEmuleTest {
     }
 
     @Test fun moreSourcesThanBuffersAreAllKept() {
-        val f = Content(Ed2kHasher.PART_SIZE.toInt() * 2)
+        val f = Content(Ed2kHasher.PART_SIZE.toInt() * 4)
         // each block comes in two halves, so that 40 sources hold one each: twice the buffers there are
         val sources = (1..40).map { source(f, it, pauseMs = 700) }
         val e = engine(4)
         add(e, f, sources)
-        // counted before the end: the finished file closes those still sending a block asked twice
-        waitFor("fichier presque entier", 90_000, { e.transfers.value.toString() }) { e.transfers.value.any { it.progress >= 0.6f } }
+        // counted while blocks are left to ask: once there are none, a source with nothing more to give is closed on purpose
+        val all = (f.data.size + BLOCK - 1) / BLOCK
+        waitFor("tous les blocs demandés", 90_000, { e.transfers.value.toString() }) { sources.flatMap { it.asked }.toSet().size >= all }
         val lost = sources.count { it.lostWhileSending }
         waitForTheFile(e, f, 60_000)
         assertEquals("sources perdues faute de tampon", 0, lost)
@@ -167,7 +169,8 @@ class DebitEmuleTest {
      * request (the round trip), [blocks] at most; [pauseMs] in the middle of each block; [rate] bytes per second (0: no limit).
      */
     private class Source(private val f: Content, private val id: Int, private val delayMs: Long, private val blocks: Int, private val pauseMs: Long, at: Int, private val rate: Int) : AutoCloseable {
-        private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(SOURCE, at)) }
+        private val server = ServerSocket().apply { reuseAddress = true
+            bind(InetSocketAddress(SOURCE, at)) }
         val port: Int = server.localPort
 
         /** Start of every block asked, and of every one sent whole, in order. */
@@ -197,9 +200,18 @@ class DebitEmuleTest {
             }.apply { isDaemon = true }.start()
         }
 
+        private fun ask(d: Due, due: LinkedBlockingQueue<Due>) {
+            due.add(d)
+            asked.add(d.from)
+        }
+
+        private fun startSending(s: Socket, due: LinkedBlockingQueue<Due>) {
+            Thread { runCatching { sendAll(s, due) }.onFailure { if (!closing && !s.isClosed) lostWhileSending = true } }.apply { isDaemon = true }.start()
+        }
+
         private fun serve(s: Socket) {
             val due = LinkedBlockingQueue<Due>()
-            Thread { runCatching { sendAll(s, due) }.onFailure { if (!closing && !s.isClosed) lostWhileSending = true } }.apply { isDaemon = true }.start()
+            startSending(s, due)
             val input = DataInputStream(s.getInputStream().buffered())
             while (true) {
                 val proto = input.readUnsignedByte()
@@ -210,8 +222,8 @@ class DebitEmuleTest {
                     0xE34F -> send(s, byteArrayOf(0x50) + f.hash + byteArrayOf(0, 0))
                     0xE351 -> send(s, byteArrayOf(0x52) + f.hash + byteArrayOf(f.parts.size.toByte(), 0) + f.parts.reduce { a, b -> a + b })
                     0xE354 -> send(s, byteArrayOf(0x55))
-                    0xE347 -> ranges(body, 4).forEach { due.add(it); asked.add(it.from) }
-                    0xC5A3 -> ranges(body, 8).forEach { due.add(it); asked.add(it.from) }
+                    0xE347 -> ranges(body, 4).forEach { ask(it, due) }
+                    0xC5A3 -> ranges(body, 8).forEach { ask(it, due) }
                 }
             }
         }
@@ -228,22 +240,29 @@ class DebitEmuleTest {
                 val from = System.currentTimeMillis()
                 val d = due.take()
                 if (left.getAndDecrement() <= 0) continue
-                (d.at - System.currentTimeMillis()).let { if (it > 0) Thread.sleep(it) }
+                pause((d.at - System.currentTimeMillis()) * 1_000_000)
                 if (sent.isNotEmpty()) idleMs += System.currentTimeMillis() - from
-                var at = d.from
-                while (at < d.to) {
-                    val end = minOf(at + 10_240, d.to)
-                    val head = ByteBuffer.allocate(1 + 16 + 8).order(ByteOrder.LITTLE_ENDIAN).put(0x46).put(f.hash).putInt(at).putInt(end).array()
-                    send(s, head + f.data.copyOfRange(at, end))
-                    if (rate > 0) {
-                        next = maxOf(next, System.nanoTime() - 5_000_000) + (end - at) * 1_000_000_000L / rate
-                        (next - System.nanoTime()).let { if (it > 0) Thread.sleep(it / 1_000_000, (it % 1_000_000).toInt()) }
-                    }
-                    if (pauseMs > 0 && at - d.from in 92_160..102_399) Thread.sleep(pauseMs)
-                    at = end
-                }
+                next = sendBlock(s, d, next)
                 sent.add(d.from)
             }
+        }
+
+        private fun pause(ns: Long) {
+            if (ns > 0) Thread.sleep(ns / 1_000_000, (ns % 1_000_000).toInt())
+        }
+
+        /** Sends one block in packets of 10 KB; [start] and the value returned: when the next packet may leave, for [rate]. */
+        private fun sendBlock(s: Socket, d: Due, start: Long): Long {
+            var next = start
+            for (at in d.from until d.to step 10_240) {
+                val end = minOf(at + 10_240, d.to)
+                val head = ByteBuffer.allocate(1 + 16 + 8).order(ByteOrder.LITTLE_ENDIAN).put(0x46).put(f.hash).putInt(at).putInt(end).array()
+                send(s, head + f.data.copyOfRange(at, end))
+                if (rate > 0) next = maxOf(next, System.nanoTime() - 5_000_000) + (end - at) * 1_000_000_000L / rate
+                pause(next - System.nanoTime())
+                if (at - d.from in 92_160..102_399) Thread.sleep(pauseMs)
+            }
+            return next
         }
 
         /** OP_HELLOANSWER: user hash, id (its address), port, no tag, no server. */
@@ -254,7 +273,8 @@ class DebitEmuleTest {
 
         private fun send(s: Socket, body: ByteArray) {
             val out = ByteBuffer.allocate(5 + body.size).order(ByteOrder.LITTLE_ENDIAN).put(0xE3.toByte()).putInt(body.size).put(body).array()
-            synchronized(s) { s.getOutputStream().write(out); s.getOutputStream().flush() }
+            synchronized(s) { s.getOutputStream().write(out)
+                s.getOutputStream().flush() }
         }
 
         override fun close() {
