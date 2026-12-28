@@ -298,23 +298,17 @@ internal class FeedDb private constructor(
     @Synchronized private fun mergeLog(log: File, knownLog: File, name: String) {
         if (!log.exists() && !knownLog.exists()) return
         val meta = metaOf(name)
-        val fallback = name == FALLBACK_LOG
-        val logChanged = fallback || changed(log, meta["size"], meta["stamp"])
-        if (!logChanged && !changed(knownLog, meta["knownSize"], meta["knownStamp"])) {
-            if (clock() - (meta["on"] ?: clock()) > LOG_KEPT_MS) {
-                log.delete()
-                knownLog.delete()
-            }
-            return
+        val logChanged = changed(log, meta["size"], meta["stamp"])
+        if (logChanged || changed(knownLog, meta["knownSize"], meta["knownStamp"])) {
+            Converter(db, LOG_JSON, merging = true).use { it.copy(log.takeIf { logChanged }, addedFrom(log, meta), knownLog) }
+            count = long("SELECT count(*) FROM items").toInt()
+            version++
+            // marked as merged: a log that could not be deleted is not merged again
+            markLogs(db, name, log, knownLog, clock())
         }
-        Converter(db, LOG_JSON).use { it.copy(log.takeIf { logChanged }, if (fallback) 0L else addedFrom(log, meta), knownLog) }
-        count = long("SELECT count(*) FROM items").toInt()
-        version++
-        if (fallback) {
+        if (name == FALLBACK_LOG || clock() - (metaOf(name)["on"] ?: clock()) > LOG_KEPT_MS) {
             log.delete()
             knownLog.delete()
-        } else {
-            markLogs(db, name, log, knownLog, clock())
         }
     }
 
@@ -332,7 +326,8 @@ internal class FeedDb private constructor(
     /** Where the lines added since the last merge start: 0 (all of it) unless the log as it was is still its start. */
     private fun addedFrom(log: File, meta: Map<String, Long>): Long {
         val was = meta["size"] ?: return 0L
-        return if (log.length() > was && prefixHash(log, was) == meta["hash"]) was else 0L
+        // the same size and start (a log only touched): nothing to merge
+        return if (log.length() >= was && prefixHash(log, was) == meta["hash"]) was else 0L
     }
 
     /** The sort keys and the text searched of every item worked out again (they changed in this version). */
@@ -362,10 +357,10 @@ internal class FeedDb private constructor(
             reader.execSQL("BEGIN")
             val out = Json { encodeDefaults = false }
             val items = reader.prepare("SELECT $ITEM_COLUMNS FROM items ORDER BY id").use { s ->
-                writeAtMost(log, maxBytes) { emit -> while (s.step()) emit(out.encodeToString(FeedItem.serializer(), item(s))) }
+                writeAtMost(log, maxBytes) { if (s.step()) out.encodeToString(FeedItem.serializer(), item(s)) else null }
             }
             val known = items && reader.prepare("SELECT key FROM known").use { s ->
-                writeAtMost(knownLog, maxBytes) { emit -> while (s.step()) emit(s.getText(0)) }
+                writeAtMost(knownLog, maxBytes) { if (s.step()) s.getText(0) else null }
             }
             reader.execSQL("COMMIT")
             return known
@@ -680,9 +675,10 @@ internal class FeedDb private constructor(
             if (toConvert && !firstConversion(log, knownLog, base, clock())) return@runCatching null
             val db = BundledSQLiteDriver().open(base.path)
             val store = runCatching { FeedDb(base, db, clock) }.onFailure { runCatching { db.close() } }.getOrThrow()
-            store.mergeLog(log, knownLog, MAIN_LOG)
+            // a merge that fails (no room) is done again at the next start: the base serves meanwhile
             val fallback = fallbackOf(log)
-            store.mergeLog(fallback, File(fallback.path + FeedStore.KNOWN_SUFFIX), FALLBACK_LOG)
+            runCatching { store.mergeLog(log, knownLog, MAIN_LOG) }
+            runCatching { store.mergeLog(fallback, File(fallback.path + FeedStore.KNOWN_SUFFIX), FALLBACK_LOG) }
             store
         }.getOrNull()
 
@@ -717,7 +713,7 @@ internal class FeedDb private constructor(
                 val complete = try {
                     schema(db)
                     db.execSQL("PRAGMA user_version = $DERIVED_VERSION")
-                    Converter(db, Json { ignoreUnknownKeys = true }).use { it.copy(log, 0L, knownLog) }
+                    Converter(db, Json { ignoreUnknownKeys = true }, merging = false).use { it.copy(log, 0L, knownLog) }
                     markLogs(db, MAIN_LOG, log, knownLog, now)
                     // checked: every key of the log is in the base
                     val all = !log.exists() || everyKeyIn(log, db)
@@ -727,6 +723,8 @@ internal class FeedDb private constructor(
                     db.close()
                 }
                 if (!complete || File(tmp.path + "-wal").length() > 0) return false
+                // a journal left by an earlier base must never be read with this one
+                sidecars(base).drop(1).forEach { it.delete() }
                 moved = tmp.renameTo(base)
                 return moved
             } finally {
@@ -750,20 +748,20 @@ internal class FeedDb private constructor(
             }
         }
 
-        /** The lines [lines] gives written into [file]; false as soon as they pass [maxBytes]. */
-        private inline fun writeAtMost(file: File, maxBytes: Long, lines: ((String) -> Unit) -> Unit): Boolean {
+        /** The lines [next] gives (null: no more) written into [file]; false as soon as they pass [maxBytes]. */
+        private inline fun writeAtMost(file: File, maxBytes: Long, next: () -> String?): Boolean {
             var bytes = 0L
             var fits = true
             file.parentFile?.mkdirs()
             file.bufferedWriter().use { w ->
-                lines { line ->
-                    if (!fits) return@lines
+                var line = next()
+                while (line != null && fits) {
                     bytes += line.toByteArray().size + 1
-                    if (bytes > maxBytes) {
-                        fits = false
-                    } else {
+                    fits = bytes <= maxBytes
+                    if (fits) {
                         w.write(line)
                         w.write("\n")
+                        line = next()
                     }
                 }
             }
@@ -787,13 +785,20 @@ internal class FeedDb private constructor(
             return java.nio.ByteBuffer.wrap(md.digest()).long
         }
 
-        /** The statements of a conversion, kept for the whole log. */
-        private class Converter(private val db: SQLiteConnection, private val json: Json) : AutoCloseable {
+        /**
+         * The statements of a conversion, kept for the whole log. Writes the lines of a log into a base. Into a new base ([merging] false) the last line of a
+         * key wins, as when the log is read. Into a base that holds items already ([merging] true),
+         * a line is merged with the item there, nothing of either lost: the sources and details of
+         * both ([mergeFeedItems]), read, favourite, later or masked when either says so, and the
+         * first time it was received.
+         */
+        private class Converter(private val db: SQLiteConnection, private val json: Json, private val merging: Boolean) : AutoCloseable {
             private val upsert = db.prepare(
                 "INSERT INTO items(key, $VALUE_COLUMNS) VALUES (?, $VALUE_MARKS) ON CONFLICT(key) DO UPDATE SET " +
                     VALUE_NAMES.joinToString(", ") { "$it = excluded.$it" },
             )
             private val idOf = db.prepare("SELECT id FROM items WHERE key = ?")
+            private val current = db.prepare("SELECT $ITEM_COLUMNS FROM items WHERE key = ?")
             private val dropSeen = db.prepare("DELETE FROM seen WHERE item = ?")
             private val addSeen = db.prepare("INSERT OR IGNORE INTO seen(item, source) VALUES (?, ?)")
             private val addKnown = db.prepare("INSERT OR IGNORE INTO known(key) VALUES (?)")
@@ -803,8 +808,22 @@ internal class FeedDb private constructor(
              * Each line of the log from byte [from] (the start of a line), then each known key,
              * [CONVERTED_PER_TRANSACTION] by transaction.
              */
+            // any failure, an Error too, undoes the batch before going on up
+            @Suppress("TooGenericExceptionCaught")
             fun copy(log: File?, from: Long, knownLog: File) {
                 db.execSQL("BEGIN IMMEDIATE")
+                try {
+                    lines(log, from)
+                    if (knownLog.exists()) knownLog.forEachLine { if (it.isNotBlank()) known(it) }
+                    db.execSQL("COMMIT")
+                } catch (t: Throwable) {
+                    // the batch under way undone; the batches before stay (merging them again changes nothing)
+                    runCatching { db.execSQL("ROLLBACK") }
+                    throw t
+                }
+            }
+
+            private fun lines(log: File?, from: Long) {
                 if (log != null && log.exists()) {
                     val input = log.inputStream()
                     var skipped = 0L
@@ -819,11 +838,10 @@ internal class FeedDb private constructor(
                         }
                     }
                 }
-                if (knownLog.exists()) knownLog.forEachLine { if (it.isNotBlank()) known(it) }
-                db.execSQL("COMMIT")
             }
 
-            private fun item(i: FeedItem) {
+            private fun item(line: FeedItem) {
+                val i = if (merging) withCurrent(line) else line
                 upsert.reset()
                 upsert.bindText(1, i.key)
                 val stored = i.copy(read = false, favorite = false, later = false, hidden = false)
@@ -850,13 +868,31 @@ internal class FeedDb private constructor(
                 }
             }
 
+            private fun withCurrent(line: FeedItem): FeedItem {
+                current.reset()
+                current.bindText(1, line.key)
+                if (!current.step()) return line
+                val here = json.decodeFromString(FeedItem.serializer(), current.getText(0))
+                val read = current.getLong(1) != 0L
+                val favorite = current.getLong(2) != 0L
+                val later = current.getLong(3) != 0L
+                val hidden = current.getLong(4) != 0L
+                return mergeFeedItems(here, line).copy(
+                    read = read || line.read,
+                    favorite = favorite || line.favorite,
+                    later = later || line.later,
+                    hidden = hidden || line.hidden,
+                    received = minOf(here.received, line.received),
+                )
+            }
+
             private fun known(key: String) {
                 addKnown.reset()
                 addKnown.bindText(1, key)
                 addKnown.step()
             }
 
-            override fun close() = listOf(upsert, idOf, dropSeen, addSeen, addKnown).forEach { it.close() }
+            override fun close() = listOf(upsert, idOf, current, dropSeen, addSeen, addKnown).forEach { it.close() }
         }
 
         private fun everyKeyIn(log: File, db: SQLiteConnection): Boolean =

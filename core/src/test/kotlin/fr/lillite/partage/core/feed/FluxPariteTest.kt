@@ -19,6 +19,7 @@ class FluxPariteTest {
 
     private var now = 1_766_000_000_000L
     private val clock = { now }
+    private val lenient = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     private val words = listOf(
         "Matrix", "Amélie", "Été", "東京", "Café", "1080p", "720p", "x264", "FRENCH", "MULTi", "Linux", "Album", "FLAC",
@@ -228,8 +229,10 @@ class FluxPariteTest {
         val back = FeedStore(restored, clock)
         assertTrue(back.onDisk)
         val byKey = back.all().associateBy { it.key }
-        expected.forEach { assertEquals(it, byKey[it.key]?.copy(received = it.received)) }
-        own.forEach { assertTrue(it.key in byKey) }
+        val ownKeys = own.map { it.key }.toSet()
+        // an item only in the backup comes back as it was; one on both sides is merged (FluxPariteTest above)
+        expected.filter { it.key !in ownKeys }.forEach { assertEquals(it, byKey[it.key]) }
+        assertEquals(expected.map { it.key }.toSet() + ownKeys, byKey.keys)
         // the releases purged before the backup are still known: listed again, never new
         assertEquals(emptyList<FeedItem>(), back.add(all.take(10)))
     }
@@ -261,14 +264,58 @@ class FluxPariteTest {
         val marked = older.all().take(10).map { it.key }
         older.markRead(marked, true)
         val olderState = FeedLog(file, clock).all().associateBy { it.key }
+        val ours = first.all().associateBy { it.key }
         val merged = FeedStore(file, clock).all().associateBy { it.key }
-        // what the earlier version wrote since wins; everything else stays as this version left it
         val written = String(file.readBytes().copyOfRange(was.toInt(), file.length().toInt())).lines().filter { it.isNotBlank() }
-            .map { kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(FeedItem.serializer(), it).key }.toSet()
+            .map { lenient.decodeFromString(FeedItem.serializer(), it).key }.toSet()
         assertTrue(written.containsAll(marked))
-        written.forEach { assertEquals("écrit par la version précédente", olderState[it], merged[it]) }
-        first.all().filter { it.key !in written }.forEach { assertEquals("gardé par la base", it, merged[it.key]) }
-        assertEquals((first.all().map { it.key } + written).toSet(), merged.keys)
+        assertEquals("rien perdu, ni d'un côté ni de l'autre", ours.keys + olderState.keys, merged.keys)
+        for ((key, m) in merged) {
+            val a = ours[key]
+            val b = olderState[key]?.takeIf { key in written }
+            when {
+                b == null -> assertEquals("gardé par la base", a, m)
+
+                a == null -> assertEquals("écrit par la version précédente", b, m)
+
+                else -> {
+                    // on both sides: nothing of either lost
+                    assertEquals(a.read || b.read, m.read)
+                    assertEquals(a.favorite || b.favorite, m.favorite)
+                    assertEquals(minOf(a.received, b.received), m.received)
+                    assertEquals((a.seen + b.seen).map { it.sourceId }.toSet(), m.seen.map { it.sourceId }.toSet())
+                }
+            }
+        }
+    }
+
+    @Test fun aMergeKeepsWhatTheBaseKnewOfAnItem() {
+        val file = File(dir.root, "flux.jsonl")
+        val store = FeedStore(file, clock)
+        val item = items(Random(41), 1).single()
+        store.add(listOf(item.copy(seen = listOf(FeedSeen("rss:a", "A", now)))))
+        store.setFavorite(item.key, true)
+        store.markRead(listOf(item.key))
+        val first = store.get(item.key)!!
+        // the same release came again while the base did not open: from another feed, later
+        now += 3_600_000L
+        FeedLog(FeedDb.fallbackOf(file), clock).add(listOf(item.copy(seen = listOf(FeedSeen("rss:b", "B", now)))))
+        val back = FeedStore(file, clock).get(item.key)!!
+        assertTrue(back.favorite && back.read)
+        assertEquals(first.received, back.received)
+        assertEquals(setOf("rss:a", "rss:b"), back.seen.map { it.sourceId }.toSet())
+    }
+
+    @Test fun aLogOnlyTouchedIsNotMergedAgain() {
+        val file = File(dir.root, "flux.jsonl")
+        FeedLog(file, clock).add(items(Random(43), 50))
+        val store = FeedStore(file, clock)
+        val key = store.all()[3].key
+        store.markRead(listOf(key))
+        store.markRead(listOf(key), false)
+        val before = store.all()
+        assertTrue(file.setLastModified(file.lastModified() + 5_000))
+        assertEquals(before, FeedStore(file, clock).all())
     }
 
     @Test fun aBaseThatDoesNotOpenIsKeptAndWhatComesGoesElsewhere() {
@@ -295,7 +342,8 @@ class FluxPariteTest {
         val meanwhile = fallback.all()
         val back = FeedStore(file, clock).all().associateBy { it.key }
         (inBase + meanwhile).forEach { assertTrue(it.key in back) }
-        meanwhile.forEach { assertEquals(it, back[it.key]) }
+        val inBaseKeys = inBase.map { it.key }.toSet()
+        meanwhile.filter { it.key !in inBaseKeys }.forEach { assertEquals(it, back[it.key]) }
         assertTrue("journal de repli effacé", !FeedDb.fallbackOf(file).exists())
     }
 

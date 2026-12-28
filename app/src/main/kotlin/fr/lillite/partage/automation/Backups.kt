@@ -80,6 +80,7 @@ object Backups {
     const val MAX_FLUX_MIB = 32
     private const val FLUX_LOG = "flux.jsonl"
     private val FLUX_LOGS = setOf(FLUX_LOG, FLUX_LOG + FeedStore.KNOWN_SUFFIX)
+    private val FLUX_FALLBACKS = setOf("flux.repli.jsonl", "flux.repli.jsonl" + FeedStore.KNOWN_SUFFIX)
     const val MAX_INDEX_MIB = 64
     private const val SKIP_RATIO = 8
 
@@ -131,7 +132,16 @@ object Backups {
     /** PF-E7: the Flux kept in its base, saved as a log of an earlier version (see [FLUX_FILES]). */
     private fun fluxParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>) {
         val store = engines.flux.store
-        if (!store.onDisk) return
+        val root = context.filesDir
+        if (!store.onDisk) {
+            if (!File(root, "flux.db").exists()) return
+            // the base did not open this time: what came meanwhile is in its fallback log, saved as it
+            // is (merged into the base at the next start), never the log of an earlier version
+            FLUX_LOGS.forEach { out.remove("fichiers/$it") }
+            FLUX_FALLBACKS.map { File(root, it) }.filter { it.isFile && it.length() <= MAX_FILE }
+                .forEach { f -> runCatching { out["fichiers/${f.name}"] = f.readBytes() } }
+            return
+        }
         FLUX_LOGS.forEach { out.remove("fichiers/$it") }
         val tmp = File(context.cacheDir, "sauvegarde-$FLUX_LOG")
         val known = File(tmp.path + FeedStore.KNOWN_SUFFIX)
