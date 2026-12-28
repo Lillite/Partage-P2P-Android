@@ -99,7 +99,8 @@ internal class ResumeWriter(private val dir: File, private val lock: Any, privat
         try {
             FileOutputStream(tmp).use { out ->
                 out.write(job.bytes)
-                if (job.sync) runCatching { out.fd.sync() }
+                // a full storage may only say so here: the old file is kept then
+                if (job.sync) out.fd.sync()
             }
             synchronized(lock) {
                 if (job.dropped) return

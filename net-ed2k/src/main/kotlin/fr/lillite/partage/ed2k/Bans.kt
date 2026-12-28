@@ -4,6 +4,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A banned client: by user hash, by address, or both. [until] 0 = for good. */
 data class Ban(
@@ -28,7 +29,12 @@ data class Ban(
  * bans.tsv. eMule bans by user hash; we add the address so a client that changes its
  * hash on the same address stays out for the ban's duration.
  */
-class Bans(private val dir: File, private val now: () -> Long = System::currentTimeMillis) {
+class Bans(
+    private val dir: File,
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Runs a write: the engine does it aside, a flush to the disk must not hold the network's thread. */
+    private val aside: (() -> Unit) -> Unit = { it() },
+) {
     private val byKey = ConcurrentHashMap<String, Ban>()
     private val byAddress = ConcurrentHashMap<String, Ban>()
     private val file get() = File(dir, "bans.tsv")
@@ -46,7 +52,17 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
         }.onFailure { Journal.w(TAG, "Liste des bannis illisible", it) }
     }
 
-    fun save() {
+    private val asked = AtomicBoolean()
+
+    /** Several bans in a row are written once. */
+    private fun saveAside() {
+        if (asked.compareAndSet(false, true)) aside {
+            asked.set(false)
+            save()
+        }
+    }
+
+    @Synchronized fun save() {
         runCatching {
             dir.mkdirs()
             val t = now()
@@ -71,15 +87,19 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
         val only = uploadOnly && (old == null || !old.active(t) || old.uploadOnly)
         put(Ban(userHash?.lowercase(), address, name, reason, t, if (durationMs <= 0) 0 else t + durationMs, only))
         Journal.i(TAG, "Client banni : $name ($reason)")
-        save()
+        saveAside()
     }
 
     fun unban(key: String) {
-        byKey.remove(key)?.let { b -> b.address?.let { a -> byAddress.remove(a, b) } }
-        save()
+        drop(key)
+        saveAside()
     }
 
-    fun clear() { byKey.clear(); byAddress.clear(); save() }
+    private fun drop(key: String) {
+        byKey.remove(key)?.let { b -> b.address?.let { a -> byAddress.remove(a, b) } }
+    }
+
+    fun clear() { byKey.clear(); byAddress.clear(); saveAside() }
 
     /**
      * The active ban for this client, if any (expired ones are dropped on the way). Upload-only
@@ -89,7 +109,7 @@ class Bans(private val dir: File, private val now: () -> Long = System::currentT
         val t = now()
         val b = userHash?.let { byKey[it.lowercase()] } ?: address?.let { byAddress[it] } ?: return null
         if (b.active(t)) return b.takeIf { forUpload || !it.uploadOnly }
-        unban(b.key)
+        drop(b.key) // not worth a write: an expired ban is left out of the next one, and of a load
         return null
     }
 

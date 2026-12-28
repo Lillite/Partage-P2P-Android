@@ -110,6 +110,26 @@ class PannesBitTorrentTest {
         assertTrue("pause lost", waitFor { row(id)?.state == TransferState.PAUSED })
     }
 
+    /** The pause reached the disk, its resume data did not: a kill right after it, or a full storage. */
+    @Test fun aPauseIsKeptWhenItsResumeDataWasNotWritten() {
+        start()
+        val id = add(missing())
+        val other = add(missing("autre"))
+        assertTrue(waitFor { row(id)?.autoManaged == true })
+        Thread.sleep(1_000)
+        val before = resumeOf(id).readBytes()
+        engine!!.pause(id)
+        Thread.sleep(1_000)
+        kill()
+        resumeOf(id).writeBytes(before)
+        start()
+        assertTrue(waitFor { row(other)?.state == TransferState.DOWNLOADING || row(other)?.autoManaged == true })
+        Thread.sleep(2_000)
+        assertEquals("pause lost", TransferState.PAUSED, row(id)?.state)
+        engine!!.resume(id)
+        assertTrue(waitFor { row(id)?.state != TransferState.PAUSED })
+    }
+
     @Test fun damagedResumeDataIsRebuiltAndTheProgressFoundAgain() {
         val whole = torrent(dl)
         val half = missing("moitie")
@@ -212,6 +232,70 @@ class PannesBitTorrentTest {
         card.back()
         start()
         assertTrue("left paused by the app", waitFor(25_000) { row(id)?.state == TransferState.SEEDING && row(id)?.error == null })
+    }
+
+    /** Pulled out during a download, then back with the app still running; what is asked meanwhile waits for it. */
+    @Test fun aCardBackDuringTheRunStartsItsDownloadsAgain() {
+        val card = Card()
+        val o = AddOptions(savePath = card.dir.path)
+        start()
+        val left = add(missing("un"), o)
+        val asked = add(missing("deux"), o)
+        val paused = add(missing("trois"), o)
+        val ids = listOf(left, asked, paused)
+        assertTrue(waitFor { ids.all { row(it)?.state !in listOf(null, TransferState.CHECKING, TransferState.PAUSED) } })
+        card.pull()
+        val away = Texts.get("bt.storage.away")
+        assertTrue("says nothing", waitFor(25_000) { ids.all { row(it)?.error == away } })
+        engine!!.resume(left)
+        engine!!.forceStart(asked)
+        engine!!.pause(paused)
+        Thread.sleep(2_000)
+        assertEquals("started without its card", listOf(false, false), listOf(left, asked).map { engine!!.runs(it) })
+        assertEquals(listOf(away, away, null), ids.map { row(it)?.error })
+        card.back()
+        assertTrue("not back: ${row(left)}", waitFor(25_000) { listOf(left, asked).all { row(it)?.error == null && row(it)?.state != TransferState.PAUSED } })
+        assertEquals("place in the queue", listOf(true, false), listOf(left, asked).map { row(it)?.autoManaged })
+        assertEquals("started against the user's pause", TransferState.PAUSED, row(paused)?.state)
+    }
+
+    /** Card missing since the start and storage full: the choice made then cannot be written in the resume file. */
+    @Test fun aChoiceThatCannotBeWrittenIsKeptWhenTheCardIsBack() {
+        val card = Card()
+        val o = AddOptions(savePath = card.dir.path)
+        start()
+        val stopped = add(missing("un"), o)
+        val started = add(missing("deux"), o.copy(startPaused = true))
+        engine!!.close()
+        card.pull()
+        start()
+        assertTrue(waitFor { row(stopped) != null && row(started) != null })
+        val resume = File(data, "resume")
+        val aside = File(root, "resume-pleine")
+        assertTrue(resume.renameTo(aside))
+        resume.writeText("")
+        engine!!.pause(stopped)
+        engine!!.resume(started)
+        resume.delete()
+        assertTrue(aside.renameTo(resume))
+        card.back()
+        assertTrue("not started", waitFor(25_000) { row(started)?.error == null && row(started)?.state != TransferState.PAUSED })
+        assertTrue(waitFor { row(stopped)?.error == null })
+        assertEquals("pause lost", TransferState.PAUSED, row(stopped)?.state)
+    }
+
+    /** After a crash everything comes back paused, a torrent whose card comes later too. */
+    @Test fun aSafeStartHoldsTheTorrentsOfAMissingCardToo() {
+        val card = Card()
+        start()
+        val id = add(missing(), AddOptions(savePath = card.dir.path))
+        engine!!.close()
+        card.pull()
+        start { it.startPaused = true }
+        assertTrue(waitFor { row(id)?.error == Texts.get("bt.storage.away") })
+        card.back()
+        assertTrue("not held", waitFor(25_000) { row(id)?.state == TransferState.PAUSED && row(id)?.error == null })
+        assertEquals(1, engine!!.safeModePaused)
     }
 
     @Test fun aPauseMadeWhileTheCardIsOutIsNotUndoneByItsReturn() {
