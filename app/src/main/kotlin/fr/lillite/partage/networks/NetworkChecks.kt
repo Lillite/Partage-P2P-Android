@@ -212,7 +212,7 @@ object I2pStatusCodec {
         longArrayOf(
             if (it.networkOk) 1 else 0, it.uptimeSeconds, it.inKBps, it.outKBps, it.inboundTunnels.toLong(), it.outboundTunnels.toLong(),
             it.transitTunnels.toLong(), it.tunnelSuccessPercent.toLong(), it.knownRouters.toLong(), if (it.samReady) 1 else 0, it.received, it.sent,
-            it.statusV4.toLong(), it.statusV6.toLong(),
+            it.statusV4.toLong(), it.statusV6.toLong(), it.error.toLong(), if (it.offline) 1 else 0,
         )
     } ?: LongArray(0)
 
@@ -223,5 +223,8 @@ object I2pStatusCodec {
         // CX-56: absent from a router of an older build (13th and 14th values): unknown
         statusV4 = v.getOrNull(12)?.toInt() ?: fr.lillite.partage.i2p.I2pStatus.UNKNOWN,
         statusV6 = v.getOrNull(13)?.toInt() ?: fr.lillite.partage.i2p.I2pStatus.UNKNOWN,
+        // i2pd's RouterError and the network said to the router (15th and 16th values)
+        error = v.getOrNull(14)?.toInt() ?: fr.lillite.partage.i2p.I2pStatus.ERROR_NONE,
+        offline = v.getOrNull(15) == 1L,
     )
 }

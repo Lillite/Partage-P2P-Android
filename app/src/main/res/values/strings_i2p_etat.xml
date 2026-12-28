@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where the built-in I2P router stands when it is not ready yet (search, BitTorrent › Sécurité, Tous les réseaux) -->
+    <string name="i2p_etat_hors_ligne">en pause : le téléphone n\'a pas de réseau, le routeur reprend avec le prochain</string>
+    <string name="i2p_etat_horloge">l\'horloge du téléphone est décalée et le réseau I2P la refuse : activez la date et l\'heure automatiques</string>
+    <string name="i2p_etat_tunnels">le routeur construit ses tunnels (entrants : %1$d, sortants : %2$d, routeurs connus : %3$d)</string>
+    <string name="i2p_etat_pont_sam">les tunnels sont prêts, le pont SAM des torrents démarre</string>
+    <plurals name="recherche_i2p_routeur_pas_pret">
+        <item quantity="one">%1$d site de recherche I2P attend le routeur : %2$s. Il répondra dès que le routeur sera prêt.</item>
+        <item quantity="other">%1$d sites de recherche I2P sont en attente du routeur : %2$s. Ils répondront dès que le routeur sera prêt.</item>
+    </plurals>
+</resources>

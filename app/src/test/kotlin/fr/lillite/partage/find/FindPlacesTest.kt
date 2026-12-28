@@ -98,7 +98,7 @@ class FindPlacesTest {
         assertEquals(mapOf(fr.lillite.partage.Tabs.TORRENTS to "BitTorrent", fr.lillite.partage.Tabs.EMULE to "eMule"), fr.lillite.partage.ui.NETWORK_SCOPE)
         // limited to the network's lines, until « Chercher dans toute l'appli »
         val ui = src("ui/UniversalSearch.kt")
-        assertTrue(ui.contains("filter { limited == null || it.entry.path.firstOrNull() == limited }"))
+        assertTrue(ui.contains("filter { limited == null || it.path.firstOrNull() == limited }"))
         assertTrue(ui.contains("TextButton({ limited = null }, Modifier.testTag(\"partout-toute-appli\"))"))
         // at the top of the Réglages, with what is typed in their own search
         val home = src("ui/SettingsScreen.kt").substringAfter("private fun Home(").substringBefore("\n}\n")

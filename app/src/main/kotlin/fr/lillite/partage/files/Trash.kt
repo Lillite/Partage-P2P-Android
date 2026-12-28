@@ -1,11 +1,13 @@
 package fr.lillite.partage.files
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeKeepingTheRest
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -34,9 +36,22 @@ class Trash(
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<Item>> = _items.asStateFlow()
 
-    private fun load(): List<Item> = runCatching { json.decodeFromString<List<Item>>(index.readText()) }.getOrDefault(emptyList())
-        // an item beside its file stays listed while its storage is away (SD card): it comes back with it
-        .filter { place(it).exists() || isAway(it) }
+    private fun load(): List<Item> {
+        val raw = runCatching { index.readText() }.getOrNull()
+        val known = raw?.let { json.decodeKeepingTheRest(ListSerializer(Item.serializer()), it) }.orEmpty()
+            // an item beside its file stays listed while its storage is away (SD card): it comes back with it
+            .filter { place(it).exists() || isAway(it) }
+        // A file whose line was lost (index damaged) still shows, under its number, and can come back.
+        val ids = known.map { it.id }.toSet()
+        val orphans = dir.listFiles().orEmpty().filter { it.name !in ids && ID.matches(it.name) }.map { f ->
+            Item(f.name, f.name, File(root, f.name).absolutePath, putAt(f.name), size(f), f.isDirectory)
+        }
+        if (orphans.isNotEmpty()) Journal.w(TAG, "${orphans.size} élément(s) retrouvé(s) sans leur nom d'origine")
+        return known + orphans
+    }
+
+    /** When it was put there: its number starts with it. */
+    private fun putAt(id: String): Long = id.substringBefore('-').toLongOrNull(36) ?: System.currentTimeMillis()
 
     private fun place(item: Item): File = if (item.at.isEmpty()) File(dir, item.id) else File(item.at)
 
@@ -68,19 +83,27 @@ class Trash(
         dir.mkdirs()
         val id = System.currentTimeMillis().toString(36) + "-" + (1000..9999).random()
         val bytes = size(f)
+        val before = _items.value
         var target = File(dir, id)
-        if (!move(f, target)) {
+        var item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory)
+        // Its line first: killed right after the move, the app still knows where the file comes from
+        // (a line without its file is left out at the next start).
+        save(before + item)
+        var moved = move(f, target)
+        if (!moved) {
             target = File(File(f.absoluteFile.parentFile, BESIDE), id)
             target.parentFile?.mkdirs()
+            item = item.copy(at = target.absolutePath)
+            save(before + item)
+            moved = move(f, target)
         }
-        val beside = target.parentFile != dir
-        if (beside && !move(f, target)) {
+        if (!moved) {
+            save(before)
             target.parentFile?.delete()
             Journal.w(TAG, "Déplacement dans la corbeille impossible : ${f.name}")
             return null
         }
-        val item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, target.isDirectory, if (beside) target.absolutePath else "")
-        save(follow(_items.value, f.absoluteFile, target) + item)
+        if (item.folder) save(follow(before, f.absoluteFile, target) + item)
         Journal.i(TAG, "Mis à la corbeille : ${f.name}")
         return item
     }
@@ -130,6 +153,7 @@ class Trash(
         /** Hidden, so never shared nor shown by the gallery; gone as soon as it is empty. */
         const val BESIDE = ".corbeille-partage-p2p"
 
+        private val ID = Regex("[0-9a-z]+-\\d{4}")
         fun size(f: File): Long = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length()
     }
 }

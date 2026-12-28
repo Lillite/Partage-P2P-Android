@@ -195,6 +195,9 @@
     <string name="find_intro">Tape au moins deux lettres. La recherche couvre toutes les pages et tous les réglages (appli, BitTorrent, eMule) avec leur valeur, Tous les réseaux et leur état, les transferts et l\'historique, Mes fichiers et les fichiers partagés, les amis, conversations et messages, le Flux et ses règles, les recherches enregistrées, la liste de souhaits, le glossaire et les Nouveautés. Accents, pluriels, une faute de frappe par mot et synonymes (port, NAT, UPnP…) sont acceptés. Tout reste sur le téléphone.</string>
     <string name="find_nothing">Rien trouvé.</string>
     <string name="find_reading">Lecture de l\'index…</string>
+    <string name="find_searching">Recherche…</string>
+    <string name="find_nothing_here">Rien dans %1$s.</string>
+    <string name="find_elsewhere">Ailleurs dans l\'appli</string>
     <string name="find_recent">Recherches récentes</string>
     <string name="find_recent_clear">Tout effacer</string>
     <string name="find_recent_keep">Garder les recherches récentes (sur le téléphone seulement)</string>

@@ -6,6 +6,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferEngine
+import fr.lillite.partage.core.files.decodeKeepingTheRest
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
@@ -28,7 +30,7 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
 
     private val prefs = context.getSharedPreferences("demarrages-programmes", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
-    private val _list = MutableStateFlow(runCatching { json.decodeFromString<List<Schedule>>(prefs.getString("liste", "[]")!!) }.getOrDefault(emptyList()))
+    private val _list = MutableStateFlow(json.decodeKeepingTheRest(ListSerializer(Schedule.serializer()), prefs.getString("liste", null) ?: "[]").orEmpty())
     val list: StateFlow<List<Schedule>> = _list.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

@@ -135,7 +135,7 @@ class AppFindTest {
 
     @Test fun oa34LockedMessagesAndPrivateCommunitiesStayOut() {
         val ui = src("ui/UniversalSearch.kt")
-        assertTrue(ui.contains("if (wanted(FindKind.MESSAGE) && !messagesLocked)"))
+        assertTrue(ui.contains("if (wanted(groups, FindKind.MESSAGE) && !messagesLocked)"))
         assertTrue(ui.contains("en.id.startsWith(\"conv:\") && messagesLocked -> null"))
         // the conversations are indexed by their names only
         assertTrue(src("find/FindModel.kt").contains("""FindEntry("conv:" + c.key, FindKind.CONVERSATION, c.name, listOf("eMule", "Messagerie"))"""))
@@ -152,6 +152,8 @@ class AppFindTest {
         assertTrue(model.contains("if (!started)") && model.contains("viewModelScope.launch(Dispatchers.Default)"))
         assertTrue(model.contains("_index.update { it.withPart(part, entries) }"))
         val ui = src("ui/UniversalSearch.kt")
-        assertTrue(ui.contains("withContext(Dispatchers.Default) {\n            find(vm, index, typed, groups, messagesLocked, settings, net, "))
+        assertTrue(ui.contains("withContext(Dispatchers.Default) { quickFind(index, typed, groups, "))
+        // the messages and the Flux, which read files, off the main thread too
+        assertTrue(ui.contains("withContext(Dispatchers.IO) { SLOW_GATE.withLock { askedSlow(vm, typed, groups, messagesLocked) } }"))
     }
 }
