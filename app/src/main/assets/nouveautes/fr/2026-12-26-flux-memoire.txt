@@ -1,0 +1,6 @@
+## 2026-12-26
+# Le Flux ne remplit plus la mémoire de l'appli
+- Avec un Flux gardé pour toujours (des centaines de milliers d'éléments venus des flux et du direct), l'appli manquait de mémoire : l'écran ramait, puis l'appli se fermait. Chaque élément prend maintenant environ 30 % de mémoire en moins, sans rien perdre : tout l'historique, toutes les sources et tous les détails restent.
+- Une recherche dans le Flux ne garde plus un texte de plus pour chaque élément.
+- La liste du Flux, ses comptes par flux et ses catégories ne sont recalculés que quand une page du Flux est à l'écran ; le badge du Flux reste à jour partout.
+- Le widget du Flux prend ses derniers éléments sans trier tout le Flux.
