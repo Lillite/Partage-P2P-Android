@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -95,15 +97,10 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
     }
 
     private fun load(): FeedSettings =
-        runCatching { json.decodeFromString(FeedSettings.serializer(), file.readText()) }.getOrDefault(FeedSettings())
+        runCatching { file.takeIf { it.isFile }?.let { json.decodeStored(FeedSettings.serializer(), it.readText(), it) } }.getOrNull() ?: FeedSettings()
 
     private fun save() {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        runCatching {
-            tmp.writeText(json.encodeToString(FeedSettings.serializer(), settings))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        }
+        runCatching { file.writeTextAtomically(json.encodeToString(FeedSettings.serializer(), settings)) }
     }
 
     companion object {

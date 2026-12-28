@@ -152,4 +152,18 @@ class FindIndexTest {
         }
         assertTrue("frappe la plus lente : $slowest ms", slowest < 100)
     }
+
+    @Test fun theLittleWordsOfAQueryAreNotAskedOfTheLine() {
+        val idx = FindIndex.EMPTY.withPart("p", listOf(FindEntry("route:diagnostic", FindKind.PAGE, "Journal, plantages et rapports")))
+            .withSynonyms(FindSynonyms.parse("mot de passe, password"))
+        // « des », « un », « de », « l' » need not be in the line
+        assertEquals(listOf("route:diagnostic"), idx.search("journal des plantages").map { it.entry.id })
+        assertEquals(listOf("route:diagnostic"), idx.search("le journal").map { it.entry.id })
+        assertEquals(listOf("route:diagnostic"), idx.search("un rapport").map { it.entry.id })
+        // a query of little words only is still searched; a synonym of several words keeps its little word
+        val pass = FindIndex.EMPTY.withPart("p", listOf(FindEntry("a", FindKind.PAGE, "Password"), FindEntry("b", FindKind.PAGE, "Les deux")))
+            .withSynonyms(FindSynonyms.parse("mot de passe, password"))
+        assertEquals(listOf("a"), pass.search("mot de passe").map { it.entry.id })
+        assertEquals(listOf("b"), pass.search("les").map { it.entry.id })
+    }
 }

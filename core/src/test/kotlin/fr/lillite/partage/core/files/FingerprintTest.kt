@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.files
 
+import fr.lillite.partage.core.readInto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -40,5 +41,19 @@ class FingerprintTest {
         val r = Fingerprint.of(tmp.newFile("vide"))
         assertEquals(0L, r.size)
         assertNull(r.btV2Root)
+    }
+
+    /** A document provider may give a few bytes per read: the 16 KiB blocks stay whole. */
+    @Test fun shortReadsGiveTheSameFingerprints() {
+        val data = ByteArray(50_000) { (it * 7).toByte() }
+        val slow = object : java.io.InputStream() {
+            private val inner = data.inputStream()
+            override fun read(): Int = inner.read()
+            override fun read(b: ByteArray, off: Int, len: Int): Int = inner.read(b, off, minOf(len, 1_000))
+        }
+        assertEquals(Fingerprint.of(data.inputStream()), Fingerprint.of(slow))
+        val buf = ByteArray(8)
+        assertEquals(3, byteArrayOf(1, 2, 3).inputStream().readInto(buf))
+        assertEquals(0, ByteArray(0).inputStream().readInto(buf))
     }
 }

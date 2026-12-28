@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.files
 
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.readInto
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.ArchiveInputStream
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
@@ -98,7 +99,7 @@ object Extractor {
     fun kindOf(f: File): Kind? {
         if (!f.isFile || f.length() < 4) return null
         val head = ByteArray(264)
-        val n = runCatching { f.inputStream().use { it.readNBytes(head, 0, head.size) } }.getOrDefault(0)
+        val n = runCatching { f.inputStream().use { it.readInto(head) } }.getOrDefault(0)
         fun at(i: Int, vararg b: Int) = n >= i + b.size && b.indices.all { head[i + it] == b[it].toByte() }
         val lower = f.name.lowercase()
         val tarName = Regex("\\.(tar\\.[a-z0-9]+|tgz|tbz2?|txz)$").containsMatchIn(lower)

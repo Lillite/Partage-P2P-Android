@@ -1,0 +1,5 @@
+## 2026-12-26
+# Archives, empreintes et pièces jointes corrigées
+- Android 9 à 12 : les archives téléchargées sont reconnues et extraites, et les empreintes d'un fichier (vérification et analyse VirusTotal comprises) se calculent.
+- Android 9 à 12 : les conversations et les messages en attente s'enregistrent aussi quand un message a une pièce jointe.
+- Sur toutes les versions, une pièce jointe reste dans la conversation après un redémarrage de l'application.

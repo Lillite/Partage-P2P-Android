@@ -123,8 +123,8 @@ class CrashReports(private val context: Context) {
             fr.lillite.partage.core.Journal.i("Appli", "Fin du processus ${i.processName.substringAfter(':')} · ${time(i.timestamp)} · " +
                 "${i.description ?: "-"} · importance ${i.importance} · PSS ${i.pss} Kio · RSS ${i.rss} Kio")
         }
-        // The last run died abruptly (Java or native crash, killed by a signal): the next start is a safe one.
-        abnormalExit = infos.any { it.reason in setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_SIGNALED) }
+        // The last run crashed (Java, native, a signal the app raised itself): the next start is a safe one.
+        abnormalExit = infos.any { isCrash(it.reason, it.status) }
         // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
         infos.maxByOrNull { it.timestamp }?.let { i ->
             val killed = i.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
@@ -258,6 +258,16 @@ class CrashReports(private val context: Context) {
         @RequiresApi(Build.VERSION_CODES.R)
         fun endedItself(process: String?, packageName: String, reason: Int, status: Int): Boolean =
             process != null && process.startsWith("$packageName:") && reason == ApplicationExitInfo.REASON_SIGNALED && status == SIGKILL
+
+        /**
+         * Whether the app brought itself down, so that its torrents come back paused. Android or the
+         * phone's battery manager killing it (SIGKILL) is no crash: the downloads go on by themselves.
+         */
+        fun isCrash(reason: Int, status: Int): Boolean = when (reason) {
+            ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> true
+            ApplicationExitInfo.REASON_SIGNALED -> status != SIGKILL
+            else -> false
+        }
 
         private const val SIGKILL = 9
         private const val SPARE = 1 shl 20
