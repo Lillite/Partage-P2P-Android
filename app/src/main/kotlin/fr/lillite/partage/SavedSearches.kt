@@ -10,6 +10,7 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +65,7 @@ class SavedSearches(private val context: Context, private val file: File) {
     val list: StateFlow<List<SavedSearch>> = _list.asStateFlow()
 
     private fun load(): List<SavedSearch> = runCatching {
-        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeFromString(LIST, it) } ?: emptyList()
+        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeStored(LIST, it, file) } ?: emptyList()
     }.getOrElse { Journal.w(TAG, "recherches.json illisible : ${it.message}"); emptyList() }
 
     @Synchronized private fun change(f: (List<SavedSearch>) -> List<SavedSearch>) {

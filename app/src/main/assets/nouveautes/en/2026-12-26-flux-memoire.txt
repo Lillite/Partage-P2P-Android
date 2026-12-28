@@ -1,0 +1,6 @@
+## 2026-12-26
+# The Flux no longer fills the app's memory
+- With a Flux kept forever (hundreds of thousands of items from the feeds and the live feed), the app ran out of memory: the screen stuttered, then the app closed. Each item now takes about 30% less memory, with nothing lost: the whole history, every source and every detail stay.
+- A search in the Flux no longer keeps one more text for each item.
+- The Flux list, its counts per feed and its categories are worked out only while a page of the Flux is on screen; the Flux badge stays up to date everywhere.
+- The Flux widget takes its latest items without sorting the whole Flux.

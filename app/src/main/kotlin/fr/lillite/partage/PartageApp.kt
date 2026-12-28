@@ -111,13 +111,14 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
         followDetailedLog()
+        TransferService.readHeld(filesDir)
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         startBtWatchers()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
-        updater = fr.lillite.partage.update.Updater(this)
+        updater = fr.lillite.partage.update.Updater(this).also { u -> io.launch { runCatching { u.deleteOldPackages() } } }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
@@ -181,6 +182,8 @@ class PartageApp : Application() {
 
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
+        // no callback comes while there is no network at all: said at once (the I2P router starts offline)
+        if (cm.activeNetwork == null) engines.onNetworkLost()
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val unmetered = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -190,6 +193,8 @@ class PartageApp : Application() {
                     Journal.i("Connexion", if (roaming) "Itinérance : limites eMule d'itinérance" else "Fin de l'itinérance")
                     engines.roaming = roaming
                 }
+                // a network is there (validated or not): the I2P router is told after a loss
+                engines.onNetworkUp()
                 // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
@@ -230,6 +235,7 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                engines.onNetworkLost()
                 runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })

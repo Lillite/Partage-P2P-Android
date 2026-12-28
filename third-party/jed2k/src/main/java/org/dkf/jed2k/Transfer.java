@@ -592,6 +592,14 @@ public class Transfer {
         needSaveResumeData = true;
     }
 
+    /** The data of a piece we had is gone from the disk (file deleted or cut): wanted again. Session thread. */
+    public void forgetPiece(int pieceIndex) {
+        if (picker == null || !picker.havePiece(pieceIndex)) return;
+        picker.restorePiece(pieceIndex);
+        wakeIdleSources();
+        needSaveResumeData = true;
+    }
+
     /**
      * A piece is wanted again (corrupt, or its AICH repair ended): the sources we left because
      * they had nothing more for us are asked again now, not 29 minutes later.

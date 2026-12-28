@@ -57,6 +57,8 @@ import fr.lillite.partage.find.AppFind
 import fr.lillite.partage.find.FindModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
@@ -124,16 +126,41 @@ fun UniversalSearch(
     val recent by vm.findRecent.collectAsState()
     val pins by vm.pins.collectAsState()
     val enough = enough(typed)
-    val shown by produceState(emptyList<Shown>(), typed, groups, index, messagesLocked, settings, net, limited) {
+    // « Rien trouvé » only once everything was searched: « Recherche… » until then
+    var searching by remember { mutableStateOf(false) }
+    // the lines found; their values (a setting, the state of a network) are added apart, so a setting saved or the
+    // state of the networks read meanwhile shows at once without searching again (it restarted before each answer)
+    var found by remember { mutableStateOf(emptyList<FindEntry>()) }
+    // OA-36: limited to a network and nothing there, the lines of the rest of the app are offered below
+    var foundElsewhere by remember { mutableStateOf(emptyList<FindEntry>()) }
+    LaunchedEffect(typed, groups, index, messagesLocked, limited) {
         if (!enough) {
-            value = emptyList()
-            return@produceState
+            found = emptyList()
+            foundElsewhere = emptyList()
+            searching = false
+            return@LaunchedEffect
         }
+        searching = true
         // a short pause: a letter typed meanwhile starts again without searching for nothing
         delay(SEARCH_PAUSE_MS)
-        value = withContext(Dispatchers.Default) {
-            find(vm, index, typed, groups, messagesLocked, settings, net, if (limited == null) PER_GROUP else PER_GROUP_LIMITED).filter { limited == null || it.entry.path.firstOrNull() == limited }
-        }
+        fun inScope(list: List<FindEntry>) = list.filter { limited == null || it.path.firstOrNull() == limited }
+        // first the index and the pages of whole subjects, at once (pages and settings never wait for the Flux)
+        val quick = withContext(Dispatchers.Default) { quickFind(index, typed, groups, if (limited == null) PER_GROUP else PER_GROUP_LIMITED) }
+        found = inScope(quick)
+        // then the messages and the items of the Flux (the Flux may hold years of items): a longer pause, so fast
+        // typing reads them for the last letter only, and one reading at a time (a reading started cannot be stopped)
+        delay(SLOW_PAUSE_MS)
+        val slow = withContext(Dispatchers.IO) { SLOW_GATE.withLock { askedSlow(vm, typed, groups, messagesLocked) } }
+        val all = merged(quick, slow)
+        found = inScope(all)
+        foundElsewhere = if (limited != null && found.isEmpty()) merged(quickFind(index, typed, groups, PER_GROUP), slow) else emptyList()
+        searching = false
+    }
+    val shown by produceState(emptyList<Shown>(), found, settings, net, messagesLocked) {
+        value = withContext(Dispatchers.Default) { withValues(vm, found, settings, net, messagesLocked) }
+    }
+    val elsewhere by produceState(emptyList<Shown>(), foundElsewhere, settings, net, messagesLocked) {
+        value = withContext(Dispatchers.Default) { withValues(vm, foundElsewhere, settings, net, messagesLocked) }
     }
 
     fun go(e: FindEntry) {
@@ -181,13 +208,30 @@ fun UniversalSearch(
                         // OA-70, OA-71: the pinned lines and those opened last, at the top of the search
                         item { PinsBlock(vm, limited, recents = limited == null, open = ::go) }
                         item { RecentSearches(vm, recent, settings.findRecentOff) { q = it } }
-                    } else if (shown.isEmpty()) {
-                        item { Text(stringResource(if (ready) R.string.find_nothing else R.string.find_reading), Modifier.padding(16.dp)) }
+                    } else if (found.isEmpty()) {
+                        val said = when {
+                            !ready -> R.string.find_reading
+                            searching -> R.string.find_searching
+                            limited != null && elsewhere.isNotEmpty() -> R.string.find_nothing_here
+                            else -> R.string.find_nothing
+                        }
+                        item { Text(stringResource(said, limited.orEmpty()), Modifier.padding(16.dp).testTag("partout-etat")) }
                     }
-                    items(shown.size) { i ->
-                        val r = shown[i]
+                    // OA-36: nothing in this network, the same search in the rest of the app
+                    val outside = enough && found.isEmpty() && limited != null
+                    val lines = if (!enough) emptyList() else if (outside) elsewhere else shown
+                    if (outside && lines.isNotEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.find_elsewhere), Modifier.padding(start = 16.dp, top = 8.dp).testTag("partout-ailleurs"),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                    }
+                    items(lines.size) { i ->
+                        val r = lines[i]
                         val g = r.entry.kind.group
-                        if (i == 0 || shown[i - 1].entry.kind.group != g) {
+                        if (i == 0 || lines[i - 1].entry.kind.group != g) {
                             Text(stringResource(GROUP_LABELS.getValue(g)), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                         // OA-70: a long press pins a page or a setting (and unpins it); its star says it is pinned
@@ -197,7 +241,7 @@ fun UniversalSearch(
                         Column(
                             Modifier.fillMaxWidth()
                                 .combinedClickable(onLongClick = if (pinnable) ({ vm.togglePin(r.entry) }) else null, onLongClickLabel = pinLabel.takeIf { pinnable }) { go(r.entry) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp).testTag("partout-ligne"),
+                                .padding(horizontal = 16.dp, vertical = 8.dp).testTag(if (outside) "partout-ailleurs-ligne" else "partout-ligne"),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(r.entry.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -235,21 +279,23 @@ private fun RecentSearches(vm: MainViewModel, recent: List<String>, off: Boolean
     }
 }
 
-/**
- * The lines for [typed]: the index, plus the pages that answer whole subjects (Apparence,
- * Journal…), the messages (unless locked) and the items of the Flux, each with its value or state.
- */
-private suspend fun find(
-    vm: MainViewModel, index: fr.lillite.partage.core.find.FindIndex, typed: String, groups: Set<FindGroup>,
-    messagesLocked: Boolean, settings: fr.lillite.partage.UserSettings, net: fr.lillite.partage.networks.NetContext?, perGroup: Int,
-): List<Shown> {
+/** The lines of the index for [typed], with the pages that answer whole subjects (Apparence, Journal…): no file read, at once. */
+private fun quickFind(index: fr.lillite.partage.core.find.FindIndex, typed: String, groups: Set<FindGroup>, perGroup: Int): List<FindEntry> {
     // more lines per group: those of one network are kept when the search is limited to it (OA-36)
     val found = index.search(typed, groups, perGroup = perGroup).map { it.entry }
-    yield()
-    val extra = asked(vm, typed, groups, messagesLocked)
-    yield()
-    val all = (extra.filter { it.kind == FindKind.PAGE } + found + extra.filter { it.kind != FindKind.PAGE }).distinctBy { it.id }
+    return merged(found, subjectPages(typed, groups))
+}
+
+/** The lines of the index and those asked, the pages first, each line once, in the order of the groups. */
+private fun merged(found: List<FindEntry>, extra: List<FindEntry>): List<FindEntry> =
+    (extra.filter { it.kind == FindKind.PAGE } + found + extra.filter { it.kind != FindKind.PAGE }).distinctBy { it.id }
         .sortedBy { it.kind.group.ordinal }
+
+/** Each line with its value or state now. */
+private suspend fun withValues(
+    vm: MainViewModel, all: List<FindEntry>, settings: fr.lillite.partage.UserSettings, net: fr.lillite.partage.networks.NetContext?, messagesLocked: Boolean,
+): List<Shown> {
+    yield()
     // read only: the search never writes a setting (settings.bt is null until BitTorrent's are saved once)
     val bt = settings.bt
     val emule = lazy { fr.lillite.partage.EmuleSettingsCatalog.values(settings.emule) }
@@ -270,24 +316,26 @@ private suspend fun find(
     }
 }
 
-/** What is asked at each search rather than kept in the index: whole-subject pages, messages (OA-34: not when locked), Flux items. */
-private fun asked(vm: MainViewModel, typed: String, groups: Set<FindGroup>, messagesLocked: Boolean): List<FindEntry> {
-    fun wanted(k: FindKind) = groups.isEmpty() || k.group in groups
-    return buildList {
-        // AF-1: « police », « taille », « compact »… lead to the Apparence page; JD-3: « logs », « crash »… to the single page
-        if (fr.lillite.partage.Display.matches(typed)) add(FindEntry("route:display", FindKind.PAGE, "Apparence et affichage", AppFind.placeOf("display"), "Taille du texte, échelle, mode compact, thème, couleur d'accent"))
-        if (diagnosticMatches(typed)) add(FindEntry("route:diagnostic", FindKind.PAGE, DIAGNOSTIC_TITLE, AppFind.placeOf("diagnostic"), diagnosticSummary(0)))
-        if (wanted(FindKind.MESSAGE) && !messagesLocked) {
-            runCatching { vm.searchMessages(typed) }.getOrDefault(emptyList()).take(ASKED_MAX).forEach { (c, m) ->
-                add(FindEntry("msg:" + c.key + ":" + m.hashCode(), FindKind.MESSAGE, c.name, listOf("eMule", "Messagerie"), m.text))
-            }
+private fun wanted(groups: Set<FindGroup>, k: FindKind) = groups.isEmpty() || k.group in groups
+
+/** AF-1: « police », « taille », « compact »… lead to the Apparence page; JD-3: « logs », « crash »… to the single page. */
+private fun subjectPages(typed: String, groups: Set<FindGroup>): List<FindEntry> = buildList {
+    if (fr.lillite.partage.Display.matches(typed)) add(FindEntry("route:display", FindKind.PAGE, "Apparence et affichage", AppFind.placeOf("display"), "Taille du texte, échelle, mode compact, thème, couleur d'accent"))
+    if (diagnosticMatches(typed)) add(FindEntry("route:diagnostic", FindKind.PAGE, DIAGNOSTIC_TITLE, AppFind.placeOf("diagnostic"), diagnosticSummary(0)))
+}.filter { wanted(groups, it.kind) }
+
+/** What is asked at each search rather than kept in the index: messages (OA-34: not when locked), Flux items. */
+private fun askedSlow(vm: MainViewModel, typed: String, groups: Set<FindGroup>, messagesLocked: Boolean): List<FindEntry> = buildList {
+    if (wanted(groups, FindKind.MESSAGE) && !messagesLocked) {
+        runCatching { vm.searchMessages(typed) }.getOrDefault(emptyList()).take(ASKED_MAX).forEach { (c, m) ->
+            add(FindEntry("msg:" + c.key + ":" + m.hashCode(), FindKind.MESSAGE, c.name, listOf("eMule", "Messagerie"), m.text))
         }
-        if (wanted(FindKind.FEED_ITEM)) {
-            runCatching { vm.engines.flux.store.query(fr.lillite.partage.core.feed.FeedFilter(text = typed), limit = ASKED_MAX) }.getOrDefault(emptyList()).forEach { f ->
-                add(FindEntry("feed:" + f.key, FindKind.FEED_ITEM, f.title, listOf("Flux"), fr.lillite.partage.core.Format.size(f.size.coerceAtLeast(0))))
-            }
+    }
+    if (wanted(groups, FindKind.FEED_ITEM)) {
+        runCatching { vm.engines.flux.store.query(fr.lillite.partage.core.feed.FeedFilter(text = typed), limit = ASKED_MAX) }.getOrDefault(emptyList()).forEach { f ->
+            add(FindEntry("feed:" + f.key, FindKind.FEED_ITEM, f.title, listOf("Flux"), fr.lillite.partage.core.Format.size(f.size.coerceAtLeast(0))))
         }
-    }.filter { wanted(it.kind) }
+    }
 }
 
 /** At least two letters or digits once folded (the same rule for the intro and the search). */
@@ -295,6 +343,12 @@ private fun enough(typed: String) = fr.lillite.partage.core.find.FindText.tokens
 
 /** OA-35: the pause before searching, so fast typing searches only once. */
 private const val SEARCH_PAUSE_MS = 60L
+
+/** The longer pause before reading the messages and the Flux, which a new letter cannot stop once started. */
+private const val SLOW_PAUSE_MS = 250L
+
+/** One reading of the messages and the Flux at a time. */
+private val SLOW_GATE = Mutex()
 
 /** Lines kept per group of results; more when limited to a network, whose lines are then kept. */
 private const val PER_GROUP = 40

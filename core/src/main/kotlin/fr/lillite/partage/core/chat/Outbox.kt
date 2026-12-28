@@ -119,13 +119,20 @@ object TextEscape {
     }
 }
 
-/** Attachments in one tab-separated field: "hash|size|mime|name" joined by "/" (names escaped). */
+/**
+ * Attachments in one tab-separated field: "hash|size|mime|name" joined by "/" (names escaped). The
+ * type holds a "/" of its own (image/png): only the one after a name separates two attachments.
+ */
 object AttachmentText {
+    private val ONE = Regex("""(?:^|/)([^|/]*)\|(\d+)\|([^|]*)\|([^|/]*)(?=/|$)""")
+
     fun encode(l: List<Attachment>): String = l.joinToString("/") { "${it.hash}|${it.size}|${it.mime}|${enc(it.name)}" }
-    fun decode(s: String): List<Attachment> = if (s.isBlank()) emptyList() else s.split('/').mapNotNull { e ->
-        val p = e.split('|', limit = 4)
-        if (p.size < 4) null else runCatching { Attachment(dec(p[3]), p[1].toLong(), p[0], p[2]) }.getOrNull()
-    }
-    private fun enc(s: String) = java.net.URLEncoder.encode(s, Charsets.UTF_8)
-    private fun dec(s: String) = java.net.URLDecoder.decode(s, Charsets.UTF_8)
+    fun decode(s: String): List<Attachment> = ONE.findAll(s).mapNotNull { m ->
+        val (hash, size, mime, name) = m.destructured
+        runCatching { Attachment(dec(name), size.toLong(), hash, mime) }.getOrNull()
+    }.toList()
+
+    // The overloads taking a Charset only exist from Android 13.
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+    private fun dec(s: String) = java.net.URLDecoder.decode(s, "UTF-8")
 }

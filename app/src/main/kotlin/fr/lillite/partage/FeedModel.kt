@@ -66,6 +66,9 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     private var shownQuery: Pair<FeedFilter, FeedSort>? = null
     private var shownMuted: Set<String> = emptySet()
 
+    /** PF-E6: a page of the Flux was on screen, the app in front, at the last reading. */
+    private var wasOpen = false
+
     /** RS-43: when the completeness share was last computed (it reads the whole Flux: every 30 s at most). */
     private var completenessAt = 0L
 
@@ -75,6 +78,12 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
      */
     fun screenShown(open: Boolean) {
         if (open) app.engines.fluxScreens.incrementAndGet() else app.engines.fluxScreens.decrementAndGet()
+        // PF-E6: the list is worked out while a page of the Flux is shown: read it now
+        if (open) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { reload(force = true) }.onFailure { Journal.w("Flux", it.message ?: "erreur") }
+            }
+        }
     }
 
     init {
@@ -96,23 +105,42 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         // the feeds themselves (added, paused, imported) change without a new item: read each time
         _sources.value = hub.sources()
         val muted = _settings.value.mutedSources
-        if (!force && store.version == shownVersion && query == shownQuery && muted == shownMuted) return
+        // PF-E6: the Flux on screen again (its tab opened, the app back in front): its list read anew
+        val open = app.engines.fluxScreenOpen
+        val opened = open && !wasOpen
+        wasOpen = open
+        val same = store.version == shownVersion && query == shownQuery && muted == shownMuted
+        if (!force && !opened && same) return
         shownVersion = store.version
         shownQuery = query
         shownMuted = muted
+        // the badge of the tab and the size, always (counted in place)
+        _unread.value = store.unread(muted)
+        _stats.value = store.size to store.diskBytes
+        // PF-E6: the whole list sorted, its counts per feed and its categories only while a page of the
+        // Flux is on screen (it says so, and reads them again when it opens). With the Flux kept forever
+        // (hundreds of thousands of items) and new ones every few seconds from the live feed, doing it
+        // every 3 s in the background filled the app's memory with lists made and thrown away.
+        if (!force && !open) {
+            // RS-43: the enrichment in the background still serves the top of the list first (the
+            // newest items), picked without sorting the whole Flux; the words searched are left out
+            // here, so that no text of the search is kept in memory while the Flux is not shown
+            val background = query.first.copy(text = "")
+            app.engines.fluxVisible = store.query(background, query.second, limit = VISIBLE * PICKED)
+                .asSequence().filter { store.shown(it, background, muted) }.take(VISIBLE).map { it.key }.toList()
+            return
+        }
         val shown = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
         _items.value = shown
         // RS-43: what is on top of the list is enriched first
-        app.engines.fluxVisible = shown.asSequence().take(fr.lillite.partage.core.feed.FeedEnrich.VISIBLE).map { it.key }.toList()
+        app.engines.fluxVisible = shown.asSequence().take(VISIBLE).map { it.key }.toList()
         val now = System.currentTimeMillis()
         if (force || now - completenessAt >= 30_000L) {
             completenessAt = now
             _completeness.value = fr.lillite.partage.core.feed.FeedFacts.completeness(store.all())
         }
-        _unread.value = store.unread(muted)
         _unreadBySource.value = store.unreadBySource()
         _categories.value = store.categories()
-        _stats.value = store.size to store.diskBytes
     }
 
     private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
@@ -415,3 +443,9 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+/** RS-43: the items enriched first, on top of the list. */
+private const val VISIBLE = fr.lillite.partage.core.feed.FeedEnrich.VISIBLE
+
+/** PF-E6: items picked for [VISIBLE] while the Flux is not shown, some of them masked from the list. */
+private const val PICKED = 4
