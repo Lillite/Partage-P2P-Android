@@ -28,7 +28,7 @@ class StartTest {
     /**
      * [perTorrent]: the leecher's connection slots for the torrent. Every attempt still waiting for
      * its SYN answer holds one; when the dead peers take them all, the seed waits until one of them
-     * times out ([BtSettings.peerConnectTimeout], 10 s).
+     * times out ([BtSettings.peerConnectTimeout]).
      */
     private fun timeToFirstData(raw: Map<String, String>, dead: Int, perTorrent: Int = BtSettings().connectionsPerTorrent): Long = runBlocking {
         val root = Files.createTempDirectory("start").toFile()
@@ -69,7 +69,7 @@ class StartTest {
      * 199 dead peers and the seed = 200 peers = 200 slots = torrent_connect_boost. The test used 200
      * dead peers (201 peers for 200 slots), and 1 run in 5 in CI (10 Dec. 2026) gave the seed no
      * slot: [1004, 1004, 1004, 1005, 11002] ms, the 11 s being 1 s + the 10 s connect timeout of a
-     * dead peer. That case is measured on its own below ([deadPeersBeyondTheSlots]).
+     * dead peer then. That case is measured on its own below ([deadPeersBeyondTheSlots]).
      */
     @Test fun firstDataComesQuicklyDespiteDeadPeers() {
         val dead = BtSettings().connectionsPerTorrent - 1

@@ -68,6 +68,14 @@ public class Session extends Thread {
     /** Stops reading this connection until the bucket refills. */
     void throttle(Connection c) { if (!throttled.contains(c)) throttled.add(c); }
 
+    /** Sources with a block to give and no buffer free for it: read again when one is (see {@link #refillDownload}). */
+    private final LinkedHashSet<PeerConnection> waitingBuffer = new LinkedHashSet<PeerConnection>();
+
+    void waitForBuffer(PeerConnection c) { waitingBuffer.add(c); }
+
+    /** True when [c] was waiting for a buffer. */
+    boolean noLongerWaiting(PeerConnection c) { return waitingBuffer.remove(c); }
+
     private void refillDownload() {
         long now = Time.currentTime();
         long limit = downloadRateLimit;
@@ -78,6 +86,17 @@ public class Session extends Thread {
         if (!throttled.isEmpty() && !downloadPaused()) {
             for (Connection c : throttled) c.resumeReading();
             throttled.clear();
+        }
+        if (!waitingBuffer.isEmpty()) {
+            // first come, first served: as many as there are buffers
+            int free = bufferPool.getMaxBuffersCount() - bufferPool.getAllocatedBuffersCount();
+            for (Iterator<PeerConnection> it = waitingBuffer.iterator(); it.hasNext() && free > 0; free--) {
+                PeerConnection c = it.next();
+                it.remove();
+                // still over the download limit: it waits with the others
+                if (downloadPaused()) throttle(c); else c.resumeReading();
+            }
+            for (PeerConnection c : waitingBuffer) c.stillWaiting();
         }
     }
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
@@ -96,6 +115,8 @@ public class Session extends Thread {
     private byte[] zBuffer = null;
     long zBufferLastAllocatedTime = 0;
     private BufferPool bufferPool = null;
+    /** Limit of blocks received out of order kept in memory, for all the transfers. */
+    org.dkf.jed2k.disk.HeldBlocks heldBlocks = null;
     private ExecutorService diskIOService = Executors.newSingleThreadExecutor();
     private AtomicBoolean finished = new AtomicBoolean(false);
     private boolean aborted = false;
@@ -326,6 +347,8 @@ public class Session extends Thread {
         // TODO - validate settings before usage
         settings = st;
         bufferPool = new BufferPool(st.bufferPoolSize);
+        // the other half always stays for the blocks being received
+        heldBlocks = new org.dkf.jed2k.disk.HeldBlocks(st.bufferPoolSize / 2);
     }
 
     void closeListenSocket() {
@@ -520,7 +543,7 @@ public class Session extends Thread {
             listen();
 
             while(!aborted && !interrupted()) {
-                int channelCount = selector.select(throttled.isEmpty() ? 1000 : 50);
+                int channelCount = selector.select(throttled.isEmpty() && waitingBuffer.isEmpty() ? 1000 : 50);
                 Time.updateCachedTime();
                 refillDownload();
                 try {
@@ -1508,6 +1531,11 @@ public class Session extends Thread {
      */
     public ByteBuffer allocatePoolBuffer() throws JED2KException {
         return bufferPool.allocate();
+    }
+
+    /** A buffer is free for one more block. */
+    boolean hasPoolBuffer() {
+        return bufferPool.getAllocatedBuffersCount() < bufferPool.getMaxBuffersCount();
     }
 
     /**

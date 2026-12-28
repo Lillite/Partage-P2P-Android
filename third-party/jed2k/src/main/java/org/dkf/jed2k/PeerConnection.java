@@ -3,7 +3,6 @@ package org.dkf.jed2k;
 import org.dkf.jed2k.data.PeerRequest;
 import org.dkf.jed2k.data.PieceBlock;
 import org.dkf.jed2k.data.Region;
-import org.dkf.jed2k.disk.AsyncHash;
 import org.dkf.jed2k.disk.AsyncWrite;
 import org.dkf.jed2k.exception.BaseErrorCode;
 import org.dkf.jed2k.exception.ErrorCode;
@@ -1006,6 +1005,7 @@ public class PeerConnection extends Connection {
         if (transfer != null) {
             transfer.addStats(statistics());
             abortAllRequests();
+            session.noLongerWaiting(this);
             transfer.removePeerConnection(this);
             transfer = null;
         }
@@ -1574,13 +1574,19 @@ public class PeerConnection extends Connection {
             return;
         }
 
-        // if pending block hasn't associated buffer - allocate it
-        if (pb.buffer == null) pb.buffer = session.allocatePoolBuffer();
-        // prepare buffer for reading data into proper place
-        pb.buffer.position((int)r.inBlockOffset());
-        pb.buffer.limit((int)(r.inBlockOffset() + r.length));
+        if (pb.buffer != null) placeBuffer(pb);
         onReceiveData();
     }
+
+    /** The pending block's buffer, ready to receive the current request at its place. */
+    private void placeBuffer(final PendingBlock pb) {
+        pb.buffer.clear();
+        pb.buffer.position((int)recvReq.inBlockOffset());
+        pb.buffer.limit((int)(recvReq.inBlockOffset() + recvReq.length));
+    }
+
+    /** Waiting for a buffer is not the source's silence: it is not dropped for it. */
+    void stillWaiting() { lastReceive = Time.currentTime(); }
 
     /**
      * receive data into skip data buffer and ignore it
@@ -1649,8 +1655,6 @@ public class PeerConnection extends Connection {
 
         PieceBlock blockFinished = PieceBlock.mkBlock(recvReq);
 
-        assert pb.buffer != null;
-
         /**
          * if block already was downloaded(depends on piece picker politics) - skip data
          */
@@ -1660,6 +1664,19 @@ public class PeerConnection extends Connection {
             releaseBuffer(pb);
             skipData();
             return;
+        }
+
+        if (pb.buffer == null) {
+            if (!session.hasPoolBuffer()) {
+                // every buffer is in use: the source waits (TCP slows it down) instead of being lost
+                pauseReading();
+                session.waitForBuffer(this);
+                return;
+            }
+            pb.buffer = session.allocatePoolBuffer();
+            // read again before its turn (a write turns reading back on): it has its buffer, it waits no more
+            if (session.noLongerWaiting(this)) resumeReading();
+            placeBuffer(pb);
         }
 
         try {
@@ -1703,7 +1720,7 @@ public class PeerConnection extends Connection {
 
                         // run async getHash calculation
                         if (transfer.getPicker().isPieceFinished(recvReq.piece) && !wasFinished) {
-                            asyncHash(pb.block.pieceIndex, transfer);
+                            transfer.hashWhenRestored(pb.block.pieceIndex);
                         }
                     } else {
                         log.warn("{} block {} wasn't downloading, do not write"
@@ -1718,6 +1735,8 @@ public class PeerConnection extends Connection {
                     // check piece finished and run hashing
                     // check download queue empty and request new blocks
                     requestBlocks();
+                    // a request already on its way: its data may be here already
+                    if (!isDisconnecting()) doRead();
                     return;
                 }
             }
@@ -1836,14 +1855,16 @@ public class PeerConnection extends Connection {
     }
 
     /**
-     * request new blocks from associated transfer's picker
+     * Request new blocks from associated transfer's picker, up to three waiting at this source, as
+     * eMule and aMule do: a new one is asked for as each comes. Asked only once the three had
+     * come, the source sat idle for a round trip (and our own turn) every 570 KB.
      */
     void requestBlocks() {
-        if (transfer == null || !transfer.hasPicker() || transferringData || !downloadQueue.isEmpty()) return;
+        if (transfer == null || !transfer.hasPicker() || transferringData || downloadQueue.size() >= Constants.REQUEST_QUEUE_SIZE) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
         picker.ics = session.settings.ics;
-        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE, getPeer(), speed(), remotePieces);
+        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE - downloadQueue.size(), getPeer(), speed(), remotePieces);
         RequestParts64 reqp = new RequestParts64(transfer.getHash());
 
         while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
@@ -1860,7 +1881,7 @@ public class PeerConnection extends Connection {
         if (!reqp.isEmpty()) {
             write(reqp);
         }
-        else {
+        else if (downloadQueue.isEmpty()) {
             close(ErrorCode.NO_ERROR);
         }
     }
@@ -1908,16 +1929,6 @@ public class PeerConnection extends Connection {
     void asyncWrite(final PieceBlock b, final ByteBuffer buffer, final Transfer t) {
         transfer.getPicker().markAsWriting(b);
         session.submitDiskTask(new AsyncWrite(b, buffer, t));
-    }
-
-    /**
-     * submit hashing task to executor
-     * @param pieceIndex index of piece which getHash should be calculated
-     * @param t - transfer ?
-     * @return future of hashing operation result
-     */
-    void asyncHash(int pieceIndex, final Transfer t) {
-        session.submitDiskTask(new AsyncHash(t, pieceIndex));
     }
 
     /**
