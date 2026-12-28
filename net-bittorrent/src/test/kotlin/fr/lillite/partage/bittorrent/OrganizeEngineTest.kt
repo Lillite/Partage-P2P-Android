@@ -21,6 +21,9 @@ class OrganizeEngineTest {
         organize = organize,
     )
 
+    /** libtorrent counts what came once a second: slowed down, or the whole pack would arrive between two counts. */
+    private fun BtSettings.slowed() = copy(downloadLimit = 400 * 1024, limitLanPeers = true)
+
     /** A folder torrent « pack » with two data files and a .txt, seeded. */
     private class Pack(root: File) {
         val dir = File(root, "seed/dl").apply { mkdirs() }
@@ -46,7 +49,7 @@ class OrganizeEngineTest {
             copyTorrentOnFinish = copies.absolutePath, finishAction = EndAction.PAUSE,
         )
         val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
-        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort, cfg))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort, cfg).slowed())
         try {
             seeder.start(); leecher.start()
             val id = seeder.addTorrentBytes(pack.bytes)
@@ -79,6 +82,7 @@ class OrganizeEngineTest {
             // the list of torrents is refreshed by the status poll: the move to the final folder shows there a moment later
             waitFor(10, state) { File(leecher.torrents.value.first { it.id == id }.savePath).absolutePath == dl.absolutePath }
             // « Restes inutilisés »: what was downloaded and left is noted where it really is; a seeded own file never is
+            waitFor(10) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
             leecher.remove(id, deleteFiles = false)
             val left = leecher.history[id]!!.left
             assertEquals(setOf(File(dl, "pack/a.bin").absolutePath, File(dl, "pack/b.bin").absolutePath), left.map { it.path }.toSet())
@@ -128,15 +132,17 @@ class OrganizeEngineTest {
         val mine = File(dl, "pack/a.bin").apply { parentFile.mkdirs() }.apply { writeBytes(pack.a) }
         mine.setLastModified(System.currentTimeMillis() - 86_400_000)
         val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
-        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort).slowed())
         try {
-            seeder.start(); leecher.start()
+            seeder.start()
+            leecher.start()
             val id = seeder.addTorrentBytes(pack.bytes)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
             leecher.addTorrentBytes(pack.bytes)
             waitFor(30) { leecher.transfers.value.any { it.id == id } }
             leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
             waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(10) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
             leecher.remove(id, deleteFiles = false)
             val left = leecher.history[id]!!.left.map { it.path }
             assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
