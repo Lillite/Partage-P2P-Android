@@ -46,7 +46,8 @@ class TalkBackTest {
         val detail = function(source("TorrentDetailExtras"), "SwitchLine")
         assertTrue("toggleable(shown, enabled = enabled, role = Role.Switch" in detail && "Switch(shown, null, enabled = enabled)" in detail)
         val hub = source("DiagnosticHub")
-        assertTrue("Checkbox(p in s.parts, null)" in hub && "Switch(s.clean, null)" in hub && "Switch(s.gzip, null)" in hub)
+        // JD-33: locked while a file is made, the row still reads as one control
+        assertTrue("Checkbox(p in s.parts, null, enabled = !preparing)" in hub && "Switch(s.clean, null, enabled = !preparing)" in hub && "Switch(s.gzip, null, enabled = !preparing)" in hub)
         assertTrue("Checkbox(l.on, null)" in source("SearchSitesDialog"))
         val sharing = source("EmuleSharingTabs")
         for (v in listOf("power", "release", "friendsOnly")) assertTrue(v, "Switch($v, null)" in sharing && "toggleable($v, role = Role.Switch" in sharing)
