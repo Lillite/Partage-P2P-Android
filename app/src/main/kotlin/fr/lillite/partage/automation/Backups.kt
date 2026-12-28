@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.BackupRotation
 import fr.lillite.partage.core.security.PrivateStore
+import fr.lillite.partage.files.openToReplace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -286,7 +287,7 @@ object Backups {
 
     fun exportTo(context: Context, engines: Engines, prefs: Prefs, uri: Uri, password: CharArray) {
         val bytes = BackupArchive.write(collect(context, engines, prefs), password)
-        context.contentResolver.openOutputStream(uri, "w")!!.use { it.write(bytes) }
+        context.contentResolver.openToReplace(uri)!!.use { it.write(bytes) }
         Journal.i(TAG, "Sauvegarde complète écrite (${bytes.size / 1024} Kio)")
     }
 

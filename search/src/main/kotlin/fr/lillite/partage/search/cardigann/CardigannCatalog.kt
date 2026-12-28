@@ -3,6 +3,7 @@ package fr.lillite.partage.search.cardigann
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.security.SealedFile
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.trackers.NativeTracker
 import fr.lillite.partage.search.trackers.NativeTrackers
@@ -188,6 +189,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
 
     /** One search source per chosen site whose definition is here. */
     fun sources(): List<fr.lillite.partage.core.PagedSearchSource> {
+        readSecretsAgain()
         val s = _state.value
         val natives = enabledIds(s).mapNotNull { NativeTrackers.get(it) }.map { t ->
             t.source((s.config[t.id].orEmpty() + _secrets.value[t.id].orEmpty()), s.mirrors[t.id], client)
@@ -200,6 +202,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
 
     /** The source of one enabled site (its latest uploads feed an RSS « site:<id> »); null when off or unknown. */
     fun sourceFor(id: String): fr.lillite.partage.core.PagedSearchSource? {
+        readSecretsAgain()
         val s = _state.value
         if (id !in enabledIds(s) || id in BLOCKED) return null
         NativeTrackers.get(id)?.let { t -> return t.source((s.config[t.id].orEmpty() + _secrets.value[t.id].orEmpty()), s.mirrors[t.id], client) }
@@ -290,6 +293,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private var seal: (ByteArray) -> ByteArray = { it }
     private var open: (ByteArray) -> ByteArray = { it }
     private val secretsFile = File(dir, "cles.bin")
+    private val sealed = SealedFile(secretsFile, TAG)
     private val _secrets = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     /** The keys typed per site (shown masked in the site's settings). */
     val secrets: StateFlow<Map<String, Map<String, String>>> = _secrets.asStateFlow()
@@ -297,21 +301,33 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     /** Where the keys are kept, sealed by [seal] (the Android Keystore in the app). */
     fun initSecrets(seal: (ByteArray) -> ByteArray, open: (ByteArray) -> ByteArray) {
         this.seal = seal; this.open = open
-        _secrets.value = runCatching {
-            json.decodeFromString(SECRETS, String(open(secretsFile.readBytes()), Charsets.UTF_8))
-        }.getOrDefault(emptyMap())
+        _secrets.value = sealed.read(::decodeSecrets).orEmpty()
+    }
+
+    private fun decodeSecrets(raw: ByteArray): Map<String, Map<String, String>> = json.decodeFromString(SECRETS, String(open(raw), Charsets.UTF_8))
+
+    /** The keys a passing Keystore error hid at the start, once they can be read. */
+    private fun readSecretsAgain() {
+        synchronized(this) { mergeSecrets(sealed.retrySometimes(::decodeSecrets)) }
+    }
+
+    /** Whether [missed], just read, was added to the keys (a key typed since then wins). */
+    private fun mergeSecrets(missed: Map<String, Map<String, String>>?): Boolean {
+        if (missed != null) _secrets.value = missed + _secrets.value.mapValues { (id, now) -> missed[id].orEmpty() + now }
+        return missed != null
     }
 
     /** A key of a site; blank removes it. */
     fun setSecret(id: String, key: String, value: String?) = synchronized(this) {
-        val cur = _secrets.value[id].orEmpty()
-        val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
-        _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
+        mergeSecrets(sealed.retry(::decodeSecrets))
+        fun change() {
+            val cur = _secrets.value[id].orEmpty()
+            val next = if (value.isNullOrBlank()) cur - key else cur + (key to value.trim())
+            _secrets.value = (_secrets.value - id).let { if (next.isEmpty()) it else it + (id to next) }
+        }
+        change()
         runCatching {
-            dir.mkdirs()
-            val tmp = File(dir, "cles.bin.tmp")
-            tmp.writeBytes(seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)))
-            tmp.renameTo(secretsFile)
+            sealed.replace({ mergeSecrets(sealed.retry(::decodeSecrets)).also { if (it) change() } }) { seal(json.encodeToString(SECRETS, _secrets.value).toByteArray(Charsets.UTF_8)) }
         }.onFailure { Journal.w(TAG, "Clés non enregistrées : ${it.message}") }
     }
 

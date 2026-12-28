@@ -77,6 +77,7 @@ import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.Danger
 import fr.lillite.partage.core.files.Extractor
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.files.Library
 import fr.lillite.partage.files.StartSchedules
 import fr.lillite.partage.files.Trash
@@ -165,7 +166,7 @@ fun AllTransfersScreen(vm: MainViewModel) {
                             if (t.state != TransferState.FINISHED && t.state != TransferState.SEEDING) {
                                 IconButton({ planFor = t }) { Icon(Icons.Default.Schedule, appText(R.string.fichiers_ecran_demarrer_plus_tard)) }
                             }
-                            if (t.state == TransferState.PAUSED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
+                            if (t.state.resumable && t.state != TransferState.FINISHED) IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.fichiers_ecran_reprendre)) }
                             else if (t.state != TransferState.FINISHED) IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.fichiers_ecran_pause)) }
                         }
                         LinearProgressIndicator({ t.progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -520,6 +521,7 @@ fun SpaceScreen(vm: MainViewModel) {
         Text(appText(R.string.fichiers_ecran_dossiers_plus_lourds), style = MaterialTheme.typography.titleSmall)
         s.folders.forEach { u -> Row(Modifier.padding(vertical = 2.dp)) { Text(u.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Text(Format.size(u.bytes)) } }
         Text(appText(R.string.fichiers_ecran_restes_inutilises), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
+        if (!s.torrentsKnown) Text(appText(R.string.nettoyage_bittorrent_arrete), style = MaterialTheme.typography.bodySmall)
         if (s.leftovers.isEmpty()) Text(appText(R.string.fichiers_ecran_rien_nettoyer), style = MaterialTheme.typography.bodySmall)
         else {
             Text(appText(R.string.fichiers_ecran_rien_utilise_telechargement), style = MaterialTheme.typography.bodySmall)
@@ -527,12 +529,12 @@ fun SpaceScreen(vm: MainViewModel) {
                 Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(l.file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${l.why} · ${Format.size(l.bytes)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${l.why} · ${Format.size(l.bytes)}" + if (l.files.size > 1) " · ${l.files.size}" else "", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton({ scope.launch { vm.trash(l.file); reload++ } }) { Text(appText(R.string.fichiers_ecran_nettoyer)) }
+                    TextButton({ scope.launch { l.files.forEach { vm.trash(it) }; reload++ } }) { Text(appText(R.string.fichiers_ecran_nettoyer)) }
                 }
             }
-            Button({ scope.launch { s.leftovers.forEach { vm.trash(it.file) }; reload++ } }, Modifier.padding(top = 6.dp)) {
+            Button({ scope.launch { s.leftovers.flatMap { it.files }.forEach { vm.trash(it) }; reload++ } }, Modifier.padding(top = 6.dp)) {
                 Text(appText(R.string.fichiers_ecran_tout_nettoyer, Format.size(s.leftovers.sumOf { it.bytes })))
             }
         }

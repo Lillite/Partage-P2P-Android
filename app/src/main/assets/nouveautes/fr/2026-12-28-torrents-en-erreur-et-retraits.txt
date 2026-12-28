@@ -1,0 +1,5 @@
+## 2026-12-28
+# Torrents en erreur, retraits et listes de blocage
+- Un torrent arrêté par une erreur (dossier inaccessible, carte retirée) repart avec « Reprendre » ou une vérification, une fois la cause réglée, sans relancer l'appli
+- Un torrent retiré pendant que BitTorrent est arrêté ne revient plus au démarrage suivant, et ses fichiers partent aussi si vous l'avez demandé
+- Listes de blocage : si l'une d'elles ne se télécharge pas, ses adresses restent bloquées

@@ -2,9 +2,6 @@
 
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -65,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.FilePriority
@@ -72,7 +70,7 @@ import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.PeerFlags
 import fr.lillite.partage.bittorrent.WebTorrentShare
 import fr.lillite.partage.core.Format
-import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -130,7 +128,7 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                 Text(btBadge(t, true).label, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
             }
             if (t != null) {
-                if (t.state == TransferState.PAUSED || t.state == TransferState.FINISHED) {
+                if (t.state.resumable) {
                     IconButton({ vm.background { vm.bt.resume(id) } }) { Icon(Icons.Default.PlayArrow, appText(R.string.bt_btrows_reprendre)) }
                 } else {
                     IconButton({ vm.background { vm.bt.pause(id) } }) { Icon(Icons.Default.Pause, appText(R.string.bt_btrows_pause)) }
@@ -156,14 +154,12 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                     item(appText(R.string.bt_torrentdetailscreen_categorie_etiquettes)) { onClose(); onCategory() }()
                     item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet)) {
                         (detail?.magnetShort ?: detail?.magnet)?.let {
-                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
-                            vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_court))
+                            if (TextOut.copy(ctx, appText(R.string.bt_bthistoryscreen_magnet), it)) vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_court))
                         }
                     }()
                     item(appText(R.string.bt_torrentdetailscreen_copier_lien_magnet2)) {
                         detail?.magnet?.let {
-                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), it))
-                            vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_complet))
+                            if (TextOut.copy(ctx, appText(R.string.bt_bthistoryscreen_magnet), it)) vm.copyMessage(appText(R.string.bt_torrentdetailscreen_lien_magnet_complet))
                         }
                     }()
                     // Lot 1b: QR code (LB-7), more values to copy (LB-8)
@@ -260,8 +256,9 @@ private fun Line(label: String, value: String) {
     // LB-8: a long press copies the value
     val ctx = LocalContext.current
     val copy = {
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, value))
-        android.widget.Toast.makeText(ctx, appText(R.string.bt_torrentdetailextras_copie, label), android.widget.Toast.LENGTH_SHORT).show()
+        if (TextOut.copy(ctx, label, value)) {
+            android.widget.Toast.makeText(ctx, appText(R.string.bt_torrentdetailextras_copie, label), android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     Row(
         Modifier.fillMaxWidth()

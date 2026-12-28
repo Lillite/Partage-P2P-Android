@@ -10,6 +10,7 @@ import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2235,7 +2236,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes the created .torrent where the user chose (a content:// address from the system picker). */
     fun saveCreated(uri: android.net.Uri) {
         val bytes = _creation.value.result ?: return
-        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
+        _message.value = runCatching { app.contentResolver.openToReplace(uri)?.use { it.write(bytes) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
             .fold({ appText(R.string.zf_mvm_fichier_torrent_enregistre) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
     }
 
