@@ -280,7 +280,7 @@ private val emuleItems = listOf(
     NetItem("emule.kadPublish", Family.EMULE, "Publication dans Kad", "Publie tes fichiers dans Kad : mots-clés, sources, notes.", listOf("kadPublish"), emule({ it.kadPublish }, { e, v -> e.copy(kadPublish = v) }), listOf("kad")),
     NetItem("emule.buddy", Family.EMULE, "Ami des clients bloqués (buddy)", "Quand ton port est ouvert, relaie un client derrière un pare-feu.", listOf("kadServeBuddy"),
         emule({ it.kadServeBuddy }, { e, v -> e.copy(kadServeBuddy = v) }), listOf("kad"),),
-    NetItem("emule.vpnOnly", Family.EMULE, "eMule par le VPN uniquement", "Toutes les connexions eMule sur l'adresse du VPN ; eMule s'arrête si le VPN tombe.", listOf("vpnOnly"),
+    NetItem("emule.vpnOnly", Family.EMULE, "eMule par le VPN uniquement", "Toutes les connexions eMule sur l'adresse du VPN ; sans VPN connecté, eMule reste arrêté.", listOf("vpnOnly"),
         emule({ it.vpnOnly }, { e, v -> e.copy(vpnOnly = v) }), anyParent = listOf("ed2k", "kad"), check = Check.VPN,),
     NetItem("emule.lan", Family.EMULE, "Sources du réseau local (LanCast)", "Les autres téléphones Partage P2P du même Wi-Fi deviennent des sources ; le réseau local apprend que l'appli tourne.", listOf("lanCast", "lanSources"),
         emule({ it.lanCast }, { e, v -> e.copy(lanCast = v) }), anyParent = listOf("ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.LOCAL_NETWORK,),

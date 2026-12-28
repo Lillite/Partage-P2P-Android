@@ -1,0 +1,6 @@
+## 2026-12-28
+# BitTorrent turns on at once, more accurate reports
+- Turning BitTorrent on in “All networks” starts it right away. Before, it stayed “stopped” until the next launch of the app.
+- On mobile data, the BitTorrent status says that the profile is automatic and recalls the one you chose.
+- App freezes get their report again, and the same stop is no longer reported at every launch.
+- The cleaned diagnostic also hides very short names.

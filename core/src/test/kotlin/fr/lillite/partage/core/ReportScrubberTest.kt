@@ -160,6 +160,20 @@ class ReportScrubberTest {
         assertFalse(CrashSignature.of(a) == CrashSignature.of(other))
     }
 
+    /** DG-43 : un cadre « $lambda » faisait échouer la signature, et le rapport de blocage n'était jamais écrit. */
+    @Test
+    fun freezeTraceWithLambdaFramesIsSigned() {
+        val d = '$'
+        val trace = """
+            Subject: Input dispatching timed out (MainActivity is not responding. Waited 5000ms for MotionEvent)
+            "main" prio=5 tid=1 Runnable
+              at fr.lillite.partage.ui.DiagnosticHubKt.DiagnosticHubScreen${d}lambda${d}25${d}1${d}0(DiagnosticHub.kt:205)
+              at androidx.compose.runtime.internal.ComposableLambdaImpl.invoke(ComposableLambda.kt:131)
+        """.trimIndent()
+        assertEquals(12, CrashSignature.of(trace).length)
+        assertEquals(CrashSignature.of(trace), CrashSignature.of(trace.replace("${d}25${d}1${d}0", "${d}31${d}2").replace(":205", ":300")))
+    }
+
     @Test
     fun nativeSignatureIgnoresAddresses() {
         val a = """

@@ -225,6 +225,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         t.thermalOk = ::thermalOk
         // CX-61: a port drawn for BitTorrent is never another network's (read at each draw, never while building)
         t.otherNetworksPorts = { otherNetworksPorts() }
+        t.chosenProfile = { btSettings().profile }
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
@@ -756,8 +757,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
         // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
-        scope.launch(Dispatchers.IO) { while (true) { applyIrc()
-            kotlinx.coroutines.delay(15_000) } }
+        // (DG-44: never at once, this object is still being built; start() makes the first call)
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(15_000)
+                applyIrc()
+            }
+        }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000)
             runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
@@ -934,13 +940,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.bittorrent) steps += fr.lillite.partage.core.ParallelStart.Step("BitTorrent") {
                 android.os.Trace.beginSection("demarrage-bittorrent")
                 try {
-                    startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                    // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
-                    // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
-                    val bt = torrentSettings(link)
-                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
-                        scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
-                    }
+                    startBitTorrent()
                 } finally { android.os.Trace.endSection() }
             }
             steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
@@ -983,6 +983,44 @@ class Engines(private val context: Context, val prefs: Prefs) {
             lsdLockWatch.start()
         } finally {
             startingThread = null
+        }
+    }
+
+    private fun startBitTorrent() {
+        startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+        // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+        // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
+        val bt = torrentSettings(link)
+        if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
+            scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
+        }
+    }
+
+    /** BitTorrent, switched on while the networks run, is starting (DG-42). */
+    @Volatile private var btSwitchedOn = false
+
+    /**
+     * DG-42: BitTorrent switched on while the networks run starts at once, as eMule does. It waited for
+     * the networks' next start: « BitTorrent arrêté » with the switch on, and every torrent added was
+     * refused. Switched off, it still stops at their next stop only (its downloads run: RX-10 asks first).
+     */
+    private fun applyBitTorrentSwitch() {
+        fun wanted() = started && prefs.settings.value.bittorrent && !torrent.isRunning
+        if (!wanted() || btSwitchedOn) return
+        btSwitchedOn = true
+        startPhase.update { it + 1 }
+        scope.launch(Dispatchers.IO) {
+            try {
+                synchronized(this@Engines) {
+                    if (wanted()) {
+                        Journal.i("Réseaux", "BitTorrent activé : démarrage")
+                        startBitTorrent()
+                    }
+                }
+            } finally {
+                btSwitchedOn = false
+                startPhase.update { it + 1 }
+            }
         }
     }
 
@@ -1345,6 +1383,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
+        id == fr.lillite.partage.core.NetworkId.BITTORRENT && btSwitchedOn && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : démarrage en cours…")
         errs[id]?.startsWith("En attente du VPN") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : ${errs[id]}",
             listOf("Réglages › eMule › VPN pour le délier"))
         // Paused on purpose (mobile data, quota, heat): not a failure, nothing to report.
@@ -2099,6 +2138,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch(Dispatchers.IO) {
             synchronized(this@Engines) {
                 if (!started) return@synchronized
+                // The start of all the networks, which held the lock, may have started it meanwhile (DG-48).
+                if (run && ed2k.status.value.running) return@synchronized
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
@@ -2125,6 +2166,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyLanCast()
         runCatching { applyLsdLock() }
         applyServerRules()
+        applyBitTorrentSwitch()
         applyEd2kLink()
         applyWebUi()
         applyIrc()

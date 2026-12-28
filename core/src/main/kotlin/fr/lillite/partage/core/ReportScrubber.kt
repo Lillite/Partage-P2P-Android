@@ -301,7 +301,9 @@ object CrashSignature {
     }
 
     /** Lambdas and synthetic classes change between builds: `Foo$bar$1$2` → `Foo$bar`. */
-    private fun clean(f: String): String = f.replace(Regex("\\$\\d+"), "").replace(Regex("\\\$lambda[\\w$]*"), "\$lambda")
+    private fun clean(f: String): String = f.replace(Regex("\\$\\d+"), "")
+        // DG-43: a literal « $lambda », not a group reference: that threw, and the whole report was lost
+        .replace(Regex("\\\$lambda[\\w$]*"), Regex.escapeReplacement("\$lambda"))
         .replace(Regex("\\\$\\\$ExternalSynthetic\\w*"), "")
 
     private fun sha(s: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray())

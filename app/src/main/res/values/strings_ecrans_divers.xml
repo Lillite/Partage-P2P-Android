@@ -102,7 +102,7 @@
     <string name="ui_allnetworksscreen_verifier">Vérifier %1$s (dans %2$s s)</string>
     <string name="ui_allnetworksscreen_verifier2">Vérifier %1$s</string>
     <string name="ui_allnetworksscreen_choisir">Choisir</string>
-    <string name="ui_allnetworksscreen_pris_compte_prochain">Pris en compte au prochain démarrage des réseaux</string>
+    <string name="ui_allnetworksscreen_pris_compte_prochain">Allumé : démarre aussitôt. Coupé : pris en compte au prochain démarrage des réseaux</string>
     <string name="ui_allnetworksscreen_defaut">"Défaut : "</string>
     <string name="ui_allnetworksscreen_modifie">" · modifié"</string>
     <string name="ui_allnetworksscreen_verifier3">Vérifier</string>
