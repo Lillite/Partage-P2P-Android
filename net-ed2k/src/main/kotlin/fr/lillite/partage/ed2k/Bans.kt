@@ -31,9 +31,9 @@ data class Ban(
  */
 class Bans(
     private val dir: File,
-    private val now: () -> Long = System::currentTimeMillis,
     /** Runs a write: the engine does it aside, a flush to the disk must not hold the network's thread. */
     private val aside: (() -> Unit) -> Unit = { it() },
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val byKey = ConcurrentHashMap<String, Ban>()
     private val byAddress = ConcurrentHashMap<String, Ban>()
@@ -99,7 +99,11 @@ class Bans(
         byKey.remove(key)?.let { b -> b.address?.let { a -> byAddress.remove(a, b) } }
     }
 
-    fun clear() { byKey.clear(); byAddress.clear(); saveAside() }
+    fun clear() {
+        byKey.clear()
+        byAddress.clear()
+        saveAside()
+    }
 
     /**
      * The active ban for this client, if any (expired ones are dropped on the way). Upload-only

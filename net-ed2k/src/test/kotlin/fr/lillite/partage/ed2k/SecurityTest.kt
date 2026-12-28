@@ -108,7 +108,7 @@ class SecurityTest {
         var now = 1_000_000L
         val dir = Files.createTempDirectory("bans").toFile()
         val writes = ArrayList<() -> Unit>()
-        val b = Bans(dir, { now }) { writes += it }
+        val b = Bans(dir, { writes += it }) { now }
         repeat(3) { b.ban(null, "1.2.3.$it", "x", "AICH", 60_000) }
         assertEquals(1, writes.size)
         assertFalse(java.io.File(dir, "bans.tsv").exists())
