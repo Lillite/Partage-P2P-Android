@@ -223,6 +223,7 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
             list == null -> Text(appText(R.string.flux_ecran_lecture_historique), Modifier.padding(16.dp))
             // DG-20: an empty Flux says why and offers the ready-made feeds in one touch
             list.size == 0 && filter.isEmpty -> EmptyFlux(vm, model, showSources)
+
             list.size == 0 -> Text(
                 appText(R.string.flux_ecran_aucun_element_correspond),
                 Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -273,7 +274,8 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
                                     item.infoHash != null && item.infoHash in downloaded,
                                     onClick = {
                                         if (selected.isNotEmpty()) selected = selected.toggle(item.key)
-                                        else { open = item; if (!item.read) model.markRead(listOf(item.key)) }
+                                        else { open = item
+                                            if (!item.read) model.markRead(listOf(item.key)) }
                                     },
                                     onLongClick = { selected = selected.toggle(item.key) },
                                 )

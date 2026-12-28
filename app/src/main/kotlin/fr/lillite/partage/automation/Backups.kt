@@ -148,7 +148,7 @@ object Backups {
         val limit = MAX_FLUX_MIB * 1024L * 1024
         try {
             // the copy written whole first (about the size of the base, never more): no room, no copy
-            if (context.cacheDir.usableSpace < store.diskBytes + limit) {
+            if (roomIn(context, context.cacheDir) < store.diskBytes + limit) {
                 Journal.i(TAG, "Flux non sauvegardé : pas assez de place pour sa copie (${store.diskBytes / 1_048_576} Mio)")
                 return
             }
@@ -170,6 +170,12 @@ object Backups {
             known.delete()
         }
     }
+
+    /** The room a copy may take in [dir], the caches Android may clear for it counted. */
+    private fun roomIn(context: Context, dir: File): Long = runCatching {
+        val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
+        storage.getAllocatableBytes(storage.getUuidForPath(dir))
+    }.getOrDefault(dir.usableSpace)
 
     /** PF-E7: a part of [FLUX_PART] put back as the log next to the base, uncompressed as it is read. */
     private fun restoreFlux(root: File, name: String, bytes: ByteArray) {

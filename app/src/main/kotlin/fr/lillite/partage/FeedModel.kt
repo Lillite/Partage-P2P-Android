@@ -35,6 +35,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     val filter: StateFlow<FeedFilter> = _filter.asStateFlow()
     private val _sort = MutableStateFlow(FeedSort.DATE)
     val sort: StateFlow<FeedSort> = _sort.asStateFlow()
+
     /**
      * The list of the screen (PF-E7: the place of each item, the items read by pages as it
      * scrolls); null while the history is read from disk the first time.
