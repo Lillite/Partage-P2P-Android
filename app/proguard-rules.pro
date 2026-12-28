@@ -60,8 +60,10 @@
 # avec des règles et des entrées identiques (vu dans chaque comparaison en échec du 25 déc.). La
 # cause dans R8 reste inconnue : cette règle contourne ce cas précis. R8 n'optimise plus cette
 # fonction (types, arguments, intégration, déplacement) ; elle peut toujours être renommée ou retirée
-# si elle ne sert pas. À revérifier à chaque mise à jour de kotlinx.coroutines : l'étape « Signature
+# si elle ne sert pas. Son accesseur « access$emitAbort » subissait le même resserrement (28 déc., #366) :
+# il est gardé de la même façon. À revérifier à chaque mise à jour de kotlinx.coroutines : l'étape « Signature
 # d'emitAbort » de reproductibilite.yml avertit si la règle ne s'applique plus.
 -keepclassmembers,allowobfuscation,allowshrinking class kotlinx.coroutines.flow.FlowKt__LimitKt {
     *** emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, java.lang.Object, kotlin.coroutines.Continuation);
+    *** access$emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, java.lang.Object, kotlin.coroutines.Continuation);
 }
