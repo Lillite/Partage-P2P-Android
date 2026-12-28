@@ -13,7 +13,8 @@ import json
 import re
 import sys
 
-METHODE = "kotlinx.coroutines.flow.FlowKt__LimitKt.emitAbort$FlowKt__LimitKt("
+METHODES = ("kotlinx.coroutines.flow.FlowKt__LimitKt.emitAbort$FlowKt__LimitKt(",
+            "kotlinx.coroutines.flow.FlowKt__LimitKt.access$emitAbort$FlowKt__LimitKt(")
 METHODES_LOCALES = (" emitAbort$FlowKt__LimitKt(", " access$emitAbort$FlowKt__LimitKt(")
 CLASSE = "kotlinx.coroutines.flow.FlowKt__LimitKt -> "
 PRIMITIFS = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I",
@@ -75,7 +76,7 @@ def analyser(lignes):
         if ligne and not ligne[0].isspace() and not ligne.startswith("#"):
             classe = ligne.rstrip("\n")
             continue
-        if METHODE in ligne or (classe and classe.startswith(CLASSE) and any(m in ligne for m in METHODES_LOCALES)):
+        if any(m in ligne for m in METHODES) or (classe and classe.startswith(CLASSE) and any(m in ligne for m in METHODES_LOCALES)):
             suite = lignes[i + 1] if i + 1 < len(lignes) else ""
             resid = suite.strip() if "residualsignature" in suite else None
             vus.append((classe, ligne.strip(), resid))
