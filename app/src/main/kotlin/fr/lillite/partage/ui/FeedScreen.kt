@@ -75,6 +75,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -174,7 +175,9 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalFoundationApi::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
 private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Unit = {}) {
-    val all by model.items.collectAsState()
+    val all by model.rows.collectAsState()
+    // PF-E7: read so that a row waiting for its page shows it once it comes
+    val loaded by model.loaded.collectAsState()
     val filter by model.filter.collectAsState()
     val settings by model.settings.collectAsState()
     val transfers by vm.transfers.collectAsState()
@@ -191,7 +194,9 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
     LaunchedEffect(Unit) { snapshotFlow { text }.debounce(250).collect { if (it != model.filter.value.text) model.search(it) } }
 
     Column(Modifier.fillMaxSize()) {
-        if (selected.isNotEmpty()) SelectionBar(vm, model, all.orEmpty().filter { it.key in selected }) { selected = emptySet() }
+        // PF-E7: the items chosen, read from the Flux (the list holds only their places)
+        val chosen by produceState(emptySet<String>() to emptyList<FeedItem>(), selected) { value = selected to model.itemsOf(selected) }
+        if (selected.isNotEmpty()) SelectionBar(vm, model, selected, chosen.second.takeIf { chosen.first == selected }) { selected = emptySet() }
         else OutlinedTextField(
             text, { text = it },
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -217,40 +222,62 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
         when {
             list == null -> Text(appText(R.string.flux_ecran_lecture_historique), Modifier.padding(16.dp))
             // DG-20: an empty Flux says why and offers the ready-made feeds in one touch
-            list.isEmpty() && filter.isEmpty -> EmptyFlux(vm, model, showSources)
-            list.isEmpty() -> Text(
+            list.size == 0 && filter.isEmpty -> EmptyFlux(vm, model, showSources)
+            list.size == 0 -> Text(
                 appText(R.string.flux_ecran_aucun_element_correspond),
                 Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> {
+                // PF-E7: the list read again keeps the pages around the rows on screen ready
+                LaunchedEffect(list) { snapshotFlow { state.firstVisibleItemIndex }.collect { model.showing(it) } }
                 // FX-6: an item the user saw on screen, then scrolled past the top, is read
                 if (settings.readOnScroll && !filter.unreadOnly) LaunchedEffect(list) {
-                    val shown = rows(list, settings.grouping)
-                    val seen = HashSet<Any>()
-                    snapshotFlow { state.firstVisibleItemIndex to state.layoutInfo.visibleItemsInfo.map { it.key } }
+                    val seen = HashMap<Int, String>()
+                    // [loaded] read too: a row on screen whose page comes later counts as seen then
+                    snapshotFlow { Triple(state.firstVisibleItemIndex, state.layoutInfo.visibleItemsInfo.map { it.index }, loaded) }
                         .collect { (first, visible) ->
-                            seen.addAll(visible)
-                            val past = shown.take(first).mapNotNull { (it as? ListRow.Item)?.item }.filter { !it.read && ("i:" + it.key) in seen }.map { it.key }
-                            if (past.isNotEmpty()) model.markRead(past)
+                            visible.forEach { i -> model.itemAt(list, i)?.let { if (!it.read) seen[i] = it.key } }
+                            val past = seen.filterKeys { it < first }
+                            if (past.isNotEmpty()) {
+                                model.markRead(past.values.toList())
+                                past.keys.forEach(seen::remove)
+                            }
                         }
                 }
-                val downloaded = transfers.map { it.id.lowercase() }.toSet()
+                val downloaded = remember(transfers) { transfers.map { it.id.lowercase() }.toSet() }
+                // the headers follow the order the list was read in (by feed or not)
+                val bySource by model.rowsBySource.collectAsState()
+                val grouping = if (bySource) "source" else settings.grouping.takeIf { it != "source" } ?: "day"
                 LazyColumn(Modifier.fillMaxSize(), state) {
-                    items(rows(list, settings.grouping), key = { it.key }) { r ->
-                        when (r) {
-                            is ListRow.Header -> Text(
-                                r.label, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp).semantics { heading() },
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                            )
-                            is ListRow.Item -> ItemRow(
-                                r.item, settings.highlights, settings.compact, r.item.key in selected, selected.isNotEmpty(),
-                                r.item.infoHash != null && r.item.infoHash in downloaded,
-                                onClick = {
-                                    if (selected.isNotEmpty()) selected = selected.toggle(r.item.key)
-                                    else { open = r.item; if (!r.item.read) model.markRead(listOf(r.item.key)) }
-                                },
-                                onLongClick = { selected = selected.toggle(r.item.key) },
-                            )
+                    items(list.size, key = { list.key(it) }) { index ->
+                        // PF-E7: the item of this row once its page is read ([loaded] says when); the
+                        // header of its day or feed (FX-11) above the first row of each, as before
+                        val item = if (loaded >= 0) model.itemAt(list, index) else null
+                        val header = item?.let { groupOf(it, grouping) }
+                        val above = if (index == 0) null else model.itemAt(list, index - 1)?.let { groupOf(it, grouping) }
+                        val firstOfGroup = index == 0 || (above != null && above != header)
+                        Column {
+                            if (header != null && firstOfGroup) {
+                                Text(
+                                    header,
+                                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp)
+                                        .semantics { heading() },
+                                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (item == null) {
+                                Spacer(Modifier.fillMaxWidth().height(if (settings.compact) PLACE_COMPACT else PLACE_NORMAL))
+                            } else {
+                                ItemRow(
+                                    item, settings.highlights, settings.compact, item.key in selected, selected.isNotEmpty(),
+                                    item.infoHash != null && item.infoHash in downloaded,
+                                    onClick = {
+                                        if (selected.isNotEmpty()) selected = selected.toggle(item.key)
+                                        else { open = item; if (!item.read) model.markRead(listOf(item.key)) }
+                                    },
+                                    onLongClick = { selected = selected.toggle(item.key) },
+                                )
+                            }
                         }
                     }
                 }
@@ -293,25 +320,15 @@ private fun EmptyFlux(vm: MainViewModel, model: FeedModel, showSources: () -> Un
 
 private fun Set<String>.toggle(k: String) = if (k in this) this - k else this + k
 
-private sealed interface ListRow {
-    val key: String
-    data class Header(val label: String, val at: Int) : ListRow { override val key = "h:$at:$label" }
-    data class Item(val item: FeedItem) : ListRow { override val key = "i:" + item.key }
-}
-
-/** The list with its day or source headers (FX-11). */
-private fun rows(list: List<FeedItem>, grouping: String): List<ListRow> {
-    if (grouping == "none") return list.map { ListRow.Item(it) }
-    val out = ArrayList<ListRow>(list.size + 16)
-    var last: String? = null
-    // by feed: each feed's items together (in the chosen order within it), one header each
-    val ordered = if (grouping == "source") list.sortedBy { it.firstSource.lowercase() } else list
-    ordered.forEach { i ->
-        val g = if (grouping == "source") i.firstSource.ifEmpty { appText(R.string.flux_ecran_autre) } else dayLabel(i.published)
-        if (g != last) { out += ListRow.Header(g, out.size); last = g }
-        out += ListRow.Item(i)
-    }
-    return out
+/**
+ * The header of the day or of the feed an item is under (FX-11), null without headers. By feed,
+ * the list itself has each feed's items together, in the chosen order within it (PF-E7: sorted so
+ * by the Flux, [FeedModel] asks it).
+ */
+private fun groupOf(i: FeedItem, grouping: String): String? = when (grouping) {
+    "none" -> null
+    "source" -> i.firstSource.ifEmpty { appText(R.string.flux_ecran_autre) }
+    else -> dayLabel(i.published)
 }
 
 private fun dayLabel(t: Long): String {
@@ -390,13 +407,14 @@ private fun ItemRow(
 
 /** The actions on several items chosen by a long press (FX-10). */
 @Composable
-private fun SelectionBar(vm: MainViewModel, model: FeedModel, chosen: List<FeedItem>, done: () -> Unit) {
-    val keys = chosen.map { it.key }
+private fun SelectionBar(vm: MainViewModel, model: FeedModel, selected: Set<String>, chosen: List<FeedItem>?, done: () -> Unit) {
+    // PF-E7: the keys at once; the items themselves (for their links) once read from the Flux
+    val keys = selected.toList()
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(done) { Icon(Icons.Default.Close, appText(R.string.flux_ecran_fin_selection)) }
-        Text(appText(R.string.flux_ecran_choisi, chosen.size), style = MaterialTheme.typography.titleSmall)
-        TextButton({
-            chosen.forEach { i -> linkOf(i)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, i.firstSource) } }
+        Text(appText(R.string.flux_ecran_choisi, selected.size), style = MaterialTheme.typography.titleSmall)
+        TextButton(enabled = chosen != null, onClick = {
+            chosen.orEmpty().forEach { i -> linkOf(i)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, i.firstSource) } }
             done()
         }) { Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger)) }
         TextButton({ model.markRead(keys); done() }) { Text(appText(R.string.flux_ecran_lu)) }
@@ -1129,3 +1147,7 @@ private fun RecommendedFeeds(vm: MainViewModel, model: FeedModel, followed: Set<
         }
     }
 }
+
+/** PF-E7: the height of a row waiting for its page (about that of a row, so that the list does not jump). */
+private val PLACE_NORMAL = 72.dp
+private val PLACE_COMPACT = 48.dp

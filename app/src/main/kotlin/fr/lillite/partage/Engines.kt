@@ -3325,9 +3325,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     private fun markOldPrivateFluxEntries() {
         val sealed = fr.lillite.partage.search.RssAutomation.SEALED
-        val keys = flux.store.all().filter { i ->
+        // PF-E7: the Flux read by pages, only the keys found kept
+        val keys = flux.store.everything().filter { i ->
             !i.noCount && i.seen.any { s -> s.sourceId.startsWith(sealed) || fr.lillite.partage.search.RssAutomation.looksPrivate(s.sourceId) }
-        }.map { it.key }
+        }.map { it.key }.toList()
         if (keys.isNotEmpty()) flux.store.change(keys) { it.copy(noCount = true) }
     }
 
@@ -3374,7 +3375,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private fun runFluxRules(fresh: List<fr.lillite.partage.core.feed.FeedItem>) {
         if (fluxRules.settings.rules.none { it.enabled }) return
-        val takes = fluxRules.run(fresh, { flux.store.query() }, fluxHave(), ::fluxMayDownload)
+        val takes = fluxRules.run(
+            fresh,
+            // PF-E7: the list sorted by date as before, its items read by pages
+            { flux.store.rows(fr.lillite.partage.core.feed.FeedFilter(), fr.lillite.partage.core.feed.FeedSort.DATE).items().asIterable() },
+            fluxHave(),
+            ::fluxMayDownload,
+        )
         if (takes.isNotEmpty()) scope.launch(Dispatchers.IO) { takes.forEach { executeFluxTake(it) } }
     }
 

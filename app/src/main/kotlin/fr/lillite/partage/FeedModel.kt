@@ -8,9 +8,11 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.feed.FeedFilter
 import fr.lillite.partage.core.feed.FeedFolder
 import fr.lillite.partage.core.feed.FeedItem
+import fr.lillite.partage.core.feed.FeedRows
 import fr.lillite.partage.core.feed.FeedSettings
 import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.FeedSourceInfo
+import fr.lillite.partage.core.feed.FeedStore
 import fr.lillite.partage.core.feed.FeedView
 import fr.lillite.partage.core.feed.Opml
 import fr.lillite.partage.i18n.appText
@@ -33,9 +35,28 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     val filter: StateFlow<FeedFilter> = _filter.asStateFlow()
     private val _sort = MutableStateFlow(FeedSort.DATE)
     val sort: StateFlow<FeedSort> = _sort.asStateFlow()
-    /** null while the history is read from disk the first time. */
-    private val _items = MutableStateFlow<List<FeedItem>?>(null)
-    val items: StateFlow<List<FeedItem>?> = _items.asStateFlow()
+    /**
+     * The list of the screen (PF-E7: the place of each item, the items read by pages as it
+     * scrolls); null while the history is read from disk the first time.
+     */
+    private val _rows = MutableStateFlow<FeedRows?>(null)
+    val rows: StateFlow<FeedRows?> = _rows.asStateFlow()
+
+    /** PF-E7: whether [rows] holds each feed's items together (FX-11), as it was read. */
+    private val _rowsBySource = MutableStateFlow(false)
+    val rowsBySource: StateFlow<Boolean> = _rowsBySource.asStateFlow()
+
+    /** PF-E7: the pages of [rows] read, the most recently used last; changed under [pageLock] (never the lock of [reload]: the screen takes it). */
+    private val pageLock = Any()
+    private val pages = LinkedHashMap<Int, List<FeedItem?>>(PAGES_KEPT * 2, LOAD_FACTOR, true)
+    private val loading = HashSet<Int>()
+    private val _loaded = MutableStateFlow(0)
+
+    /** PF-E7: changes each time a page of [rows] is read, so that the rows waiting for it show it. */
+    val loaded: StateFlow<Int> = _loaded.asStateFlow()
+
+    /** PF-E7: the first row on screen, so that a list read again keeps its pages there ready. */
+    @Volatile private var around = 0
     private val _settings = MutableStateFlow(FeedSettings())
     val settings: StateFlow<FeedSettings> = _settings.asStateFlow()
     private val _sources = MutableStateFlow<List<FeedSourceInfo>>(emptyList())
@@ -65,6 +86,8 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     private var shownVersion = -1L
     private var shownQuery: Pair<FeedFilter, FeedSort>? = null
     private var shownMuted: Set<String> = emptySet()
+
+    private var shownBySource = false
 
     /** PF-E6: a page of the Flux was on screen, the app in front, at the last reading. */
     private var wasOpen = false
@@ -109,11 +132,13 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         val open = app.engines.fluxScreenOpen
         val opened = open && !wasOpen
         wasOpen = open
-        val same = store.version == shownVersion && query == shownQuery && muted == shownMuted
+        val bySource = _settings.value.grouping == "source"
+        val same = store.version == shownVersion && query == shownQuery && muted == shownMuted && bySource == shownBySource
         if (!force && !opened && same) return
         shownVersion = store.version
         shownQuery = query
         shownMuted = muted
+        shownBySource = bySource
         // the badge of the tab and the size, always (counted in place)
         _unread.value = store.unread(muted)
         _stats.value = store.size to store.diskBytes
@@ -122,26 +147,89 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         // (hundreds of thousands of items) and new ones every few seconds from the live feed, doing it
         // every 3 s in the background filled the app's memory with lists made and thrown away.
         if (!force && !open) {
-            // RS-43: the enrichment in the background still serves the top of the list first (the
-            // newest items), picked without sorting the whole Flux; the words searched are left out
-            // here, so that no text of the search is kept in memory while the Flux is not shown
-            val background = query.first.copy(text = "")
-            app.engines.fluxVisible = store.query(background, query.second, limit = VISIBLE * PICKED)
-                .asSequence().filter { store.shown(it, background, muted) }.take(VISIBLE).map { it.key }.toList()
+            pickInBackground(store, query, muted)
             return
         }
-        val shown = store.query(query.first, query.second).filter { store.shown(it, query.first, muted) }
-        _items.value = shown
+        // PF-E7: the list by pages; the pages around the rows on screen are read before it is shown,
+        // so that the rows there never wait for their items when the list is read again
+        val rows = store.rows(query.first, query.second, muted, bySource)
+        publish(rows, bySource)
         // RS-43: what is on top of the list is enriched first
-        app.engines.fluxVisible = shown.asSequence().take(VISIBLE).map { it.key }.toList()
+        app.engines.fluxVisible = rows.load(0, VISIBLE).mapNotNull { it?.key }
         val now = System.currentTimeMillis()
         if (force || now - completenessAt >= 30_000L) {
             completenessAt = now
-            _completeness.value = fr.lillite.partage.core.feed.FeedFacts.completeness(store.all())
+            _completeness.value = store.completeness()
         }
         _unreadBySource.value = store.unreadBySource()
         _categories.value = store.categories()
     }
+
+    /**
+     * RS-43: the enrichment in the background still serves the top of the list first (the newest
+     * items), picked without sorting the whole Flux; the words searched are left out here, so that
+     * no text of the search is kept in memory while the Flux is not shown.
+     */
+    private fun pickInBackground(store: FeedStore, query: Pair<FeedFilter, FeedSort>, muted: Set<String>) {
+        val background = query.first.copy(text = "")
+        app.engines.fluxVisible = store.query(background, query.second, limit = VISIBLE * PICKED)
+            .asSequence().filter { store.shown(it, background, muted) }.take(VISIBLE).map { it.key }.toList()
+    }
+
+    /** PF-E7: [rows] on screen, with the pages around the rows shown already read. */
+    private fun publish(rows: FeedRows, bySource: Boolean) {
+        val ready = LinkedHashMap<Int, List<FeedItem?>>()
+        val here = around / PAGE
+        for (p in (here - 1)..(here + 1)) if (p >= 0 && p * PAGE < rows.size) ready[p] = rows.load(p * PAGE, PAGE)
+        synchronized(pageLock) {
+            pages.clear()
+            pages.putAll(ready)
+            loading.clear()
+            _rows.value = rows
+            _rowsBySource.value = bySource
+            _loaded.value++
+        }
+    }
+
+    /**
+     * PF-E7: the item of row [index] of [rows] when its page is read, null until then (its page
+     * is asked for, [loaded] changes when it comes) or when [rows] is no longer the list (the
+     * screen shows the one it has, a frame behind at most). Never reads the disk: safe on screen.
+     */
+    fun itemAt(rows: FeedRows, index: Int): FeedItem? {
+        if (rows !== _rows.value || index !in 0 until rows.size) return null
+        val page = index / PAGE
+        val read = synchronized(pageLock) {
+            val items = pages[page]
+            if (items == null && loading.add(page)) loadPage(rows, page)
+            items
+        }
+        return read?.getOrNull(index - page * PAGE)
+    }
+
+    /** PF-E7: page [page] of [rows] read on IO, kept with the last [PAGES_KEPT] pages read. */
+    private fun loadPage(rows: FeedRows, page: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = runCatching { rows.load(page * PAGE, PAGE) }.getOrNull()
+            synchronized(pageLock) {
+                loading.remove(page)
+                // a list read again meanwhile: this page was of the former one
+                if (items == null || _rows.value !== rows) return@launch
+                pages[page] = items
+                while (pages.size > PAGES_KEPT) pages.remove(pages.keys.first())
+                _loaded.value++
+            }
+        }
+    }
+
+    /** PF-E7: the first row on screen (the list read again keeps its pages there ready). */
+    fun showing(first: Int) {
+        around = first
+    }
+
+    /** PF-E7: the items of [keys] (those chosen by a long press), read from the Flux. */
+    suspend fun itemsOf(keys: Collection<String>): List<FeedItem> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) { keys.mapNotNull { hub.store.get(it) } }
 
     private fun work(f: () -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         runCatching { f(); reload(force = true) }.onFailure { Journal.w("Flux", it.message ?: "erreur") }
@@ -449,3 +537,10 @@ private const val VISIBLE = fr.lillite.partage.core.feed.FeedEnrich.VISIBLE
 
 /** PF-E6: items picked for [VISIBLE] while the Flux is not shown, some of them masked from the list. */
 private const val PICKED = 4
+
+/** PF-E7: rows of the list read at once. */
+private const val PAGE = 100
+
+/** PF-E7: pages kept read (the screen and around it). */
+private const val PAGES_KEPT = 8
+private const val LOAD_FACTOR = 0.75f

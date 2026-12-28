@@ -196,12 +196,26 @@ class FeedEngineTest {
     }
 
     @Test fun fx16LogIsCompactedWhenItGrows() {
-        val s = store()
+        // the log kept where SQLite cannot open (PF-E7)
+        val log = tmp.root.resolve("journal.jsonl")
+        val s = FeedLog(log) { now }
         s.add(listOf(item("x", hash = "1")))
         repeat(3_000) { i -> s.markRead(listOf("btih:1"), read = i % 2 == 0) }
-        val lines = tmp.root.resolve("flux.jsonl").readLines().count { it.isNotBlank() }
+        val lines = log.readLines().count { it.isNotBlank() }
         assertTrue("log de $lines lignes", lines < 1_100)
+        assertEquals(1, FeedLog(log) { now }.size)
+    }
+
+    @Test fun fx16TheBaseDoesNotGrowWithTheChanges() {
+        // PF-E7: in SQLite, a change rewrites its row: 3 000 changes of one item take no more room
+        val s = store()
+        assertTrue(s.onDisk)
+        s.add(listOf(item("x", hash = "1")))
+        repeat(3_000) { i -> s.markRead(listOf("btih:1"), read = i % 2 == 0) }
+        // the base and its journal of writes (WAL, folded into the base every 1 000 pages)
+        assertTrue("${s.diskBytes} octets", s.diskBytes < 8L * 1024 * 1024)
         assertEquals(1, store().size)
+        assertEquals("le dernier état gardé (non lu)", false, store().get("btih:1")!!.read)
     }
 
     @Test fun fx26LiveOriginsEnterTheFluxOnlyWhenTurnedOn() {
