@@ -39,6 +39,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
+| libtorrent 0017-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -423,6 +424,25 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   d'IP WebRTC de 2.1.3 (le seeder bloque toutes les adresses : pas de métadonnées). Ces deux tests
   ne tournent qu'en CI (moteur natif Linux).
 - **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris).
+
+### 0017-bound-webrtc-negotiations
+
+- **Problème.** À chaque annonce à un tracker WebTorrent, libtorrent prépare jusqu'à 10 offres WebRTC.
+  Chacune tient un socket UDP jusqu'à ce qu'elle aboutisse ou expire, deux minutes plus tard. Le
+  nombre d'offres est borné par annonce, jamais au total : 60 torrents hybrides et 4 trackers
+  ouvraient 4 808 sockets à la fois, 100 torrents et des trackers injoignables environ 19 500. Les
+  descripteurs de l'appli pouvaient s'épuiser (« Too many open files »), tous réseaux touchés.
+- **Correctif.** Un compteur commun à tous les torrents et à toutes les sessions borne les
+  négociations WebRTC en cours à 1 024, ou au huitième des descripteurs permis au processus si c'est
+  moins. Nos offres en prennent les trois quarts au plus, le reste est gardé aux offres reçues. Quand
+  les places diminuent, chaque annonce en propose moins, pour que les derniers torrents en aient
+  aussi. Sans place, l'annonce part quand même, sans offre : le tracker nous transmet toujours celles
+  des autres pairs. Une connexion ouverte ne compte plus (elle relève du nombre maximum de connexions).
+- **Vérification.** `OffresWebRtcTest` (60 torrents, 4 trackers locaux) : 4 808 sockets et 315 Mio sans
+  le correctif, 776 sockets et 114 Mio avec ; les 480 annonces partent dans les deux cas.
+  `SourcesLot16Test.rs85EveryActiveTorrentAnnouncesItself` (100 torrents) échouait par manque de
+  descripteurs deux fois sur trois.
+- **Amont.** Non proposé.
 
 ## i2pd
 

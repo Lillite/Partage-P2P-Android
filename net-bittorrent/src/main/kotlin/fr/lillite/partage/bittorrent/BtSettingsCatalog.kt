@@ -368,7 +368,12 @@ object BtSettingsCatalog {
                 "les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme.",
             { it.addWebTorrentTrackers }, { b, v -> b.copy(addWebTorrentTrackers = v) },
         )
-        num("webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce", "Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent.", "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) })
+        num(
+            "webtorrentOffers", S.DISCOVERY, "WebTorrent : offres par annonce",
+            "Connexions WebRTC proposées au plus à chaque annonce à un tracker WebTorrent. " +
+                "48 au plus par annonce et 1 024 en attente tous torrents confondus : l'appli en propose moins quand les places manquent.",
+            "", 1, 100, { it.webtorrentOffers }, { b, v -> b.copy(webtorrentOffers = v) },
+        )
         num("webtorrentTimeoutSeconds", S.DISCOVERY, "WebTorrent : délai de connexion", "", "s", 5, 3600, { it.webtorrentTimeoutSeconds }, { b, v -> b.copy(webtorrentTimeoutSeconds = v) })
         text("webtorrentStunServer", S.DISCOVERY, "WebTorrent : serveur STUN", "hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC.", { it.webtorrentStunServer }, { b, v -> b.copy(webtorrentStunServer = v.trim()) })
         bool("pex", S.DISCOVERY, "PEX", "Les pairs s'échangent leurs listes de pairs.", { it.pex }, { b, v -> b.copy(pex = v) })

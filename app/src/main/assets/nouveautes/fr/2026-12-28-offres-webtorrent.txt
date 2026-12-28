@@ -1,0 +1,3 @@
+## 2026-12-28
+# Beaucoup de torrents à la fois, sans épuiser les connexions
+- BitTorrent : avec des dizaines de torrents actifs, les propositions de connexion WebTorrent (pairs dans un navigateur) ouvraient des milliers de connexions réseau en attente. Leur total est maintenant limité, l'appli utilise moins de mémoire, et chaque torrent continue de s'annoncer partout.

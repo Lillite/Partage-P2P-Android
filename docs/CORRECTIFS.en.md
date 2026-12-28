@@ -41,6 +41,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
+| libtorrent 0017-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | measured: 60 torrents and 4 WebTorrent trackers, 4,808 sockets at once → 776; `OffresWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
@@ -412,6 +413,25 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   guards the WebRTC IP filter of 2.1.3 (the seeder blocks every address: no metadata). Both tests
   run in CI only (Linux native engine).
 - **Upstream.** Already fixed in libtorrent RC_2_1 (fix taken).
+
+### 0017-bound-webrtc-negotiations
+
+- **Problem.** At each announce to a WebTorrent tracker, libtorrent prepares up to 10 WebRTC offers.
+  Each holds a UDP socket until it opens or times out, two minutes later. The offers are bounded per
+  announce, never in total: 60 hybrid torrents and 4 trackers opened 4,808 sockets at once, 100
+  torrents and unreachable trackers about 19,500. The app could run out of file descriptors ("Too
+  many open files"), on every network.
+- **Patch.** One counter shared by every torrent and session bounds the WebRTC negotiations under way
+  to 1,024, or an eighth of the descriptors the process may open when that is less. Our own offers
+  take three quarters at most, the rest is kept for the offers received. As the slots run out each
+  announce offers fewer, leaving some for the torrents announced last. When every slot is taken the announce
+  goes out without offers: the tracker keeps relaying us those of the other peers. An open connection no
+  longer counts (the maximum number of connections covers it).
+- **Check.** `OffresWebRtcTest` (60 torrents, 4 local trackers): 4,808 sockets and 315 MiB without the
+  patch, 776 sockets and 114 MiB with it; the 480 announces go out either way.
+  `SourcesLot16Test.rs85EveryActiveTorrentAnnouncesItself` (100 torrents) failed for lack of
+  descriptors two times out of three.
+- **Upstream.** Not proposed.
 
 ## i2pd
 

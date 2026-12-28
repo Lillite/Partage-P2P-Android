@@ -43,7 +43,10 @@ object ActiveLimits {
      * - memory 154 KiB a torrent, here 512 KiB: the bench's torrents have one piece and no peer,
      *   a real one carries its piece hashes (20 bytes a piece) and its peers' state;
      * - descriptors 0: a torrent opens no file nor socket of its own (files through libtorrent's
-     *   file pool, connections under the session's limit), so the descriptors never set the value;
+     *   file pool, connections under the session's limit), so the descriptors never set the value.
+     *   The WebRTC offers waiting at WebTorrent trackers do hold a socket each, but patch 0017 bounds
+     *   them for the whole process (1 024, an eighth of the descriptors at most): a fixed cost, well
+     *   inside the half [FD_SHARE] leaves;
      * - reading every torrent once a second 34.7 µs a torrent on the runner; on Android
      *   (MesuresActifsEmulateurTest, emulator API 37 x86_64, 24 Dec. 2026, steps 0 to 1 000)
      *   118.1 µs a torrent, here 120 µs (15 KiB and 0.004 descriptor there, under the values kept).
