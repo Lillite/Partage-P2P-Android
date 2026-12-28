@@ -67,9 +67,6 @@ object PrivateStore {
     /** Sealed files that did not open in this run: never written over, moved aside first. */
     private val unreadable = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** Moves [f] to a name of its own (« .illisible-<time> »), so a second failure never overwrites the first. */
-    private fun moveAside(f: File): Boolean = f.renameTo(asideOf(f))
-
     private fun asideOf(f: File): File {
         var aside = File(f.parentFile, f.name + ".illisible-" + System.currentTimeMillis())
         var i = 1
@@ -77,8 +74,11 @@ object PrivateStore {
         return aside
     }
 
-    /** Puts [f], which could not be opened, aside under that name: what is written next never replaces it. */
-    fun keepUnreadable(f: File): Boolean = !f.isFile || moveAside(f)
+    /**
+     * Puts [f], which could not be opened, aside under a name of its own (« .illisible-<time> »): what is
+     * written next never replaces it, and a second failure never overwrites the first.
+     */
+    fun keepUnreadable(f: File): Boolean = !f.isFile || f.renameTo(asideOf(f))
 
     /** One lock per file: two writers never share the temporary file nor publish half a file. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
@@ -109,7 +109,7 @@ object PrivateStore {
         val bytes = sealed(plain)
         synchronized(locks.getOrPut(f.absolutePath) { Any() }) {
             if (f.absolutePath in unreadable) {
-                if (f.exists() && !moveAside(f)) error(Texts.get("store.unreadable", f.name))
+                if (!keepUnreadable(f)) error(Texts.get("store.unreadable", f.name))
                 unreadable.remove(f.absolutePath)
             }
             f.writeBytesAtomically(bytes)

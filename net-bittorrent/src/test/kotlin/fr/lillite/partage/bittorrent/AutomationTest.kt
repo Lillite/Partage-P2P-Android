@@ -309,10 +309,14 @@ class AutomationTest {
 
     @Test fun aSiteThatGivesNoListIsLeftAloneForAnHour() {
         val network = java.net.UnknownHostException("listes.example")
-        assertEquals(0L, Blocklists.pauseAfter(emptyList()))
-        assertEquals(0L, Blocklists.pauseAfter(listOf(network)))
-        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(network, IllegalArgumentException("aucune adresse"))))
-        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(java.util.zip.ZipException("page web"))))
+        val day = 24 * 3_600_000L
+        fun pause(vararg failures: Throwable, some: Boolean = false) = Blocklists.pauseAfter(failures.toList(), some, day)
+        assertEquals(0L, pause())
+        assertEquals(0L, pause(network))
+        assertEquals(3_600_000L, pause(network, IllegalArgumentException("aucune adresse")))
+        assertEquals(3_600_000L, pause(java.util.zip.ZipException("page web")))
+        assertEquals("celles qui sont venues ne sont pas reprises aussitôt", day / 4, pause(network, some = true))
+        assertEquals(3_600_000L, Blocklists.pauseAfter(listOf(network), some = true, every = 3_600_000L))
     }
 
     @Test fun ld29BlocklistsMergedWithoutDuplicates() {

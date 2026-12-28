@@ -125,8 +125,7 @@ class PannesAppliTest {
 
     @Test fun aFileThatCannotMoveToTheTrashStaysInItsPlace() {
         val f = File(dir, "photo.jpg").apply { writeText("image") }
-        File(dir, ".corbeille").writeText("") // no folder can be made there, nor beside the file
-        File(dir, Trash.BESIDE).writeText("")
+        File(dir, ".corbeille").writeText("") // no folder can be made there
         val t = Trash(dir) { 7 }
         assertEquals(null, t.put(f))
         assertTrue(f.isFile)

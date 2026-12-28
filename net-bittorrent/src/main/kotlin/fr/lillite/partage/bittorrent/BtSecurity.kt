@@ -118,6 +118,8 @@ data class CountryFilter(
 
 /** LD-29: several block lists, merged without duplicates. */
 object Blocklists {
+    private const val HOUR_MS = 3_600_000L
+
     /** Ranges of every list, sorted and merged where they touch or overlap. */
     fun merge(lists: List<List<IpRange>>): List<IpRange> {
         val v4 = ArrayList<IpRange>()
@@ -133,10 +135,15 @@ object Blocklists {
     /**
      * How long to leave the sites alone after these [failures], in milliseconds. One that answered with something
      * else than a list (quota reached, page moved) is not asked again every five minutes; a network that was
-     * down is no reason to wait.
+     * down is no reason to wait. When [some] lists came all the same, they are not fetched again before a
+     * quarter of the delay between two refreshes ([every]).
      */
-    fun pauseAfter(failures: List<Throwable>): Long =
-        if (failures.any { it !is IOException || it is ZipException }) 3_600_000L else 0L
+    fun pauseAfter(failures: List<Throwable>, some: Boolean, every: Long): Long = when {
+        failures.isEmpty() -> 0
+        some -> (every / 4).coerceAtLeast(HOUR_MS)
+        failures.any { it !is IOException || it is ZipException } -> HOUR_MS
+        else -> 0
+    }
 
     private fun mergeOne(ranges: List<IpRange>): List<IpRange> {
         if (ranges.isEmpty()) return emptyList()

@@ -3425,14 +3425,10 @@ class TorrentEngine(
     override fun remove(id: String, deleteFiles: Boolean) { synchronized(sessionLock) { removeLocked(id, deleteFiles); names.remove(id) } }
 
     private fun removeLocked(id: String, deleteFiles: Boolean) {
-        if (!session.isRunning) return removeStopped(id, deleteFiles)
+        if (!session.isRunning) return removeSaved(id, deleteFiles)
         if (id in anonymous.waiting()) {
             // LH-14: still waiting for its tunnels: nothing in a session, only the list and its files
-            anonymous.forget(id)
-            File(resumeDir, "$id.resume").delete()
-            File(torrentsDir, "$id.torrent").delete()
-            meta.remove(id)
-            return
+            return removeSaved(id, deleteFiles)
         }
         val h = handle(id) ?: return
         // LF-12, LF-16: files that are someone else's stay on disk, whatever was asked
@@ -3451,16 +3447,17 @@ class TorrentEngine(
     }
 
     /**
-     * BitTorrent is stopped but its list is still shown: the torrent leaves for good. Without its
+     * The torrent is in no session, but in the list: BitTorrent is stopped, or (LH-14) it waits for its
+     * tunnels. It leaves for good. Without its
      * resume file it does not come back at the next start; its files go too when asked, except those
      * another torrent of the list uses.
      */
-    private fun removeStopped(id: String, deleteFiles: Boolean) {
+    private fun removeSaved(id: String, deleteFiles: Boolean) {
         val own = savedTorrent(File(resumeDir, "$id.resume"))
         val ids = own?.ids.orEmpty() + id
-        val wipe = deleteFiles && own != null && !meta[id].inPlace && !sharedWhileStopped(own, ids)
+        val wipe = deleteFiles && own != null && !meta[id].inPlace && !sharedWhileStopped(own, ids) && !usedInSession(own)
         if (deleteFiles && !wipe) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
-        Journal.i(TAG, "Suppression de $id, BitTorrent arrêté" + if (wipe) ", avec les fichiers" else "")
+        Journal.i(TAG, "Suppression de $id, hors session" + if (wipe) ", avec les fichiers" else "")
         runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
         ids.forEach { File(resumeDir, "$it.resume").delete() }
         if (wipe && own != null) StoppedRemoval.delete(own.folder, own.files.map(::File) + ids.map { File(own.folder, ".$it.parts") })
@@ -3507,6 +3504,14 @@ class TorrentEngine(
             val other = savedTorrent(f) ?: return@any true
             other.ids.none { it in ids } && other.files.any { it.lowercase() in mine }
         }
+    }
+
+    /** Whether a torrent of the session uses a file of [own], which is not in it: its resume file may not be written yet. */
+    private fun usedInSession(own: SavedTorrent): Boolean {
+        if (!session.isRunning) return false
+        var used = false
+        forEachHandle { o -> if (!used && pathsOf(o).any { it in own.files }) used = true }
+        return used
     }
 
     /** What the engine kept about a torrent that has left the list. */
@@ -7140,7 +7145,8 @@ class TorrentEngine(
 
     /** LD-29: downloads every block list, merges them, keeps the result (in the tracker loop, off the session lock). */
     private fun refreshBlocklists(force: Boolean = false) {
-        val urls = settings.automation.blocklistUrls.filter { it.startsWith("https://") }
+        val asked = settings.automation.blocklistUrls
+        val urls = asked.filter { it.startsWith("https://") }
         if (urls.isEmpty()) return
         val every = settings.automation.blocklistRefreshHours.coerceIn(1, 24 * 30) * 3_600_000L
         val now = System.currentTimeMillis()
@@ -7156,12 +7162,16 @@ class TorrentEngine(
                     Journal.w(TAG, "Liste de blocage illisible : ${it.message}")
                 }.getOrNull()
         }
-        blocklistsNotBefore = now + Blocklists.pauseAfter(failures)
-        if (got.isEmpty()) return
-        val merged = Blocklists.refreshed(blocklist, got, complete = got.size == urls.size)
-        blocklist = merged
-        blocklistsAt = System.currentTimeMillis()
-        runCatching { blocklistFile.writeTextAtomically(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
+        synchronized(sessionLock) {
+            // the addresses were changed meanwhile: these lists are no longer the user's, the next round fetches the new ones
+            if (asked != settings.automation.blocklistUrls) return
+            blocklistsNotBefore = now + Blocklists.pauseAfter(failures, some = got.isNotEmpty(), every)
+            if (got.isEmpty()) return
+            val merged = Blocklists.refreshed(blocklist, got, complete = failures.isEmpty())
+            blocklist = merged
+            if (failures.isEmpty()) blocklistsAt = now
+            runCatching { blocklistFile.writeTextAtomically(merged.joinToString("\n") { "${it.first.hostAddress} - ${it.last.hostAddress}" }) }
+        }
         reapplyIpFilter()
     }
 

@@ -65,9 +65,18 @@ class TrashTest {
         shared.renameTo(away)
         val without = trash()
         without.purge(now = Long.MAX_VALUE / 2)
+        without.erase(without.items.value.single())
+        without.empty()
         assertEquals(1, without.items.value.size)
         away.renameTo(shared)
         assertEquals("film", trash().run { restore(items.value.single()) }!!.readText())
+    }
+
+    @Test fun aFileIsNeverMovedBesideWithoutItsLine() {
+        val f = File(shared, "film.mkv").apply { writeText("film") }
+        File(root, ".corbeille").writeText("") // no index can be written
+        assertNull(trash().put(f))
+        assertEquals(listOf("film.mkv"), shared.list()!!.toList())
     }
 
     @Test fun aFileThatCannotMoveAtAllStaysInPlace() {

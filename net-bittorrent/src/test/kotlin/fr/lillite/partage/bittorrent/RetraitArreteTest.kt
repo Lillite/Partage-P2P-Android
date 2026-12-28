@@ -69,6 +69,21 @@ class RetraitArreteTest {
         } finally { engine.close() }
     }
 
+    @Test fun anAnonymousTorrentWaitingForItsTunnelsGoesWithItsFiles(): Unit = runBlocking {
+        val bytes = torrent(dl, "cache", 11)
+        val engine = TorrentEngine(data, dl, opts())
+        try {
+            engine.start()
+            val id = engine.addTorrentBytes(bytes, AddOptions(anonymousHops = 1))
+            assertEquals(setOf(id), engine.anonymousWaiting())
+            waitFor { File(data, "resume/$id.resume").isFile }
+            engine.remove(id, deleteFiles = true)
+            assertEquals(emptySet<String>(), engine.anonymousWaiting())
+            assertFalse(File(dl, "cache").exists())
+            assertFalse(File(data, "resume/$id.resume").exists())
+        } finally { engine.close() }
+    }
+
     @Test fun filesOfAnotherTorrentStay(): Unit = runBlocking {
         val folder = torrent(dl, "pack", 3)
         val alone = TorrentBuilder().path(File(dl, "pack")).comment("autre").pieceSize(32 * 1024).generate().entry().bencode()

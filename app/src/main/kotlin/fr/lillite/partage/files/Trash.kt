@@ -28,7 +28,10 @@ class Trash(
         val id: String, val name: String, val from: String, val deletedAt: Long, val bytes: Long, val folder: Boolean,
         /** Where it waits when it could not be moved to the trash of the app's own folder (another storage). */
         val at: String = "",
-    )
+    ) {
+        /** Its storage is not there (SD card taken out): it comes back with it. */
+        internal val away: Boolean get() = at.isNotEmpty() && File(at).parentFile?.parentFile?.exists() == false
+    }
 
     private val dir = File(root, ".corbeille")
     private val index = File(dir, "index.json")
@@ -39,8 +42,7 @@ class Trash(
     private fun load(): List<Item> {
         val raw = runCatching { index.readText() }.getOrNull()
         val known = raw?.let { json.decodeKeepingTheRest(ListSerializer(Item.serializer()), it) }.orEmpty()
-            // an item beside its file stays listed while its storage is away (SD card): it comes back with it
-            .filter { place(it).exists() || isAway(it) }
+            .filter { place(it).exists() || it.away }
         // A file whose line was lost (index damaged) still shows, under its number, and can come back.
         val ids = known.map { it.id }.toSet()
         val orphans = dir.listFiles().orEmpty().filter { it.name !in ids && ID.matches(it.name) }.map { f ->
@@ -55,8 +57,6 @@ class Trash(
 
     private fun place(item: Item): File = if (item.at.isEmpty()) File(dir, item.id) else File(item.at)
 
-    private fun isAway(item: Item) = item.at.isNotEmpty() && File(item.at).parentFile?.parentFile?.exists() == false
-
     /** The items kept inside [from] follow it to [to]; with null, they went with it. */
     private fun follow(list: List<Item>, from: File, to: File?): List<Item> = list.mapNotNull { i ->
         if (i.at.isEmpty() || !File(i.at).startsWith(from)) i else to?.let { i.copy(at = File(it, File(i.at).relativeTo(from).path).path) }
@@ -69,9 +69,10 @@ class Trash(
         if (item.at.isNotEmpty()) f.parentFile?.delete()
     }
 
-    private fun save(list: List<Item>) {
+    /** Whether the list is on the disk too. */
+    private fun save(list: List<Item>): Boolean {
         _items.value = list
-        runCatching { index.writeTextAtomically(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }
+        return runCatching { index.writeTextAtomically(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }.isSuccess
     }
 
     /**
@@ -94,8 +95,8 @@ class Trash(
             target = File(File(f.absoluteFile.parentFile, BESIDE), id)
             target.parentFile?.mkdirs()
             item = item.copy(at = target.absolutePath)
-            save(before + item)
-            moved = move(f, target)
+            // never moved there without its line: only the app's own folder is searched for lost items
+            moved = save(before + item) && move(f, target)
         }
         if (!moved) {
             save(before)
@@ -111,7 +112,7 @@ class Trash(
     /** Puts the item back where it was (beside it, under another name, if that place is taken). */
     @Synchronized fun restore(item: Item): File? {
         val src = place(item)
-        if (isAway(item)) return null
+        if (item.away) return null
         if (!src.exists()) { save(_items.value - item); return null }
         val wanted = File(item.from)
         wanted.parentFile?.mkdirs()
@@ -125,20 +126,23 @@ class Trash(
         return to
     }
 
+    /** Nothing while its storage is away: without its line, the file would stay there for ever. */
     @Synchronized fun erase(item: Item) {
+        if (item.away) return
         wipe(item)
         save(follow(_items.value.filter { it.id != item.id }, place(item), null))
     }
 
     @Synchronized fun empty() {
-        _items.value.forEach(::wipe)
-        save(emptyList())
+        val (away, here) = _items.value.partition { it.away }
+        here.forEach(::wipe)
+        save(away)
     }
 
     /** Erases what is older than the delay; [graceMs]: never before « Annuler » has had its time. */
     @Synchronized fun purge(now: Long = System.currentTimeMillis(), graceMs: Long = 15_000) {
         val keep = maxOf(graceMs, days().coerceAtLeast(0) * 86_400_000L)
-        val old = _items.value.filter { now - it.deletedAt > keep && !isAway(it) }
+        val old = _items.value.filter { now - it.deletedAt > keep && !it.away }
         if (old.isEmpty()) return
         old.forEach(::wipe)
         save(old.fold(_items.value - old.toSet()) { list, i -> follow(list, place(i), null) })
