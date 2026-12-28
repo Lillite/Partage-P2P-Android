@@ -4815,8 +4815,9 @@ class TorrentEngine(
      */
     private fun rebuiltChecked(h: TorrentHandle, id: String) {
         val done = h.status().isFinished
-        if (!done || meta[id].paused) stopNow(h, id, Texts.get("bt.resume.rebuilt"))
+        // said before it stops: its line never shows a pause without the reason
         if (!done) noteRebuilt(id)
+        if (!done || meta[id].paused) stopNow(h, id, Texts.get("bt.resume.rebuilt"))
         meta.update(id) { it.copy(rebuilt = false) }
     }
 
