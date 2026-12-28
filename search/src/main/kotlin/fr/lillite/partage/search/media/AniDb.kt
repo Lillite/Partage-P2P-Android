@@ -76,7 +76,7 @@ class AniDbTitles(
             }
         }
         fetching?.let { running ->
-            // with an old copy at hand, only the search that began the update waits for it, and not for long
+            // with an old copy at hand, the update is waited for once (by the search that began it), and not for long
             val done = if (f.exists()) withTimeoutOrNull(if (due) UPDATE_WAIT_MS else 1) { running.await() } else running.await()
             if (done != null) fetching = null
             done?.onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
