@@ -213,7 +213,7 @@ object Journal {
         val f = if (fields.isEmpty()) emptyMap() else fields.entries.associate { it.key to redact(it.value.toString()) }
         if (avalanche(lv, tag, clean, f, e)) return
         emit(lv, tag, clean, f, e?.let { redact(stack(it)) })
-        if (lv.ordinal >= Level.WARN.ordinal) watchRepeats(lv, tag, clean)
+        if (lv.ordinal >= Level.WARN.ordinal) watchRepeats(lv, tag, clean, f)
     }
 
     /** Shorthand for a line with fields: `Journal.event(Level.INFO, "eMule", "Source ajoutée", "id" to id, "!nom" to name)`. */
@@ -448,7 +448,7 @@ object Journal {
     private val repeats = HashMap<String, Int>()
     private var repeatsHour = 0L
 
-    private fun watchRepeats(lv: Level, tag: String, msg: String) {
+    private fun watchRepeats(lv: Level, tag: String, msg: String, fields: Map<String, String>) {
         val sig = "$tag: " + msg.replace(Regex("[0-9a-fA-F]{6,}|\\d+"), "#").take(100)
         val hour = System.currentTimeMillis() / 3_600_000
         val n = synchronized(repeats) {
@@ -456,7 +456,12 @@ object Journal {
             if (repeats.size > 500 && sig !in repeats) return
             repeats.merge(sig, 1, Int::plus)!!
         }
-        if (n == 21) anomaly("erreurs répétées", sig, "« $sig » est revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)})")
+        if (n != 21) return
+        // DG-41: the last message as it is, not the shape compared (cut, without digits): a report hides
+        // the private names it holds as on its own line, and what remains says which error it is. As a
+        // private key, the shape was hidden with every line it came from. The marked values stay out.
+        val shown = fields.entries.filter { it.key.startsWith("!") && it.value.isNotBlank() }.fold(msg) { m, f -> m.replace(f.value, "…") }
+        anomaly("erreurs répétées", "$tag ${"%08x".format(sig.hashCode())}", "Revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)}) : $tag: $shown", keyPrivate = false)
     }
 
     // Loops: the same server, tracker or peer reconnected more than [limit] times in [windowMs].

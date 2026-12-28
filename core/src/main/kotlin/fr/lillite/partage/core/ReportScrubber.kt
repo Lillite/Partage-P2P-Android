@@ -42,7 +42,26 @@ class ReportScrubber(
      * minutes. A value inside or across another goes with it (« Film 2 » never leaves « suite » of
      * « Film 2 suite » visible).
      */
-    private val phrases = PhraseSet(privateValues.asSequence().map { it.trim() }.filter { it.length >= 3 }.distinct().toList())
+    private val phrases = PhraseSet()
+
+    /**
+     * DG-41: private values of one or two Latin characters (a torrent named « Up » or « 12 »). Hidden
+     * in every word, they would make the report unreadable: only where they stand alone, as a name
+     * does (« Up : terminé », « … · Up »), and in the whole message of an event that marks them.
+     */
+    private val shortNames = PhraseSet(wholeWords = true)
+
+    init {
+        privateValues.forEach(::hide)
+    }
+
+    private fun hide(value: String) {
+        val v = value.trim()
+        if (v.isNotEmpty()) (if (isShort(v)) shortNames else phrases).add(v)
+    }
+
+    /** What stands for a value known to be private, whatever its length (DG-41): the same everywhere in the report. */
+    fun privateToken(value: String): String = token("privé", value.trim())
 
     /**
      * The private fields (marked « ! ») of an event, learned before it is cleaned: the thread that
@@ -50,7 +69,7 @@ class ReportScrubber(
      * threads (JD-32), so a value is hidden on its own line and every line after it.
      */
     fun learn(e: Journal.Event) {
-        e.fields.forEach { (k, v) -> if (k.startsWith("!")) v.trim().takeIf { it.length >= 3 }?.let(phrases::add) }
+        e.fields.forEach { (k, v) -> if (k.startsWith("!")) hide(v) }
     }
 
     fun scrub(text: String): String {
@@ -61,6 +80,7 @@ class ReportScrubber(
         // journal line rarely holds more than one or two of them)
         if (s.contains("0x")) s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
         s = phrases.replace(s) { token("privé", it) }
+        s = shortNames.replace(s, ::standsAlone) { token("privé", it) }
         s = numbers(links(s))
         if (s.indexOf('«') >= 0) s = GUILLEMETS.replace(s) { m -> if (isPublic(m.groupValues[1])) m.value else "« " + token("texte", m.groupValues[1]) + " »" }
         if (s.indexOf('"') >= 0) s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
@@ -77,7 +97,7 @@ class ReportScrubber(
         if (s.contains("://")) s = URL.replace(s) { m ->
             val host = m.groupValues[2]
             val hostOut = if (IPV4.matches(host) || host.startsWith("[")) host else host.lowercase(Locale.ROOT)
-            m.groupValues[1] + "://" + hostOut + m.groupValues[3] + (if (m.groupValues[4].length > 1) "/…" else m.groupValues[4])
+            m.groupValues[1] + "://" + hostOut + m.groupValues[3] + hiddenPath(m.groupValues[4])
         }
         if (s.indexOf('/') >= 0) s = PATH.replace(s) { m -> fileToken(m.value) }
         return s
@@ -102,9 +122,11 @@ class ReportScrubber(
     fun scrub(e: Journal.Event): String {
         learn(e)
         val fields = e.fields.entries.joinToString(" ") { (k, v) ->
-            if (k.startsWith("!")) "${k.removePrefix("!")}=" + token("privé", v) else "$k=${scrub(v)}"
+            if (k.startsWith("!")) "${k.removePrefix("!")}=" + privateToken(v) else "$k=${scrub(v)}"
         }
-        val head = Journal.Event(e.session, e.seq, e.wall, e.tzMinutes, e.mono, e.level, e.tag, e.thread, e.message, emptyMap(), null).text()
+        val short = PhraseSet(e.fields.filter { (k, v) -> k.startsWith("!") && isShort(v.trim()) }.values.map { it.trim() }, wholeWords = true)
+        val message = short.replace(e.message) { token("privé", it) }
+        val head = Journal.Event(e.session, e.seq, e.wall, e.tzMinutes, e.mono, e.level, e.tag, e.thread, message, emptyMap(), null).text()
         return scrub(head) + (if (fields.isNotEmpty()) " {$fields}" else "") + (e.stack?.let { "\n" + scrub(it) } ?: "")
     }
 
@@ -117,18 +139,45 @@ class ReportScrubber(
     /** An app word or a Java class name (`LeakedClosableViolation`, `IllegalStateException`): nothing personal (DG-4). */
     private fun isPublic(v: String): Boolean = v.trim().lowercase(Locale.ROOT) in publicWords || CLASS_NAME.matches(v.trim())
 
-    private fun looksLikeText(v: String): Boolean = v.length >= 2 && ' ' in v.trim() && !v.contains("\":") && !v.startsWith("{")
-
-    private fun isIpv6(v: String): Boolean {
-        val a = v.substringBefore('%')
-        val colons = a.count { it == ':' }
-        if (colons < 2) return false
-        // A time (12:34:56) or a MAC address has fewer colons and no « :: ».
-        if ("::" in a) return a.split(':').count { it.isNotEmpty() } >= 2
-        return colons >= 7
-    }
-
     companion object {
+        /** From this length on, a private value is hidden wherever it appears. */
+        private const val LONG_ENOUGH = 3
+
+        /** Letters up to here are Latin (Basic Latin to Latin Extended-B). */
+        private const val LAST_LATIN = 0x24F
+
+        /** One or two characters, none of them a letter of another script: « 君の » is hidden everywhere, « Up » is not. */
+        private fun isShort(v: String): Boolean = v.length < LONG_ENOUGH && v.codePoints().noneMatch { it > LAST_LATIN && Character.isLetter(it) }
+
+        /** Whether the span is a whole item of the line: between its ends, « · », « : », quotes or an « = ». */
+        private fun standsAlone(text: String, span: IntRange): Boolean {
+            var i = span.first - 1
+            while (i >= 0 && text[i] == ' ') i--
+            // « : » glued to what follows is a clock or a port, not the start of an item
+            val opens = i < 0 || text[i] in "\n·«\"=" || (text[i] == ':' && i < span.first - 1)
+            if (!opens) return false
+            var j = span.last + 1
+            while (j < text.length && text[j] == ' ') j++
+            return j >= text.length || text[j] in "\n·»\"" || (text[j] == ':' && (j + 1 >= text.length || text[j + 1] == ' '))
+        }
+
+        /** The rest of an address, hidden; a bracket that closes the text around it is kept (DG-41: « [OkHttp https://site/…] »). */
+        private fun hiddenPath(path: String): String {
+            val closing = if (path.endsWith("]") && '[' !in path) "]" else ""
+            return (if (path.length - closing.length > 1) "/…" else path.removeSuffix(closing)) + closing
+        }
+
+        private fun looksLikeText(v: String): Boolean = v.length >= 2 && ' ' in v.trim() && !v.contains("\":") && !v.startsWith("{")
+
+        private fun isIpv6(v: String): Boolean {
+            val a = v.substringBefore('%')
+            val colons = a.count { it == ':' }
+            if (colons < 2) return false
+            // A time (12:34:56) or a MAC address has fewer colons and no « :: ».
+            if ("::" in a) return a.split(':').count { it.isNotEmpty() } >= 2
+            return colons >= 7
+        }
+
         /** The shortest hash the two hash patterns take (32 characters). */
         private const val HASH_MIN = 32
 
@@ -149,7 +198,8 @@ class ReportScrubber(
         private val IPV6 = Regex("(?<![G-Zg-z_.])(?:[0-9A-Fa-f]*+:){2,}(?:IP-\\d+|[0-9A-Fa-f]*+)(?:%\\w+)?(?![G-Zg-z_])")
         // Hashes are 32, 40 or 64 hex digits; any longer run (glued to other digits) goes as a whole.
         // A library's BuildId (native crash) is kept: it names a build of the app, not a user, and is needed to symbolize.
-        private val HEX_HASH = Regex("(?<![0-9A-Fa-f])(?<!BuildId: )[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
+        // So are, in stacks (DG-41), the id of R8's mapping, of a dex file and of a function of Android's libraries.
+        private val HEX_HASH = Regex("(?<![0-9A-Fa-f])(?<!BuildId: )(?<!r8-map-id-)(?<!dex-id-)(?<!\\.__uniq\\.)[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
         private val PACKET_LINE = "0x[0-9A-Fa-f]{8}(?: {1,3}[0-9A-Fa-f]{2}){1,16}[^\\n]*"
         private val PACKET_DUMP = Regex("$PACKET_LINE(?:\\n$PACKET_LINE)*")
         // A Java type, not a name that happens to end like one (« Trial.and.Error », « xX_KillerException »):
