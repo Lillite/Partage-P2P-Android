@@ -27,6 +27,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,6 +64,7 @@ import fr.lillite.partage.core.DiagnosticFile.Preset
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.diag.BugReport
 import fr.lillite.partage.diag.DiagnosticExport
+import fr.lillite.partage.diag.DiagnosticJob
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -248,14 +250,32 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         s.parts = parts; s.clean = clean; s.gzip = gzip; s.ready = null; s.saved = null
         if (!fromCrashOffer) vm.updateUiOnly { it.copy(diagnosticParts = parts.sortedBy { p -> p.ordinal }.mapTo(LinkedHashSet()) { p -> p.id }, diagnosticClean = clean, diagnosticGzip = gzip) }
     }
-    fun prepare() {
-        s.busy = true; s.message = null
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { export.prepare(choice()) } }
-                .onSuccess { s.ready = it }
-                .onFailure { s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, it.message ?: it.javaClass.simpleName) }
-            s.busy = false
+    // JD-33: the file is made by the app, not by this page: leaving it or turning the phone does
+    // not stop it, and the page takes the file back when it is ready for the choice shown
+    val job by DiagnosticJob.state.collectAsState()
+    val preparing = job.running
+    // the choices of the file under way or just made are those shown, even after the page was
+    // left (its typed text and picked crash are gone then) or for a file asked elsewhere
+    LaunchedEffect(job.choice, job.running) {
+        val c = job.choice ?: return@LaunchedEffect
+        if (c != choice()) {
+            s.parts = c.parts
+            s.clean = c.clean
+            s.gzip = c.gzip
+            s.description = c.description
+            s.crash = c.crash
         }
+    }
+    LaunchedEffect(job.running, job.ready, job.error) {
+        if (job.running || job.choice == null) return@LaunchedEffect
+        job.ready?.let { r -> if (r.plain.isFile) s.ready = r }
+        job.error?.let { e -> if (e !is java.util.concurrent.CancellationException) s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, e.message ?: e.javaClass.simpleName) }
+        DiagnosticJob.taken(job.choice)
+    }
+    fun prepare() {
+        s.message = null
+        s.ready = null
+        vm.prepareDiagnostic(choice())
     }
     fun handled() { if (fromCrashOffer) vm.crashes.reportHandled() }
     fun saved(r: Result<DiagnosticExport.Saved>) {
@@ -306,14 +326,14 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         )
         FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val current = Preset.of(s.parts)
-            Preset.entries.forEach { p -> FilterChip(current == p, { choose(parts = p.parts) }, { Text(p.label) }) }
+            Preset.entries.forEach { p -> FilterChip(current == p, { choose(parts = p.parts) }, { Text(p.label) }, enabled = !preparing) }
         }
         Part.entries.forEach { p ->
             Row(
-                Modifier.fillMaxWidth().toggleable(p in s.parts, role = Role.Checkbox, onValueChange = { v -> choose(parts = if (v) s.parts + p else s.parts - p) }),
+                Modifier.fillMaxWidth().toggleable(p in s.parts, enabled = !preparing, role = Role.Checkbox, onValueChange = { v -> choose(parts = if (v) s.parts + p else s.parts - p) }),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(p in s.parts, null)
+                Checkbox(p in s.parts, null, enabled = !preparing)
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(p.title)
                     Text(p.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -321,15 +341,20 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
             if (p == Part.DESCRIPTION && p in s.parts) OutlinedTextField(
                 s.description, { s.description = it; s.ready = null }, Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(start = 12.dp),
+                enabled = !preparing,
                 label = { Text(appText(R.string.diag_diagnostichub_passe_facultatif)) },
             )
             if (p == Part.CRASHES && p in s.parts && crashes.isNotEmpty()) FlowRow(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(s.crash == null, { s.crash = null; s.ready = null }, { Text(appText(R.string.diag_diagnostichub_tous_derniers)) })
-                crashes.forEach { c -> FilterChip(s.crash == c.file, { s.crash = c.file; s.ready = null }, { Text(c.title) }) }
+                fun pickCrash(f: File?) {
+                    s.crash = f
+                    s.ready = null
+                }
+                FilterChip(s.crash == null, { pickCrash(null) }, { Text(appText(R.string.diag_diagnostichub_tous_derniers)) }, enabled = !preparing)
+                crashes.forEach { c -> FilterChip(s.crash == c.file, { pickCrash(c.file) }, { Text(c.title) }, enabled = !preparing) }
             }
         }
         if (fromCrashOffer && s.crash != null) Text(appText(R.string.diag_diagnostichub_rapport_dernier_plantage), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().toggleable(s.clean, role = Role.Switch, onValueChange = { choose(clean = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.clean, enabled = !preparing, role = Role.Switch, onValueChange = { choose(clean = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_nettoyer_donnees_personnelles))
                 Text(
@@ -338,22 +363,25 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(s.clean, null)
+            Switch(s.clean, null, enabled = !preparing)
         }
-        Row(Modifier.fillMaxWidth().toggleable(s.gzip, role = Role.Switch, onValueChange = { choose(gzip = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().toggleable(s.gzip, enabled = !preparing, role = Role.Switch, onValueChange = { choose(gzip = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.diag_diagnostichub_compresser_fichier))
                 Text(appText(R.string.diag_diagnostichub_beaucoup_plus_petit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(s.gzip, null)
+            Switch(s.gzip, null, enabled = !preparing)
         }
 
         val r = s.ready
         if (r == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ prepare() }, enabled = !s.busy && s.parts.isNotEmpty()) { Text(if (s.busy) appText(R.string.diag_diagnostichub_preparation) else appText(R.string.diag_diagnostichub_preparer_fichier)) }
+                Button({ prepare() }, enabled = !s.busy && !preparing && s.parts.isNotEmpty()) {
+                    Text(if (preparing) appText(R.string.diag_diagnostichub_preparation) else appText(R.string.diag_diagnostichub_preparer_fichier))
+                }
                 if (s.parts.isEmpty()) Text(appText(R.string.diag_diagnostichub_coche_moins_partie), Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
             }
+            if (preparing) PreparingProgress(job)
         } else {
             Text(appText(R.string.diag_diagnostichub_fichier_pret_touche, r.name, size(r.result.bytes), if (r.gzip) appText(R.string.diag_diagnostichub_avant_compression) else ""),
                 Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium,
@@ -405,6 +433,29 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 TextButton({ runCatching { DiagnosticExport.shareUri(ctx, sv.uri, s.ready?.mime ?: "text/plain") } }) { Text(appText(R.string.diag_diagnostichub_partager_fichier)) }
             }
         }
+    }
+}
+
+/**
+ * Where the file under way is (JD-33): the part being written and, for the journal of several
+ * days, how much of it is read; the work goes on if the page is left.
+ */
+@Composable
+private fun PreparingProgress(job: DiagnosticJob.State) {
+    val journal = job.part == Part.JOURNAL && job.total > 0
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        if (journal) {
+            val f = (job.done.toFloat() / job.total).coerceIn(0f, 1f)
+            LinearProgressIndicator(progress = { f }, Modifier.fillMaxWidth())
+            Text(
+                appText(R.string.diag_diagnostichub_avancement_journal, (f * 100).toInt(), size(job.done), size(job.total)),
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            job.part?.let { Text(appText(R.string.diag_diagnostichub_avancement_partie, it.title), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
+        }
+        Text(appText(R.string.diag_diagnostichub_continue_page_quittee), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

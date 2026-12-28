@@ -477,6 +477,15 @@ object Journal {
 
     // ---- Masking of secrets (before anything is written) ----
 
+    /**
+     * Every word the first two patterns of [secrets] start with (a superset: « passwd » holds « pass »,
+     * « Authorization » holds « auth »): a line holding none of them is never touched by them.
+     */
+    private val SECRET_WORDS = listOf("pass", "apikey", "api_key", "token", "sid", "secret", "auth", "cookie", "session", "rsskey", "uid_key")
+
+    /** Index in [secrets] of the pattern of short query keys, which needs « ? » or « & » and « = ». */
+    private const val SECRET_QUERY = 2
+
     private val secrets = listOf(
         Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&\"',;}]+"),
         Regex("(?i)(Authorization:\\s*\\w+\\s+)\\S+"),
@@ -494,7 +503,14 @@ object Journal {
 
     /** Masks passwords, API keys, session ids and tracker passkeys. */
     fun redact(s: String): String {
-        val masked = secrets.fold(s) { acc, r -> r.replace(acc) { m -> m.groupValues[1] + "***" } }
+        // JD-31: a pattern runs only when the line holds a word it needs (same result, far less work
+        // on the hundreds of thousands of lines of a journal of several days)
+        // « SessionManager- », the name of libtorrent's thread on most lines, does not start them for nothing
+        val named = TextScan.mayNameSecret(s, SECRET_WORDS)
+        val query = (s.indexOf('?') >= 0 || s.indexOf('&') >= 0) && s.indexOf('=') >= 0
+        val masked = if (!named && !query) s else secrets.foldIndexed(s) { i, acc, r ->
+            if (if (i == SECRET_QUERY) query else named) r.replace(acc) { m -> m.groupValues[1] + "***" } else acc
+        }
         // Cheap test first: most lines hold no address and skip the second pass.
         return if (masked.contains("://")) urlKey.replace(masked) { m -> m.groupValues[1] + "***" } else masked
     }

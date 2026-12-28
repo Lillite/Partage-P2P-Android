@@ -1,6 +1,8 @@
 package fr.lillite.partage.core
 
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Cleans a bug report before it leaves the phone. On top of [Journal.redact] (passwords,
@@ -23,69 +25,82 @@ class ReportScrubber(
 ) {
     private val publicWords: Set<String> = publicWords.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
 
-    private val tokens = HashMap<String, String>()
-    private val counts = HashMap<String, Int>()
+    // Shared by the threads that clean a journal of several days (JD-32): the same value still gets
+    // the same token on every line.
+    private val tokens = ConcurrentHashMap<String, String>()
+    private val counts = ConcurrentHashMap<String, AtomicInteger>()
 
     private fun token(kind: String, value: String): String =
-        tokens.getOrPut(kind + "\u0000" + value.lowercase(Locale.ROOT)) { "$kind-" + counts.merge(kind, 1, Int::plus) }
-
-    // Longest first, so « Film 2 » does not leave « 2 » of « Film 2 suite ».
-    private val dictionary: List<Regex> = privateValues.asSequence()
-        .map { it.trim() }.filter { it.length >= 3 }.distinct()
-        .sortedByDescending { it.length }
-        .chunked(300)
-        .map { chunk -> Regex(chunk.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
-        .toList()
-
-    /** Adds private values met while building the report (fields marked « ! »). */
-    private val extra = HashSet<String>()
-    private var extraPattern: Regex? = null
-    private var extraCount = -1
+        tokens.computeIfAbsent(kind + "\u0000" + value.lowercase(Locale.ROOT)) {
+            "$kind-" + counts.computeIfAbsent(kind) { AtomicInteger() }.incrementAndGet()
+        }
 
     /**
-     * The private values met so far as one pattern, longest first, rebuilt only when one is added:
-     * a journal of several days goes through one scrubber (JD-13), and a replace per value on
-     * every line would cost lines × values.
+     * The private values, with those met while building the report (fields marked « ! »), found in
+     * one pass whatever their number (JD-31): a pattern of thousands of alternatives (one per torrent
+     * or shared file) tried every value at every character, and a journal of several days took
+     * minutes. A value inside or across another goes with it (« Film 2 » never leaves « suite » of
+     * « Film 2 suite » visible).
      */
-    private fun extraRegex(): Regex? {
-        if (extraCount != extra.size) {
-            extraCount = extra.size
-            val values = extra.filter { it.length >= 3 }.sortedByDescending { it.length }
-            extraPattern = if (values.isEmpty()) null else Regex(values.joinToString("|") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
-        }
-        return extraPattern
+    private val phrases = PhraseSet(privateValues.asSequence().map { it.trim() }.filter { it.length >= 3 }.distinct().toList())
+
+    /**
+     * The private fields (marked « ! ») of an event, learned before it is cleaned: the thread that
+     * reads a journal calls it on every line, in order, before handing lines to the cleaning
+     * threads (JD-32), so a value is hidden on its own line and every line after it.
+     */
+    fun learn(e: Journal.Event) {
+        e.fields.forEach { (k, v) -> if (k.startsWith("!")) v.trim().takeIf { it.length >= 3 }?.let(phrases::add) }
     }
 
     fun scrub(text: String): String {
         var s = Journal.redact(text)
         // Packet dumps (StrictMode's cleartext report): raw bytes hold peers' addresses and the
         // hashes of torrents being looked up, out of reach of every rule below (DG-6).
-        s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
-        for (r in dictionary) s = r.replace(s) { token("privé", it.value) }
-        extraRegex()?.let { r -> s = r.replace(s) { token("privé", it.value) } }
-        s = MAGNET.replace(s) { "magnet:?…" }
-        s = ED2K.replace(s) { "ed2k://…" }
-        s = CONTENT.replace(s) { m -> m.groupValues[1] + "://…" }
-        s = EMAIL.replace(s) { token("email", it.value) }
-        s = URL.replace(s) { m ->
+        // JD-31: each pattern is tried only when the text holds what it needs (same result, a
+        // journal line rarely holds more than one or two of them)
+        if (s.contains("0x")) s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
+        s = phrases.replace(s) { token("privé", it) }
+        s = numbers(links(s))
+        if (s.indexOf('«') >= 0) s = GUILLEMETS.replace(s) { m -> if (isPublic(m.groupValues[1])) m.value else "« " + token("texte", m.groupValues[1]) + " »" }
+        if (s.indexOf('"') >= 0) s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
+        return s
+    }
+
+    /** Links, addresses, e-mail addresses and personal paths. */
+    private fun links(text: String): String {
+        var s = text
+        if (s.contains("magnet:?")) s = MAGNET.replace(s) { "magnet:?…" }
+        if (s.contains("2k://") || s.contains("2K://")) s = ED2K.replace(s) { "ed2k://…" }
+        if (s.contains("content://") || s.contains("file://")) s = CONTENT.replace(s) { m -> m.groupValues[1] + "://…" }
+        if (s.indexOf('@') >= 0) s = EMAIL.replace(s) { token("email", it.value) }
+        if (s.contains("://")) s = URL.replace(s) { m ->
             val host = m.groupValues[2]
             val hostOut = if (IPV4.matches(host) || host.startsWith("[")) host else host.lowercase(Locale.ROOT)
             m.groupValues[1] + "://" + hostOut + m.groupValues[3] + (if (m.groupValues[4].length > 1) "/…" else m.groupValues[4])
         }
-        s = PATH.replace(s) { m -> fileToken(m.value) }
-        s = IPV4.replace(s) { m -> if (m.value in KEEP_IPS) m.value else token("IP", m.value) }
-        s = IPV6.replace(s) { m -> if (isIpv6(m.value) && m.value !in KEEP_IPS) token("IP", m.value.substringBefore('%')) else m.value }
-        s = HEX_HASH.replace(s) { token("empreinte", it.value) }
-        s = B32_HASH.replace(s) { token("empreinte", it.value) }
-        s = CLIENT_ID.replace(s) { m -> m.groupValues[1] + token("ID", m.groupValues[2]) }
-        s = GUILLEMETS.replace(s) { m -> if (isPublic(m.groupValues[1])) m.value else "« " + token("texte", m.groupValues[1]) + " »" }
-        s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
+        if (s.indexOf('/') >= 0) s = PATH.replace(s) { m -> fileToken(m.value) }
+        return s
+    }
+
+    /** IP addresses, hashes and eD2k client ids. */
+    private fun numbers(text: String): String {
+        // what IPV4 replaces, found by hand: its look-behind ran at every character of every line
+        var s = NumberScan.replaceDottedNumbers(text) { v -> if (v in KEEP_IPS) v else token("IP", v) }
+        // only a text that can hold an address [isIpv6] accepts (« :: », or 7 colons): the clock of
+        // every journal line (12:34:56) is not one
+        if (s.contains("::") || s.count { it == ':' } >= IPV6_COLONS) {
+            s = IPV6.replace(s) { m -> if (isIpv6(m.value) && m.value !in KEEP_IPS) token("IP", m.value.substringBefore('%')) else m.value }
+        }
+        if (TextScan.hasRun(s, HASH_MIN, TextScan::isHex)) s = HEX_HASH.replace(s) { token("empreinte", it.value) }
+        if (TextScan.hasRun(s, HASH_MIN, TextScan::isBase32)) s = B32_HASH.replace(s) { token("empreinte", it.value) }
+        if (NumberScan.mayHoldClientId(s)) s = CLIENT_ID.replace(s) { m -> m.groupValues[1] + token("ID", m.groupValues[2]) }
         return s
     }
 
     /** A structured event, private fields first replaced wherever they appear. */
     fun scrub(e: Journal.Event): String {
-        e.fields.forEach { (k, v) -> if (k.startsWith("!")) extra += v.trim() }
+        learn(e)
         val fields = e.fields.entries.joinToString(" ") { (k, v) ->
             if (k.startsWith("!")) "${k.removePrefix("!")}=" + token("privé", v) else "$k=${scrub(v)}"
         }
@@ -114,6 +129,11 @@ class ReportScrubber(
     }
 
     companion object {
+        /** The shortest hash the two hash patterns take (32 characters). */
+        private const val HASH_MIN = 32
+
+        /** The colons of a full IPv6 address, the least [isIpv6] accepts without « :: ». */
+        private const val IPV6_COLONS = 7
         private val KEEP_IPS = setOf("127.0.0.1", "0.0.0.0", "255.255.255.255", "::1")
         private val MAGNET = Regex("magnet:\\?[^\\s\"'<>]*")
         private val ED2K = Regex("(?i)ed2k://\\|[^\\s\"'<>]*")
