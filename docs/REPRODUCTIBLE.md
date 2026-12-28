@@ -48,7 +48,7 @@ Depuis la bascule du cahier PF (PF-A15), l'APK publié sous les noms habituels e
 
 `.github/workflows/reproductibilite.yml` :
 
-- après chaque release, il la recompile avec `scripts/verifier-reproductible.sh` et la compare (résultat dans le [tableau public](https://lillite.github.io/Partage-P2P-Android/reproductible/) et le badge du README, ticket si elle n'est pas reproductible) ;
+- après chaque release, il la recompile avec `scripts/verifier-reproductible.sh` et la compare (résultat dans le [tableau public](https://lillite.github.io/Partage-P2P-Android/reproductible/) et le badge du README, ticket si elle n'est pas reproductible). Quand la version optimisée diffère, le journal dit quelles classes des dex changent et compare les noms raccourcis choisis par R8 avec le `mapping.txt` de la compilation publiée quand il est disponible (artefact gardé 90 jours ; option `--mapping-publie` du script ; ticket #366). Ce diagnostic ne change pas le verdict ;
 - chaque semaine et sur les PR qui touchent la compilation, il compile tout deux fois (Ubuntu 24.04 puis 26.04, autre dossier, autre utilisateur, autre masque de droits, 2 cœurs au lieu de tous) et compare tous les fichiers ;
 - il vérifie la somme de la distribution Gradle.
 
