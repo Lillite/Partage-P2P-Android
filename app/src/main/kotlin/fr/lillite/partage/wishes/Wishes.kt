@@ -13,6 +13,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.search.Series
 import fr.lillite.partage.core.search.Wishlist
 import fr.lillite.partage.i18n.appText
@@ -42,7 +43,7 @@ class Wishes(private val context: Context, dir: File) {
     val shows: StateFlow<List<FollowedShow>> = _shows.asStateFlow()
 
     private fun <T> load(f: File, s: kotlinx.serialization.KSerializer<List<T>>): List<T> = runCatching {
-        fr.lillite.partage.core.security.PrivateStore.readText(f)?.let { json.decodeFromString(s, it) } ?: emptyList()
+        fr.lillite.partage.core.security.PrivateStore.readText(f)?.let { json.decodeStored(s, it, f) } ?: emptyList()
     }.getOrElse { Journal.w(TAG, "${f.name} illisible : ${it.message}"); emptyList() }
 
     private fun <T> save(f: File, s: kotlinx.serialization.KSerializer<List<T>>, list: List<T>) = runCatching {

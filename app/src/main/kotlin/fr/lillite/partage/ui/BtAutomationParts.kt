@@ -244,13 +244,18 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
     val set = setA(vm)
     val state by vm.engines.torrent.automation.collectAsState()
     val scope = rememberCoroutineScope()
-    // the SAM bridge is asked on a background thread (a socket), every 5 s
-    val i2pReady by androidx.compose.runtime.produceState(false, bt.i2pBuiltIn) {
+    // the SAM bridge and the router's own state are asked on a background thread (a socket, a
+    // binder call), every 5 s: the bridge answers within seconds, the tunnels come minutes later
+    val i2p by androidx.compose.runtime.produceState(false to null as String?, bt.i2pBuiltIn) {
         while (bt.i2pBuiltIn) {
-            value = withContext(Dispatchers.IO) { runCatching { vm.engines.i2pReady() }.getOrDefault(false) }
+            value = withContext(Dispatchers.IO) {
+                runCatching { vm.engines.i2pReady() }.getOrDefault(false) to
+                    runCatching { fr.lillite.partage.networks.I2pProgress.text(vm.engines.i2pRouterState()) }.getOrNull()
+            }
             kotlinx.coroutines.delay(5_000)
         }
     }
+    val (i2pReady, i2pProgress) = i2p
     LazyColumn(Modifier.fillMaxSize().testTag("bt-securite")) {
         item {
             OrgTitle(appText(R.string.bt_btautomationparts_pairs_font_prendre))
@@ -305,9 +310,14 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
         item {
             HorizontalDivider()
             OrgTitle(appText(R.string.bt_btautomationparts_routeur_integre))
+            // the bridge answers long before the tunnels exist: « ready » only with them
             OrgNote(
-                if (!bt.i2pBuiltIn) appText(R.string.bt_btautomationparts_coupe) else if (i2pReady) appText(R.string.bt_btautomationparts_pret_pont_sam)
-                else appText(R.string.bt_btautomationparts_demarrage_cours_premier),
+                when {
+                    !bt.i2pBuiltIn -> appText(R.string.bt_btautomationparts_coupe)
+                    i2pProgress != null -> i2pProgress
+                    i2pReady -> appText(R.string.bt_btautomationparts_pret_pont_sam)
+                    else -> appText(R.string.bt_btautomationparts_demarrage_cours_premier)
+                },
             )
         }
         item {

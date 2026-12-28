@@ -1330,7 +1330,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setI2pHttpProxy(value: String) = app.prefs.update { it.copy(i2pHttpProxy = value.trim()) }
 
     /** LD-41: whether a « .i2p » site can be reached now, and how many search sites are on I2P. */
-    fun i2pSearchState(): Pair<Boolean, Int> = app.engines.i2pSearchState()
+    fun i2pSearchState(): Engines.I2pSearchState = app.engines.i2pSearchState()
 
     fun setBlockedWords(words: List<String>) = app.prefs.update { it.copy(blockedWords = words.map { w -> w.trim() }.filter { w -> w.isNotEmpty() }.distinct()) }
     fun setHideFakes(on: Boolean) = app.prefs.update { it.copy(hideFakes = on) }

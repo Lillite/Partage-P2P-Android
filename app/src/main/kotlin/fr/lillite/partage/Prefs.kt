@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import fr.lillite.partage.bittorrent.BtProfile
 import fr.lillite.partage.bittorrent.BtSettings
+import fr.lillite.partage.core.files.decodeKeepingTheRest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -989,7 +990,9 @@ class Prefs(context: Context) {
 
     private fun load(): UserSettings {
         val raw = prefs.getString("v1", null)
-        val saved = raw?.let(::opened)?.let { runCatching { json.decodeFromString<UserSettings>(it) }.getOrNull() }
+        val lost = ArrayList<String>()
+        val saved = raw?.let(::opened)?.let { json.decodeKeepingTheRest(UserSettings.serializer(), it) { path -> lost += path } }
+        if (raw != null && (saved == null || lost.isNotEmpty())) keepDamaged(raw, lost)
         // OA-41: a stored file that cannot be read is not a new installation (every setting stays in sight)
         val settings = migrate(saved ?: if (raw != null) UserSettings() else freshSettings())
         // The one-time moves to the new defaults are written back at once, so the stored file
@@ -997,6 +1000,17 @@ class Prefs(context: Context) {
         // Secrets still in clear (saved before DG-13) are sealed the same way.
         if (saved != null && (settings != saved || (sealer != null && raw != null && fr.lillite.partage.core.SealedFields.hasPlain(raw)))) store(settings)
         return settings
+    }
+
+    /** The document as it was, kept beside (never erased by the app) before the readable part is written over it. */
+    private fun keepDamaged(raw: String, lost: List<String>) {
+        // sealed whole: it may hold secrets written in clear by an old version
+        val kept = runCatching { "scelle:" + java.util.Base64.getEncoder().encodeToString(sealer!!.seal(raw.toByteArray())) }.getOrDefault(raw)
+        // the first damaged document is never written over by a later one
+        prefs.edit { putString(if (prefs.contains("v1-abime")) "v1-abime-dernier" else "v1-abime", kept) }
+        fr.lillite.partage.core.Journal.anomaly("réglages abîmés", "reglages",
+            if (lost.isEmpty()) "Les réglages enregistrés ne se lisent plus : valeurs par défaut, l'ancien document est gardé"
+            else "Réglage(s) illisible(s) remis à leur valeur par défaut (${lost.joinToString()}) : tous les autres sont gardés", keyPrivate = false)
     }
 
     /** The stored document with its sealed secrets opened (DG-13); plain values pass as they are. */
