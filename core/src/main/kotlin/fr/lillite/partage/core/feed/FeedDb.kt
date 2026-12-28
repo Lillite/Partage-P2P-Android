@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -355,9 +356,8 @@ internal class FeedDb private constructor(
         try {
             reader.execSQL("PRAGMA busy_timeout = 5000")
             reader.execSQL("BEGIN")
-            val out = Json { encodeDefaults = false }
             val items = reader.prepare("SELECT $ITEM_COLUMNS FROM items ORDER BY id").use { s ->
-                writeAtMost(log, maxBytes) { if (s.step()) out.encodeToString(FeedItem.serializer(), item(s)) else null }
+                writeAtMost(log, maxBytes) { if (s.step()) LOG_OUT.encodeToString(FeedItem.serializer(), item(s)) else null }
             }
             val known = items && reader.prepare("SELECT key FROM known").use { s ->
                 writeAtMost(knownLog, maxBytes) { if (s.step()) s.getText(0) else null }
@@ -596,6 +596,7 @@ internal class FeedDb private constructor(
         private const val FALLBACK_LOG = "repli"
 
         private val LOG_JSON = Json { ignoreUnknownKeys = true }
+        private val LOG_OUT = Json { encodeDefaults = false }
 
         /** The log of an earlier version is kept this long after its conversion (an older version installed over it finds it). */
         private const val LOG_KEPT_MS = 7 * FeedStore.DAY_MS
@@ -692,7 +693,7 @@ internal class FeedDb private constructor(
             val last = runCatching { failed.readText().split(' ') }.getOrNull()?.takeIf { it.size == 2 && it[0] == mark }
             if (last != null && now - (last[1].toLongOrNull() ?: 0L) < FeedStore.DAY_MS) return false
             val done = runCatching { convert(log, knownLog, base, now) }.getOrDefault(false)
-            if (done) failed.delete() else runCatching { failed.writeText("$mark $now") }
+            if (done) failed.delete() else runCatching { failed.writeTextAtomically("$mark $now", sync = false) }
             return done
         }
 
@@ -713,7 +714,7 @@ internal class FeedDb private constructor(
                 val complete = try {
                     schema(db)
                     db.execSQL("PRAGMA user_version = $DERIVED_VERSION")
-                    Converter(db, Json { ignoreUnknownKeys = true }, merging = false).use { it.copy(log, 0L, knownLog) }
+                    Converter(db, LOG_JSON, merging = false).use { it.copy(log, 0L, knownLog) }
                     markLogs(db, MAIN_LOG, log, knownLog, now)
                     // checked: every key of the log is in the base
                     val all = !log.exists() || everyKeyIn(log, db)
