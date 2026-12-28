@@ -464,7 +464,7 @@ object Journal {
         // « », hidden in a report (it may name a torrent already removed, that nothing else knows). As a
         // private key, it was hidden in the very lines it came from too.
         val number = synchronized(repeats) { repeatNumbers.getOrPut(sig) { repeatNumbers.size + 1 } }
-        val quoted = sig.replace('«', '"').replace('»', '"').replace('\n', ' ')
+        val quoted = sig.replace('«', '"').replace('»', '"').replace('\n', ' ').replace('\r', ' ')
         anomaly("erreurs répétées", "$tag n°$number", "$tag, erreur n°$number : « $quoted » est revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)})", keyPrivate = false)
     }
 
