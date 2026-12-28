@@ -2262,7 +2262,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val metClients get() = engines.ed2k.metClients.clients
     val ircState: kotlinx.coroutines.flow.StateFlow<fr.lillite.partage.ed2k.IrcState> get() = engines.irc.state
     fun ircReconnect() { background { engines.applyEmuleIrc(force = true) } }
-    fun ircDisconnect() { background { engines.irc.disconnect() } }
+    fun ircDisconnect() { background { engines.leaveEmuleIrc() } }
     fun ircSay(target: String, text: String) { background { engines.irc.say(target, text) } }
     fun ircJoin(channel: String) { background { engines.irc.join(channel) } }
     fun ircPart(name: String) { background { engines.irc.part(name) } }

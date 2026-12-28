@@ -802,7 +802,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (killStoppedBt) {
                 killStoppedBt = false
                 startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
-                if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+                scope.launch(Dispatchers.IO) {
+                    // under the lock and asked again: the VPN may fall, or everything be stopped, meanwhile
+                    synchronized(this@Engines) {
+                        if (started && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                    }
+                }
             }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
@@ -2206,14 +2211,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     @Synchronized private fun emuleIrcNow(force: Boolean) {
         val reachable = started && link != Link.NONE && killSwitchReason() == null
+        if (force || !prefs.settings.value.emule.ircEnabled) ircLeft = false
         if (!prefs.settings.value.emule.ircEnabled || !reachable) {
             if (ircApplied != null) { irc.disconnect(); ircApplied = null }
             return
         }
         val c = ircConfig()
-        if (!force && c == ircApplied) return
+        if (ircLeft || (!force && c == ircApplied)) return
         ircApplied = c
-        scope.launch(Dispatchers.IO) { irc.connect(c) }
+        irc.connect(c) // under the lock: a switch off right after must find it (it only starts a thread)
+    }
+
+    /** « Quitter » of the chat: it stays away, link or VPN lost and back included, until asked for again. */
+    @Volatile private var ircLeft = false
+
+    fun leaveEmuleIrc() {
+        ircLeft = true
+        irc.disconnect()
     }
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null

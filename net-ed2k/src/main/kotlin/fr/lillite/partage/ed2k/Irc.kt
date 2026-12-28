@@ -105,7 +105,8 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
             while (socket === s) {
                 val line = reader.readLine() ?: break
                 if (line.length > 4096) continue
-                runCatching { handle(line) }.onFailure { Journal.d(TAG, "Ligne IRC ignorée : ${it.message}") }
+                // a line read just before the end must not say « connected » again, nor speak for the next connection
+                runCatching { synchronized(this) { if (socket === s) handle(line) } }.onFailure { Journal.d(TAG, "Ligne IRC ignorée : ${it.message}") }
             }
         } catch (e: Exception) {
             if (socket === mine) _state.value = _state.value.copy(error = e.message ?: e.javaClass.simpleName)

@@ -24,7 +24,22 @@ class ChatIrcEmuleTest {
     }
 
     @Test
-    fun leChatSeConnecteEtSeCoupeAvecSonInterrupteur() {
+    fun allumePuisCoupeAussitotLeChatNeRestePasConnecte() {
+        preparer()
+        app.prefs.update { it.copy(emule = it.emule.copy(ircEnabled = true)) }
+        app.engines.applySettings()
+        app.prefs.update { it.copy(emule = it.emule.copy(ircEnabled = false)) }
+        app.engines.applySettings()
+        serveur.soTimeout = 5_000
+        // jamais connecté, ou connecté puis fermé : dans les deux cas rien ne reste ouvert
+        runCatching { serveur.accept() }.getOrNull()?.use { client ->
+            client.soTimeout = 30_000
+            val lignes = client.getInputStream().bufferedReader()
+            generateSequence { lignes.readLine() }.forEach { _ -> }
+        }
+    }
+
+    private fun preparer() {
         app.engines.stop()
         app.prefs.update {
             it.copy(
@@ -33,6 +48,11 @@ class ChatIrcEmuleTest {
             )
         }
         app.engines.start()
+    }
+
+    @Test
+    fun leChatSeConnecteEtSeCoupeAvecSonInterrupteur() {
+        preparer()
 
         app.prefs.update { it.copy(emule = it.emule.copy(ircEnabled = true)) }
         app.engines.applySettings()
