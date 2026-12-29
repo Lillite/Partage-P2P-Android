@@ -183,8 +183,12 @@ class QbtAddModel(application: Application) : AndroidViewModel(application) {
 
     fun confirm() {
         val ask = _pending.value as? Pending.Ask ?: return
-        store.install(ask.candidate)
-        _pending.value = null
+        // a phone that is full says so in the window, like any other refusal
+        _pending.value = runCatching { store.install(ask.candidate) }.fold({ null }, {
+            // loaded to be shown, not installed: it leaves Python, as when the window is closed
+            store.extension.reset()
+            Pending.Refused(it)
+        })
     }
 
     /** Closed without installing: the check in progress stops; a plugin already loaded to be shown leaves Python. */

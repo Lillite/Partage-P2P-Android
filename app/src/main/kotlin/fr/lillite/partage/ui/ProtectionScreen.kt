@@ -173,16 +173,25 @@ private fun WebUiSecurity(vm: MainViewModel, scope: kotlinx.coroutines.Coroutine
     var shown by remember { mutableStateOf<String?>(null) }
     var hasSecret by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { hasSecret = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.webUiTotpSecret() != null } }
+
+    // the code is asked at sign-in only once its key is written
+    fun newSecret(then: () -> Unit) {
+        scope.launch {
+            shown = vm.newWebUiTotpSecret() ?: return@launch
+            hasSecret = true
+            then()
+        }
+    }
     ProtToggle(
         appText(R.string.diag_protectionscreen_code_usage_unique),
         appText(R.string.diag_protectionscreen_plus_mot_passe),
         s.webUiTotp,
     ) { v ->
-        if (v && !hasSecret) scope.launch { shown = vm.newWebUiTotpSecret(); hasSecret = true; vm.update { it.copy(webUiTotp = true) } }
+        if (v && !hasSecret) newSecret { vm.update { it.copy(webUiTotp = true) } }
         else vm.update { it.copy(webUiTotp = v) }
     }
     if (s.webUiTotp) {
-        TextButton({ scope.launch { shown = vm.newWebUiTotpSecret(); hasSecret = true } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.diag_protectionscreen_nouvelle_cle_ancienne)) }
+        TextButton({ newSecret {} }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.diag_protectionscreen_nouvelle_cle_ancienne)) }
     }
     ProtToggle(appText(R.string.diag_protectionscreen_alerte_telephone), appText(R.string.diag_protectionscreen_notification_chaque_connexion), s.webUiLoginAlert) { v -> vm.update { it.copy(webUiLoginAlert = v) } }
     LoginLogPart(vm)

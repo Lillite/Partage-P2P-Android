@@ -160,10 +160,12 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     private suspend fun fetchAndWrite(id: String): Boolean {
         val text = runCatching { fetchDefinition(id) }.getOrNull() ?: return false
         if (runCatching { CardigannDefinition.parse(text) }.isFailure) return false
-        defsDir.mkdirs()
-        File(defsDir, "$id.yml").writeTextAtomically(text)
+        val written = runCatching {
+            defsDir.mkdirs()
+            File(defsDir, "$id.yml").writeTextAtomically(text)
+        }.onFailure { Journal.w("Sites", "Définition $id non enregistrée : ${it.javaClass.simpleName}") }
         parsed.remove(id)
-        return true
+        return written.isSuccess
     }
 
     private val _fetched = MutableStateFlow(0)

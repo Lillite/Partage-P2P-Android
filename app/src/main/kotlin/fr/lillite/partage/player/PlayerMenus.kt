@@ -412,7 +412,9 @@ internal fun SheetDialog(item: PlayItem, player: ExoPlayer?, close: () -> Unit) 
             } else {
                 Row {
                     TextButton({ save.launch(ContactSheet.fileName(item.title)) }) { Text(stringResource(R.string.lecteur_enregistrer)) }
-                    TextButton({ scope.launch { share(context, b, item.title) } }) { Text(stringResource(R.string.lecteur_partager)) }
+                    TextButton({
+                        scope.launch { runCatching { share(context, b, item.title) }.onFailure { failed = it.message ?: it.javaClass.simpleName } }
+                    }) { Text(stringResource(R.string.lecteur_partager)) }
                 }
             }
         },

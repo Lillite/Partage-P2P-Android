@@ -1,0 +1,6 @@
+## 2026-12-28
+# eMule friends and contacts, IRC announces, film databases
+- eMule friends: a friend added while the list was being updated no longer disappears
+- Film, series and anime databases: an update that is interrupted no longer leaves an unfinished file on the phone
+- eMule: a contact that hangs up just as the link is being set up can no longer crash the app
+- IRC announces: after a cut, the app reconnects within 30 seconds again instead of waiting up to 10 minutes

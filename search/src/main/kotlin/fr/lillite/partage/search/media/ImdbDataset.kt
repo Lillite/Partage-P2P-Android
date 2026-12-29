@@ -45,10 +45,10 @@ class ImdbDataset(
     suspend fun refresh(force: Boolean = false): Boolean = lock.withLock {
         if (!force && !needsRefresh()) return@withLock false
         val raw = File(dir, "title.basics.tsv.gz")
+        val tmp = File(dir, "imdb-titres.tsv.gz.part")
         try {
             Http.download(client, url, raw, mapOf("User-Agent" to APP_UA), maxBytes = 2L shl 30)
             withContext(Dispatchers.IO) {
-                val tmp = File(dir, "imdb-titres.tsv.gz.part")
                 GZIPInputStream(raw.inputStream(), 1 shl 16).bufferedReader().use { input ->
                     GZIPOutputStream(tmp.outputStream().buffered()).bufferedWriter().use { out -> shrink(input) { out.write(it); out.newLine() } }
                 }
@@ -58,6 +58,7 @@ class ImdbDataset(
             true
         } finally {
             raw.delete()
+            tmp.delete()
         }
     }
 

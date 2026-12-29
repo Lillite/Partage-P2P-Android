@@ -84,10 +84,6 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
             delay(IRC_REFRESH_MS)
         }
     }
-    val changed: () -> Unit = {
-        scope.launch(Dispatchers.IO) { engines.applyIrc() }
-        tick++
-    }
     val badFile = stringResource(R.string.irc_annonces_fichier_illisible)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -111,19 +107,23 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
     val l = logOf?.let { id -> feeds.firstOrNull { it.id == id } }
     when {
         e != null -> IrcFeedEditor(e, onBack = { editing = null }, onSave = { f ->
-            scope.launch(Dispatchers.IO) {
-                engines.ircStore.save(f)
-                engines.applyIrc()
+            scope.launch {
+                vm.saving {
+                    engines.ircStore.save(f)
+                    engines.applyIrc()
+                }
+                tick++
             }
             editing = null
-            tick++
         }, onDelete = {
-            scope.launch(Dispatchers.IO) {
-                engines.ircStore.remove(e.id)
-                engines.applyIrc()
+            scope.launch {
+                vm.saving {
+                    engines.ircStore.remove(e.id)
+                    engines.applyIrc()
+                }
+                tick++
             }
             editing = null
-            tick++
         })
 
         l != null -> IrcFeedLog(engines.ircAnnounces, l) { logOf = null }
@@ -138,11 +138,13 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
             }
             items(feeds, key = { it.id }) { f ->
                 IrcFeedCard(f, states[f.id], onSwitch = { on ->
-                    scope.launch(Dispatchers.IO) {
-                        engines.ircStore.save(f.copy(enabled = on))
-                        engines.applyIrc()
+                    scope.launch {
+                        vm.saving {
+                            engines.ircStore.save(f.copy(enabled = on))
+                            engines.applyIrc()
+                        }
+                        tick++
                     }
-                    changed()
                 }, onEdit = { editing = f.id }, onLog = { logOf = f.id })
             }
         }

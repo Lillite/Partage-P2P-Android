@@ -1594,13 +1594,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val c = chatOf(room) ?: return false
         val name = VuzeI2pChat.nameOf(room)
         if (!c.open(name)) return false
-        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) keepRooms { join(room) }
         return true
     }
 
     fun leaveChat(room: String) {
-        chatStore.leave(room)
+        keepRooms { leave(room) }
         chatOf(room)?.close(VuzeI2pChat.nameOf(room))
+    }
+
+    /** The room opens or closes even when the list of rooms cannot be written (phone full, key store unavailable). */
+    private fun keepRooms(change: fr.lillite.partage.chat.BtChatStore.() -> Unit) {
+        runCatching { chatStore.change() }.onFailure { Journal.w("BitTorrent", "Chat BiglyBT : liste des salons non enregistrée", it) }
     }
 
     // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----
@@ -2368,8 +2373,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val secret = fr.lillite.partage.core.security.Totp.newSecret()
         val tmp = File(context.filesDir, "webui-totp.bin.tmp")
         tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
-        if (!tmp.renameTo(totpFile)) { totpFile.delete(); tmp.renameTo(totpFile) }
-        applyWebUi()
+        if (!tmp.renameTo(totpFile)) { totpFile.delete(); if (!tmp.renameTo(totpFile)) throw java.io.IOException(totpFile.name) }
+        // the new key is written: it is shown whatever the server does next
+        runCatching { applyWebUi() }.onFailure { Journal.w("Interface web", "Nouvelle clé non prise en compte tout de suite", it) }
         return secret
     }
 

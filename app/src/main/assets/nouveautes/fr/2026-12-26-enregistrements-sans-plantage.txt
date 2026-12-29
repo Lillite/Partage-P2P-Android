@@ -1,0 +1,4 @@
+## 2026-12-26
+# Téléphone plein : l'appli ne se ferme plus
+- Quand un enregistrement est impossible (téléphone plein, coffre des clés d'Android indisponible), l'appli l'écrit en bas de l'écran au lieu de se fermer : annonces IRC, chat BiglyBT, clés et certificat de l'interface web, code à usage unique, mot de passe des sauvegardes, code des commandes externes, liens de partage, extensions de recherche
+- Flux RSS : un fichier de flux et de règles abîmé est mis de côté au lieu d'être remplacé par une liste vide

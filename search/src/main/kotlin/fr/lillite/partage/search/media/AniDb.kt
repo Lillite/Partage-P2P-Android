@@ -10,10 +10,15 @@ import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.normalize
 import fr.lillite.partage.search.Http
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.io.IOException
@@ -50,6 +55,10 @@ class AniDbTitles(
     private val file get() = File(dir, "anime-titles.xml.gz")
     private val attempt get() = File(dir, "anime-titles.essai")
     private val lock = Mutex()
+
+    /** The one try of the day outlives the search that began it: a search given up must not lose it until tomorrow. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var fetching: Deferred<Result<Long>>? = null
     @Volatile private var loaded: Pair<Long, List<Anime>>? = null
 
     /** The titles file, fetched again only when old enough and not tried in the last 24 hours. */
@@ -57,15 +66,26 @@ class AniDbTitles(
         val f = file
         val age = if (f.exists()) now() - f.lastModified() else Long.MAX_VALUE
         val lastTry = attempt.takeIf { it.exists() }?.readText()?.trim()?.toLongOrNull() ?: 0L
-        if (age > REFRESH_MS && now() - lastTry > RETRY_MS) {
-            withContext(Dispatchers.IO) { attempt.writeTextAtomically(now().toString()) }
-            runCatching { Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20) }
-                .onSuccess { f.setLastModified(now()) }
-                .onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
+        val due = fetching == null && age > REFRESH_MS && now() - lastTry > RETRY_MS
+        if (due) {
+            fetching = scope.async {
+                runCatching {
+                    attempt.writeTextAtomically(now().toString())
+                    Http.download(client, url, f, mapOf("User-Agent" to APP_UA), maxBytes = 64L shl 20)
+                }.onSuccess { f.setLastModified(now()) }
+            }
         }
-        loaded?.let { (stamp, list) -> if (stamp == f.lastModified()) return@withLock list }
+        fetching?.let { running ->
+            // with an old copy at hand, the update is waited for once (by the search that began it), and not for long
+            val done = if (f.exists()) withTimeoutOrNull(if (due) UPDATE_WAIT_MS else 1) { running.await() } else running.await()
+            if (done != null) fetching = null
+            done?.onFailure { if (!f.exists()) throw IOException(Texts.get("search.anidb.listDown", it.message)) }
+        }
+        // read before the file: an update arriving meanwhile is seen at the next search
+        val stamp = f.lastModified()
+        loaded?.let { (of, list) -> if (of == stamp) return@withLock list }
         val list = withContext(Dispatchers.IO) { GZIPInputStream(f.inputStream()).bufferedReader().use { parseTitles(it.readText()) } }
-        loaded = f.lastModified() to list
+        loaded = stamp to list
         list
     }
 
@@ -112,6 +132,7 @@ class AniDbTitles(
     companion object {
         const val REFRESH_MS = 36L * 3600 * 1000
         const val RETRY_MS = 24L * 3600 * 1000
+        private const val UPDATE_WAIT_MS = 10_000L
         private val ANIME = Regex("<anime aid=\"(\\d+)\">")
         private val TITLE = Regex("<title(?=[^>]*)([^>]*)>([^<]*)</title>")
         private val LANG = Regex("xml:lang=\"([^\"]+)\"")

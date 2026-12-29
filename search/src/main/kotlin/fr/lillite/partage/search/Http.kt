@@ -1,7 +1,12 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.i18n.Texts
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -140,25 +145,20 @@ object Http {
             // A data dump takes minutes: no limit on the whole call, only on each read; cancelled with the caller.
             val big = client.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
             val call = big.newCall(b.build())
-            val job = coroutineContext[kotlinx.coroutines.Job]
-            val handle = job?.invokeOnCompletion { if (it != null) call.cancel() }
-            try { call.execute().use { r ->
-                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                target.parentFile?.mkdirs()
-                val tmp = java.io.File(target.path + ".part")
-                var n = 0L
-                r.body.byteStream().use { input -> tmp.outputStream().buffered().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val k = input.read(buf); if (k < 0) break
-                        n += k
-                        if (n > maxBytes) { tmp.delete(); throw IOException(Texts.get("search.http.fichierTropVolumineux")) }
-                        out.write(buf, 0, k)
-                    }
-                } }
-                if (!tmp.renameTo(target)) { target.delete(); if (!tmp.renameTo(target)) throw IOException(Texts.get("search.http.impossibleEnregistrer", target.name)) }
-                n
-            } } finally { handle?.dispose() }
+            val tmp = java.io.File(target.path + ".part")
+            coroutineScope {
+                // reading blocks its thread: something else has to cut the connection when the caller gives up
+                val stop = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+                try {
+                    call.execute().use { r -> BigDownload.save(r, tmp, target, maxBytes) }
+                } catch (e: IOException) {
+                    ensureActive() // cut by the caller giving up: a cancellation, not a failure of the network
+                    throw e
+                } finally {
+                    stop.cancel()
+                    tmp.delete()
+                }
+            }
         }
 
     suspend fun postJson(client: OkHttpClient, url: String, json: String): String =
