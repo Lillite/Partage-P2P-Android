@@ -51,3 +51,32 @@ updates:
     groups:
       playwright:
         patterns: ["playwright*"]
+  # Tests de l'interface web de télécommande (Playwright, axe-core) : outils de test seulement.
+  - package-ecosystem: npm
+    directory: /net-bittorrent/webui-tests
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 7
+    groups:
+      webui-tests:
+        patterns: ["*"]
+  # Image de l'environnement figé (reproductible/Dockerfile), épinglée par son empreinte : les
+  # correctifs du JDK arrivent ici, jamais fusionnés seuls (dependabot-auto.yml : ils changent l'APK publié). Le passage à un autre JDK (21 -> 25) n'est pas proposé ici,
+  # car il change l'APK publié : le robot « Veille moteur natif » ouvre un ticket pour le faire à part.
+  # Les paquets Python des tests Tribler (net-tribler/interop/requirements*.txt) ne sont pas suivis
+  # par Dependabot : ils sont figés sur le commit de Tribler testé (tribler, triblerCommit de
+  # gradle/libs.versions.toml), que la même veille surveille.
+  - package-ecosystem: docker
+    directory: /reproductible
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 3  # zizmor: ignore[dependabot-cooldown] 3 j choisis par le mainteneur (voir plus haut)
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
