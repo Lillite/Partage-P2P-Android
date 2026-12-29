@@ -551,7 +551,8 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   sans s'appeler lui-même). Le lecteur refuse une imbrication de plus de 64 niveaux (les messages
   DHT en ont au plus 4), rend une erreur au lieu de planter sur une entrée tronquée, contrôle les
   nombres et les longueurs (`checked_mul`, erreur « Number too large ») et ne réserve jamais plus
-  de 4 096 octets d'avance.
+  de 4 096 octets d'avance. Il prend `num-traits` 0.2 au lieu de 0.1 (la 0.1.43 n'était plus
+  qu'un renvoi vers la 0.2, que le moteur tirait déjà : une caisse de moins, même code).
 - **Vérification.** `cargo test -p bencode`, en debug et en version optimisée (47 tests
   d'origine : 27 du lecteur en flux, 20 d'écriture et de lecture ; 7 tests à nous dans
   `native/bencode/tests/partage.rs` : mêmes octets que le 0.1.16 d'origine, relecture, 64 niveaux

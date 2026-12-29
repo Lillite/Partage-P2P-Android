@@ -488,7 +488,7 @@ jobs:
       - name: Circuits, sorties, recherche par un circuit et téléchargement anonyme
         run: |
           # shellcheck disable=SC2086 # plusieurs propriétés -D, séparées exprès
-          ./gradlew :net-tribler:test --tests '*TunnelInteropTest*' --tests '*TunnelSearchTest*' $PROPRIETES
+          ./gradlew :net-tribler:test --tests '*TunnelInteropTest*' --tests '*TunnelSearchTest*' --tests '*NativeTunnelsJniTest*' $PROPRIETES
           # shellcheck disable=SC2086
           ./gradlew :net-bittorrent:testDebugUnitTest --tests '*AnonymousDownloadTest*' $PROPRIETES
       - name: Résultats

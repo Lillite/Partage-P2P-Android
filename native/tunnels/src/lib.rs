@@ -17,11 +17,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 extern crate _rust as ipv8_rust_tunnels;
 
 use arc_swap::{ArcSwap, ArcSwapOption};
-use jni::objects::{
-    GlobalRef, JByteArray, JClass, JIntArray, JObject, JObjectArray, JString, JValue,
-};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
-use jni::{JNIEnv, JavaVM};
+use jni::errors::ThrowRuntimeExAndDefault;
+use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString, JValue};
+use jni::refs::Global;
+use jni::strings::JNIString;
+use jni::sys::{jboolean, jint, jlong, JNI_FALSE, JNI_TRUE};
+use jni::{jni_sig, jni_str, Env, EnvUnowned, JavaVM};
 use tokio::runtime::Runtime;
 
 use ipv8_rust_tunnels::community::hiddenservices::E2ECallback;
@@ -54,7 +55,7 @@ struct Node {
     /// Address of the node's own socket: the exit sockets bind to the same interface (never another one).
     local_ip: std::net::IpAddr,
     /// The Kotlin object that receives the packets (kept alive while the node is open).
-    _receiver: GlobalRef,
+    _receiver: Receiver,
 }
 
 static VM: OnceLock<JavaVM> = OnceLock::new();
@@ -68,28 +69,37 @@ fn init_logging() {
         .try_init();
 }
 
-/// Runs [f], turning a panic into [fallback] (and a Java exception where the env allows it).
-fn guarded<T>(
-    env: &mut JNIEnv,
+/// Runs [f], turning an error or a panic into [fallback] and an IllegalStateException (unless a
+/// Java exception is already pending: throwing on top of it is undefined). jni 0.22's own guard
+/// (with_env + ThrowRuntimeExAndDefault) only acts if this handling itself fails.
+fn guarded<'local, T: Default>(
+    unowned: &mut EnvUnowned<'local>,
     fallback: T,
-    f: impl FnOnce(&mut JNIEnv) -> Result<T, String>,
+    f: impl FnOnce(&mut Env<'local>) -> Result<T, String>,
 ) -> T {
-    match catch_unwind(AssertUnwindSafe(|| f(env))) {
-        Ok(Ok(v)) => v,
-        // a Java exception already pending (from a JNI call) is kept: throwing on top of it is undefined
-        Ok(Err(_)) | Err(_) if env.exception_check().unwrap_or(true) => fallback,
-        Ok(Err(e)) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", e);
-            fallback
-        }
-        Err(_) => {
-            let _ = env.throw_new(
-                "java/lang/IllegalStateException",
-                "panique dans le moteur des tunnels",
-            );
-            fallback
-        }
-    }
+    unowned
+        .with_env(|env| -> jni::errors::Result<T> {
+            let outcome = catch_unwind(AssertUnwindSafe(|| f(env)));
+            Ok(match outcome {
+                Ok(Ok(v)) => v,
+                Ok(Err(_)) | Err(_) if env.exception_check() => fallback,
+                Ok(Err(e)) => {
+                    let _ = env.throw_new(
+                        jni_str!("java/lang/IllegalStateException"),
+                        JNIString::from(e),
+                    );
+                    fallback
+                }
+                Err(_) => {
+                    let _ = env.throw_new(
+                        jni_str!("java/lang/IllegalStateException"),
+                        jni_str!("panique dans le moteur des tunnels"),
+                    );
+                    fallback
+                }
+            })
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 fn node<'a>(handle: jlong) -> Result<&'a Node, String> {
@@ -101,8 +111,8 @@ fn node<'a>(handle: jlong) -> Result<&'a Node, String> {
     Ok(unsafe { &*(handle as *const Node) })
 }
 
-fn address(env: &mut JNIEnv, ip: &JString, port: jint) -> Result<SocketAddr, String> {
-    let ip: String = env.get_string(ip).map_err(|e| e.to_string())?.into();
+fn address(env: &Env, ip: &JString, port: jint) -> Result<SocketAddr, String> {
+    let ip: String = ip.try_to_string(env).map_err(|e| e.to_string())?;
     let ip: IpAddr = ip
         .parse()
         .map_err(|e: std::net::AddrParseError| e.to_string())?;
@@ -113,12 +123,12 @@ fn address(env: &mut JNIEnv, ip: &JString, port: jint) -> Result<SocketAddr, Str
 /// Opens the UDP socket on [ip]:[port] (0: any free port). Packets the tunnels do not take go to
 /// `receiver.onPacket(String ip, int port, byte[] data)`, on a thread of the engine.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_open(
-    mut env: JNIEnv,
-    _class: JClass,
-    ip: JString,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_open<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    ip: JString<'local>,
     port: jint,
-    receiver: JObject,
+    receiver: JObject<'local>,
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         let addr = address(env, &ip, port)?;
@@ -132,11 +142,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_ope
  */
 #[cfg(unix)]
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_openFd(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_openFd<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     fd: jint,
-    receiver: JObject,
+    receiver: JObject<'local>,
 ) -> jlong {
     guarded(&mut env, 0, |env| {
         if fd < 0 {
@@ -154,14 +164,18 @@ enum Opened {
     Socket(std::net::UdpSocket),
 }
 
-fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlong, String> {
+/// The Kotlin receiver, kept alive by a global reference shared by the packet and seeder callbacks
+/// (jni 0.22's Global is not Clone).
+type Receiver = Arc<Global<JObject<'static>>>;
+
+fn open_node(env: &mut Env, receiver: &JObject, opened: Opened) -> Result<jlong, String> {
     {
         init_logging();
         if VM.get().is_none() {
             let vm = env.get_java_vm().map_err(|e| e.to_string())?;
             let _ = VM.set(vm);
         }
-        let receiver = env.new_global_ref(receiver).map_err(|e| e.to_string())?;
+        let receiver: Receiver = Arc::new(env.new_global_ref(receiver).map_err(|e| e.to_string())?);
         // Every IPv8 packet (py-ipv8 prefixes start with 0x00 0x02: version 2) that no Rust community
         // takes goes to Kotlin: Content Discovery and the walk share this socket (LH-3, LH-13).
         let settings = Arc::new(ArcSwap::from_pointee(EndpointSettings {
@@ -246,28 +260,27 @@ fn open_node(env: &mut JNIEnv, receiver: &JObject, opened: Opened) -> Result<jlo
 
 /// A hidden seeder reached by an end-to-end circuit: `receiver.onSeeder(byte[] infohash, String ip, int port)`,
 /// where ip:port is the circuit's virtual address that libtorrent dials through our SOCKS5 server.
-fn e2e_callback(target: GlobalRef) -> E2ECallback {
+fn e2e_callback(target: Receiver) -> E2ECallback {
     E2ECallback::Rust(Arc::new(
         move |infohash: [u8; 20], ip: IpAddr, port: u16| {
             let vm = VM.get().ok_or_else(|| "machine Java absente".to_string())?;
-            let mut env = vm
-                .attach_current_thread_as_daemon()
-                .map_err(|e| e.to_string())?;
-            env.with_local_frame(8, |env| -> jni::errors::Result<()> {
+            // permanent attachment (jni 0.22 has no daemon attachments), local references freed
+            // with the frame this call pushes
+            vm.attach_current_thread(|env| -> jni::errors::Result<()> {
                 let ih = env.byte_array_from_slice(&infohash)?;
                 let text = env.new_string(ip.to_string())?;
                 let r = env.call_method(
-                    target.as_obj(),
-                    "onSeeder",
-                    "([BLjava/lang/String;I)V",
+                    &**target,
+                    jni_str!("onSeeder"),
+                    jni_sig!("([BLjava/lang/String;I)V"),
                     &[
                         JValue::Object(&ih),
                         JValue::Object(&text),
                         JValue::Int(port as jint),
                     ],
                 );
-                if r.is_err() || env.exception_check().unwrap_or(false) {
-                    let _ = env.exception_clear();
+                if r.is_err() || env.exception_check() {
+                    env.exception_clear();
                 }
                 Ok(())
             })
@@ -277,35 +290,32 @@ fn e2e_callback(target: GlobalRef) -> E2ECallback {
 }
 
 /// A packet for Kotlin: attached to the JVM once per engine thread (kept attached).
-fn deliver(target: &GlobalRef, from: SocketAddr, data: &[u8]) {
+fn deliver(target: &Receiver, from: SocketAddr, data: &[u8]) {
     let Some(vm) = VM.get() else { return };
-    let Ok(mut env) = vm.attach_current_thread_as_daemon() else {
-        return;
-    };
-    let _ = env.with_local_frame(8, |env| -> jni::errors::Result<()> {
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
         let ip = env.new_string(from.ip().to_canonical().to_string())?;
         let bytes = env.byte_array_from_slice(data)?;
         let r = env.call_method(
-            target.as_obj(),
-            "onPacket",
-            "(Ljava/lang/String;I[B)V",
+            &***target,
+            jni_str!("onPacket"),
+            jni_sig!("(Ljava/lang/String;I[B)V"),
             &[
                 JValue::Object(&ip),
                 JValue::Int(from.port() as jint),
                 JValue::Object(&bytes),
             ],
         );
-        if r.is_err() || env.exception_check().unwrap_or(false) {
-            let _ = env.exception_clear();
+        if r.is_err() || env.exception_check() {
+            env.exception_clear();
         }
         Ok(())
     });
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_localPort(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_localPort<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
 ) -> jint {
     guarded(&mut env, -1, |_| {
@@ -315,13 +325,13 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_loc
 
 /// Sends one datagram (the discovery of the communities, written by Kotlin).
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_send(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_send<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    ip: JString,
+    ip: JString<'local>,
     port: jint,
-    data: JByteArray,
+    data: JByteArray<'local>,
 ) -> jboolean {
     guarded(&mut env, JNI_FALSE, |env| {
         let n = node(handle)?;
@@ -344,11 +354,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sen
 /// [flags]: what we offer to others (PeerFlag bits; 0 by default: neither relay nor exit).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_start(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_start<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    key: JByteArray,
+    key: JByteArray<'local>,
     prefix: JByteArray,
     min_circuits: jint,
     max_circuits: jint,
@@ -415,9 +425,9 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
 /// LH-16: what we do for others, changed while running (relay only on Wi-Fi and charging, the rate
 /// ceiling…): with no flag, a CREATE from another peer is ignored by the engine itself.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setFlags(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setFlags<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
     flags: jint,
 ) {
@@ -453,23 +463,25 @@ fn community(handle: jlong) -> Result<Arc<TunnelCommunity>, String> {
 
 /// The peers of the tunnel community, as the discovery knows them (replaces the previous list).
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setPeers(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setPeers<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    ips: JObjectArray,
-    ports: JIntArray,
-    keys: JObjectArray,
-    flags: JIntArray,
+    ips: JObjectArray<'local, JString<'local>>,
+    ports: JIntArray<'local>,
+    keys: JObjectArray<'local, JByteArray<'local>>,
+    flags: JIntArray<'local>,
 ) -> jint {
     guarded(&mut env, -1, |env| {
         let c = community(handle)?;
-        let n = env.get_array_length(&ips).map_err(|e| e.to_string())? as usize;
+        let n = ips.len(env).map_err(|e| e.to_string())?;
         let mut port_buf = vec![0; n];
         let mut flag_buf = vec![0; n];
-        env.get_int_array_region(&ports, 0, &mut port_buf)
+        ports
+            .get_region(env, 0, &mut port_buf)
             .map_err(|e| e.to_string())?;
-        env.get_int_array_region(&flags, 0, &mut flag_buf)
+        flags
+            .get_region(env, 0, &mut flag_buf)
             .map_err(|e| e.to_string())?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -477,17 +489,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_set
             .as_secs();
         let mut entries = Vec::with_capacity(n);
         for i in 0..n {
-            let ip: JString = env
-                .get_object_array_element(&ips, i as i32)
-                .map_err(|e| e.to_string())?
-                .into();
+            let ip: JString = ips.get_element(env, i).map_err(|e| e.to_string())?;
             let Ok(addr) = address(env, &ip, port_buf[i]) else {
                 continue;
             };
-            let key: JByteArray = env
-                .get_object_array_element(&keys, i as i32)
-                .map_err(|e| e.to_string())?
-                .into();
+            let key: JByteArray = keys.get_element(env, i).map_err(|e| e.to_string())?;
             let key = env.convert_byte_array(&key).map_err(|e| e.to_string())?;
             let Ok(public_key) = PublicKey::from_bytes(&key) else {
                 continue;
@@ -510,11 +516,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_set
 
 /// Our address as seen from outside (from the discovery), for the hidden services.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setWan(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_setWan<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    ip: JString,
+    ip: JString<'local>,
     port: jint,
 ) {
     guarded(&mut env, (), |env| {
@@ -530,9 +536,9 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_set
 
 /// A SOCKS5 proxy on 127.0.0.1 whose traffic goes through circuits of [hops] hops; its port.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_socks5(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_socks5<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
     port: jint,
     hops: jint,
@@ -552,11 +558,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_soc
 
 /// Joins the hidden-service swarm of [infohash] (20 bytes): end-to-end circuits to its seeders.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_joinSwarm(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_joinSwarm<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    infohash: JByteArray,
+    infohash: JByteArray<'local>,
     hops: jint,
     seeding: jboolean,
 ) -> jboolean {
@@ -572,11 +578,11 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_joi
 }
 
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_leaveSwarm(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_leaveSwarm<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-    infohash: JByteArray,
+    infohash: JByteArray<'local>,
 ) {
     guarded(&mut env, (), |env| {
         let ih = env
@@ -589,12 +595,12 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_lea
 
 /// Circuits: ready data circuits, those being built, relays we carry for others, exits.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_counts(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_counts<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-) -> jstring {
-    guarded(&mut env, std::ptr::null_mut(), |env| {
+) -> JString<'local> {
+    guarded(&mut env, JString::null(), |env| {
         let text = match node(handle)?.community.load_full() {
             None => "{\"running\":false}".to_string(),
             Some(c) => {
@@ -647,7 +653,7 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_cou
                 )
             }
         };
-        Ok(env.new_string(text).map_err(|e| e.to_string())?.into_raw())
+        env.new_string(text).map_err(|e| e.to_string())
     })
 }
 
@@ -655,9 +661,9 @@ static CLOSING: Mutex<()> = Mutex::new(());
 
 /// Stops the circuits (DESTROY sent), the proxies and the socket, then frees the node.
 #[no_mangle]
-pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_close(
-    mut env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_close<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
     handle: jlong,
     timeout_secs: jint,
 ) {
