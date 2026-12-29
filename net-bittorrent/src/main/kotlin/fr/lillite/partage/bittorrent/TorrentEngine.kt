@@ -3430,8 +3430,7 @@ class TorrentEngine(
             val mine = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && File(names.path(it, save)).absolutePath in paths }
             if (mine.isEmpty()) return@forEach
             mine.forEach { found += File(names.path(it, save)).absolutePath }
-            h.unsetFlags(TorrentFlags.AUTO_MANAGED)
-            h.pause()
+            pause(idOf(h))
             val priorities = h.filePriorities()
             mine.forEach { if (it < priorities.size) priorities[it] = org.libtorrent4j.Priority.IGNORE }
             h.prioritizeFiles(priorities)
