@@ -63,11 +63,15 @@ class IrcAnnounceClient(
         state = State.STOPPED
     }
 
+    /** This connection joined its channels: the next wait starts short, however the connection ended (a cut is an error). */
+    private var joined = false
+
     private fun loop() {
         var wait = FIRST_WAIT_MS
         while (running) {
             state = State.CONNECTING
-            val joined = runCatching { session() }.onFailure { if (running) log("IRC : ${it.message ?: it.javaClass.simpleName}") }.getOrDefault(false)
+            joined = false
+            runCatching { session() }.onFailure { if (running) log("IRC : ${it.message ?: it.javaClass.simpleName}") }
             if (!running) break
             if (joined) wait = FIRST_WAIT_MS
             state = State.WAITING
@@ -77,18 +81,17 @@ class IrcAnnounceClient(
         state = State.STOPPED
     }
 
-    /** One connection's state: what is sent, the nickname in use, whether the channels were joined. */
+    /** One connection's state: what is sent, the nickname in use. */
     private class Session(val send: (String) -> Unit, var nick: String) {
-        var joined = false
         var nickTries = 0
     }
 
-    /** One connection, until it ends; true when the channels were joined (the next wait starts short). */
-    private fun session(): Boolean {
+    /** One connection, until it ends. */
+    private fun session() {
         val s = connect(config) { socket = it }.also { socket = it }
         s.use {
             // the kill switch may have come while connecting: nothing is sent, not even the server password
-            if (!running) return false
+            if (!running) return
             s.soTimeout = READ_TIMEOUT_MS
             val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
             val session = Session({ line ->
@@ -106,7 +109,6 @@ class IrcAnnounceClient(
                 val line = readLine(input) ?: break
                 IrcMessage.parse(line)?.let { handle(session, it) }
             }
-            return session.joined
         }
     }
 
@@ -119,7 +121,7 @@ class IrcAnnounceClient(
             "433" -> nickTaken(session)
 
             "JOIN" -> if (m.nick.equals(session.nick, ignoreCase = true)) {
-                session.joined = true
+                joined = true
                 log("IRC : salon ${m.params.firstOrNull().orEmpty()} rejoint")
             }
 

@@ -19,6 +19,8 @@ import fr.lillite.partage.core.SourceCounting
  * private flag is never asked again. What it writes into an entry is in [FeedFacts], the passes
  * in [FeedEnricher].
  */
+// The choices of the enrichment (RS-43), each in the list of the Flux and read by pages (PF-E7).
+@Suppress("TooManyFunctions")
 object FeedEnrich {
     /**
      * Between two passes on Wi-Fi: the RSS readers' rhythm ([fr.lillite.partage.core.FeedRhythm.PUBLIC_MS]).
@@ -97,12 +99,29 @@ object FeedEnrich {
         metaFirst: Boolean = false,
     ): List<Pair<String, FeedItem>> {
         val shown = visible.toHashSet()
-        val due = items.filter { i ->
-            !i.hidden && (i.seeders < 0 || i.countedAt > 0) && (i.countedAt == 0L || now - i.countedAt >= RECOUNT_MS) &&
-                !(metaFirst && magnetOnly(i) && i.metaTriedAt == 0L) && wanted(i, shown, now, COUNT_RECENT_MS)
-        }
-        return firstCountable(due, visible, privateSources, max)
+        return firstCountable(items.filter { countDue(it, shown, now, metaFirst) }, visible, privateSources, max)
     }
+
+    /**
+     * PF-E7: [toCount] on the Flux read by pages: [ordered] = the entries on screen in the order of
+     * [visible], then the others the newest received first (ties in the order they came), as
+     * [toCount] sorts them; read only until [max] are found.
+     */
+    fun toCountOrdered(
+        ordered: Sequence<FeedItem>,
+        privateSources: Set<String>,
+        now: Long,
+        visible: List<String> = emptyList(),
+        max: Int = SourceCounting.MAX_PER_SEARCH,
+        metaFirst: Boolean = false,
+    ): List<Pair<String, FeedItem>> {
+        val shown = visible.toHashSet()
+        return firstOrdered(ordered.filter { countDue(it, shown, now, metaFirst) }, privateSources, max)
+    }
+
+    private fun countDue(i: FeedItem, shown: Set<String>, now: Long, metaFirst: Boolean) =
+        !i.hidden && (i.seeders < 0 || i.countedAt > 0) && (i.countedAt == 0L || now - i.countedAt >= RECOUNT_MS) &&
+            !(metaFirst && magnetOnly(i) && i.metaTriedAt == 0L) && wanted(i, shown, now, COUNT_RECENT_MS)
 
     /**
      * The entries to ask peers for their metadata (BEP 9): a magnet only (no .torrent to read),
@@ -117,11 +136,23 @@ object FeedEnrich {
         max: Int = META_PER_PASS,
     ): List<Pair<String, FeedItem>> {
         val shown = visible.toHashSet()
-        val due = items.filter { i ->
-            !i.hidden && magnetOnly(i) && (i.metaTriedAt == 0L || now - i.metaTriedAt >= META_RETRY_MS) && wanted(i, shown, now, META_RECENT_MS)
-        }
-        return firstCountable(due, visible, privateSources, max)
+        return firstCountable(items.filter { fetchDue(it, shown, now) }, visible, privateSources, max)
     }
+
+    /** PF-E7: [toFetch] on the Flux read by pages, [ordered] as for [toCountOrdered]. */
+    fun toFetchOrdered(
+        ordered: Sequence<FeedItem>,
+        privateSources: Set<String>,
+        now: Long,
+        visible: List<String> = emptyList(),
+        max: Int = META_PER_PASS,
+    ): List<Pair<String, FeedItem>> {
+        val shown = visible.toHashSet()
+        return firstOrdered(ordered.filter { fetchDue(it, shown, now) }, privateSources, max)
+    }
+
+    private fun fetchDue(i: FeedItem, shown: Set<String>, now: Long) =
+        !i.hidden && magnetOnly(i) && (i.metaTriedAt == 0L || now - i.metaTriedAt >= META_RETRY_MS) && wanted(i, shown, now, META_RECENT_MS)
 
     /** A magnet only, its files unknown: its metadata can come from peers only. */
     private fun magnetOnly(i: FeedItem) = i.files < 0 && i.magnet != null && i.torrentUrl == null
@@ -130,13 +161,16 @@ object FeedEnrich {
     private fun firstCountable(due: List<FeedItem>, visible: List<String>, privateSources: Set<String>, max: Int): List<Pair<String, FeedItem>> {
         val rank = HashMap<String, Int>()
         visible.forEachIndexed { n, k -> rank.putIfAbsent(k, n) }
-        return due.sortedWith(compareBy<FeedItem> { rank[it.key] ?: Int.MAX_VALUE }.thenByDescending { it.received })
-            .asSequence()
+        return firstOrdered(due.sortedWith(compareBy<FeedItem> { rank[it.key] ?: Int.MAX_VALUE }.thenByDescending { it.received }).asSequence(), privateSources, max)
+    }
+
+    /** The [max] first public hashes of [ordered], already in the order they are wanted. */
+    private fun firstOrdered(ordered: Sequence<FeedItem>, privateSources: Set<String>, max: Int): List<Pair<String, FeedItem>> =
+        ordered
             .mapNotNull { i -> countable(i, privateSources)?.let { it to i } }
             .distinctBy { it.first }
             .take(max)
             .toList()
-    }
 
     /**
      * How much slower than [PASS_MS] the passes run: 0 for not at all (offline, transfers held, or

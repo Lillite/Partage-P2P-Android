@@ -405,7 +405,8 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
     @Synchronized
     fun run(
         fresh: List<FeedItem>,
-        all: () -> List<FeedItem>,
+        // PF-E7: the Flux read by pages, walked again for each work whose wait is over
+        all: () -> Iterable<FeedItem>,
         have: (String) -> Boolean = { false },
         mayDownload: (FeedItem) -> Boolean = { true },
         now: Long = clock(),
@@ -413,6 +414,9 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         val out = ArrayList<RuleTake>()
         val rules = settings.rules.filter { it.enabled }
         if (rules.isEmpty()) return out
+        // PF-E7: the works already taken, grouped once and again only after a take (not for each item and rule)
+        var taken: Map<String, List<RuleSettings.Taken>>? = null
+        fun takenNow() = taken ?: takenByWork().also { taken = it }
         fun take(rule: FluxRule, item: FeedItem, d: RuleDecision) {
             val downloads = rule.action == RuleAction.DOWNLOAD || rule.action == RuleAction.DOWNLOAD_PAUSED
             val why = when {
@@ -425,12 +429,16 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
             val reasons = d.reasons + listOfNotNull(why)
             record(DecisionEntry(now, item.key, item.title, rule.id, rule.name, true, reasons, action, workKey(item.title), d.score))
             // a take turned into a mere notification does not count: a copy the rule may download stays welcome
-            if (why == null) remember(rule, item, d, now)
+            if (why == null) {
+                remember(rule, item, d, now)
+                // what is taken changed: grouped again, so that a copy of it later in this pass is seen
+                taken = null
+            }
             out += RuleTake(rule, item, action, d.upgrade, reasons, manualOnly = downloads && !unbounded(rule) && !mayDownload(item))
         }
         for (item in fresh) for (rule in rules) {
             if (out.any { it.item.key == item.key }) break
-            val d = evaluate(rule, item, have, now)
+            val d = evaluate(rule, item, have, now, takenNow())
             when {
                 !d.relevant -> Unit
                 d.take -> take(rule, item, d)
@@ -447,11 +455,17 @@ class FeedRuleBook(private val file: File, private val clock: () -> Long = Syste
         // FX-19: the works whose wait is over: the best version received meanwhile
         val due = settings.waiting.filter { it.until <= now }
         if (due.isNotEmpty()) {
-            val items = all()
+            // PF-E7: one walk of the Flux for every work whose wait is over, its items kept by work
+            val works = due.mapTo(HashSet()) { it.work }
+            val byWork = HashMap<String, MutableList<FeedItem>>()
+            for (it in all()) {
+                val work = workKey(it.title)
+                if (work in works) byWork.getOrPut(work) { ArrayList() } += it
+            }
             for (w in due) {
                 val rule = rules.firstOrNull { it.id == w.ruleId } ?: continue
-                val best = items.asSequence().filter { workKey(it.title) == w.work }
-                    .map { it to evaluate(rule, it, have, now) }
+                val best = byWork[w.work].orEmpty().asSequence()
+                    .map { it to evaluate(rule, it, have, now, takenNow()) }
                     .filter { it.second.take }
                     .minByOrNull { it.second.score ?: Int.MAX_VALUE }
                 if (best != null) take(rule, best.first, best.second.copy(reasons = best.second.reasons + Texts.get("feed.why.betterDuringWait")))

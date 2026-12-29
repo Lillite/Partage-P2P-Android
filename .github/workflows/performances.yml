@@ -2,8 +2,9 @@
 # 1. produit le profil de démarrage (Baseline Profile) en parcourant l'appli ;
 # 2. mesure le démarrage à froid (sans puis avec le profil), la fluidité et la mémoire ;
 # 3. compare aux dernières exécutions de main, revérifie à machine égale sur la version de référence
-#    (main à jour pour une PR, main juste avant cet envoi) mesurée juste après sur le même émulateur
-#    (PF-H9 : sur une PR, seulement les mesures qui paraissent dégradées ; sur main, toutes), et prévient
+#    (main à jour pour une PR, main juste avant cet envoi, le lundi précédent pour le passage du lundi)
+#    mesurée juste après sur le même émulateur (PF-H9 : sur une PR, seulement les mesures qui
+#    paraissent dégradées ; sur main et le lundi, toutes), et prévient
 #    (sans jamais bloquer) si quelque chose se dégrade de plus de 25 %.
 # Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
@@ -49,6 +50,7 @@ jobs:
     permissions:
       contents: read
       issues: write   # ticket si le passage du lundi trouve un problème
+      actions: read   # commit du passage du lundi précédent, référence à machine égale (#368)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +92,25 @@ jobs:
           path: mesures-main
           key: mesures-main-${{ github.run_id }}
           restore-keys: mesures-main-
+      # Ticket #368 : le passage du lundi n'avait aucune référence mesurée sur la même machine. Une
+      # machine 70 % plus lente (étalon 1150 ms contre 677, hors de la correction ×0,67 à ×1,5) a fait
+      # « dégrader » tous les démarrages alors que le rapport appli/étalon n'avait pas bougé. La
+      # référence est maintenant le commit du passage du lundi précédent, entièrement mesuré sur le même
+      # émulateur juste après.
+      - name: Référence du lundi précédent (PF-H9)
+        id: lundi
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/performances.yml/runs?event=schedule&status=success&per_page=10" \
+            --jq "[.workflow_runs[] | select(.id != $RUN)][0].head_sha // empty")
+          case "$sha" in
+            ''|*[!0-9a-f]*) echo "Aucun passage du lundi précédent réussi : comparaison avec les exécutions passées de main." ;;
+            *) echo "Référence à machine égale : $sha (passage du lundi précédent)."; echo "sha=$sha" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Garde du démarrage de l'émulateur (#352)
         # Débloque l'attente du démarrage de l'action si un appel adb ne rend jamais la main (puis
         # arrête l'émulateur s'il reste bloqué 15 min) : l'étape de l'émulateur échoue alors en le
@@ -110,13 +131,15 @@ jobs:
         env:
           # PF-H9 : la version mesurée juste après sur le même émulateur, pour comparer à machine
           # égale : main à jour, premier parent du commit de fusion d'une PR ou d'une file de fusion,
-          # ou main juste avant cet envoi. Aucune pour le passage du lundi ni un lancement à la main :
-          # comparaison avec les exécutions passées de main.
-          PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || '' }}
+          # main juste avant cet envoi, ou le commit du passage du lundi précédent (#368). Aucune pour
+          # un lancement à la main : comparaison avec les exécutions passées de main.
+          PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || (github.event_name == 'schedule' && steps.lundi.outputs.sha) || '' }}
           # Sur une PR et dans la file de fusion, la référence ne mesure que les tests suspects
           # (dégradés contre les exécutions passées de main) : rien de plus quand tout va bien.
           # Sur main, elle mesure tout, pour qu'une vraie baisse cachée par une machine rapide
-          # soit quand même vue au premier passage après la fusion.
+          # soit quand même vue au premier passage après la fusion. Le lundi aussi (#368) : seul ce
+          # passage ouvre un ticket, et la comparaison complète d'un lundi à l'autre, à machine égale,
+          # voit toute baisse de la semaine, même déjà fondue dans la médiane des passages de main.
           PARTAGE_REFERENCE_PARTIELLE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'oui' || '' }}
       - name: Ce qu'a vu la garde du démarrage (#352)
         if: failure()

@@ -126,7 +126,7 @@ class NatTraversalTest {
         val near = PeerBridge()
         val opened = intArrayOf(0)
         val open = { opened[0]++; a.connect(addr(b), 5_000) }
-        val at = near.outgoing(NatTraversal.KIND, "b", "bb", null, open = open)
+        val at = near.outgoing(NatTraversal.KIND, "b", "bb", null, open = open)!!
         assertTrue(near.isBridged(at))
         repeat(2) { round ->
             val s = Socket(at.address, at.port)

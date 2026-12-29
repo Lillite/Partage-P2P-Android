@@ -1,9 +1,13 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.SecureRandom
@@ -38,20 +42,13 @@ class MutablePublications(private val file: File, private val clock: () -> Long 
     val list: StateFlow<List<MutablePublication>> = state.asStateFlow()
 
     private fun load(): List<MutablePublication> = runCatching {
-        if (file.isFile) json.decodeFromString<List<MutablePublication>>(file.readText()) else emptyList()
-    }.getOrDefault(emptyList())
+        if (file.isFile) json.decodeStored(ListSerializer(MutablePublication.serializer()), file.readText(), file) else null
+    }.getOrNull().orEmpty()
 
     private fun save(list: List<MutablePublication>) {
         state.value = list
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(list))
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
-        }
+        runCatching { file.writeTextAtomically(json.encodeToString(list)) }
+            .onFailure { Journal.w("BitTorrent", "Liens publiés non enregistrés", it) }
     }
 
     /** A new publication (its salt drawn here, 8 random bytes), or [saltHex]'s pointed at [torrentId]. */

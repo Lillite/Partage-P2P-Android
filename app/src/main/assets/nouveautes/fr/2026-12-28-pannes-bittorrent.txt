@@ -1,0 +1,7 @@
+## 2026-12-28
+# BitTorrent protégé contre les pannes
+- Appli arrêtée par Android ou téléphone redémarré : la reprise, la pause, les fichiers choisis et l'avancement d'un torrent sont enregistrés en quelques secondes, et non plus toutes les 5 minutes.
+- Carte mémoire retirée ou pas encore prête : le torrent reste dans la liste avec son avancement, le dit sur sa ligne et repart seul dès son retour.
+- Stockage presque plein : un torrent trop gros pour la place restante est signalé dès l'ajout, et un torrent en attente de place le dit sur sa ligne.
+- Données de reprise abîmées : le torrent n'est plus perdu, ses fichiers sont revérifiés et ce qui était déjà reçu est retrouvé.
+- L'enregistrement des torrents ne ralentit plus le moteur ni l'écran.

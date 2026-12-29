@@ -9,6 +9,8 @@ gradlew text eol=lf
 # Fichiers binaires : jamais convertis ni comparés comme du texte.
 *.jar binary
 *.met binary
+*.resume binary
+*.torrent binary
 *.dat binary
 *.png binary
 *.jpg binary

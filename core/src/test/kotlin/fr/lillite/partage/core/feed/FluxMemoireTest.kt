@@ -17,22 +17,29 @@ import java.util.concurrent.TimeUnit
 class FluxMemoireTest {
     @get:Rule val dir = TemporaryFolder()
 
-    @Test fun aFluxOf180000ItemsFitsInALimitedMemory() {
+    @Test fun aFluxOf180000ItemsFitsInALimitedMemory() = probe(ITEMS)
+
+    /** PF-E7: the memory does not grow with the Flux: a million items in the same limit. */
+    @Test fun aFluxOfAMillionItemsFitsInTheSameMemory() = probe(MILLION)
+
+    private fun probe(items: Int) {
         val file = File(dir.root, "flux.jsonl")
-        FluxMemoireSonde.write(file, ITEMS)
+        FluxMemoireSonde.write(file, items)
         // a Java machine of its own, with a heap of [LIMIT_MB]: the Flux read again from the disk and used
         val java = File(System.getProperty("java.home"), "bin/java").path
         val log = File(dir.root, "sonde.txt")
         // one garbage collector whatever the machine's processors, the output in a file (read once it ended)
         val p = ProcessBuilder(
-            java, "-Xmx${LIMIT_MB}m", "-XX:+UseSerialGC", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path,
+            java, "-Xmx${LIMIT_MB}m", "-XX:+UseSerialGC", "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path,
         ).redirectErrorStream(true).redirectOutput(log).start()
         val ended = p.waitFor(10, TimeUnit.MINUTES)
         if (!ended) p.destroyForcibly()
-        val out = log.readText()
+        val out = log.readText(Charsets.UTF_8)
         assertTrue("sonde trop longue :\n$out", ended)
         assertEquals("limite $LIMIT_MB Mo :\n$out", 0, p.exitValue())
-        assertTrue(out, out.contains("lus $ITEMS"))
+        assertTrue(out, out.contains("lus $items · pages $items"))
+        assertTrue(out, out.contains("sur disque true"))
+        println(out)
     }
 
     @Test fun theSameItemsComeBackFromTheDisk() {
@@ -44,8 +51,12 @@ class FluxMemoireTest {
         val asMade = read.associateBy { it.key }
         assertEquals(2_000, written.size)
         for (w in written) assertEquals(w.copy(received = asMade.getValue(w.key).received), asMade[w.key])
-        // the texts the items repeat are one copy, the items themselves are the same
-        assertTrue(read.zipWithNext().all { (a, b) -> a.seen[0].sourceName === b.seen[0].sourceName })
+        // in the log kept where SQLite cannot open, the texts the items repeat are one copy
+        val log = File(dir.root, "journal.jsonl")
+        FeedLog(log).add(written)
+        val inMemory = FeedLog(log).all()
+        assertEquals(2_000, inMemory.size)
+        assertTrue(inMemory.zipWithNext().all { (a, b) -> a.seen[0].sourceName === b.seen[0].sourceName })
     }
 
     @Test fun theFirstItemsAskedAreThoseOfTheWholeSort() {
@@ -116,9 +127,14 @@ class FluxMemoireTest {
 
     companion object {
         const val ITEMS = 180_000
+        const val MILLION = 1_000_000
 
-        /** The heap of the probe: the 180 000 items took about 181 MB before, 126 MB after (measured on the JVM). */
-        const val LIMIT_MB = 160
+        /**
+         * The heap of the probe. In memory, the 180 000 items took about 181 MB, 126 MB after PF-E6
+         * (measured on the JVM); PF-E7 keeps them on the storage: the cahier's bound, 24 MB, with the
+         * Java machine's own share on top.
+         */
+        const val LIMIT_MB = 48
     }
 }
 
@@ -157,14 +173,37 @@ object FluxMemoireSonde {
     }
 
     @JvmStatic fun main(args: Array<String>) {
+        val t0 = System.nanoTime()
         val store = FeedStore(File(args[0]))
-        // what the app does with it: the list sorted, the badge, the counts per feed, a search, the widget
-        val all = store.query()
+        val ms = { t: Long -> (System.nanoTime() - t) / 1_000_000 }
+        val opened = ms(t0)
+        // what the app does with it: the list of the screen and its pages as it scrolls, the badge,
+        // the counts per feed, a search, the widget, the rules and the enrichment walking the Flux
+        var t = System.nanoTime()
+        val rows = store.rows(muted = setOf("ailleurs"))
+        var seen = 0
+        for (from in 0 until rows.size step 200) seen += rows.load(from, 200).count { it != null }
+        val listed = ms(t)
+        t = System.nanoTime()
+        val firstPage = store.rows().load(0, 200).size
+        val first = ms(t)
         val unread = store.unread(setOf("ailleurs"))
         val perFeed = store.unreadBySource()
-        val found = store.query(FeedFilter(text = "matrix 1080p"))
+        t = System.nanoTime()
+        val found = store.query(FeedFilter(text = "matrix 1080p"), limit = 40)
+        val searched = ms(t)
         val widget = store.query(limit = 40)
         val categories = store.categories()
-        println("lus ${all.size} · non lus $unread · flux ${perFeed.size} · trouvés ${found.size} · widget ${widget.size} · catégories ${categories.size}")
+        val complete = store.completeness()
+        val walked = store.everything().count()
+        val recent = store.newest(0).take(1_000).count()
+        val byDate = store.rows(FeedFilter(), FeedSort.DATE).items().count()
+        val heap = Runtime.getRuntime().let { r -> (r.totalMemory() - r.freeMemory()) / 1_048_576 }
+        println(
+            "lus ${rows.size} · pages $seen · non lus $unread · flux ${perFeed.size} · trouvés ${found.size} · widget ${widget.size} · " +
+                "catégories ${categories.size} · complets ${complete.total} · parcourus $walked · récents $recent · par date $byDate · " +
+                "sur disque ${store.onDisk}",
+        )
+        println("Mesure PF-E7 : ouverture $opened ms, 1re page $first ms ($firstPage), toutes les pages $listed ms, recherche $searched ms, tas $heap Mo")
     }
 }

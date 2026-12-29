@@ -43,12 +43,13 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     )
     val plugins: StateFlow<List<QbtPlugin>> = _plugins.asStateFlow()
 
-    private fun save(list: List<QbtPlugin>) {
+    /** Why the list could not be written, or null: it stays right in memory, for the next write. */
+    private fun save(list: List<QbtPlugin>): Throwable? =
         synchronized(this) {
             _plugins.value = list.sortedBy { it.name.lowercase() }
-            index.writeTextAtomically(json.encodeToString(serializer, _plugins.value))
+            runCatching { index.writeTextAtomically(json.encodeToString(serializer, _plugins.value)) }
+                .onFailure { Journal.w(TAG, "Liste des extensions non enregistrée", it) }.exceptionOrNull()
         }
-    }
 
     /** Codes already read, by file: one copy in memory per plugin, shared by every search. */
     private val codes = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -92,14 +93,24 @@ class QbtPlugins(private val context: Context, val extension: PythonExtension) {
     /** Installs (or updates) [c], once the user said yes. */
     fun install(c: Candidate) {
         val f = File(codeDir, c.plugin.file)
-        val tmp = File(f.path + ".tmp")
-        tmp.writeText(c.code)
-        if (!tmp.renameTo(f)) {
-            f.delete()
-            tmp.renameTo(f)
-        }
+        val oldCode = code(c.plugin.file)
+        f.writeTextAtomically(c.code)
         codes[c.plugin.file] = c.code
-        synchronized(this) { save(_plugins.value.filter { it.file != c.plugin.file } + c.plugin) }
+        synchronized(this) {
+            val before = _plugins.value
+            save(before.filter { it.file != c.plugin.file } + c.plugin)?.let { why ->
+                // gone at the next start: refused now, and what was there before comes back
+                _plugins.value = before
+                if (oldCode == null) {
+                    codes.remove(c.plugin.file)
+                    f.delete()
+                } else {
+                    codes[c.plugin.file] = oldCode
+                    runCatching { f.writeTextAtomically(oldCode) }
+                }
+                throw IOException(why.message, why)
+            }
+        }
         Journal.i(TAG, "${c.plugin.name} ${c.plugin.version.orEmpty()} installée (${c.plugin.origin}, SHA-256 ${c.plugin.sha256.take(12)}…)")
     }
 

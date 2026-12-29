@@ -1648,13 +1648,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val c = chatOf(room) ?: return false
         val name = VuzeI2pChat.nameOf(room)
         if (!c.open(name)) return false
-        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) chatStore.join(room)
+        if (!name.startsWith(fr.lillite.partage.bittorrent.vuze.chat.VuzeChat.DOWNLOAD_PREFIX)) keepRooms { join(room) }
         return true
     }
 
     fun leaveChat(room: String) {
-        chatStore.leave(room)
+        keepRooms { leave(room) }
         chatOf(room)?.close(VuzeI2pChat.nameOf(room))
+    }
+
+    /** The room opens or closes even when the list of rooms cannot be written (phone full, key store unavailable). */
+    private fun keepRooms(change: fr.lillite.partage.chat.BtChatStore.() -> Unit) {
+        runCatching { chatStore.change() }.onFailure { Journal.w("BitTorrent", "Chat BiglyBT : liste des salons non enregistrée", it) }
     }
 
     // ---- LF-19: the same rooms on BiglyBT's anonymous network, over I2P ----
@@ -2445,8 +2450,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val secret = fr.lillite.partage.core.security.Totp.newSecret()
         val tmp = File(context.filesDir, "webui-totp.bin.tmp")
         tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
-        if (!tmp.renameTo(totpFile)) { totpFile.delete(); tmp.renameTo(totpFile) }
-        applyWebUi()
+        if (!tmp.renameTo(totpFile)) { totpFile.delete(); if (!tmp.renameTo(totpFile)) throw java.io.IOException(totpFile.name) }
+        // the new key is written: it is shown whatever the server does next
+        runCatching { applyWebUi() }.onFailure { Journal.w("Interface web", "Nouvelle clé non prise en compte tout de suite", it) }
         return secret
     }
 
@@ -3414,9 +3420,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     private fun markOldPrivateFluxEntries() {
         val sealed = fr.lillite.partage.search.RssAutomation.SEALED
-        val keys = flux.store.all().filter { i ->
+        // PF-E7: the Flux read by pages, only the keys found kept
+        val keys = flux.store.everything().filter { i ->
             !i.noCount && i.seen.any { s -> s.sourceId.startsWith(sealed) || fr.lillite.partage.search.RssAutomation.looksPrivate(s.sourceId) }
-        }.map { it.key }
+        }.map { it.key }.toList()
         if (keys.isNotEmpty()) flux.store.change(keys) { it.copy(noCount = true) }
     }
 
@@ -3463,7 +3470,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private fun runFluxRules(fresh: List<fr.lillite.partage.core.feed.FeedItem>) {
         if (fluxRules.settings.rules.none { it.enabled }) return
-        val takes = fluxRules.run(fresh, { flux.store.query() }, fluxHave(), ::fluxMayDownload)
+        val takes = fluxRules.run(
+            fresh,
+            // PF-E7: the list sorted by date as before, its items read by pages
+            { flux.store.rows(fr.lillite.partage.core.feed.FeedFilter(), fr.lillite.partage.core.feed.FeedSort.DATE).items().asIterable() },
+            fluxHave(),
+            ::fluxMayDownload,
+        )
         if (takes.isNotEmpty()) scope.launch(Dispatchers.IO) { takes.forEach { executeFluxTake(it) } }
     }
 

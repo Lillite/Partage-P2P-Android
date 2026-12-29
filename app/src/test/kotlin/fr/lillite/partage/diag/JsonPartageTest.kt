@@ -80,8 +80,12 @@ class JsonPartageTest {
     @Test fun grosFichiersLusLigneALigne() {
         val racine = SourcesDuDepot.racine
         val dht = File(racine, "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/DhtIndex.kt").readText()
-        val flux = File(racine, "core/src/main/kotlin/fr/lillite/partage/core/feed/FeedStore.kt").readText()
+        // PF-E7: the log of the Flux is read by FeedLog (in memory) and by FeedDb (its conversion and merges)
+        val flux = File(racine, "core/src/main/kotlin/fr/lillite/partage/core/feed/FeedLog.kt").readText()
+        val base = File(racine, "core/src/main/kotlin/fr/lillite/partage/core/feed/FeedDb.kt").readText()
         assertTrue("l'index DHT doit être lu ligne à ligne (forEachLine)", Regex("""forEachLine \{[^}]*DhtEntry\.serializer\(\)""").containsMatchIn(dht))
-        assertTrue("le Flux doit décoder ses éléments ligne par ligne (useLines)", Regex("""useLines \{[\s\S]{0,400}FeedItem\.serializer\(\), line\)""").containsMatchIn(flux))
+        val lineByLine = Regex("""useLines \{[\s\S]{0,400}FeedItem\.serializer\(\), line\)""")
+        assertTrue("le Flux doit décoder ses éléments ligne par ligne (useLines)", lineByLine.containsMatchIn(flux))
+        assertTrue("la base du Flux doit lire le journal ligne par ligne (useLines)", lineByLine.containsMatchIn(base))
     }
 }

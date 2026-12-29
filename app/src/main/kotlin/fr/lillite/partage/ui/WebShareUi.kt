@@ -188,7 +188,7 @@ internal fun WebSharesSection(vm: MainViewModel) {
                     Text(stringResource(R.string.partage_dernier, format.format(Date(d.at)), d.address), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            TextButton({ scope.launch { withContext(Dispatchers.IO) { shares.revoke(sh.token) } } }, Modifier.testTag("partage-revoquer")) {
+            TextButton({ scope.launch { vm.saving { shares.revoke(sh.token) } } }, Modifier.testTag("partage-revoquer")) {
                 Text(stringResource(R.string.partage_revoquer))
             }
         }

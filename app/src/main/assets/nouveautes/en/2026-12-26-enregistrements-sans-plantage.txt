@@ -1,0 +1,4 @@
+## 2026-12-26
+# Phone full: the app no longer closes
+- When something cannot be saved (phone full, Android's key store unavailable), the app says so at the bottom of the screen instead of closing: IRC announces, BiglyBT chat, web interface keys and certificate, one-time code, backup password, external commands code, share links, search plugins
+- RSS feeds: a damaged file of feeds and rules is put aside instead of being replaced by an empty list

@@ -35,7 +35,7 @@ class SocketStream(private val s: Socket, override val kind: String) : PeerStrea
  * incoming, the bridge connects to jed2k's listening port. jed2k then runs the whole eD2k
  * protocol unchanged (hello, identification, uploads, downloads).
  */
-class PeerBridge {
+class PeerBridge(private val listen: (InetAddress) -> ServerSocket = { ServerSocket(0, 4, it) }) {
     data class Link(val kind: String, val remote: String, val since: Long, val userHash: String?, val outgoing: Boolean)
 
     /** Live joins, by the "host:port" jed2k sees as the remote end. */
@@ -62,10 +62,15 @@ class PeerBridge {
      * Outgoing: returns the loopback address jed2k must connect to (added as a source). Each
      * connection jed2k makes there is joined to a stream from [open] ([first] for the first
      * one, when already open), so that jed2k can come back later (reasks, a new session).
-     * After [idleMs] without a connection, the address closes.
+     * After [idleMs] without a connection, the address closes. Null, with [first] closed, when the
+     * phone has no socket left to give.
      */
-    fun outgoing(kind: String, remote: String, userHash: String?, first: PeerStream?, idleMs: Long = IDLE_MS, open: () -> PeerStream?): InetSocketAddress {
-        val ss = ServerSocket(0, 4, loopback)
+    fun outgoing(kind: String, remote: String, userHash: String?, first: PeerStream?, idleMs: Long = IDLE_MS, open: () -> PeerStream?): InetSocketAddress? {
+        val ss = runCatching { listen(loopback) }.onFailure { Journal.w(TAG, "Pont $kind impossible : ${it.message}") }.getOrNull()
+        if (ss == null) {
+            first?.close()
+            return null
+        }
         ss.soTimeout = idleMs.toInt().coerceAtLeast(1_000)
         val at = InetSocketAddress(loopback, ss.localPort)
         listeners[key(at)] = Link(kind, remote, System.currentTimeMillis(), userHash, true)
@@ -75,7 +80,7 @@ class PeerBridge {
             try {
                 while (!ss.isClosed) {
                     val c = runCatching { ss.accept() }.getOrNull() ?: break
-                    val stream = pending ?: open()
+                    val stream = pending ?: runCatching { open() }.getOrNull()
                     pending = null
                     if (stream == null) { runCatching { c.close() }; continue }
                     val seen = InetSocketAddress(c.inetAddress, c.port)
@@ -112,7 +117,7 @@ class PeerBridge {
 
     private fun join(c: Socket, stream: PeerStream, at: InetSocketAddress, link: Link) {
         links[key(at)] = link
-        c.tcpNoDelay = true
+        runCatching { c.tcpNoDelay = true } // refused by a socket its other end already left
         Journal.d(TAG, "Pont ${stream.kind} ouvert avec ${stream.remote}")
         val done = java.util.concurrent.atomic.AtomicBoolean()
         fun end() {
@@ -122,14 +127,17 @@ class PeerBridge {
             links.remove(key(at))
             Journal.d(TAG, "Pont ${stream.kind} fermé avec ${stream.remote}")
         }
-        Thread({ pump(c.getInputStream(), stream.output); end() }, "pont-sortie").apply { isDaemon = true; start() }
-        pump(stream.input, c.getOutputStream())
+        Thread({ pump({ c.getInputStream() }, { stream.output }); end() }, "pont-sortie").apply { isDaemon = true; start() }
+        pump({ stream.input }, { c.getOutputStream() })
         end()
     }
 
-    private fun pump(from: InputStream, to: OutputStream) {
+    /** The streams are asked for here: a socket closed meanwhile refuses them, which ends the join and nothing else. */
+    private fun pump(source: () -> InputStream, target: () -> OutputStream) {
         val buf = ByteArray(16 * 1024)
         runCatching {
+            val from = source()
+            val to = target()
             while (true) {
                 val n = from.read(buf)
                 if (n < 0) break

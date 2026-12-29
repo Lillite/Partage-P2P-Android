@@ -109,7 +109,10 @@ class VuzeChat(
 
     private fun identityOf(room: String): MsgSyncRoom.Identity {
         identities.load(room)?.let(::decodeIdentity)?.let { return it }
-        return MsgSyncRoom.Identity.create().also { identities.save(room, encodeIdentity(it)) }
+        val made = MsgSyncRoom.Identity.create()
+        // not written (phone full, key store unavailable): the room still opens
+        runCatching { identities.save(room, encodeIdentity(made)) }.onFailure { log("Chat BiglyBT : identité non enregistrée (${it.message})") }
+        return made
     }
 
     override fun close() {

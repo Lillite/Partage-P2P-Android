@@ -225,8 +225,14 @@ fun FullBackupScreen(vm: MainViewModel) {
         )
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({
-                val pw = schedPass.toCharArray(); schedPass = ""
-                scope.launch { withContext(Dispatchers.IO) { Backups.setSchedulePassword(ctx, pw) }; pw.fill(' '); hasSchedPass = true }
+                val pw = schedPass.toCharArray()
+                scope.launch {
+                    if (vm.saving { Backups.setSchedulePassword(ctx, pw) } != null) {
+                        hasSchedPass = true
+                        schedPass = ""
+                    }
+                    pw.fill(' ')
+                }
             }, enabled = schedPass.length >= 8) { Text(appText(R.string.auto_ecran_enregistrer_mot_passe)) }
             TextButton({
                 busy = true
@@ -706,11 +712,12 @@ fun ExternalCommandScreen(vm: MainViewModel) {
                 Text(appText(R.string.auto_ecran_coupe_defaut_chaque), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(s.externalCommands, { v ->
-                vm.update { it.copy(externalCommands = v) }
                 scope.launch {
-                    withContext(Dispatchers.IO) {
+                    // turned on only once its code is written: without one every command is refused
+                    vm.saving {
                         if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
                         ExternalCommands.setEnabled(ctx, v)
+                        vm.update { it.copy(externalCommands = v) }
                     }
                     code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) }
                 }
@@ -719,7 +726,7 @@ fun ExternalCommandScreen(vm: MainViewModel) {
         if (s.externalCommands) {
             ATitle(appText(R.string.auto_ecran_code_secret))
             SelectionContainer { Text(code ?: "—", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium) }
-            TextButton({ scope.launch { code = withContext(Dispatchers.IO) { ExternalCommands.newCode(ctx) } } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_changer_code_ancien)) }
+            TextButton({ scope.launch { vm.saving { ExternalCommands.newCode(ctx) }?.let { code = it } } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_changer_code_ancien)) }
         }
         ATitle(appText(R.string.auto_ecran_comment_servir))
         ASmall(

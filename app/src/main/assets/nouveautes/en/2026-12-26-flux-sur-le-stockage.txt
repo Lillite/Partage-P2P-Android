@@ -1,0 +1,6 @@
+## 2026-12-26
+# The Flux kept on the phone's storage
+- The Flux now lives in a database on the phone's storage: its memory stays small, whether it holds a hundred thousand or a million items. Nothing is removed: the whole history, the filters, the sorts, the search and the counts stay the same.
+- The Flux list is read page by page as you scroll: it opens at once, even when very long.
+- The former Flux is converted once at first launch, item by item, then checked. If anything is missing, the app keeps the former Flux as it was.
+- Backups keep a consistent copy of the Flux, even while it receives new items.

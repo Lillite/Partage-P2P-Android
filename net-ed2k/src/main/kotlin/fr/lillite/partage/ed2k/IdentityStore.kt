@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.security.PrivateStore
 import java.io.File
 
@@ -68,9 +69,7 @@ class IdentityStore(private val dataDir: File, private val sealer: SecretSealer?
     private fun store(data: ByteArray?, bytes: ByteArray) {
         dataDir.mkdirs()
         val target = if (data != null) sealed else plain
-        val tmp = File(target.path + ".tmp")
-        tmp.writeBytes(data ?: bytes)
-        if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+        target.writeBytesAtomically(data ?: bytes)
         if (data != null) erasePlain()
     }
 

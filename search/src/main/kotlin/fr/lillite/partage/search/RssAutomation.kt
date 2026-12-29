@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.security.SealedFile
 import kotlinx.serialization.Serializable
@@ -75,6 +76,9 @@ private data class RssState(
 /** Feeds, rules and memory of what was already downloaded, stored as one JSON file. */
 class RssAutomation(private val file: File, private val client: OkHttpClient = Http.client) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    /** The file could be neither read nor put aside: it is not written over. */
+    private var locked = false
     @Volatile private var state: RssState = load()
 
     val feeds: List<RssFeed> get() = state.feeds
@@ -475,13 +479,21 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         save()
     }
 
-    private fun load(): RssState = runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrDefault(RssState())
+    /** A file that cannot be read is put aside, never written over: it holds every feed and rule. */
+    private fun load(): RssState {
+        if (!file.isFile) return RssState()
+        return runCatching { json.decodeFromString(RssState.serializer(), file.readText()) }.getOrElse {
+            locked = !fr.lillite.partage.core.security.PrivateStore.keepUnreadable(file)
+            fr.lillite.partage.core.Journal.w("RSS", "Flux et règles illisibles, fichier gardé à part : ${it.javaClass.simpleName}")
+            RssState()
+        }
+    }
 
+    /** A write that fails (phone full) is only logged: what changed stays in memory, for the next one. */
     private fun save() {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.encodeToString(RssState.serializer(), state))
-        tmp.renameTo(file)
+        if (locked) return
+        runCatching { file.writeTextAtomically(json.encodeToString(RssState.serializer(), state)) }
+            .onFailure { fr.lillite.partage.core.Journal.w("RSS", "Flux et règles non enregistrés : ${it.javaClass.simpleName}") }
     }
 
     companion object {

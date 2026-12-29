@@ -11,6 +11,7 @@ import fr.lillite.partage.Prefs
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.BackupRotation
+import fr.lillite.partage.core.feed.FeedStore
 import fr.lillite.partage.core.security.PrivateStore
 import fr.lillite.partage.files.openToReplace
 import kotlinx.serialization.json.Json
@@ -68,6 +69,19 @@ object Backups {
      */
     internal val INDEX_FILES = Regex("""bittorrent/dht-index\.db(-wal|-shm|-journal)?""")
     const val INDEX_PART = "index/index-torrents.db.gz"
+
+    /**
+     * PF-E7: the same for the base of the Flux, never copied from its live files; while the Flux is
+     * kept there, its log of an earlier version (kept a few days after its conversion) is not saved
+     * either: a consistent copy written as such a log goes in [FLUX_PART], compressed, when it fits
+     * in [MAX_FLUX_MIB]. Put back, it is merged into the base at the next start (nothing lost).
+     */
+    internal val FLUX_FILES = Regex("""flux\.(db(-wal|-shm|-journal|\.tmp.*|\.echec)?|repli\.jsonl.*)""")
+    const val FLUX_PART = "flux/flux.jsonl.gz"
+    const val MAX_FLUX_MIB = 32
+    private const val FLUX_LOG = "flux.jsonl"
+    private val FLUX_LOGS = setOf(FLUX_LOG, FLUX_LOG + FeedStore.KNOWN_SUFFIX)
+    private val FLUX_FALLBACKS = setOf("flux.repli.jsonl", "flux.repli.jsonl" + FeedStore.KNOWN_SUFFIX)
     const val MAX_INDEX_MIB = 64
     private const val SKIP_RATIO = 8
 
@@ -85,7 +99,8 @@ object Backups {
                     if (depth < 8) walk(f, path, depth + 1)
                     continue
                 }
-                if (path in SKIP_FILES || f.length() > MAX_FILE || INDEX_FILES.matches(path)) continue
+                val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path)
+                if (path in SKIP_FILES || f.length() > MAX_FILE || ownCopy) continue
                 if (f.name.endsWith(".tmp") || f.name.contains(".illisible") || f.name.endsWith(".passage")) continue
                 runCatching {
                     val alias = SEALED[path]
@@ -98,6 +113,7 @@ object Backups {
             }
         }
         walk(root, "", 0)
+        fluxParts(context, engines, out)
         runCatching { indexPart(context, engines)?.let { out[INDEX_PART] = it } }.onFailure { Journal.w(TAG, "Index des torrents non sauvegardé", it) }
         runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
         runCatching {
@@ -112,6 +128,65 @@ object Backups {
         }
         runCatching { engines.fileKeys.virusTotal?.let { out["secrets/virustotal.txt"] = it.toByteArray() } }
         return out
+    }
+
+    /** PF-E7: the Flux kept in its base, saved as a log of an earlier version (see [FLUX_FILES]). */
+    private fun fluxParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>) {
+        val store = engines.flux.store
+        val root = context.filesDir
+        if (!store.onDisk) {
+            if (!File(root, "flux.db").exists()) return
+            // the base did not open this time: what came meanwhile is in its fallback log, saved as it
+            // is (merged into the base at the next start), never the log of an earlier version
+            FLUX_LOGS.forEach { out.remove("fichiers/$it") }
+            FLUX_FALLBACKS.map { File(root, it) }.filter { it.isFile && it.length() <= MAX_FILE }
+                .forEach { f -> runCatching { out["fichiers/${f.name}"] = f.readBytes() } }
+            return
+        }
+        FLUX_LOGS.forEach { out.remove("fichiers/$it") }
+        val tmp = File(context.cacheDir, "sauvegarde-$FLUX_LOG")
+        val known = File(tmp.path + FeedStore.KNOWN_SUFFIX)
+        val limit = MAX_FLUX_MIB * 1024L * 1024
+        try {
+            // the copy written whole first (about the size of the base, never more): no room, no copy
+            if (roomIn(context, context.cacheDir) < store.diskBytes + limit) {
+                Journal.i(TAG, "Flux non sauvegardé : pas assez de place pour sa copie (${store.diskBytes / 1_048_576} Mio)")
+                return
+            }
+            val parts = if (store.exportLog(tmp, Long.MAX_VALUE)) {
+                gzipAtMost(tmp, limit)?.let { log -> gzipAtMost(known, limit)?.let { log to it } }
+            } else {
+                null
+            }
+            if (parts != null) {
+                out[FLUX_PART] = parts.first
+                out[FLUX_PART.removeSuffix(".gz") + FeedStore.KNOWN_SUFFIX + ".gz"] = parts.second
+            } else {
+                Journal.i(TAG, "Flux trop gros pour la sauvegarde (${store.size} éléments, plus de $MAX_FLUX_MIB Mio compressé) : gardé sur le téléphone")
+            }
+        } catch (e: java.io.IOException) {
+            Journal.w(TAG, "Flux non sauvegardé", e)
+        } finally {
+            tmp.delete()
+            known.delete()
+        }
+    }
+
+    /** The room a copy may take in [dir], the caches Android may clear for it counted. */
+    private fun roomIn(context: Context, dir: File): Long = runCatching {
+        val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
+        storage.getAllocatableBytes(storage.getUuidForPath(dir))
+    }.getOrDefault(dir.usableSpace)
+
+    /** PF-E7: a part of [FLUX_PART] put back as the log next to the base, uncompressed as it is read. */
+    private fun restoreFlux(root: File, name: String, bytes: ByteArray) {
+        val f = File(root, name.removePrefix("flux/").removeSuffix(".gz"))
+        val tmp = File(f.path + ".restauration")
+        java.util.zip.GZIPInputStream(bytes.inputStream()).use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            check(tmp.renameTo(f)) { "Flux non remis en place" }
+        }
     }
 
     /**
@@ -202,6 +277,8 @@ object Backups {
                         }
                         target(rel).let { f -> f.parentFile?.mkdirs(); atomic(f, bytes) }
                     }
+
+                    name == FLUX_PART || name == FLUX_PART.removeSuffix(".gz") + FeedStore.KNOWN_SUFFIX + ".gz" -> restoreFlux(root, name, bytes)
 
                     name.startsWith("prives/") -> PrivateStore.writeBytes(target(name.removePrefix("prives/")), bytes)
 

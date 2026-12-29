@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.nio.ByteBuffer
@@ -110,9 +111,7 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
         map.entries.removeIf { it.value.lastSeen in 1 until cutoff }
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(write(map))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeBytesAtomically(write(map))
             dirty = false
         }.onFailure { Journal.w(TAG, "clients.met non sauvegardé : ${it.message}") }
     }

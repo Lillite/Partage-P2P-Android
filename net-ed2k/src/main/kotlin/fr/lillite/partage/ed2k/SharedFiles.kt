@@ -1,6 +1,8 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -210,9 +212,7 @@ class SharedFiles(
     private fun savePendingNotes() {
         runCatching {
             dataDir.mkdirs()
-            val tmp = File(dataDir, "notes-en-cours.tsv.tmp")
-            tmp.writeText(pendingNotes.entries.joinToString("") { (h, n) -> "$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n" })
-            if (!tmp.renameTo(notesFile)) { notesFile.delete(); tmp.renameTo(notesFile) }
+            notesFile.writeTextAtomically(pendingNotes.entries.joinToString("") { (h, n) -> "$h\t${n.first}\t${n.second.replace('\n', ' ').replace('\t', ' ')}\n" })
         }
     }
 
@@ -231,9 +231,7 @@ class SharedFiles(
         if (!dirty && !force) return
         runCatching {
             dataDir.mkdirs()
-            val tmp = File(knownFile.path + ".tmp")
-            tmp.writeBytes(KnownMet.write(cache.values.toList()))
-            if (!tmp.renameTo(knownFile)) { knownFile.delete(); tmp.renameTo(knownFile) }
+            knownFile.writeBytesAtomically(KnownMet.write(cache.values.toList()))
             dirty = false
             aichStore.retain(cache.values.map { it.md4Hex }.toSet())
         }.onFailure { Journal.w(TAG, "known.met non sauvegardé : ${it.message}") }

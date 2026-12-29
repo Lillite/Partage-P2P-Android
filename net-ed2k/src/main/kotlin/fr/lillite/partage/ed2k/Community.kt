@@ -325,7 +325,14 @@ class Community(
         }
     }.getOrElse { Journal.w(TAG, "amis.txt illisible : ${it.message}"); emptyList() }
 
-    @Synchronized private fun saveFriends(list: List<Friend>) {
+    /**
+     * The list is changed and written under the lock: a friend met on the network (the session's thread) and one
+     * added or edited on the screen at the same moment are both kept.
+     */
+    @Synchronized private fun changeFriends(change: (List<Friend>) -> List<Friend>) {
+        val before = _friends.value
+        val list = change(before)
+        if (list === before) return
         _friends.value = list
         runCatching {
             fr.lillite.partage.core.security.PrivateStore.writeText(friendsFile, list.joinToString("") {
@@ -338,18 +345,21 @@ class Community(
 
     fun addFriend(name: String, host: String, port: Int, userHash: String? = null) {
         require(port in 1..65535) { "Port invalide" }
-        val l = _friends.value
-        if (l.any { (userHash != null && it.userHash == userHash) || (it.host == host && it.port == port) }) return
-        saveFriends(l + Friend(name.ifBlank { "$host:$port" }.take(100), host.trim(), port, userHash, added = now()))
+        changeFriends { l ->
+            val known = l.any { (userHash != null && it.userHash == userHash) || (it.host == host && it.port == port) }
+            if (known) l else l + Friend(name.ifBlank { "$host:$port" }.take(100), host.trim(), port, userHash, added = now())
+        }
     }
 
-    fun removeFriend(key: String) = saveFriends(_friends.value.filterNot { it.key == key })
-    fun setFriendSlot(key: String, on: Boolean) = saveFriends(_friends.value.map { if (it.key == key) it.copy(friendSlot = on) else it })
+    fun removeFriend(key: String) = changeFriends { l -> l.filterNot { it.key == key } }
+    fun setFriendSlot(key: String, on: Boolean) = changeFriends { l -> l.map { if (it.key == key) it.copy(friendSlot = on) else it } }
 
     /** Group, favourite, our name for it, alerts (CF-21 to CF-23). */
-    fun editFriend(key: String, f: (Friend) -> Friend) = saveFriends(_friends.value.map {
-        if (it.key == key) f(it).copy(name = it.name, host = it.host, port = it.port, userHash = it.userHash).let { n -> n.copy(group = n.group.take(40), alias = n.alias.take(60)) } else it
-    })
+    fun editFriend(key: String, f: (Friend) -> Friend) = changeFriends { l ->
+        l.map {
+            if (it.key == key) f(it).copy(name = it.name, host = it.host, port = it.port, userHash = it.userHash).let { n -> n.copy(group = n.group.take(40), alias = n.alias.take(60)) } else it
+        }
+    }
 
     fun friendOf(userHash: String?, ip: String?, port: Int): Friend? =
         _friends.value.firstOrNull { (userHash != null && it.userHash == userHash) || (it.userHash == null && it.host == ip && it.port == port) }
@@ -408,7 +418,7 @@ class Community(
             val t = now()
             if (f.userHash != u || f.name != name || t - f.lastSeen > 60_000) {
                 val wasOnline = f.online(t)
-                saveFriends(_friends.value.map { if (it === f) it.copy(userHash = u, name = name, lastSeen = t) else it })
+                changeFriends { l -> l.map { if (it.key == f.key) it.copy(userHash = u, name = name, lastSeen = t) else it } }
                 if (!wasOnline && f.notifyOnline) runCatching { onFriendOnline(f.copy(userHash = u, name = name, lastSeen = t)) }
             }
         }
@@ -908,9 +918,7 @@ class Community(
 
     @Synchronized private fun saveSpam() {
         runCatching {
-            val tmp = File(dataDir, "spam.tsv.tmp")
-            tmp.writeText(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
-            if (!tmp.renameTo(spamFile)) { spamFile.delete(); tmp.renameTo(spamFile) }
+            spamFile.writeTextAtomically(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
         }
     }
 

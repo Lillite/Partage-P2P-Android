@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.web
 
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.security.PrivateStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +66,8 @@ class WebShares(
     private val random = SecureRandom()
     private val _list = MutableStateFlow(load())
 
+    /** Links revoked, even when that could not be written: closed at once, listed until it is. */
+    private val revoked = HashSet<String>()
 
     /** The links still open, newest first. */
     val list: StateFlow<List<WebShare>> = _list
@@ -89,7 +92,8 @@ class WebShares(
 
     @Synchronized fun revoke(token: String): Boolean {
         val before = _list.value
-        save(before.filter { it.token != token })
+        revoked += token
+        save(before)
         return before.any { it.token == token }
     }
 
@@ -136,24 +140,25 @@ class WebShares(
             val (next, counted) = countSent(current, address, n, booked, clock())
             val list = _list.value.map { if (it.token == token) next else it }
             // written when the budget, the count or the addresses in progress change, not for nothing
-            if (next.spent != current.spent || next.used != current.used || next.partial.keys != current.partial.keys) save(list) else _list.value = list
+            if (next.spent != current.spent || next.used != current.used || next.partial.keys != current.partial.keys) runCatching { save(list) }.onFailure { _list.value = list } else _list.value = list
             next to counted
         }
         counted.forEach { d -> runCatching { onDownload(share, d) } }
     }
 
     // a link used up stays listed (and resumable) until its date
-    private fun live(): List<WebShare> = _list.value.filter { clock() < it.expiresAt }
+    private fun live(): List<WebShare> = _list.value.filter { clock() < it.expiresAt && it.token !in revoked }
 
     private fun load(): List<WebShare> = runCatching {
-        PrivateStore.readText(file)?.let { json.decodeFromString(ListSerializer(WebShare.serializer()), it) }
+        PrivateStore.readText(file)?.let { json.decodeStored(ListSerializer(WebShare.serializer()), it, file) }
     }.getOrNull().orEmpty().map { it.withSpentKnown() }
 
     private fun save(list: List<WebShare>) {
-        val kept = list.filter { clock() < it.expiresAt }
-        _list.value = kept
+        val kept = list.filter { clock() < it.expiresAt && it.token !in revoked }
         file.parentFile?.mkdirs()
         PrivateStore.writeText(file, json.encodeToString(ListSerializer(WebShare.serializer()), kept))
+        // shown only once written: a link that comes back at the next start is never said to be gone
+        _list.value = kept
     }
 
     companion object {

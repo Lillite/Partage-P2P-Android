@@ -35,6 +35,27 @@ class RssAutomationTest {
         assertTrue(RssAutomation.episodeAllowed("S02E01-", "show s02e03"))
     }
 
+    @Test fun aDamagedFileIsPutAsideAndNeverLost() {
+        val dir = Files.createTempDirectory("rss").toFile()
+        val file = File(dir, "rss.json")
+        file.writeText("{\"feeds\": [")
+        RssAutomation(file)
+        val a = RssAutomation(file) // a second start puts nothing more aside
+        a.setFeeds(listOf(RssFeed("https://example.org/rss", "Ex")))
+        assertEquals("{\"feeds\": [", dir.listFiles().orEmpty().single { ".illisible-" in it.name }.readText())
+        assertEquals(1, RssAutomation(file).feeds.size)
+    }
+
+    @Test fun aWriteThatFailsKeepsTheChangeInMemory() {
+        // its folder is a plain file: nothing can be written there, as on a phone that is full
+        val blocked = File(Files.createTempDirectory("rss").toFile(), "bloque").apply { writeText("x") }
+        val a = RssAutomation(File(blocked, "rss.json"))
+        a.setFeeds(listOf(RssFeed("https://example.org/rss", "Ex")))
+        a.setRules(listOf(RssRule("show", mustContain = "show")))
+        assertEquals(1, a.feeds.size)
+        assertEquals(1, a.rules.size)
+    }
+
     @Test fun firstFetchIsSeenThenSmartEpisodes() {
         val file = File(Files.createTempDirectory("rss").toFile(), "rss.json")
         val a = RssAutomation(file)

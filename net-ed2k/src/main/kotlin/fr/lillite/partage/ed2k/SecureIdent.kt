@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -86,9 +87,7 @@ class RsaKey private constructor(
             runCatching { if (file.isFile && file.length() > 0) return fromCryptKeyDat(file.readBytes()) }
             val k = generate()
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(toCryptKeyDat(k))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeBytesAtomically(toCryptKeyDat(k))
             return k
         }
 

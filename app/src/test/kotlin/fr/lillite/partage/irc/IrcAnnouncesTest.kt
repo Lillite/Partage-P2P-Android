@@ -45,6 +45,29 @@ class IrcAnnouncesTest {
     private val key = "cle-secrete-0123456789"
 
     @Test
+    fun aChangeThatCannotBeWrittenIsUndone() {
+        var full = false
+        val sealer = object : SecretSealer {
+            override fun seal(plain: ByteArray) = if (full) throw java.io.IOException("No space left on device") else Turned.seal(plain)
+
+            override fun open(sealed: ByteArray) = Turned.open(sealed)
+        }
+        val s = IrcAnnounceStore(file, sealer)
+        val a = IrcFeed.from("a", definition, "partage1234").getOrThrow()
+        s.save(a)
+        full = true
+        assertTrue(runCatching { s.save(a.copy(enabled = true)) }.isFailure)
+        assertEquals(a, s.feed("a"))
+        assertTrue(runCatching { s.save(a.copy(id = "b")) }.isFailure)
+        assertEquals(listOf("a"), s.feeds().map { it.id })
+        assertTrue(runCatching { s.remove("a") }.isFailure)
+        assertEquals("on peut réessayer", listOf("a"), s.feeds().map { it.id })
+        full = false
+        s.remove("a")
+        assertEquals(0, IrcAnnounceStore(file, sealer).feeds().size)
+    }
+
+    @Test
     fun aSourceComesBackWholeAndNothingIsInPlain() {
         val made = IrcFeed.from("a", definition, "partage1234").getOrThrow()
         assertEquals("irc.example", made.host)
