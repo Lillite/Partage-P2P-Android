@@ -4,6 +4,8 @@ import fr.lillite.partage.core.Journal
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.alerts.Alert
 import org.libtorrent4j.alerts.AlertType
+import org.libtorrent4j.alerts.DhtReplyAlert
+import org.libtorrent4j.alerts.ExternalIpAlert
 import org.libtorrent4j.alerts.SessionStatsAlert
 import org.libtorrent4j.alerts.TorrentAlert
 import org.libtorrent4j.swig.libtorrent
@@ -16,28 +18,6 @@ import org.libtorrent4j.swig.libtorrent
  * here changes the session.
  */
 internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
-    private enum class Kind(val tag: String, val level: Journal.Level) {
-        TRACKER_ERR("BitTorrent trackers", Journal.Level.WARN), TRACKER("BitTorrent trackers", Journal.Level.DEBUG),
-        DHT_ERR("BitTorrent DHT", Journal.Level.WARN), DHT("BitTorrent DHT", Journal.Level.DEBUG),
-        DISK_ERR("BitTorrent disque", Journal.Level.WARN), NET_ERR("BitTorrent réseau", Journal.Level.WARN),
-        NET("BitTorrent réseau", Journal.Level.INFO), PEER("BitTorrent pairs", Journal.Level.DEBUG),
-        PERF("BitTorrent", Journal.Level.WARN), TORRENT("BitTorrent", Journal.Level.DEBUG),
-    }
-
-    private val kinds: Map<String, Kind> = buildMap {
-        listOf("TRACKER_ERROR", "TRACKER_WARNING", "SCRAPE_FAILED").forEach { put(it, Kind.TRACKER_ERR) }
-        listOf("TRACKER_REPLY", "TRACKER_ANNOUNCE", "SCRAPE_REPLY").forEach { put(it, Kind.TRACKER) }
-        listOf("DHT_ERROR").forEach { put(it, Kind.DHT_ERR) }
-        listOf("DHT_BOOTSTRAP", "DHT_REPLY").forEach { put(it, Kind.DHT) }
-        listOf("HASH_FAILED", "FILE_ERROR", "FASTRESUME_REJECTED", "STORAGE_MOVED_FAILED", "FILE_RENAME_FAILED", "TORRENT_DELETE_FAILED", "METADATA_FAILED", "OVERSIZED_FILE")
-            .forEach { put(it, Kind.DISK_ERR) }
-        listOf("LISTEN_FAILED", "PORTMAP_ERROR", "UDP_ERROR", "SESSION_ERROR", "LSD_ERROR", "ALERTS_DROPPED").forEach { put(it, Kind.NET_ERR) }
-        listOf("LISTEN_SUCCEEDED", "PORTMAP", "EXTERNAL_IP").forEach { put(it, Kind.NET) }
-        listOf("PEER_BAN", "PEER_ERROR", "PEER_BLOCKED", "INVALID_REQUEST").forEach { put(it, Kind.PEER) }
-        put("PERFORMANCE", Kind.PERF)
-        listOf("TORRENT_CHECKED", "TORRENT_PAUSED", "TORRENT_RESUMED", "STORAGE_MOVED", "FILE_COMPLETED", "URL_SEED").forEach { put(it, Kind.TORRENT) }
-    }
-
     /**
      * CF-82: the last public address libtorrent learnt from the others (DHT nodes, trackers,
      * peers' handshakes): what they really see.
@@ -54,32 +34,51 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
     override fun alert(alert: Alert<*>) {
         runCatching {
-            if (alert is SessionStatsAlert) { stats(alert); return }
-            if (alert is org.libtorrent4j.alerts.ExternalIpAlert) {
-                runCatching { alert.externalAddress() }.getOrNull()?.let { a ->
-                    val text = a.toString().takeIf { it.isNotBlank() } ?: return@let
-                    externalIps = externalIps + ((if (a.isV6) "v6" else "v4") to text)
-                }
+            if (alert is SessionStatsAlert) {
+                dhtSummaries()
+                stats(alert)
+            } else {
+                write(alert)
             }
-            val name = alert.type().name
-            val kind = kinds[name] ?: return
-            // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
-            // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
-            if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
-                if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
-                    runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
-                    null, mapOf("alerte" to name.lowercase()))
-                return
-            }
-            if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
-            val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
-            val fields = buildMap<String, Any?> {
-                put("alerte", name.lowercase())
-                id?.let { put("torrent", it) }
-            }
-            Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
-            watch(name, alert)
         }
+    }
+
+    private fun write(alert: Alert<*>) {
+        if (alert is ExternalIpAlert) learnt(alert)
+        val name = alert.type().name
+        val kind = kinds[name] ?: return
+        // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
+        // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
+        if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
+            if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
+                runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
+                null, mapOf("alerte" to name.lowercase()))
+            return
+        }
+        if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
+        val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
+        // every answer one by one only when the category is in full detail (TRACE)
+        if (alert is DhtReplyAlert && !Journal.enabled(Journal.Level.TRACE, kind.tag) && !dhtReplies.add(id ?: "session", alert.numPeers())) return
+        val fields = buildMap<String, Any?> {
+            put("alerte", name.lowercase())
+            id?.let { put("torrent", it) }
+        }
+        Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
+        watch(name, alert)
+    }
+
+    private fun learnt(alert: ExternalIpAlert) {
+        val address = runCatching { alert.externalAddress() }.getOrNull() ?: return
+        val text = address.toString()
+        if (text.isNotBlank()) externalIps = externalIps + ((if (address.isV6) "v6" else "v4") to text)
+    }
+
+    private val dhtReplies = DhtReplyTally()
+
+    /** DG-35: called with the session's counters, every few seconds. */
+    private fun dhtSummaries() = dhtReplies.due().forEach { s ->
+        Journal.log(Kind.DHT.level, Kind.DHT.tag, "Réponses de la DHT : ${s.replies} de plus en ${s.seconds} s, ${s.peers} pairs", null,
+            mapOf("alerte" to "dht_reply", "torrent" to s.torrent))
     }
 
     /** Anomalies from alerts: corrupted parts in a row, failing trackers, libtorrent's own warnings. */
@@ -134,3 +133,29 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
 /** libtorrent's « listen failed » that only says the route table could not be read (DG-10). */
 internal fun isRouteListingRefused(message: String): Boolean = message.contains("[enum_route]")
+
+/** What becomes of each kind of alert in the log. */
+private enum class Kind(val tag: String, val level: Journal.Level) {
+    TRACKER_ERR("BitTorrent trackers", Journal.Level.WARN), TRACKER("BitTorrent trackers", Journal.Level.DEBUG),
+    DHT_ERR("BitTorrent DHT", Journal.Level.WARN), DHT("BitTorrent DHT", Journal.Level.DEBUG),
+    DISK_ERR("BitTorrent disque", Journal.Level.WARN), NET_ERR("BitTorrent réseau", Journal.Level.WARN),
+    NET("BitTorrent réseau", Journal.Level.INFO), PEER("BitTorrent pairs", Journal.Level.DEBUG),
+    PERF("BitTorrent", Journal.Level.WARN), TORRENT("BitTorrent", Journal.Level.DEBUG),
+}
+
+private val kinds: Map<String, Kind> = buildMap {
+    listOf("TRACKER_ERROR", "TRACKER_WARNING", "SCRAPE_FAILED").forEach { put(it, Kind.TRACKER_ERR) }
+    listOf("TRACKER_REPLY", "TRACKER_ANNOUNCE", "SCRAPE_REPLY").forEach { put(it, Kind.TRACKER) }
+    listOf("DHT_ERROR").forEach { put(it, Kind.DHT_ERR) }
+    listOf("DHT_BOOTSTRAP", "DHT_REPLY").forEach { put(it, Kind.DHT) }
+    listOf("HASH_FAILED", "FILE_ERROR", "FASTRESUME_REJECTED", "STORAGE_MOVED_FAILED", "FILE_RENAME_FAILED", "TORRENT_DELETE_FAILED", "METADATA_FAILED", "OVERSIZED_FILE")
+        .forEach { put(it, Kind.DISK_ERR) }
+    listOf("LISTEN_FAILED", "PORTMAP_ERROR", "UDP_ERROR", "SESSION_ERROR", "LSD_ERROR", "ALERTS_DROPPED").forEach { put(it, Kind.NET_ERR) }
+    listOf("LISTEN_SUCCEEDED", "PORTMAP", "EXTERNAL_IP").forEach { put(it, Kind.NET) }
+    listOf("PEER_BAN", "PEER_ERROR", "PEER_BLOCKED", "INVALID_REQUEST").forEach { put(it, Kind.PEER) }
+    put("PERFORMANCE", Kind.PERF)
+    listOf("TORRENT_CHECKED", "TORRENT_PAUSED", "TORRENT_RESUMED", "STORAGE_MOVED", "FILE_COMPLETED", "URL_SEED").forEach { put(it, Kind.TORRENT) }
+}
+
+/** Whether [AlertJournal] writes this alert itself: the engine's raw « libtorrent » line would only repeat it (DG-35). */
+internal fun writtenByAlertJournal(type: String): Boolean = kinds[type]?.let { Journal.enabled(it.level, it.tag) } == true

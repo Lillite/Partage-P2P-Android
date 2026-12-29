@@ -41,6 +41,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
+| libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 
@@ -412,6 +413,23 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   guards the WebRTC IP filter of 2.1.3 (the seeder blocks every address: no metadata). Both tests
   run in CI only (Linux native engine).
 - **Upstream.** Already fixed in libtorrent RC_2_1 (fix taken).
+
+### 0017-ca-certificates-from-the-app
+
+- **Problem.** libtorrent checks the certificate of HTTPS and WSS trackers and web seeds against the
+  authorities found where a desktop Linux keeps them (`/etc/ssl/certs/ca-certificates.crt`,
+  `/etc/pki/tls/certs/ca-bundle.crt`). Android has none of these files: the list was empty and every
+  HTTPS tracker was refused ("certificate verify failed").
+- **Patch.** `lt::set_ca_certificates(pem)` keeps the authorities given by the app; every session
+  started afterwards adds them to those of the usual places. The app gives the list Android applies
+  to the rest of the app (`CaCertificates.kt`): an authority turned off on the phone is refused here
+  too, from the next start of the session. Each certificate is added on its own: an unreadable one
+  does not discard the others. This patch never switches certificate checks off (setting
+  `validateHttpsTrackers`, on by default).
+- **Check.** `TrackerHttpsTest`: a local HTTPS tracker whose authority is given receives the
+  announce; the same one, authority not given, does not; the PEM holds every authority of the
+  system. These tests run in CI only (Linux native engine).
+- **Upstream.** Not proposed.
 
 ## i2pd
 

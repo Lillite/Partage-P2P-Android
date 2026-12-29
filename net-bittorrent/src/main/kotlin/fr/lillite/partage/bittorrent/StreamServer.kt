@@ -1,11 +1,11 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.Loopback
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.OutputStream
 import java.io.RandomAccessFile
-import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -35,7 +35,7 @@ class StreamServer(
     private val pieceTimeoutMs: Long = 120_000,
 ) : AutoCloseable {
     private val token = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-    private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+    private val server = ServerSocket(0, 50, Loopback.IPV4)
     // Players open a few connections at a time (seeking): 64 leaves plenty of room, and another
     // app on the phone flooding the port cannot create threads without end.
     private val pool = java.util.concurrent.ThreadPoolExecutor(0, MAX_CONNECTIONS, 60, java.util.concurrent.TimeUnit.SECONDS,

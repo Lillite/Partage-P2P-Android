@@ -2,8 +2,8 @@
 """Montre où R8 a rangé emitAbort de kotlinx.coroutines et s'il a resserré ses types (#332).
 
 Lit un ou plusieurs mapping.txt. Pour chaque occurrence de la fonction privée
-emitAbort$FlowKt__LimitKt, écrit la classe qui la contient et la ligne « residualsignature »
-qui la suit, s'il y en a une. R8 écrit cette ligne avec les noms raccourcis des types : ils sont
+emitAbort$FlowKt__LimitKt et de son accesseur « access$ » (#366), écrit la classe qui la contient
+et la ligne « residualsignature » qui la suit, s'il y en a une. R8 écrit cette ligne avec les noms raccourcis des types : ils sont
 retraduits par les lignes de classes du même mapping, puis comparés aux types d'origine.
 Avertit (annotation GitHub) si la fonction est rangée sous une autre classe que FlowKt__LimitKt
 ou si un de ses types a changé : la règle R8 de #332 ne s'applique alors plus.
@@ -14,7 +14,7 @@ import re
 import sys
 
 METHODE = "kotlinx.coroutines.flow.FlowKt__LimitKt.emitAbort$FlowKt__LimitKt("
-METHODE_LOCALE = " emitAbort$FlowKt__LimitKt("
+METHODES_LOCALES = (" emitAbort$FlowKt__LimitKt(", " access$emitAbort$FlowKt__LimitKt(")
 CLASSE = "kotlinx.coroutines.flow.FlowKt__LimitKt -> "
 PRIMITIFS = {"void": "V", "boolean": "Z", "byte": "B", "char": "C", "short": "S", "int": "I",
              "long": "J", "float": "F", "double": "D"}
@@ -75,9 +75,7 @@ def analyser(lignes):
         if ligne and not ligne[0].isspace() and not ligne.startswith("#"):
             classe = ligne.rstrip("\n")
             continue
-        if METHODE in ligne or (classe and classe.startswith(CLASSE) and METHODE_LOCALE in ligne):
-            if "access$" in ligne.split("(")[0]:
-                continue
+        if METHODE in ligne or (classe and classe.startswith(CLASSE) and any(m in ligne for m in METHODES_LOCALES)):
             suite = lignes[i + 1] if i + 1 < len(lignes) else ""
             resid = suite.strip() if "residualsignature" in suite else None
             vus.append((classe, ligne.strip(), resid))

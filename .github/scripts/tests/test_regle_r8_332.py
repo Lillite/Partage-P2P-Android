@@ -14,6 +14,8 @@ class RegleEmitAbort(unittest.TestCase):
         self.assertIsNotNone(bloc, "règle de #332 absente")
         self.assertIn("emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
                       "java.lang.Object, kotlin.coroutines.Continuation)", bloc.group(1))
+        self.assertIn("access$emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
+                      "java.lang.Object, kotlin.coroutines.Continuation)", bloc.group(1))
 
     def test_le_diagnostic_de_la_comparaison_montre_la_signature(self):
         wf = (RACINE / ".github/workflows/reproductibilite.yml").read_text(encoding="utf-8")
@@ -53,10 +55,19 @@ class SignatureEmitAbort(unittest.TestCase):
 
     def test_gardee_noms_raccourcis_seulement_et_ligne_suivante_non_prise(self):
         lignes = GARDEE.splitlines(True)
-        (classe, ligne, resid), = sig.analyser(lignes)
+        (_, accesseur, _), (classe, ligne, resid) = sig.analyser(lignes)
+        self.assertIn("access$", accesseur)
         self.assertTrue(classe.startswith(sig.CLASSE))
         self.assertIn("-> c", ligne)
         self.assertIsNone(sig.types_changes(resid, sig.noms_raccourcis(lignes), ligne))
+
+    def test_accesseur_resserre_est_signale(self):
+        """#366 : seul l'accesseur changeait encore, et rien ne le disait."""
+        accesseur = "kotlin.coroutines.Continuation) -> b\n"
+        lignes = GARDEE.replace(accesseur, accesseur + '      # {"id":"com.android.tools.r8.residualsignature",'
+                                '"signature":"(Lyx1;Ljava/lang/Object;Ljava/lang/Object;Lzq0;)Ljava/lang/Object;"}\n').splitlines(True)
+        (_, ligne, resid), _ = sig.analyser(lignes)
+        self.assertIn("internal/Sœur", sig.types_changes(resid, sig.noms_raccourcis(lignes), ligne))
 
     def test_continuation_resserree_sur_une_classe_soeur_est_vue(self):
         lignes = DEPLACEE.splitlines(True)
