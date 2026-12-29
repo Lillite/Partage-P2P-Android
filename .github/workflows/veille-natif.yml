@@ -127,7 +127,7 @@ jobs:
           while IFS='|' read -r nom fichier ours repo pattern prefix ou; do
             [ -n "$ours" ] || { echo "::warning::$nom : version absente de $fichier"; continue; }
             latest=$(timeout 120 git ls-remote --tags --refs "https://github.com/$repo" | sed 's#.*refs/tags/##' \
-              | grep -E "$pattern" | sed "s/^$prefix//" | sort -V | tail -1)
+              | grep -E "$pattern" | sed "s/^$prefix//" | sort -V | tail -1 || true)
             [ -n "$latest" ] || { echo "::warning::$nom : aucune version lue sur $repo"; continue; }
             echo "$nom : nous $ours, dernière $latest"
             [ "$(printf '%s\n%s\n' "$ours" "$latest" | sort -V | tail -1)" = "$ours" ] && continue
@@ -139,7 +139,7 @@ jobs:
           dav1d|native/decodeurs/versions.properties|$(prop native/decodeurs/versions.properties dav1d)|videolan/dav1d|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`dav1d=\` et \`dav1d.commit=\` dans \`native/decodeurs/versions.properties\`.
           cpu_features|native/decodeurs/versions.properties|$(prop native/decodeurs/versions.properties cpu_features)|google/cpu_features|^v[0-9]+\.[0-9]+\.[0-9]+$|v|changer \`cpu_features=\` et \`cpu_features.commit=\` dans \`native/decodeurs/versions.properties\`.
           ipv8-rust-tunnels|native/versions.properties|$(prop native/versions.properties ipv8-rust-tunnels)|Tribler/ipv8-rust-tunnels|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`ipv8-rust-tunnels=\` et \`ipv8-rust-tunnels.commit=\` dans \`native/versions.properties\`, vérifier que \`native/patches/ipv8-rust-tunnels\` s'applique encore et refaire \`native/tunnels/Cargo.lock\`.
-          Rust|native/tunnels/rust-toolchain.toml|$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native/tunnels/rust-toolchain.toml)|rust-lang/rust|^1\.[0-9]+\.[0-9]+$||changer \`channel\` dans \`native/tunnels/rust-toolchain.toml\` (la CI et l'environnement figé le lisent tous les deux).
+          Rust|native/tunnels/rust-toolchain.toml|$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native/tunnels/rust-toolchain.toml)|rust-lang/rust|^1\.[0-9]+\.[0-9]+$||changer \`channel\` dans \`native/tunnels/rust-toolchain.toml\` et \`ARG RUST=\` dans \`reproductible/Dockerfile\` (même version aux deux endroits).
           rustup|reproductible/Dockerfile|$(sed -n 's/^ARG RUSTUP=\(.*\)$/\1/p' reproductible/Dockerfile)|rust-lang/rustup|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`ARG RUSTUP=\` et \`ARG RUSTUP_SHA256=\` dans \`reproductible/Dockerfile\`.
           Tribler (tests d'interop)|gradle/libs.versions.toml|$(sed -n 's/^tribler *= *"\([0-9.]*\).*/\1/p' gradle/libs.versions.toml)|Tribler/tribler|^v[0-9]+\.[0-9]+\.[0-9]+$|v|changer \`tribler\` et \`triblerCommit\` (et \`pyipv8Commit\`, le py-ipv8 de ce Tribler) dans \`gradle/libs.versions.toml\`, puis les versions figées de \`net-tribler/interop/requirements*.txt\`.
           BiglyBT (tests d'interop)|gradle/libs.versions.toml|$(sed -n 's/^biglybt *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)|BiglySoftware/BiglyBT|^v[0-9]+(\.[0-9]+)+$|v|changer \`biglybt\` dans \`gradle/libs.versions.toml\`.
@@ -151,15 +151,22 @@ jobs:
           if [ -n "$m3" ] && [ -n "$m3app" ] && [ "$m3" != "$m3app" ]; then
             ticket "Moteur natif : décodeurs Media3 $m3 décalés de l'appli (Media3 $m3app)" "\`native/decodeurs/versions.properties\` prend les sources JNI des décodeurs dans Media3 **$m3**, mais l'appli utilise Media3 **$m3app** (\`gradle/libs.versions.toml\`). Les deux doivent avancer ensemble : changer \`media3=\` et \`media3.commit=\` (étiquette $m3app d'androidx/media) et reprendre \`third-party/media3-decodeurs\`."
           fi
+          # Rust : la même version dans rust-toolchain.toml (CI) et dans l'environnement figé.
+          rtc=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native/tunnels/rust-toolchain.toml)
+          rfige=$(sed -n 's/^ARG RUST=\(.*\)$/\1/p' reproductible/Dockerfile)
+          echo "Rust : rust-toolchain.toml $rtc, environnement figé $rfige"
+          if [ -n "$rtc" ] && [ -n "$rfige" ] && [ "$rtc" != "$rfige" ]; then
+            ticket "Environnement figé : Rust $rfige décalé de rust-toolchain.toml ($rtc)" "\`reproductible/Dockerfile\` installe Rust **$rfige** (\`ARG RUST=\`), mais \`native/tunnels/rust-toolchain.toml\` demande **$rtc**. Mettre la même version aux deux endroits."
+          fi
           # JDK de l'environnement figé (il compile l'APK publié) : pas plus vieux que celui de la CI.
           jfige=$(sed -n 's/^FROM eclipse-temurin:\([0-9]*\)[.-].*/\1/p' reproductible/Dockerfile | head -1)
-          jci=$(grep -rhoE "java-version: *'?[0-9]+" .github/workflows | grep -oE '[0-9]+$' | sort -n | head -1)
+          jci=$(grep -rhoE "java-version: *['\"]?[0-9]+" .github/workflows | grep -oE '[0-9]+$' | sort -n | head -1 || true)
           echo "JDK : environnement figé $jfige, CI $jci"
           if [ -n "$jfige" ] && [ -n "$jci" ] && [ "$jfige" -lt "$jci" ]; then
             ticket "Environnement figé : JDK $jci comme la CI (actuel : $jfige)" "\`reproductible/Dockerfile\` compile l'APK publié avec le JDK **$jfige**, alors que la CI compile et teste avec le JDK **$jci**. Passer l'image à \`eclipse-temurin:$jci…-jdk-noble\`, épinglée par son empreinte, puis vérifier que deux compilations donnent toujours les mêmes APK (docs/REPRODUCTIBLE.md)."
           fi
       # Failles connues des paquets Rust du moteur des tunnels (Cargo.lock), d'après la base RustSec :
-      # faille, paquet abandonné ou version retirée. Un ticket par avis, jamais rouvert.
+      # faille ou avis d'information (paquet abandonné, code douteux). Un ticket par avis, jamais rouvert.
       - name: Failles RustSec (moteur des tunnels)
         env:
           GH_TOKEN: ${{ github.token }}

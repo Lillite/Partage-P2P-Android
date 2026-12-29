@@ -2,7 +2,8 @@
 """Failles connues des paquets Rust du moteur des tunnels (native/tunnels/Cargo.lock).
 
 Lit une copie de la base RustSec (https://github.com/rustsec/advisory-db) et affiche une ligne
-JSON par avis qui touche une version verrouillée : faille, paquet abandonné ou version retirée.
+JSON par avis qui touche une version verrouillée : faille, ou avis d'information (paquet
+abandonné, code douteux). Les versions retirées de crates.io ne sont pas dans cette base.
 Le robot « Veille moteur natif » ouvre un ticket par avis. Aucune dépendance hors de Python.
 
     python3 audit_rustsec.py <Cargo.lock> <dossier advisory-db>

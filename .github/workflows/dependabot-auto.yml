@@ -1,5 +1,6 @@
 # Fusion automatique des PR Dependabot sans risque, une fois toute la CI obligatoire verte.
-# - corrective (x.y.Z) : toujours, sauf libtorrent4j (moteur natif, à tester sur téléphone) ;
+# - corrective (x.y.Z) : toujours, sauf libtorrent4j (moteur natif, à tester sur téléphone) et le JDK
+#   de l'environnement figé (eclipse-temurin : il compile l'APK publié) ;
 # - mineure (x.Y.z) : sauf plugin Android, Kotlin/KSP et libtorrent4j ;
 # - majeure (X.y.z) : jamais, elle attend la validation du mainteneur.
 # « --auto » ne fusionne qu'après les vérifications exigées par la règle de la branche main ;
@@ -26,7 +27,7 @@ jobs:
           ok=false
           sensible=false
           case ",$DEPS," in
-            *org.libtorrent4j*) sensible=natif ;;
+            *org.libtorrent4j*|*eclipse-temurin*) sensible=natif ;;
             *com.android.tools*|*com.android.application*|*com.android.library*|*org.jetbrains.kotlin*|*com.google.devtools.ksp*) sensible=outil ;;
           esac
           case "$TYPE" in

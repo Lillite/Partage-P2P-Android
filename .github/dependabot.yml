@@ -64,7 +64,7 @@ updates:
       webui-tests:
         patterns: ["*"]
   # Image de l'environnement figé (reproductible/Dockerfile), épinglée par son empreinte : les
-  # correctifs du JDK arrivent ici. Le passage à un autre JDK (21 -> 25) n'est pas proposé ici,
+  # correctifs du JDK arrivent ici, jamais fusionnés seuls (dependabot-auto.yml : ils changent l'APK publié). Le passage à un autre JDK (21 -> 25) n'est pas proposé ici,
   # car il change l'APK publié : le robot « Veille moteur natif » ouvre un ticket pour le faire à part.
   # Les paquets Python des tests Tribler (net-tribler/interop/requirements*.txt) ne sont pas suivis
   # par Dependabot : ils sont figés sur le commit de Tribler testé (tribler, triblerCommit de
