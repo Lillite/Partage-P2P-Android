@@ -11,6 +11,10 @@ récente que celle que notre exigence a verrouillée dans Cargo.lock (même si u
 plus récente : num-traits 0.1 et 0.2 ensemble, par exemple). Aucune dépendance hors de Python.
 
     python3 veille_caisses.py <Cargo.lock> <Cargo.toml>... [--index URL ou dossier]
+
+Le premier Cargo.toml est celui du Cargo.lock (ses dépendances de test comptent) ; les suivants sont
+branchés par chemin ([patch]) et seules leurs dépendances de compilation sont verrouillées.
+Code 0 : lecture faite ; 3 : index de crates.io illisible (passager) ; autre : vraie erreur.
 """
 import importlib.util
 import json
@@ -18,9 +22,11 @@ import os
 import re
 import sys
 import tomllib
+import urllib.error
 import urllib.request
 
 INDEX = "https://index.crates.io"
+INDEX_ILLISIBLE = 3
 
 # la lecture des exigences Cargo (« 0.2 », « ^1.4 », « >= 1, < 2 ») est celle d'audit_rustsec.py
 _spec = importlib.util.spec_from_file_location(
@@ -45,19 +51,23 @@ def chemin_index(nom):
     return f"{n[:2]}/{n[2:4]}/{n}"
 
 
-def directes(cargo_toml):
-    """Dépendances directes prises sur crates.io : {nom de la caisse: exigence}."""
+def directes(cargo_toml, tests=True):
+    """Dépendances directes prises sur crates.io : {nom de la caisse: exigence}. tests=False :
+    sans les dépendances de test (un paquet branché par [patch] ne les verrouille pas)."""
     with open(cargo_toml, "rb") as f:
         t = tomllib.load(f)
+    sections = ["dependencies", "build-dependencies"] + (["dev-dependencies"] if tests else [])
+    tables = [t] + list(t.get("target", {}).values())  # [target.'cfg(…)'.dependencies] compris
     sortie = {}
-    for section in ("dependencies", "build-dependencies", "dev-dependencies"):
-        for cle, spec in t.get(section, {}).items():
-            if isinstance(spec, str):
-                sortie[cle] = spec
-            elif "path" in spec or "git" in spec:
-                continue  # notre code ou un dépôt : pas sur crates.io
-            else:
-                sortie[spec.get("package", cle)] = spec.get("version", "*")
+    for table in tables:
+        for section in sections:
+            for cle, spec in table.get(section, {}).items():
+                if isinstance(spec, str):
+                    sortie[cle] = spec
+                elif "path" in spec or "git" in spec or "registry" in spec:
+                    continue  # notre code, un dépôt ou un autre registre : pas sur crates.io
+                else:
+                    sortie[spec.get("package", cle)] = spec.get("version", "*")
     return sortie
 
 
@@ -94,8 +104,8 @@ def derniere(lignes):
 def en_retard(cargo_lock, tomls, index=INDEX):
     lock = verrouillees(cargo_lock)
     vues = set()
-    for toml in tomls:
-        for nom, exigence in sorted(directes(toml).items()):
+    for i, toml in enumerate(tomls):
+        for nom, exigence in sorted(directes(toml, tests=i == 0).items()):
             if nom in vues:
                 continue
             vues.add(nom)
@@ -119,7 +129,12 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    for ligne in en_retard(argv[0], argv[1:], index):
+    try:
+        lignes = list(en_retard(argv[0], argv[1:], index))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        print(f"index de crates.io illisible : {e}", file=sys.stderr)
+        return INDEX_ILLISIBLE
+    for ligne in lignes:
         print(json.dumps(ligne, ensure_ascii=False))
     return 0
 

@@ -71,7 +71,11 @@ fn init_logging() {
 
 /// Runs [f], turning an error or a panic into [fallback] and an IllegalStateException (unless a
 /// Java exception is already pending: throwing on top of it is undefined). jni 0.22's own guard
-/// (with_env + ThrowRuntimeExAndDefault) only acts if this handling itself fails.
+/// (with_env + ThrowRuntimeExAndDefault: a RuntimeException and T::default(), not [fallback]) only
+/// acts if this handling itself panics. Since jni 0.22 the JNI calls catch the Java exceptions they
+/// cause (an array index out of bounds, an OutOfMemoryError…) and return an error, so those reach
+/// Kotlin as an IllegalStateException with jni's message too; TunnelTransport treats every
+/// exception alike (default value).
 fn guarded<'local, T: Default>(
     unowned: &mut EnvUnowned<'local>,
     fallback: T,
@@ -264,8 +268,9 @@ fn e2e_callback(target: Receiver) -> E2ECallback {
     E2ECallback::Rust(Arc::new(
         move |infohash: [u8; 20], ip: IpAddr, port: u16| {
             let vm = VM.get().ok_or_else(|| "machine Java absente".to_string())?;
-            // permanent attachment (jni 0.22 has no daemon attachments), local references freed
-            // with the frame this call pushes
+            // permanent attachment (jni 0.22 has no daemon attachments: an engine never closed
+            // keeps a desktop JVM alive, see NativeTunnels.close), local references freed with the
+            // frame this call pushes
             vm.attach_current_thread(|env| -> jni::errors::Result<()> {
                 let ih = env.byte_array_from_slice(&infohash)?;
                 let text = env.new_string(ip.to_string())?;
@@ -359,7 +364,7 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
     _class: JClass<'local>,
     handle: jlong,
     key: JByteArray<'local>,
-    prefix: JByteArray,
+    prefix: JByteArray<'local>,
     min_circuits: jint,
     max_circuits: jint,
     flags: jint,

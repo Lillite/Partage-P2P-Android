@@ -1,7 +1,10 @@
 """Tests de veille_caisses.py : dépendances directes, index de crates.io, versions en retard."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import shutil
 import tempfile
 import textwrap
 import unittest
@@ -36,6 +39,7 @@ class CheminsDeLIndex(unittest.TestCase):
 class Veille(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d)
         self.idx = os.path.join(self.d, "index")
         ecrire(os.path.join(self.d, "a", "Cargo.toml"), """\
             [package]
@@ -46,8 +50,13 @@ class Veille(unittest.TestCase):
             jni = "0.22.5"
             tokio = { version = "1.43.0", features = ["full"] }
             renommee = { package = "vraie-caisse", version = "2" }
+            privee = { version = "1", registry = "autre" }
             [build-dependencies]
             outil = "1"
+            [target.'cfg(unix)'.dependencies]
+            unixienne = "0.3"
+            [dev-dependencies]
+            pour-tests = "1"
             """)
         ecrire(os.path.join(self.d, "b", "Cargo.toml"), """\
             [package]
@@ -55,6 +64,9 @@ class Veille(unittest.TestCase):
             [dependencies]
             tokio = "1"
             num-traits = "0.2"
+            libre = "*"
+            [dev-dependencies]
+            jamais-verrouillee = "1"
             """)
         ecrire(os.path.join(self.d, "Cargo.lock"), """\
             version = 4
@@ -78,6 +90,18 @@ class Veille(unittest.TestCase):
             version = "1.0.0"
             source = "registry+https://github.com/rust-lang/crates.io-index"
             [[package]]
+            name = "unixienne"
+            version = "0.3.0"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+            [[package]]
+            name = "pour-tests"
+            version = "1.0.0"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+            [[package]]
+            name = "libre"
+            version = "4.0.0"
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+            [[package]]
             name = "num-traits"
             version = "0.1.43"
             source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -91,6 +115,10 @@ class Veille(unittest.TestCase):
         index(self.idx, "vraie-caisse", [("2.1.0", False), ("3.0.0", False)])
         index(self.idx, "outil", [("1.0.0", False)])
         index(self.idx, "num-traits", [("0.1.43", False), ("0.2.19", False)])
+        # la dernière est retirée, mais une plus ancienne reste plus récente que la nôtre
+        index(self.idx, "unixienne", [("0.3.0", False), ("0.3.4", False), ("0.4.0", True)])
+        index(self.idx, "pour-tests", [("1.0.0", False)])
+        index(self.idx, "libre", [("4.0.0", False), ("5.0.0", False)])
 
     def resultat(self):
         tomls = [os.path.join(self.d, "a", "Cargo.toml"), os.path.join(self.d, "b", "Cargo.toml")]
@@ -98,7 +126,9 @@ class Veille(unittest.TestCase):
 
     def test_seules_les_caisses_en_retard(self):
         r = self.resultat()
-        self.assertEqual({"tokio", "vraie-caisse"}, set(r))
+        self.assertEqual({"tokio", "vraie-caisse", "unixienne", "libre"}, set(r))
+        self.assertEqual(("0.3.0", "0.3.4"), (r["unixienne"]["nous"], r["unixienne"]["derniere"]))
+        self.assertEqual(("4.0.0", "5.0.0"), (r["libre"]["nous"], r["libre"]["derniere"]))
         # une version retirée n'est pas proposée, une préversion non plus
         self.assertEqual(("1.55.0", "1.55.1"), (r["tokio"]["nous"], r["tokio"]["derniere"]))
         # le nom de la caisse, pas celui de la clé, et même hors de l'exigence (montée majeure)
@@ -108,6 +138,11 @@ class Veille(unittest.TestCase):
         r = self.resultat()
         self.assertNotIn("moteur", r)
         self.assertNotIn("depot", r)
+        self.assertNotIn("privee", r)  # autre registre que crates.io
+        # dépendances de test : celles du paquet du Cargo.lock comptent, pas celles d'un paquet branché
+        self.assertNotIn("jamais-verrouillee", r)
+        # tokio, dans les deux fichiers : une seule ligne, celle du premier
+        self.assertTrue(r["tokio"]["fichier"].endswith(os.path.join("a", "Cargo.toml")))
         # deux versions verrouillées : celle de notre exigence (0.2) compte
         self.assertNotIn("num-traits", r)
 
@@ -127,15 +162,36 @@ class Veille(unittest.TestCase):
         r = self.resultat()
         self.assertEqual("absente de Cargo.lock", r["oubliee"]["erreur"])
 
+    def test_main_index_illisible_et_sortie(self):
+        lock = os.path.join(self.d, "Cargo.lock")
+        tomls = [os.path.join(self.d, "a", "Cargo.toml"), os.path.join(self.d, "b", "Cargo.toml")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, v.main([lock, *tomls, "--index", self.idx]))
+        caisses = sorted(json.loads(l)["caisse"] for l in out.getvalue().splitlines())
+        self.assertEqual(["libre", "tokio", "unixienne", "vraie-caisse"], caisses)
+        # index injoignable : code 3 (passager), rien d'écrit à moitié
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(v.INDEX_ILLISIBLE, v.main([lock, *tomls, "--index", "http://127.0.0.1:9"]))
+        self.assertEqual("", out.getvalue())
+        # une vraie erreur (fichier manquant) n'est pas déguisée en panne passagère
+        with self.assertRaises(FileNotFoundError):
+            v.main([lock, os.path.join(self.d, "absent.toml"), "--index", self.idx])
+
     def test_vrais_fichiers_du_depot_lisibles(self):
         racine = os.path.join(os.path.dirname(__file__), "..", "..", "..")
         t = v.directes(os.path.join(racine, "native", "tunnels", "Cargo.toml"))
         self.assertIn("jni", t)
         self.assertNotIn("ipv8-rust-tunnels", t)
-        lock = v.verrouillees(os.path.join(racine, "native", "tunnels", "Cargo.lock"))
-        for toml in ("native/tunnels/Cargo.toml", "native/bencode/Cargo.toml"):
-            for nom in v.directes(os.path.join(racine, toml)):
-                self.assertIn(nom, lock, f"{nom} de {toml} absent de Cargo.lock")
+        # chaque exigence de nos deux fichiers trouve sa version dans Cargo.lock (index factice : vide)
+        tomls = [os.path.join(racine, "native", "tunnels", "Cargo.toml"), os.path.join(racine, "native", "bencode", "Cargo.toml")]
+        vides = os.path.join(self.d, "vide")
+        for toml in tomls:
+            for nom in v.directes(toml):
+                index(vides, nom, [])
+        lignes = list(v.en_retard(os.path.join(racine, "native", "tunnels", "Cargo.lock"), tomls, vides))
+        self.assertEqual([], [l for l in lignes if "erreur" in l])
 
 
 if __name__ == "__main__":

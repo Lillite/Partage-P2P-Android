@@ -189,33 +189,6 @@ jobs:
 
           _Ouvert par le robot « Veille moteur natif »._"
           done < "$RUNNER_TEMP/avis.jsonl"
-      # Nouvelles versions des caisses Rust que nous choisissons (dépendances directes de la façade des
-      # tunnels et de native/bencode) : Dependabot ne lit pas native/tunnels (le moteur n'y est qu'après
-      # build-native.sh). Un ticket par version, jamais rouvert.
-      - name: Caisses Rust de la façade des tunnels
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [ -f native/tunnels/Cargo.lock ] || { echo "Pas de Cargo.lock : rien à vérifier."; exit 0; }
-          timeout 300 python3 -I .github/scripts/veille_caisses.py native/tunnels/Cargo.lock \
-            native/tunnels/Cargo.toml native/bencode/Cargo.toml > "$RUNNER_TEMP/caisses.jsonl" \
-            || { echo "::warning::index de crates.io illisible ce jour"; exit 0; }
-          echo "$(wc -l < "$RUNNER_TEMP/caisses.jsonl") caisses en retard"
-          while IFS= read -r ligne; do
-            caisse=$(jq -r .caisse <<<"$ligne"); fichier=$(jq -r .fichier <<<"$ligne")
-            if [ "$(jq -r '.erreur // empty' <<<"$ligne")" != "" ]; then
-              echo "::error::$caisse ($fichier) absente de native/tunnels/Cargo.lock"; exit 1
-            fi
-            nous=$(jq -r .nous <<<"$ligne"); derniere=$(jq -r .derniere <<<"$ligne")
-            title="Moteur des tunnels : caisse $caisse $derniere disponible (actuel : $nous)"
-            n=$(gh issue list --state all --search "\"$title\" in:title" --json number --jq 'length')
-            [ "$n" = 0 ] || { echo "$caisse : ticket déjà ouvert ou traité."; continue; }
-            gh issue create --title "$title" --body "Nouvelle version stable de la caisse Rust **$caisse** : **$derniere** (https://crates.io/crates/$caisse). Nous verrouillons **$nous** (\`$fichier\`, \`native/tunnels/Cargo.lock\`).
-
-          Pour mettre à jour : changer l'exigence dans \`$fichier\` si la version sort de celle-ci, puis \`cargo update -p $caisse\` dans \`native/tunnels\`. Lire les notes de version (un changement d'API se porte dans \`native/tunnels/src/lib.rs\`), puis laisser la CI tout recompiler et tester (tests d'interop des tunnels, deux compilations comparées pour l'APK publié).
-
-          _Ouvert par le robot « Veille moteur natif »._"
-          done < "$RUNNER_TEMP/caisses.jsonl"
       # Images Docker épinglées dans les workflows (outils de la CI, adversaires de test). Dependabot
       # ne lit pas les images de « services: » ni les « docker pull » des scripts.
       - name: Images Docker
@@ -251,3 +224,42 @@ jobs:
           verifier actionlint "$actionlint" "$(derniere_ghcr rhysd/actionlint)" .github/workflows/securite-ci.yml
           gitleaks=$(sed -n 's#.*gitleaks/gitleaks:\(v[0-9.]*\).*#\1#p' .github/workflows/securite-ci.yml | head -1)
           verifier Gitleaks "$gitleaks" "$(derniere_ghcr gitleaks/gitleaks)" .github/workflows/securite-ci.yml
+      # Nouvelles versions des caisses Rust que nous choisissons (dépendances directes de la façade des
+      # tunnels et de native/bencode) : Dependabot ne lit pas native/tunnels (le moteur n'y est qu'après
+      # build-native.sh). Un ticket par version, jamais rouvert. En dernier : une caisse absente de
+      # Cargo.lock fait échouer cette étape sans priver les autres étapes de leur passage.
+      - name: Caisses Rust de la façade des tunnels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f native/tunnels/Cargo.lock ] || { echo "Pas de Cargo.lock : rien à vérifier."; exit 0; }
+          # 3 (ou 124, délai dépassé) : index de crates.io illisible ce jour ; tout autre code est une
+          # vraie erreur du script, qui fait échouer l'étape
+          code=0
+          timeout 300 python3 -I .github/scripts/veille_caisses.py native/tunnels/Cargo.lock \
+            native/tunnels/Cargo.toml native/bencode/Cargo.toml > "$RUNNER_TEMP/caisses.jsonl" || code=$?
+          case "$code" in
+            0) ;;
+            3|124) echo "::warning::index de crates.io illisible ce jour"; exit 0 ;;
+            *) echo "::error::veille_caisses.py a échoué (code $code)"; exit 1 ;;
+          esac
+          echo "$(wc -l < "$RUNNER_TEMP/caisses.jsonl") lignes"
+          erreurs=0
+          while IFS= read -r ligne; do
+            caisse=$(jq -r .caisse <<<"$ligne"); fichier=$(jq -r .fichier <<<"$ligne")
+            if [ "$(jq -r '.erreur // empty' <<<"$ligne")" != "" ]; then
+              echo "::error::$caisse ($fichier) absente de native/tunnels/Cargo.lock"; erreurs=$((erreurs + 1)); continue
+            fi
+            nous=$(jq -r .nous <<<"$ligne"); derniere=$(jq -r .derniere <<<"$ligne")
+            # un ticket par version disponible, quelle que soit la version verrouillée entre-temps
+            cle="Moteur des tunnels : caisse $caisse $derniere disponible"
+            title="$cle (actuel : $nous)"
+            n=$(gh issue list --state all --search "\"$cle\" in:title" --json number --jq 'length')
+            [ "$n" = 0 ] || { echo "$caisse : ticket déjà ouvert ou traité."; continue; }
+            gh issue create --title "$title" --body "Nouvelle version stable de la caisse Rust **$caisse** : **$derniere** (https://crates.io/crates/$caisse). Nous verrouillons **$nous** (\`$fichier\`, \`native/tunnels/Cargo.lock\`).
+
+          Pour mettre à jour : changer l'exigence dans \`$fichier\` si la version sort de celle-ci, puis \`cargo update -p $caisse\` dans \`native/tunnels\`. Lire les notes de version (un changement d'API se porte dans \`native/tunnels/src/lib.rs\`), puis laisser la CI tout recompiler et tester (tests d'interop des tunnels, deux compilations comparées pour l'APK publié).
+
+          _Ouvert par le robot « Veille moteur natif »._"
+          done < "$RUNNER_TEMP/caisses.jsonl"
+          [ "$erreurs" = 0 ] || exit 1

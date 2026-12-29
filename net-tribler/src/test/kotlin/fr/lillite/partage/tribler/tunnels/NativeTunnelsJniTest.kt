@@ -18,8 +18,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The JNI façade of the tunnel engine (native/tunnels/src/lib.rs) on its own, without py-ipv8: every
- * entry point it offers Kotlin, the engine's callback on one of its own threads, and the error paths
- * (an engine error is an IllegalStateException with its cause, the process never aborts;
+ * entry point it offers Kotlin, the engine's onPacket callback on one of its own threads (onSeeder
+ * needs a real hidden seeder: TunnelInteropTest and AnonymousDownloadTest), and the error paths (an
+ * engine or JNI error is an IllegalStateException with its cause, the process never aborts;
  * TunnelTransport turns any exception into its default value). Runs where the library is (java.library.path), like
  * [TunnelInteropTest]: the tunnels job of interop.yml.
  */
@@ -73,11 +74,15 @@ class NativeTunnelsJniTest {
                 val other = ByteArray(40) { 9 }
                 peer.send(DatagramPacket(other, other.size, InetAddress.getByName("127.0.0.1"), port))
                 assertEquals(null, receiver.got.poll(1, TimeUnit.SECONDS))
-                // many callbacks in a row: local references are freed with each attachment's frame
-                repeat(2_000) { peer.send(DatagramPacket(hello, hello.size, InetAddress.getByName("127.0.0.1"), port)) }
-                var n = 0
-                while (n < 1_000 && receiver.got.poll(10, TimeUnit.SECONDS) != null) n++
-                assertTrue("seulement $n paquets reçus", n >= 1_000)
+                // many callbacks in a row (local references freed with each call's frame): 2 000
+                // packets in batches of 100, each batch received before the next (no lost datagram
+                // on a slow machine)
+                repeat(20) { lot ->
+                    repeat(100) { peer.send(DatagramPacket(hello, hello.size, InetAddress.getByName("127.0.0.1"), port)) }
+                    var n = 0
+                    while (n < 100 && receiver.got.poll(10, TimeUnit.SECONDS) != null) n++
+                    assertTrue("lot $lot : seulement $n paquets reçus", n >= 90)
+                }
             }
             assertEquals("{\"running\":false}", NativeTunnels.counts(handle))
         } finally {
@@ -99,9 +104,10 @@ class NativeTunnelsJniTest {
             val counts = NativeTunnels.counts(handle)
             assertTrue(counts, counts.startsWith("{\"running\":true,"))
             assertTrue(counts, "\"peers\":2" in counts)
-            // arrays of different lengths: an exception (jni 0.21 left its ArrayIndexOutOfBoundsException,
-            // 0.22 checks the bounds itself and the façade says so), never an abort; the node still works
-            thrown<RuntimeException> { NativeTunnels.setPeers(handle, ips, IntArray(1), arrayOf(keys[0]), IntArray(1)) }
+            // arrays of different lengths: jni 0.22 checks the bounds itself (0.21 left an
+            // ArrayIndexOutOfBoundsException), never an abort; the node still works
+            val short = thrown<IllegalStateException> { NativeTunnels.setPeers(handle, ips, IntArray(1), arrayOf(keys[0]), IntArray(1)) }
+            assertEquals("Index out of bounds", short.message)
             assertTrue(NativeTunnels.counts(handle).startsWith("{\"running\":true,"))
             NativeTunnels.setFlags(handle, 0)
             NativeTunnels.setWan(handle, "127.0.0.1", 7000)
