@@ -1,7 +1,7 @@
 # Environnement de compilation figé de Partage P2P (cahier RP-1).
 # Tout ce qui entre dans l'APK publié est compilé ici, par la CI comme par n'importe qui
 # (scripts/verifier-reproductible.sh) : même JDK, mêmes paquets, mêmes outils Android.
-#   - JDK : Temurin 21.0.13.1+2 sur Ubuntu 24.04, image épinglée par son empreinte ;
+#   - JDK : Temurin 25.0.5.1+2 sur Ubuntu 24.04, image épinglée par son empreinte ;
 #   - paquets Ubuntu : figés à la date SNAPSHOT (snapshot.ubuntu.com) ;
 #   - outils Android : cmdline-tools vérifiés par sha256 ; les composants (NDK, plateforme,
 #     build-tools, CMake) aux versions exactes fixées par le projet, installés par compiler.sh ;
@@ -9,9 +9,12 @@
 #   - Gradle : distribution vérifiée par sha256 (gradle-wrapper.properties) ;
 #   - Rust (moteur des tunnels de Tribler, LH-13) : rustup-init vérifié par sha256, puis la version
 #     exacte de native/tunnels/rust-toolchain.toml et ses cibles Android.
-FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
 
-ARG SNAPSHOT=20261201T000000Z
+# La date des paquets doit suivre celle de l'image : une image plus récente que SNAPSHOT contient déjà
+# des paquets plus neufs (libc6, gcc-14-base…) et apt refuse de les mélanger aux anciens.
+# Image Temurin 25.0.5.1_2 publiée le 21 déc. 2026.
+ARG SNAPSHOT=20261222T000000Z
 ARG CMDLINE_TOOLS=13114758
 ARG CMDLINE_TOOLS_SHA256=7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 TZ=UTC DEBIAN_FRONTEND=noninteractive \
