@@ -94,6 +94,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   session les autorités de certification du téléphone. libtorrent ne les cherche que dans des
   fichiers de Linux de bureau, absents d'Android : tous les trackers et sources web HTTPS ou WSS
   étaient refusés. Test : `TrackerHttpsTest`.
+  `0018` (OPT-14) : les négociations WebRTC en cours (offres WebTorrent) sont bornées pour toute
+  l'appli, un socket chacune. Test : OffresWebRtcTest.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
