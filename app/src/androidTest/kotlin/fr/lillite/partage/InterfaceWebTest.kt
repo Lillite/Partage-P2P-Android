@@ -67,8 +67,17 @@ class InterfaceWebTest {
     private fun interfaces(): String = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
         .joinToString { "${it.name}${if (it.supportsMulticast()) "+multicast" else ""}" }
 
-    /** A network that is up and carries multicast, the only kind on which an mDNS announce can go out. */
-    private fun multicast(): Boolean = java.net.NetworkInterface.getNetworkInterfaces().toList().any { it.isUp && !it.isLoopback && it.supportsMulticast() }
+    /**
+     * A network known to Android that carries multicast, the only kind on which an mDNS announce can
+     * go out. The interfaces alone do not tell: in airplane mode the emulator's eth0 may stay up while
+     * Android has no network at all, and then it keeps the request waiting.
+     */
+    @Suppress("DEPRECATION")
+    private fun multicast(): Boolean {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val connus = cm.allNetworks.mapNotNull { cm.getLinkProperties(it)?.interfaceName }.toSet()
+        return java.net.NetworkInterface.getNetworkInterfaces().toList().any { it.name in connus && it.isUp && !it.isLoopback && it.supportsMulticast() }
+    }
 
     /** What Android's NSD service said, to read why an announce got no answer. */
     private fun journalNsd(): String {
@@ -210,7 +219,7 @@ class InterfaceWebTest {
             if (multicast()) {
                 jusqua("annonce mDNS", 30_000, detailMdns) { e.webUiMdns.name.value != null }
             } else {
-                // No network that carries multicast (CI emulator with only dummy0): Android 17 keeps the
+                // No network that carries multicast (CI emulator in airplane mode): Android 17 keeps the
                 // request waiting for a network; Android 9's mdnsd accepts it at once all the same. Either
                 // is right; what must never happen is a refusal or no request at all.
                 jusqua("annonce mDNS demandée (en attente d'un réseau ou acceptée)", 10_000, detailMdns) { e.webUiMdns.waiting || e.webUiMdns.name.value != null }
