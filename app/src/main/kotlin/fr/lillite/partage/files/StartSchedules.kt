@@ -3,6 +3,7 @@ package fr.lillite.partage.files
 import android.content.Context
 import androidx.core.content.edit
 import fr.lillite.partage.R
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferEngine
@@ -32,7 +33,7 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     private val json = Json { ignoreUnknownKeys = true }
     private val _list = MutableStateFlow(json.decodeKeepingTheRest(ListSerializer(Schedule.serializer()), prefs.getString("liste", null) ?: "[]").orEmpty())
     val list: StateFlow<List<Schedule>> = _list.asStateFlow()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Programmation"))
 
     init {
         scope.launch { while (true) { delay(30_000); runCatching { tick() } } }

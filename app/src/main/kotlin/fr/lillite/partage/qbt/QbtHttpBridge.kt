@@ -2,6 +2,7 @@ package fr.lillite.partage.qbt
 
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.LocalHosts
 import fr.lillite.partage.python.contrat.PythonContract
 import fr.lillite.partage.search.Http
@@ -42,7 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class QbtHttpBridge(private val plugin: QbtPlugin, base: OkHttpClient = Http.client) {
     private val cookies = ConcurrentHashMap<String, List<Cookie>>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Extensions qBittorrent"))
 
     private val jar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {

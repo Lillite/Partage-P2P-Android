@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import fr.lillite.partage.bittorrent.BtInsights
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.MetricHistory
@@ -32,7 +33,7 @@ import java.io.File
  * It only reads the engine.
  */
 class BtMonitor(private val context: Context, private val engines: Engines, private val link: () -> Link) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("BitTorrent"))
     private val settings get() = engines.prefs.settings.value
 
     val history = MetricHistory(SERIES)

@@ -10,6 +10,7 @@ import fr.lillite.partage.Engines
 import fr.lillite.partage.Prefs
 import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.automation.AutoEvent
@@ -42,7 +43,7 @@ import java.time.LocalDate
  * traffic statistics of both networks (CF-85) and the scheduled backup (CF-64).
  */
 class AutomationCenter(private val context: Context, private val engines: Engines, private val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Automatisation"))
 
     // ---- CF-67 / CF-68 ----
 
@@ -394,7 +395,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                 runCatching { checkAllDone() }
                 val now = java.time.LocalTime.now()
                 val m = now.hour * 60 + now.minute
-                if (m != minute) { minute = m; event(AutoEvent.Minute(m)) }
+                if (m != minute) { minute = m; BackgroundErrors.guarded("Automatisation", "règles à heure fixe") { event(AutoEvent.Minute(m)) } }
                 if (tick % 2 == 0) runCatching { sampleTraffic() }
                 if (frozen) break
                 if (tick % 10 == 0) launch(writer) { if (!frozen) runCatching { PrivateStore.writeText(trafficFile, traffic.lines().joinToString("\n")) } }

@@ -17,6 +17,7 @@ import android.os.StrictMode
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.FreezeWatch
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
  */
 object AppWatch {
     private const val TAG = "Appli"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli"))
     @Volatile private var installed = false
 
     fun install(app: PartageApp) {

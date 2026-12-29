@@ -12,6 +12,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
 import fr.lillite.partage.R
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.python.contrat.PythonContract
 import kotlinx.coroutines.CompletableDeferred
@@ -57,7 +58,7 @@ internal class PythonLink(private val context: Context, private val action: Stri
         val hits = java.util.concurrent.atomic.AtomicInteger()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Extensions qBittorrent"))
     private val lock = Mutex()
 
     @Volatile private var link: Link? = null

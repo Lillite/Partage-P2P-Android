@@ -252,7 +252,7 @@
     <string name="fichiers_ecran_extraire_archives">Extract archives</string>
     <string name="fichiers_ecran_zip_tar_rar">zip, 7z, tar, gz, bz2, xz (and RAR with the RAR extension) at the end of the download, into a folder next to it. The archive is kept (it stays shared).</string>
     <string name="fichiers_ecran_supprimer_archive_apres">Delete the archive after extracting</string>
-    <string name="fichiers_ecran_elle_part_corbeille">It goes to the trash and is no longer shared</string>
+    <string name="fichiers_ecran_elle_part_corbeille">It goes to the trash and is no longer shared. A torrent\'s archive waits until the torrent is removed from the list</string>
     <string name="fichiers_ecran_garder_jours">Keep %1$s days</string>
     <string name="fichiers_ecran_effacer_tout_suite">Erase at once (after « Cancel »)</string>
     <string name="fichiers_ecran_avertir_avant_ouvrir">Warn before opening a program</string>

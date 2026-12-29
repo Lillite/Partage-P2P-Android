@@ -2,6 +2,7 @@ package fr.lillite.partage.notify
 
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
@@ -26,14 +27,16 @@ internal object RemoteNotifyWatch {
     suspend fun transfers(app: PartageApp) {
         var w = TransferWatch()
         while (true) {
-            if (RemoteNotify.channels().isEmpty()) {
-                // turned off: what happens meanwhile is not told in a burst when it is turned on again
-                w = TransferWatch()
-            } else {
-                val now = app.engines.transfers.value.map {
-                    TransferWatch.Seen(it.network.name + it.id, it.name, it.state == TransferState.SEEDING || it.state == TransferState.FINISHED, it.state == TransferState.ERROR)
+            BackgroundErrors.guarded(RemoteNotify.TAG, "téléchargements finis ou en erreur") {
+                if (RemoteNotify.channels().isEmpty()) {
+                    // turned off: what happens meanwhile is not told in a burst when it is turned on again
+                    w = TransferWatch()
+                } else {
+                    val now = app.engines.transfers.value.map {
+                        TransferWatch.Seen(it.network.name + it.id, it.name, it.state == TransferState.SEEDING || it.state == TransferState.FINISHED, it.state == TransferState.ERROR)
+                    }
+                    w.update(now).forEach(RemoteNotify::post)
                 }
-                w.update(now).forEach(RemoteNotify::post)
             }
             delay(TRANSFERS_MS)
         }

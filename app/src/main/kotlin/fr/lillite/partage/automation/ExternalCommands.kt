@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.CoroutineScope
@@ -96,7 +97,7 @@ class ExternalCommands : BroadcastReceiver() {
         private const val TAG = "Commande externe"
 
         @Volatile private var lastRefusalLog = 0L
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Commande externe"))
         private val sealer by lazy { KeystoreSealer("partage-commande") }
         private fun file(context: Context) = File(context.filesDir, "commande-code.bin")
 

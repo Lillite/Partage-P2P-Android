@@ -71,6 +71,13 @@ class CrashReports(private val context: Context) {
 
     /** A non-fatal failure worth a report (a network that could not start, a frozen start…). */
     fun record(kind: String, e: Throwable) = runCatching { write(kind, e.stackTraceToString()) }
+
+    /** An unexpected error of a background [task], after which the app went on: a full report, like a crash's. */
+    fun background(task: String, e: Throwable) {
+        val trace = e.stackTraceToString()
+        write(BACKGROUND, assemble(listOf({ "Tâche : $task (l'appli a continué)" }, { "\n\n$trace" }, { "\n\n" + signature(trace) }) + around()))
+    }
+
     fun record(kind: String, text: String) = runCatching { write(kind, text) }
 
     /** The last run was stopped from outside (CF-76): the description, once, for the advice dialog. */
@@ -90,6 +97,9 @@ class CrashReports(private val context: Context) {
 
     /** Reports added since the user last looked; shown once on the main screen. */
     fun unseen(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) }
+
+    /** Among them, those of a run that stopped: not the errors the app went on after. */
+    fun unseenStops(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) && !it.name.contains("-$BACKGROUND") }
     fun markSeen() = prefs.edit().putLong("vu", System.currentTimeMillis()).apply()
 
     private fun header(kind: String) = buildString {
@@ -235,7 +245,10 @@ class CrashReports(private val context: Context) {
 
     companion object {
         /** Report kinds written by the app: public words a bug report keeps readable (DG-4). */
-        val KINDS = listOf("natif", "signal", "blocage", "memoire", "ressources", "java", "demarrage-bloque")
+        val KINDS = listOf("natif", "signal", "blocage", "memoire", "ressources", "java", "demarrage-bloque", BACKGROUND)
+
+        /** An error of a background task the app went on after. */
+        private const val BACKGROUND = "tache-de-fond"
 
         /**
          * Whether an exit is a bug worth the « send the report? » offer (JR-34): a native crash, a

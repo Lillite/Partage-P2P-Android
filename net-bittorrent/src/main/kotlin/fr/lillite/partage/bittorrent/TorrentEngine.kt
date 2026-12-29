@@ -93,10 +93,8 @@ class TorrentEngine(
     override val network = NetworkId.BITTORRENT
 
     private val session = SessionManager(false)
-    /** A failure in background work is logged, never allowed to take the whole app down. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-        Journal.e(TAG, "Erreur dans une tâche de fond", e)
-    })
+    /** A failure in background work is logged and reported, never allowed to take the whole app down. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + fr.lillite.partage.core.BackgroundErrors.handler(TAG))
     private var ticker: Job? = null
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     /** Original .torrent files, kept as they came for export. */

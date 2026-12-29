@@ -4,6 +4,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.PublicTrackers
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.ReportScrubber
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.PortTestResult
@@ -91,7 +92,7 @@ class NetworkChecker(
      * Where the measures run: apart from the caller, so a blocking call (DNS, socket, binder) that
      * ignores cancellation cannot hold the result past [timeoutMs]; it ends on its own, unread.
      */
-    private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Réseaux"))
 
     /** RX-17: « Tout vérifier » and a whole family at most once every 30 s; ms left, 0 when allowed. */
     fun waitBeforeAll(): Long = (lastAll + ALL_GAP_MS - now()).coerceAtLeast(0)
