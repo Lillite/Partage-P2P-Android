@@ -535,7 +535,8 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   (and without calling itself). The reader refuses nesting deeper than 64 levels (DHT messages use
   at most 4), returns an error instead of panicking on truncated input, checks numbers and
   lengths (`checked_mul`, "Number too large" error) and never reserves more than 4,096 bytes up
-  front.
+  front. It takes `num-traits` 0.2 instead of 0.1 (0.1.43 was only a re-export of 0.2, which
+  the engine already pulled in: one crate fewer, same code).
 - **Check.** `cargo test -p bencode`, in debug and optimised builds (47 original tests: 27 of the
   streaming reader, 20 of writing and reading; 7 of ours in `native/bencode/tests/partage.rs`:
   same bytes as the original 0.1.16, read back, 64 levels accepted, 65, 2,047 and 1,000,000

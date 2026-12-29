@@ -11,6 +11,8 @@ captures/
 # Moteur natif compilé (native/build-native.sh)
 native/work/
 native/out/
+native/tunnels/target/
+native/bencode/target/
 fuzz/.cifuzz-corpus/
 
 # Caches Python (scripts de la CI)

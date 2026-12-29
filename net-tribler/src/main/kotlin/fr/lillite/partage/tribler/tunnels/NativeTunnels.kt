@@ -4,7 +4,7 @@ package fr.lillite.partage.tribler.tunnels
  * LH-13: the tunnel engine (ipv8-rust-tunnels, compiled into « libpartagetunnels »), seen from
  * Kotlin. A handle is one engine: its UDP socket, its circuits, its SOCKS5 servers. Every call
  * takes the handle; [close] frees it, after which it must never be used again ([TunnelTransport]
- * makes sure of that). A call that fails in the engine throws IllegalStateException.
+ * makes sure of that). A call that fails in the engine or in JNI throws IllegalStateException.
  */
 internal object NativeTunnels {
     /** Packets of the socket that are not tunnel cells (the communities' own). */
@@ -60,6 +60,11 @@ internal object NativeTunnels {
     /** What runs, as JSON: running, ready, building, hidden, relays, exits, peers. */
     @JvmStatic external fun counts(handle: Long): String
 
+    /**
+     * Stops the engine and frees [handle]. Always called (TunnelTransport.close): the engine's threads
+     * stay attached to the JVM until then, and on a computer an engine never closed keeps the JVM
+     * from exiting at the end of main.
+     */
     @JvmStatic external fun close(handle: Long, timeoutSecs: Int)
 
     const val LIBRARY = "partagetunnels"

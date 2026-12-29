@@ -20,6 +20,10 @@ on:
       - 'docs/DEMARRER.md'
       - 'docs/DEMARRER.en.md'
       - 'site/**'
+      # Lus par test_veille_caisses.py (caisses Rust de la façade des tunnels).
+      - 'native/tunnels/Cargo.toml'
+      - 'native/tunnels/Cargo.lock'
+      - 'native/bencode/Cargo.toml'
   pull_request:
     branches: [main]
     paths:
@@ -38,6 +42,10 @@ on:
       - 'docs/DEMARRER.md'
       - 'docs/DEMARRER.en.md'
       - 'site/**'
+      # Lus par test_veille_caisses.py (caisses Rust de la façade des tunnels).
+      - 'native/tunnels/Cargo.toml'
+      - 'native/tunnels/Cargo.lock'
+      - 'native/bencode/Cargo.toml'
   workflow_dispatch:
 permissions:
   contents: read
