@@ -289,6 +289,11 @@ cancelled by a push to main: it has its own group. The test
 `.github/scripts/tests/test_concurrence_pr.py` fails if a PR robot lacks this cancellation, or if a
 push to main can cancel a nightly run.
 
+The main build (`build.yml`) is never cancelled by a later merge: it runs until its release is
+published. Merges that arrive meanwhile wait, and GitHub keeps only the most recent one pending,
+which builds everything at once. Build numbers and the order of releases stay increasing (except when an old main run is re-run by hand: it keeps its old number).
+The same test checks this setting.
+
 ### Verdict "pending" after the last robot has finished
 
 "Tous les robots" is recomputed at the end of each robot, but that computation is itself a job that

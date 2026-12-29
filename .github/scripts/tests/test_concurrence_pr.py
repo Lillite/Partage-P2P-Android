@@ -35,6 +35,16 @@ class ConcurrencePr(unittest.TestCase):
                 tete = declencheurs(fh.read())
             self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", tete, nom)
 
+    def test_la_compilation_de_main_va_jusqu_a_sa_publication(self):
+        # Choix du mainteneur (29 déc.) : une fusion sur main n'annule plus la compilation en cours,
+        # qui publie la release ; seule une PR annule son exécution périmée.
+        with open(os.path.join(WORKFLOWS, "build.yml"), encoding="utf-8") as fh:
+            texte = fh.read()
+        tete = declencheurs(texte)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", tete)
+        # un seul groupe par branche : la plus récente des fusions en attente est gardée
+        self.assertRegex(tete, r"group: build-\$\{\{ github\.ref \}\}")
+
     def test_une_execution_nocturne_n_est_jamais_annulee_par_un_envoi(self):
         # Les tests de chaque nuit sur main sont obligatoires : un envoi sur main ne doit pas les annuler.
         exposes = []
