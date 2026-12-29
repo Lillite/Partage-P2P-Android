@@ -1,12 +1,12 @@
 package fr.lillite.partage
 
 import fr.lillite.partage.bittorrent.i2p.I2pAddr
+import fr.lillite.partage.core.net.Loopback
 import java.io.BufferedReader
 import java.io.Closeable
 import java.io.InputStreamReader
 import java.net.BindException
 import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -20,7 +20,7 @@ import kotlin.random.Random
  * minus one, as the chat expects) takes the datagrams and drops them.
  */
 internal class FauxPontSam : Closeable {
-    private val loopback = InetAddress.getLoopbackAddress()
+    private val loopback = Loopback.IPV4
     private val udp: DatagramSocket
     private val tcp: ServerSocket
 

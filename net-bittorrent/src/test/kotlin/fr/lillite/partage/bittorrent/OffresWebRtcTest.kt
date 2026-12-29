@@ -10,7 +10,7 @@ import java.nio.file.Files
 import kotlin.random.Random
 
 /**
- * OPT-14 (correctif 0017) : chaque offre WebRTC en attente tient un socket UDP pendant deux minutes. Beaucoup de
+ * OPT-14 (correctif 0018) : chaque offre WebRTC en attente tient un socket UDP pendant deux minutes. Beaucoup de
  * torrents annoncés à plusieurs trackers WebTorrent en ouvraient des milliers à la fois (environ 195 par torrent
  * mesurés avec les trackers du catalogue injoignables), jusqu'à épuiser les descripteurs de l'appli. Le total est
  * maintenant borné pour toute l'appli, et chaque torrent continue de s'annoncer.
@@ -53,7 +53,7 @@ class OffresWebRtcTest {
             }
             val announces = trackers.sumOf { it.annonces }
             val offers = trackers.sumOf { it.offresRecues }
-            // the bound of patch 0017
+            // the bound of patch 0018
             val bound = minOf(1024L, ActiveLimits.fdLimit() / 8)
             println("OPT-14 : $TORRENTS torrents, $TRACKERS trackers : $most sockets au plus, $announces annonces, $offers offres, mémoire +${rssMiB() - rss} Mio")
             assertTrue("$most sockets ouverts à la fois", most <= bound + 100)

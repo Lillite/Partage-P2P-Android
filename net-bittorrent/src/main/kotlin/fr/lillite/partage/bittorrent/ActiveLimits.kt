@@ -44,7 +44,7 @@ object ActiveLimits {
      *   a real one carries its piece hashes (20 bytes a piece) and its peers' state;
      * - descriptors 0: a torrent opens no file nor socket of its own (files through libtorrent's
      *   file pool, connections under the session's limit), so the descriptors never set the value.
-     *   The WebRTC offers waiting at WebTorrent trackers do hold a socket each, but patch 0017 bounds
+     *   The WebRTC offers waiting at WebTorrent trackers do hold a socket each, but patch 0018 bounds
      *   them for the whole process (1 024, an eighth of the descriptors at most): a fixed cost, well
      *   inside the half [FD_SHARE] leaves;
      * - reading every torrent once a second 34.7 µs a torrent on the runner; on Android

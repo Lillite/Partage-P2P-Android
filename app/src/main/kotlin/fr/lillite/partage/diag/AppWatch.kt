@@ -179,7 +179,8 @@ object AppWatch {
             if (!fr.lillite.partage.core.StrictModeText.isPlainWeb(p)) {
                 val key = fr.lillite.partage.core.StrictModeText.throttleKey(p)
                 if (cleartextThrottle.allow(key)) Journal.event(Journal.Level.DEBUG, "StrictMode",
-                    "Trafic pair-à-pair non chiffré (attendu) : ${p?.protocol ?: "?"} vers le port ${p?.port ?: "?"}", "violation" to name)
+                    (if (p?.tracker == true) "Annonce à un tracker HTTP (attendu)" else "Trafic pair-à-pair non chiffré (attendu)") +
+                        " : ${p?.protocol ?: "?"} vers le port ${p?.port ?: "?"}", "violation" to name)
                 return
             }
             Journal.log(Journal.Level.WARN, "StrictMode", "Trafic web non chiffré : TCP vers le port ${p?.port}", v, mapOf("violation" to name))

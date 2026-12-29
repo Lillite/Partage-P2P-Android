@@ -39,7 +39,8 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0014-ip-filter-disconnect-before-erase | +149 / −99 | `aux_/peer_list.hpp`, `peer_list.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0015-ip-port-filter-skip-i2p-peers | +122 / −12 | `peer_list.cpp`, `session_impl.cpp`, `torrent.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list` (`native/tests/tests-libtorrent.sh`) |
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
-| libtorrent 0017-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
+| libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
+| libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 
@@ -425,7 +426,24 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   ne tournent qu'en CI (moteur natif Linux).
 - **Amont.** Déjà corrigé dans libtorrent RC_2_1 (correctif repris).
 
-### 0017-bound-webrtc-negotiations
+### 0017-ca-certificates-from-the-app
+
+- **Problème.** libtorrent vérifie le certificat des trackers et sources web HTTPS et WSS avec les
+  autorités trouvées aux emplacements d'un Linux de bureau (`/etc/ssl/certs/ca-certificates.crt`,
+  `/etc/pki/tls/certs/ca-bundle.crt`). Android n'a aucun de ces fichiers : la liste était vide et
+  chaque tracker HTTPS était refusé (« certificate verify failed »).
+- **Correctif.** `lt::set_ca_certificates(pem)` garde les autorités données par l'appli ; chaque
+  session démarrée ensuite les ajoute à celles des emplacements habituels. L'appli donne la liste
+  qu'Android applique au reste de l'appli (`CaCertificates.kt`) : une autorité désactivée sur le
+  téléphone y est refusée aussi, au démarrage suivant de la session. Chaque certificat est ajouté à
+  part : un certificat illisible n'écarte pas les autres. Ce correctif ne coupe jamais la
+  vérification des certificats (réglage « validateHttpsTrackers », actif par défaut).
+- **Vérification.** `TrackerHttpsTest` : un tracker HTTPS local dont l'autorité est donnée reçoit
+  l'annonce ; le même, autorité non donnée, ne la reçoit pas ; le PEM rend toutes les autorités du
+  système. Ces tests ne tournent qu'en CI (moteur natif Linux).
+- **Amont.** Non proposé.
+
+### 0018-bound-webrtc-negotiations
 
 - **Problème.** À chaque annonce à un tracker WebTorrent, libtorrent prépare jusqu'à 10 offres WebRTC.
   Chacune tient un socket UDP jusqu'à ce qu'elle aboutisse ou expire, deux minutes plus tard. Le

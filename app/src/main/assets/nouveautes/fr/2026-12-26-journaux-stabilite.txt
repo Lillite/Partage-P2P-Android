@@ -1,0 +1,7 @@
+## 2026-12-26
+# Trackers HTTPS, lecture et I2P réparés
+- Les trackers et sources web en HTTPS fonctionnent : l'appli les vérifie avec les certificats du téléphone, au lieu de tous les refuser.
+- La lecture d'une vidéo pendant son téléchargement, le réseau I2P, les tunnels anonymes et les liens IPv6 d'eMule ne tombent plus sur une adresse interne injoignable.
+- Le démarrage et les réglages lisent moins le stockage, et la box n'est plus interrogée pour rien quand le réseau n'a pas d'IPv6.
+- Le Journal est plus lisible : les réponses répétées de la DHT tiennent en une ligne par torrent.
+- Les nouveautés de SubsPlease s'affichent de nouveau dans le Flux.

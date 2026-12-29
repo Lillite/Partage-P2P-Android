@@ -1,5 +1,6 @@
 package fr.lillite.partage.tribler.tunnels
 
+import fr.lillite.partage.core.net.Loopback as LocalAddress
 import fr.lillite.partage.tribler.Ipv8Gate
 import fr.lillite.partage.tribler.Ipv8Transport
 import fr.lillite.partage.tribler.Ipv8TransportFactory
@@ -59,7 +60,7 @@ class Socks5UdpTransport private constructor(
     object Loopback : Ipv8Gate {
         override fun canSend() = true
 
-        override fun socket(port: Int): DatagramSocket = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), port))
+        override fun socket(port: Int): DatagramSocket = DatagramSocket(InetSocketAddress(LocalAddress.IPV4, port))
     }
 
     companion object {
@@ -77,7 +78,7 @@ class Socks5UdpTransport private constructor(
         fun factory(socksPort: Int) = Ipv8TransportFactory { socket, onPacket ->
             val control = Socket()
             try {
-                control.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), socksPort), CONNECT_MS)
+                control.connect(InetSocketAddress(LocalAddress.IPV4, socksPort), CONNECT_MS)
                 control.soTimeout = CONNECT_MS
                 val relay = associate(control)
                 control.soTimeout = 0
@@ -104,7 +105,7 @@ class Socks5UdpTransport private constructor(
             val address = readAddress(input, head[3].toInt())
             val port = input.readUnsignedShort()
             // a relay given as 0.0.0.0 means « the server's own address »
-            val host = if (address.isAnyLocalAddress) InetAddress.getLoopbackAddress() else address
+            val host = if (address.isAnyLocalAddress) LocalAddress.IPV4 else address
             return InetSocketAddress(host, port)
         }
 

@@ -89,7 +89,12 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   coupure pouvait toucher une entrée déjà libérée), les pairs I2P (sans adresse IP ni port) et les
   pairs WebRTC (sans port d'écoute) ne sont plus effacés par les filtres. Tests : C++
   `tests/tests-libtorrent.sh` (`test_peer_list`), `FiltresWebRtcTest`.
-  `0017` (OPT-14) : les négociations WebRTC en cours (offres WebTorrent) sont bornées pour toute
+  `0017-ca-certificates-from-the-app.patch` : `lt::set_ca_certificates(pem)` (en-tête
+  `ca_certificates.hpp`, hors de la vue de SWIG ; liaison `set_ca_certificates_ex`) donne à chaque
+  session les autorités de certification du téléphone. libtorrent ne les cherche que dans des
+  fichiers de Linux de bureau, absents d'Android : tous les trackers et sources web HTTPS ou WSS
+  étaient refusés. Test : `TrackerHttpsTest`.
+  `0018` (OPT-14) : les négociations WebRTC en cours (offres WebTorrent) sont bornées pour toute
   l'appli, un socket chacune. Test : OffresWebRtcTest.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.

@@ -57,4 +57,10 @@ tasks.named<Test>("test") {
             "search/build.gradle.kts", "net-ed2k/build.gradle.kts", "net-bittorrent/build.gradle.kts", "net-i2p/build.gradle.kts",
         ),
     ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("documentsOrigines")
+    // LoopbackTest (DG-34) reads the sources of every module
+    inputs.files(
+        rootProject.fileTree(rootProject.projectDir) {
+            include("*/src/main/**/*.kt", "*/src/main/**/*.java", "third-party/*/src/main/**/*.kt", "third-party/*/src/main/**/*.java")
+        },
+    ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("sourcesDesModules")
 }
