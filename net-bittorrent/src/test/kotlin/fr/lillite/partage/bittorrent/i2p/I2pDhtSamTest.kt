@@ -15,7 +15,6 @@ import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
@@ -41,9 +40,10 @@ class I2pDhtSamTest {
     private inner class Remote(val dest: String, val dht: I2pDht)
 
     private inner class FakeSam(val ourDest: String, val sam33: Boolean = true) : AutoCloseable {
-        val tcp = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        private val pair = TestPorts.samPair()
+        val tcp: ServerSocket = pair.first
         val port = tcp.localPort
-        val udp = DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), port - 1))
+        val udp: DatagramSocket = pair.second
         val commands: MutableList<String> = Collections.synchronizedList(ArrayList())
         val remotes = HashMap<String, Remote>() // by hash hex
         val accepts = LinkedBlockingQueue<Socket>()
