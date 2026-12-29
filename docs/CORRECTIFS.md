@@ -44,7 +44,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
-| bencode sans rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs`, `Cargo.toml` | sécurité : un paquet DHT ne peut plus arrêter l'appli (imbrication, entrée tronquée, longueur ou nombre énorme) ; `cargo test -p bencode` |
+| bencode sans rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | sécurité : un paquet DHT ne peut plus arrêter l'appli (imbrication, entrée tronquée, longueur ou nombre énorme) ; `cargo test -p bencode` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
 `…/bittorrent/i2p/` pour I2P) ; ils tournent à chaque pull request contre la bibliothèque native
@@ -523,9 +523,9 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
 ### 0002-console-subscriber-retire
 
 - **Problème.** Le moteur déclare `console-subscriber` (outil de débogage de tokio) sans jamais
-  l'appeler. Il entraîne 50 caisses (tonic, prost, hyper…), dont `humantime`, que RustSec signale
-  comme abandonnée (#390) : 49 caisses en tout (50 avec rustc-serialize, retirée par
-  `native/bencode`).
+  l'appeler. Il entraîne 49 caisses (tonic, prost, hyper…), dont `humantime`, que RustSec signale
+  comme abandonnée (#390) ; rustc-serialize, la 50e caisse retirée, part avec
+  `native/bencode`.
 - **Correctif.** La ligne `console-subscriber` est retirée du `Cargo.toml` du moteur. Aucune
   fonction ne change : le code n'y fait référence nulle part. `--cfg tokio_unstable` est gardé.
 - **Vérification.** `cargo test --no-default-features` (9 tests du moteur) ; la façade se
@@ -559,7 +559,7 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   acceptés, 65, 2 047 et 1 000 000 refusés sans débordement, entrées tronquées refusées sans
   plantage, longueurs et nombres énormes refusés sans abandon), lancé par `build-tunnels.sh` sur
   la cible linux-x86_64 ; 9 tests du moteur ; `TunnelInteropTest` contre de vrais nœuds Tribler.
-  Relecture : banc différentiel de 300 000 valeurs entre l'original et notre version, mêmes
+  Relecture (bancs hors dépôt) : 21 millions d'entrées aléatoires sans plantage ni abandon, et banc différentiel de 300 000 valeurs entre l'original et notre version, mêmes
   octets écrits, même résultat lu partout où l'original ne plantait pas.
 - **Limites connues.** Les avertissements de l'édition 2015 du code d'origine (`try!`, `...`)
   sont gardés pour ne pas réécrire ce qui marche.

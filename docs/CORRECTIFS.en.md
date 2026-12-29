@@ -46,7 +46,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
-| bencode without rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs`, `Cargo.toml` | security: a DHT packet can no longer stop the app (nesting, truncated input, huge length or number); `cargo test -p bencode` |
+| bencode without rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | security: a DHT packet can no longer stop the app (nesting, truncated input, huge length or number); `cargo test -p bencode` |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
 `…/bittorrent/i2p/` for I2P); they run on every pull request against the native library built for
@@ -509,9 +509,9 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
 ### 0002-console-subscriber-retire
 
 - **Problem.** The engine declares `console-subscriber` (a tokio debugging tool) but never calls
-  it. It pulls in 50 crates (tonic, prost, hyper…), including `humantime`, which RustSec reports
-  as unmaintained (#390): 49 crates in all (50 with rustc-serialize, removed by
-  `native/bencode`).
+  it. It pulls in 49 crates (tonic, prost, hyper…), including `humantime`, which RustSec reports
+  as unmaintained (#390); rustc-serialize, the 50th crate removed, goes with
+  `native/bencode`.
 - **Fix.** The `console-subscriber` line is removed from the engine's `Cargo.toml`. No function
   changes: the code never refers to it. `--cfg tokio_unstable` is kept.
 - **Check.** `cargo test --no-default-features` (9 engine tests); the facade builds with
@@ -542,7 +542,7 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   same bytes as the original 0.1.16, read back, 64 levels accepted, 65, 2,047 and 1,000,000
   refused without overflow, truncated input refused without a panic, huge lengths and numbers
   refused without an abort), run by `build-tunnels.sh` for the linux-x86_64 target; 9 engine
-  tests; `TunnelInteropTest` against real Tribler nodes. Review: differential bench of 300,000
+  tests; `TunnelInteropTest` against real Tribler nodes. Review (benches outside the repository): 21 million random inputs without a panic or abort, and a differential bench of 300,000
   values between the original and our version, same bytes written, same result read wherever the
   original did not crash.
 - **Known limits.** The 2015-edition warnings of the original code (`try!`, `...`) are kept, so
