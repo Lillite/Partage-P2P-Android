@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import fr.lillite.partage.PartageApp
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.media.PlayerSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 
 /**
  * LG-1: the player lives here, so audio goes on screen off or app left, with its notification and
@@ -26,7 +28,7 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private val scope: CoroutineScope = MainScope()
+    private val scope: CoroutineScope = MainScope() + BackgroundErrors.handler("Lecteur")
 
     /** The settings the player was built with: the buffer and the decoders are fixed at build time. */
     private var built: PlayerSettings? = null

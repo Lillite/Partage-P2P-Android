@@ -1,0 +1,124 @@
+diff --git a/include/libtorrent/aux_/rtc_signaling.hpp b/include/libtorrent/aux_/rtc_signaling.hpp
+index f83e0f8..6bda0d6 100644
+--- a/include/libtorrent/aux_/rtc_signaling.hpp
++++ b/include/libtorrent/aux_/rtc_signaling.hpp
+@@ -120,6 +120,22 @@ private:
+ 		std::vector<rtc_offer> m_offers;
+ 	};
+ 
++	// Counts a connection being negotiated, for as long as it lives, among
++	// those of every torrent and session of the process (each holds a UDP
++	// socket): see max_negotiating() in rtc_signaling.cpp
++	struct negotiation_slot
++	{
++		negotiation_slot();
++		~negotiation_slot();
++		negotiation_slot(negotiation_slot&& s) noexcept;
++		negotiation_slot(negotiation_slot const&) = delete;
++		negotiation_slot& operator=(negotiation_slot const&) = delete;
++		negotiation_slot& operator=(negotiation_slot&&) = delete;
++
++	private:
++		bool m_counted = true;
++	};
++
+ 	struct connection
+ 	{
+ 		explicit connection(io_context& ioc) : timer(ioc) {}
+@@ -137,6 +153,7 @@ private:
+ 		std::shared_ptr<offer_batch> batch;
+ 
+ 		deadline_timer timer;
++		negotiation_slot slot;
+ 	};
+ 
+ 	rtc_offer_id generate_offer_id() const;
+diff --git a/src/rtc_signaling.cpp b/src/rtc_signaling.cpp
+index 354e1ce..b20613b 100644
+--- a/src/rtc_signaling.cpp
++++ b/src/rtc_signaling.cpp
+@@ -26,6 +26,12 @@ see LICENSE file.
+ #include <rtc/rtc.hpp>
+ #include "libtorrent/aux_/disable_warnings_pop.hpp"
+ 
++#ifndef TORRENT_WINDOWS
++#include <sys/resource.h>
++#endif
++
++#include <algorithm>
++#include <atomic>
+ #include <cstdarg>
+ #include <utility>
+ #include <sstream>
+@@ -41,6 +47,39 @@ namespace errc = boost::system::errc;
+ 
+ namespace {
+ 
++// connections being negotiated, all torrents and sessions of the process
++// together
++std::atomic<int> g_negotiating{0};
++
++// Every connection being negotiated holds a UDP socket until it opens, fails or
++// times out (two minutes by default). With the per-announce and per-torrent
++// limits alone, many torrents announced to a few WebTorrent trackers opened
++// thousands of them and could exhaust the file descriptors of the process.
++int max_negotiating()
++{
++	static int const limit = [] {
++		int ret = 1024;
++#ifndef TORRENT_WINDOWS
++		rlimit rl{};
++		if (::getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY
++			&& rl.rlim_cur / 8 < rlim_t(ret))
++			ret = std::max(int(rl.rlim_cur / 8), 1);
++#endif
++		return ret;
++	}();
++	return limit;
++}
++
++// How many of the offers wanted may be made now. Our own offers leave a quarter
++// of the slots to those we receive, and get fewer as the slots run out so that
++// the torrents announced last still make some.
++int offers_allowed(int const wanted)
++{
++	int const left = max_negotiating() * 3 / 4 - g_negotiating;
++	if (left <= 0) return 0;
++	return std::min(wanted, std::max(left / 16, 1));
++}
++
+ template <class T> std::weak_ptr<T> make_weak_ptr(std::shared_ptr<T> ptr) { return ptr; }
+ 
+ #if DEBUG_RTC
+@@ -152,8 +191,22 @@ rtc_offer_id rtc_signaling::generate_offer_id() const
+ 	return id;
+ }
+ 
++rtc_signaling::negotiation_slot::negotiation_slot() { ++g_negotiating; }
++
++rtc_signaling::negotiation_slot::~negotiation_slot()
++{
++	if (m_counted) --g_negotiating;
++}
++
++rtc_signaling::negotiation_slot::negotiation_slot(negotiation_slot&& s) noexcept
++	: m_counted(std::exchange(s.m_counted, false))
++{}
++
+ void rtc_signaling::generate_offers(int count, offers_handler handler)
+ {
++	// with no slot left the announce goes without offers: the tracker still
++	// relays us those of the other peers
++	count = offers_allowed(count);
+ #ifndef TORRENT_DISABLE_LOGGING
+ 	debug_log("*** RTC signaling generating %d offers", count);
+ #endif
+@@ -215,7 +268,7 @@ void rtc_signaling::process_offer(rtc_offer const& offer)
+ 
+ 	int const max_offers =
+ 		std::max(m_torrent->settings().get_int(settings_pack::max_webtorrent_offers), 0);
+-	if (m_num_incoming_connections >= max_offers)
++	if (m_num_incoming_connections >= max_offers || g_negotiating >= max_negotiating())
+ 	{
+ #ifndef TORRENT_DISABLE_LOGGING
+ 		debug_log("*** RTC signaling rejected offer: connection limit reached");

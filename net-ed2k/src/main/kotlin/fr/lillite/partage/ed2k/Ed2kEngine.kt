@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.ContentId
@@ -368,7 +369,7 @@ class Ed2kEngine(
         if (running) start()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("eMule"))
     private var session: Session? = null
     private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
@@ -2170,8 +2171,13 @@ class Ed2kEngine(
                 if (tick % 25 == 17 && lanCast.running) { lanCast.tick(); giveLanPeers(s) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: VirtualMachineError) {
+                throw e
             } catch (e: Exception) {
                 if (tick % 50 == 0) Journal.e(TAG, "Erreur dans la boucle eMule", e)
+            } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
+                // not an ordinary failure, but the loop must not end for it either
+                BackgroundErrors.note(TAG, "boucle eMule", e)
             }
             tick++
             delay(200)

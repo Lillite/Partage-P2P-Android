@@ -3,6 +3,7 @@ package fr.lillite.partage.mutable
 import android.os.Build
 import android.os.FileObserver
 import fr.lillite.partage.bittorrent.mutable.MutableFolders
+import fr.lillite.partage.core.BackgroundErrors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -16,7 +17,7 @@ class MutableFolderWatch(private val folders: MutableFolders, scope: CoroutineSc
     private val watching = HashMap<String, FileObserver>()
 
     init {
-        scope.launch { folders.list.collect { list -> follow(list.map { it.path }.toSet()) } }
+        scope.launch { folders.list.collect { list -> BackgroundErrors.guarded("BitTorrent", "dossiers partagés") { follow(list.map { it.path }.toSet()) } } }
     }
 
     @Synchronized

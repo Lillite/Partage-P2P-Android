@@ -2000,7 +2000,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // The report folder is read off the main thread (PF-C15: it was the first disk read of the
         // screen, StrictMode); the message shows a moment later, unless another one came first.
         else viewModelScope.launch {
-            val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.crashes.unseen() }.getOrDefault(0) }
+            val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.crashes.unseenStops() }.getOrDefault(0) }
             if (n > 0) _message.compareAndSet(null, appText(R.string.zf_mvm_appli_arretee_derniere))
         }
     }
@@ -2522,6 +2522,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
         app.io.launch {
+            engines.files.heldArchives.forget(item.from)
             val f = engines.files.trash.restore(item)
             _message.value = if (f != null) appText(R.string.zf_mvm_restaure, f.name) else appText(R.string.zf_mvm_restauration_impossible2)
             runCatching { engines.ed2k.shared.rescan() }

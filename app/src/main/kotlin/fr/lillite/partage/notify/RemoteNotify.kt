@@ -3,6 +3,7 @@ package fr.lillite.partage.notify
 import fr.lillite.partage.KeystoreSealer
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.notify.NotifyChannel
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
  * [NotifyHub] gathers them for a minute and sends without ever blocking the engines.
  */
 object RemoteNotify {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Notifications à distance"))
 
     @Volatile private var app: PartageApp? = null
 

@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.media
 
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.LangTitle
 import fr.lillite.partage.core.MediaDb
 import fr.lillite.partage.core.TitleSource
@@ -57,7 +58,7 @@ class AniDbTitles(
     private val lock = Mutex()
 
     /** The one try of the day outlives the search that began it: a search given up must not lose it until tomorrow. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Recherche"))
     private var fetching: Deferred<Result<Long>>? = null
     @Volatile private var loaded: Pair<Long, List<Anime>>? = null
 

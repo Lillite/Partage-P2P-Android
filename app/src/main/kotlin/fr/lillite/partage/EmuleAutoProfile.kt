@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,7 +29,7 @@ object EmuleAutoProfile {
     fun install(app: PartageApp) {
         val device = device(app)
         combine(app.link, app.prefs.settings.map { it.emule }.distinctUntilChanged()) { link, _ -> link }
-            .onEach { link -> apply(app, EmuleAuto.choose(device, link == Link.MOBILE)) }
+            .onEach { link -> BackgroundErrors.guarded("eMule", "profil automatique") { apply(app, EmuleAuto.choose(device, link == Link.MOBILE)) } }
             .launchIn(app.io)
     }
 

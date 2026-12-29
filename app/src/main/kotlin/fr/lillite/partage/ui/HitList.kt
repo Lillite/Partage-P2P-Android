@@ -25,7 +25,8 @@ internal fun shownHits(hits: List<MergedHit>, sort: ResultSort, hideOwned: Boole
  * in force ([keeps] tests it), or null. The list of the moment stays
  * on screen while the next one is worked out; a new search ([search]) starts from its own list,
  * worked out at once while it is still small, so no other search's rows ever show. The release
- * names are read there too (Classifier keeps them), so the rows find them ready.
+ * names are read there too (Classifier keeps them), so the rows find them ready. [onShown] gets
+ * each list there, before it is shown (PF-C16).
  */
 @Composable
 internal fun rememberShownHits(
@@ -35,10 +36,12 @@ internal fun rememberShownHits(
     keeps: ((MergedHit) -> Boolean)?,
     sort: ResultSort,
     hideOwned: Boolean,
+    onShown: ((List<MergedHit>) -> Unit)? = null,
 ): List<MergedHit> {
-    var shown by remember(search) { mutableStateOf(showHits(hits, keeps, sort, hideOwned, names = false)) }
+    var shown by remember(search) { mutableStateOf(showHits(hits, keeps, sort, hideOwned, names = false).also { onShown?.invoke(it) }) }
     LaunchedEffect(search, hits, filter, sort, hideOwned) {
-        shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { showHits(hits, keeps, sort, hideOwned, names = true) }
+        // PF-C16: [onShown] notes what it needs of the new list there too, before it is shown
+        shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { showHits(hits, keeps, sort, hideOwned, names = true).also { onShown?.invoke(it) } }
     }
     return shown
 }

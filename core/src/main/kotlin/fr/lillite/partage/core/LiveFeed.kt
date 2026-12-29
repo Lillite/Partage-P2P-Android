@@ -87,7 +87,12 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
     }
 
     /** Flushes the queue every [everyMillis] for as long as the caller runs it. */
-    suspend fun pump(everyMillis: Long = 1_000) { while (true) { flush(); delay(everyMillis) } }
+    suspend fun pump(everyMillis: Long = 1_000) {
+        while (true) {
+            BackgroundErrors.guarded("Flux", "en direct") { flush() }
+            delay(everyMillis)
+        }
+    }
 
     /** DG-33: files received per origin since launch (not limited by [max], unlike [items]). */
     private val received = java.util.concurrent.ConcurrentHashMap<FeedOrigin, java.util.concurrent.atomic.AtomicLong>()

@@ -48,7 +48,7 @@ Since the PF switch (PF-A15), the APK published under the usual names is the opt
 
 `.github/workflows/reproductibilite.yml`:
 
-- after every release, it rebuilds it with `scripts/verifier-reproductible.sh` and compares it (result in the [public dashboard](https://lillite.github.io/Partage-P2P-Android/reproductible/) and the README badge, issue if it is not reproducible);
+- after every release, it rebuilds it with `scripts/verifier-reproductible.sh` and compares it (result in the [public dashboard](https://lillite.github.io/Partage-P2P-Android/reproductible/) and the README badge, issue if it is not reproducible). When the optimized build differs, the log names the dex classes that change and compares the short names chosen by R8 with the published build's `mapping.txt` when available (artifact kept 90 days; the script's `--mapping-publie` option; issue #366). This diagnostic does not change the verdict;
 - every week and on PRs that touch the build, it builds everything twice (Ubuntu 24.04 then 26.04, another folder, another user, another permission mask, 2 cores instead of all) and compares every file;
 - it checks the Gradle distribution's sha256.
 

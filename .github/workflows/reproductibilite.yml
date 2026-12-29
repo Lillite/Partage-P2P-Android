@@ -292,6 +292,7 @@ jobs:
     permissions:
       contents: write   # branche de données « tableaux »
       issues: write
+      actions: read     # mapping.txt de R8 de la compilation publiée (diagnostic du ticket #366)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -319,6 +320,39 @@ jobs:
         with:
           path: ${{ runner.temp }}/repro-images
           key: repro-image-${{ hashFiles('reproductible/Dockerfile', 'reproductible/tri-dossiers.c') }}
+      # Ticket #366 : le mapping.txt de R8 de la compilation PUBLIÉE (artefact r8-correspondance-publie
+      # de build.yml, gardé 90 jours) permet au diagnostic des dex de comparer les noms raccourcis choisis
+      # par R8 des deux côtés. Facultatif : sans lui, la vérification et son verdict sont les mêmes.
+      - name: Correspondance R8 de la compilation publiée
+        id: mapping
+        if: steps.release.outputs.tag != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          d="$RUNNER_TEMP/mapping-publie"
+          mkdir -p "$d"
+          if [ -n "$RUN_ID" ]; then
+            runs=$RUN_ID
+          else
+            # Lancement manuel : les compilations de build.yml du commit de l'étiquette (push ou lancement
+            # manuel, réussies ou non : la release peut être publiée avant un job qui échoue ensuite).
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+            case "$sha" in ''|*[!0-9a-f]*) echo "Commit de la release illisible : mapping non cherché."; exit 0 ;; esac
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$sha&per_page=10" --jq '.workflow_runs[].id')
+          fi
+          art=""
+          for run in $runs; do
+            case "$run" in ''|*[!0-9]*) continue ;; esac
+            art=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=r8-correspondance-publie" --jq '.artifacts[0].id // empty')
+            [ -n "$art" ] && break
+          done
+          case "$art" in ''|*[!0-9]*) echo "Artefact r8-correspondance-publie absent (compilation introuvable ou plus de 90 jours)."; exit 0 ;; esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > "$d/r8.zip"
+          unzip -q -o -j "$d/r8.zip" 'mapping.txt' -d "$d" 2>/dev/null || unzip -q -o -j "$d/r8.zip" '*/mapping.txt' -d "$d"
+          if [ -s "$d/mapping.txt" ]; then echo "chemin=$d/mapping.txt" >> "$GITHUB_OUTPUT"; fi
       - name: Recompiler et comparer (comme n'importe qui)
         id: verif
         if: steps.release.outputs.tag != ''
@@ -326,8 +360,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           PARTAGE_REPRO_IMAGES: ${{ runner.temp }}/repro-images
+          MAPPING_PUBLIE: ${{ steps.mapping.outputs.chemin }}
         run: |
-          if scripts/verifier-reproductible.sh "$TAG" --depot "$GITHUB_REPOSITORY" --json "$RUNNER_TEMP/resultat.json" --travail "$RUNNER_TEMP/verif"; then
+          options=()
+          [ -n "$MAPPING_PUBLIE" ] && options=(--mapping-publie "$MAPPING_PUBLIE")
+          if scripts/verifier-reproductible.sh "$TAG" --depot "$GITHUB_REPOSITORY" --json "$RUNNER_TEMP/resultat.json" --travail "$RUNNER_TEMP/verif" "${options[@]}"; then
             echo "identique=oui" >> "$GITHUB_OUTPUT"
           else
             code=$?

@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.AddOptions
 import fr.lillite.partage.bittorrent.AllDone
 import fr.lillite.partage.bittorrent.TorrentOrigin
 import fr.lillite.partage.bittorrent.WatchFolder
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferState
@@ -20,7 +21,7 @@ import java.io.File
  * (LC-1) and the action once every download is done (LC-10).
  */
 class BtOrganizer(private val context: Context, private val engines: Engines) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Organisation"))
     private val org get() = engines.btSettings().organize
 
     fun start() {
@@ -35,14 +36,16 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
         val taken = HashSet<String>()
         while (true) {
             val o = org
-            val now = if (engines.torrent.isRunning) look(o.watchFolders) else emptyMap()
-            val ready = WatchFolder.stable(before, now).filter { it !in taken }
-            for (path in ready) {
-                runCatching { if (!take(File(path), o.watchDelete)) taken += path }
-                    .onFailure { Journal.w(TAG, "Dossier surveillé : ${File(path).name} non ajouté : ${it.message}") }
+            BackgroundErrors.guarded(TAG, "dossiers surveillés") {
+                val now = if (engines.torrent.isRunning) look(o.watchFolders) else emptyMap()
+                val ready = WatchFolder.stable(before, now).filter { it !in taken }
+                for (path in ready) {
+                    runCatching { if (!take(File(path), o.watchDelete)) taken += path }
+                        .onFailure { Journal.w(TAG, "Dossier surveillé : ${File(path).name} non ajouté : ${it.message}") }
+                }
+                before = now - ready.toSet()
+                taken.retainAll(now.keys)
             }
-            before = now - ready.toSet()
-            taken.retainAll(now.keys)
             delay(o.watchSeconds.coerceIn(15, 3600) * 1000L)
         }
     }
@@ -75,19 +78,21 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
         val running = HashSet<String>()
         while (true) {
             delay(2_000)
-            val o = org
-            val list = engines.torrent.transfers.value.filter { it.network == NetworkId.BITTORRENT }
-            val byId = list.associateBy { it.id }
-            list.filter { it.state in WANTING && it.progress < 1f }.forEach { running += it.id }
-            // removed, paused or failed before the end: not a completion
-            running.retainAll { id -> byId[id]?.let { it.progress >= 1f || it.state !in STOPPED } ?: false }
-            val allComplete = running.isNotEmpty() && running.all { id ->
-                val t = byId[id] ?: return@all false
-                t.progress >= 1f && (t.state == TransferState.SEEDING || t.state == TransferState.FINISHED) && engines.torrent.endSettled(id)
-            }
-            if (allComplete && AllDone.done(list.map { it.state }, o.allDoneIncludesSeeding)) {
-                running.clear()
-                act(o.allDone)
+            BackgroundErrors.guarded(TAG, "tout est terminé") {
+                val o = org
+                val list = engines.torrent.transfers.value.filter { it.network == NetworkId.BITTORRENT }
+                val byId = list.associateBy { it.id }
+                list.filter { it.state in WANTING && it.progress < 1f }.forEach { running += it.id }
+                // removed, paused or failed before the end: not a completion
+                running.retainAll { id -> byId[id]?.let { it.progress >= 1f || it.state !in STOPPED } ?: false }
+                val allComplete = running.isNotEmpty() && running.all { id ->
+                    val t = byId[id] ?: return@all false
+                    t.progress >= 1f && (t.state == TransferState.SEEDING || t.state == TransferState.FINISHED) && engines.torrent.endSettled(id)
+                }
+                if (allComplete && AllDone.done(list.map { it.state }, o.allDoneIncludesSeeding)) {
+                    running.clear()
+                    act(o.allDone)
+                }
             }
         }
     }

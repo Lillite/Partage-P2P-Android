@@ -112,7 +112,8 @@ internal suspend fun readHealth(vm: MainViewModel, ctx: android.content.Context,
                 minFreeBytes = s.emule.minFreeMb.toLong() shl 20,
                 batteryOptimized = pm?.let { !it.isIgnoringBatteryOptimizations(ctx.packageName) },
                 notificationsAllowed = runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() }.getOrNull(),
-                unseenCrashes = runCatching { vm.crashes.unseen() }.getOrDefault(0),
+                unseenCrashes = runCatching { vm.crashes.unseenStops() }.getOrDefault(0),
+                unseenErrors = runCatching { vm.crashes.unseen() - vm.crashes.unseenStops() }.getOrDefault(0),
             ),
         )
     }

@@ -489,7 +489,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `dhtReadOnlyOnMobile` | `Boolean` | `true` | DHT en lecture seule en données mobiles | Seulement en 4G/5G. Derrière l'adresse partagée de l'opérateur (CGNAT), les autres nœuds ne peuvent pas nous joindre : en lecture seule (BEP 43), on ne leur fait pas perdre de temps. Nos propres recherches de pairs ne changent pas, aucun pair n'est perdu. |
 | `webtorrent` | `Boolean` | `true` | WebTorrent (pairs des navigateurs) | Échange aussi avec les essaims WebTorrent des navigateurs (WebRTC), par les trackers wss://. Coupé en mode anonyme et derrière un proxy des pairs ou des trackers : une connexion WebRTC montrerait l'adresse du téléphone. |
 | `addWebTorrentTrackers` | `Boolean` | `true` | Trackers WebTorrent publics | Ajoute aux torrents publics les trackers WebTorrent en service (liste vérifiée chaque jour) pour rencontrer les pairs des navigateurs. Jamais aux torrents privés, aux torrents I2P ni en mode anonyme. |
-| `webtorrentOffers` | `Int` | `10` | WebTorrent : offres par annonce | Connexions WebRTC proposées à chaque annonce à un tracker WebTorrent. |
+| **Fin CX-42** | | | | |
+| `webtorrentOffers` | `Int` | `10` | — | WebRTC offers per WebTorrent tracker announce. |
+| **Découverte de pairs** | | | | |
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
 | `maxWebSeedConnections` | `Int` | `3` | Web seeds par torrent | Serveurs HTTP utilisés en même temps pour un torrent. |
@@ -658,7 +660,9 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `seriesFolder` | `String` | `"Séries"` | — |
 | `musicFolder` | `String` | `"Musique"` | — |
 | `extract` | `Boolean` | `true` | CF-34: archives are unpacked next to themselves (kept: they are still shared). |
-| `deleteArchive` | `Boolean` | `false` | Delete the archive once unpacked (it is then no longer shared). |
+| `deleteArchive` | `Boolean` | `false` | Delete the archive once unpacked (it is then no longer shared); a torrent's archive follows the next two. |
+| `archivePublic` | `ArchiveAfter?` | `null` | CF-91: the archive of a public torrent once unpacked; null: as [deleteArchive], waiting for its torrent. |
+| `archivePrivate` | `ArchiveAfter` | `ArchiveAfter.WITH_TORRENT` | CF-91: the archive of a private torrent once unpacked; sharing goes on by default (ratio). |
 | `trashDays` | `Int` | `7` | CF-47: days a deleted file stays in the trash (0: deleted at once, after the « Annuler » delay). |
 | `warnDangerous` | `Boolean` | `true` | CF-52: warn before opening a program, a script or a disguised file. |
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |

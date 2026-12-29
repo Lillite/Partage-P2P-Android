@@ -1,0 +1,7 @@
+## 2026-12-26
+# Recherche, Flux et nouveautés en direct plus fluides
+- Pendant une recherche qui ramène des milliers de résultats, la liste n'est plus triée de nouveau à chaque étape d'un site quand aucun résultat n'a changé, et le tri prend moins souvent le processeur quand la liste devient très longue. Tous les résultats arrivent toujours.
+- Seuls les onglets et la liste des résultats se redessinent quand des résultats arrivent : le champ, les boutons et les filtres restent immobiles.
+- Les résultats nouveaux s'allument puis s'éteignent chacun de leur côté, sans redessiner toute la liste chaque seconde.
+- Le Flux calcule ses en-têtes de jours une seule fois par liste, au lieu de le faire à chaque mise à jour des transferts : il s'ouvre et défile sans à-coups, même avec un long historique.
+- Les nouveautés en direct comptent leurs fichiers par origine et par site hors du fil de l'écran.

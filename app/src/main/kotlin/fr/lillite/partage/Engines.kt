@@ -14,6 +14,7 @@ import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
 import fr.lillite.partage.bittorrent.vuzeDhtBinds
 import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import fr.lillite.partage.bittorrent.withMeasuredActive
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
@@ -35,11 +36,11 @@ import fr.lillite.partage.search.YtsSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -55,7 +56,7 @@ private const val WEB_LOGIN_NOTIFY_ID = 7951
 
 /** Owns every network engine. One instance for the whole process. */
 class Engines(private val context: Context, val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))
 
     /** When this process started (app/processInfo of the qBittorrent API, LE-15). */
     private val appStartedAt = System.currentTimeMillis()
@@ -762,7 +763,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch(Dispatchers.IO) {
             while (true) {
                 kotlinx.coroutines.delay(15_000)
-                applyIrc()
+                BackgroundErrors.guarded("IRC", "annonces") { applyIrc() }
             }
         }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
@@ -976,7 +977,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 watchQuotaAndHeat()
                 startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
-                scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L); if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } }
+                scope.launch { while (true) { kotlinx.coroutines.delay(6 * 3_600_000L)
+                    BackgroundErrors.guarded("eMule", "filtre IP et pays") { if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } } }
             }
             started = true
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
@@ -2337,7 +2339,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      */
     private val watchWebUiKeys by lazy {
         scope.launch {
-            webUiSecrets.state.map { it.keys }.distinctUntilChanged().collect { refreshWebUiKeys() }
+            webUiSecrets.state.map { it.keys }.distinctUntilChanged().collect { BackgroundErrors.guarded("Réseaux", "clés de l'interface web") { refreshWebUiKeys() } }
         }
     }
 
@@ -2953,7 +2955,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             notifyFriend(appPlural(R.plurals.zf_ami_fichiers, l.size, f.shown, l.size), l.take(8).joinToString("\n") { it.name }, "fichiers" + f.key)
         }
         scope.launch { while (true) { runCatching { spamDigest() }; kotlinx.coroutines.delay(3600_000L) } }
-        scope.launch { ed2k.events.collect { notifyEvent(it) } }
+        scope.launch { ed2k.events.collect { BackgroundErrors.guarded("eMule", "notification") { notifyEvent(it) } } }
     }
 
     /** eMule events worth a notification (ED-72), each behind its own switch: its title and its text. */

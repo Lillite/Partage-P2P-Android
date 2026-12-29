@@ -18,8 +18,8 @@ class HorsDuFilPrincipalTest {
     }
 
     @Test fun rapportsNonVusLusHorsDuFilPrincipal() {
-        val init = autour(source("src/main/kotlin/fr/lillite/partage/MainViewModel.kt"), "app.crashes.unseen()", 10)
-        val bloc = source("src/main/kotlin/fr/lillite/partage/MainViewModel.kt").substringBefore("app.crashes.unseen()").takeLast(200)
+        val init = autour(source("src/main/kotlin/fr/lillite/partage/MainViewModel.kt"), "app.crashes.unseenStops()", 10)
+        val bloc = source("src/main/kotlin/fr/lillite/partage/MainViewModel.kt").substringBefore("app.crashes.unseenStops()").takeLast(200)
         assertTrue(init.isNotEmpty() && "Dispatchers.IO" in bloc)
     }
 

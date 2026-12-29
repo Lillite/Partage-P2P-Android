@@ -6,6 +6,7 @@ import fr.lillite.partage.bittorrent.i2p.SamPrimarySession
 import fr.lillite.partage.bittorrent.vuze.VuzeContact
 import fr.lillite.partage.bittorrent.vuze.VuzeDht
 import fr.lillite.partage.bittorrent.vuze.chat.VuzeChat
+import fr.lillite.partage.core.BackgroundErrors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +47,7 @@ class VuzeI2pChat(
     @Volatile private var error: String? = null
 
     @Volatile private var closed = false
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("BitTorrent"))
     private val lock = Object()
 
     /** Called with a room's name when a message arrives in it. */

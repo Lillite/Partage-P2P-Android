@@ -70,7 +70,10 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
         // Known from now on, so that disconnect() also ends a connection still being made (DG-49).
         val raw = Socket()
         socket = raw
-        Thread({ run(c, nick, raw) }, "irc").apply { isDaemon = true; start() }
+        Thread({ run(c, nick, raw) }, "irc").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     @Synchronized
@@ -97,7 +100,8 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
             synchronized(this) {
                 if (socket !== raw) return
                 mine = s
-                socket = s; out = s.getOutputStream()
+                socket = s
+                out = s.getOutputStream()
             }
             send("NICK $firstNick")
             send("USER ${firstNick.take(9).lowercase()} 0 * :Partage P2P")
@@ -115,7 +119,8 @@ class IrcClient(private val now: () -> Long = System::currentTimeMillis) {
             runCatching { mine.close() }
             synchronized(this) {
                 if (socket === mine) {
-                    socket = null; out = null
+                    socket = null
+                    out = null
                     _state.value = _state.value.copy(connected = false, connecting = false)
                 }
             }

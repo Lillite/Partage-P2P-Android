@@ -26,7 +26,7 @@ class DiagnosticPageTest {
         listOf("Entry(\"Journal et diagnostic\"", "Entry(\"Rapports de plantage\"", "Entry(\"Santé de l'appli\"", "Entry(\"Signaler un bug\"").forEach {
             assertFalse("entrée en double : $it", settings.contains(it) || centre.contains(it))
         }
-        assertTrue("plantages non lus lus hors du fil principal", centre.contains("withContext(Dispatchers.IO) {") && centre.contains("unseenCrashes = runCatching { vm.crashes.unseen() }"))
+        assertTrue("plantages non lus lus hors du fil principal", centre.contains("withContext(Dispatchers.IO) {") && centre.contains("unseenCrashes = runCatching { vm.crashes.unseenStops() }"))
         assertTrue(hub.contains("const val DIAGNOSTIC_TITLE = \"Journal, plantages et rapports\""))
     }
 
@@ -163,7 +163,7 @@ class DiagnosticPageTest {
     /** JD-26 : après un plantage, la même création, en plein écran. */
     @Test fun afterACrash() {
         val d = src("ui/Diagnostics.kt").substringAfter("fun CrashOfferDialog(").substringBefore("\n/** Detail of one category")
-        assertTrue(d.contains("DiagnosticDialog(vm, remember { vm.crashes.list().firstOrNull() })"))
+        assertTrue(d.contains("DiagnosticDialog(vm, remember { vm.crashes.lastStop() })"))
         assertTrue(hub.contains("fun DiagnosticDialog(") && hub.contains("DiagnosticComposer(vm, state, crashes, fromCrashOffer = crash != null)"))
     }
 

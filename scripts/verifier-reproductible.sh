@@ -4,11 +4,16 @@
 # mise à part. Voir docs/REPRODUCTIBLE.md.
 #
 #   scripts/verifier-reproductible.sh <étiquette> [--depot propriétaire/nom] [--json résultat.json] [--travail dossier]
+#                                     [--mapping-publie mapping.txt]
 #   ex. : scripts/verifier-reproductible.sh v1.0.0-alpha1-build.00500
 #
 # Il faut : Docker, git, curl, python3, unzip, ~25 Go de disque, 1 à 3 heures (le moteur natif est
 # recompilé pour les 3 processeurs). Rien n'est installé sur la machine : tout se passe dans Docker.
 # Code de sortie : 0 si tout est identique, 1 sinon, 2 en cas d'erreur.
+#
+# Quand une version optimisée (R8) diffère, .github/scripts/diagnostic-dex.py dit quelles classes des
+# dex changent (ticket #366) ; avec --mapping-publie (le mapping.txt de R8 de la compilation publiée),
+# il compare aussi les noms raccourcis choisis par R8 des deux côtés. Ce diagnostic ne décide rien.
 #
 # Ce qui vient de la release (APK, kit) n'est jamais exécuté : les scripts de comparaison sont ceux de
 # ce dépôt-ci (à côté de ce script), et le kit ne peut fournir que les 5 fichiers d'entrée connus
@@ -18,17 +23,20 @@ set -euo pipefail
 trap 'echo "Erreur technique ligne $LINENO" >&2; exit 2' ERR
 ici=$(cd "$(dirname "$0")/.." && pwd)
 comparer="$ici/.github/scripts/comparer-apk.py"
+diagnostic="$ici/.github/scripts/diagnostic-dex.py"
 [ -f "$comparer" ] || { echo "comparer-apk.py introuvable à côté de ce script ($comparer)" >&2; exit 2; }
 etiquette=${1:?usage : $0 <étiquette> [--depot propriétaire/nom] [--json fichier] [--travail dossier]}
 shift
 depot=Lillite/Partage-P2P-Android
 json=""
 travail=""
+mapping_publie=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --depot) depot=$2; shift 2 ;;
     --json) json=$(realpath -m "$2"); shift 2 ;;
     --travail) travail=$2; shift 2 ;;
+    --mapping-publie) mapping_publie=$(realpath -m "$2"); shift 2 ;;
     *) echo "option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -127,6 +135,7 @@ python3 -I -c "import json,sys; json.dump({'mode':'release','tag':sys.argv[1],'b
 mkdir -p "$src/verification"
 statut=0
 compares=0
+diagnostic_fait=non
 shopt -s nullglob
 for pub in "$travail/publie/"*.apk; do
   nom=$(basename "$pub")
@@ -172,6 +181,29 @@ for f in data.get("fichiers", []):
             f["detail"] = ("apksigcopier : différent ; " + (f.get("detail") or "")).strip(" ;")[:1000]
 json.dump(data, open(chemin, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
+  # Ticket #366 : une version optimisée différente est décrite classe par classe, une seule fois (les
+  # APK des 4 processeurs portent les mêmes dex). Le diagnostic n'échoue jamais et ne change pas le
+  # verdict ; il est coupé à 60 000 octets comme dans la double compilation.
+  if [ "$avis" = non ] && [ "$diagnostic_fait" = non ] && [ "$optimise" = oui ] && [ -f "$diagnostic" ]; then
+    case "$nom" in
+      *-debug.apk|ExtensionRAR-*|ExtensionPython-*) ;;
+      *)
+        diagnostic_fait=oui
+        echo "== Diagnostic des dex : $nom (publié, puis recompilé)"
+        cartes=()
+        recompile_mapping="$src/app/build/outputs/mapping/release/mapping.txt"
+        if [ -n "$mapping_publie" ] && [ -f "$mapping_publie" ] && [ -f "$recompile_mapping" ]; then
+          cartes=(--mapping "$mapping_publie" "$recompile_mapping")
+        else
+          echo "(mapping.txt de la compilation publiée non fourni : noms raccourcis de R8 non comparés)"
+        fi
+        # dexdump : celui de la machine s'il y en a un, sinon celui des outils Android de l'environnement figé.
+        { ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-$PARTAGE_REPRO_SDK} timeout 900 python3 -I "$diagnostic" ${cartes[@]+"${cartes[@]}"} "$pub" "$fait" || true; } | head -c 60000 || true
+        echo
+        echo "(diagnostic coupé à 60 000 octets au plus)"
+        ;;
+    esac
+  fi
 done
 [ "$compares" -gt 0 ] || { echo "Aucun APK comparé : la release n'a pas d'APK reconnu." >&2; exit 2; }
 rm -rf "$src/verification"
