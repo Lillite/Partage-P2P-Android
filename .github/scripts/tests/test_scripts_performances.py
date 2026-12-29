@@ -371,13 +371,13 @@ class ComparerMesures(unittest.TestCase):
         """PF-H9 : le passage mesure la référence et la comparaison la préfère aux passages de main."""
         racine = ICI.parent.parent
         flux = (racine / ".github/workflows/performances.yml").read_text()
-        self.assertIn("PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || '' }}", flux)
+        self.assertIn("PARTAGE_REFERENCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'parent' || (github.event_name == 'push' && github.event.before) || (github.event_name == 'schedule' && steps.lundi.outputs.sha) || '' }}", flux)
         self.assertIn("comparer-mesures.py --meme-machine mesures mesures-ref", flux)
         self.assertIn("comparer-mesures.py mesures mesures-main", flux)  # repli, annoncé
         self.assertIn("mesures-ref/", flux)  # gardées dans l'artefact
         emulateur = (racine / ".github/scripts/performances-emulateur.sh").read_text()
         self.assertIn('.github/scripts/mesurer-reference.sh "${PARTAGE_REFERENCE:-}"', emulateur)
-        # sur une PR et dans la file : seulement les mesures suspectes ; sur main : toutes
+        # sur une PR et dans la file : seulement les mesures suspectes ; sur main et le lundi (#368) : toutes
         self.assertIn("PARTAGE_REFERENCE_PARTIELLE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'oui' || '' }}", flux)
         self.assertIn("comparer-mesures.py --a-reverifier mesures mesures-main > a-reverifier.txt", emulateur)
         # sans historique de main ou si la comparaison échoue : toutes les mesures, jamais « rien de suspect »
