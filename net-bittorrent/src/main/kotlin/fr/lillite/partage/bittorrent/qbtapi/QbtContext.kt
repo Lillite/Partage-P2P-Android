@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -127,13 +128,7 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
     }
 
     fun saveTags(tags: Set<String>) = synchronized(tagsFile) {
-        tagsFile.parentFile?.mkdirs()
-        val tmp = File(tagsFile.path + ".tmp")
-        tmp.writeText(tags.sorted().joinToString("\n"))
-        if (!tmp.renameTo(tagsFile)) {
-            tagsFile.delete()
-            tmp.renameTo(tagsFile)
-        }
+        tagsFile.writeTextAtomically(tags.sorted().joinToString("\n"))
     }
 
     fun allTags(): Set<String> = (createdTags() + torrents().flatMap { it.tags }).toSortedSet()

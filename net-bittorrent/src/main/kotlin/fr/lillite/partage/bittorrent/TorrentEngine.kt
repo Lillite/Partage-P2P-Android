@@ -26,8 +26,11 @@ import fr.lillite.partage.core.PrivateTrackers
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.TMP_PREFIX
+import fr.lillite.partage.core.files.TMP_SUFFIX
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -41,8 +44,11 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -70,6 +76,7 @@ import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
 import org.libtorrent4j.swig.session_handle
+import org.libtorrent4j.swig.torrent_handle
 import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
 import java.net.HttpURLConnection
@@ -103,6 +110,8 @@ class TorrentEngine(
     private val torrentsDir = File(dataDir, "torrents").apply { mkdirs() }
     private val stateFile = File(dataDir, "session.state")
     private val errors = ConcurrentHashMap<String, String>()
+    /** The ids of [errors] that come from libtorrent: gone from the list as soon as it reports none. */
+    private val torrentErrors = ConcurrentHashMap.newKeySet<String>()
     private val rechecked = ConcurrentHashMap.newKeySet<String>()
     /** Downloads held in upload mode because their disk is almost full (they keep seeding). */
     private val heldForSpace = ConcurrentHashMap.newKeySet<String>()
@@ -498,7 +507,7 @@ class TorrentEngine(
             // Resume data must be written even while closing; nothing else may touch native objects then.
             if (alert is SaveResumeDataAlert) {
                 val id = runCatching { idOf(alert.handle()) }.getOrNull()
-                writeResume(alert)
+                queueResume(alert)
                 id?.let { awaitingResume -= it }
                 return
             }
@@ -565,17 +574,14 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
+                    if (h.isValid && !isTemporary(h) && meta[idOf(h)].rebuilt) rebuiltChecked(h, idOf(h))
                     // LF-16: a cross-seed candidate waits for this check to be judged
                     if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
                 is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
                 is TrackerErrorAlert -> onTrackerError(alert)
-                is TorrentErrorAlert -> {
-                    errors[idOf(alert.handle())] = alert.error().message
-                    errorsSeen.incrementAndGet()
-                    Journal.w(TAG, "Erreur du torrent ${idOf(alert.handle())} : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
-                }
+                is TorrentErrorAlert -> onTorrentError(alert)
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid) {
@@ -597,6 +603,7 @@ class TorrentEngine(
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
         dataDir.mkdirs(); downloadDir.mkdirs()
+        dropCutWrites()
         val params = if (stateFile.isFile) runCatching { SessionParams(stateFile.readBytes()) }.getOrNull() else null
         val sp = params ?: SessionParams()
         // RS-38: whether the routing table starts from the saved one (shown beside the time to 100 nodes)
@@ -682,6 +689,9 @@ class TorrentEngine(
         webTorrentJob?.cancel()
         webTorrentJob = null
         restoring.clear()
+        away.clear()
+        backAgain.clear()
+        forced.clear()
         ftpSeeds.stopAll()
         bep17Seeds.stopAll()
         i2pDht.stop()
@@ -695,6 +705,8 @@ class TorrentEngine(
             it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } }
         val deadline = System.currentTimeMillis() + 10_000
         while (awaitingResume.isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        resumeWriter.retry()
+        resumeWriter.await(deadline)
         // an answer later than that is not written: looking its torrent up would touch a closing session
         synchronized(resumeLock) { resumeClosed = true }
         val missing = awaitingResume.size
@@ -888,10 +900,8 @@ class TorrentEngine(
 
     private fun saveStats() = runCatching {
         val s = _stats.value
-        val tmp = File(dataDir, "stats.tmp")
-        tmp.writeText(statsJson.encodeToString(BtStats.serializer(), BtStats(allTimeDownload = s.allTimeDownload, allTimeUpload = s.allTimeUpload)))
-        tmp.renameTo(statsFile)
-    }
+        statsFile.writeTextAtomically(statsJson.encodeToString(BtStats.serializer(), BtStats(allTimeDownload = s.allTimeDownload, allTimeUpload = s.allTimeUpload)))
+    }.onFailure { Journal.w(TAG, "Totaux non enregistrés", it) }
 
     // ---- IP filter ----
 
@@ -930,19 +940,34 @@ class TorrentEngine(
     /** Blocks one address for good, whatever the filter setting. */
     fun banPeer(ip: String): Boolean {
         val r = IpFilterParser.parseLine(ip) ?: return false
-        synchronized(bansLock) { bansFile.appendText(r.first.hostAddress + "\n") }
+        val address = r.first.hostAddress
+        synchronized(bansLock) {
+            // storage full: the ban holds for this run all the same, written with the next one that can be
+            runCatching { bansFile.appendText((unsavedBans + address).joinToString("") { it + "\n" }) }
+                .onSuccess { unsavedBans.clear() }
+                .onFailure {
+                    unsavedBans += address
+                    Journal.w(TAG, "Bannissement non enregistré", it)
+                }
+        }
         reapplyIpFilter()
         return true
     }
 
-    fun bannedPeers(): List<String> = synchronized(bansLock) { if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList() }
+    fun bannedPeers(): List<String> = synchronized(bansLock) { (if (bansFile.isFile) bansFile.readLines().filter { it.isNotBlank() } else emptyList()) + unsavedBans }
+
+    /** Bans that could not be written yet (under [bansLock]). */
+    private val unsavedBans = LinkedHashSet<String>()
 
     /** When the ban list last changed (log/peers of the qBittorrent API, LE-22); 0 = never. */
     fun bansSince(): Long = if (bansFile.isFile) bansFile.lastModified() else 0L
 
     fun unbanPeer(ip: String) {
         // read, filter and rewrite in one turn: a ban added at the same time is never lost
-        synchronized(bansLock) { bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" }) }
+        synchronized(bansLock) {
+            bansFile.writeTextAtomically(bannedPeers().filter { it != ip }.joinToString("") { it + "\n" })
+            unsavedBans.clear()
+        }
         reapplyIpFilter()
     }
 
@@ -1231,8 +1256,13 @@ class TorrentEngine(
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         addParams(loadTorrent(data), opts, data).also {
             Journal.i(TAG, "Fichier .torrent ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(data)
+            if (!it.duplicate) keepTorrent(it.id, data)
         }
+    }
+
+    /** The torrent is added already: a copy that cannot be written (storage full) is no failure of the add. */
+    private fun keepTorrent(id: String, bytes: ByteArray) {
+        runCatching { File(torrentsDir, "$id.torrent").writeBytesAtomically(bytes) }.onFailure { Journal.w(TAG, "Copie du .torrent de $id non gardée", it) }
     }
 
     /** Adds a magnet link with the add screen's choices. */
@@ -1274,7 +1304,7 @@ class TorrentEngine(
         }
         return addParams(atp, opts, bytes).also {
             Journal.i(TAG, "Magnet ajouté depuis son lien xs= : ${it.id}" + if (it.duplicate) " (déjà présent)" else "")
-            if (!it.duplicate) File(torrentsDir, it.id + ".torrent").writeBytesAtomically(bytes)
+            if (!it.duplicate) keepTorrent(it.id, bytes)
         }
     }
 
@@ -2348,7 +2378,7 @@ class TorrentEngine(
 
     @Suppress("LongParameterList") // the parts of the add computed by addParams
     private fun addLocked(atp: add_torrent_params, opts: AddOptions, hash: String, entry: BtHistoryEntry?, finalPath: String, suffix: Boolean, torrentBytes: ByteArray?): AddResult {
-        val isNew = synchronized(sessionLock) { handleOf(idsOf(atp))?.takeIf { !isTemporary(it) } == null }
+        val isNew = synchronized(sessionLock) { !isListed(idsOf(atp)) }
         val previous = meta.peek(hash)
         // LC-8: a torrent added to be downloaded gets its end action, even if it completes before any refresh
         if (isNew && !opts.skipHashCheck && !opts.inPlace) sawIncomplete += hash
@@ -2368,10 +2398,16 @@ class TorrentEngine(
             .getOrThrow()
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
-            if (!r.duplicate) copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
+            if (!r.duplicate) {
+                roomFor(atp, opts)
+                copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
+            }
             noteAdd(r.id, atp, opts, entry, torrentBytes)
         }
     }
+
+    /** A torrent of the list, even one that waits for its storage; not a copy there for its file list only. */
+    private fun isListed(ids: Set<String>): Boolean = handleOf(ids)?.let { !isTemporary(it) } == true || ids.any { away.containsKey(it) }
 
     /** The add noted in the history; never a torrent added in place (LF-16: added again from there, it would download into another's files). */
     private fun noteAdd(id: String, atp: add_torrent_params, opts: AddOptions, entry: BtHistoryEntry?, torrentBytes: ByteArray?) {
@@ -2422,6 +2458,7 @@ class TorrentEngine(
             val ti = h.torrentFile() ?: return
             // the .torrent itself is kept from the resume data, written right after this alert
             history.recordMetadata(id, ti.name(), ti.totalSize(), ti.numFiles(), isPrivate(h), null)
+            runCatching { tellIfNoRoom(ti, h.savePath(), h.filePriorities().map { FilePriority.of(it.swig().toInt()) }) }
             if (isPrivate(h)) history.markPrivate(id)
         }.onFailure { Journal.w(TAG, "Historique : liste des fichiers non notée : ${it.message}") }
     }
@@ -2495,6 +2532,8 @@ class TorrentEngine(
             val ids = idsOf(atp)
             // its file list may be being read (index, Flux, add screen): that copy gives way to the real one
             dropTemporary(ids)
+            // its card is out: it is in the list already, and waits for it
+            ids.firstOrNull { away.containsKey(it) }?.let { return@synchronized AddResult(it, duplicate = true) }
             val existing = handleOf(ids)
             // LH-14: already anonymous (even waiting for its tunnels): never added again, least of all in the clear
             if (existing == null && ids.any { anonymous.isAnonymous(it) }) return@synchronized AddResult(hash, duplicate = true)
@@ -2629,6 +2668,7 @@ class TorrentEngine(
         // the file priorities reset the piece priorities: first and last pieces again (LB-4)
         applyFirstLast(h)
         clearHeld(heldIds(h, id))
+        runCatching { h.torrentFile()?.let { tellIfNoRoom(it, h.savePath(), next) } }
         // the resume data written at the metadata still had the hold's zero priorities
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
         // all its wanted pieces may already be there (files on disk): libtorrent then stays
@@ -2914,6 +2954,7 @@ class TorrentEngine(
         if (meta[id].finalPath.isNotBlank() && File(meta[id].finalPath).absolutePath == File(h.savePath()).absolutePath) {
             meta.update(id) { it.copy(finalPath = "") }
         }
+        meta.update(id) { it.copy(movedTo = h.savePath()) }
         endAfterMove.remove(id)?.let { endOf(id, it) }
     }
 
@@ -3216,12 +3257,24 @@ class TorrentEngine(
 
     /** Starts now, outside the queue's limits. */
     fun forceStart(id: String) {
-        withHandle(id) {
-            if (!clearError(id, it)) return@withHandle
-            it.unsetFlags(TorrentFlags.AUTO_MANAGED)
-            it.unsetFlags(TorrentFlags.PAUSED)
-            it.resume()
+        synchronized(sessionLock) {
+            if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
+            if (startLater(id, AwayPause.FORCED)) return
+            withHandle(id) {
+                if (!clearError(id, it)) return
+                it.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                it.unsetFlags(TorrentFlags.PAUSED)
+                it.resume()
+            }
         }
+    }
+
+    private fun onTorrentError(alert: TorrentErrorAlert) {
+        val id = idOf(alert.handle())
+        torrentErrors += id
+        errors[id] = alert.error().message
+        errorsSeen.incrementAndGet()
+        Journal.w(TAG, "Erreur du torrent $id : ${alert.error().message} (${runCatching { alert.filename() }.getOrDefault("")})")
     }
 
     /** Errors received since the start of the app, a torrent's second one included. */
@@ -3235,6 +3288,8 @@ class TorrentEngine(
      */
     private fun clearError(id: String, h: TorrentHandle): Boolean {
         if (anonymous.isAnonymous(id) && isPrivate(h)) return false
+        rebuiltNotes.remove(id)
+        torrentErrors.remove(id)
         if (errors.remove(id) != null) h.swig().clear_error()
         return true
     }
@@ -3255,7 +3310,8 @@ class TorrentEngine(
 
     /** A full check; a torrent stopped by an error starts again for it, libtorrent never checks one it has paused. */
     private fun checkAgain(id: String, h: TorrentHandle) {
-        val stopped = errors.containsKey(id)
+        // one made again after a damage waits for the user, who may only want it checked
+        val stopped = errors.containsKey(id) && id !in rebuiltNotes
         if (clearError(id, h) && stopped) resume(id)
         h.swig().force_recheck()
     }
@@ -3413,14 +3469,29 @@ class TorrentEngine(
         private set
 
     // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
-    override fun pause(id: String) { synchronized(sessionLock) { handle(id)?.let { it.unsetFlags(TorrentFlags.AUTO_MANAGED); it.pause(); it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) } } }
+    override fun pause(id: String) {
+        synchronized(sessionLock) {
+            backAgain -= id
+            meta.update(id) { it.copy(paused = true, awayPause = AwayPause.NONE) }
+            if (pauseAway(id, true)) return
+            handle(id)?.let {
+                it.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                it.pause()
+                it.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+            }
+        }
+    }
 
     override fun resume(id: String) {
         synchronized(sessionLock) {
+            if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
+            if (startLater(id, AwayPause.QUEUED)) return
             handle(id)?.takeIf { clearError(id, it) }?.let {
                 // LF-12, LF-16: a torrent added in place stays out of the queue, so it never leaves upload mode
                 if (!meta[id].inPlace) it.setFlags(TorrentFlags.AUTO_MANAGED)
                 it.resume()
+                // known at once: a kill right after does not bring it back paused
+                it.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
             }
         }
     }
@@ -3433,6 +3504,7 @@ class TorrentEngine(
             // LH-14: still waiting for its tunnels: nothing in a session, only the list and its files
             return removeSaved(id, deleteFiles)
         }
+        if (removeAway(id)) return
         val h = handle(id) ?: return
         // LF-12, LF-16: files that are someone else's stay on disk, whatever was asked
         val kept = deleteFiles && (meta[id].inPlace || filesShared(id))
@@ -3444,7 +3516,7 @@ class TorrentEngine(
         synchronized(resumeLock) {
             removeFromSession(id, h, wipe)
             // the one written under a magnet's first id too, or the torrent would be back at the next start
-            ids.forEach { File(resumeDir, "$it.resume").delete() }
+            resumeWriter.forget(ids)
         }
         forgetTorrent(id)
     }
@@ -3462,7 +3534,7 @@ class TorrentEngine(
         if (deleteFiles && !wipe) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
         Journal.i(TAG, "Suppression de $id, hors session" + if (wipe) ", avec les fichiers" else "")
         runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
-        ids.forEach { File(resumeDir, "$it.resume").delete() }
+        synchronized(resumeLock) { resumeWriter.forget(ids) }
         if (wipe && own != null) StoppedRemoval.delete(own.folder, own.files.map(::File) + ids.map { File(own.folder, ".$it.parts") })
         anonymous.forget(id)
         forgetTorrent(id)
@@ -3526,6 +3598,7 @@ class TorrentEngine(
         flushState.remove(id)
         savedTorrents.remove("$id.resume")
         torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
+        torrentErrors.remove(id); forced.remove(id); savedDone.remove(id); rebuiltNotes.remove(id); backAgain.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
@@ -3559,7 +3632,7 @@ class TorrentEngine(
 
     /** Downloads the pieces in order, so a video can be played while it arrives. */
     fun setSequential(id: String, on: Boolean) {
-        synchronized(sessionLock) { handle(id)?.let { if (on) it.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) else it.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) } }
+        withHandle(id) { if (on) it.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) else it.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD) }
     }
 
     fun magnetOf(id: String): String? = withHandle(id) { it.makeMagnetUri() }
@@ -3991,7 +4064,12 @@ class TorrentEngine(
     }
 
     /** Runs [f] on a torrent under sessionLock, so stop() cannot free the session in the middle. */
-    private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) { handle(id)?.let(f) }
+    private inline fun <T> withHandle(id: String, f: (TorrentHandle) -> T): T? = synchronized(sessionLock) {
+        handle(id)?.let {
+            touched[id] = System.currentTimeMillis()
+            f(it)
+        }
+    }
 
     private fun handle(id: String): TorrentHandle? = if (!session.isRunning) null else runCatching { session.find(Sha1Hash.parseHex(id)) }.getOrNull()?.takeIf { it.isValid } ?: anonymous.find(id)
 
@@ -4002,6 +4080,20 @@ class TorrentEngine(
     }
 
     private fun idOf(h: TorrentHandle): String = h.swig().info_hashes().get_best().to_hex()
+
+    /** The temporary files a kill left while they were written, never one being written now. */
+    private fun dropCutWrites() = listOf(dataDir, resumeDir, torrentsDir).forEach { dir ->
+        val before = System.currentTimeMillis() - CUT_WRITE_MS
+        dir.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) && f.lastModified() < before }?.forEach { it.delete() }
+    }
+
+    /** Second [n] of the run: what makes a kill, a full disk or a missing card cost nothing. */
+    private fun keepSafe(n: Int) {
+        if (n % 3 == 2) saveTouched()
+        if (n % 10 == 3) followStorage()
+        if (n % 30 == 12) saveProgress()
+        if (n % 30 == 27) resumeWriter.retry()
+    }
 
     private suspend fun tick() {
         var n = 0
@@ -4017,7 +4109,8 @@ class TorrentEngine(
                     if (n % 30 == 0 && altNow() != altActive) runCatching { session.applySettings(effectivePack()) }
                     if (n % 60 == 59) saveStats()
                     if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
-                    if (n % 30 == 5) runCatching { checkFreeSpace() }
+                    if (n % 30 == 5 || (n % 3 == 1 && spaceIsTight())) runCatching { checkFreeSpace() }
+                    runCatching { keepSafe(n) }.onFailure { Journal.w(TAG, "Avancement non enregistré", it) }
                     if (n % 600 == 300) saveSessionState()
                     // CX-17: the DHT table is saved as soon as it first holds enough nodes, not only after
                     // 5 then every 10 minutes: a kill in the first minutes no longer loses a fresh table.
@@ -4078,11 +4171,19 @@ class TorrentEngine(
         }
     }
 
+    /** Pauses seen in a refresh that [meta] does not know yet (under [sessionLock]). */
+    private val pauseSeen = HashMap<String, Boolean>()
+
     private fun refreshRows(boost: Boolean) {
         val handles = (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid && !isTemporary(it) }
         val detailed = ArrayList<BtTorrent>(handles.size)
         val list = handles.mapNotNull { h -> runCatching { row(h, boost, detailed) }.onFailure { Journal.w(TAG, "Lecture d'un torrent impossible", it) }.getOrNull() } +
-            waitingRows(detailed)
+            waitingRows(detailed) + awayRows(detailed)
+        if (pauseSeen.isNotEmpty()) {
+            val seen = HashMap(pauseSeen)
+            pauseSeen.clear()
+            meta.updateAll(seen.keys) { id, m -> m.copy(paused = seen.getValue(id)) }
+        }
         _transfers.value = list
         _torrents.value = detailed
         detailed.forEach { torrentRates.sample(it.id, it.downRate, it.upRate) }
@@ -4104,19 +4205,52 @@ class TorrentEngine(
 
     /** LH-17: an anonymous torrent waiting for its tunnels stays in the list, queued, saying why. */
     private fun waitingRows(detailed: MutableList<BtTorrent>): List<TransferInfo> = anonymous.waitingParams().map { (id, atp) ->
+        absentRow(id, atp, TransferState.QUEUED, 0, "En attente des tunnels anonymes (${anonymous.hopsOf(id)} relais)", detailed)
+    }
+
+    /** The line of a torrent that is not in a session yet, [why] saying what it waits for. */
+    @Suppress("LongParameterList") // what the line shows
+    private fun absentRow(id: String, atp: add_torrent_params, state: TransferState, bytes: Long, why: String, detailed: MutableList<BtTorrent>): TransferInfo {
         val ti = runCatching { atp.ti_ptr() }.getOrNull()
         val name = meta[id].displayName.ifBlank { ti?.name()?.takeIf { it.isNotBlank() } ?: atp.name?.takeIf { it.isNotBlank() } ?: id }
         val size = runCatching { ti?.total_size() }.getOrNull() ?: 0L
-        val why = "En attente des tunnels anonymes (${anonymous.hopsOf(id)} relais)"
+        val done = minOf(bytes, size)
         val m = meta[id]
         detailed += BtTorrent(
-            id = id, name = name, state = TransferState.QUEUED, progress = 0f, totalWanted = size, wantedDone = 0, totalSize = size,
-            downRate = 0, upRate = 0, peers = 0, seeds = 0, totalPeersInSwarm = 0, totalSeedsInSwarm = 0, uploadedTotal = 0, downloadedTotal = 0,
+            id = id, name = name, state = state, progress = if (size > 0) done.toFloat() / size else 0f, totalWanted = size, wantedDone = done, totalSize = size,
+            downRate = 0, upRate = 0, peers = 0, seeds = 0, totalPeersInSwarm = 0, totalSeedsInSwarm = 0,
+            uploadedTotal = maxOf(0, atp.total_uploaded), downloadedTotal = maxOf(0, atp.total_downloaded),
             etaSeconds = null, queuePosition = -1, savePath = atp.save_path.orEmpty(), sequential = false, autoManaged = true,
             isPrivate = false, trackerHosts = emptyList(), category = m.category, tags = m.tags, addedAt = m.addedAt, completedAt = m.completedAt,
             activeSeconds = 0, seedingSeconds = 0, error = why, anonymousHops = anonymous.hopsOf(id),
         )
-        TransferInfo(id, NetworkId.BITTORRENT, name, TransferState.QUEUED, size, 0, 0, 0, 0, 0, null, why)
+        return TransferInfo(id, NetworkId.BITTORRENT, name, state, size, done, 0, 0, 0, 0, null, why)
+    }
+
+    /** Keeps in [meta] whether [id] is paused; not what an error, a missing storage or a check after a damage does to it. */
+    private fun seePause(id: String, s: TorrentStatus, m: TorrentMeta) {
+        if (m.rebuilt || m.awayPause != AwayPause.NONE) return
+        // the status itself first: the alert of an error may come later than what the error did to the torrent
+        if (s.errorCode().isError || id in torrentErrors) return
+        val f = s.flags()
+        val queued = f.and_(TorrentFlags.AUTO_MANAGED).non_zero()
+        val paused = f.and_(TorrentFlags.PAUSED).non_zero() && !queued
+        if (queued) forced -= id else if (!paused) forced += id
+        if (paused != m.paused) pauseSeen[id] = paused
+    }
+
+    /** What the line of a torrent says: its error, else what it waits for. */
+    private fun noteOf(h: TorrentHandle, id: String, s: TorrentStatus): String? {
+        // asked again: [s] may have been read just before the error came
+        if (id in torrentErrors && !s.errorCode().isError && !h.status().errorCode().isError) {
+            torrentErrors.remove(id)
+            errors.remove(id)
+        }
+        return when {
+            waitsForStorage(id) -> Texts.get("bt.storage.away")
+            id in heldForSpace -> Texts.get("bt.storage.full")
+            else -> errors[id]
+        }
     }
 
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
@@ -4125,6 +4259,8 @@ class TorrentEngine(
         val id = idOf(h)
         if (boost) boostIfStarving(id, h, s)
         val m = meta[id]
+        val note = noteOf(h, id, s)
+        seePause(id, s, m)
         val state = stateOf(s, id)
         if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
         // LC-8: a download seen running in this run; finishing again later re-arms its end action
@@ -4160,7 +4296,7 @@ class TorrentEngine(
             completedAt = m.completedAt,
             activeSeconds = s.activeDuration(),
             seedingSeconds = s.seedingDuration(),
-            error = errors[id],
+            error = note,
             v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
             anonymousHops = anonymous.hopsOf(id),
         )
@@ -4176,7 +4312,7 @@ class TorrentEngine(
             peers = s.numPeers(),
             seeds = s.numSeeds(),
             etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
-            error = errors[id],
+            error = note,
         )
     }
 
@@ -4221,7 +4357,8 @@ class TorrentEngine(
     }
 
     private fun stateOf(s: TorrentStatus, id: String): TransferState {
-        if (errors.containsKey(id)) return TransferState.ERROR
+        if (waitsForStorage(id)) return TransferState.QUEUED
+        if (errors.containsKey(id) && id !in rebuiltNotes) return TransferState.ERROR
         val paused = s.flags().and_(TorrentFlags.PAUSED).non_zero()
         val done = s.state() == TorrentStatus.State.FINISHED || s.state() == TorrentStatus.State.SEEDING
         if (paused) return if (done || s.isFinished) TransferState.FINISHED else TransferState.PAUSED
@@ -4409,18 +4546,29 @@ class TorrentEngine(
         return h.takeIf { !late }
     }
 
-    private fun writeResume(alert: SaveResumeDataAlert) {
+    /** The writes themselves, out of the alerts' thread: a slow or full disk never holds libtorrent back. */
+    private val resumeWriter = ResumeWriter(resumeDir, resumeLock, ::filesOfResume)
+
+    /** The files on disk of the torrent of this resume data (its parts file too). */
+    private fun filesOfResume(bytes: ByteArray): List<File> {
+        val ec = error_code()
+        val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(bytes), ec)
+        val fs = atp.takeIf { ec.value() == 0 }?.ti_ptr()?.let { TorrentInfo(it).files() } ?: return emptyList()
+        val renamed = atp.get_renamed_files()
+        val dir = atp.save_path
+        return (0 until fs.numFiles()).map { i -> File(dir, if (renamed.containsKey(i)) renamed.getValue(i) else fs.filePath(i)) } +
+            File(dir, "." + atp.info_hashes.get_best().to_hex() + ".parts")
+    }
+
+    private fun queueResume(alert: SaveResumeDataAlert) {
         runCatching {
             val bytes = org.libtorrent4j.AddTorrentParams.writeResumeDataBuf(alert.params())
             val id = synchronized(resumeLock) {
                 if (resumeClosed) return
                 val h = owned(alert.params().swig()) ?: return
                 val id = idOf(h)
-                val tmp = File(resumeDir, "$id.tmp")
-                tmp.writeBytes(bytes)
-                val written = tmp.renameTo(File(resumeDir, "$id.resume"))
                 // a hybrid magnet was saved under its v1 id until its file list came
-                if (written) idsBeforeMetadata(h).filter { it != id }.forEach { File(resumeDir, "$it.resume").delete() }
+                resumeWriter.put(id, bytes, idsBeforeMetadata(h) - id, alert.params().swig().total_downloaded, sync = !closing)
                 id
             }
             // the history keeps its own copy of the .torrent, once its file list is known
@@ -4428,8 +4576,291 @@ class TorrentEngine(
                 val atp = alert.params().swig()
                 if (atp.ti_ptr() != null) torrentFileOf(atp)?.let { history.keepTorrentFile(id, it) }
             }
+        }.onFailure { Journal.w(TAG, "Données de reprise non préparées", it) }
+    }
+
+    /** Torrents something was asked of lately, and when: libtorrent applies some changes (files chosen) a little later. */
+    private val touched = ConcurrentHashMap<String, Long>()
+
+    /**
+     * What the user changed (files chosen, order, limits…) is saved within seconds, not at the next
+     * regular save: the app may be killed before. Only when libtorrent says something changed.
+     */
+    private fun saveTouched() {
+        val now = System.currentTimeMillis()
+        touched.toMap().forEach { (id, at) ->
+            if (now - at > TOUCHED_MS) touched.remove(id, at)
+            handle(id)?.takeIf { !isTemporary(it) && it.swig().need_save_resume_data(torrent_handle.if_config_changed) }
+                ?.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
         }
     }
+
+    /** Bytes each torrent had at its last save by [saveProgress]. */
+    private val savedDone = ConcurrentHashMap<String, Long>()
+
+    /** A fast download is saved every [SAVE_EVERY_BYTES] too: a kill never costs more than that. */
+    private fun saveProgress() {
+        for (t in _torrents.value) {
+            val before = savedDone.putIfAbsent(t.id, t.wantedDone) ?: continue
+            if (t.wantedDone - before < SAVE_EVERY_BYTES) continue
+            savedDone[t.id] = t.wantedDone
+            handle(t.id)?.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        }
+    }
+
+    // ---- Storage that is away (a memory card out, or not mounted yet after a reboot) ----
+
+    /** A torrent whose storage is away at the start: not given to libtorrent, which would find no file and forget its pieces. */
+    private class Away(val file: File, val atp: add_torrent_params) {
+        /** Restored by a safe start: it comes back paused like the others, unless the user started it since. */
+        var safe = false
+    }
+
+    private val away = ConcurrentHashMap<String, Away>()
+
+    /** Whether a download folder can be reached now (replaced by the tests). */
+    @Volatile internal var reachable: (File) -> Boolean = StorageReach::reachable
+
+    /** Started again since their storage came back: [AwayPause] is forgotten a little later, once that is in their resume data. */
+    private val backAgain = ConcurrentHashMap.newKeySet<String>()
+
+    /** Torrents seen running outside the queue: an error may take that away from their flags. */
+    private val forced = ConcurrentHashMap.newKeySet<String>()
+
+    /** Whether [id] is stopped for want of its storage. */
+    private fun waitsForStorage(id: String) = meta[id].awayPause != AwayPause.NONE && id !in backAgain
+
+    /** Under [sessionLock]: torrents stopped when their storage goes, started again when it is back. */
+    private fun followStorage() {
+        val settled = backAgain.toList()
+        meta.updateAll(settled) { _, m -> m.copy(awayPause = AwayPause.NONE) }
+        backAgain.removeAll(settled.toSet())
+        val known = HashMap<String, Boolean>()
+        fun isThere(path: String) = known.getOrPut(path) { runCatching { reachable(File(path)) }.getOrDefault(true) }
+        away.forEach { (id, a) -> if (isThere(a.atp.save_path)) bringBack(id, a) }
+        val gone = LinkedHashMap<TorrentHandle, Pair<String, AwayPause>>()
+        for (t in _torrents.value) {
+            val waits = waitsForStorage(t.id)
+            if (!isFollowed(t, waits) || isThere(t.savePath) != waits) continue
+            val h = handle(t.id) ?: continue
+            if (waits) startAgain(h, t.id) else runningAs(h, t.id).let { if (it != AwayPause.NONE) gone[h] = t.id to it }
+        }
+        stopAway(gone)
+    }
+
+    /** A stopped torrent needs no storage, unless its return is what it waits for. */
+    private fun isFollowed(t: BtTorrent, waits: Boolean) = !away.containsKey(t.id) && t.savePath.isNotBlank() && (waits || t.state !in STOPPED)
+
+    /** The storage of a torrent never given to the session is back; it stays [away] while its file cannot be read. */
+    private fun bringBack(id: String, a: Away) {
+        val saved = usableResume(a.file) ?: return
+        away.remove(id)
+        Journal.i(TAG, "Stockage revenu : $id repris")
+        // the user's last choice, even when its file could not be written (storage full)
+        if (!meta[id].rebuilt) saved.second.flags = saved.second.flags.and_(RUN_FLAGS.inv()).or_(a.atp.flags.and_(RUN_FLAGS))
+        if (restoreOne(saved, a.safe)) safeModePaused++
+    }
+
+    /** How a torrent runs; NONE when it is stopped by anyone but libtorrent on an error. */
+    private fun runningAs(h: TorrentHandle, id: String): AwayPause {
+        val f = h.flags
+        val stopped = f.and_(TorrentFlags.PAUSED).non_zero() && (meta[id].paused || id !in torrentErrors)
+        return when {
+            f.and_(TorrentFlags.AUTO_MANAGED).non_zero() -> AwayPause.QUEUED
+            stopped -> AwayPause.NONE
+            // libtorrent takes a torrent out of the queue on some errors: only one seen running so was forced
+            id in torrentErrors && id !in forced -> AwayPause.QUEUED
+            else -> AwayPause.FORCED
+        }
+    }
+
+    private fun stopAway(gone: Map<TorrentHandle, Pair<String, AwayPause>>) {
+        val how = gone.values.toMap()
+        // written first: a kill in between still starts them again when the storage is back
+        meta.updateAll(how.keys) { id, m -> m.copy(awayPause = how.getValue(id)) }
+        gone.forEach { (h, t) ->
+            Journal.w(TAG, "Stockage absent pour ${t.first} : arrêté jusqu'à son retour")
+            h.unsetFlags(TorrentFlags.AUTO_MANAGED)
+            h.pause()
+        }
+    }
+
+    private fun startAgain(h: TorrentHandle, id: String) {
+        Journal.i(TAG, "Stockage revenu : $id repris")
+        val m = meta[id]
+        if (!clearError(id, h)) return
+        if (!m.inPlace) {
+            // a write refused by the missing card left it sending only
+            if (id !in heldForSpace) h.unsetFlags(TorrentFlags.UPLOAD_MODE)
+            if (!h.status().isFinished) recheckInPlace(h)
+            if (m.awayPause == AwayPause.QUEUED) h.setFlags(TorrentFlags.AUTO_MANAGED)
+        }
+        h.resume()
+        h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        backAgain += id
+    }
+
+    /** Pulled out while it was being written, a card may lack the last pieces: checked, at the same place in the queue. */
+    private fun recheckInPlace(h: TorrentHandle) {
+        val place = h.swig().queue_position_ex()
+        h.swig().force_recheck()
+        if (place >= 0) h.swig().queue_position_set_ex(place)
+    }
+
+    /** A torrent whose storage is out starts [how] asked, but only once it is back. False when it waits for nothing. */
+    private fun startLater(id: String, how: AwayPause): Boolean {
+        val held = away[id]
+        if (held == null && !waitsForStorage(id)) return false
+        held?.safe = false
+        meta.update(id) { it.copy(awayPause = how) }
+        if (held != null) pauseAway(id, false)
+        return true
+    }
+
+    /** The user's choice for a torrent still [away], kept in its resume file. False when it is not one. */
+    private fun pauseAway(id: String, paused: Boolean): Boolean {
+        val a = away[id] ?: return false
+        a.atp.flags = if (paused) {
+            a.atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        } else {
+            a.atp.flags.and_(TorrentFlags.PAUSED.inv()).let { if (meta[id].inPlace) it else it.or_(TorrentFlags.AUTO_MANAGED) }
+        }
+        runCatching { a.file.writeBytesAtomically(org.libtorrent4j.AddTorrentParams.writeResumeDataBuf(org.libtorrent4j.AddTorrentParams(a.atp))) }
+            .onFailure { Journal.w(TAG, "Choix non enregistré pour $id", it) }
+        return true
+    }
+
+    /** Takes a torrent still [away] out of the list; its files, out of reach, stay on their card. */
+    private fun removeAway(id: String): Boolean {
+        val a = away.remove(id) ?: return false
+        Journal.i(TAG, "Suppression de $id, stockage absent : ses fichiers restent dessus")
+        runCatching { history.recordRemoved(id, history.torrentFile(id), a.atp.total_uploaded, a.atp.total_downloaded) }
+        synchronized(resumeLock) { resumeWriter.forget(idsOf(a.atp)) }
+        a.file.delete()
+        anonymous.forget(id)
+        forgetTorrent(id)
+        return true
+    }
+
+    private fun awayRows(detailed: MutableList<BtTorrent>): List<TransferInfo> = away.map { (id, a) ->
+        val paused = a.atp.flags.and_(TorrentFlags.PAUSED).non_zero() && !waitsForStorage(id)
+        val done = runCatching { a.atp.ti_ptr()?.let { ti -> a.atp.get_have_pieces().count().toLong() * ti.piece_length() } }.getOrNull() ?: 0L
+        absentRow(id, a.atp, if (paused) TransferState.PAUSED else TransferState.QUEUED, done, Texts.get("bt.storage.away"), detailed)
+    }
+
+    // ---- Damaged resume data ----
+
+    /**
+     * The resume data of [f] made again from the torrent's own .torrent (or its magnet), so that it
+     * stays in the list; its files are then checked, and what they hold is found again. Null when
+     * nothing is known of it.
+     */
+    private fun rebuilt(f: File): ResumeFile? = runCatching {
+        val id = f.name.removeSuffix(".resume")
+        val e = history[id]
+        val m = meta[id]
+        val bytes = File(torrentsDir, "$id.torrent").takeIf { it.isFile }?.readBytes() ?: history.torrentFile(id)
+        val atp = when {
+            bytes != null -> loadTorrent(bytes)
+            e != null -> libtorrent.parse_magnet_uri(TorrentHistory.fullMagnet(e), error_code())
+            else -> return null
+        }
+        if (id !in idsOf(atp)) return null
+        placeRebuilt(atp, listOf(m.movedTo, e?.savePath.orEmpty(), m.finalPath, downloadDir.absolutePath).filter { it.isNotBlank() })
+        val known = atp.ti_ptr() != null
+        // without its file list, nothing tells which files were chosen: it waits for the user, like one that was paused
+        val waits = !known && (m.paused || (e?.metadataAt ?: 0) > 0)
+        atp.flags = rebuiltFlags(atp.flags, m, waits)
+        if (e?.isPrivate == true) {
+            atp.flags = atp.flags.or_(PRIVATE_FLAGS)
+            privateIds += id
+        }
+        // as at the add: nothing beside the tunnels
+        if (idsOf(atp).any { anonymous.isAnonymous(it) }) atp.url_seeds.clear()
+        if (known) meta.update(id) { it.copy(rebuilt = true) } else if (waits) noteRebuilt(id)
+        Journal.w(TAG, "Données de reprise de $id abîmées : refaites, fichiers à revérifier")
+        // storage full: the damaged file stays, made again at the next start; the torrent is there all the same
+        runCatching { f.writeBytesAtomically(org.libtorrent4j.AddTorrentParams.writeResumeDataBuf(org.libtorrent4j.AddTorrentParams(atp))) }
+            .onFailure { Journal.w(TAG, "Données de reprise de $id refaites, non écrites", it) }
+        Triple(f, atp, error_code())
+    }.onFailure { Journal.w(TAG, "Données de reprise abîmées, non refaites : ${f.name}", it) }.getOrNull()
+
+    private fun rebuiltFlags(flags: torrent_flags_t, m: TorrentMeta, waits: Boolean): torrent_flags_t {
+        val f = flags.or_(TorrentFlags.APPLY_IP_FILTER)
+        val out = TorrentFlags.AUTO_MANAGED.inv()
+        return when {
+            m.inPlace -> f.or_(TorrentFlags.UPLOAD_MODE).and_(out).let { if (m.paused) it.or_(TorrentFlags.PAUSED) else it.and_(TorrentFlags.PAUSED.inv()) }
+            waits -> f.or_(TorrentFlags.PAUSED).and_(out)
+            else -> f.or_(TorrentFlags.AUTO_MANAGED).and_(TorrentFlags.PAUSED.inv())
+        }
+    }
+
+    private fun noteRebuilt(id: String) {
+        errors[id] = Texts.get("bt.resume.rebuilt")
+        rebuiltNotes += id
+    }
+
+    /** Where the files of a torrent [rebuilt] are: the first of [folders] that holds one, under its name or with the suffix of an unfinished file. */
+    private fun placeRebuilt(atp: add_torrent_params, folders: List<String>) {
+        atp.save_path = folders.first()
+        val fs = atp.ti_ptr()?.let { TorrentInfo(it).files() } ?: return
+        val all = 0 until fs.numFiles()
+        fun unfinished(dir: String, i: Int) = File(dir, fs.filePath(i) + PartSuffix.SUFFIX).isFile
+        atp.save_path = folders.firstOrNull { d -> all.any { File(d, fs.filePath(it)).isFile || unfinished(d, it) } } ?: return
+        val names = atp.get_renamed_files()
+        all.filter { !File(atp.save_path, fs.filePath(it)).isFile && unfinished(atp.save_path, it) }.forEach { names.put(it, fs.filePath(it) + PartSuffix.SUFFIX) }
+        atp.set_renamed_files(names)
+    }
+
+    /**
+     * The files of a torrent [rebuilt] were checked: complete, it goes on sharing. Otherwise it waits
+     * for the user: which files were chosen went with the damaged file. One that was paused stays so.
+     */
+    private fun rebuiltChecked(h: TorrentHandle, id: String) {
+        val done = h.status().isFinished
+        // said before it stops: its line never shows a pause without the reason
+        if (!done) noteRebuilt(id)
+        if (!done || meta[id].paused) stopNow(h, id, Texts.get("bt.resume.rebuilt"))
+        meta.update(id) { it.copy(rebuilt = false) }
+    }
+
+    /** Torrents whose line tells of [rebuiltChecked], until the user starts them again. */
+    private val rebuiltNotes = ConcurrentHashMap.newKeySet<String>()
+
+    // ---- Room left ----
+
+    private val _noRoom = MutableSharedFlow<NoRoom>(extraBufferCapacity = 16)
+
+    /** Torrents larger than the room left, told when they are added (or their file list comes). */
+    val noRoom: SharedFlow<NoRoom> = _noRoom.asSharedFlow()
+
+    private fun roomFor(atp: add_torrent_params, opts: AddOptions) {
+        if (opts.inPlace || opts.skipHashCheck) return
+        atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities) } }
+    }
+
+    /** [chosen]: the file priorities given at the add, null = all of them. */
+    private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?) {
+        val fs = ti.files()
+        val wanted = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
+        val size = wanted.sumOf { fs.fileSize(it) }
+        if (!wouldOverfill(size, savePath)) return
+        // what is already there (added again) takes no more room
+        fun there(i: Int) = maxOf(File(savePath, fs.filePath(i)).length(), File(savePath, fs.filePath(i) + PartSuffix.SUFFIX).length())
+        val missing = size - wanted.sumOf { minOf(there(it), fs.fileSize(it)) }
+        if (wouldOverfill(missing, savePath)) _noRoom.tryEmit(NoRoom(ti.name(), missing, freeSpace(savePath)))
+    }
+
+    /** The download could fill the storage before the next regular look: looked at more often. */
+    private fun spaceIsTight(): Boolean {
+        if (!settings.checkFreeSpace) return false
+        val min = settings.minFreeSpaceMiB.toLong() * 1024 * 1024
+        return heldForSpace.isNotEmpty() || _torrents.value.filter { it.downRate > 0 }.groupBy { it.savePath }
+            .any { (path, l) -> freeSpace(path) - l.sumOf { it.downRate } * SPACE_LOOK_SECONDS < min }
+    }
+
+    /** A margin before a held torrent goes on, or it would stop and start again without end. */
+    private fun marginFor(id: String): Long = if (id in heldForSpace) SPACE_MARGIN else 0
 
     /**
      * Free space under the threshold: downloads switch to upload mode (libtorrent's own answer to
@@ -4439,7 +4870,7 @@ class TorrentEngine(
     private fun checkFreeSpace() {
         val min = settings.minFreeSpaceMiB.toLong() * 1024 * 1024
         val free = HashMap<String, Long>()
-        fun freeAt(path: String) = free.getOrPut(path) { runCatching { freeSpaceOf(path) }.getOrDefault(Long.MAX_VALUE) }
+        fun freeAt(path: String) = free.getOrPut(path) { freeSpace(path) }
         var low = false
         forEachHandle(anonymousToo = true) { h -> // local only: the anonymous torrents fill the disk too
             val id = idOf(h)
@@ -4451,7 +4882,7 @@ class TorrentEngine(
             }
             val st = h.status()
             val downloading = !st.isFinished && !st.flags().and_(TorrentFlags.PAUSED).non_zero()
-            val short = settings.checkFreeSpace && freeAt(h.savePath()) < min
+            val short = settings.checkFreeSpace && freeAt(h.savePath()) < min + marginFor(id)
             if (short && downloading && id !in heldForSpace) {
                 heldForSpace += id
                 saveHeld()
@@ -5002,8 +5433,11 @@ class TorrentEngine(
      */
     @Volatile var freeSpaceOf: (String) -> Long = { File(it).usableSpace }
 
-    fun freeSpace(savePath: String? = null): Long =
-        runCatching { freeSpaceOf(savePath ?: downloadDir.absolutePath) }.getOrDefault(Long.MAX_VALUE)
+    /** Free bytes where [savePath] is, or will be: a folder not made yet is measured at the nearest one above it. */
+    fun freeSpace(savePath: String? = null): Long = runCatching {
+        val dir = File(savePath ?: downloadDir.absolutePath).absoluteFile
+        freeSpaceOf((generateSequence(dir) { it.parentFile }.firstOrNull { it.isDirectory } ?: dir).path)
+    }.getOrDefault(Long.MAX_VALUE)
 
     /** True when [bytes] would leave less than the free-space threshold (always false when the check is off). */
     fun wouldOverfill(bytes: Long, savePath: String? = null): Boolean =
@@ -5016,9 +5450,7 @@ class TorrentEngine(
     private fun saveSessionState() {
         runCatching {
             val bytes = session.saveState() ?: return
-            val tmp = File(stateFile.path + ".tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
+            stateFile.writeBytesAtomically(bytes)
         }.onFailure { Journal.w(TAG, "État de session non enregistré", it) }
     }
 
@@ -5178,6 +5610,7 @@ class TorrentEngine(
         handle(id)?.let { h -> val n = h.torrentFile()?.numPieces() ?: return null; BooleanArray(n) { h.havePiece(it) } }
     }
     internal fun rawState(id: String): String? = synchronized(sessionLock) { handle(id)?.status()?.state()?.name }
+    internal fun runs(id: String): Boolean = synchronized(sessionLock) { handle(id)?.let { !it.flags.and_(TorrentFlags.PAUSED).non_zero() } ?: false }
     internal fun saveStateNow() = synchronized(sessionLock) { saveSessionState() }
     internal fun abandonLikeACrash() = synchronized(sessionLock) {
         ticker?.cancel(); ticker = null
@@ -5212,35 +5645,72 @@ class TorrentEngine(
         var held = 0
         // CX-16: every file is read first, then the active downloads go to the session before the
         // shares, so with hundreds of seeds the torrent being downloaded gets its peers first.
-        val read = files.mapNotNull { f ->
-            // one file that cannot be read is set aside; it never keeps the others from coming back
-            runCatching {
-                val ec = error_code()
-                Triple(f, libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec), ec)
-            }.onFailure { Journal.w(TAG, "Données de reprise illisibles : ${f.name} (${it.message})") }.getOrNull()
-        }
-        val ordered = withoutStaleCopies(read).sortedBy { (_, atp, ec) -> if (ec.value() == 0 && isActiveDownload(atp)) 0 else 1 }
-        lastRestoreOrder = ordered.filter { it.third.value() == 0 }.map { it.second.info_hashes.get_best().to_hex() }
-        ordered.forEach { (f, atp, ec) ->
-            if (ec.value() == 0) {
-                if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
-                if (isPrivate(atp)) resumePrivate(atp) else restoring += atp.info_hashes.get_best().to_hex()
-                backfillHistory(atp)
-                holdAgain(atp)
-                if (safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()) {
-                    atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
-                    held++
-                }
-                if (restoreAnonymous(atp)) return@forEach
-                if (isActiveDownload(atp)) runCatching { addRemembered(atp) }
-                session.swig().async_add_torrent(atp)
-            } else {
-                Journal.w(TAG, "Données de reprise illisibles, mises de côté : ${f.name} (${ec.message()})")
-                f.renameTo(File(f.path + ".bad"))
-            }
-        }
+        val (good, bad) = files.mapNotNull { readResume(it) }.partition { it.third.value() == 0 }
+        val read = good + bad.mapNotNull { rebuildOrSetAside(it) }
+        val ordered = withoutStaleCopies(read).sortedBy { (_, atp, _) -> if (isActiveDownload(atp)) 0 else 1 }
+        lastRestoreOrder = ordered.map { it.second.info_hashes.get_best().to_hex() }
+        ordered.forEach { r -> if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${r.first.name}", it) }.getOrDefault(false)) held++ }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
+    }
+
+    /** A resume file and what it holds, null when it cannot be opened (left as it is, read again at the next start). */
+    private fun readResume(f: File): ResumeFile? = runCatching {
+        // one file that cannot be read never keeps the others from coming back
+        val ec = error_code()
+        Triple(f, libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec), ec)
+    }.onFailure { Journal.w(TAG, "Données de reprise illisibles : ${f.name} (${it.message})") }.getOrNull()
+
+    /** What [f] holds, made again when it is damaged; null when nothing can be had of it now. */
+    private fun usableResume(f: File): ResumeFile? = readResume(f)?.let { if (it.third.value() == 0) it else rebuildOrSetAside(it) }
+
+    /** A copy of the damaged file is kept beside it; the file itself goes there when nothing is known of its torrent. */
+    private fun rebuildOrSetAside(r: ResumeFile): ResumeFile? {
+        val (f, _, ec) = r
+        Journal.w(TAG, "Données de reprise illisibles : ${f.name} (${ec.message()})")
+        val aside = File(f.path + ".bad")
+        runCatching { aside.writeBytesAtomically(f.readBytes()) }
+        return rebuilt(f).also { if (it == null) f.renameTo(aside) }
+    }
+
+    /** Gives a saved torrent back to its session. True when it was left paused by a [safe] start. */
+    private fun restoreOne(r: ResumeFile, safe: Boolean): Boolean {
+        val (f, atp) = r
+        val id = atp.info_hashes.get_best().to_hex()
+        if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
+        backfillHistory(atp)
+        if (!runCatching { reachable(File(atp.save_path)) }.getOrDefault(true)) {
+            Journal.w(TAG, "Stockage absent pour $id : gardé tel quel jusqu'à son retour")
+            away[id] = Away(f, atp).also { it.safe = safe }
+            return false
+        }
+        if (isPrivate(atp)) resumePrivate(atp) else restoring += id
+        holdAgain(atp)
+        dropTemporary(idsOf(atp))
+        runAsBefore(id, atp)
+        val held = safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()
+        if (held) atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        resumeWriter.known(id, atp.total_downloaded)
+        if (restoreAnonymous(atp)) return held
+        if (isActiveDownload(atp)) runCatching { addRemembered(atp) }
+        session.swig().async_add_torrent(atp)
+        return held
+    }
+
+    /** What [meta] knows of a stop goes before the resume data: a kill, or a full storage, may have kept the last of it from being written. */
+    private fun runAsBefore(id: String, atp: add_torrent_params) {
+        val m = meta[id]
+        val stopped = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        val running = atp.flags.and_(RUN_FLAGS.inv())
+        when {
+            // one made again is checked first, then stopped (rebuiltChecked)
+            m.paused && !m.rebuilt -> atp.flags = stopped
+            m.awayPause == AwayPause.NONE -> return
+            m.awayPause == AwayPause.QUEUED && !m.inPlace -> atp.flags = running.or_(TorrentFlags.AUTO_MANAGED)
+            else -> atp.flags = running
+        }
+        // forgotten once its resume data says so too
+        if (m.awayPause != AwayPause.NONE) backAgain += id
     }
 
     /**
@@ -5249,9 +5719,8 @@ class TorrentEngine(
      * others are set aside (renamed, never deleted). No torrent leaves the list for it.
      */
     private fun withoutStaleCopies(read: List<ResumeFile>): List<ResumeFile> {
-        val (good, bad) = read.partition { it.third.value() == 0 }
         fun named(r: ResumeFile) = File(resumeDir, r.second.info_hashes.get_best().to_hex() + ".resume")
-        val best = good.sortedWith(
+        val best = read.sortedWith(
             compareBy({ it.second.save_path == metadataDir.absolutePath }, { it.second.ti_ptr() == null }, { it.first.name != named(it).name }),
         )
         val seen = HashSet<String>()
@@ -5260,8 +5729,7 @@ class TorrentEngine(
             val aside = r.first.renameTo(File(r.first.path + ".double"))
             Journal.i(TAG, "Données de reprise en double, " + (if (aside) "mises de côté : " else "ignorées : ") + r.first.name)
         }
-        // an unreadable file still under that name is set aside by the restore first: renamed at the next start
-        return bad + kept.map { r -> named(r).let { f -> if (r.first != f && !f.exists() && r.first.renameTo(f)) r.copy(first = f) else r } }
+        return kept.map { r -> named(r).let { f -> if (r.first != f && !f.exists() && r.first.renameTo(f)) r.copy(first = f) else r } }
     }
 
     /** LH-14: an anonymous torrent goes back to its own session, behind the tunnels (it waits for them, never in the clear). */
@@ -6283,7 +6751,7 @@ class TorrentEngine(
         )
         val r = addParams(atp, opts, t.torrentBytes)
         if (!r.duplicate) {
-            File(torrentsDir, r.id + ".torrent").writeBytesAtomically(t.torrentBytes)
+            keepTorrent(r.id, t.torrentBytes)
             meta.update(r.id) {
                 it.copy(
                     displayName = t.name.trim(),
@@ -7278,6 +7746,7 @@ internal fun countRouteAllowed(s: BtSettings): Boolean =
     s.proxyType == ProxyType.NONE && s.networkInterface.isBlank() && !s.anonymousMode
 
 /** LC-8: states of a torrent that still wants data. */
+private val STOPPED = setOf(TransferState.PAUSED, TransferState.FINISHED)
 private val WANTING = setOf(
     fr.lillite.partage.core.TransferState.DOWNLOADING, fr.lillite.partage.core.TransferState.STALLED,
     fr.lillite.partage.core.TransferState.QUEUED, fr.lillite.partage.core.TransferState.METADATA,
@@ -7340,6 +7809,9 @@ private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
+
+/** Whether a torrent runs, and in or out of the queue. */
+private val RUN_FLAGS = TorrentFlags.PAUSED.or_(TorrentFlags.AUTO_MANAGED)
 
 /** libtorrent's built-in peer classes (session_handle.hpp). */
 private const val GLOBAL_PEER_CLASS = 0
@@ -7496,6 +7968,21 @@ private const val SEARCH_PRIORITY = 1000
 // LF-10, LF-11: the torrent of a followed link asks the DHT again after 15 s, then twice as long, five times at most
 private const val MUTABLE_REANNOUNCE_FIRST_MS = 15_000L
 private const val MUTABLE_REANNOUNCES = 5
+
+/** Room to find again above the threshold before the downloads held for space go on. */
+private const val SPACE_MARGIN = 256L * 1024 * 1024
+
+/** The regular look at the free space comes every 30 s: tight when it could run out before. */
+private const val SPACE_LOOK_SECONDS = 60
+
+/** How long a change asked for is looked for, to be saved. */
+private const val TOUCHED_MS = 10_000L
+
+/** Older than that, a temporary file is what a kill left. */
+private const val CUT_WRITE_MS = 3_600_000L
+
+/** What a kill may cost a download at most, on top of the 30 s between two looks. */
+private const val SAVE_EVERY_BYTES = 32L * 1024 * 1024
 
 /** A resume file, what it holds, and the error met while reading it. */
 private typealias ResumeFile = Triple<File, add_torrent_params, error_code>

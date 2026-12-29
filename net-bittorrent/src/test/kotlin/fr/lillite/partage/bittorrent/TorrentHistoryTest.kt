@@ -98,7 +98,8 @@ class TorrentHistoryTest {
     @Test fun unreadableFileIsKeptAside() {
         File(dir, "historique-bt.json").writeText("{pas du json")
         assertTrue(history().entries.value.isEmpty())
-        assertTrue(File(dir, "historique-bt.json.illisible").isFile)
+        val aside = dir.listFiles().orEmpty().single { it.name.startsWith("historique-bt.json.illisible") }
+        assertEquals("{pas du json", aside.readText())
     }
 
     @Test fun onlyFilesTheAppDownloadedAreNotedAsLeft() {

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.i2p
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.Loopback
@@ -290,7 +291,7 @@ class I2pDhtService(
         val d = dht ?: return
         runCatching {
             val b = d.export()
-            if (b.isNotEmpty()) { stateDir.mkdirs(); File(stateDir, "i2p-dht.tmp").apply { writeBytes(b); renameTo(nodesFile) } }
+            if (b.isNotEmpty()) nodesFile.writeBytesAtomically(b)
         }
     }
 

@@ -918,9 +918,7 @@ class Community(
 
     @Synchronized private fun saveSpam() {
         runCatching {
-            val tmp = File(dataDir, "spam.tsv.tmp")
-            tmp.writeText(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
-            if (!tmp.renameTo(spamFile)) { spamFile.delete(); tmp.renameTo(spamFile) }
+            spamFile.writeTextAtomically(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
         }
     }
 

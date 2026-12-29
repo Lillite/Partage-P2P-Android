@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -27,9 +28,7 @@ class FakeList(private val file: File) {
     }
 
     private fun save() {
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(entries.values.sortedBy { it.name.lowercase() }.joinToString("") { "${it.md4} ${it.size} ${it.name.replace('\n', ' ')}\n" })
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeTextAtomically(entries.values.sortedBy { it.name.lowercase() }.joinToString("") { "${it.md4} ${it.size} ${it.name.replace('\n', ' ')}\n" })
     }
 
     fun contains(md4: String) = entries.containsKey(md4.lowercase())

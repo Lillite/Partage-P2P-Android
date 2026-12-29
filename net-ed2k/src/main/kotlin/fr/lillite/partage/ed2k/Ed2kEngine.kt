@@ -413,7 +413,7 @@ class Ed2kEngine(
     /** Secure identification: proves who is who before credits count. */
     val identity = Ed2kIdentity({ rsaKey }, credits, { session?.clientId ?: 0 })
     /** Banned clients (by user hash and address). */
-    val bans = Bans(dataDir)
+    val bans = Bans(dataDir, aside = { write -> scope.launch(Dispatchers.IO) { write() } })
     /** Leecher detection (ED-58): known mods and names, impossible hashes, stolen credits, hammering. */
     val antiLeech = AntiLeech(bans, identity::state)
     /** Friends, messages, shared-file listings and comments (ED-66 to ED-68). */
@@ -1939,7 +1939,7 @@ class Ed2kEngine(
     /** The temporary copies of [moveWhole] left by a kill: gigabytes, hidden, that an almost full phone needs. */
     private fun deleteCutCopies() {
         val folders = downloadFolders().flatMap { root -> listOf(root) + (_categories.value.map { it.folder } + metas.values.mapNotNull { it.folder }).filter { it.isNotEmpty() }.map { File(root, DownloadStore.safeFolder(it)) } }
-        folders.distinct().flatMap { d -> d.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) }.orEmpty().toList() }
+        (folders + dataDir).distinct().flatMap { d -> d.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) }.orEmpty().toList() }
             .filter { it.lastModified() < createdAt } // never one being written now
             .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${it.name}") }
     }

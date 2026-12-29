@@ -2,6 +2,8 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.PrivateTrackers
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,8 +119,8 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
     val entries: StateFlow<List<BtHistoryEntry>> = _entries.asStateFlow()
 
     private fun load(): List<BtHistoryEntry> = runCatching {
-        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { json.decodeFromString(serializer, it).sortedByDescending { e -> e.lastAddedAt } } ?: emptyList()
-    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible, gardé à côté : ${it.message}"); runCatching { file.copyTo(File(file.path + ".illisible").let { a -> if (a.exists()) File(file.path + ".illisible-" + System.currentTimeMillis()) else a }, false) } }
+        fr.lillite.partage.core.security.PrivateStore.readText(file)?.let { raw -> json.decodeStored(serializer, raw, file).orEmpty().sortedByDescending { e -> e.lastAddedAt } } ?: emptyList()
+    }.onFailure { Journal.w(TAG, "Historique BitTorrent illisible", it) }
         .getOrDefault(emptyList())
 
     /** Strictly increasing times: two adds in the same millisecond keep their order. */
@@ -226,9 +228,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
                 torrentsDir.mkdirs()
                 val f = File(torrentsDir, "${id.lowercase()}.torrent")
                 if (!f.isFile || f.length() != bytes.size.toLong()) {
-                    val tmp = File(torrentsDir, "${id.lowercase()}.tmp")
-                    tmp.writeBytes(bytes)
-                    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                    f.writeBytesAtomically(bytes)
                 }
             }.onFailure { Journal.w(TAG, "Copie du .torrent pour l'historique impossible : ${it.message}") }
         }

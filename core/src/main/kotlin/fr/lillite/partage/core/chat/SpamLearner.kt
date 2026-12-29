@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.chat
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.text.Normalizer
 import kotlin.math.exp
@@ -66,13 +67,11 @@ class SpamLearner(private val file: File) {
 
     private fun save() = runCatching {
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(buildString {
+        file.writeTextAtomically(buildString {
             append(spamMessages).append('\t').append(hamMessages).append('\n')
             spam.forEach { (w, n) -> append("s\t").append(w).append('\t').append(n).append('\n') }
             ham.forEach { (w, n) -> append("h\t").append(w).append('\t').append(n).append('\n') }
         })
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
     companion object {

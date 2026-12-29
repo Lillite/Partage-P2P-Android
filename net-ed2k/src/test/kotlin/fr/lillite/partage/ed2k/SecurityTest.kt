@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -100,6 +101,22 @@ class SecurityTest {
         assertNotNull("ban définitif", c.find(null, "5.6.7.8"))
         c.unban("ip:5.6.7.8")
         assertTrue(c.list().isEmpty())
+    }
+
+    /** The network's thread bans and looks for bans: the disk is never waited for there, and several bans make one write. */
+    @Test fun bansAreWrittenAsideAndOnce() {
+        var now = 1_000_000L
+        val dir = Files.createTempDirectory("bans").toFile()
+        val writes = ArrayList<() -> Unit>()
+        val b = Bans(dir, { writes += it }) { now }
+        repeat(3) { b.ban(null, "1.2.3.$it", "x", "AICH", 60_000) }
+        assertEquals(1, writes.size)
+        assertFalse(java.io.File(dir, "bans.tsv").exists())
+        writes.single()()
+        assertEquals(3, Bans(dir) { now }.also { it.load() }.list().size)
+        now += 61_000
+        assertNull(b.find(null, "1.2.3.0"))
+        assertEquals("an expired ban costs no write", 1, writes.size)
     }
 
     /** The engine closes connections from filtered addresses before any hello. */

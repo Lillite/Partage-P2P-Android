@@ -4,6 +4,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.chat.AttachmentText
 import fr.lillite.partage.core.chat.MessageState
 import fr.lillite.partage.core.chat.TextEscape
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -126,9 +127,7 @@ class PrivateFiles(private val file: File) {
 
     @Synchronized private fun save() = runCatching {
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(map.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" })
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeTextAtomically(map.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" })
     }
 
     companion object { const val FRIENDS = "amis" }

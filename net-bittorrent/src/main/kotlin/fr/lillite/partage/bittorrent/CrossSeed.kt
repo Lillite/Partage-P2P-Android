@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeBytesAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,8 +151,8 @@ class CrossSeedStore(private val dir: File, private val clock: () -> Long = Syst
     private fun torrentFile(id: String) = File(dir, "cross-seed/" + id.filter { it.isLetterOrDigit() } + ".torrent")
 
     private fun load(): CrossSeedSaved = runCatching {
-        if (file.isFile) json.decodeFromString<CrossSeedSaved>(file.readText()) else CrossSeedSaved()
-    }.getOrDefault(CrossSeedSaved())
+        if (file.isFile) json.decodeStored(CrossSeedSaved.serializer(), file.readText(), file) else null
+    }.getOrNull() ?: CrossSeedSaved()
 
     private fun save(v: CrossSeedSaved) {
         state.value = v

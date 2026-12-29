@@ -1,6 +1,9 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -103,6 +106,14 @@ data class TorrentMeta(
      * user shares): it never downloads into them, and nothing moves, renames or deletes them.
      */
     val inPlace: Boolean = false,
+    /** Stopped by the app because its storage was away: started again when it is back. */
+    val awayPause: AwayPause = AwayPause.NONE,
+    /** Its resume data was damaged: its files are being checked again, from its .torrent. */
+    val rebuilt: Boolean = false,
+    /** Paused, out of the queue: known here too, so that damaged resume data never starts it again. */
+    val paused: Boolean = false,
+    /** Where its files were last moved, empty = never: they are found again there if its resume data is damaged. */
+    val movedTo: String = "",
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */
@@ -112,7 +123,7 @@ class MetaStore(private val file: File) {
     @Volatile private var map: Map<String, TorrentMeta> = load()
 
     private fun load(): Map<String, TorrentMeta> =
-        runCatching { json.decodeFromString(serializer, file.readText()) }.getOrDefault(emptyMap())
+        runCatching { if (file.isFile) json.decodeStored(serializer, file.readText(), file) else null }.getOrNull().orEmpty()
 
     operator fun get(id: String): TorrentMeta = map[id] ?: TorrentMeta()
 
@@ -125,6 +136,14 @@ class MetaStore(private val file: File) {
     @Synchronized
     fun update(id: String, change: (TorrentMeta) -> TorrentMeta) {
         map = map + (id to change(get(id)))
+        save()
+    }
+
+    /** The same [change] for all of [ids], written once. */
+    @Synchronized
+    fun updateAll(ids: Collection<String>, change: (String, TorrentMeta) -> TorrentMeta) {
+        if (ids.isEmpty()) return
+        map = map + ids.map { it to change(it, get(it)) }
         save()
     }
 
@@ -155,11 +174,7 @@ class MetaStore(private val file: File) {
     }
 
     private fun save() {
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(json.encodeToString(serializer, map))
-            tmp.renameTo(file)
-        }
+        runCatching { file.writeTextAtomically(json.encodeToString(serializer, map)) }
+            .onFailure { Journal.w("BitTorrent", "Catégories et réglages des torrents non enregistrés", it) }
     }
 }

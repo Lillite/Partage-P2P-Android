@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
 /** One point of a graph: averages over its period (ED-70). */
@@ -152,9 +153,7 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
         }
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeTextAtomically(text)
         }.onFailure { Journal.w("eMule", "Statistiques non enregistrées : ${it.message}") }
     }
 }

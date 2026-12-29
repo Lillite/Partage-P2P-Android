@@ -1,10 +1,14 @@
 package fr.lillite.partage.bittorrent.social
 
-import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -27,25 +31,26 @@ private val JSON = Json {
 }
 
 /** A list kept in one JSON file, written whole on each change. */
-open class JsonList<T>(private val file: File, private val read: (String) -> List<T>, private val write: (List<T>) -> String) {
+open class JsonList<T>(private val file: File, item: KSerializer<T>) {
+    private val serializer = ListSerializer(item)
     private val lock = Any()
-    private val state = MutableStateFlow(runCatching { if (file.isFile) read(file.readText()) else emptyList() }.getOrDefault(emptyList()))
+    private val state = MutableStateFlow(runCatching { if (file.isFile) JSON.decodeStored(serializer, file.readText(), file) else null }.getOrNull().orEmpty())
     val list: StateFlow<List<T>> = state.asStateFlow()
 
     fun update(f: (List<T>) -> List<T>) = synchronized(lock) {
         val v = f(state.value)
         state.value = v
-        runCatching { file.apply { parentFile?.mkdirs() }.writeBytesAtomically(write(v).toByteArray()) }
+        runCatching { file.writeTextAtomically(JSON.encodeToString(serializer, v)) }.onFailure { Journal.w("BitTorrent", "${file.name} non enregistré", it) }
     }
 }
 
 /** LF-13: the reviews this phone wrote (« avis.json »). */
-class MyReviews(file: File) : JsonList<MyReview>(file, { JSON.decodeFromString(it) }, { JSON.encodeToString(it) }) {
+class MyReviews(file: File) : JsonList<MyReview>(file, MyReview.serializer()) {
     fun of(torrentKey: String): MyReview? = list.value.firstOrNull { it.torrentKey == torrentKey }
 }
 
 /** LF-14: the members whose torrents are followed (« amis-torrents.json »). */
-class TorrentFriends(file: File) : JsonList<TorrentFriend>(file, { JSON.decodeFromString(it) }, { JSON.encodeToString(it) }) {
+class TorrentFriends(file: File) : JsonList<TorrentFriend>(file, TorrentFriend.serializer()) {
     fun add(f: TorrentFriend) = update { l -> l.filterNot { it.publicKey == f.publicKey } + f }
 
     fun remove(publicKey: String) = update { l -> l.filterNot { it.publicKey == publicKey } }

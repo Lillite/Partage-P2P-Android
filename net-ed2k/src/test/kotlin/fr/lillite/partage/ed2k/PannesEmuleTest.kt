@@ -396,4 +396,16 @@ class PannesEmuleTest {
         const val A = "10.77.0.2"
         const val B = "10.77.0.3"
     }
+
+    @Test fun aDamagedServerListIsKeptAsideBeforeTheAppsOwnIsTaken() {
+        val f = File(Files.createTempDirectory("serveurs").toFile(), "server.met")
+        val damaged = byteArrayOf(0x42, 1, 2, 3, 4, 5)
+        f.writeBytes(damaged)
+        val l = ServerList(f, { emptyList() })
+        l.load()
+        val aside = f.parentFile.listFiles().orEmpty().single { it.name.startsWith("server.met.illisible-") }
+        assertTrue(damaged.contentEquals(aside.readBytes()))
+        assertTrue("the list goes on", f.isFile && f.length() > 5)
+        f.parentFile.deleteRecursively()
+    }
 }
