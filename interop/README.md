@@ -1,6 +1,6 @@
 # Interopérabilité
 
-75/75 cases réussies (2026-12-28T07:46:24+00:00).
+75/75 cases réussies (2026-12-29T08:04:08+00:00).
 
 
 ## API qBittorrent
