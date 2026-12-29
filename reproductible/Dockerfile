@@ -9,7 +9,7 @@
 #   - Gradle : distribution vérifiée par sha256 (gradle-wrapper.properties) ;
 #   - Rust (moteur des tunnels de Tribler, LH-13) : rustup-init vérifié par sha256, puis la version
 #     exacte de native/tunnels/rust-toolchain.toml et ses cibles Android.
-FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1
+FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:94b1944cddd1829ecf6adec6f7b0dd9eb8727320d91309cf053ee9429baf5630
 
 ARG SNAPSHOT=20261201T000000Z
 ARG CMDLINE_TOOLS=13114758
