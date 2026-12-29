@@ -104,6 +104,7 @@ import kotlinx.coroutines.launch
 private const val AHEAD = 20
 /** The opening burst of a search is not lit as « nouveau ». */
 internal const val OPENING_MS = 1_500L
+
 /** How long a new result stays lit. */
 internal const val NEW_MS = 6_000L
 
@@ -318,7 +319,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            SearchTabsOf(tabsState, currentId, vm) { text = it.query.text; category = it.query.category }
+            SearchTabsOf(tabsState, currentId, vm) { text = it.query.text
+                category = it.query.category }
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = text,
@@ -450,7 +452,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
                     // read only by the count of new rows above (PF-C16): each row has its own timer (litSince)
                     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                    WhileVisible(current.id, s.query) { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
+                    WhileVisible(current.id, s.query) { while (true) { delay(1_000)
+                        clock = System.currentTimeMillis() } }
                     fun isNew(key: String) = (firstSeen[key] ?: 0L).let { it > 0 && clock - it < NEW_MS }
                     // PF-C16: the I2P badge setting read once for the list, not by every row
                     val i2pBadge = btBadgeShown(settings)
@@ -529,7 +532,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                         if (picked.isNotEmpty()) Box(Modifier.align(Alignment.BottomCenter)) {
                             SelectionBar(
                                 picked.size,
-                                onDownload = { vm.downloadAll(s.hits.filter { it.key in picked }); picked = emptySet() },
+                                onDownload = { vm.downloadAll(s.hits.filter { it.key in picked })
+                                    picked = emptySet() },
                                 // « Tout » never takes a known or suspected fake: those are chosen one by one, knowingly
                                 onAll = { picked = hits.filter { h -> HitMark.FAKE !in h.check.marks && HitMark.SUSPECT !in h.check.marks }.map { it.key }.toSet() },
                                 onClear = { picked = emptySet() },
