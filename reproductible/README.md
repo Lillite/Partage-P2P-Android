@@ -2,6 +2,7 @@
 
 | Date | Version | Mode | Reproductible | Fichiers identiques |
 |---|---|---|---|---|
+| 2026-12-29T13:01 | v1.0.0-alpha1-build.02298 | release publiée | oui | 10/10 |
 | 2026-12-29T09:18 | v1.0.0-alpha1-build.02293 | release publiée | oui | 10/10 |
 | 2026-12-29T08:45 | v1.0.0-alpha1-build.02287 | release publiée | oui | 10/10 |
 | 2026-12-29T07:41 | v1.0.0-alpha1-build.02286 | release publiée | oui | 10/10 |
