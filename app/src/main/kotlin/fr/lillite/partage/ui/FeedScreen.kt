@@ -108,7 +108,6 @@ import fr.lillite.partage.core.feed.ReleaseInfo
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.debounce
 import java.text.DateFormat
-import java.util.Calendar
 import java.util.Date
 
 /**
@@ -249,13 +248,16 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
                 // the headers follow the order the list was read in (by feed or not)
                 val bySource by model.rowsBySource.collectAsState()
                 val grouping = if (bySource) "source" else settings.grouping.takeIf { it != "source" } ?: "day"
+                // PF-C16: the day labels made once per list and day (each day formatted once), not for each row
+                val days = remember(list, java.time.LocalDate.now()) { dayLabels() }
+                val other = appText(R.string.flux_ecran_autre)
                 LazyColumn(Modifier.fillMaxSize(), state) {
                     items(list.size, key = { list.key(it) }) { index ->
                         // PF-E7: the item of this row once its page is read ([loaded] says when); the
                         // header of its day or feed (FX-11) above the first row of each, as before
                         val item = if (loaded >= 0) model.itemAt(list, index) else null
-                        val header = item?.let { groupOf(it, grouping) }
-                        val above = if (index == 0) null else model.itemAt(list, index - 1)?.let { groupOf(it, grouping) }
+                        val header = item?.let { groupOf(it, grouping, days, other) }
+                        val above = if (index == 0) null else model.itemAt(list, index - 1)?.let { groupOf(it, grouping, days, other) }
                         val firstOfGroup = index == 0 || (above != null && above != header)
                         Column {
                             if (header != null && firstOfGroup) {
@@ -327,19 +329,17 @@ private fun Set<String>.toggle(k: String) = if (k in this) this - k else this + 
  * the list itself has each feed's items together, in the chosen order within it (PF-E7: sorted so
  * by the Flux, [FeedModel] asks it).
  */
-private fun groupOf(i: FeedItem, grouping: String): String? = when (grouping) {
+private fun groupOf(i: FeedItem, grouping: String, days: DayLabels, other: String): String? = when (grouping) {
     "none" -> null
-    "source" -> i.firstSource.ifEmpty { appText(R.string.flux_ecran_autre) }
-    else -> dayLabel(i.published)
+    "source" -> i.firstSource.ifEmpty { other }
+    else -> days.of(i.published)
 }
 
-private fun dayLabel(t: Long): String {
-    val c = Calendar.getInstance()
-    val today = c.apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-    return when {
-        t >= today -> appText(R.string.flux_ecran_aujourd_hui)
-        t >= today - 86_400_000L -> appText(R.string.flux_ecran_hier)
-        else -> DateFormat.getDateInstance(DateFormat.FULL).format(Date(t)).replaceFirstChar { it.uppercase() }
+/** FX-11: « Aujourd'hui », « Hier », then the full date of the day. */
+private fun dayLabels(): DayLabels {
+    val full = DateFormat.getDateInstance(DateFormat.FULL)
+    return DayLabels(System.currentTimeMillis(), appText(R.string.flux_ecran_aujourd_hui), appText(R.string.flux_ecran_hier)) {
+        full.format(Date(it)).replaceFirstChar { c -> c.uppercase() }
     }
 }
 

@@ -103,9 +103,10 @@ import kotlinx.coroutines.launch
 /** How far ahead the sources are asked for more, in results. */
 private const val AHEAD = 20
 /** The opening burst of a search is not lit as « nouveau ». */
-private const val OPENING_MS = 1_500L
+internal const val OPENING_MS = 1_500L
+
 /** How long a new result stays lit. */
-private const val NEW_MS = 6_000L
+internal const val NEW_MS = 6_000L
 
 /** A row lit for a few seconds when it has just arrived. */
 @Composable
@@ -116,6 +117,46 @@ private fun NewGlow(lit: Boolean, content: @Composable () -> Unit) {
         label = "nouveau",
     )
     Box(Modifier.fillMaxWidth().background(color)) { content() }
+}
+
+/**
+ * PF-C16: true for [NEW_MS] after [since] (0: never lit). Each row has its own timer and is drawn
+ * again once, when it goes out; one clock for the whole list redrew every visible row each second.
+ */
+@Composable
+internal fun litSince(since: Long): Boolean {
+    // a row never lit (the opening burst, most of the list) starts no timer at all
+    if (since <= 0L) return false
+    val lit by androidx.compose.runtime.produceState(since > 0 && System.currentTimeMillis() - since < NEW_MS, since) {
+        val left = since + NEW_MS - System.currentTimeMillis()
+        if (since > 0 && left > 0) {
+            value = true
+            delay(left)
+        }
+        value = false
+    }
+    return lit
+}
+
+/**
+ * PF-C16: notes when each result of [shown] first showed, from the thread the list is worked out
+ * on: the results of the opening burst ([OPENING_MS] after the first) are noted 0 (never lit).
+ */
+internal fun noteFirstSeen(shown: List<MergedHit>, firstSeen: MutableMap<String, Long>, startedAt: java.util.concurrent.atomic.AtomicLong, now: Long) {
+    if (shown.isNotEmpty()) startedAt.compareAndSet(0L, now)
+    val opening = now - startedAt.get() < OPENING_MS
+    for (h in shown) if (h.key !in firstSeen) firstSeen[h.key] = if (opening) 0L else now
+}
+
+/** PF-C16: [content] in a scope of its own: the states it reads compose it again alone, not the screen around it. */
+@Composable
+private fun Isolated(content: @Composable () -> Unit) = content()
+
+/** PF-C16: the tabs of the searches, reading the results' counts in a scope of their own. */
+@Composable
+private fun SearchTabsOf(tabs: androidx.compose.runtime.State<List<MainViewModel.SearchTab>>, current: Long, vm: MainViewModel, onSelect: (MainViewModel.SearchTab) -> Unit) {
+    val list = tabs.value
+    if (list.isNotEmpty()) SearchTabs(list, current, vm, onSelect)
 }
 
 private val categories
@@ -207,9 +248,14 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     var workOfHit by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(Filters()) }
     val settings by vm.settings.collectAsState()
-    val tabs by vm.searchTabs.collectAsState()
+    // PF-C16: the results change several times a second while a search runs. Only the tabs and the
+    // list read them, each in a scope of its own: the field, the buttons and the chips above are not
+    // composed again at every snapshot.
+    val tabsState = vm.searchTabs.collectAsState()
     val currentId by vm.currentSearch.collectAsState()
-    val current = tabs.firstOrNull { it.id == currentId }
+    // the open search's id and query, without its results: changes only when another one is shown
+    val shownQuery by remember { androidx.compose.runtime.derivedStateOf { tabsState.value.firstOrNull { it.id == currentId }?.let { it.id to it.query } } }
+    fun openTab() = tabsState.value.firstOrNull { it.id == currentId }
 
     // Search history: suggestions under the field while it is being typed in, and the whole list.
     var showHistory by rememberSaveable { mutableStateOf(false) }
@@ -273,7 +319,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (tabs.isNotEmpty()) SearchTabs(tabs, currentId, vm) { text = it.query.text; category = it.query.category }
+            SearchTabsOf(tabsState, currentId, vm) { text = it.query.text
+                category = it.query.category }
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = text,
@@ -340,11 +387,12 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                 IconButton({ showWishes = true }, Modifier.testTag("ouvrir-souhaits")) {
                     Icon(Icons.AutoMirrored.Filled.List, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_ouvrir_souhaits))
                 }
-                if (current != null) IconButton({ vm.saveSearch(current) }) { Icon(Icons.Default.BookmarkAdd, appText(R.string.rq_searchscreen_enregistrer_cette_recherche)) }
+                val open = shownQuery
+                if (open != null) IconButton({ openTab()?.let { vm.saveSearch(it) } }) { Icon(Icons.Default.BookmarkAdd, appText(R.string.rq_searchscreen_enregistrer_cette_recherche)) }
                 // FX-24: the same words followed in the Flux (alert on what the feeds bring)
-                if (current != null) {
+                if (open != null) {
                     val flux: fr.lillite.partage.FeedModel = androidx.lifecycle.viewmodel.compose.viewModel()
-                    IconButton({ flux.followSearch(current.query.text, vm::copyMessage) }) { Icon(Icons.Default.RssFeed, appText(R.string.rq_searchscreen_suivre_flux)) }
+                    IconButton({ flux.followSearch(open.second.text, vm::copyMessage) }) { Icon(Icons.Default.RssFeed, appText(R.string.rq_searchscreen_suivre_flux)) }
                 }
                 IconButton({ showOptions = true }) { Icon(Icons.Default.Settings, appText(R.string.rq_searchscreen_reglages_recherche)) }
             }
@@ -376,119 +424,132 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             }
             if (showFilters) FiltersPanel(filters, { filters = it }, settings.savedFilters, vm) { run() }
 
-            val s = current?.snapshot
-            if (worksMode) {
-                WorksPane(vm, onSettings = { showMediaDbs = true }, onFiles = { worksMode = false })
-            } else if (current != null && s != null) {
-                if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                // The sites: one button, opening the window where they are ticked (was a row of chips).
-                if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)
-                // One live list: new results go into their place as they arrive, without a touch. The list keeps
-                // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
-                // seconds. Pages would make rows hop from one page to the next as better results arrive.
-                // CF-37 order, CF-38 « Masquer ce que j'ai déjà ». Filters, order and names are worked out off the
-                // main thread (PF-C13): the same list in the same order, without a stall as results pour in.
-                val sort = ResultSort.of(settings.searchSort)
-                val releaseFilter = filters.takeIf { it.releaseActive }
-                val hits = rememberShownHits(current.id to s.query, s.hits, releaseFilter, releaseFilter?.let { f -> f::keeps }, sort, settings.hideOwned)
-                LaunchedEffect(current.id, s.query) { picked = emptySet() }
-                val listState = rememberLazyListState()
-                LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
-                // When each result first showed; the first burst (the opening second) is not lit.
-                val firstSeen = remember(current.id, s.query) { HashMap<String, Long>() }
-                val startedAt = remember(current.id, s.query) { longArrayOf(0L) }
-                val now = System.currentTimeMillis()
-                if (hits.isNotEmpty() && startedAt[0] == 0L) startedAt[0] = now
-                for (h in hits) firstSeen.getOrPut(h.key) { if (now - startedAt[0] < OPENING_MS) 0L else now }
-                var clock by remember { mutableLongStateOf(now) }
-                WhileVisible(current.id, s.query) { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
-                fun isNew(key: String) = (firstSeen[key] ?: 0L).let { it > 0 && clock - it < NEW_MS }
-                // Always three screens ahead: the sources fetch their next page as the user scrolls on.
-                // The filtered-out count changes as results arrive: read its latest value, not the one at start.
-                val hidden by androidx.compose.runtime.rememberUpdatedState(s.hits.size - hits.size)
-                LaunchedEffect(current.id, s.query) {
-                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-                        vm.wantResults(current.id, hidden + last + 3 * AHEAD)
+            Isolated {
+                val current = openTab()
+                val s = current?.snapshot
+                if (worksMode) {
+                    WorksPane(vm, onSettings = { showMediaDbs = true }, onFiles = { worksMode = false })
+                } else if (current != null && s != null) {
+                    if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    // The sites: one button, opening the window where they are ticked (was a row of chips).
+                    if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)
+                    // One live list: new results go into their place as they arrive, without a touch. The list keeps
+                    // the row being read where it is (LazyColumn anchors on its key), and a new row is lit for a few
+                    // seconds. Pages would make rows hop from one page to the next as better results arrive.
+                    // CF-37 order, CF-38 « Masquer ce que j'ai déjà ». Filters, order and names are worked out off the
+                    // main thread (PF-C13): the same list in the same order, without a stall as results pour in.
+                    val sort = ResultSort.of(settings.searchSort)
+                    val releaseFilter = filters.takeIf { it.releaseActive }
+                    // When each result first showed; the first burst (the opening second) is not lit. Noted with the
+                    // list itself, off the main thread (PF-C16): thousands of results were looked up at every snapshot.
+                    val firstSeen = remember(current.id, s.query) { java.util.concurrent.ConcurrentHashMap<String, Long>() }
+                    val startedAt = remember(current.id, s.query) { java.util.concurrent.atomic.AtomicLong(0L) }
+                    val hits = rememberShownHits(current.id to s.query, s.hits, releaseFilter, releaseFilter?.let { f -> f::keeps }, sort, settings.hideOwned) { shown ->
+                        noteFirstSeen(shown, firstSeen, startedAt, System.currentTimeMillis())
                     }
-                }
-                LaunchedEffect(current.id, hits.size) {
-                    val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
-                }
-                // derived: recomposes when the count changes, not on every pixel of scrolling
-                val above by remember(hits) { androidx.compose.runtime.derivedStateOf {
-                    // rows above the one being read (index 0 is the header line)
-                    hits.take((listState.firstVisibleItemIndex - 1).coerceAtLeast(0)).count { isNew(it.key) }
-                } }
-                val scope = rememberCoroutineScope()
-                Box(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                        item(key = "entete") {
-                            val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
+                    LaunchedEffect(current.id, s.query) { picked = emptySet() }
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
+                    // read only by the count of new rows above (PF-C16): each row has its own timer (litSince)
+                    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                    WhileVisible(current.id, s.query) { while (true) { delay(1_000)
+                        clock = System.currentTimeMillis() } }
+                    fun isNew(key: String) = (firstSeen[key] ?: 0L).let { it > 0 && clock - it < NEW_MS }
+                    // PF-C16: the I2P badge setting read once for the list, not by every row
+                    val i2pBadge = btBadgeShown(settings)
+                    // Always three screens ahead: the sources fetch their next page as the user scrolls on.
+                    // The filtered-out count changes as results arrive: read its latest value, not the one at start.
+                    val hidden by androidx.compose.runtime.rememberUpdatedState(s.hits.size - hits.size)
+                    LaunchedEffect(current.id, s.query) {
+                        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+                            vm.wantResults(current.id, hidden + last + 3 * AHEAD)
+                        }
+                    }
+                    LaunchedEffect(current.id, hits.size) {
+                        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                        vm.wantResults(current.id, s.hits.size - hits.size + last + 3 * AHEAD)
+                    }
+                    // derived: recomposes when the count changes, not on every pixel of scrolling
+                    val above by remember(hits) { androidx.compose.runtime.derivedStateOf {
+                        // rows above the one being read (index 0 is the header line)
+                        // counted in place (PF-C16): no copy of the rows above at each second
+                        val end = minOf(hits.size, (listState.firstVisibleItemIndex - 1).coerceAtLeast(0))
+                        var n = 0
+                        for (i in 0 until end) if (isNew(hits[i].key)) n++
+                        n
+                    } }
+                    val scope = rememberCoroutineScope()
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                            item(key = "entete") {
+                                val empty = s.finished && s.hits.isEmpty() && s.sources.isEmpty()
+                                Text(
+                                    if (empty) appText(R.string.rq_searchscreen_aucune_source_cette)
+                                    else appText(R.string.rq_searchscreen_resultats, hits.size, if (s.hasMore) "+" else "") + (if (hits.size != s.hits.size) appText(R.string.rq_searchscreen_text, s.hits.size) else "") +
+                                        (if (!s.finished) appText(R.string.rq_searchscreen_liste_complete_direct) else if (settings.liveSearch) appText(R.string.rq_searchscreen_direct_nouveaux_fichiers) else ""),
+                                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
+                                )
+                                if (s.hits.isNotEmpty()) SortAndOwnedRow(vm)
+                            }
+                            items(hits, key = { it.key }) { hit ->
+                                val isPicked = hit.key in picked
+                                val lit = litSince(firstSeen[hit.key] ?: 0L)
+                                NewGlow(lit) {
+                                    HitRow(
+                                        hit, fresh = lit, origins = settings.showOrigins, selected = isPicked, i2pBadge = i2pBadge,
+                                        onLongClick = { picked = if (isPicked) picked - hit.key else picked + hit.key },
+                                    ) { if (picked.isNotEmpty()) picked = if (isPicked) picked - hit.key else picked + hit.key else chosen = hit.key }
+                                }
+                                HorizontalDivider()
+                            }
+                            item(key = "suite") {
+                                val text = when {
+                                    s.capped -> appText(R.string.rq_searchscreen_limite_resultats_atteinte, fr.lillite.partage.core.UnifiedSearch.MAX_HITS)
+                                    s.hasMore -> appText(R.string.rq_searchscreen_autres_resultats_existent)
+                                    !s.finished -> appText(R.string.rq_searchscreen_recherche_cours)
+                                    s.hits.isNotEmpty() -> appText(R.string.rq_searchscreen_tous_resultats_sources)
+                                    else -> null
+                                }
+                                if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                    Text(text, style = MaterialTheme.typography.bodySmall)
+                                    if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
+                                }
+                            }
+                        }
+                        // New results that went in above the row being read: said, not forced on screen.
+                        if (above > 0) androidx.compose.material3.Surface(
+                            onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shadowElevation = 3.dp,
+                        ) {
                             Text(
-                                if (empty) appText(R.string.rq_searchscreen_aucune_source_cette)
-                                else appText(R.string.rq_searchscreen_resultats, hits.size, if (s.hasMore) "+" else "") + (if (hits.size != s.hits.size) appText(R.string.rq_searchscreen_text, s.hits.size) else "") +
-                                    (if (!s.finished) appText(R.string.rq_searchscreen_liste_complete_direct) else if (settings.liveSearch) appText(R.string.rq_searchscreen_direct_nouveaux_fichiers) else ""),
-                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
+                                appText(if (above > 1) R.string.rq_searchscreen_nouveaux_plus_haut else R.string.rq_searchscreen_nouveau_plus_haut, above),
+                                Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                             )
-                            if (s.hits.isNotEmpty()) SortAndOwnedRow(vm)
                         }
-                        items(hits, key = { it.key }) { hit ->
-                            val isPicked = hit.key in picked
-                            NewGlow(isNew(hit.key)) {
-                                HitRow(
-                                    hit, fresh = isNew(hit.key), origins = settings.showOrigins, selected = isPicked,
-                                    onLongClick = { picked = if (isPicked) picked - hit.key else picked + hit.key },
-                                ) { if (picked.isNotEmpty()) picked = if (isPicked) picked - hit.key else picked + hit.key else chosen = hit.key }
-                            }
-                            HorizontalDivider()
-                        }
-                        item(key = "suite") {
-                            val text = when {
-                                s.capped -> appText(R.string.rq_searchscreen_limite_resultats_atteinte, fr.lillite.partage.core.UnifiedSearch.MAX_HITS)
-                                s.hasMore -> appText(R.string.rq_searchscreen_autres_resultats_existent)
-                                !s.finished -> appText(R.string.rq_searchscreen_recherche_cours)
-                                s.hits.isNotEmpty() -> appText(R.string.rq_searchscreen_tous_resultats_sources)
-                                else -> null
-                            }
-                            if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                Text(text, style = MaterialTheme.typography.bodySmall)
-                                if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
-                            }
+                        if (picked.isNotEmpty()) Box(Modifier.align(Alignment.BottomCenter)) {
+                            SelectionBar(
+                                picked.size,
+                                onDownload = { vm.downloadAll(s.hits.filter { it.key in picked })
+                                    picked = emptySet() },
+                                // « Tout » never takes a known or suspected fake: those are chosen one by one, knowingly
+                                onAll = { picked = hits.filter { h -> HitMark.FAKE !in h.check.marks && HitMark.SUSPECT !in h.check.marks }.map { it.key }.toSet() },
+                                onClear = { picked = emptySet() },
+                            )
                         }
                     }
-                    // New results that went in above the row being read: said, not forced on screen.
-                    if (above > 0) androidx.compose.material3.Surface(
-                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shadowElevation = 3.dp,
-                    ) {
-                        Text(
-                            appText(if (above > 1) R.string.rq_searchscreen_nouveaux_plus_haut else R.string.rq_searchscreen_nouveau_plus_haut, above),
-                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    if (picked.isNotEmpty()) Box(Modifier.align(Alignment.BottomCenter)) {
-                        SelectionBar(
-                            picked.size,
-                            onDownload = { vm.downloadAll(s.hits.filter { it.key in picked }); picked = emptySet() },
-                            // « Tout » never takes a known or suspected fake: those are chosen one by one, knowingly
-                            onAll = { picked = hits.filter { h -> HitMark.FAKE !in h.check.marks && HitMark.SUSPECT !in h.check.marks }.map { it.key }.toSet() },
-                            onClear = { picked = emptySet() },
-                        )
-                    }
+                    s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }, onOpen = { chosen = it }) { chosen = null } }
+                } else {
+                    // Before any search: the sites can already be chosen.
+                    if (settings.searchBittorrent) SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)
+                    Text(
+                        appText(R.string.rq_searchscreen_recherche_interroge_meme),
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                s.hits.firstOrNull { it.key == chosen }?.let { hit -> HitDialog(hit, vm, onWork = { workOfHit = true }, onOpen = { chosen = it }) { chosen = null } }
-            } else {
-                // Before any search: the sites can already be chosen.
-                if (settings.searchBittorrent) SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)
-                Text(
-                    appText(R.string.rq_searchscreen_recherche_interroge_meme),
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
             }
         }
         // OA-23: the wish list lives here, drawn over the results (they keep their place and scroll)
@@ -650,7 +711,7 @@ private fun Badge(text: String, color: Color) {
 @Composable
 private fun HitRow(
     hit: MergedHit, fresh: Boolean = false, origins: Boolean = false,
-    selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    selected: Boolean = false, i2pBadge: Boolean? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val marks = hit.check.marks
     val bad = HitMark.FAKE in marks || HitMark.SUSPECT in marks
@@ -683,7 +744,8 @@ private fun HitRow(
         FlowRow(Modifier.padding(top = 2.dp)) {
             hit.networks.sortedBy { it.ordinal }.forEach { Badge(it.label, networkColor(it)) }
             // LA-17: a result reachable on I2P says so; public results keep their usual look
-            val badgeOn = btBadgeShown((androidx.compose.ui.platform.LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs.settings.collectAsState().value)
+            // PF-C16: given by the list when it has it (read once there), read here otherwise
+            val badgeOn = i2pBadge ?: btBadgeShown((androidx.compose.ui.platform.LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs.settings.collectAsState().value)
             if (badgeOn) remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
             if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
@@ -975,14 +1037,15 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
     var chosen by remember { mutableStateOf<MergedHit?>(null) }
     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
     WhileVisible { while (true) { delay(1_000); clock = System.currentTimeMillis() } }
-    val counts = remember(items) { items.groupingBy { it.origin }.eachCount() }
+    // PF-C16: the counts of up to 20 000 files, worked out off the main thread at each new second of the feed
+    val counts = rememberOffMain(items) { liveCounts(items) }
     // One site only (the sites' and private trackers' latest uploads), or every one.
     var site by rememberSaveable { mutableStateOf<String?>(null) }
     var siteMenu by remember { mutableStateOf(false) }
-    val siteCounts = remember(items) {
-        items.filter { it.origin == fr.lillite.partage.core.FeedOrigin.SITES || it.origin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS }
-            .groupingBy { it.hit.origin }.eachCount().toList().sortedBy { it.first.lowercase() }
-    }
+    val siteCounts = rememberOffMain(items) { liveSiteCounts(items) }
+    // PF-C16: the I2P badge setting read once for the list, not by every row
+    val appSettings by vm.settings.collectAsState()
+    val i2pBadge = btBadgeShown(appSettings)
     // RS-32: words and a category, read as the search reads them
     var words by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(Category.ALL) }
@@ -1040,7 +1103,11 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                     categories.forEach { (c, label) -> FilterChip(category == c, { category = c }, label = { Text(label) }) }
                 }
                 val above by remember(shown) { androidx.compose.runtime.derivedStateOf {
-                    shown.take(listState.firstVisibleItemIndex).count { clock - it.at < NEW_MS }
+                    // counted in place (PF-C16): no copy of the rows above at each second
+                    val end = minOf(shown.size, listState.firstVisibleItemIndex)
+                    var n = 0
+                    for (i in 0 until end) if (clock - shown[i].at < NEW_MS) n++
+                    n
                 } }
                 Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -1052,10 +1119,11 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
                         }
                         items(shown, key = { it.origin.name + (it.hit.id?.key ?: it.hit.link) }) { item ->
                             val merged = remember(item) { item.hit.asMerged() }
-                            val lit = clock - item.at < NEW_MS
+                            // PF-C16: each row its own timer for its light, as in the search
+                            val lit = litSince(item.at)
                             NewGlow(lit) {
                                 Column {
-                                    HitRow(merged, fresh = lit) { chosen = merged }
+                                    HitRow(merged, fresh = lit, i2pBadge = i2pBadge) { chosen = merged }
                                     Text(
                                         appText(R.string.rq_searchscreen_origine_il_y_a, item.origin.label, item.hit.origin, feedAgo(clock - item.at)),
                                         Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelSmall,
@@ -1083,6 +1151,28 @@ private fun LiveFeedDialog(vm: MainViewModel, close: () -> Unit) {
         }
     }
     chosen?.let { HitDialog(it, vm) { chosen = null } }
+}
+
+/** PF-C16: files of the live feed per origin. */
+internal fun liveCounts(items: List<fr.lillite.partage.core.FeedItem>): Map<fr.lillite.partage.core.FeedOrigin, Int> =
+    items.groupingBy { it.origin }.eachCount()
+
+/** PF-C16: files of the live feed per site (the sites' and private trackers' latest uploads), by name. */
+internal fun liveSiteCounts(items: List<fr.lillite.partage.core.FeedItem>): List<Pair<String, Int>> =
+    items.filter { it.origin == fr.lillite.partage.core.FeedOrigin.SITES || it.origin == fr.lillite.partage.core.FeedOrigin.ACCOUNTS }
+        .groupingBy { it.hit.origin }.eachCount().toList().sortedBy { it.first.lowercase() }
+
+/**
+ * PF-C16: [compute] worked out once on the main thread when the window opens (nothing empty shows
+ * first), then off it at each change of [key]; the last value stays on screen meanwhile.
+ */
+@Composable
+private fun <T> rememberOffMain(key: Any?, compute: () -> T): T {
+    val first = remember { compute() }
+    val value by androidx.compose.runtime.produceState(first, key) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { compute() }
+    }
+    return value
 }
 
 private fun feedAgo(ms: Long): String = when {
