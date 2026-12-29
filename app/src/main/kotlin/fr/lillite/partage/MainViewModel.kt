@@ -10,6 +10,7 @@ import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1947,7 +1948,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun btSettings(): fr.lillite.partage.bittorrent.BtSettings = engines.btSettings()
 
     /** The BitTorrent download folder in use (the chosen one, or the default). */
-    fun btFolderPath(): String = engines.btFolder().absolutePath
+    fun btFolderPath(): String = engines.btDownloadDir.absolutePath
 
     /** LC-18: write speed of [dir] and advice compared with the internal memory, measured off the main thread. */
     suspend fun writeSpeed(dir: java.io.File): Pair<fr.lillite.partage.core.files.WriteSpeed.Result, String?> =
@@ -1984,6 +1985,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The single diagnostic file of « Journal, plantages et rapports » (cahier JD). */
     fun diagnosticExport() = fr.lillite.partage.diag.DiagnosticExport(app)
+
+    /** Makes the diagnostic file in the app's own scope (JD-33): leaving the page does not stop it. */
+    fun prepareDiagnostic(c: fr.lillite.partage.diag.DiagnosticExport.Choice) = fr.lillite.partage.diag.DiagnosticJob.start(app, c)
 
     init {
         // Every message shown to the user goes to the log too (errors included).
@@ -2235,7 +2239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes the created .torrent where the user chose (a content:// address from the system picker). */
     fun saveCreated(uri: android.net.Uri) {
         val bytes = _creation.value.result ?: return
-        _message.value = runCatching { app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
+        _message.value = runCatching { app.contentResolver.openToReplace(uri)?.use { it.write(bytes) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
             .fold({ appText(R.string.zf_mvm_fichier_torrent_enregistre) }, { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) })
     }
 

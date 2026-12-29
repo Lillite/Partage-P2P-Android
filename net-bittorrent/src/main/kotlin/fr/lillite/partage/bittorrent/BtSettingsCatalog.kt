@@ -138,7 +138,11 @@ object BtSettingsCatalog {
         num("uploadSlots", S.CONNECTION, "Envois simultanés max. (tous)", "Nombre de pairs à qui on envoie en même temps.", "", 1, 1000, { it.uploadSlots }, { b, v -> b.copy(uploadSlots = v) })
         num("uploadSlotsPerTorrent", S.CONNECTION, "Envois simultanés max. par torrent", "", "", 1, 500, { it.uploadSlotsPerTorrent }, { b, v -> b.copy(uploadSlotsPerTorrent = v) })
         num("connectionsPerSecond", S.CONNECTION, "Nouvelles connexions par seconde", "Vitesse à laquelle on contacte de nouveaux pairs.", "/s", 1, 1000, { it.connectionsPerSecond }, { b, v -> b.copy(connectionsPerSecond = v) })
-        num("peerConnectTimeout", S.CONNECTION, "Délai de connexion", "Temps laissé à un pair pour répondre avant de l'abandonner.", "s", 1, 120, { it.peerConnectTimeout }, { b, v -> b.copy(peerConnectTimeout = v) })
+        num("peerConnectTimeout", S.CONNECTION, "Délai de connexion",
+            "Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. " +
+                "6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement.",
+            "s", 1, 120, { it.peerConnectTimeout }, { b, v -> b.copy(peerConnectTimeout = v) },
+        )
         num("torrentConnectBoost", S.CONNECTION, "Pairs contactés au démarrage", "Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent.", "", 0, 1000, { it.torrentConnectBoost }, { b, v -> b.copy(torrentConnectBoost = v) })
         num("peerTimeout", S.CONNECTION, "Délai d'inactivité d'un pair", "", "s", 10, 3600, { it.peerTimeout }, { b, v -> b.copy(peerTimeout = v) })
         num("requestTimeout", S.CONNECTION, "Délai d'une requête de pièce", "", "s", 5, 600, { it.requestTimeout }, { b, v -> b.copy(requestTimeout = v) })
@@ -177,7 +181,7 @@ object BtSettingsCatalog {
             { it.smoothConnects }, { b, v -> b.copy(smoothConnects = v) },
         )
         num("utpConnectTimeoutMs", S.CONNECTION, "µTP : délai de réponse du premier paquet",
-            "Temps laissé à un pair µTP pour répondre à la première demande.",
+            "Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide.",
             "ms", 100, 60000, { it.utpConnectTimeoutMs }, { b, v -> b.copy(utpConnectTimeoutMs = v) },
         )
         num("utpSynResends", S.CONNECTION, "µTP : renvois du premier paquet",

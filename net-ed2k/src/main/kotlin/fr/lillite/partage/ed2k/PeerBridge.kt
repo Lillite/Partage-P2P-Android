@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.Loopback
 import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
@@ -41,7 +42,7 @@ class PeerBridge {
     private val links = ConcurrentHashMap<String, Link>()
     /** Loopback addresses jed2k connects to for outgoing links ("host:port"). */
     private val listeners = ConcurrentHashMap<String, Link>()
-    private val loopback: InetAddress = InetAddress.getLoopbackAddress()
+    private val loopback: InetAddress = Loopback.IPV4
 
     private fun key(a: InetSocketAddress) = a.address.hostAddress + ":" + a.port
 

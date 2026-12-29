@@ -35,6 +35,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.resumable
 import fr.lillite.partage.i18n.appText
 
 @Composable
@@ -85,7 +86,7 @@ internal fun TransferRow(t: TransferInfo, vm: MainViewModel, onDelete: () -> Uni
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (t.state == TransferState.PAUSED) {
+            if (t.state.resumable && t.state != TransferState.FINISHED) {
                 IconButton({ vm.resume(t) }) { Icon(Icons.Default.PlayArrow, appText(R.string.ux_transfersscreen_reprendre)) }
             } else if (t.state != TransferState.FINISHED) {
                 IconButton({ vm.pause(t) }) { Icon(Icons.Default.Pause, appText(R.string.ux_transfersscreen_pause)) }

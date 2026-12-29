@@ -25,7 +25,7 @@ class ReglagesConnexionBtTest {
         assertEquals("30", d["min_reconnect_time"])
         assertEquals("10", d["handshake_timeout"])
         assertEquals("600", d["inactivity_timeout"])
-        assertEquals("3000", d["utp_connect_timeout"])
+        assertEquals("1500", d["utp_connect_timeout"]) // OPT-13: 3000 before
         assertEquals("2", d["utp_syn_resends"])
         assertEquals("10", d["max_retry_port_bind"])
         assertEquals((s.maxPeerlistSize / 4).toString(), d["max_paused_peerlist_size"])

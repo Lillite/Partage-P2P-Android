@@ -67,6 +67,22 @@ class IrcAnnouncesTest {
         assertTrue(IrcAnnounceStore(file, Turned).feeds().isEmpty())
     }
 
+    @Test
+    fun aPassingKeystoreErrorLosesNoSource() {
+        fun feed(id: String) = IrcFeed.from(id, definition, "partage1234").getOrThrow()
+        IrcAnnounceStore(file, Turned).save(feed("a"))
+        var down = true
+        val store = IrcAnnounceStore(file, object : SecretSealer {
+            override fun seal(plain: ByteArray) = Turned.seal(plain)
+
+            override fun open(sealed: ByteArray) = if (down) error("Keystore occupé") else Turned.open(sealed)
+        })
+        assertTrue(store.feeds().isEmpty())
+        down = false
+        store.save(feed("b"))
+        assertEquals(listOf("a", "b"), IrcAnnounceStore(file, Turned).feeds().map { it.id })
+    }
+
     private class Fake(val feed: IrcFeed, val parser: AutodlAnnounces, val on: (AutodlAnnounces.Announce) -> Unit) : Closeable {
         var closed = false
 

@@ -154,6 +154,8 @@ class CardigannTest {
         assertTrue(src.parse("[]", "https://subsplease.org/api/", "json", "[]", SearchQuery("x")).isEmpty())
         val url = src.requests(SearchQuery("[SubsPlease] Linux 1080p"), 0).single().url
         assertEquals("https://subsplease.org/api/?f=search&tz=UTC&s=Linux", url)
+        // DG-40: without words (the Flux's newest releases), the newest episodes, not an empty search
+        assertEquals("https://subsplease.org/api/?f=latest&tz=UTC", src.requests(SearchQuery.RECENT, 0).single().url)
     }
 
     /** PF-C15: a screen never reads our definitions itself; once warmed, it gets every site. */

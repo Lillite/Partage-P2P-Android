@@ -1007,7 +1007,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     val ipv6Firewall = fr.lillite.partage.core.net.Ipv6Firewall(
         fr.lillite.partage.core.net.PortMapper(gateway = { gateway() }, log = { Journal.i("Réseaux", it) }),
-        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) },
+        gateway6 = { gateway6() }, log = { Journal.i("Réseaux", it) }, routed = { ipv6Routed() },
     )
 
     /**
@@ -1323,6 +1323,18 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
         lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet6Address && !it.gateway!!.isAnyLocalAddress }?.gateway
     }.getOrNull()
+
+    /** DG-36: whether the home network (Wi-Fi or cable, never the VPN) has a default IPv6 route; true when Android does not say. */
+    @Suppress("DEPRECATION") // allNetworks: the active network alone may be the VPN
+    private fun ipv6Routed(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val home = cm.allNetworks.filter { n ->
+            val c = cm.getNetworkCapabilities(n) ?: return@filter false
+            !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+                (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+        }.mapNotNull(cm::getLinkProperties)
+        home.isEmpty() || home.any { lp -> lp.routes.any { it.isDefaultRoute && it.destination.address is java.net.Inet6Address } }
+    }.getOrDefault(true)
 
     /** Retries the networks that failed to start (called every minute by the service). */
     @Synchronized fun retryFailed() {
@@ -1641,7 +1653,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val sam = bridge?.let { Triple(it.first, it.second, tunnels) }
         if (sam != chatI2pOn) closeAnonymousChat()
         if (sam == null || chatI2p != null) return
-        val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else java.net.InetAddress.getLoopbackAddress()
+        val host = if (sam.first == "::1") java.net.InetAddress.getByName("::1") else fr.lillite.partage.core.net.Loopback.IPV4
         chatI2p = VuzeI2pChat(chatStore, log = { Journal.i("BitTorrent", it) }, opener = VuzeI2pChat.opener(host, sam.second, tunnels)).also { c ->
             c.onMessage = { _ -> _chatChanges.value++ }
             c.onReady = { ready -> chatStore.rooms().filter(VuzeI2pChat::isAnonymous).forEach { ready.open(VuzeI2pChat.nameOf(it)) } }
@@ -2428,7 +2440,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (ActiveLimits.phone == null) ActiveLimits.phone = ActiveLimits.Phone(totalRam(), ActiveLimits.fdLimit())
         // RS-41: « Chercher partout » is on from the start, whatever profile suits the phone
         val saved = prefs.settings.value.bt ?: run {
-            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = ActiveLimits.ACTIVE_REV)
+            val preset = BtSettings.preset(BtProfile.recommended(totalRam())).copy(activeRev = ActiveLimits.ACTIVE_REV, connectRev = BtSettings.CONNECT_REV)
             // a real new install only: settings imported or reset without BitTorrent keep their own sources
             prefs.update { s ->
                 when {
@@ -2439,8 +2451,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             }
             return prefs.settings.value.bt ?: preset
         }
-        return saved.withMeasuredActive().also { moved ->
-            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()) }
+        return saved.withMeasuredActive().withFasterConnects().also { moved ->
+            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()?.withFasterConnects()) }
         }
     }
 
@@ -3029,13 +3041,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The databases the user has on, with their keys; Wikidata is the bridge, added by the search itself. */
     fun mediaDbs(): Pair<List<fr.lillite.partage.core.MediaDb>, Boolean> {
+        val keys = mediaKeys.current()
         val st = prefs.settings.value
         val on = fr.lillite.partage.search.media.MediaCatalog.DEFAULT_ON - st.mediaDbsOff + (if (st.imdbFiles) setOf("imdbfiles") else emptySet()) +
             (if (st.animeOffline) setOf("animeoffline") else emptySet())
-        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, mediaKeys.keys.value, mediaDir, fr.lillite.partage.search.Http.client)
+        val built = fr.lillite.partage.search.media.MediaCatalog.build(on, keys, mediaDir, fr.lillite.partage.search.Http.client)
         // Same database, same keys: the same object, so what it keeps (AniDB's titles read once, IGDB's and
         // TheTVDB's tokens) is not thrown away at each search.
-        val keys = mediaKeys.keys.value
         val dbs = synchronized(mediaDbCache) {
             if (mediaDbCache.size > 64) mediaDbCache.clear()
             built.map { db ->

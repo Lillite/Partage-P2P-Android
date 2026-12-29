@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.Loopback
 import org.dkf.jed2k.ClientExtension
 import org.dkf.jed2k.PeerConnection
 import org.dkf.jed2k.Session
@@ -82,7 +83,7 @@ class Ed2kLinks(
     }.apply { rejectedExecutionHandler = ThreadPoolExecutor.DiscardPolicy() }
 
     private fun jed2kAddress(): InetSocketAddress =
-        InetSocketAddress(bind() ?: InetAddress.getLoopbackAddress(), tcpPort())
+        InetSocketAddress(bind() ?: Loopback.IPV4, tcpPort())
 
     private fun natPort(): Int = config.natPort.takeIf { it in 1..65535 } ?: ((tcpPort() + 3 - 1) % 65535 + 1)
 

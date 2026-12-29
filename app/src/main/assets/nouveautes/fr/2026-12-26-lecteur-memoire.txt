@@ -1,0 +1,5 @@
+## 2026-12-26
+# Lecteur vidéo plus stable
+- Le lecteur intégré adapte la quantité de vidéo gardée d'avance à la mémoire vraiment libre : quand l'appli travaille déjà beaucoup, la vidéo continue au lieu de bloquer puis de fermer l'appli.
+- L'arrêt normal du routeur I2P n'est plus signalé comme un plantage, et un même plantage n'est plus signalé plusieurs fois.
+- Un rapport de plantage indique maintenant si le lecteur vidéo était ouvert, sans jamais donner le nom du fichier.

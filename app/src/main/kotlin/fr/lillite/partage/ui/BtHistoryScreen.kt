@@ -1,9 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.BtHistoryEntry
 import fr.lillite.partage.bittorrent.TorrentHistory
 import fr.lillite.partage.bittorrent.TorrentOrigin
@@ -72,13 +69,12 @@ fun BtHistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
     val list = remember(all, query, kind) { fr.lillite.partage.bittorrent.HistoryFilter.apply(vm.bt.history.search(query), kind) }
 
     fun copy(e: BtHistoryEntry) {
-        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appText(R.string.bt_bthistoryscreen_magnet), TorrentHistory.shareMagnet(e)))
-        vm.say(if (e.isPrivate) appText(R.string.bt_bthistoryscreen_magnet_copie_sans) else appText(R.string.bt_bthistoryscreen_magnet_copie))
+        if (TextOut.copy(ctx, appText(R.string.bt_bthistoryscreen_magnet), TorrentHistory.shareMagnet(e))) vm.say(if (e.isPrivate) appText(R.string.bt_bthistoryscreen_magnet_copie_sans) else appText(R.string.bt_bthistoryscreen_magnet_copie))
     }
 
     fun share(e: BtHistoryEntry) {
         val text = e.name.ifBlank { e.id } + "\n" + TorrentHistory.shareMagnet(e)
-        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), appText(R.string.bt_bthistoryscreen_partager_torrent)))
+        TextOut.share(ctx, appText(R.string.bt_bthistoryscreen_partager_torrent), text)
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {

@@ -54,6 +54,7 @@ import fr.lillite.partage.ed2k.SafetyVerdict
 import fr.lillite.partage.ed2k.ServerSafety
 import fr.lillite.partage.ed2k.ServerTrust
 import androidx.compose.runtime.produceState
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,7 +99,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.exportServerMet()) } }
+        runCatching { ctx.contentResolver.openToReplace(uri)?.use { it.write(vm.exportServerMet()) } ?: error(appText(R.string.zf_mvm_ecriture_impossible)) }
             .fold({ vm.copyMessage(appText(R.string.em_emuleserverstab_server_met_exporte)) }, { vm.copyMessage(appText(R.string.em_emuleserverstab_export_impossible, it.message)) })
     }
 

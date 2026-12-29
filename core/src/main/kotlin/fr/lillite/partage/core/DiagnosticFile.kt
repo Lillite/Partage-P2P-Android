@@ -80,8 +80,14 @@ object DiagnosticFile {
     /** Default of the settings: every part (the diagnostic of before). */
     val DEFAULT_IDS: Set<String> = Part.entries.mapTo(LinkedHashSet()) { it.id }
 
-    /** One part's content: [write] gives its lines one by one to the function it receives. */
-    class Section(val part: Part, val write: ((String) -> Unit) -> Unit)
+    /**
+     * One part's content: [write] gives its lines one by one to the function it receives. A
+     * [filtered] part passes its lines through the file's filter itself (the journal of several
+     * days, filtered on several threads, JD-32): [write] then only lays them out.
+     */
+    class Section(val part: Part, val filtered: Boolean, val write: ((String) -> Unit) -> Unit) {
+        constructor(part: Part, write: ((String) -> Unit) -> Unit) : this(part, false, write)
+    }
 
     /** What was written of one part: its size and its beginning, for the preview (JD-14). */
     data class Written(val part: Part, val bytes: Long, val lines: Int, val head: String, val error: String? = null)
@@ -117,7 +123,7 @@ object DiagnosticFile {
             val error = runCatching {
                 s.write { raw ->
                     raw.lineSequence().forEach { l ->
-                        val line = filter(l)
+                        val line = if (s.filtered) l else filter(l)
                         w.write(line); w.write("\n"); lines++
                         if (head.length < HEAD_CHARS) head.append(line.take(HEAD_CHARS - head.length)).append('\n')
                     }
@@ -157,25 +163,20 @@ object DiagnosticFile {
  * [PrivateTrackers]) become « [tracker privé] ».
  */
 class PrivateMask(trackerValues: Collection<String>) {
-    private val dictionary: List<Regex> = trackerValues.asSequence()
-        .map { it.trim() }.filter { it.length >= 3 }.distinct()
-        .sortedByDescending { it.length }
-        .chunked(300)
-        // whole words only: a short site id (« abc ») must not cut « abcdef » in two
-        .map { chunk -> Regex(WORD_START + chunk.joinToString("|") { Regex.escape(it) } + WORD_END, RegexOption.IGNORE_CASE) }
-        .toList()
+    // whole words only: a short site id (« abc ») must not cut « abcdef » in two; one pass whatever
+    // their number (JD-31)
+    private val dictionary = PhraseSet(trackerValues.asSequence().map { it.trim() }.filter { it.length >= 3 }.distinct().toList(), wholeWords = true)
 
     fun mask(line: String): String {
         var s = Journal.redact(line)
-        for (r in dictionary) s = r.replace(s, MASK)
-        if (s.indexOf('.') >= 0) s = DOMAIN.replace(s) { m -> if (PrivateTrackers.isKnownPrivateHost(m.value)) MASK else m.value }
+        s = dictionary.replace(s) { MASK }
+        // most lines (addresses in numbers) skip the host pattern (JD-31)
+        if (TextScan.hasDotThenLetters(s)) s = DOMAIN.replace(s) { m -> if (PrivateTrackers.isKnownPrivateHost(m.value)) MASK else m.value }
         return s
     }
 
     companion object {
         const val MASK = "[tracker privé]"
-        private const val WORD_START = """(?<![\p{L}\p{N}])(?:"""
-        private const val WORD_END = """)(?![\p{L}\p{N}])"""
 
         /** A host name: two labels or more, the last one letters (so 1.2.3.4 and 1.0.2 are left alone). */
         private val DOMAIN = Regex("""(?<![\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}(?![\w-])""")

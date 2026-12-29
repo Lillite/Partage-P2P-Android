@@ -16,6 +16,7 @@
 # changement n'a simplement pas de référence.
 #
 # Usage : mesurer-reference.sh <commit de référence | parent> [fichier des tests à mesurer].
+# Le passage du lundi donne le commit du passage du lundi précédent (#368), sans fichier.
 # « parent » : le premier parent du commit mesuré, c'est-à-dire main à jour pour le commit de fusion
 # d'une PR (refs/pull/N/merge) ou d'une file de fusion. Avec un fichier (un nom de test par ligne,
 # donné par comparer-mesures.py --a-reverifier), seuls ces tests sont mesurés sur la référence :

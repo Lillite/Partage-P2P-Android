@@ -73,11 +73,12 @@ class ConnectionMaxTest {
         assertEquals(low.maxPeerlistSize, r.maxPeerlistSize)
         // nothing raised is lowered: a limit, a delay, a count of tries, a lease, a socket buffer
         val high = ConnectionMax.bittorrent(
-            low.copy(connectionsLimit = 9_000, peerConnectTimeout = 60, handshakeTimeout = 120, utpSynResends = 9, natpmpLeaseSeconds = 86_400, socketSendBufferKiB = 4_096),
+            low.copy(connectionsLimit = 9_000, peerConnectTimeout = 120, utpConnectTimeoutMs = 9_000, handshakeTimeout = 120, utpSynResends = 9, natpmpLeaseSeconds = 86_400, socketSendBufferKiB = 4_096),
         )
         assertEquals(
-            listOf(9_000, 60, 120, 9, 86_400, 4_096),
-            listOf(high.connectionsLimit, high.peerConnectTimeout, high.handshakeTimeout, high.utpSynResends, high.natpmpLeaseSeconds, high.socketSendBufferKiB),
+            // OPT-13: only the time a peer has to answer comes back to the best: longer is slower
+            listOf(9_000, max.peerConnectTimeout, max.utpConnectTimeoutMs, 120, 9, 86_400, 4_096),
+            listOf(high.connectionsLimit, high.peerConnectTimeout, high.utpConnectTimeoutMs, high.handshakeTimeout, high.utpSynResends, high.natpmpLeaseSeconds, high.socketSendBufferKiB),
         )
     }
 }

@@ -1,0 +1,4 @@
+## 2026-12-26
+# Full log made quickly
+- The diagnostic file with "Full app log" is made in a few seconds instead of several minutes, with the same content and the same masking of private data.
+- Making it goes on if you leave the page or turn the phone, and the page shows the part under way and how much of the log is read.

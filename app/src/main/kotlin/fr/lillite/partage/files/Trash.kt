@@ -17,9 +17,21 @@ import java.io.File
  * than the user's delay are erased for good; with a delay of 0 they still wait for the few
  * seconds of « Annuler ».
  */
-class Trash(private val root: File, private val days: () -> Int) {
+class Trash(
+    private val root: File,
+    /** Moves a file or a folder inside one storage; false when it cannot. */
+    private val move: (File, File) -> Boolean = File::renameTo,
+    private val days: () -> Int,
+) {
     @Serializable
-    data class Item(val id: String, val name: String, val from: String, val deletedAt: Long, val bytes: Long, val folder: Boolean)
+    data class Item(
+        val id: String, val name: String, val from: String, val deletedAt: Long, val bytes: Long, val folder: Boolean,
+        /** Where it waits when it could not be moved to the trash of the app's own folder (another storage). */
+        val at: String = "",
+    ) {
+        /** Its storage is not there (SD card taken out): it comes back with it. */
+        internal val away: Boolean get() = at.isNotEmpty() && File(at).parentFile?.parentFile?.exists() == false
+    }
 
     private val dir = File(root, ".corbeille")
     private val index = File(dir, "index.json")
@@ -29,7 +41,8 @@ class Trash(private val root: File, private val days: () -> Int) {
 
     private fun load(): List<Item> {
         val raw = runCatching { index.readText() }.getOrNull()
-        val known = raw?.let { json.decodeKeepingTheRest(ListSerializer(Item.serializer()), it) }.orEmpty().filter { File(dir, it.id).exists() }
+        val known = raw?.let { json.decodeKeepingTheRest(ListSerializer(Item.serializer()), it) }.orEmpty()
+            .filter { place(it).exists() || it.away }
         // A file whose line was lost (index damaged) still shows, under its number, and can come back.
         val ids = known.map { it.id }.toSet()
         val orphans = dir.listFiles().orEmpty().filter { it.name !in ids && ID.matches(it.name) }.map { f ->
@@ -42,64 +55,97 @@ class Trash(private val root: File, private val days: () -> Int) {
     /** When it was put there: its number starts with it. */
     private fun putAt(id: String): Long = id.substringBefore('-').toLongOrNull(36) ?: System.currentTimeMillis()
 
-    private fun save(list: List<Item>) {
-        _items.value = list
-        runCatching { index.writeTextAtomically(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }
+    private fun place(item: Item): File = if (item.at.isEmpty()) File(dir, item.id) else File(item.at)
+
+    /** The items kept inside [from] follow it to [to]; with null, they went with it. */
+    private fun follow(list: List<Item>, from: File, to: File?): List<Item> = list.mapNotNull { i ->
+        if (i.at.isEmpty() || !File(i.at).startsWith(from)) i else to?.let { i.copy(at = File(it, File(i.at).relativeTo(from).path).path) }
     }
 
-    /** Moves [f] to the trash; erased for good when it cannot be moved (another storage). Returns the item, or null when it failed. */
+    /** Erased for good, with the hidden folder that held it once it is empty. */
+    private fun wipe(item: Item) {
+        val f = place(item)
+        f.deleteRecursively()
+        if (item.at.isNotEmpty()) f.parentFile?.delete()
+    }
+
+    /** Whether the list is on the disk too. */
+    private fun save(list: List<Item>): Boolean {
+        _items.value = list
+        return runCatching { index.writeTextAtomically(json.encodeToString(list)) }.onFailure { Journal.w(TAG, "Index de la corbeille", it) }.isSuccess
+    }
+
+    /**
+     * Moves [f] to the trash: the one of the app's own folder or, since Android refuses to move a file from the
+     * shared storage to there (Android 11 and later), a hidden folder beside [f]. Returns the item, or null when it failed.
+     */
     @Synchronized fun put(f: File): Item? {
         if (!f.exists()) return null
         dir.mkdirs()
         val id = System.currentTimeMillis().toString(36) + "-" + (1000..9999).random()
         val bytes = size(f)
-        val target = File(dir, id)
+        val before = _items.value
+        var target = File(dir, id)
+        var item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory)
         // Its line first: killed right after the move, the app still knows where the file comes from
         // (a line without its file is left out at the next start).
-        val before = _items.value
-        val item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory)
         save(before + item)
-        if (!f.renameTo(target)) {
+        var moved = move(f, target)
+        if (!moved) {
+            target = File(File(f.absoluteFile.parentFile, BESIDE), id)
+            target.parentFile?.mkdirs()
+            item = item.copy(at = target.absolutePath)
+            // never moved there without its line: only the app's own folder is searched for lost items
+            moved = save(before + item) && move(f, target)
+        }
+        if (!moved) {
             save(before)
+            target.parentFile?.delete()
             Journal.w(TAG, "Déplacement dans la corbeille impossible : ${f.name}")
             return null
         }
+        if (item.folder) save(follow(before, f.absoluteFile, target) + item)
         Journal.i(TAG, "Mis à la corbeille : ${f.name}")
         return item
     }
 
     /** Puts the item back where it was (beside it, under another name, if that place is taken). */
     @Synchronized fun restore(item: Item): File? {
-        val src = File(dir, item.id)
+        val src = place(item)
+        if (item.away) return null
         if (!src.exists()) { save(_items.value - item); return null }
         val wanted = File(item.from)
         wanted.parentFile?.mkdirs()
         var to = wanted
         var i = 2
         while (to.exists()) { to = File(wanted.parentFile, wanted.nameWithoutExtension + " ($i)" + wanted.extension.let { if (it.isEmpty()) "" else ".$it" }); i++ }
-        if (!src.renameTo(to)) return null
-        save(_items.value.filter { it.id != item.id })
+        if (!move(src, to)) return null
+        if (item.at.isNotEmpty()) src.parentFile?.delete()
+        save(follow(_items.value.filter { it.id != item.id }, src, to))
         Journal.i(TAG, "Restauré : ${to.name}")
         return to
     }
 
+    /** Nothing while its storage is away: without its line, the file would stay there for ever. */
     @Synchronized fun erase(item: Item) {
-        File(dir, item.id).deleteRecursively()
-        save(_items.value.filter { it.id != item.id })
+        if (item.away) return
+        wipe(item)
+        save(follow(_items.value.filter { it.id != item.id }, place(item), null))
     }
 
     @Synchronized fun empty() {
-        _items.value.forEach { File(dir, it.id).deleteRecursively() }
-        save(emptyList())
+        val (away, here) = _items.value.partition { it.away }
+        here.forEach(::wipe)
+        save(away)
     }
 
     /** Erases what is older than the delay; [graceMs]: never before « Annuler » has had its time. */
     @Synchronized fun purge(now: Long = System.currentTimeMillis(), graceMs: Long = 15_000) {
         val keep = maxOf(graceMs, days().coerceAtLeast(0) * 86_400_000L)
-        val old = _items.value.filter { now - it.deletedAt > keep }
+        val old = _items.value.filter { now - it.deletedAt > keep && !it.away }
         if (old.isEmpty()) return
-        old.forEach { File(dir, it.id).deleteRecursively() }
-        save(_items.value - old.toSet())
+        old.forEach(::wipe)
+        save(old.fold(_items.value - old.toSet()) { list, i -> follow(list, place(i), null) })
         Journal.i(TAG, "Corbeille : ${old.size} élément(s) effacé(s) pour de bon")
     }
 
@@ -107,6 +153,10 @@ class Trash(private val root: File, private val days: () -> Int) {
 
     companion object {
         private const val TAG = "Corbeille"
+
+        /** Hidden, so never shared nor shown by the gallery; gone as soon as it is empty. */
+        const val BESIDE = ".corbeille-partage-p2p"
+
         private val ID = Regex("[0-9a-z]+-\\d{4}")
         fun size(f: File): Long = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length()
     }
