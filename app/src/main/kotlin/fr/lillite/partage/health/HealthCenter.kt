@@ -67,6 +67,8 @@ object HealthCenter {
         val anomalies: Int = 0,
         /** Crash reports not opened yet. */
         val unseenCrashes: Int = 0,
+        /** Unread errors of background tasks, after which the app went on. */
+        val unseenErrors: Int = 0,
     )
 
     /** The safe repairs of « Tout réparer » (OA-51): none changes a setting, each can be done again. */
@@ -243,7 +245,13 @@ private object HealthLines {
         if (i.anomalies > 0) Line("app", Light.ORANGE, appText(R.string.rx_healthcenter_sante_appli), appText(R.string.rx_healthcenter_anomalie_notee_depuis, i.anomalies), appText(R.string.rx_healthcenter_detail_sante_appli), "health")
         else Line("app", Light.GREEN, appText(R.string.rx_healthcenter_sante_appli), appText(R.string.rx_healthcenter_aucune_anomalie_depuis), "", "health")
 
-    fun crashes(i: Input): Line =
-        if (i.unseenCrashes > 0) Line("crashes", Light.RED, appText(R.string.rx_healthcenter_plantages), appText(R.string.rx_healthcenter_rapport_plantage_non, i.unseenCrashes), appText(R.string.rx_healthcenter_envoyer_aide_corriger), "crashes")
-        else Line("crashes", Light.GREEN, appText(R.string.rx_healthcenter_plantages), appText(R.string.rx_healthcenter_aucun_plantage_non), "", "crashes")
+    fun crashes(i: Input): Line {
+        val (light, text) = when {
+            i.unseenCrashes > 0 -> Light.RED to appText(R.string.rx_healthcenter_rapport_plantage_non, i.unseenCrashes)
+            i.unseenErrors > 0 -> Light.ORANGE to appText(R.string.rx_healthcenter_erreurs_sans_arret, i.unseenErrors)
+            else -> Light.GREEN to appText(R.string.rx_healthcenter_aucun_plantage_non)
+        }
+        val help = if (light == Light.GREEN) "" else appText(R.string.rx_healthcenter_envoyer_aide_corriger)
+        return Line("crashes", light, appText(R.string.rx_healthcenter_plantages), text, help, "crashes")
+    }
 }

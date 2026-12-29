@@ -46,7 +46,7 @@ object AppWatch {
         strictModeFor(app, app.prefs.settings.value.detailedLog)
         Watchdog.start()
         system(app)
-        scope.launch { memory() }
+        scope.launch { BackgroundErrors.guarded("Appli", "relevé de la mémoire") { memory() } }
         scope.launch { delay(60_000); Health(app).run() }
         // PF-B13: whether the startup profile is applied, once ProfileInstaller has had its turn.
         scope.launch {

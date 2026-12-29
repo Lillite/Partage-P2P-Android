@@ -92,6 +92,10 @@ class HealthCenterTest {
         assertEquals(Light.RED, crashed.first { it.id == "crashes" }.light)
         assertEquals(Light.RED, HealthCenter.worst(crashed))
         assertEquals("Centre de santé : 1 point(s) à corriger", HealthCenter.summary(crashed))
+        // an error the app went on after is said, without the red of a crash
+        val survived = line(good.copy(unseenErrors = 2), "crashes")
+        assertEquals(Light.ORANGE, survived.light)
+        assertEquals("2 erreur(s) imprévue(s), sans arrêt de l'application", survived.text)
         // an unknown value is left out rather than guessed
         assertTrue(HealthCenter.lines(good.copy(batteryOptimized = null, notificationsAllowed = null)).none { it.id == "battery" || it.id == "permissions" })
         // disabled networks: said, never red

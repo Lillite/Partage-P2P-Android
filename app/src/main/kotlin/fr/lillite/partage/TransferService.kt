@@ -83,7 +83,7 @@ class TransferService : LifecycleService() {
                 if (WidgetPace.due(t, lastWidget, 10_000L * slower, on, wasOn)) {
                     lastWidget = t
                     runCatching { SpeedWidget.refresh(this@TransferService) }
-                    Widgets.refreshAll(this@TransferService)
+                    fr.lillite.partage.core.BackgroundErrors.guarded("Service", "widgets") { Widgets.refreshAll(this@TransferService) }
                 }
                 wasOn = on
                 val pause = WidgetPace.loopPause(lastBusy, on)

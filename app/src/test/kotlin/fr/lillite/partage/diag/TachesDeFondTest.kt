@@ -6,7 +6,7 @@ import org.junit.Test
 
 /** Une erreur imprévue d'une tâche de fond ne ferme pas l'appli : chaque portée durable de l'appli et des moteurs le prévoit. */
 class TachesDeFondTest {
-    private val durable = Regex("""CoroutineScope\(SupervisorJob\(\)""")
+    private val durable = Regex("""= (MainScope\(\)|CoroutineScope\(SupervisorJob\(\))|^\s*CoroutineScope\(SupervisorJob\(\)""")
 
     @Test
     fun chaquePorteeDurableAttrapeSesErreurs() {

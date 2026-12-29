@@ -75,7 +75,12 @@ class CrashReports(private val context: Context) {
     /** An unexpected error of a background [task], after which the app went on: a full report, like a crash's. */
     fun background(task: String, e: Throwable) {
         val trace = e.stackTraceToString()
-        write(BACKGROUND, assemble(listOf({ "Tâche : $task (l'appli a continué)" }, { "\n\n$trace" }, { "\n\n" + signature(trace) }) + around()))
+        val signature = signature(trace)
+        // the same error of an earlier run gives way to this one, and all together they stay few: never at the expense of a crash
+        val old = list().filter { survived(it) }
+        val same = old.filter { f -> runCatching { signature.trim() in f.readText() }.getOrDefault(false) }
+        ((old - same.toSet()).drop(MAX_BACKGROUND - 1) + same).forEach { it.delete() }
+        write(BACKGROUND, assemble(listOf({ "Tâche : $task (l'appli a continué)" }, { "\n\n$trace" }, { "\n\n$signature" }) + around()))
     }
 
     fun record(kind: String, text: String) = runCatching { write(kind, text) }
@@ -99,7 +104,12 @@ class CrashReports(private val context: Context) {
     fun unseen(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) }
 
     /** Among them, those of a run that stopped: not the errors the app went on after. */
-    fun unseenStops(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) && !it.name.contains("-$BACKGROUND") }
+    fun unseenStops(): Int = list().count { it.lastModified() > prefs.getLong("vu", 0) && !survived(it) }
+
+    /** The last report of a run that stopped. */
+    fun lastStop(): File? = list().firstOrNull { !survived(it) }
+
+    private fun survived(report: File) = "-$BACKGROUND" in report.name
     fun markSeen() = prefs.edit().putLong("vu", System.currentTimeMillis()).apply()
 
     private fun header(kind: String) = buildString {
@@ -113,8 +123,8 @@ class CrashReports(private val context: Context) {
     private fun write(kind: String, body: String) {
         val at = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         freeName(dir, "$at-$kind").writeTextAtomically(header(kind) + body)
-        // Keep the last 30.
-        list().drop(30).forEach { it.delete() }
+        // Keep the last 30, the errors the app went on after not counted (see [background]).
+        list().filterNot { survived(it) }.drop(30).forEach { it.delete() }
     }
 
     private fun collectExitReasons() {
@@ -249,6 +259,7 @@ class CrashReports(private val context: Context) {
 
         /** An error of a background task the app went on after. */
         private const val BACKGROUND = "tache-de-fond"
+        private const val MAX_BACKGROUND = 10
 
         /**
          * Whether an exit is a bug worth the « send the report? » offer (JR-34): a native crash, a

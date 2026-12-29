@@ -171,8 +171,11 @@ class OrganizeEngineTest {
             val index = engine.detail(id)!!.files.first { it.path.endsWith("a.bin") }.index
             engine.renameFile(id, index, "pack/renomme.bin")
             waitFor(30, { engine.pathsInUse().toString() }) { engine.pathsInUse().orEmpty().let { after in it && before !in it } }
+            assertEquals("connu par la session tant qu'elle tourne", null, engine.pathsSaved())
             engine.close()
             assertEquals(null, engine.pathsInUse())
+            // stopped: what is saved for the next start says the same
+            assertTrue(engine.pathsSaved().toString(), after in engine.pathsSaved().orEmpty())
             // right after a start the torrent is still being restored: its files are already known
             engine = engine()
             engine.start()

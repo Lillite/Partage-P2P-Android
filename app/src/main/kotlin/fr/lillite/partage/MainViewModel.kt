@@ -2522,6 +2522,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
         app.io.launch {
+            engines.files.heldArchives.forget(item.from)
             val f = engines.files.trash.restore(item)
             _message.value = if (f != null) appText(R.string.zf_mvm_restaure, f.name) else appText(R.string.zf_mvm_restauration_impossible2)
             runCatching { engines.ed2k.shared.rescan() }

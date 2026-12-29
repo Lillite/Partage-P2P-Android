@@ -11,6 +11,7 @@ import fr.lillite.partage.PartageApp
 import fr.lillite.partage.R
 import fr.lillite.partage.SeedboxStore
 import fr.lillite.partage.TransferNotifications
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.remote.RemoteClient
@@ -40,7 +41,7 @@ object RemoteFinishWatch {
                 val on = store.list.value.filter { it.notifyFinished && it.kind in Remotes.DRIVEN }
                 // a client whose option was turned off (or whose entry changed) forgets what it knew
                 seen.keys.retainAll(on.toSet())
-                on.forEach { c -> look(app, c) }
+                on.forEach { c -> BackgroundErrors.guarded("Clients distants", "téléchargements finis") { look(app, c) } }
             }
         }
     }

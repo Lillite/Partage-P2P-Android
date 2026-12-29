@@ -3343,6 +3343,16 @@ class TorrentEngine(
         }.onFailure { Journal.w(TAG, "Fichiers utilisés par les torrents illisibles", it) }.getOrNull()
     }
 
+    /**
+     * The same while BitTorrent is stopped, read from what is saved for its next start. Null when it runs
+     * (see [pathsInUse]) or when a file cannot be read.
+     */
+    fun pathsSaved(): Set<String>? = synchronized(sessionLock) {
+        if (session.isRunning) return null
+        runCatching { resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().flatMapTo(HashSet()) { pathsOfResume(it) } }
+            .onFailure { Journal.w(TAG, "Fichiers des torrents enregistrés illisibles", it) }.getOrNull()
+    }
+
     /** The paths kept in the resume data [f] (none when libtorrent refuses it: the torrent will not come back). */
     private fun pathsOfResume(f: File): Set<String> {
         val ec = error_code()

@@ -27,7 +27,7 @@ internal object RemoteNotifyWatch {
     suspend fun transfers(app: PartageApp) {
         var w = TransferWatch()
         while (true) {
-            BackgroundErrors.guarded(RemoteNotify.TAG, "téléchargements finis ou en erreur") {
+            BackgroundErrors.guarded(TAG, "téléchargements finis ou en erreur") {
                 if (RemoteNotify.channels().isEmpty()) {
                     // turned off: what happens meanwhile is not told in a burst when it is turned on again
                     w = TransferWatch()
@@ -46,10 +46,12 @@ internal object RemoteNotifyWatch {
         val space = OnceUntilBack<String>()
         val trackers = OnceUntilBack<String>()
         while (true) {
-            val s = RemoteNotify.settings()
-            if (s != null && RemoteNotify.channels().isNotEmpty()) {
-                runCatching { checkSpace(app, s, space) }
-                runCatching { checkTrackers(app, trackers) }
+            BackgroundErrors.guarded(TAG, "espace et trackers") {
+                val s = RemoteNotify.settings()
+                if (s != null && RemoteNotify.channels().isNotEmpty()) {
+                    runCatching { checkSpace(app, s, space) }
+                    runCatching { checkTrackers(app, trackers) }
+                }
             }
             delay(SLOW_MS)
         }
@@ -83,13 +85,15 @@ internal object RemoteNotifyWatch {
         val file = File(app.filesDir, TOLD_FILE)
         var told: String? = runCatching { file.readText().trim() }.getOrNull()
         app.updater.state.collect { st ->
-            if (st is Updater.State.Available && st.release.tag != told) {
-                // kept as told only when it really goes out, so a channel set up later still hears of it
-                val s = RemoteNotify.settings()
-                if (s != null && NotifyKind.UPDATE.key in s.remoteNotifyKinds && RemoteNotify.channels().isNotEmpty()) {
-                    told = st.release.tag
-                    runCatching { file.writeBytesAtomically(st.release.tag.toByteArray()) }
-                    RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
+            BackgroundErrors.guarded(TAG, "nouvelle version") {
+                if (st is Updater.State.Available && st.release.tag != told) {
+                    // kept as told only when it really goes out, so a channel set up later still hears of it
+                    val s = RemoteNotify.settings()
+                    if (s != null && NotifyKind.UPDATE.key in s.remoteNotifyKinds && RemoteNotify.channels().isNotEmpty()) {
+                        told = st.release.tag
+                        runCatching { file.writeBytesAtomically(st.release.tag.toByteArray()) }
+                        RemoteNotify.post(NotifyEvent(NotifyKind.UPDATE, detail = st.release.tag))
+                    }
                 }
             }
         }
@@ -101,25 +105,34 @@ internal object RemoteNotifyWatch {
         combine(wanted, RemoteNotify.secrets.state, RemoteNotify.finding) { (on, chat), secrets, finding -> Triple(on && !finding, chat, secrets.telegramToken) }
             .distinctUntilChanged()
             .collectLatest { (on, chat, _) ->
-                val bot = RemoteNotify.bot()
-                if (!on || chat <= 0L || bot == null) return@collectLatest
-                val strangers = HashMap<Long, Long>()
-                val commands = TelegramCommands(chat, RemoteBotHost(app)) { u ->
-                    // one line per conversation and per hour: a stranger cannot fill the log
-                    val now = System.currentTimeMillis()
-                    if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && (strangers.size < MAX_STRANGERS || u.chat in strangers)) {
-                        strangers[u.chat] = now
-                        Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
-                    }
-                }
-                Journal.i(TAG, "Bot Telegram à l'écoute")
-                bot.listen(commands, on = { RemoteNotify.settings()?.let { it.telegramOn && it.telegramCommands } == true }) { e ->
-                    Journal.w(TAG, "Bot Telegram : ${e.message ?: e.javaClass.simpleName}")
+                while (true) {
+                    // ended by itself: nothing more to do until a setting changes; failed: again a minute later
+                    BackgroundErrors.guarded(TAG, "bot Telegram") { return@collectLatest listen(app, on, chat) }
+                    delay(BOT_RETRY_MS)
                 }
             }
     }
 
+    private suspend fun listen(app: PartageApp, on: Boolean, chat: Long) {
+        val bot = RemoteNotify.bot()
+        if (!on || chat <= 0L || bot == null) return
+        val strangers = HashMap<Long, Long>()
+        val commands = TelegramCommands(chat, RemoteBotHost(app)) { u ->
+            // one line per conversation and per hour: a stranger cannot fill the log
+            val now = System.currentTimeMillis()
+            if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && (strangers.size < MAX_STRANGERS || u.chat in strangers)) {
+                strangers[u.chat] = now
+                Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
+            }
+        }
+        Journal.i(TAG, "Bot Telegram à l'écoute")
+        bot.listen(commands, on = { RemoteNotify.settings()?.let { it.telegramOn && it.telegramCommands } == true }) { e ->
+            Journal.w(TAG, "Bot Telegram : ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
     private const val TAG = RemoteNotify.TAG
+    private const val BOT_RETRY_MS = 60_000L
     private const val TRANSFERS_MS = 15_000L
     private const val SLOW_MS = 300_000L
     private const val MIB = 1024L * 1024

@@ -89,9 +89,10 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     }
                 }
             }.onFailure { Journal.w(TAG, "Traitement de ${file.name}", it) }
-            check(f)
-            if (s.extract) extractQuietly(f)
-            FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+            // each step on its own: one that fails unexpectedly never holds back the copy to the user's folder
+            BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
+            BackgroundErrors.guarded(TAG, "extraction") { if (s.extract) extractQuietly(f) }
+            BackgroundErrors.guarded(TAG, "copie du fichier fini") { FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder) }
             unfinished.end(step)
             // The rules (CF-86) see the file once it is named, filed and unpacked: where it really is.
             runCatching { engines.automation.downloadDone(f.name, f.absolutePath) }
@@ -110,9 +111,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
 
     /** Archives to delete whose torrent is still in the list. */
-    private val heldArchives = HeldArchives(
-        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.pathsInUse() }, { engines.ed2k.downloadDir }, { trash.put(it) != null },
-    )
+    val heldArchives = HeldArchives(
+        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.pathsInUse() ?: engines.torrent.pathsSaved() },
+    ) { trash.put(it) != null }
 
     init {
         // What a kill interrupted is taken up again, once the engines have given the download back.
@@ -199,8 +200,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             // LD-25: BitTorrent's own extraction choice and its categories, else the general one
             val unpack = engines.btSettings().automation.extractChoice(s.extract, t.category)
             now.map { File(base, it.path) }.filter { it.isFile }.forEach { f ->
-                check(f)
-                if (unpack) extractQuietly(f)
+                BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
+                BackgroundErrors.guarded(TAG, "extraction") { if (unpack) extractQuietly(f) }
             }
             runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
                 .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }

@@ -160,7 +160,8 @@
     <string name="rx_healthcenter_detail_sante_appli">Le détail est dans « Santé de l\'appli »</string>
     <string name="rx_healthcenter_aucune_anomalie_depuis">Aucune anomalie depuis le démarrage</string>
     <string name="rx_healthcenter_plantages">Plantages</string>
-    <string name="rx_healthcenter_rapport_plantage_non">%1$s rapport(s) de plantage ou d\'erreur non lu(s)</string>
+    <string name="rx_healthcenter_rapport_plantage_non">%1$s rapport(s) de plantage non lu(s)</string>
+    <string name="rx_healthcenter_erreurs_sans_arret">%1$s erreur(s) imprévue(s), sans arrêt de l\'application</string>
     <string name="rx_healthcenter_envoyer_aide_corriger">Les envoyer aide à corriger la cause</string>
     <string name="rx_healthcenter_aucun_plantage_non">Aucun plantage non lu</string>
     <string name="rx_verdicts_redemarre_reseaux">Redémarre les réseaux</string>
