@@ -144,7 +144,16 @@ class UnifiedSearch(
         var epochDemand = demand?.value ?: 0
 
         var dirty = false
-        suspend fun publish() { dirty = false; send(SearchSnapshot(query, merger.sorted(), states.toMap(), capped = merger.full)) }
+        // PF-C16: the wait before the next snapshot, longer while the list costs much to order; read by
+        // the ticker outside the lock, written under it. It follows the cost of the last real ordering:
+        // a snapshot that reuses the list (a source's state alone) does not bring the fast pace back
+        val pace = java.util.concurrent.atomic.AtomicLong(publishEveryMillis)
+        suspend fun publish() {
+            dirty = false
+            val hits = merger.sorted()
+            pace.set(publishPace(publishEveryMillis, merger.orderingMillis))
+            send(SearchSnapshot(query, hits, states.toMap(), capped = merger.full))
+        }
 
         publish()
         if (sources.isEmpty()) close()
@@ -161,7 +170,7 @@ class UnifiedSearch(
         var privateAnswering = sources.count { it.network == NetworkId.BITTORRENT && (!it.countable || it.name in notCountable) }
         val ticker = launch {
             while (true) {
-                kotlinx.coroutines.delay(publishEveryMillis)
+                kotlinx.coroutines.delay(pace.get())
                 lock.withLock { if (dirty) publish() }
             }
         }
@@ -481,6 +490,21 @@ class UnifiedSearch(
         /** Merged results kept per search at most. */
         const val MAX_HITS = 15_000
 
+        /** PF-C16: ordering the list takes at most this share of one processor core (1 in [PACE_FACTOR]). */
+        const val PACE_FACTOR = 5L
+
+        /** PF-C16: the slowest pace of the snapshots, however long the list takes to order. */
+        const val MAX_PACE_MILLIS = 1_500L
+
+        /**
+         * PF-C16: the wait before the next snapshot. [base] while ordering the list is cheap; with
+         * thousands of results, ordering them all takes tens of milliseconds, several times a second,
+         * on the processor the whole phone shares: the snapshots then come [PACE_FACTOR] times the
+         * cost of the last one apart, at most [MAX_PACE_MILLIS]. Every result still comes: they only
+         * arrive on screen in fewer, larger steps.
+         */
+        fun publishPace(base: Long, costMillis: Long): Long = maxOf(base, minOf(MAX_PACE_MILLIS, costMillis * PACE_FACTOR))
+
         fun matchesFilters(hit: SearchHit, q: SearchQuery): Boolean {
             // Names of child abuse material (bitmagnet's list): never shown, whatever the source.
             if (Classifier.classify(hit.title).banned) return false
@@ -558,6 +582,15 @@ internal class Merger(
     private val wordsCache = HashMap<String, Set<String>>()
 
     /**
+     * PF-C16: raised at each change of what [sorted] gives. A snapshot sent for a source's state
+     * alone (a page, a title, a source done) reuses the last list instead of ordering every result
+     * again: with dozens of sources and titles, that was hundreds of full orderings per search.
+     */
+    private var version = 0L
+    private var sortedVersion = -1L
+    private var lastSorted: List<MergedHit> = emptyList()
+
+    /**
      * True when the results changed. [private]: the result comes from a site with an account; like
      * a magnet naming a private tracker, its group is never fused with the other network's results
      * nor hinted (RS-15, RS-16).
@@ -583,6 +616,7 @@ internal class Merger(
             mine += SearchProofs.proofKeys(hit)
         }
         merged.remove(key)
+        version++
         return true
     }
 
@@ -616,10 +650,29 @@ internal class Merger(
         merged.remove(group)
         // RS-15: what the moved results were and proved follows them
         proofs.remove(own)?.let { proofs.getOrPut(group) { HashSet() }.addAll(it) }
+        version++
         return true
     }
 
+    /** PF-C16: what the last real ordering of the results took (a list reused costs nothing new). */
+    var orderingMillis = 0L
+        private set
+
+    /** PF-C16: how many times the results were ordered (not counting the lists reused). */
+    var orderings = 0
+        private set
+
     fun sorted(): List<MergedHit> {
+        if (version == sortedVersion) return lastSorted
+        val t = System.nanoTime()
+        lastSorted = ordered()
+        orderingMillis = (System.nanoTime() - t) / 1_000_000
+        orderings++
+        sortedVersion = version
+        return lastSorted
+    }
+
+    private fun ordered(): List<MergedHit> {
         val built = groups.map { (key, list) -> merged.getOrPut(key) { build(key, list) } }
         val (all, wave) = fuse(built)
         val shown = all.filter { !hideFakes || (HitMark.FAKE !in it.check.marks && HitMark.SUSPECT !in it.check.marks) }

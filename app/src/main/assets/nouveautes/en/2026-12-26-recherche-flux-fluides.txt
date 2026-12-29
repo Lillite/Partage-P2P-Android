@@ -1,0 +1,7 @@
+## 2026-12-26
+# Smoother search, Flux and live feed
+- During a search that brings thousands of results, the list is no longer sorted again at each step of a site when no result changed, and sorting takes the processor less often once the list grows very long. Every result still arrives.
+- Only the tabs and the result list are drawn again when results arrive: the field, the buttons and the filters stay still.
+- New results light up and fade out each on their own, without drawing the whole list again every second.
+- The Flux works out its day headers once per list, instead of at every update of the transfers: it opens and scrolls without stutters, even with a long history.
+- The live feed counts its files per origin and per site off the screen's thread.
