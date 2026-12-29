@@ -63,7 +63,8 @@ class FeedEnricher(
 
     private suspend fun countPass(visible: List<String>, metaFirst: Boolean): Pass {
         val c = counter() ?: return Pass()
-        val todo = FeedEnrich.toCount(store.all(), privateSources(), clock(), visible, metaFirst = metaFirst)
+        val now = clock()
+        val todo = FeedEnrich.toCountOrdered(ordered(visible, now - FeedEnrich.COUNT_RECENT_MS), privateSources(), now, visible, metaFirst = metaFirst)
             .filterNot { privateHash(it.first) }
         var counted = 0
         var withSources = 0
@@ -79,6 +80,16 @@ class FeedEnricher(
             }
         }
         return Pass(counted = counted, withSources = withSources)
+    }
+
+    /**
+     * PF-E7: the entries on screen in the order of [visible], then those received since [since], the
+     * newest first: the order [FeedEnrich.toCount] sorts them in, read by pages from the Flux.
+     */
+    private fun ordered(visible: List<String>, since: Long): Sequence<FeedItem> {
+        val shown = visible.toHashSet()
+        val first = visible.distinct().asSequence().mapNotNull { store.get(it) }
+        return first + store.newest(since).filter { it.key !in shown }
     }
 
     /** One background round of the shared pace: null when it stepped aside for a search, empty when it failed (logged). */
@@ -105,7 +116,8 @@ class FeedEnricher(
     }
 
     private suspend fun metaPass(visible: List<String>, fetch: (suspend (String, String) -> FeedMeta?)?): Pass {
-        val todo = FeedEnrich.toFetch(store.all(), privateSources(), clock(), visible)
+        val now = clock()
+        val todo = FeedEnrich.toFetchOrdered(ordered(visible, now - FeedEnrich.META_RECENT_MS), privateSources(), now, visible)
             .filterNot { privateHash(it.first) }
         if (todo.isEmpty()) return Pass()
         // the local index first: a torrent our DHT node already read needs no peer

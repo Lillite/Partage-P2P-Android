@@ -1,0 +1,6 @@
+## 2026-12-26
+# Le Flux gardé sur le stockage du téléphone
+- Le Flux est maintenant rangé dans une base sur le stockage du téléphone : sa mémoire reste petite, qu'il ait cent mille ou un million d'éléments. Rien n'est retiré : tout l'historique, les filtres, les tris, la recherche et les comptes restent les mêmes.
+- La liste du Flux est lue par pages pendant que tu la fais défiler : elle s'ouvre tout de suite, même très longue.
+- L'ancien Flux est converti une seule fois au premier lancement, élément par élément, puis vérifié. S'il manque quelque chose, l'appli garde l'ancien Flux tel quel.
+- Les sauvegardes gardent une copie cohérente du Flux, même pendant qu'il reçoit de nouveaux éléments.
