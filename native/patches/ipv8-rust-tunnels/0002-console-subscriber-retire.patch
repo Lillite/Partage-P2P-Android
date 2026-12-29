@@ -1,0 +1,24 @@
+From c496586615d2ca90fbeb4d296957583938a9dec6 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Tue, 29 Dec 2026 09:02:45 +0000
+Subject: [PATCH] console-subscriber retire (outil de debogage jamais appele)
+
+---
+ Cargo.toml | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 1f3d451..e656ebe 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -59,7 +59,6 @@ ffmpeg-next = { version = "9.0", default-features = false, features = ["codec",
+ httparse = "1.10.1"
+ 
+ tracing = { version = "0.1", features = ["std"] }
+-console-subscriber = "0.5.0"
+ tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt"] }
+ 
+ pyo3 = { version = "0.29.0", features = ["multiple-pymethods"], optional = true }
+-- 
+2.43.0
+

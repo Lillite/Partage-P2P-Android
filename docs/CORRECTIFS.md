@@ -43,6 +43,8 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
+| ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 50 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
+| bencode sans rustc-serialize (`native/bencode`) | +63 / −1569 | `src/lib.rs`, `src/util.rs`, `Cargo.toml` | sécurité : lecteur limité à 64 niveaux, plus de plantage sur un paquet DHT tronqué ; `cargo test -p bencode` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
 `…/bittorrent/i2p/` pour I2P) ; ils tournent à chaque pull request contre la bibliothèque native
@@ -517,6 +519,41 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
 - **Limites connues.** Quelques imports deviennent inutilisés sans Python (avertissements du
   compilateur, sans effet).
 - **Amont.** Non proposé.
+
+### 0002-console-subscriber-retire
+
+- **Problème.** Le moteur déclare `console-subscriber` (outil de débogage de tokio) sans jamais
+  l'appeler. Il entraîne 50 caisses (tonic, prost, hyper…), dont `humantime`, que RustSec signale
+  comme abandonnée (#390).
+- **Correctif.** La ligne `console-subscriber` est retirée du `Cargo.toml` du moteur. Aucune
+  fonction ne change : le code n'y fait référence nulle part. `--cfg tokio_unstable` est gardé.
+- **Vérification.** `cargo test --no-default-features` (9 tests du moteur) ; la façade se
+  compile avec `--locked` ; `Cargo.lock` perd 50 caisses et n'en gagne aucune.
+- **Amont.** Non proposé.
+
+### bencode sans rustc-serialize (`native/bencode`)
+
+- **Problème.** Le moteur lit et écrit les messages de sa DHT avec `bencode` 0.1.16, qui n'est
+  plus entretenu et dépend de `rustc-serialize` 0.3.25 : abandonné (RUSTSEC-2025-0025, #392) et
+  visé par RUSTSEC-2022-0004 (#391). Son décodeur JSON n'est jamais atteint, mais le lecteur
+  bencode a deux défauts sur des paquets venus du réseau : il s'appelle lui-même sans limite à
+  chaque liste ou dictionnaire imbriqué (débordement de pile mesuré entre 5 000 et 7 000 niveaux,
+  un paquet DHT de 2 048 octets en tient 2 047), et il plante (`panic!`) sur un paquet tronqué
+  qui commence par `d` (par exemple `d1:a`). Un seul paquet de ce genre arrête la boucle de
+  réception de la DHT du moteur.
+- **Correctif.** `native/bencode` : le code de bencode 0.1.16 de crates.io, sans les parties
+  rustc-serialize (`encode`, `Encoder`, `Decoder`), branché par `[patch.crates-io]` dans
+  `native/tunnels/Cargo.toml`. `Bencode::to_writer` écrit les mêmes octets sans l'Encoder (et
+  sans s'appeler lui-même). Le lecteur refuse une imbrication de plus de 64 niveaux (les messages
+  DHT en ont au plus 4) et rend une erreur au lieu de planter sur une entrée tronquée.
+- **Vérification.** `cargo test -p bencode` (27 tests d'origine, 6 tests à nous dans
+  `native/bencode/tests/partage.rs` : mêmes octets que le 0.1.16 d'origine, relecture, 64 niveaux
+  acceptés, 65, 2 047 et 1 000 000 refusés sans débordement, entrées tronquées refusées sans
+  plantage), lancé par `build-tunnels.sh` sur la cible linux-x86_64 ; 9 tests du moteur ;
+  `TunnelInteropTest` contre de vrais nœuds Tribler.
+- **Limites connues.** Les avertissements de l'édition 2015 du code d'origine (`try!`, `...`)
+  sont gardés pour ne pas réécrire ce qui marche.
+- **Amont.** Paquet abandonné : non proposé.
 
 ## Liaisons maison sans correctif
 

@@ -20,6 +20,11 @@ tokio = { version = "1.43.0", features = ["full", "tracing"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
+# bencode 0.1.16 without rustc-serialize (unmaintained, RUSTSEC-2022-0004 and RUSTSEC-2025-0025),
+# with a nesting limit and no panic on truncated input: native/bencode, docs/CORRECTIFS.md
+[patch.crates-io]
+bencode = { path = "../bencode" }
+
 [profile.release]
 opt-level = 3
 codegen-units = 1

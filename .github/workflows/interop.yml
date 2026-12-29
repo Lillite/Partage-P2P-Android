@@ -35,6 +35,7 @@ on:
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/AnonymousSessions.kt'
       - 'net-tribler/src/main/kotlin/fr/lillite/partage/tribler/tunnels/**'
       - 'native/tunnels/**'
+      - 'native/bencode/**'
       - 'native/build-tunnels.sh'
       - 'native/patches/ipv8-rust-tunnels/**'
       - 'net-bittorrent/webui-tests/**'
