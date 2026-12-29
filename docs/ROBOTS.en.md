@@ -178,7 +178,7 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Flaky tests reported | `tests-instables.yml` | end of every robot that runs the net-bittorrent or net-ed2k tests (build, quality, performance, interoperability, eMuleAI, RS bench), on main, at night and in the merge queue; on a PR, the final verdict (`verdict.yml`) does this reporting | comment on the ticket of each known flaky test that relapsed (see "Known flaky tests"), ticket reopened if it was closed |
 | Media database watch | `veille-bases-medias.yml` | every night, by hand, PR touching work search | each keyless database (TVmaze, AniList, Kitsu, Jikan, MusicBrainz, Open Library, Wikidata…) really queried and its answer read by the app's code; one issue at a time, closed when everything answers |
 | DHT bootstrap node watch | `veille-dht-amorcage.yml` | every Monday, merge queue, by hand, PR touching the list or the script | each DHT bootstrap node (`BtSettings.DHT_ROUTERS`) resolved and pinged (BEP 5); issue when a node no longer answers; on a PR, offline self-test only |
-| Native engine watch | `veille-natif.yml` | every day | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version, when libtorrent4j has new commits, or when a Docker image of the robots and tests (MobSF, eMuleAI, actionlint, Gitleaks) has a new version |
+| Native engine watch | `veille-natif.yml` | every day | issue when libtorrent, Boost, OpenSSL, SWIG, the NDK, i2pd or UnRAR has a new version, when libtorrent4j has new commits, when a Docker image of the robots and tests (MobSF, eMuleAI, actionlint, Gitleaks) has a new version, when the player decoders (FFmpeg, dav1d, cpu_features), the tunnel engine (ipv8-rust-tunnels), Rust, rustup, or the Tribler or BiglyBT of the interop tests has a new version, when the Media3 decoders drift from the app, when the JDK of the frozen environment is older than the CI's, or when the RustSec database flags a package of `native/tunnels/Cargo.lock` (vulnerability, unmaintained package, yanked version; `audit_rustsec.py`) |
 | Networks watch | `veille-reseaux.yml` | every Monday; self-test on PRs touching this robot | report in a single open "ci" issue (RS-39), read-only at a client's pace: estimated DHT size and share of announced IPv6 nodes (BEP 32), WebSocket handshake of each WebTorrent tracker of the app and those of the community list it lacks, Tribler's latest release, published BEPs missing from `.github/veille/beps-connus.txt` |
 | Android SDK watch | `veille-sdk.yml` | every day | issue when a newer Android platform is published, when the RAR extension's NDK or CMake has a newer version, or when an LTS JDK newer than the CI's comes out |
 | eMule sources watch | `veille-sources-emule.yml` | every Monday | issue when a server list, a nodes.dat or the IP filter stops answering |
@@ -356,5 +356,7 @@ hashes, since a hashed name is recovered by dictionary.
 ### Dependabot
 
 `.github/dependabot.yml`: Gradle dependencies and GitHub actions every day (3-day cooldown, security updates at once). Native
-components (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR) are invisible to Dependabot: the
-native engine watch follows them.
+components (libtorrent, Boost, OpenSSL, i2pd, NDK, SWIG, UnRAR, decoders, Rust and its packages) are invisible to Dependabot: the
+native engine watch follows them. Dependabot also follows Playwright for the site captures and the web interface tests, and
+the JDK fixes of the frozen environment (`reproductible/Dockerfile`); moving to another JDK goes through an issue from the
+watch, since it changes the published APK. The Python packages of the Tribler tests stay pinned to the tested Tribler.

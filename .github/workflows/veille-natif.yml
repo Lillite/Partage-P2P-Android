@@ -18,7 +18,7 @@ permissions:
 jobs:
   veille:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +108,80 @@ jobs:
           Lire les changements ; reprendre ce qui est utile dans \`third-party/libtorrent4j\` (nos correctifs y restent), puis changer \`libtorrent4j=\` dans \`native/versions.properties\`.
 
           _Ouvert par le robot « Veille moteur natif »._"
+      # Ce que native/versions.properties ne liste pas : les décodeurs du lecteur vidéo, le moteur des
+      # tunnels, Rust et rustup (moteur des tunnels, environnement figé), et le JDK de l'environnement
+      # figé, qui compile l'APK publié. Même règle : un ticket par version, jamais rouvert.
+      - name: Décodeurs, tunnels, Rust et environnement figé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ticket() {
+            n=$(gh issue list --state all --search "\"$1\" in:title" --json number --jq 'length')
+            [ "$n" = 0 ] || { echo "Ticket déjà ouvert ou traité (fermé : jamais rouvert)."; return; }
+            gh issue create --title "$1" --body "$2
+
+          _Ouvert par le robot « Veille moteur natif »._"
+          }
+          prop() { sed -n "s/^$2=\(.*\)$/\1/p" "$1" | tr -d '[:space:]'; }
+          # nom | fichier | valeur chez nous | dépôt | motif des étiquettes stables | préfixe à retirer | où changer
+          while IFS='|' read -r nom fichier ours repo pattern prefix ou; do
+            [ -n "$ours" ] || { echo "::warning::$nom : version absente de $fichier"; continue; }
+            latest=$(timeout 120 git ls-remote --tags --refs "https://github.com/$repo" | sed 's#.*refs/tags/##' \
+              | grep -E "$pattern" | sed "s/^$prefix//" | sort -V | tail -1)
+            [ -n "$latest" ] || { echo "::warning::$nom : aucune version lue sur $repo"; continue; }
+            echo "$nom : nous $ours, dernière $latest"
+            [ "$(printf '%s\n%s\n' "$ours" "$latest" | sort -V | tail -1)" = "$ours" ] && continue
+            ticket "Moteur natif : $nom $latest disponible (actuel : $ours)" "Nouvelle version stable de **$nom** : **$latest** (https://github.com/$repo). Nous utilisons **$ours**.
+
+          Pour mettre à jour : $ou Lire les notes de version, puis laisser la CI tout recompiler et tester (deux compilations comparées pour l'APK publié)."
+          done <<LIST
+          ffmpeg|native/decodeurs/versions.properties|$(prop native/decodeurs/versions.properties ffmpeg)|FFmpeg/FFmpeg|^n[0-9]+\.[0-9]+(\.[0-9]+)?$|n|changer \`ffmpeg=\` et \`ffmpeg.commit=\` dans \`native/decodeurs/versions.properties\`.
+          dav1d|native/decodeurs/versions.properties|$(prop native/decodeurs/versions.properties dav1d)|videolan/dav1d|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`dav1d=\` et \`dav1d.commit=\` dans \`native/decodeurs/versions.properties\`.
+          cpu_features|native/decodeurs/versions.properties|$(prop native/decodeurs/versions.properties cpu_features)|google/cpu_features|^v[0-9]+\.[0-9]+\.[0-9]+$|v|changer \`cpu_features=\` et \`cpu_features.commit=\` dans \`native/decodeurs/versions.properties\`.
+          ipv8-rust-tunnels|native/versions.properties|$(prop native/versions.properties ipv8-rust-tunnels)|Tribler/ipv8-rust-tunnels|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`ipv8-rust-tunnels=\` et \`ipv8-rust-tunnels.commit=\` dans \`native/versions.properties\`, vérifier que \`native/patches/ipv8-rust-tunnels\` s'applique encore et refaire \`native/tunnels/Cargo.lock\`.
+          Rust|native/tunnels/rust-toolchain.toml|$(sed -n 's/^channel *= *"\(.*\)"/\1/p' native/tunnels/rust-toolchain.toml)|rust-lang/rust|^1\.[0-9]+\.[0-9]+$||changer \`channel\` dans \`native/tunnels/rust-toolchain.toml\` (la CI et l'environnement figé le lisent tous les deux).
+          rustup|reproductible/Dockerfile|$(sed -n 's/^ARG RUSTUP=\(.*\)$/\1/p' reproductible/Dockerfile)|rust-lang/rustup|^[0-9]+\.[0-9]+\.[0-9]+$||changer \`ARG RUSTUP=\` et \`ARG RUSTUP_SHA256=\` dans \`reproductible/Dockerfile\`.
+          Tribler (tests d'interop)|gradle/libs.versions.toml|$(sed -n 's/^tribler *= *"\([0-9.]*\).*/\1/p' gradle/libs.versions.toml)|Tribler/tribler|^v[0-9]+\.[0-9]+\.[0-9]+$|v|changer \`tribler\` et \`triblerCommit\` (et \`pyipv8Commit\`, le py-ipv8 de ce Tribler) dans \`gradle/libs.versions.toml\`, puis les versions figées de \`net-tribler/interop/requirements*.txt\`.
+          BiglyBT (tests d'interop)|gradle/libs.versions.toml|$(sed -n 's/^biglybt *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)|BiglySoftware/BiglyBT|^v[0-9]+(\.[0-9]+)+$|v|changer \`biglybt\` dans \`gradle/libs.versions.toml\`.
+          LIST
+          # Media3 : les sources JNI des décodeurs suivent la version de Media3 de l'appli.
+          m3=$(prop native/decodeurs/versions.properties media3)
+          m3app=$(sed -n 's/^media3 *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)
+          echo "Media3 : décodeurs $m3, appli $m3app"
+          if [ -n "$m3" ] && [ -n "$m3app" ] && [ "$m3" != "$m3app" ]; then
+            ticket "Moteur natif : décodeurs Media3 $m3 décalés de l'appli (Media3 $m3app)" "\`native/decodeurs/versions.properties\` prend les sources JNI des décodeurs dans Media3 **$m3**, mais l'appli utilise Media3 **$m3app** (\`gradle/libs.versions.toml\`). Les deux doivent avancer ensemble : changer \`media3=\` et \`media3.commit=\` (étiquette $m3app d'androidx/media) et reprendre \`third-party/media3-decodeurs\`."
+          fi
+          # JDK de l'environnement figé (il compile l'APK publié) : pas plus vieux que celui de la CI.
+          jfige=$(sed -n 's/^FROM eclipse-temurin:\([0-9]*\)[.-].*/\1/p' reproductible/Dockerfile | head -1)
+          jci=$(grep -rhoE "java-version: *'?[0-9]+" .github/workflows | grep -oE '[0-9]+$' | sort -n | head -1)
+          echo "JDK : environnement figé $jfige, CI $jci"
+          if [ -n "$jfige" ] && [ -n "$jci" ] && [ "$jfige" -lt "$jci" ]; then
+            ticket "Environnement figé : JDK $jci comme la CI (actuel : $jfige)" "\`reproductible/Dockerfile\` compile l'APK publié avec le JDK **$jfige**, alors que la CI compile et teste avec le JDK **$jci**. Passer l'image à \`eclipse-temurin:$jci…-jdk-noble\`, épinglée par son empreinte, puis vérifier que deux compilations donnent toujours les mêmes APK (docs/REPRODUCTIBLE.md)."
+          fi
+      # Failles connues des paquets Rust du moteur des tunnels (Cargo.lock), d'après la base RustSec :
+      # faille, paquet abandonné ou version retirée. Un ticket par avis, jamais rouvert.
+      - name: Failles RustSec (moteur des tunnels)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f native/tunnels/Cargo.lock ] || { echo "Pas de Cargo.lock : rien à vérifier."; exit 0; }
+          timeout 300 git clone -q --depth 1 https://github.com/rustsec/advisory-db "$RUNNER_TEMP/rustsec" \
+            || { echo "::warning::base RustSec illisible ce jour"; exit 0; }
+          python3 -I .github/scripts/audit_rustsec.py native/tunnels/Cargo.lock "$RUNNER_TEMP/rustsec" > "$RUNNER_TEMP/avis.jsonl"
+          echo "$(wc -l < "$RUNNER_TEMP/avis.jsonl") avis touchent Cargo.lock"
+          while IFS= read -r ligne; do
+            id=$(jq -r .id <<<"$ligne"); paquet=$(jq -r .paquet <<<"$ligne"); version=$(jq -r .version <<<"$ligne")
+            genre=$(jq -r .genre <<<"$ligne"); titre=$(jq -r .titre <<<"$ligne"); url=$(jq -r .url <<<"$ligne")
+            corrige=$(jq -r '.corrige | if length == 0 then "aucune version corrigée" else join(", ") end' <<<"$ligne")
+            title="Moteur des tunnels : $id ($paquet $version)"
+            n=$(gh issue list --state all --search "\"$title\" in:title" --json number --jq 'length')
+            [ "$n" = 0 ] || { echo "$id : ticket déjà ouvert ou traité."; continue; }
+            gh issue create --title "$title" --body "La base RustSec signale **$paquet $version** (verrouillé dans \`native/tunnels/Cargo.lock\`) : $titre ($genre). Corrigé dans : $corrige. Avis : $url
+
+          Vérifier d'abord si notre moteur atteint le code en cause. Puis mettre à jour le paquet, ou corriger dans \`native/patches/ipv8-rust-tunnels\` le paquet qui le tire, et refaire \`Cargo.lock\`. Un paquet abandonné sans faille se remplace quand c'est sans risque.
+
+          _Ouvert par le robot « Veille moteur natif »._"
+          done < "$RUNNER_TEMP/avis.jsonl"
       # Images Docker épinglées dans les workflows (outils de la CI, adversaires de test). Dependabot
       # ne lit pas les images de « services: » ni les « docker pull » des scripts.
       - name: Images Docker
