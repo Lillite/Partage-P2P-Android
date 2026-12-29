@@ -256,7 +256,7 @@
     <string name="fichiers_archive_publics">Archive extracted from a public torrent</string>
     <string name="fichiers_archive_prives">Archive extracted from a private torrent</string>
     <string name="fichiers_archive_supprimer">Delete at once</string>
-    <string name="fichiers_archive_supprimer_aide">Frees the space, but the torrent can no longer be shared in full</string>
+    <string name="fichiers_archive_supprimer_aide">Frees the space; the torrent stays in the list, paused, and is no longer shared</string>
     <string name="fichiers_archive_avec_torrent">Keep while the torrent is in the list</string>
     <string name="fichiers_archive_avec_torrent_aide">Sharing goes on; the archive goes to the trash when you remove the torrent</string>
     <string name="fichiers_archive_garder">Never delete</string>

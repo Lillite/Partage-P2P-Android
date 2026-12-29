@@ -3359,6 +3359,31 @@ class TorrentEngine(
         }.onFailure { Journal.w(TAG, "Fichiers des torrents enregistrés illisibles", it) }.getOrNull()
     }
 
+    /**
+     * CF-91: the user wants the finished files [paths] gone though torrents use them. Those torrents are paused
+     * and the files unticked: nothing is read from them any more (an error for the whole torrent) nor downloaded
+     * again. False when a file belongs to no torrent that can be reached now: it must then stay.
+     */
+    fun letGo(paths: Set<String>): Boolean = synchronized(sessionLock) {
+        if (!session.isRunning) return false
+        val found = HashSet<String>()
+        (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { h ->
+            val fs = h.torrentFile()?.files() ?: return@forEach
+            val names = namesOf(h, fs)
+            val save = h.savePath()
+            val mine = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && File(names.path(it, save)).absolutePath in paths }
+            if (mine.isEmpty()) return@forEach
+            mine.forEach { found += File(names.path(it, save)).absolutePath }
+            h.unsetFlags(TorrentFlags.AUTO_MANAGED)
+            h.pause()
+            val priorities = h.filePriorities()
+            mine.forEach { if (it < priorities.size) priorities[it] = org.libtorrent4j.Priority.IGNORE }
+            h.prioritizeFiles(priorities)
+            h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+        }
+        found.containsAll(paths)
+    }
+
     private fun MutableMap<String, Boolean>.addAll(paths: Set<String>, private: Boolean) = paths.forEach { this[it] = private || this[it] == true }
 
     /** The paths kept in the resume data [f] (none when libtorrent refuses it: the torrent will not come back). */

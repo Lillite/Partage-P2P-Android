@@ -144,6 +144,7 @@ class ExtractorExternalTest {
         val v2 = rar("Serie.part02.rar")
         rar("Autre.part02.rar")
         assertEquals(listOf(first, v2, v3), Extractor.rarVolumes(first))
+        assertEquals(listOf(first, v2, v3), Extractor.volumes(first))
         assertTrue(Extractor.isLaterVolume(v2))
         assertEquals(Extractor.Result.LaterVolume, Extractor.extract(v2, rar = Fake(emptyList())))
         val fake = Fake(listOf(Fake.Entry("e01.mkv", ByteArray(5))))

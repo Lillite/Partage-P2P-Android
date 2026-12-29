@@ -16,16 +16,19 @@ class HeldArchivesTest {
     private val list = File(dir, "attente.txt")
     private val archive = File(dir, "pack.zip").apply { writeText("zip") }
     private var now = 1_000L
+    private val gone = ArrayList<String>()
+    private var reachable = true
+    private fun letGo(paths: Set<String>): Boolean = reachable.also { if (it) gone += paths }
     private var used: Map<String, Boolean>? = mapOf(archive.absolutePath to false)
     private var settings = FilesSettings(deleteArchive = true)
 
     @After fun clean() { dir.deleteRecursively() }
 
     /** Un nouvel objet à chaque appel : comme après un redémarrage. */
-    private fun held(trash: (File) -> Boolean = File::delete) = HeldArchives(list, { used }, { settings.archiveAfter(it) }, { now }, trash)
+    private fun held(trash: (File) -> Boolean = File::delete) = HeldArchives(list, { used }, { settings.archiveAfter(it) }, { letGo(it) }, { now }, trash)
 
     @Test fun anArchiveOfATorrentWaitsUntilTheTorrentLeavesTheList() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         held().sweep()
         assertTrue("toujours partagée", archive.exists())
         used = emptyMap()
@@ -36,13 +39,13 @@ class HeldArchivesTest {
 
     @Test fun anArchiveNoTorrentUsesGoesAtOnce() {
         used = emptyMap()
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         assertFalse(archive.exists())
     }
 
     @Test fun whenTheTorrentsCannotBeReadTheArchiveWaits() {
         used = null
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         held().sweep()
         assertTrue("on ne sait pas encore si un torrent l'utilise", archive.exists())
         used = emptyMap()
@@ -51,7 +54,7 @@ class HeldArchivesTest {
     }
 
     @Test fun turningTheSettingOffKeepsTheArchivesForGood() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         settings = settings.copy(archivePublic = ArchiveAfter.KEEP)
         held().sweep()
         used = emptyMap()
@@ -60,7 +63,7 @@ class HeldArchivesTest {
     }
 
     @Test fun anArchiveTheTrashRefusedIsTriedAgain() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         used = emptyMap()
         held { false }.sweep()
         assertTrue(archive.exists())
@@ -69,7 +72,7 @@ class HeldArchivesTest {
     }
 
     @Test fun anArchiveWhoseTorrentIsMovedOrRenamedIsFollowed() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         val moved = File(File(dir, "Films").apply { mkdirs() }, "pack propre.zip")
         assertTrue(archive.renameTo(moved))
         // pendant le déplacement, le fichier n'est nulle part
@@ -83,7 +86,7 @@ class HeldArchivesTest {
     }
 
     @Test fun anotherFileWithTheSameNameIsNeverTouched() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         used = emptyMap()
         archive.writeText("un autre fichier, téléchargé ailleurs")
         held().sweep()
@@ -95,7 +98,7 @@ class HeldArchivesTest {
     }
 
     @Test fun anArchiveTakenBackFromTheTrashIsKept() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         used = emptyMap()
         held().forget(archive.absolutePath)
         held().sweep()
@@ -107,8 +110,8 @@ class HeldArchivesTest {
         settings = FilesSettings()
         val private = File(dir, "prive.zip").apply { writeText("zip privé") }
         used = mapOf(archive.absolutePath to false, private.absolutePath to true)
-        held().unpacked(archive)
-        held().unpacked(private)
+        held().unpacked(listOf(archive))
+        held().unpacked(listOf(private))
         used = emptyMap()
         held().sweep()
         assertTrue(archive.exists())
@@ -119,18 +122,53 @@ class HeldArchivesTest {
         settings = FilesSettings(archivePublic = ArchiveAfter.DELETE)
         val private = File(dir, "prive.zip").apply { writeText("zip privé") }
         used = mapOf(archive.absolutePath to false, private.absolutePath to true)
-        held().unpacked(archive)
-        held().unpacked(private)
+        held().unpacked(listOf(archive))
+        held().unpacked(listOf(private))
         assertFalse(archive.exists())
+        assertEquals("son torrent a cessé de l'utiliser d'abord", listOf(archive.absolutePath), gone)
         assertTrue(private.exists())
+    }
+
+    @Test fun aDeletionThatCannotBeDoneNowIsTriedAgain() {
+        settings = FilesSettings(archivePublic = ArchiveAfter.DELETE)
+        reachable = false
+        held().unpacked(listOf(archive))
+        assertTrue("jamais supprimée sous un torrent qui s'en sert", archive.exists())
+        reachable = true
+        held { false }.sweep()
+        assertTrue(archive.exists())
+        held().sweep()
+        assertFalse(archive.exists())
+    }
+
+    @Test fun everyVolumeFollowsTheChoice() {
+        val volumes = (1..3).map { File(dir, "film.part$it.rar").apply { writeText("volume $it") } }
+        used = volumes.associate { it.absolutePath to true }
+        held().unpacked(volumes)
+        held().sweep()
+        assertTrue(volumes.all { it.exists() })
+        used = emptyMap()
+        held().sweep()
+        assertTrue(volumes.none { it.exists() })
+    }
+
+    @Test fun aTorrentRemovedDuringTheExtractionStillGivesItsChoice() {
+        // réglage eMule allumé, mais les privés ne se suppriment jamais
+        settings = FilesSettings(deleteArchive = true, archivePrivate = ArchiveAfter.KEEP)
+        used = emptyMap()
+        held().unpacked(listOf(archive), private = true)
+        assertTrue(archive.exists())
+        settings = FilesSettings()
+        held().unpacked(listOf(archive), private = true)
+        assertFalse(archive.exists())
     }
 
     @Test fun anArchiveUnpackedWhileTheTorrentsCannotBeReadFollowsTheChoiceLater() {
         settings = FilesSettings(archivePublic = ArchiveAfter.DELETE)
         val mine = File(dir, "emule.zip").apply { writeText("zip eMule") }
         used = null
-        held().unpacked(archive)
-        held().unpacked(mine)
+        held().unpacked(listOf(archive))
+        held().unpacked(listOf(mine))
         used = mapOf(archive.absolutePath to false)
         held().sweep()
         assertFalse(archive.exists())
@@ -139,7 +177,7 @@ class HeldArchivesTest {
     }
 
     @Test fun aLaterChoiceNeverCutsASharingInProgress() {
-        held().unpacked(archive)
+        held().unpacked(listOf(archive))
         settings = settings.copy(archivePublic = ArchiveAfter.DELETE)
         held().sweep()
         assertTrue(archive.exists())

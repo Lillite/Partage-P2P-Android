@@ -112,7 +112,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     /** CF-91: what becomes of the unpacked archives. */
     val heldArchives = HeldArchives(
-        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) },
+        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) }, { engines.torrent.letGo(it) },
     ) { trash.put(it) != null }
 
     init {
@@ -198,10 +198,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             delay(3_000)
             val now = engines.torrent.detail(id)?.files ?: d.files
             // LD-25: BitTorrent's own extraction choice and its categories, else the general one
+            val private = engines.torrent.isPrivateTorrent(id)
             val unpack = engines.btSettings().automation.extractChoice(s.extract, t.category)
             now.map { File(base, it.path) }.filter { it.isFile }.forEach { f ->
                 BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
-                BackgroundErrors.guarded(TAG, "extraction") { if (unpack) extractQuietly(f) }
+                BackgroundErrors.guarded(TAG, "extraction") { if (unpack) extractQuietly(f, private) }
             }
             runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
                 .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }
@@ -215,9 +216,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     // ---- Archives (CF-34) ----
 
-    private suspend fun extractQuietly(f: File) {
+    private suspend fun extractQuietly(f: File, private: Boolean? = null) {
         if (Extractor.kindOf(f) == null && !Regex("(?i)\\.7z\\.001$").containsMatchIn(f.name)) return
-        when (val r = extract(f, null)) {
+        when (val r = extract(f, null, private)) {
             is Extractor.Result.Done -> notify(appText(R.string.nt_archive_extraite), appText(R.string.nt_archive_extraite_texte, f.name, r.files.toString(), r.dir.name), f.name)
             Extractor.Result.NeedsPassword -> notify(appText(R.string.nt_mot_passe_demande), appText(R.string.nt_mot_passe_demande_texte, f.name), f.name)
             is Extractor.Result.Failed -> notify(appText(R.string.nt_extraction_impossible), appText(R.string.em_libelle_valeur, f.name, r.reason), f.name)
@@ -234,8 +235,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         sm.getAllocatableBytes(sm.getUuidForPath(dir))
     }.getOrElse { runCatching { dir.usableSpace }.getOrDefault(0L) }
 
-    /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). */
-    suspend fun extract(f: File, password: CharArray?): Extractor.Result = extracting.withLock {
+    /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). [private]: its torrent, when known. */
+    suspend fun extract(f: File, password: CharArray?, private: Boolean? = null): Extractor.Result = extracting.withLock {
         _work.value = Work(f.name, 0)
         val free = f.parentFile?.let { freeBytes(it) } ?: 0L
         val r = runCatching {
@@ -254,7 +255,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
-                heldArchives.unpacked(f)
+                heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
             }
             is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${f.name} : ${r.reason}")

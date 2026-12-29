@@ -256,7 +256,7 @@
     <string name="fichiers_archive_publics">Archive extraite d\'un torrent public</string>
     <string name="fichiers_archive_prives">Archive extraite d\'un torrent privé</string>
     <string name="fichiers_archive_supprimer">Supprimer aussitôt</string>
-    <string name="fichiers_archive_supprimer_aide">Libère la place, mais le torrent ne peut plus être partagé en entier</string>
+    <string name="fichiers_archive_supprimer_aide">Libère la place ; le torrent reste dans la liste, en pause, et n\'est plus partagé</string>
     <string name="fichiers_archive_avec_torrent">Garder tant que le torrent est dans la liste</string>
     <string name="fichiers_archive_avec_torrent_aide">Le partage continue ; l\'archive part à la corbeille quand tu retires le torrent</string>
     <string name="fichiers_archive_garder">Ne jamais supprimer</string>

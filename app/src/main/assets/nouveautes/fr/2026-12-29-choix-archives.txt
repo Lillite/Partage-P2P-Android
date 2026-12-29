@@ -2,3 +2,5 @@
 # Archives extraites : un choix pour les torrents publics, un autre pour les privés
 - Réglages › Fichiers : pour chaque sorte de torrent, l'archive extraite est supprimée aussitôt, gardée tant que le torrent est dans la liste, ou jamais supprimée
 - Torrents privés : par défaut, l'archive reste partagée tant que le torrent est dans la liste (votre ratio est protégé), puis part à la corbeille
+- Supprimée aussitôt : le torrent se met en pause au lieu de tomber en erreur ou de retélécharger l'archive
+- Archives en plusieurs volumes : tous les volumes suivent le choix, pas seulement le premier
