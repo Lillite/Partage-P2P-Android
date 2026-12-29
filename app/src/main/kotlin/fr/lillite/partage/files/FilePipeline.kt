@@ -12,6 +12,7 @@ import fr.lillite.partage.Engines
 import fr.lillite.partage.FinishedFiles
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.R
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.Danger
@@ -28,6 +29,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,7 +44,7 @@ import java.io.File
  * are moved by libtorrent itself, so they keep seeding.
  */
 class FilePipeline(private val context: Context, private val engines: Engines, val trash: Trash, val virusTotal: VirusTotal) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Fichiers"))
     private val settings get() = engines.prefs.settings.value.files
     private val done = context.getSharedPreferences("fichiers-traites", Context.MODE_PRIVATE)
     /** One extraction at a time: they are heavy on the storage. */
@@ -85,9 +89,10 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     }
                 }
             }.onFailure { Journal.w(TAG, "Traitement de ${file.name}", it) }
-            check(f)
-            if (s.extract) extractQuietly(f)
-            FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder)
+            // each step on its own: one that fails unexpectedly never holds back the copy to the user's folder
+            BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
+            BackgroundErrors.guarded(TAG, "extraction") { if (s.extract) extractQuietly(f) }
+            BackgroundErrors.guarded(TAG, "copie du fichier fini") { FinishedFiles.onFinished(context, f, engines.prefs.settings.value.emule.finishedFolder, folder) }
             unfinished.end(step)
             // The rules (CF-86) see the file once it is named, filed and unpacked: where it really is.
             runCatching { engines.automation.downloadDone(f.name, f.absolutePath) }
@@ -104,6 +109,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     /** What was being done to finished files when the app was killed. */
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
+
+    /** CF-91: what becomes of the unpacked archives. */
+    val heldArchives = HeldArchives(
+        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) }, { engines.torrent.letGo(it) },
+    ) { trash.put(it) != null }
 
     init {
         // What a kill interrupted is taken up again, once the engines have given the download back.
@@ -122,7 +132,20 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             }
         }
         // The trash empties itself of what is older than the user's delay.
-        scope.launch { while (true) { runCatching { trash.purge() }; delay(3_600_000) } }
+        scope.launch {
+            while (true) {
+                runCatching { trash.purge() }
+                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep() }
+                delay(3_600_000)
+            }
+        }
+        // An archive kept for its torrent leaves shortly after it.
+        scope.launch {
+            engines.torrent.torrents.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().collectLatest {
+                delay(HELD_DELAY_MS)
+                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep() }
+            }
+        }
         scope.launch {
             engines.torrent.torrents.collect { list -> list.forEach { if (it.progress < 1f) seenIncomplete += it.id } }
         }
@@ -175,10 +198,11 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             delay(3_000)
             val now = engines.torrent.detail(id)?.files ?: d.files
             // LD-25: BitTorrent's own extraction choice and its categories, else the general one
+            val private = engines.torrent.isPrivateTorrent(id)
             val unpack = engines.btSettings().automation.extractChoice(s.extract, t.category)
             now.map { File(base, it.path) }.filter { it.isFile }.forEach { f ->
-                check(f)
-                if (unpack) extractQuietly(f)
+                BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
+                BackgroundErrors.guarded(TAG, "extraction") { if (unpack) extractQuietly(f, private) }
             }
             runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
                 .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }
@@ -192,9 +216,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     // ---- Archives (CF-34) ----
 
-    private suspend fun extractQuietly(f: File) {
+    private suspend fun extractQuietly(f: File, private: Boolean? = null) {
         if (Extractor.kindOf(f) == null && !Regex("(?i)\\.7z\\.001$").containsMatchIn(f.name)) return
-        when (val r = extract(f, null)) {
+        when (val r = extract(f, null, private)) {
             is Extractor.Result.Done -> notify(appText(R.string.nt_archive_extraite), appText(R.string.nt_archive_extraite_texte, f.name, r.files.toString(), r.dir.name), f.name)
             Extractor.Result.NeedsPassword -> notify(appText(R.string.nt_mot_passe_demande), appText(R.string.nt_mot_passe_demande_texte, f.name), f.name)
             is Extractor.Result.Failed -> notify(appText(R.string.nt_extraction_impossible), appText(R.string.em_libelle_valeur, f.name, r.reason), f.name)
@@ -211,8 +235,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         sm.getAllocatableBytes(sm.getUuidForPath(dir))
     }.getOrElse { runCatching { dir.usableSpace }.getOrDefault(0L) }
 
-    /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). */
-    suspend fun extract(f: File, password: CharArray?): Extractor.Result = extracting.withLock {
+    /** Unpacks [f] next to itself (also from « Mes fichiers », with a password). [private]: its torrent, when known. */
+    suspend fun extract(f: File, password: CharArray?, private: Boolean? = null): Extractor.Result = extracting.withLock {
         _work.value = Work(f.name, 0)
         val free = f.parentFile?.let { freeBytes(it) } ?: 0L
         val r = runCatching {
@@ -231,7 +255,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
-                if (settings.deleteArchive) trash.put(f)
+                heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
             }
             is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${f.name} : ${r.reason}")
@@ -305,6 +329,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     companion object {
         private const val TAG = "Fichiers"
+
+        /** Time for a removed torrent to have let its files go. */
+        private const val HELD_DELAY_MS = 10_000L
         private const val ED2K = "ed:"
         private const val BT = "bt:"
         private const val CHANNEL = "fichiers"

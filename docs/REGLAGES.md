@@ -660,7 +660,9 @@ Où : Réglages › Fichiers ; champ `files` de UserSettings. Code : `app/src/ma
 | `seriesFolder` | `String` | `"Séries"` | — |
 | `musicFolder` | `String` | `"Musique"` | — |
 | `extract` | `Boolean` | `true` | CF-34: archives are unpacked next to themselves (kept: they are still shared). |
-| `deleteArchive` | `Boolean` | `false` | Delete the archive once unpacked (it is then no longer shared). |
+| `deleteArchive` | `Boolean` | `false` | Delete the archive once unpacked (it is then no longer shared); a torrent's archive follows the next two. |
+| `archivePublic` | `ArchiveAfter?` | `null` | CF-91: the archive of a public torrent once unpacked; null: as [deleteArchive], waiting for its torrent. |
+| `archivePrivate` | `ArchiveAfter` | `ArchiveAfter.WITH_TORRENT` | CF-91: the archive of a private torrent once unpacked; sharing goes on by default (ratio). |
 | `trashDays` | `Int` | `7` | CF-47: days a deleted file stays in the trash (0: deleted at once, after the « Annuler » delay). |
 | `warnDangerous` | `Boolean` | `true` | CF-52: warn before opening a program, a script or a disguised file. |
 | `virusTotal` | `Boolean` | `false` | CF-52: VirusTotal check by fingerprint (the user's key; off by default: it talks to an outside service). |

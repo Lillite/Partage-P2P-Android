@@ -7,6 +7,7 @@ import fr.lillite.partage.bittorrent.web.HttpResponse
 import fr.lillite.partage.bittorrent.web.Right
 import fr.lillite.partage.bittorrent.web.Route
 import fr.lillite.partage.bittorrent.web.Router
+import fr.lillite.partage.core.BackgroundErrors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +31,7 @@ class QbtMetadata(private val ctx: QbtContext) {
         data class Failed(val why: String) : Lookup
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("BitTorrent"))
 
     // in the order they came, so that the oldest finished ones go first
     private val lookups = java.util.Collections.synchronizedMap(LinkedHashMap<String, Lookup>())

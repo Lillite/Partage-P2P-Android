@@ -161,6 +161,7 @@
     <string name="rx_healthcenter_aucune_anomalie_depuis">No anomaly since startup</string>
     <string name="rx_healthcenter_plantages">Crashes</string>
     <string name="rx_healthcenter_rapport_plantage_non">%1$s unread crash report(s)</string>
+    <string name="rx_healthcenter_erreurs_sans_arret">%1$s unexpected error(s), the app kept running</string>
     <string name="rx_healthcenter_envoyer_aide_corriger">Sending them helps fix the cause</string>
     <string name="rx_healthcenter_aucun_plantage_non">No unread crash reports</string>
     <string name="rx_verdicts_redemarre_reseaux">Restart the networks</string>

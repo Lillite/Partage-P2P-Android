@@ -1,0 +1,4 @@
+## 2026-12-29
+# Sharing after extraction and unexpected errors
+- "Delete the archive after extraction" no longer breaks sharing: a torrent's archive stays in place while the torrent is in the list, then goes to the trash
+- An unexpected error in a background task no longer closes the app: it is written to the log and to the reports, and your downloads go on

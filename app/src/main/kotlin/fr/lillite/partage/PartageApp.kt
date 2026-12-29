@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +33,7 @@ class PartageApp : Application() {
         private set
 
     /** Background work that must outlive a screen: engine calls that can wait on the session lock. */
-    val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val io: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Appli"))
 
     /** What the BitTorrent tab keeps while no screen is open (lot 1a). */
     lateinit var btMonitor: BtMonitor
@@ -90,6 +91,7 @@ class PartageApp : Application() {
             @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
             Journal.open(java.io.File(filesDir, "journal"), freeSpace = free)
             crashes = CrashReports(this).also { it.install() }
+            BackgroundErrors.report = { task, e -> crashes.background(task, e) }
         }
         // RS-92: the presets follow this phone's memory and descriptors, known before any setting is read
         fr.lillite.partage.bittorrent.ActiveLimits.phone = fr.lillite.partage.bittorrent.ActiveLimits.Phone(totalRam(), fr.lillite.partage.bittorrent.ActiveLimits.fdLimit())
@@ -103,7 +105,7 @@ class PartageApp : Application() {
             }
         }.onFailure { Journal.w("Appli", "Coffre Android indisponible : données privées écrites en clair (${it.message})") }
         fr.lillite.partage.core.security.PrivateStore.sealWrites = prefs.settings.value.encryptPrivate
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+        CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->
             prefs.settings.map { it.encryptPrivate }.distinctUntilChanged().onEach { fr.lillite.partage.core.security.PrivateStore.sealWrites = it }.launchIn(scope)
         }
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
@@ -123,21 +125,9 @@ class PartageApp : Application() {
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
         io.launch { runCatching { engines.sites.warm() } }
-        // Daily check for a new version (when allowed), and its download on Wi-Fi when wanted.
-        io.launch {
-            kotlinx.coroutines.delay(60_000)
-            while (true) {
-                if (updater.due()) {
-                    val r = updater.check(auto = true)
-                    if (r is fr.lillite.partage.update.Updater.State.Available && prefs.settings.value.autoDownloadUpdate && link.value == Link.WIFI) {
-                        updater.download(r.release, r.asset)
-                    }
-                }
-                kotlinx.coroutines.delay(3600_000L)
-            }
-        }
+        watchUpdates()
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+        CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->
             kotlinx.coroutines.flow.combine(
                 engines.ed2k.community.conversations,
                 prefs.settings.map { it.discreetMessages }.distinctUntilChanged(),
@@ -158,15 +148,33 @@ class PartageApp : Application() {
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
 
+    /** Daily check for a new version (when allowed), and its download on Wi-Fi when wanted. */
+    private fun watchUpdates() {
+        io.launch {
+            kotlinx.coroutines.delay(60_000)
+            while (true) {
+                BackgroundErrors.guarded("Appli", "recherche d'une mise à jour") {
+                    if (updater.due()) {
+                        val r = updater.check(auto = true)
+                        if (r is fr.lillite.partage.update.Updater.State.Available && prefs.settings.value.autoDownloadUpdate && link.value == Link.WIFI) {
+                            updater.download(r.release, r.asset)
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(3600_000L)
+            }
+        }
+    }
+
     /** The detailed log setting: the log's level, and StrictMode in the optimised build (PF-D1). */
     private fun followDetailedLog() {
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).let { scope ->
+        CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->
             prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
                 Journal.level = if (it) Journal.Level.DEBUG else Journal.Level.INFO
             }.launchIn(scope)
         }
         // StrictMode watches the thread that sets it: the main thread follows the setting.
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).let { scope ->
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + BackgroundErrors.handler("Appli")).let { scope ->
             prefs.settings.map { it.detailedLog }.distinctUntilChanged().onEach {
                 fr.lillite.partage.diag.AppWatch.strictModeFor(this, it)
             }.launchIn(scope)

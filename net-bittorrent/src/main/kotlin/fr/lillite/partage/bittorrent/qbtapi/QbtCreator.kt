@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.TorrentVersion
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.files.writeBytesAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,7 @@ class QbtCreator(
         var job: Job? = null
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("BitTorrent"))
     private val one = Semaphore(1)
     private val tasks = ConcurrentHashMap<String, Task>()
 

@@ -14,6 +14,7 @@ import fr.lillite.partage.bittorrent.MobileQuota
 import fr.lillite.partage.bittorrent.NetworkLimits
 import fr.lillite.partage.bittorrent.QuotaCount
 import fr.lillite.partage.bittorrent.Superseded
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.i18n.appText
@@ -36,7 +37,7 @@ import java.time.LocalDate
  * Android gives no callback for every one of these, and a look costs nothing.
  */
 class BtAutomationWatch(private val context: Context, private val engines: Engines) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("BitTorrent"))
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val quotaFile = File(context.filesDir, "quota-bittorrent.json")
 

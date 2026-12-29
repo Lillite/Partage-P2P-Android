@@ -154,7 +154,7 @@ fun CrashOfferDialog(vm: MainViewModel) {
         )
     }
     // JD-26: the same « Créer le fichier » as the page, in a full-screen window, with the last crash joined.
-    if (report) DiagnosticDialog(vm, remember { vm.crashes.list().firstOrNull() }) { report = false; vm.crashes.reportHandled() }
+    if (report) DiagnosticDialog(vm, remember { vm.crashes.lastStop() }) { report = false; vm.crashes.reportHandled() }
 }
 
 /** Detail of one category for a limited time (JR-5). */

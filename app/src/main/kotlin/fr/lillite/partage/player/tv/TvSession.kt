@@ -3,6 +3,7 @@ package fr.lillite.partage.player.tv
 import android.content.Context
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.cast.CastClient
 import fr.lillite.partage.core.cast.CastNet
 import fr.lillite.partage.core.cast.CastStream
@@ -53,7 +54,7 @@ object TvSession {
         val audioOnly: Boolean = false,
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Télévision"))
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> = _state.asStateFlow()
 

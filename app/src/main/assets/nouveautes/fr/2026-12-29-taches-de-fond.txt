@@ -1,0 +1,4 @@
+## 2026-12-29
+# Partage après extraction et erreurs imprévues
+- « Supprimer l'archive après extraction » ne casse plus le partage : l'archive d'un torrent reste en place tant que ce torrent est dans la liste, puis part à la corbeille
+- Une erreur imprévue dans une tâche de fond ne ferme plus l'application : elle est écrite au journal et dans les rapports, et vos téléchargements continuent

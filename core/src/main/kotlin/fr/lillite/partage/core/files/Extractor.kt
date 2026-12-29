@@ -154,6 +154,10 @@ object Extractor {
         return list
     }
 
+    /** Every file of the archive whose first one is [first], [first] included. */
+    fun volumes(first: File): List<File> =
+        sevenZVolumes(first) ?: if (first.extension.equals("rar", true)) rarVolumes(first) else listOf(first)
+
     /** The first volume of a split 7z (« .7z.001 »): read as one archive with its siblings. */
     private fun sevenZVolumes(f: File): List<File>? {
         val m = Regex("^(.*\\.7z)\\.(\\d{3})$", RegexOption.IGNORE_CASE).find(f.name) ?: return null
