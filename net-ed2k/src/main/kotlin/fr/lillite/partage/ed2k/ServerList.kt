@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
@@ -68,7 +69,10 @@ class ServerList(
     @Synchronized fun load() {
         loaded = true
         val saved = runCatching { if (file.isFile) ServerMet.read(file.readBytes(), ServerOrigin.DIRECTORY) else null }
-            .onFailure { Journal.w(TAG, "Liste de serveurs illisible, liste de l'appli reprise : ${it.message}") }
+            .onFailure {
+                Journal.w(TAG, "Liste de serveurs illisible, gardée à côté, liste de l'appli reprise : ${it.message}")
+                fr.lillite.partage.core.security.PrivateStore.keepCopy(file)
+            }
             .getOrNull()
         // Saved entries keep their own origin in memory only; what came from the app stays marked so.
         val app = bundled()
@@ -90,9 +94,7 @@ class ServerList(
         if (!dirty) return
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(ServerMet.write(_servers.value))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeBytesAtomically(ServerMet.write(_servers.value))
             dirty = false
         }.onFailure { Journal.w(TAG, "Liste de serveurs non sauvegardée : ${it.message}") }
     }

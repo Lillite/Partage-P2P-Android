@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.kad.PublishListener
 import org.dkf.jed2k.protocol.Hash
@@ -158,9 +159,7 @@ class KadPublisher(
         runCatching {
             val time = now()
             stateFile.parentFile?.mkdirs()
-            val tmp = File(stateFile.path + ".tmp")
-            tmp.writeText(next.entries.filter { it.value > time }.joinToString("") { "${it.key}\t${it.value}\n" })
-            if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
+            stateFile.writeTextAtomically(next.entries.filter { it.value > time }.joinToString("") { "${it.key}\t${it.value}\n" })
         }
     }
 

@@ -1,6 +1,8 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.trackers.CatalogLoader
 import fr.lillite.partage.core.trackers.FamilyChoice
@@ -66,19 +68,19 @@ class PublicTrackers(
     init {
         runCatching {
             if (addedFile.isFile) {
-                json.decodeFromString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), addedFile.readText())
-                    .forEach { (k, v) -> added[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
+                json.decodeStored(MapSerializer(String.serializer(), ListSerializer(String.serializer())), addedFile.readText(), addedFile)
+                    ?.forEach { (k, v) -> added[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
             }
         }.onFailure { Journal.w(TAG, "Liste des trackers ajoutés illisible", it) }
         runCatching {
             if (removedFile.isFile) {
-                json.decodeFromString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedFile.readText())
-                    .forEach { (k, v) -> removedByUser[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
+                json.decodeStored(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedFile.readText(), removedFile)
+                    ?.forEach { (k, v) -> removedByUser[k] = ConcurrentHashMap.newKeySet<String>().apply { addAll(v) } }
             }
         }.onFailure { Journal.w(TAG, "Liste des trackers retirés illisible", it) }
         runCatching {
             if (harvestFile.isFile) {
-                json.decodeFromString(ListSerializer(TrackerEntry.serializer()), harvestFile.readText()).forEach {
+                json.decodeStored(ListSerializer(TrackerEntry.serializer()), harvestFile.readText(), harvestFile)?.forEach {
                     harvested[it.url] = it
                     TrackerUrl.parse(it.url)?.let { t -> harvestedKeys += t.key }
                 }
@@ -178,9 +180,7 @@ class PublicTrackers(
 
     @Synchronized private fun saveRemoved() {
         runCatching {
-            val tmp = File(removedFile.path + ".tmp")
-            tmp.writeText(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedByUser.mapValues { it.value.toList() }))
-            tmp.renameTo(removedFile)
+            removedFile.writeTextAtomically(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), removedByUser.mapValues { it.value.toList() }))
         }.onFailure { Journal.w(TAG, "Liste des trackers retirés non enregistrée", it) }
     }
 
@@ -191,9 +191,7 @@ class PublicTrackers(
 
     @Synchronized private fun saveAdded() {
         runCatching {
-            val tmp = File(addedFile.path + ".tmp")
-            tmp.writeText(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), added.mapValues { it.value.toList() }))
-            tmp.renameTo(addedFile)
+            addedFile.writeTextAtomically(json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), added.mapValues { it.value.toList() }))
         }.onFailure { Journal.w(TAG, "Liste des trackers ajoutés non enregistrée", it) }
     }
 
@@ -236,9 +234,7 @@ class PublicTrackers(
 
     @Synchronized private fun saveHarvest() {
         runCatching {
-            val tmp = File(harvestFile.path + ".tmp")
-            tmp.writeText(json.encodeToString(ListSerializer(TrackerEntry.serializer()), harvested.values.toList()))
-            tmp.renameTo(harvestFile)
+            harvestFile.writeTextAtomically(json.encodeToString(ListSerializer(TrackerEntry.serializer()), harvested.values.toList()))
         }.onFailure { Journal.w(TAG, "Récolte de trackers non enregistrée", it) }
     }
 

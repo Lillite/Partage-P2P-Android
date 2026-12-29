@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.MetricHistory
 import fr.lillite.partage.core.VolumeBook
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         engines.torrent.torrents.onEach { list -> runCatching { finished(list) } }.launchIn(scope)
         engines.torrent.insights.events.onEach { e -> runCatching { error(e) } }.launchIn(scope)
         engines.torrent.lowSpace.onEach { low -> if (low) runCatching { diskFull() } }.launchIn(scope)
+        engines.torrent.noRoom.onEach { e -> runCatching { noRoom(e) } }.launchIn(scope)
     }
 
     private fun sample(now: Long) {
@@ -92,8 +94,8 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     fun save() {
         runCatching {
             // LA-8: the graphs survive a restart only if the user keeps them
-            if (settings.btTab.keepGraphs) { val tmp = File(historyFile.path + ".tmp"); tmp.writeText(history.toJson()); tmp.renameTo(historyFile) } else historyFile.delete()
-            val tmp2 = File(volumesFile.path + ".tmp"); tmp2.writeText(volumes.toJson()); tmp2.renameTo(volumesFile)
+            if (settings.btTab.keepGraphs) historyFile.writeTextAtomically(history.toJson(), sync = false) else historyFile.delete()
+            volumesFile.writeTextAtomically(volumes.toJson())
         }.onFailure { Journal.w(TAG, "Graphiques non enregistrés", it) }
     }
 
@@ -122,6 +124,12 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     private fun diskFull() {
         if (!settings.btTab.notifyDiskFull) return
         notify(ID_DISK_FULL, appText(R.string.nt_stockage_plein), appText(R.string.nt_stockage_plein_texte), library = false)
+    }
+
+    private fun noRoom(e: fr.lillite.partage.bittorrent.NoRoom) {
+        if (!settings.btTab.notifyDiskFull) return
+        val text = appText(R.string.panne_pas_de_place_texte, e.name, Format.size(e.bytes), Format.size(e.freeBytes))
+        notify(ID_NO_ROOM, appText(R.string.panne_pas_de_place), text, library = false)
     }
 
     private fun notify(id: Int, title: String, text: String, library: Boolean) = runCatching {
@@ -159,6 +167,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         const val ID_FINISHED = 3000
         const val ID_ERROR = 4100
         const val ID_DISK_FULL = 5200
+        const val ID_NO_ROOM = 5201
         const val DOWN = "reception"
         const val UP = "envoi"
         const val PEERS = "pairs"
