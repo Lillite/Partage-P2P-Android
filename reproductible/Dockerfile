@@ -37,11 +37,11 @@ RUN curl -fsSL --retry 5 -o /tmp/outils.zip "https://dl.google.com/android/repos
  && { [ -z "$CMDLINE_TOOLS_SHA256" ] || [ "$somme" = "$CMDLINE_TOOLS_SHA256" ] || { echo "Somme fausse" >&2; exit 1; }; } \
  && unzip -q /tmp/outils.zip -d /opt && rm /tmp/outils.zip
 
-# Rust : rustup-init 1.28.2 vérifié par sha256, puis la chaîne 1.97.0 (native/tunnels/rust-toolchain.toml)
+# Rust : rustup-init 1.29.4 vérifié par sha256, puis la chaîne 1.101.0 (native/tunnels/rust-toolchain.toml)
 # et les cibles Android ; installés pour tous les utilisateurs (la compilation tourne sous l'utilisateur courant).
-ARG RUSTUP=1.28.2
-ARG RUSTUP_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
-ARG RUST=1.97.0
+ARG RUSTUP=1.29.4
+ARG RUSTUP_SHA256=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+ARG RUST=1.101.0
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -fsSL --retry 5 -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/${RUSTUP}/x86_64-unknown-linux-gnu/rustup-init" \
  && echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum -c - \
