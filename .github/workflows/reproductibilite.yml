@@ -35,6 +35,7 @@ on:
       - 'native/patches/**'
       - 'native/i2pd/**'
       - 'native/tunnels/**'
+      - 'native/bencode/**'
       - 'native/build-tunnels.sh'
       - 'extension-rar/build.gradle.kts'
       - 'extension-python/build.gradle.kts'

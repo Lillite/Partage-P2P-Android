@@ -1,0 +1,18 @@
+[package]
+# bencode 0.1.16 from crates.io without rustc-serialize, see src/lib.rs and docs/CORRECTIFS.md.
+# Used by native/tunnels through [patch.crates-io] in place of the crates.io package.
+name = "bencode"
+version = "0.1.16"
+edition = "2015"
+authors = ["Arjan Topolovec"]
+license = "MIT/Apache-2.0"
+description = "Bencode library (Partage P2P fork of 0.1.16 without rustc-serialize, with a nesting limit)"
+publish = false
+
+[lib]
+name = "bencode"
+path = "src/lib.rs"
+
+[dependencies]
+byteorder = "1.0"
+num-traits = "0.1"

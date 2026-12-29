@@ -68,6 +68,12 @@ if [ -n "$cc" ]; then
   flags="$flags -C link-arg=-Wl,-z,max-page-size=16384"
 fi
 RUSTFLAGS="$flags" cargo build --locked --release --target "$rt"
+# our bencode (native/bencode, tickets #390 to #392): its tests run on the build machine, once,
+# in debug (overflow checks on) and in release (the code shipped)
+if [ "$target" = linux-x86_64 ]; then
+  cargo test --locked -p bencode
+  cargo test --locked --release -p bencode
+fi
 cp "$CARGO_TARGET_DIR/$rt/release/libpartagetunnels.so" "$OUT/libpartagetunnels.so"
 ls -la "$OUT/libpartagetunnels.so"
 
