@@ -73,6 +73,26 @@ fn still_refuses_broken_input() {
     }
 }
 
+// Found by the review of this fork: in 0.1.16 these 18 to 27-byte DHT packets aborted the
+// process (allocation of the announced length), panicked (capacity overflow) or, in release,
+// read a wrapped number as a valid value.
+#[test]
+fn refuses_huge_lengths_and_numbers_without_aborting() {
+    for bad in [
+        &b"d1:a999999999999:e"[..],
+        b"d1:a99999999999999999999:e",
+        b"d1:a18446744073709551615:e",
+        b"d1:ai99999999999999999999ee",
+        b"d1:ai-99999999999999999999ee",
+        b"9223372036854775808:",
+    ] {
+        assert!(bencode::from_buffer(bad).is_err(), "{:?}", String::from_utf8_lossy(bad));
+    }
+    assert_eq!(bencode::from_buffer(b"i9223372036854775807e").unwrap(), Bencode::Number(i64::MAX));
+    assert_eq!(bencode::from_buffer(b"i-9223372036854775808e").unwrap(), Bencode::Number(i64::MIN));
+    assert!(bencode::from_buffer(b"5:abc").is_err());
+}
+
 #[test]
 fn writes_a_deep_value_without_recursion() {
     let mut v = Bencode::Number(1);
@@ -81,5 +101,5 @@ fn writes_a_deep_value_without_recursion() {
     }
     let bytes = v.to_bytes().unwrap();
     assert_eq!(bytes.len(), 100_000 * 2 + 3);
-    std::mem::forget(v); // dropping 100 000 nested boxes recursively is std's business, not ours
+    std::mem::forget(v); // Drop of 100 000 nested lists recurses (ordinary Rust drop): not tested here
 }

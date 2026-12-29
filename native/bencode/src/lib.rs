@@ -11,7 +11,8 @@
 // Decoder (encode, Encoder, Decoder, DecoderError), unused by ipv8-rust-tunnels. Changed:
 // Bencode::to_writer writes the same bytes without the Encoder, and the parser refuses a value
 // nested deeper than MAX_DEPTH instead of recursing without limit, and returns an error where it
-// panicked on truncated input (tickets #390 to #392).
+// panicked on truncated input. streaming.rs: lengths and numbers are checked (a huge announced
+// length aborted the process, a number longer than an i64 overflowed). Tickets #390 to #392.
 
 #![crate_name = "bencode"]
 #![crate_type = "rlib"]
@@ -591,8 +592,15 @@ impl<T: Iterator<Item=BencodeEvent>> Parser<T> {
         Ok(())
     }
 
+    // depth goes back down on errors too (Partage P2P), so a Parser stays usable after one
     fn parse_list(&mut self) -> Result<Bencode, Error> {
         try!(self.enter());
+        let res = self.parse_list_items();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_list_items(&mut self) -> Result<Bencode, Error> {
         let mut list = Vec::new();
         loop {
             let current = self.reader.next();
@@ -608,12 +616,17 @@ impl<T: Iterator<Item=BencodeEvent>> Parser<T> {
                 x => return Err(unexpected("list", x))
             }
         }
-        self.depth -= 1;
         Ok(Bencode::List(list))
     }
 
     fn parse_dict(&mut self) -> Result<Bencode, Error> {
         try!(self.enter());
+        let res = self.parse_dict_items();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_dict_items(&mut self) -> Result<Bencode, Error> {
         let mut map = BTreeMap::new();
         loop {
             let mut current = self.reader.next();
@@ -627,8 +640,213 @@ impl<T: Iterator<Item=BencodeEvent>> Parser<T> {
             let value = try!(self.parse_elem(current));
             map.insert(key, value);
         }
-        self.depth -= 1;
         Ok(Bencode::Dict(map))
     }
 }
 
+#[cfg(test)]
+mod tests {
+    // Partage P2P: the tests of the 0.1.16 bencode.rs that do not use rustc-serialize (encoding
+    // of Bencode::to_bytes, Parser), unchanged.
+    use std::collections::BTreeMap;
+
+    use streaming::Error;
+    use streaming::BencodeEvent;
+    use streaming::BencodeEvent::{NumberValue, ByteStringValue, ListStart,
+                                  ListEnd, DictStart, DictKey, DictEnd, ParseError};
+
+    use super::{Bencode, Parser};
+    use super::util;
+
+    fn bytes(s: &str) -> Vec<u8> {
+        s.as_bytes().to_vec()
+    }
+
+    fn try_bencode(bencode: Bencode) -> Vec<u8> {
+        match bencode.to_bytes() {
+            Ok(v) => v,
+            Err(err) => panic!("Unexpected error: {}", err)
+        }
+    }
+
+    #[test]
+    fn encodes_empty_bytestring() {
+        assert_eq!(try_bencode(Bencode::ByteString(Vec::new())), bytes("0:"));
+    }
+
+    #[test]
+    fn encodes_nonempty_bytestring() {
+        assert_eq!(try_bencode(Bencode::ByteString(b"abc".to_vec())), bytes("3:abc"));
+        assert_eq!(try_bencode(Bencode::ByteString(vec![0, 1, 2, 3])), bytes("4:\x00\x01\x02\x03"));
+    }
+
+    #[test]
+    fn encodes_empty_list() {
+        assert_eq!(try_bencode(Bencode::List(Vec::new())), bytes("le"));
+    }
+
+    #[test]
+    fn encodes_nonempty_list() {
+        assert_eq!(try_bencode(Bencode::List(vec![Bencode::Number(1)])), bytes("li1ee"));
+        assert_eq!(try_bencode(Bencode::List(vec![Bencode::ByteString("foobar".as_bytes().to_vec()),
+                          Bencode::Number(-1)])), bytes("l6:foobari-1ee"));
+    }
+
+    #[test]
+    fn encodes_nested_list() {
+        assert_eq!(try_bencode(Bencode::List(vec![Bencode::List(vec![])])), bytes("llee"));
+        let list = Bencode::List(vec![Bencode::Number(1988), Bencode::List(vec![Bencode::Number(2014)])]);
+        assert_eq!(try_bencode(list), bytes("li1988eli2014eee"));
+    }
+
+    #[test]
+    fn encodes_empty_dict() {
+        assert_eq!(try_bencode(Bencode::Dict(BTreeMap::new())), bytes("de"));
+    }
+
+    #[test]
+    fn encodes_dict_with_items() {
+        let mut m = BTreeMap::new();
+        m.insert(util::ByteString::from_str("k1"), Bencode::Number(1));
+        assert_eq!(try_bencode(Bencode::Dict(m.clone())), bytes("d2:k1i1ee"));
+        m.insert(util::ByteString::from_str("k2"), Bencode::ByteString(vec![0, 0]));
+        assert_eq!(try_bencode(Bencode::Dict(m.clone())), bytes("d2:k1i1e2:k22:\0\0e"));
+    }
+
+    #[test]
+    fn encodes_nested_dict() {
+        let mut outer = BTreeMap::new();
+        let mut inner = BTreeMap::new();
+        inner.insert(util::ByteString::from_str("val"), Bencode::ByteString(vec![68, 0, 90]));
+        outer.insert(util::ByteString::from_str("inner"), Bencode::Dict(inner));
+        assert_eq!(try_bencode(Bencode::Dict(outer)), bytes("d5:innerd3:val3:D\0Zee"));
+    }
+
+    #[test]
+    fn encodes_dict_fields_in_sorted_order() {
+        let mut m = BTreeMap::new();
+        m.insert(util::ByteString::from_str("z"), Bencode::Number(1));
+        m.insert(util::ByteString::from_str("abd"), Bencode::Number(3));
+        m.insert(util::ByteString::from_str("abc"), Bencode::Number(2));
+        assert_eq!(try_bencode(Bencode::Dict(m)), bytes("d3:abci2e3:abdi3e1:zi1ee"));
+    }
+
+    fn assert_decoded_eq(events: &[BencodeEvent], expected: Result<Bencode, Error>) {
+        let mut parser = Parser::new(events.to_vec().into_iter());
+        let result = parser.parse();
+        assert_eq!(expected, result);
+    }
+
+    #[test]
+    fn decodes_empty_input() {
+        assert_decoded_eq(&[], Ok(Bencode::Empty));
+    }
+
+    #[test]
+    fn decodes_number() {
+        assert_decoded_eq(&[NumberValue(25)], Ok(Bencode::Number(25)));
+    }
+
+    #[test]
+    fn decodes_bytestring() {
+        assert_decoded_eq(&[ByteStringValue(bytes("foo"))], Ok(Bencode::ByteString(bytes("foo"))));
+    }
+
+    #[test]
+    fn decodes_empty_list() {
+        assert_decoded_eq(&[ListStart, ListEnd], Ok(Bencode::List(vec![])));
+    }
+
+    #[test]
+    fn decodes_list_with_elements() {
+        assert_decoded_eq(&[ListStart,
+                            NumberValue(1),
+                            ListEnd], Ok(Bencode::List(vec![Bencode::Number(1)])));
+        assert_decoded_eq(&[ListStart,
+                            ByteStringValue(bytes("str")),
+                            NumberValue(11),
+                            ListEnd], Ok(Bencode::List(vec![Bencode::ByteString(bytes("str")),
+                                               Bencode::Number(11)])));
+    }
+
+    #[test]
+    fn decodes_nested_list() {
+        assert_decoded_eq(&[ListStart,
+                            ListStart,
+                            NumberValue(13),
+                            ListEnd,
+                            ByteStringValue(bytes("rust")),
+                            ListEnd],
+                            Ok(Bencode::List(vec![Bencode::List(vec![Bencode::Number(13)]),
+                                      Bencode::ByteString(bytes("rust"))])));
+    }
+
+    #[test]
+    fn decodes_empty_dict() {
+        assert_decoded_eq(&[DictStart, DictEnd], Ok(Bencode::Dict(BTreeMap::new())));
+    }
+
+    #[test]
+    fn decodes_dict_with_value() {
+        let mut map = BTreeMap::new();
+        map.insert(util::ByteString::from_str("foo"), Bencode::ByteString(bytes("rust")));
+        assert_decoded_eq(&[DictStart,
+                            DictKey(bytes("foo")),
+                            ByteStringValue(bytes("rust")),
+                            DictEnd], Ok(Bencode::Dict(map)));
+    }
+
+    #[test]
+    fn decodes_dict_with_values() {
+        let mut map = BTreeMap::new();
+        map.insert(util::ByteString::from_str("num"), Bencode::Number(9));
+        map.insert(util::ByteString::from_str("str"), Bencode::ByteString(bytes("abc")));
+        map.insert(util::ByteString::from_str("list"), Bencode::List(vec![Bencode::Number(99)]));
+        assert_decoded_eq(&[DictStart,
+                            DictKey(bytes("num")),
+                            NumberValue(9),
+                            DictKey(bytes("str")),
+                            ByteStringValue(bytes("abc")),
+                            DictKey(bytes("list")),
+                            ListStart,
+                            NumberValue(99),
+                            ListEnd,
+                            DictEnd], Ok(Bencode::Dict(map)));
+    }
+
+    #[test]
+    fn decodes_nested_dict() {
+        let mut inner = BTreeMap::new();
+        inner.insert(util::ByteString::from_str("inner"), Bencode::Number(2));
+        let mut outer = BTreeMap::new();
+        outer.insert(util::ByteString::from_str("dict"), Bencode::Dict(inner));
+        outer.insert(util::ByteString::from_str("outer"), Bencode::Number(1));
+        assert_decoded_eq(&[DictStart,
+                            DictKey(bytes("outer")),
+                            NumberValue(1),
+                            DictKey(bytes("dict")),
+                            DictStart,
+                            DictKey(bytes("inner")),
+                            NumberValue(2),
+                            DictEnd,
+                            DictEnd], Ok(Bencode::Dict(outer)));
+    }
+
+    #[test]
+    fn decode_error_on_parse_error() {
+        let err = Error{ pos: 1, msg: "error msg".to_string() };
+        let perr = ParseError(err.clone());
+        assert_decoded_eq(&[perr.clone()], Err(err.clone()));
+        assert_decoded_eq(&[NumberValue(1), perr.clone()], Err(err.clone()));
+        assert_decoded_eq(&[ListStart,
+                           perr.clone()], Err(err.clone()));
+        assert_decoded_eq(&[ListStart,
+                           ByteStringValue(bytes("foo")),
+                           perr.clone()], Err(err.clone()));
+        assert_decoded_eq(&[DictStart,
+                            perr.clone()], Err(err.clone()));
+        assert_decoded_eq(&[DictStart,
+                            DictKey(bytes("foo")),
+                           perr.clone()], Err(err.clone()));
+    }
+}

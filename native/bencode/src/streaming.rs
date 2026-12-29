@@ -69,7 +69,9 @@ impl<T: Iterator<Item=u8>> StreamingParser<T> {
     }
 
     fn next_bytes(&mut self, len: usize) -> Result<Vec<u8>, Error> {
-        let mut bytes = Vec::with_capacity(len);
+        // Partage P2P: the length comes from the network; reserving it up front aborted the
+        // process on a huge value (memory allocation failed, not even a panic).
+        let mut bytes = Vec::with_capacity(::std::cmp::min(len, 4096));
         for _ in 0..len {
             match self.curr {
                 Some(x) =>  bytes.push(x),
@@ -126,7 +128,7 @@ impl<T: Iterator<Item=u8>> StreamingParser<T> {
             Some('1' ... '9') => {
                 loop {
                     match self.curr_char() {
-                        Some(ch @ '0' ... '9') => self.parse_digit(ch, sign, &mut num),
+                        Some(ch @ '0' ... '9') => try!(self.parse_digit(ch, sign, &mut num)),
                         _ => break
                     }
                     self.next_byte();
@@ -144,7 +146,7 @@ impl<T: Iterator<Item=u8>> StreamingParser<T> {
             Some('0' ... '9') => {
                 loop {
                     match self.curr_char() {
-                        Some(ch @ '0' ... '9') => self.parse_digit(ch, sign, &mut num),
+                        Some(ch @ '0' ... '9') => try!(self.parse_digit(ch, sign, &mut num)),
                         _ => break
                     }
                     self.next_byte();
@@ -156,14 +158,23 @@ impl<T: Iterator<Item=u8>> StreamingParser<T> {
     }
 
     #[inline(always)]
-    fn parse_digit(&self, ch: char, sign: i64, num: &mut i64) {
-        *num = *num*10 + sign*ch.to_digit(10).unwrap() as i64;
+    fn parse_digit(&mut self, ch: char, sign: i64, num: &mut i64) -> Result<(), Error> {
+        // Partage P2P: checked, the 0.1.16 code overflowed (panic in debug, wrong value or a
+        // usize::MAX length in release) on a number longer than an i64.
+        let digit = sign * ch.to_digit(10).unwrap() as i64;
+        match num.checked_mul(10).and_then(|n| n.checked_add(digit)) {
+            Some(n) => { *num = n; Ok(()) }
+            None => self.error_msg("Number too large".to_string())
+        }
     }
 
     #[inline(always)]
     fn parse_bytestring(&mut self) -> Result<Vec<u8>, Error> {
         let len = try!(self.parse_length_digits(1));
         expect!(self, ':', ":".to_string());
+        if len as u64 > ::std::usize::MAX as u64 {
+            return self.error_msg("Byte string too long".to_string())
+        }
         let bytes = try!(self.next_bytes(len as usize));
         Ok(bytes)
     }
