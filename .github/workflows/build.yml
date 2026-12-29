@@ -21,7 +21,13 @@ concurrency:
   # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
   # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
   group: build-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
-  cancel-in-progress: true
+  # Sur une PR, un nouveau commit annule l'exécution périmée. Sur main (et pour une étiquette), la
+  # compilation en cours va toujours jusqu'à la publication de sa release (choix du mainteneur,
+  # 29 déc.) : les fusions suivantes attendent, et GitHub ne garde en attente que la plus récente,
+  # qui compile tout ce qui a été fusionné entre-temps. Avant, chaque fusion annulait la
+  # compilation en cours et aucune release ne sortait quand les fusions se suivaient à moins de
+  # 1 h 20 (nuit du 28 au 29 déc. : 9 compilations annulées de suite).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # libtorrent compilé par nos soins (voir native/README.md), en cache entre deux exécutions.
   moteur:

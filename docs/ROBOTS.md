@@ -291,6 +291,11 @@ nocturne (planifiée) n'est jamais annulée par un envoi sur main : elle a son p
 `.github/scripts/tests/test_concurrence_pr.py` échoue si un robot de PR n'a pas cette annulation,
 ou si un envoi sur main peut annuler une exécution nocturne.
 
+La compilation de main (`build.yml`) n'est jamais annulée par une fusion suivante : elle va jusqu'à
+la publication de sa release. Les fusions arrivées pendant ce temps attendent, et GitHub ne garde en
+attente que la plus récente, qui compile tout d'un coup. Les numéros de build et l'ordre des
+releases restent croissants (sauf si l'on relance à la main une ancienne exécution de main : elle garde son ancien numéro). Le même test vérifie ce réglage.
+
 ### Verdict « en attente » après la fin du dernier robot
 
 « Tous les robots » se recalcule à la fin de chaque robot, mais ce calcul est lui-même un job qui
