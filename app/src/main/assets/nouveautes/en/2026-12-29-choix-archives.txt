@@ -1,0 +1,4 @@
+## 2026-12-29
+# Extracted archives: one choice for public torrents, another for private ones
+- Settings › Files: for each kind of torrent, the extracted archive is deleted at once, kept while the torrent is in the list, or never deleted
+- Private torrents: by default, the archive stays shared while the torrent is in the list (your ratio is protected), then goes to the trash

@@ -789,8 +789,12 @@ data class FilesSettings(
     val musicFolder: String = "Musique",
     /** CF-34: archives are unpacked next to themselves (kept: they are still shared). */
     val extract: Boolean = true,
-    /** Delete the archive once unpacked (it is then no longer shared). */
+    /** Delete the archive once unpacked (it is then no longer shared); a torrent's archive follows the next two. */
     val deleteArchive: Boolean = false,
+    /** CF-91: the archive of a public torrent once unpacked; null: as [deleteArchive], waiting for its torrent. */
+    val archivePublic: ArchiveAfter? = null,
+    /** CF-91: the archive of a private torrent once unpacked; sharing goes on by default (ratio). */
+    val archivePrivate: ArchiveAfter = ArchiveAfter.WITH_TORRENT,
     /** CF-47: days a deleted file stays in the trash (0: deleted at once, after the « Annuler » delay). */
     val trashDays: Int = 7,
     /** CF-52: warn before opening a program, a script or a disguised file. */
@@ -799,7 +803,27 @@ data class FilesSettings(
     val virusTotal: Boolean = false,
     /** Check every finished program or archive automatically (otherwise: on demand). */
     val virusTotalAuto: Boolean = true,
-)
+) {
+    /** CF-91: for the archive of a torrent ([private] or not), or of no torrent at all (null: eMule). */
+    fun archiveAfter(private: Boolean?): ArchiveAfter = when (private) {
+        true -> archivePrivate
+        false -> archivePublic ?: if (deleteArchive) ArchiveAfter.WITH_TORRENT else ArchiveAfter.KEEP
+        null -> if (deleteArchive) ArchiveAfter.DELETE else ArchiveAfter.KEEP
+    }
+}
+
+/** CF-91: what becomes of an archive once unpacked. */
+@Serializable
+enum class ArchiveAfter {
+    /** Deleted at once: its torrent can no longer be shared in full. */
+    DELETE,
+
+    /** Kept, so shared, while its torrent is in the list; deleted afterwards. */
+    WITH_TORRENT,
+
+    /** Never deleted by the app. */
+    KEEP,
+}
 
 @Serializable
 data class NameRule(val find: String, val replace: String = "", val regex: Boolean = false)

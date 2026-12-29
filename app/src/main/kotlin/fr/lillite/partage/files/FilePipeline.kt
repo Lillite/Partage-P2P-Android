@@ -110,9 +110,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     /** What was being done to finished files when the app was killed. */
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
 
-    /** Archives to delete whose torrent is still in the list. */
+    /** CF-91: what becomes of the unpacked archives. */
     val heldArchives = HeldArchives(
-        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.pathsInUse() ?: engines.torrent.pathsSaved() },
+        File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) },
     ) { trash.put(it) != null }
 
     init {
@@ -135,7 +135,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         scope.launch {
             while (true) {
                 runCatching { trash.purge() }
-                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep(settings.deleteArchive) }
+                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep() }
                 delay(3_600_000)
             }
         }
@@ -143,7 +143,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         scope.launch {
             engines.torrent.torrents.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().collectLatest {
                 delay(HELD_DELAY_MS)
-                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep(settings.deleteArchive) }
+                BackgroundErrors.guarded(TAG, "archives en attente") { heldArchives.sweep() }
             }
         }
         scope.launch {
@@ -254,7 +254,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
-                if (settings.deleteArchive) heldArchives.unpacked(f)
+                heldArchives.unpacked(f)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
             }
             is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${f.name} : ${r.reason}")

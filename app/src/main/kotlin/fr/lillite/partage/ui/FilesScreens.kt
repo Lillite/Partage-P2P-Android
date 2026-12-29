@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import fr.lillite.partage.ArchiveAfter
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.NameRule
 import fr.lillite.partage.R
@@ -619,7 +622,12 @@ fun FilesSettingsScreen(vm: MainViewModel) {
         Line(appText(R.string.fichiers_ecran_ranger_automatiquement), appText(R.string.fichiers_ecran_films_titre_annee, f.moviesFolder, f.seriesFolder), f.organize) { v -> set { it.copy(organize = v) } }
         Line(appText(R.string.fichiers_ecran_extraire_archives), appText(R.string.fichiers_ecran_zip_tar_rar), f.extract) { v -> set { it.copy(extract = v) } }
         RarExtensionCard(vm)
-        Line(appText(R.string.fichiers_ecran_supprimer_archive_apres), appText(R.string.fichiers_ecran_elle_part_corbeille), f.deleteArchive) { v -> set { it.copy(deleteArchive = v) } }
+        Line(appText(R.string.fichiers_ecran_supprimer_archive_apres), appText(R.string.fichiers_ecran_elle_part_corbeille), f.deleteArchive) { v ->
+            // the torrents keep the choice shown for them just below
+            set { it.copy(deleteArchive = v, archivePublic = it.archiveAfter(false)) }
+        }
+        ArchiveChoice(appText(R.string.fichiers_archive_publics), f.archiveAfter(false), "archive-publics") { v -> set { it.copy(archivePublic = v) } }
+        ArchiveChoice(appText(R.string.fichiers_archive_prives), f.archivePrivate, "archive-prives") { v -> set { it.copy(archivePrivate = v) } }
         Row(Modifier.fillMaxWidth().clickable { days = true }.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Column {
                 Text(appText(R.string.fichiers_ecran_corbeille), style = MaterialTheme.typography.titleMedium)
@@ -704,6 +712,50 @@ fun RarExtensionCard(vm: MainViewModel) {
             }
         }
     }
+}
+
+/** CF-91: what becomes of an archive once unpacked, for one kind of torrent. */
+@Composable
+private fun ArchiveChoice(title: String, value: ArchiveAfter, tag: String, onChange: (ArchiveAfter) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag(tag).clickable { open = true }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(appText(archiveLabel(value)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ArchiveAfter.entries.forEach { a ->
+                    val pick = {
+                        onChange(a)
+                        open = false
+                    }
+                    Row(Modifier.fillMaxWidth().selectable(a == value, role = Role.RadioButton, onClick = pick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(a == value, null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(appText(archiveLabel(a)))
+                            Text(appText(archiveHelp(a)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ open = false }) { Text(appText(R.string.outils_ecran_fermer)) } },
+    )
+}
+
+private fun archiveLabel(a: ArchiveAfter): Int = when (a) {
+    ArchiveAfter.DELETE -> R.string.fichiers_archive_supprimer
+    ArchiveAfter.WITH_TORRENT -> R.string.fichiers_archive_avec_torrent
+    ArchiveAfter.KEEP -> R.string.fichiers_archive_garder
+}
+
+private fun archiveHelp(a: ArchiveAfter): Int = when (a) {
+    ArchiveAfter.DELETE -> R.string.fichiers_archive_supprimer_aide
+    ArchiveAfter.WITH_TORRENT -> R.string.fichiers_archive_avec_torrent_aide
+    ArchiveAfter.KEEP -> R.string.fichiers_archive_garder_aide
 }
 
 @Composable

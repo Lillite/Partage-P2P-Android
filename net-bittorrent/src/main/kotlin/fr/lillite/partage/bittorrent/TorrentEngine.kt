@@ -3326,50 +3326,62 @@ class TorrentEngine(
      * for its tunnels or still being restored. Null when it cannot be told (BitTorrent stopped, a
      * torrent that cannot be read): nothing may then be called « unused ».
      */
-    fun pathsInUse(): Set<String>? = synchronized(sessionLock) {
+    fun pathsInUse(): Set<String>? = filesInUse()?.keys
+
+    /** [pathsInUse], each with whether a private torrent uses it ([isPrivate]; private wins when several do). */
+    fun filesInUse(): Map<String, Boolean>? = synchronized(sessionLock) {
         if (!session.isRunning) return null
         runCatching {
             val known = HashSet<String>()
-            val used = HashSet<String>()
+            val used = HashMap<String, Boolean>()
             (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { h ->
                 val hashes = h.swig().info_hashes()
                 known += hashes.get_best().to_hex()
                 if (hashes.has_v1()) known += hashes.getV1().to_hex()
-                used += pathsOf(h)
+                used.addAll(pathsOf(h), isPrivate(h))
             }
             // on the disk but not in the session: still being restored, waiting for its tunnels, or refused
-            resumeDir.listFiles { f -> f.name.endsWith(".resume") && f.name.removeSuffix(".resume") !in known }.orEmpty().forEach { used += pathsOfResume(it) }
+            resumeDir.listFiles { f -> f.name.endsWith(".resume") && f.name.removeSuffix(".resume") !in known }.orEmpty().forEach { addResume(it, used) }
             used
         }.onFailure { Journal.w(TAG, "Fichiers utilisés par les torrents illisibles", it) }.getOrNull()
     }
 
     /**
      * The same while BitTorrent is stopped, read from what is saved for its next start. Null when it runs
-     * (see [pathsInUse]) or when a file cannot be read.
+     * (see [filesInUse]) or when a file cannot be read.
      */
-    fun pathsSaved(): Set<String>? = synchronized(sessionLock) {
+    fun filesSaved(): Map<String, Boolean>? = synchronized(sessionLock) {
         if (session.isRunning) return null
-        runCatching { resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().flatMapTo(HashSet()) { pathsOfResume(it) } }
-            .onFailure { Journal.w(TAG, "Fichiers des torrents enregistrés illisibles", it) }.getOrNull()
+        runCatching {
+            val used = HashMap<String, Boolean>()
+            resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().forEach { addResume(it, used) }
+            used
+        }.onFailure { Journal.w(TAG, "Fichiers des torrents enregistrés illisibles", it) }.getOrNull()
     }
 
+    private fun MutableMap<String, Boolean>.addAll(paths: Set<String>, private: Boolean) = paths.forEach { this[it] = private || this[it] == true }
+
     /** The paths kept in the resume data [f] (none when libtorrent refuses it: the torrent will not come back). */
-    private fun pathsOfResume(f: File): Set<String> {
+    private fun addResume(f: File, used: MutableMap<String, Boolean>) {
         val ec = error_code()
         val atp = libtorrent.read_resume_data_ex(Vectors.bytes2byte_vector(f.readBytes()), ec)
-        if (ec.value() != 0) return emptySet()
+        if (ec.value() != 0) return
+        try {
+            used.addAll(pathsOf(atp), isPrivate(atp))
+        } finally {
+            // the torrent's description is the memory of [atp], which nothing else names any more: not freed before this point
+            java.lang.ref.Reference.reachabilityFence(atp)
+        }
+    }
+
+    private fun pathsOf(atp: add_torrent_params): Set<String> {
         val save = File(atp.save_path?.ifEmpty { null } ?: downloadDir.absolutePath)
         val ti = atp.ti_ptr() ?: return setOfNotNull(atp.name?.ifBlank { null }?.let { File(save, it).absolutePath })
-        try {
-            val fs = org.libtorrent4j.TorrentInfo(ti).files()
-            val renamed = atp.get_renamed_files()
-            return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { i ->
-                val name = renamed[i] ?: fs.filePath(i)
-                (File(name).takeIf { it.isAbsolute } ?: File(save, name)).absolutePath
-            }
-        } finally {
-            // [ti] is the memory of [atp], which nothing else names any more: not freed before this point
-            java.lang.ref.Reference.reachabilityFence(atp)
+        val fs = org.libtorrent4j.TorrentInfo(ti).files()
+        val renamed = atp.get_renamed_files()
+        return (0 until fs.numFiles()).filterNot { fs.padFileAt(it) }.mapTo(HashSet()) { i ->
+            val name = renamed[i] ?: fs.filePath(i)
+            (File(name).takeIf { it.isAbsolute } ?: File(save, name)).absolutePath
         }
     }
 
