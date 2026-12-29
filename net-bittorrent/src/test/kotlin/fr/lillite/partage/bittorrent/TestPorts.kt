@@ -21,7 +21,8 @@ object TestPorts {
 
     /**
      * A TCP server and a UDP socket on the port just below it, both on the loopback address, the
-     * way a SAM bridge listens (TCP 7656, UDP 7655): libtorrent finds the UDP port from the TCP one.
+     * way a SAM bridge listens (TCP 7656, UDP 7655): the app finds the UDP port from the TCP one
+     * (`samPort - 1` in I2pDhtService and VuzeI2pChat).
      * The TCP port is chosen by the system, but its lower neighbour can already be taken by
      * another socket (seen 29 Dec. 2026 on main, build 2280: BindException « Address already in
      * use » in I2pDhtSamTest) : then both are closed and another pair is tried.
@@ -35,6 +36,9 @@ object TestPorts {
                     return tcp to DatagramSocket(InetSocketAddress(lo, tcp.localPort - 1))
                 } catch (_: BindException) {
                     // neighbour taken: try another pair
+                } catch (e: java.net.SocketException) {
+                    tcp.close()
+                    throw e
                 }
             }
             tcp.close()
