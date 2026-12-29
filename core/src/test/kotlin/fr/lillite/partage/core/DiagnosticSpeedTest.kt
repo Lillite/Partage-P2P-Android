@@ -33,7 +33,7 @@ class DiagnosticSpeedTest {
     }
 
     private fun clean(lines: List<String>, threads: Int): List<String> {
-        val scrubber = ReportScrubber(names)
+        val scrubber = ReportScrubber(names + listOf("Up", "12", "é"))
         val mask = PrivateMask(listOf("tracker.example7.org", "MonSite"))
         val out = ArrayList<String>()
         OrderedLines.map(

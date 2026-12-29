@@ -244,6 +244,8 @@ class TorrentEngine(
      * session never stays deaf. A port chosen by the user is left as it is.
      */
     private fun onListenFailed(a: org.libtorrent4j.alerts.ListenFailedAlert) {
+        // DG-46: not a listen at all, AlertJournal already says it has no effect
+        if (isRouteListingRefused(runCatching { a.message() }.getOrDefault(""))) return
         val port = runCatching { a.port() }.getOrDefault(-1)
         val err = runCatching { a.error() }.getOrNull()
         Journal.w(TAG, "Écoute impossible sur le port $port : ${err?.message ?: "?"}")
@@ -4360,6 +4362,9 @@ class TorrentEngine(
         )
     }
 
+    /** The profile the user chose, when the app lays another one over it (mobile data, unstable link). */
+    @Volatile var chosenProfile: () -> BtProfile = { settings.profile }
+
     private fun publishStatus() {
         _status.value = EngineStatus(
             running = true,
@@ -4367,7 +4372,7 @@ class TorrentEngine(
             details = listOf(
                 "Réception " + Format.rate(session.downloadRate()) + " · envoi " + Format.rate(session.uploadRate()),
                 if (session.isFirewalled) "Port entrant fermé : les pairs ne peuvent pas vous contacter directement" else "Port entrant ouvert",
-                "Port $sessionPort · profil « ${settings.profile.label} » · chiffrement " + when (settings.encryption) {
+                "Port $sessionPort · profil ${profileText(settings.profile, chosenProfile())} · chiffrement " + when (settings.encryption) {
                     Encryption.DISABLED -> "désactivé"
                     Encryption.PREFERRED -> "préféré"
                     Encryption.REQUIRED -> "obligatoire"

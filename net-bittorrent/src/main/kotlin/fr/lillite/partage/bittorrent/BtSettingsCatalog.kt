@@ -533,8 +533,10 @@ object BtSettingsCatalog {
         bool("i2pTransit", S.SECURITY, "I2P : relayer pour les autres", "Le réseau I2P vit de ces relais. Coupé : moins de données et de batterie, mais tunnels un peu moins bons.", { it.i2pTransit }, { b, v -> b.copy(i2pTransit = v) })
         num("i2pInboundQuantity", S.SECURITY, "I2P : tunnels entrants", "Plus de tunnels = plus de débit, un peu plus de charge.", "", 1, 16, { it.i2pInboundQuantity }, { b, v -> b.copy(i2pInboundQuantity = v) })
         num("i2pOutboundQuantity", S.SECURITY, "I2P : tunnels sortants", "", "", 1, 16, { it.i2pOutboundQuantity }, { b, v -> b.copy(i2pOutboundQuantity = v) })
-        num("i2pInboundLength", S.SECURITY, "I2P : sauts des tunnels entrants", "Plus de sauts = plus d'anonymat, moins de débit. Pris en compte à la reconnexion au routeur.", "", 0, 7, { it.i2pInboundLength }, { b, v -> b.copy(i2pInboundLength = v) })
-        num("i2pOutboundLength", S.SECURITY, "I2P : sauts des tunnels sortants", "", "", 0, 7, { it.i2pOutboundLength }, { b, v -> b.copy(i2pOutboundLength = v) })
+        num("i2pInboundLength", S.SECURITY, "I2P : sauts des tunnels entrants", "Plus de sauts = plus d'anonymat, moins de débit (3 conseillé, 0 = sans anonymat). Pris en compte à la reconnexion au routeur.",
+            "", 0, 7, { it.i2pInboundLength }, { b, v -> b.copy(i2pInboundLength = v) },
+        )
+        num("i2pOutboundLength", S.SECURITY, "I2P : sauts des tunnels sortants", "0 = aucun relais, donc sans anonymat (3 conseillé).", "", 0, 7, { it.i2pOutboundLength }, { b, v -> b.copy(i2pOutboundLength = v) })
 
         // Advanced
         num("alertQueueSize", S.ADVANCED, "File d'alertes du moteur", "", "", 100, 1_000_000, { it.alertQueueSize }, { b, v -> b.copy(alertQueueSize = v) })

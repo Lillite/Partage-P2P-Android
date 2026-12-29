@@ -53,6 +53,14 @@ enum class SeedChoker { ROUND_ROBIN, FASTEST_UPLOAD, ANTI_LEECH }
 @Serializable
 enum class MixedMode { PREFER_TCP, PEER_PROPORTIONAL }
 
+/** DG-47: the profile at work, and the user's own when another one takes its place (mobile data, « Connexion instable »). */
+internal fun profileText(active: BtProfile, chosen: BtProfile): String =
+    when (active) {
+        chosen -> "« ${active.label} »"
+        BtProfile.MOBILE_DATA -> "« ${active.label} » (automatique, le vôtre : « ${chosen.label} »)"
+        else -> "« ${active.label} » (à la place du vôtre : « ${chosen.label} »)"
+    }
+
 /**
  * Ready-made sets of values. A profile fills every field; the user can then change
  * any of them one by one. [MAX_SPEED] is sized for recent high-end phones

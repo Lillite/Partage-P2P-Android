@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -226,6 +227,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         t.thermalOk = ::thermalOk
         // CX-61: a port drawn for BitTorrent is never another network's (read at each draw, never while building)
         t.otherNetworksPorts = { otherNetworksPorts() }
+        t.chosenProfile = { btSettings().profile }
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
@@ -757,8 +759,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // LD-40: the Vuze DHT follows BitTorrent, its settings, the kill switch and the interface every 15 s
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000); runCatching { applyVuzeDht() }.onFailure { Journal.w("BitTorrent", "DHT Vuze", it) } } }
         // LF-21: the IRC announce listeners follow their sources, the kill switch and BitTorrent every 15 s
-        scope.launch(Dispatchers.IO) { while (true) { BackgroundErrors.guarded("IRC", "annonces") { applyIrc() }
-            kotlinx.coroutines.delay(15_000) } }
+        // (DG-44: never at once, this object is still being built; start() makes the first call)
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(15_000)
+                BackgroundErrors.guarded("IRC", "annonces") { applyIrc() }
+            }
+        }
         // LH-7, LH-10: the Tribler node follows BitTorrent, its settings and the kill switch the same way
         scope.launch(Dispatchers.IO) { while (true) { kotlinx.coroutines.delay(15_000)
             runCatching { tribler.apply() }.onFailure { Journal.w("Tribler", "Nœud Tribler", it) } } }
@@ -773,7 +780,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val why = killSwitchReason()
         // At every pass, not only on the change: a BitTorrent started meanwhile is stopped again.
         // Stopped, not paused: a paused session still talks to the DHT.
-        if (why != null && runCatching { torrent.status.value.running }.getOrDefault(false)) {
+        // Asked of the session itself: the status says « running » only a moment after the start.
+        if (why != null && torrent.isRunning) {
             killStoppedBt = true
             runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
         }
@@ -781,6 +789,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (why != null && vuze != null) runCatching { applyVuzeDht() }
         // LF-21: the IRC listeners too (nothing goes out while the VPN is down)
         if (why != null) applyIrc()
+        applyEmuleIrc()
         // LH-10: and the Tribler node's (its gate already refuses every packet)
         if (why != null) runCatching { tribler.apply() }
         if (why != null && !killed) {
@@ -794,7 +803,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (killStoppedBt) {
                 killStoppedBt = false
                 startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
-                if (started && prefs.settings.value.bittorrent) scope.launch(Dispatchers.IO) { startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() } }
+                scope.launch(Dispatchers.IO) {
+                    // under the lock and asked again: the VPN may fall, or everything be stopped, meanwhile
+                    synchronized(this@Engines) {
+                        if (started && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+                    }
+                }
             }
             applyEd2kLink()
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
@@ -935,13 +949,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if (s.bittorrent) steps += fr.lillite.partage.core.ParallelStart.Step("BitTorrent") {
                 android.os.Trace.beginSection("demarrage-bittorrent")
                 try {
-                    startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                    // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
-                    // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
-                    val bt = torrentSettings(link)
-                    if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
-                        scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
-                    }
+                    startBitTorrent()
                 } finally { android.os.Trace.endSection() }
             }
             steps += fr.lillite.partage.core.ParallelStart.Step("eMule") {
@@ -979,12 +987,57 @@ class Engines(private val context: Context, val prefs: Prefs) {
             // the built-in I2P router starts now, not at the next settings change
             runCatching { applyI2p() }.onFailure { Journal.e("I2P", "Démarrage du routeur", it) }
             runCatching { applyIrc() }
+            applyEmuleIrc()
             runCatching { applyLanCast() }
             // CX-59: the ports of the network the phone starts on are tested by themselves too
             scheduleAutoPortTest()
             lsdLockWatch.start()
         } finally {
             startingThread = null
+        }
+    }
+
+    private fun startBitTorrent() {
+        startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+        if (!torrent.isRunning) return // held by the kill switch, or failed: no name asked outside the VPN
+        // DG-11: names the DHT bootstrap hosts that no longer resolve (libtorrent does not).
+        // RS-38: the whole list is checked (skipped nodes too); the next start skips those found dead.
+        val bt = torrentSettings(link)
+        if (fr.lillite.partage.bittorrent.DhtRoutersCheck.allowed(bt)) {
+            scope.launch(Dispatchers.IO) { runCatching { torrent.recordBootstrapCheck(fr.lillite.partage.bittorrent.DhtRoutersCheck.run(bt.dhtBootstrapNodes)) } }
+        }
+    }
+
+    /** BitTorrent, switched on while the networks run, is starting (DG-42). */
+    @Volatile private var btSwitchedOn = false
+
+    /**
+     * DG-42: BitTorrent switched on while the networks run starts at once, as eMule does. It waited for
+     * the networks' next start: « BitTorrent arrêté » with the switch on, and every torrent added was
+     * refused. Switched off, it still stops at their next stop only (its downloads run: RX-10 asks first).
+     */
+    private fun applyBitTorrentSwitch() {
+        fun wanted() = started && prefs.settings.value.bittorrent && !torrent.isRunning
+        if (!prefs.settings.value.bittorrent) startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
+        if (!wanted() || btSwitchedOn) return
+        // Already waiting for the VPN: applyKillSwitch starts it when the VPN is back.
+        if (killStoppedBt && killSwitchReason() != null) return
+        btSwitchedOn = true
+        startPhase.update { it + 1 }
+        scope.launch(Dispatchers.IO) {
+            try {
+                synchronized(this@Engines) {
+                    if (wanted()) {
+                        Journal.i("Réseaux", "BitTorrent activé : démarrage")
+                        startBitTorrent()
+                    }
+                }
+                // the engine says « running » a moment after its start: « arrêté » must not show in between
+                if (torrent.isRunning) kotlinx.coroutines.withTimeoutOrNull(5_000) { torrent.status.first { it.running } }
+            } finally {
+                btSwitchedOn = false
+                startPhase.update { it + 1 }
+            }
         }
     }
 
@@ -1342,11 +1395,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Synchronized fun retryFailed() {
         if (!started) return
         val failed = startErrors.value.keys
-        if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+        if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
         if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
     }
 
     private fun withStartError(id: fr.lillite.partage.core.NetworkId, name: String, enabled: () -> Boolean, st: fr.lillite.partage.core.EngineStatus, errs: Map<fr.lillite.partage.core.NetworkId, String>) = when {
+        id == fr.lillite.partage.core.NetworkId.BITTORRENT && btSwitchedOn && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : démarrage en cours…")
         errs[id]?.startsWith("En attente du VPN") == true && !st.running -> fr.lillite.partage.core.EngineStatus(false, "$name : ${errs[id]}",
             listOf("Réglages › eMule › VPN pour le délier"))
         // Paused on purpose (mobile data, quota, heat): not a failure, nothing to report.
@@ -1890,6 +1944,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyLanCast()
         runCatching { applyLsdLock() }
         applyIrc()
+        applyEmuleIrc()
         scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
 
@@ -2106,6 +2161,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         scope.launch(Dispatchers.IO) {
             synchronized(this@Engines) {
                 if (!started) return@synchronized
+                // The start of all the networks, which held the lock, may have started it meanwhile (DG-48).
+                if (run && ed2k.status.value.running) return@synchronized
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
@@ -2132,9 +2189,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         applyLanCast()
         runCatching { applyLsdLock() }
         applyServerRules()
+        applyBitTorrentSwitch()
         applyEd2kLink()
         applyWebUi()
         applyIrc()
+        applyEmuleIrc()
         // CX-58: a network or a port setting turned off closes its ports now, not at the next minute
         scope.launch(Dispatchers.IO) { syncIpv6Firewall() }
     }
@@ -2148,16 +2207,34 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return fr.lillite.partage.ed2k.IrcConfig(e.ircServer.trim(), e.ircPort.coerceIn(1, 65_535), e.ircTls, e.ircNick.ifBlank { e.nickname }, e.ircChannels, e.ircShowJoins)
     }
 
-    @Synchronized fun applyIrc(force: Boolean = false) {
-        val e = prefs.settings.value.emule
-        if (!e.ircEnabled || !started || link == Link.NONE) {
+    /**
+     * eMule's IRC chat follows its settings, the networks, the link and the kill switch. Its own name
+     * (DG-49): it was a second applyIrc, and Kotlin always chose the other one, so the chat connected
+     * by its button only and stayed connected once switched off. Never waits for the lock of a start.
+     */
+    fun applyEmuleIrc(force: Boolean = false) {
+        scope.launch(Dispatchers.IO) { emuleIrcNow(force) }
+    }
+
+    @Synchronized private fun emuleIrcNow(force: Boolean) {
+        val reachable = started && link != Link.NONE && killSwitchReason() == null
+        if (force || !prefs.settings.value.emule.ircEnabled) ircLeft = false
+        if (!prefs.settings.value.emule.ircEnabled || !reachable) {
             if (ircApplied != null) { irc.disconnect(); ircApplied = null }
             return
         }
         val c = ircConfig()
-        if (!force && c == ircApplied) return
+        if (ircLeft || (!force && c == ircApplied)) return
         ircApplied = c
-        scope.launch(Dispatchers.IO) { irc.connect(c) }
+        irc.connect(c) // under the lock: a switch off right after must find it (it only starts a thread)
+    }
+
+    /** « Quitter » of the chat: it stays away, link or VPN lost and back included, until asked for again. */
+    @Volatile private var ircLeft = false
+
+    fun leaveEmuleIrc() {
+        ircLeft = true
+        irc.disconnect()
     }
 
     @Volatile private var webUi: fr.lillite.partage.bittorrent.WebUiServer? = null

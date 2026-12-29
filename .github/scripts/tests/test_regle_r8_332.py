@@ -12,9 +12,9 @@ class RegleEmitAbort(unittest.TestCase):
         bloc = re.search(r"-keepclassmembers,allowobfuscation,allowshrinking class "
                          r"kotlinx\.coroutines\.flow\.FlowKt__LimitKt \{(.*?)\}", texte, re.S)
         self.assertIsNotNone(bloc, "règle de #332 absente")
-        self.assertIn("emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
+        self.assertIn("*** emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
                       "java.lang.Object, kotlin.coroutines.Continuation)", bloc.group(1))
-        self.assertIn("access$emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
+        self.assertIn("*** access$emitAbort$FlowKt__LimitKt(kotlinx.coroutines.flow.FlowCollector, java.lang.Object, "
                       "java.lang.Object, kotlin.coroutines.Continuation)", bloc.group(1))
 
     def test_le_diagnostic_de_la_comparaison_montre_la_signature(self):
@@ -52,6 +52,10 @@ class SignatureEmitAbort(unittest.TestCase):
         (classe, _, resid), = sig.analyser(DEPLACEE.splitlines(True))
         self.assertTrue(classe.startswith("org.jsoup.helper.Validate"))
         self.assertIn("Lyq0;", resid)
+
+    def test_accesseur_deplace_est_vu(self):
+        (classe, _, _), = sig.analyser(DEPLACEE.replace(".emitAbort$", ".access$emitAbort$").splitlines(True))
+        self.assertTrue(classe.startswith("org.jsoup.helper.Validate"))
 
     def test_gardee_noms_raccourcis_seulement_et_ligne_suivante_non_prise(self):
         lignes = GARDEE.splitlines(True)

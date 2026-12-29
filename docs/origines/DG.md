@@ -1,6 +1,6 @@
 # Famille DG de docs/ORIGINES.md
 
-Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-33, puis correctifs des journaux du 26 déc. (builds 2161 à 2180), DG-34 à DG-40 (accepté d'avance le 10 déc. 2026).
+Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des builds 514 et 590, puis journaux du soir, build 758), DG-1 à DG-33, puis correctifs des journaux du 26 et du 28 déc. (builds 2161 à 2229), DG-34 à DG-50 (accepté d'avance le 10 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -44,3 +44,13 @@ Cahier du rapport de diagnostic du 10 déc. 2026 (rapports de plantage des build
 | DG-38 |Annonce à un tracker HTTP reconnue comme attendue, plus signalée en « trafic web non chiffré » | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | Android StrictMode | BEP 3, BEP 48 | core (StrictModeText), app (AppWatch) | — | Réimplémentation | Fait |
 | DG-39 |Trackers et sources web HTTPS et WSS vérifiés avec les autorités de certification du téléphone (correctif 0017) | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | libtorrent | Android (TrustManager) | TLS, X.509 | native (0017), net-bittorrent (CaCertificates) | — | Réimplémentation | Fait |
 | DG-40 |Nouveautés de SubsPlease dans le Flux : fonction « latest » de son API au lieu d'une recherche vide sans réponse lisible | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | SubsPlease (API publique) | HTTP | search (subsplease.yml) | — | Réimplémentation | Fait |
+| DG-41 |Diagnostic nettoyé : noms d’une ou deux lettres masqués quand ils sont entre guillemets ou isolés (pas au milieu d’une phrase), clés privées masquées, repères de pile et erreurs répétées gardés lisibles | Journaux de diagnostic du 26 déc. (builds 2161 à 2180) | — | — | — | — | core (ReportScrubber, PhraseSet, Journal) | — | Réimplémentation | Fait |
+| DG-42 |BitTorrent allumé pendant que les réseaux tournent : démarre aussitôt, sans requête de noms tant que la coupure VPN le retient | Journaux de diagnostic du 28 déc. (build 2228) | — | libtorrent | — | — | app (Engines.applyBitTorrentSwitch) | — | Réimplémentation | Fait |
+| DG-43 |Rapport de blocage écrit même quand la pile contient un cadre « $lambda » | Journaux de diagnostic du 28 déc. (build 2228) | — | — | Android (ApplicationExitInfo) | — | core (CrashSignature) | — | Réimplémentation | Fait |
+| DG-44 |Annonces IRC : plus d'erreur au lancement de l'appli | Journaux de diagnostic du 28 déc. (build 2228) | — | — | — | IRC | app (Engines) | — | Réimplémentation | Fait |
+| DG-45 |Réglages expliqués : tunnels I2P sans relais, eMule par le VPN uniquement | Journaux de diagnostic du 28 déc. (build 2228) | — | — | i2pd | I2P | net-bittorrent (BtSettingsCatalog), app (NetworkCatalog) | — | Réimplémentation | Fait |
+| DG-46 |Plus d'avertissement « Écoute impossible sur le port 0 » pour la table des routes interdite par Android | Journaux de diagnostic du 28 déc. (build 2228) | — | libtorrent | — | — | net-bittorrent (TorrentEngine.onListenFailed) | — | Réimplémentation | Fait |
+| DG-47 |Profil BitTorrent en service et profil choisi affichés ensemble quand ils diffèrent | Journaux de diagnostic du 28 déc. (build 2228) | — | — | — | — | net-bittorrent (profileText) | — | Réimplémentation | Fait |
+| DG-48 |eMule plus annoncé « redémarré » juste après son démarrage | Journaux de diagnostic du 28 déc. (build 2228) | — | — | — | — | app (Engines.applyEd2kLink) | — | Réimplémentation | Fait |
+| DG-49 |Chat IRC d'eMule relié à son interrupteur, au réseau et à la coupure VPN ; couper pendant la connexion la ferme | Relecture du code, 28 déc. | IRC d'eMule | — | — | IRC | app (Engines.applyEmuleIrc), net-ed2k (IrcClient) | — | Réimplémentation | Fait |
+| DG-50 |Démarrage lent d'eMule : le journal nomme les étapes lentes | Journaux de diagnostic du 28 déc. (build 2229) | — | — | — | — | net-ed2k (StartSteps) | — | Réimplémentation | Fait |

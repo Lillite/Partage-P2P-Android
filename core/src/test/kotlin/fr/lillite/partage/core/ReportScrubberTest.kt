@@ -107,6 +107,44 @@ class ReportScrubberTest {
         }
     }
 
+    /** DG-41 : un nom d'une ou deux lettres est masqué là où il est seul, sans abîmer le reste du rapport. */
+    @Test
+    fun shortNamesAreHiddenWhereTheyStandAlone() {
+        val s = ReportScrubber(listOf("Up", "12", "君", "君の名は"))
+        assertEquals("BitTorrent: privé-1 : terminé", s.scrub("BitTorrent: Up : terminé"))
+        assertEquals("BitTorrent · pairs 12 · privé-2", s.scrub("BitTorrent · pairs 12 · 12"))
+        assertEquals("12-09 13:12:12.012 W [w-12] UPnP: up 12 ms, port 10:12", s.scrub("12-09 13:12:12.012 W [w-12] UPnP: up 12 ms, port 10:12"))
+        assertEquals("ajout de privé-3 fini, puis privé-4", s.scrub("ajout de 君 fini, puis 君の名は"))
+        assertEquals("trackers: privé-1 (https://t.example/…) refusé", s.scrub("trackers: Up (https://t.example/announce) refusé"))
+        assertEquals("privé-1", s.privateToken("Up"))
+        assertEquals("[] = {a=1}", ReportScrubber(listOf("", " ")).scrub("[] = {a=1}"))
+    }
+
+    @Test
+    fun shortPrivateFieldIsHiddenInItsOwnMessage() {
+        val s = ReportScrubber()
+        fun event(m: String, vararg f: Pair<String, String>) = Journal.Event("abc123", 1, 0, 0, 0, Journal.Level.INFO, "eMule", "main", m, mapOf(*f), null)
+        val out = s.scrub(event("Fin de Up après 3 essais", "!nom" to "Up"))
+        assertTrue(out, out.endsWith("eMule: Fin de privé-1 après 3 essais {nom=privé-1}"))
+        // inside a longer private name, or a piece of an address: the longer one is hidden whole
+        val nested = ReportScrubber(listOf("Up and Down")).scrub(event("Fin de Up and Down puis Up", "!nom" to "Up"))
+        assertTrue(nested, nested.endsWith("eMule: Fin de privé-2 puis privé-1 {nom=privé-1}"))
+        val address = ReportScrubber().scrub(event("Pair 203.0.113.12 pour 12", "!nom" to "12"))
+        assertTrue(address, address.endsWith("eMule: Pair IP-1 pour privé-1 {nom=privé-1}"))
+        val later = s.scrub(event("Wake up"))
+        assertTrue(later, later.endsWith("eMule: Wake up"))
+    }
+
+    /** DG-41 : le nom de fil d'OkHttp garde son crochet, l'adresse est toujours masquée. */
+    @Test
+    fun bracketAroundAnAddressStays() {
+        val s = ReportScrubber()
+        assertEquals("[OkHttp https://site.example/…] HTTP: lent", s.scrub("[OkHttp https://site.example/...] HTTP: lent"))
+        assertEquals("[https://site.example/] x", s.scrub("[https://site.example/] x"))
+        assertEquals("[https://site.example] x", s.scrub("[https://site.example] x"))
+        assertEquals("https://site.example/… x", s.scrub("https://site.example/a?b[]=secret] x"))
+    }
+
     @Test
     fun crashSignatureIgnoresLinesAndLambdas() {
         val a = """
@@ -120,6 +158,20 @@ class ReportScrubberTest {
         assertEquals("IllegalStateException · TorrentEngine.start", CrashSignature.title(a))
         val other = a.replace("start", "stop")
         assertFalse(CrashSignature.of(a) == CrashSignature.of(other))
+    }
+
+    /** DG-43 : un cadre « $lambda » faisait échouer la signature, et le rapport de blocage n'était jamais écrit. */
+    @Test
+    fun freezeTraceWithLambdaFramesIsSigned() {
+        val d = '$'
+        val trace = """
+            Subject: Input dispatching timed out (MainActivity is not responding. Waited 5000ms for MotionEvent)
+            "main" prio=5 tid=1 Runnable
+              at fr.lillite.partage.ui.DiagnosticHubKt.DiagnosticHubScreen${d}lambda${d}25${d}1${d}0(DiagnosticHub.kt:205)
+              at androidx.compose.runtime.internal.ComposableLambdaImpl.invoke(ComposableLambda.kt:131)
+        """.trimIndent()
+        assertEquals(12, CrashSignature.of(trace).length)
+        assertEquals(CrashSignature.of(trace), CrashSignature.of(trace.replace("${d}25${d}1${d}0", "${d}31${d}2").replace(":205", ":300")))
     }
 
     @Test

@@ -1134,7 +1134,9 @@ class Ed2kEngine(
         advertisedTcp = 0; advertisedChangedAt = 0L
         Journal.i(TAG, "Démarrage : port ${options.tcpPort}, Kad ${options.kad}, UPnP ${options.portMapping}")
         dataDir.mkdirs(); downloadDir.mkdirs()
+        val steps = StartSteps()
         movePortsIfTaken()
+        steps.mark("ports")
         val st = Settings().apply {
             userAgent = userHash()
             clientName = options.nickname.ifBlank { "Partage P2P" }
@@ -1163,6 +1165,7 @@ class Ed2kEngine(
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
+        steps.mark("clé d'identification")
         s.clientExtension = ClientExtensions(listOf(identity, aich, buddy, antiLeech, community, links, metClients, indexExchange, kadPeers, emuleAiNatT))
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.serverNatT = serverNatT
@@ -1179,7 +1182,9 @@ class Ed2kEngine(
         // Same for the IP filter, the bans and the upload gates: set before the session listens,
         // never a moment where a filtered or banned peer gets through (no extra work: the same loads as
         // before, the IP list usually from its binary cache).
+        steps.mark("proxy et protections")
         if (ipFilter.size == 0) ipFilter.load()
+        steps.mark("filtre IP")
         bans.load()
         credits.load() // credits decide the slots and the anti-leech exemptions
         serverList.ipBlocked = { a -> filterServers && ipFilter.match(a) != null }
@@ -1201,17 +1206,21 @@ class Ed2kEngine(
         uploads.loadQueue(queueFile)
         uploads.sessionRef = s
         s.uploadHandler = uploads
+        steps.mark("bannis, crédits et file d'attente")
         s.start()
         // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
         startPortMapping()
         if (options.kad) startKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
+        steps.mark("session et Kad")
         noteFolder(downloadDir)
         loadDownloadsState()
         restoreTransfers(s)
+        steps.mark("téléchargements repris")
         serverList.ensureLoaded()
         applySecurity()
         if (geoIp.size == 0) geoIp.load()
+        steps.mark("serveurs et pays")
         community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
@@ -1229,7 +1238,8 @@ class Ed2kEngine(
         srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
         harvestJob = scope.launch { harvest.run() }
-        Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
+        steps.mark("partage et serveurs")
+        Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms" + steps.slow()?.let { " (étapes lentes : $it)" }.orEmpty())
     }
 
     override fun stop() {

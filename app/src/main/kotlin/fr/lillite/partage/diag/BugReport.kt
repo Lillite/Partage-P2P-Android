@@ -68,7 +68,7 @@ class BugReport(private val app: PartageApp) {
             st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id); add(site.name) }
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
-    }.filter { it.isNotBlank() && it.length >= 3 && it != "Partage P2P" }
+    }.filter { it.isNotBlank() && it != "Partage P2P" }
 
     /**
      * The report, already cleaned. [crash] is the crash report file the user wants to send (the

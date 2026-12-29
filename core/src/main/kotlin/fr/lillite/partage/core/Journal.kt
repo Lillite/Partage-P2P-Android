@@ -448,6 +448,9 @@ object Journal {
     private val repeats = HashMap<String, Int>()
     private var repeatsHour = 0L
 
+    /** The number of each error that came back too often, the same until the app stops (DG-41). */
+    private val repeatNumbers = HashMap<String, Int>()
+
     private fun watchRepeats(lv: Level, tag: String, msg: String) {
         val sig = "$tag: " + msg.replace(Regex("[0-9a-fA-F]{6,}|\\d+"), "#").take(100)
         val hour = System.currentTimeMillis() / 3_600_000
@@ -456,7 +459,13 @@ object Journal {
             if (repeats.size > 500 && sig !in repeats) return
             repeats.merge(sig, 1, Int::plus)!!
         }
-        if (n == 21) anomaly("erreurs répétées", sig, "« $sig » est revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)})")
+        if (n != 21) return
+        // DG-41: the category and a number are public and say which error it is; the message stays between
+        // « », hidden in a report (it may name a torrent already removed, that nothing else knows). As a
+        // private key, it was hidden in the very lines it came from too.
+        val number = synchronized(repeats) { repeatNumbers.getOrPut(sig) { repeatNumbers.size + 1 } }
+        val quoted = sig.replace('«', '"').replace('»', '"').replace('\n', ' ').replace('\r', ' ')
+        anomaly("erreurs répétées", "$tag n°$number", "$tag, erreur n°$number : « $quoted » est revenu plus de 20 fois en une heure (${lv.name.lowercase(Locale.ROOT)})", keyPrivate = false)
     }
 
     // Loops: the same server, tracker or peer reconnected more than [limit] times in [windowMs].

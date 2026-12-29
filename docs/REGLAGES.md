@@ -636,8 +636,8 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pTransit` | `Boolean` | `true` | I2P : relayer pour les autres | Le réseau I2P vit de ces relais. Coupé : moins de données et de batterie, mais tunnels un peu moins bons. |
 | `i2pInboundQuantity` | `Int` | `3` | I2P : tunnels entrants | Plus de tunnels = plus de débit, un peu plus de charge. |
 | `i2pOutboundQuantity` | `Int` | `3` | I2P : tunnels sortants | — |
-| `i2pInboundLength` | `Int` | `3` | I2P : sauts des tunnels entrants | Plus de sauts = plus d'anonymat, moins de débit. Pris en compte à la reconnexion au routeur. |
-| `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | — |
+| `i2pInboundLength` | `Int` | `3` | I2P : sauts des tunnels entrants | Plus de sauts = plus d'anonymat, moins de débit (3 conseillé, 0 = sans anonymat). Pris en compte à la reconnexion au routeur. |
+| `i2pOutboundLength` | `Int` | `3` | I2P : sauts des tunnels sortants | 0 = aucun relais, donc sans anonymat (3 conseillé). |
 | **Avancé** | | | | |
 | `alertQueueSize` | `Int` | `5000` | File d'alertes du moteur | — |
 | **Fin LH-13 à LH-18** | | | | |

@@ -31,6 +31,18 @@ class ReportScrubberPublicTest {
         assertFalse(s.scrub("torrent $id ajouté").contains(id))
     }
 
+    /** DG-41 : sans ces numéros, une pile d'appels raccourcie ne se relit plus. */
+    @Test fun stackIdsAreKept() {
+        val s = ReportScrubber()
+        val id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        listOf(
+            "\tat fr.lillite.partage.MainActivity.b(r8-map-id-$id:7)",
+            "\tat k75.f(dex-id-${id.take(40)}-19645:87)",
+            "libc.so (__pthread_start(void*) (.__uniq.67847048707805468364044055584648682506)+184)",
+        ).forEach { assertEquals(it, s.scrub(it)) }
+        assertFalse(s.scrub("map-id-$id").contains(id))
+    }
+
     @Test fun packetDumpsAreMasked() {
         // Shape of StrictMode's cleartext report; documentation addresses only (192.0.2.x, 198.51.100.x).
         val dump = "Detected cleartext network traffic from UID 10000 to /198.51.100.70x00000000 45 00 00 8B 21 A9 40 00 40 11 6C A0 C0 00 02 05 E...!.@.@.l.....\n" +

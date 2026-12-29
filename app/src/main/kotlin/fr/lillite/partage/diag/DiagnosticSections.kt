@@ -48,7 +48,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             DiagnosticFile.Section(Part.DESCRIPTION) { w -> c.description.trim().takeIf { it.isNotEmpty() }?.let(w) },
             DiagnosticFile.Section(Part.APP, ::writeApp),
             DiagnosticFile.Section(Part.NETWORKS, ::writeNetworks),
-            DiagnosticFile.Section(Part.TRANSFERS, ::writeTransfers),
+            DiagnosticFile.Section(Part.TRANSFERS) { w -> writeTransfers(w, cleaner) },
             DiagnosticFile.Section(Part.FLUX, ::writeFlux),
             DiagnosticFile.Section(Part.SETTINGS, ::writeSettings),
             DiagnosticFile.Section(Part.CRASHES) { w ->
@@ -130,10 +130,10 @@ internal class DiagnosticSections(private val app: PartageApp) {
         }
     }
 
-    private fun writeTransfers(w: (String) -> Unit) {
+    private fun writeTransfers(w: (String) -> Unit, cleaner: ReportScrubber?) {
         app.engines.transfers.value.forEach { t ->
             w("${t.network.label} · ${t.state} · ${t.doneBytes}/${t.totalBytes} o · ↓${t.downRate} ↑${t.upRate} · pairs ${t.peers} sources ${t.seeds}" +
-                (t.error?.let { " · erreur : $it" } ?: "") + " · ${t.name}")
+                (t.error?.let { " · erreur : $it" } ?: "") + " · ${cleaner?.privateToken(t.name) ?: t.name}")
         }
     }
 

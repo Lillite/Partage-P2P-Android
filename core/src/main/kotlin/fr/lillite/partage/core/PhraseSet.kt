@@ -93,8 +93,11 @@ class PhraseSet(phrases: Collection<String> = emptyList(), private val wholeWord
     private fun endsWord(text: String, j: Int): Boolean = !wholeWords || j + 1 >= text.length || !isWordChar(Character.codePointAt(text, j + 1))
 
     /** [text] with each span given to [replace] (it gets the text of the span). */
-    fun replace(text: String, replace: (String) -> String): String {
-        val spans = spans(text)
+    fun replace(text: String, replace: (String) -> String): String = replace(text, { _, _ -> true }, replace)
+
+    /** The same, only for the spans [accept] takes. */
+    fun replace(text: String, accept: (String, IntRange) -> Boolean, replace: (String) -> String): String {
+        val spans = spans(text).filter { accept(text, it) }
         if (spans.isEmpty()) return text
         val b = StringBuilder(text.length)
         var at = 0
