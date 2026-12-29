@@ -25,7 +25,7 @@ It prints `REPRODUCTIBLE` (exit code 0) or the differences (exit code 1). If the
 
 | Item | How |
 |---|---|
-| JDK | Temurin version 21.0.13.1+2, Docker image pinned by digest (`reproductible/Dockerfile`) |
+| JDK | Temurin version 25.0.5.1+2, Docker image pinned by digest (`reproductible/Dockerfile`) |
 | Ubuntu packages | frozen at a date through snapshot.ubuntu.com (each file retried up to 10 times) |
 | Android command-line tools | fixed version, checked by sha256 |
 | Gradle | wrapper version, distribution checked by its sha256 |

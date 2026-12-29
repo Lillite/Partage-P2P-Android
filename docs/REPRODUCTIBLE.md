@@ -25,7 +25,7 @@ Il affiche `REPRODUCTIBLE` (code 0) ou les différences (code 1). En cas d'écar
 
 | Élément | Comment |
 |---|---|
-| JDK | Temurin version 21.0.13.1+2, image Docker épinglée par son empreinte (`reproductible/Dockerfile`) |
+| JDK | Temurin version 25.0.5.1+2, image Docker épinglée par son empreinte (`reproductible/Dockerfile`) |
 | Paquets Ubuntu | figés à une date par snapshot.ubuntu.com (chaque fichier redemandé jusqu'à 10 fois) |
 | Outils en ligne de commande d'Android | version fixe, vérifiée par sha256 |
 | Gradle | version du wrapper, distribution vérifiée par sa somme sha256 |
