@@ -526,10 +526,9 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   reader has three flaws on packets from the network. It calls itself without limit for each
   nested list or dictionary (stack overflow measured between 5,000 and 7,000 levels, a 2,048-byte
   DHT packet holds 2,047). It panics on a truncated packet starting with `d` (for example
-  `d1:a`), which stops the engine's DHT receive loop. And it reserves the announced length of a
-  string up front without checking it: 18 bytes (`d1:a999999999999:e`) make the allocation fail
-  and **stop the whole app** (process abort, which the facade cannot catch); a number longer
-  than an i64 overflows (panic, or a wrong value accepted in the optimised build).
+  `d1:a`), which stops the engine's DHT receive loop. And it checks neither the lengths nor the
+  numbers it reads: a malformed packet can stop the whole app (process abort, which the facade
+  cannot catch) or have a wrong value accepted.
 - **Fix.** `native/bencode`: the code of bencode 0.1.16 from crates.io, without the
   rustc-serialize parts (`encode`, `Encoder`, `Decoder`), plugged in through `[patch.crates-io]`
   in `native/tunnels/Cargo.toml`. `Bencode::to_writer` writes the same bytes without the Encoder

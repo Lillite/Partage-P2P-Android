@@ -542,10 +542,9 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   chaque liste ou dictionnaire imbriqué (débordement de pile mesuré entre 5 000 et 7 000 niveaux,
   un paquet DHT de 2 048 octets en tient 2 047). Il plante (`panic!`) sur un paquet tronqué qui
   commence par `d` (par exemple `d1:a`), ce qui arrête la boucle de réception de la DHT du
-  moteur. Et il réserve d'avance la longueur annoncée d'une chaîne, sans la contrôler : 18 octets
-  (`d1:a999999999999:e`) font échouer l'allocation et **arrêtent toute l'appli** (abandon du
-  processus, que la façade ne peut pas rattraper) ; un nombre plus long qu'un i64 déborde
-  (plantage, ou valeur fausse acceptée dans la version optimisée).
+  moteur. Et il ne contrôle ni les longueurs ni les nombres qu'il lit : un paquet mal formé peut
+  arrêter toute l'appli (abandon du processus, que la façade ne peut pas rattraper) ou faire
+  accepter une valeur fausse.
 - **Correctif.** `native/bencode` : le code de bencode 0.1.16 de crates.io, sans les parties
   rustc-serialize (`encode`, `Encoder`, `Decoder`), branché par `[patch.crates-io]` dans
   `native/tunnels/Cargo.toml`. `Bencode::to_writer` écrit les mêmes octets sans l'Encoder (et
