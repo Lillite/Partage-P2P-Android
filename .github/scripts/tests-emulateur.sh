@@ -38,6 +38,9 @@ diagnostic_blocage() {
   adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|ResumedActivity|mLastPausedActivity' | head -10 || true
   adb exec-out screencap -p > emulateur/blocage.png 2>/dev/null || true
+  # L'étape où la série attendait (installation, lancement ou tests) et les piles de Gradle et d'UTP
+  # sont relevées par la veille AVANT l'arrêt de Gradle (etape-bloquee.py, #401) : après, UTP est
+  # parti et peut avoir désinstallé les APK.
   local pid
   pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r')
   echo "Processus de l'appli : ${pid:-aucun}"
@@ -46,7 +49,7 @@ diagnostic_blocage() {
     adb shell kill -3 "$pid" >/dev/null 2>&1 || true
     sleep 5
   fi
-  grep -E "TestRunner|MonitoringInstr|AndroidRuntime|ActivityManager: ANR|Espresso|ComposeTest|${pid:-xxxx}" emulateur/logcat.txt | tail -200
+  grep -E "TestRunner|MonitoringInstr|AndroidRuntime|ActivityManager: ANR|ActivityManager: Start proc|PackageManager|PackageInstaller|installd|Espresso|ComposeTest|${pid:-xxxx}" emulateur/logcat.txt | tail -200
   adb logcat -b crash -d 2>/dev/null | tail -60 || true
   echo "::endgroup::"
 }
@@ -81,6 +84,7 @@ lancer_tests() {
   # 124 : la veille a arrêté la série et a déjà écrit pourquoi (blocage ou durée maximale).
   python3 .github/scripts/veille-progression.py --journal emulateur/logcat.txt --sortie emulateur/tests.txt \
     --sans-progres "${PARTAGE_TESTS_SANS_PROGRES:-480}" --total "$reste" \
+    --avant-arret "python3 .github/scripts/etape-bloquee.py emulateur" --avant-arret-max 240 \
     -- ./gradlew "${taches[@]}"
   status=$?
   if [ "$status" -eq 124 ]; then
