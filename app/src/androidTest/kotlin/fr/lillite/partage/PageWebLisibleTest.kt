@@ -92,13 +92,15 @@ class PageWebLisibleTest {
     private var toutLu = emptyList<String>()
 
     private fun attendreLecture(quoi: String, ok: (List<String>) -> Boolean): List<String> {
-        val fin = System.currentTimeMillis() + 60_000
-        var lecture = derniereLecture()
-        while (!ok(lecture)) {
-            if (System.currentTimeMillis() > fin) throw AssertionError("$quoi : pas lu en 60 s ; dernière lecture : ${lecture.joinToString(" | ")}")
-            Thread.sleep(1_000)
-            lecture = derniereLecture()
-        }
+        var lecture = emptyList<String>()
+        // waitUntil, never a plain sleep: under this test rule, the app's screens only move on while it waits
+        runCatching {
+            compose.waitUntil(60_000) {
+                Thread.sleep(500)
+                lecture = derniereLecture()
+                ok(lecture)
+            }
+        }.onFailure { throw AssertionError("$quoi : pas lu en 60 s ; dernière lecture : ${lecture.joinToString(" | ")}", it) }
         return lecture
     }
 
