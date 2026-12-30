@@ -111,13 +111,12 @@ class Updater(private val app: PartageApp) {
             val releases = releases()
             val mine = installed()
             val wanted = app.prefs.settings.value.preReleases
-            val best = releases.filter { !it.draft && (wanted || !it.prerelease) && it.versionCode != null }
-                .maxByOrNull { it.versionCode!! }
+            val best = UpdatePolicy.newest(releases, if (wanted) null else latestStable(), wanted)
             prefs.edit { putLong("derniereVerification", System.currentTimeMillis()) }
             val asset = best?.let(::pickAsset)
             if (best == null || asset == null || best.versionCode!! <= versionCode(mine)) State.UpToDate(mine.versionName ?: "?")
             else {
-                val fixes = runCatching { fr.lillite.partage.diag.BugReport(app).fixedIn(releases.filter { it.versionCode!! > versionCode(mine) }.joinToString("\n") { it.body.orEmpty() }) }.getOrDefault(emptyList())
+                val fixes = runCatching { fr.lillite.partage.diag.BugReport(app).fixedIn(UpdatePolicy.brought(releases, best, versionCode(mine)).joinToString("\n") { it.body.orEmpty() }) }.getOrDefault(emptyList())
                 Journal.i("Mises à jour", "Nouvelle version ${best.tag} disponible (installée : ${mine.versionName})")
                 State.Available(best, asset, fixes)
             }
@@ -262,14 +261,20 @@ class Updater(private val app: PartageApp) {
     }
 
     /** The project's latest releases, newest first. */
-    private fun releases(): List<Release> {
-        val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/releases?per_page=20")
+    private fun releases(): List<Release> = json.decodeFromString(checkNotNull(github("releases?per_page=20")) { appText(R.string.uy_updater_github_repondu_http, 404) })
+
+    /** The release GitHub marks as the latest stable one; null while the project has only test versions (404). */
+    private fun latestStable(): Release? = github("releases/latest")?.let { json.decodeFromString(it) }
+
+    /** A public page of the project on GitHub's API; null when it does not exist. */
+    private fun github(path: String): String? {
+        val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/$path")
             .header("Accept", "application/vnd.github+json").header("User-Agent", "PartageP2P").build()
-        val body = fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
+        return fr.lillite.partage.search.Http.client.newCall(req).execute().use { r ->
+            if (r.code == 404) return null
             check(r.isSuccessful) { appText(R.string.uy_updater_github_repondu_http, r.code) }
             r.body.string()
         }
-        return json.decodeFromString<List<Release>>(body)
     }
 
     /** Downloads [a] into [file] and checks its SHA-256 against GitHub's; returns the expected one (null: not published). */
@@ -334,7 +339,9 @@ class Updater(private val app: PartageApp) {
         val state = states.getValue(which)
         state.value = ExtensionState.Searching
         val result = runCatching {
-            val found = releases().filter { !it.draft }.sortedByDescending { it.versionCode ?: 0 }
+            val wanted = app.prefs.settings.value.preReleases
+            val present = runCatching { app.packageManager.getPackageInfo(which.packageName, 0).longVersionCode }.getOrDefault(0L)
+            val found = UpdatePolicy.forExtension(releases(), if (wanted) null else latestStable(), wanted, present)
                 .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(which.prefix) && it.name.endsWith(".apk") }?.let { r to it } }
                 ?: error(appText(R.string.uy_updater_extension_encore_publiee, which.label))
             val (r, a) = found

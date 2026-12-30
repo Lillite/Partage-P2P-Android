@@ -81,7 +81,7 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
             name == "TRACKER_ERROR" && isNoRouteToTracker(message) ->
                 Journal.Level.DEBUG to "pas de route pour cette adresse, les autres annonces sont indiquées à part"
 
-            // DG-66: libtorrent cannot reach udp://….i2p trackers; the app announces to them itself
+            // DG-67: libtorrent cannot reach udp://….i2p trackers; the app announces to them itself
             name == "TRACKER_ERROR" && isAppAnnouncedI2pTracker((alert as? TrackerErrorAlert)?.trackerUrl().orEmpty()) ->
                 Journal.Level.DEBUG to "tracker UDP d'I2P, l'appli y annonce elle-même (son état est dans la liste des trackers)"
 
@@ -164,7 +164,7 @@ internal fun isNoRouteToTracker(message: String): Boolean =
     "skipping tracker announce (unreachable)" in message || ("[[::]:" in message && "Network is unreachable" in message)
 
 /**
- * DG-66: a udp://….i2p tracker, which libtorrent cannot reach and tries anyway; the app announces
+ * DG-67: a udp://….i2p tracker, which libtorrent cannot reach and tries anyway; the app announces
  * to it itself through I2P (I2pUdpTrackers), so libtorrent's failure says nothing about it.
  */
 internal fun isAppAnnouncedI2pTracker(url: String): Boolean = I2pUdpTracker.parseUrl(url) != null

@@ -10,7 +10,7 @@ import org.bouncycastle.crypto.util.PublicKeyFactory
 import java.math.BigInteger
 
 /**
- * DG-67: an old « M2Crypto » key of py-ipv8 (DER SubjectPublicKeyInfo on a named binary curve), only
+ * DG-68: an old « M2Crypto » key of py-ipv8 (DER SubjectPublicKeyInfo on a named binary curve), only
  * ever verified. Tribler's users sign with « curve25519 » keys ([Ipv8PublicKey]), but py-ipv8's
  * bootstrap servers still sign with one of these (scripts/tracker_service.py: generate_key("very-low"),
  * that is sect163k1): refused, their answers never introduced anyone and the walk never started.

@@ -1,0 +1,4 @@
+## 2026-12-30
+# eMule garde ses bonnes sources
+- Une source qui termine normalement notre tour n'est plus comptée en échec : elle nous garde dans sa file, et n'est plus abandonnée après une dizaine de tours
+- Le tour suivant commence sur la même connexion quand la source le donne aussitôt

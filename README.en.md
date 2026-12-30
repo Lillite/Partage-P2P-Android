@@ -88,9 +88,8 @@ gives the overview.
   `.torrent` files are downloaded with a size limit and without redirection to another protocol.
 - Private torrents respected (no tracker added, neither DHT nor PEX); private trackers for search
   only, at a pace that never overloads them.
-- Passkeys of private feeds, site accounts and web interface credentials sealed by the Android
-  Keystore (the API key of a Torznab indexer and proxy passwords are not yet:
-  [open problem](docs/PROBLEMES-OUVERTS.en.md)); no cloud backup of the app data; bug reports
+- Passkeys of private feeds, site accounts, web interface credentials, API keys of Torznab indexers
+  and proxy passwords sealed by the Android Keystore; no cloud backup of the app data; bug reports
   cleaned and sent only with your consent.
 - Every published APK carries a signed provenance attestation and a fixed signature whose
   fingerprint is given in every release.

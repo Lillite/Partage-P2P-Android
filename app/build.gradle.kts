@@ -35,7 +35,7 @@ android {
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
-        versionName = "1.0.0-alpha1"
+        versionName = providers.gradleProperty("partage.version").get()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // Relais des rapports de bug (Cloudflare Worker du mainteneur, dossier relais/) : adresse donnée par la CI
         // (variable du dépôt PARTAGE_RELAIS_URL). Vide : l'appli propose seulement le ticket pré-rempli et le partage.

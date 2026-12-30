@@ -43,11 +43,10 @@ defaults:
 jobs:
   message:
     name: Message Discord
-    # Après « Compilation et tests » : seulement main et les étiquettes v* (celles qui publient une release).
+    # Après « Compilation et tests » : seulement main (la seule branche qui publie une release).
     if: >-
       github.event_name != 'workflow_run'
       || github.event.workflow_run.head_branch == github.event.repository.default_branch
-      || startsWith(github.event.workflow_run.head_branch, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

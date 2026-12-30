@@ -6,15 +6,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 import java.io.File
 import java.nio.file.Files
 import kotlin.random.Random
 
 /**
- * The torrents of build 175, written by that build itself (its code, its libtorrent 2.1.0), opened by
- * this one: a complete one, a third of another, one paused with one file chosen, and a magnet.
+ * The torrents of builds 175 and 2308, each written by that build itself (its code, its libtorrent),
+ * opened by this one: a complete one, a third of another, one paused with one file chosen, and a magnet.
  */
-class MiseAJourBitTorrentTest {
+@RunWith(Parameterized::class)
+class MiseAJourBitTorrentTest(private val build: String) {
     private lateinit var root: File
     private lateinit var data: File
     private lateinit var dl: File
@@ -24,7 +27,7 @@ class MiseAJourBitTorrentTest {
         root = Files.createTempDirectory("btmaj").toFile()
         data = File(root, "data")
         dl = File(root, "dl")
-        File(checkNotNull(javaClass.getResource("/anciennes-versions/build-175")).toURI()).copyRecursively(data)
+        File(checkNotNull(javaClass.getResource("/anciennes-versions/build-$build")).toURI()).copyRecursively(data)
         // the download folder of that phone, at its place of today
         File(data, "resume").listFiles().orEmpty().forEach { f ->
             val text = f.readText(Charsets.ISO_8859_1)
@@ -75,7 +78,7 @@ class MiseAJourBitTorrentTest {
         assertEquals("aimant", row(MAGNET)?.name)
     }
 
-    @Test fun theTorrentsOfBuild175OpenWithoutLoss() {
+    @Test fun theTorrentsOfThatBuildOpenWithoutLoss() {
         start()
         check()
         assertTrue("an old file was judged damaged", File(data, "resume").list().orEmpty().none { it.endsWith(".bad") })
@@ -85,11 +88,15 @@ class MiseAJourBitTorrentTest {
         check()
     }
 
-    private companion object {
-        val SAVE_PATH = Regex("9:save_path\\d+:/tmp/partage-175/dl")
-        const val COMPLETE = "4a939d44f6944726ad7fea5b1192191d741893dd"
-        const val THIRD = "71b7b1f40ceb5b60350f0af436c2b78ba5b9b554"
-        const val CHOSEN = "c20da11a31f7c17ad8a33d593eb1a92c98891bf1"
-        const val MAGNET = "0123456789abcdef0123456789abcdef01234567"
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "build {0}")
+        fun builds() = listOf("175", "2308")
+
+        private val SAVE_PATH = Regex("9:save_path\\d+:/tmp/partage-\\d+/dl")
+        private const val COMPLETE = "4a939d44f6944726ad7fea5b1192191d741893dd"
+        private const val THIRD = "71b7b1f40ceb5b60350f0af436c2b78ba5b9b554"
+        private const val CHOSEN = "c20da11a31f7c17ad8a33d593eb1a92c98891bf1"
+        private const val MAGNET = "0123456789abcdef0123456789abcdef01234567"
     }
 }

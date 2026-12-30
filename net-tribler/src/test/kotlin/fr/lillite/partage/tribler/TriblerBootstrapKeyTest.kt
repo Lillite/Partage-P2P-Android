@@ -24,7 +24,7 @@ import java.net.InetSocketAddress
 import java.security.SecureRandom
 
 /**
- * DG-67: py-ipv8's bootstrap servers sign with an old M2Crypto key (tracker_service.py:
+ * DG-68: py-ipv8's bootstrap servers sign with an old M2Crypto key (tracker_service.py:
  * generate_key("very-low"), sect163k1). Their answer is read for the peer it introduces, the server
  * is never kept as a peer, and a false signature or another curve is still refused.
  */

@@ -1,0 +1,4 @@
+## 2026-12-30
+# eMule keeps its good sources
+- A source that normally ends our turn no longer counts as failed: it keeps us in its queue, and is no longer dropped after about ten turns
+- The next turn starts on the same connection when the source gives it right away

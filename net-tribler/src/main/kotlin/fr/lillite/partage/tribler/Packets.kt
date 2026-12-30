@@ -46,10 +46,10 @@ object Packets {
         return Signed(key, WireReader(packet, bodyStart, sigStart))
     }
 
-    /** DG-67: a message signed with an old M2Crypto key ([Ipv8EcPublicKey]), once its signature is checked. */
+    /** DG-68: a message signed with an old M2Crypto key ([Ipv8EcPublicKey]), once its signature is checked. */
     class EcSigned(val sender: Ipv8EcPublicKey, val body: WireReader)
 
-    /** DG-67: opens a message signed with an old M2Crypto key (py-ipv8's bootstrap servers); null otherwise. */
+    /** DG-68: opens a message signed with an old M2Crypto key (py-ipv8's bootstrap servers); null otherwise. */
     fun openEcSigned(packet: ByteArray): EcSigned? {
         val r = WireReader(packet, HEADER_LEN)
         val keyBin = runCatching { r.varlenH() }.getOrNull() ?: return null

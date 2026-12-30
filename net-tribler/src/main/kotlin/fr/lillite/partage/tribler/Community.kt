@@ -106,7 +106,7 @@ abstract class Community(
             return
         }
         val signed = Packets.openSigned(packet) ?: run {
-            // DG-67: py-ipv8's bootstrap servers still sign with an old M2Crypto key; their answer to our
+            // DG-68: py-ipv8's bootstrap servers still sign with an old M2Crypto key; their answer to our
             // request is read for the peers it introduces, and the server itself is never a peer of ours
             // only from an address we asked: the ECDSA check costs ten times an Ed25519 one
             val bootstrapAnswer = (id == Discovery.INTRO_RESPONSE || id == Discovery.NEW_INTRO_RESPONSE) && pending.containsKey(source)
@@ -187,7 +187,7 @@ abstract class Community(
         node.send(source, Packets.signed(prefix, respId, node.key, Discovery.introResponse(node.claimGlobalTime(), resp)))
     }
 
-    /** [sender] is null for a bootstrap server's answer (DG-67): read, but the server is not kept as a peer. */
+    /** [sender] is null for a bootstrap server's answer (DG-68): read, but the server is not kept as a peer. */
     private fun onIntroResponse(source: InetSocketAddress, sender: Ipv8PublicKey?, body: WireReader, newStyle: Boolean) {
         val resp = Discovery.readIntroResponse(body, newStyle)
         // only the answer to a request of ours, from the address we sent it to, with its identifier

@@ -983,8 +983,9 @@ public class PeerConnection extends Connection {
 
     @Override
     protected void onDisconnect(BaseErrorCode ec) {
-        // being queued is not a failure: the source is asked again later
-        if (ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING && ec != ErrorCode.NO_NEEDED_PARTS) failed = true;
+        // being queued is not a failure: the source is asked again later; nor is a link that ends after our turn
+        boolean endedAfterTurn = turnOver && (ec == ErrorCode.END_OF_STREAM || ec == ErrorCode.IO_EXCEPTION || ec == ErrorCode.CONNECTION_TIMEOUT);
+        if (!endedAfterTurn && ec != ErrorCode.NO_ERROR && ec != ErrorCode.QUEUE_RANKING && ec != ErrorCode.NO_NEEDED_PARTS) failed = true;
         if (availabilityCounted && transfer != null && transfer.hasPicker()) {
             transfer.getPicker().removeAvailability(remotePieces);
             availabilityCounted = false;
@@ -1336,12 +1337,32 @@ public class PeerConnection extends Connection {
     @Override
     public void onClientOutOfParts(OutOfParts value)
             throws JED2KException {
-        close(ErrorCode.OUT_OF_PARTS);
+        log.debug("{} << out of part requests", endpoint);
+        if (transfer == null) {
+            close(ErrorCode.OUT_OF_PARTS);
+            return;
+        }
+        // The normal end of a turn (eMule gives about one part at a time), not a failure: the source has
+        // put us back in its queue and tells our rank right after, on this connection. Counted as a
+        // failure, a good source came after the others, then was dropped for good after ten turns.
+        turnOver = true;
+        abortAllRequests();
+        Peer peer = getPeer();
+        if (peer != null) {
+            if (statistics().totalPayloadDownload() > 0) peer.setFailCount(0);
+            // never asked again before eMule's own delay, even when it cannot be remembered as queued
+            peer.setNextConnection(Time.currentTime() + QueuedSources.reaskAfter());
+        }
+        waitInQueue(0);
     }
+
+    /** Our turn at this source ended (OP_OUTOFPARTREQS): nothing is asked until it gives another one. */
+    private boolean turnOver = false;
 
     @Override
     public void onAcceptUpload(AcceptUpload value) throws JED2KException {
         log.debug("{} << accept upload", endpoint);
+        turnOver = false;
         queueRank = 0;
         keepAlive = false;
         lingerUntil = 0;
@@ -1473,11 +1494,18 @@ public class PeerConnection extends Connection {
     public void onQueueRanking(QueueRanking value) throws JED2KException {
         int rank = value.rank & 0xFFFF;
         log.debug("{} << queue ranking {} ", endpoint, rank);
+        waitInQueue(rank);
+    }
+
+    /** This source holds us in its queue, at [rank] (0: not told yet). */
+    private void waitInQueue(int rank) {
         queueRank = rank;
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
         int queued = session.queued.onRanking(this, transfer, rank);
         if (queued == QueuedSources.KEPT) {
             keepAlive = true;
+            // told twice at the end of a turn (OP_OUTOFPARTREQS, then the rank): the last answer rules
+            lingerUntil = 0;
             return;
         }
         if (queued == QueuedSources.QUEUED) {
@@ -1860,7 +1888,7 @@ public class PeerConnection extends Connection {
      * come, the source sat idle for a round trip (and our own turn) every 570 KB.
      */
     void requestBlocks() {
-        if (transfer == null || !transfer.hasPicker() || transferringData || downloadQueue.size() >= Constants.REQUEST_QUEUE_SIZE) return;
+        if (transfer == null || !transfer.hasPicker() || transferringData || turnOver || downloadQueue.size() >= Constants.REQUEST_QUEUE_SIZE) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
         picker.ics = session.settings.ics;

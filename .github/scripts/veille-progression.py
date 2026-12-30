@@ -27,6 +27,7 @@ Usage : veille-progression.py --journal logcat.txt --sortie tests.txt \
 import argparse
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -122,6 +123,18 @@ def arreter(proc, delai_kill):
         proc.wait()
 
 
+def avant_arret(commande, duree_max):
+    """Diagnostic de la série bloquée, pendant qu'elle vit encore ; jamais d'exception."""
+    print("::group::Où la série attendait (relevé avant l'arrêt)", flush=True)
+    try:
+        subprocess.run(shlex.split(commande), timeout=duree_max, check=False)
+    except subprocess.TimeoutExpired:
+        print(f"::warning::Le relevé avant l'arrêt a dépassé {minutes(duree_max)} : il a été arrêté.", flush=True)
+    except OSError as e:
+        print(f"::warning::Le relevé avant l'arrêt n'a pas pu être lancé ({e}).", flush=True)
+    print("::endgroup::", flush=True)
+
+
 def minutes(secondes):
     return f"{secondes / 60:g} min"
 
@@ -138,13 +151,19 @@ def principal(argv=None):
                    help="Le nombre de secondes entre deux lectures du journal.")
     p.add_argument("--delai-kill", type=float, default=60.0,
                    help="Le nombre de secondes entre SIGTERM et SIGKILL.")
+    p.add_argument("--avant-arret", default="",
+                   help="Commande de diagnostic lancée quand la série est bloquée, AVANT de l'arrêter "
+                        "(les piles de Gradle et d'UTP ne valent qu'avant l'arrêt). Durée bornée par "
+                        "--avant-arret-max ; son échec ne change rien au code rendu.")
+    p.add_argument("--avant-arret-max", type=float, default=300.0,
+                   help="Le nombre de secondes laissées à la commande --avant-arret.")
     p.add_argument("commande", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     commande = a.commande[1:] if a.commande[:1] == ["--"] else a.commande
     if not commande:
         p.error("la commande manque après --")
     # Un seuil nul, négatif ou incohérent désactiverait la veille ou la déclencherait tout de suite.
-    if a.sans_progres <= 0 or a.total <= 0 or a.intervalle <= 0 or a.delai_kill <= 0:
+    if a.sans_progres <= 0 or a.total <= 0 or a.intervalle <= 0 or a.delai_kill <= 0 or a.avant_arret_max <= 0:
         p.error("les durées doivent être positives")
     if a.sans_progres > a.total:
         p.error("--sans-progres ne peut pas dépasser --total")
@@ -192,6 +211,8 @@ def principal(argv=None):
             return proc.returncode or 1
         return proc.returncode
     print(f"::error::{raison}", flush=True)
+    if a.avant_arret:
+        avant_arret(a.avant_arret, a.avant_arret_max)
     arreter(proc, a.delai_kill)
     lecteur.join(timeout=10)
     return BLOQUE

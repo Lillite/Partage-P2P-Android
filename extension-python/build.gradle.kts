@@ -38,7 +38,7 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
-        versionName = "1.0.0-alpha1"
+        versionName = providers.gradleProperty("partage.version").get()
         // Les seuls processeurs de Python 3.15 sur Android (Chaquopy refuse les autres).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

@@ -5307,7 +5307,7 @@ class TorrentEngine(
         val h = a.handle()
         if (!h.isValid) return
         val url = a.trackerUrl()
-        // DG-66: libtorrent's own vain try at a udp://….i2p tracker, which the app announces to
+        // DG-67: libtorrent's own vain try at a udp://….i2p tracker, which the app announces to
         // itself: counted as a failure, ten of them put a working I2P tracker to rest for 6 hours
         if (isAppAnnouncedI2pTracker(url)) return
         val added = url in publicTrackers.addedTo(idOf(h)) || url in settings.automation.userTrackers

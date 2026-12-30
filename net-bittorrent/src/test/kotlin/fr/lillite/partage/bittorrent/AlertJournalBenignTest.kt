@@ -27,7 +27,7 @@ class AlertJournalBenignTest {
         assertFalse(isGoneTorrent(RuntimeException()))
     }
 
-    /** DG-66 : un tracker UDP d'I2P, que l'appli annonce elle-même, n'est jamais compté en panne par l'échec de libtorrent. */
+    /** DG-67 : un tracker UDP d'I2P, que l'appli annonce elle-même, n'est jamais compté en panne par l'échec de libtorrent. */
     @Test fun anI2pUdpTrackerIsAnnouncedByTheApp() {
         assertTrue(isAppAnnouncedI2pTracker("udp://w7tpbzncbcocrqtwwm3nezhnnsw4ozadvi2hmvzdhrqzfxfum7wa.b32.i2p:6969/a"))
         assertTrue(isAppAnnouncedI2pTracker("UDP://opentracker.dg2.i2p/announce"))

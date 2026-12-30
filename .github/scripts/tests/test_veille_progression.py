@@ -33,6 +33,35 @@ class VeilleProgression(unittest.TestCase):
             capture_output=True, text=True, timeout=60)
         return p, time.monotonic() - debut
 
+    def lancer_avec_releve(self, commande, releve, releve_max=5):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--journal", str(self.journal), "--sortie", str(self.sortie),
+             "--sans-progres", "1", "--total", "30", "--intervalle", "0.2", "--delai-kill", "2",
+             "--avant-arret", releve, "--avant-arret-max", str(releve_max), "--", "bash", "-c", commande],
+            capture_output=True, text=True, timeout=60)
+
+    def test_le_releve_tourne_avant_l_arret_pendant_que_la_serie_vit(self):
+        # #401 : les piles de Gradle et d'UTP ne valent qu'avant l'arrêt de la série.
+        temoin = self.dossier / "vivant"
+        serie = f"echo $$ > {self.dossier}/pid; sleep 30"
+        releve = f"bash -c 'kill -0 $(cat {self.dossier}/pid) && echo vivant > {temoin}'"
+        p = self.lancer_avec_releve(serie, releve)
+        self.assertEqual(p.returncode, 124, p.stdout)
+        self.assertEqual(temoin.read_text().strip(), "vivant")
+        self.assertIn("relevé avant l'arrêt", p.stdout)
+
+    def test_un_releve_trop_long_est_coupe_sans_changer_le_code(self):
+        debut = time.monotonic()
+        p = self.lancer_avec_releve("sleep 30", "sleep 20", releve_max=1)
+        self.assertEqual(p.returncode, 124, p.stdout)
+        self.assertIn("a dépassé", p.stdout)
+        self.assertLess(time.monotonic() - debut, 15)
+
+    def test_un_releve_impossible_ne_change_pas_le_code(self):
+        p = self.lancer_avec_releve("sleep 30", "/nexiste/pas")
+        self.assertEqual(p.returncode, 124, p.stdout)
+        self.assertIn("n'a pas pu être lancé", p.stdout)
+
     def test_rend_le_code_de_la_commande_et_recopie_sa_sortie(self):
         p, _ = self.lancer("echo bonjour; echo au revoir; exit 3")
         self.assertEqual(p.returncode, 3)

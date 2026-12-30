@@ -39,6 +39,27 @@ object UpdatePolicy {
     /** versionCode of the APKs of a release tag: 1000 + the CI build number (see app/build.gradle.kts). */
     fun versionCode(tag: String): Long? = Regex("build\\.(\\d+)").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { 1000 + it }
 
+    /**
+     * The release to offer: the newest one the user accepts. [latest] is the one GitHub marks as the
+     * latest stable: with several test versions a day, it soon leaves the page of recent releases,
+     * and a user of stable versions only would never hear of it (RL-35).
+     */
+    fun newest(recent: List<Updater.Release>, latest: Updater.Release?, testVersions: Boolean): Updater.Release? =
+        (recent + listOfNotNull(latest)).filter { !it.draft && (testVersions || !it.prerelease) && it.versionCode != null }
+            .maxByOrNull { it.versionCode!! }
+
+    /** The releases an update to [best] brings, from the version [installed]: their notes say what it fixes. */
+    fun brought(recent: List<Updater.Release>, best: Updater.Release, installed: Long): List<Updater.Release> =
+        (recent + best).distinctBy { it.tag }.filter { !it.draft && (it.versionCode ?: 0) in (installed + 1)..(best.versionCode ?: 0) }
+
+    /**
+     * Where to look for an extension: the versions the user accepts first, the newest first in each group.
+     * Never one older than the extension already [installed] (0: none): Android refuses to go back.
+     */
+    fun forExtension(recent: List<Updater.Release>, latest: Updater.Release?, testVersions: Boolean, installed: Long = 0): List<Updater.Release> =
+        (recent + listOfNotNull(latest)).filter { !it.draft && (it.versionCode ?: 0) >= installed }.distinctBy { it.tag }
+            .sortedWith(compareBy<Updater.Release> { !testVersions && it.prerelease }.thenByDescending { it.versionCode ?: 0 })
+
     /** Whether the version announced earlier ([tag]) is still newer than the installed one: once installed, no more check on opening. */
     fun announcedNewer(tag: String?, installed: Long): Boolean = tag?.let(::versionCode)?.let { it > installed } == true
 
