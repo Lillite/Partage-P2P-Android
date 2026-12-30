@@ -283,6 +283,7 @@ class CrashReports(private val context: Context) {
          * DG-66: Android 17 stops an app that uses more memory than the phone allows it. It says so with
          * its own reason since API 37.2, and before with REASON_OTHER and « MemoryLimiter:AnonSwap ».
          */
+        @RequiresApi(Build.VERSION_CODES.R)
         fun isMemoryLimit(reason: Int, description: String?): Boolean = reason == MEMORY_LIMITER ||
             (reason == ApplicationExitInfo.REASON_OTHER && description?.contains("MemoryLimiter") == true)
 
