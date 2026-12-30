@@ -991,9 +991,27 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * thread. Each network starts on its own: one that fails is reported and retried later,
      * and never keeps the other from starting.
      */
+    /** The networks wait while their files go to another phone (PN-5): a start asked meanwhile is noted, for its end. */
+    @Volatile private var passage: Boolean? = null
+
+    @Synchronized fun holdForPassage() {
+        passage = passage ?: started
+        stop()
+    }
+
+    private fun waitsForPassage(): Boolean {
+        if (passage == null) return false
+        passage = true
+        Journal.i("Réseaux", "Démarrage remis à la fin du passage vers l'autre téléphone")
+        return true
+    }
+
+    /** The passage ended; true when the networks ran before it, or were asked for since. */
+    @Synchronized fun releaseAfterPassage(): Boolean = (passage ?: false).also { passage = null }
+
     @Synchronized fun start() {
         startCpuLoop()
-        if (started) return
+        if (started || waitsForPassage()) return
         startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
         try {
             val s = prefs.settings.value

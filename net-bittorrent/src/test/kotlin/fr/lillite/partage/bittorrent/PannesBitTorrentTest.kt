@@ -433,6 +433,35 @@ class PannesBitTorrentTest {
         assertTrue("the user's choice", waitFor { engine!!.runs(id) && row(id)?.error == null })
     }
 
+    /** Its files copied back, « check » finds them without starting it. */
+    @Test fun aTorrentHeldWithoutItsFilesFindsThemAgain() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue("complete", waitFor { row(id)?.wantedDone == 900_000L })
+        engine!!.close()
+        File(dl, "pack").renameTo(File(root, "aside"))
+        start()
+        assertTrue("held", waitFor { row(id)?.error == Texts.get("bt.files.gone") })
+        File(root, "aside").renameTo(File(dl, "pack"))
+        engine!!.recheck(id)
+        assertTrue("found", waitFor { row(id)?.let { it.wantedDone == 900_000L && it.error == null } ?: false && !engine!!.runs(id) })
+    }
+
+    /** Extracted then deleted, an archive no longer wanted is not a missing file. */
+    @Test fun aTorrentWhoseFilesWereLetGoIsNotSaidMissing() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue("complete", waitFor { row(id)?.wantedDone == 900_000L })
+        assertTrue(engine!!.letGo(listOf("a.bin", "b.bin", "c.bin").mapTo(HashSet()) { File(dl, "pack/$it").absolutePath }))
+        File(dl, "pack").deleteRecursively()
+        engine!!.close()
+        start()
+        assertTrue(waitFor { row(id) != null })
+        assertNull(row(id)!!.error)
+    }
+
     /** One file complete, another begun, the third not yet: [folder]'s torrent as a stopped phone leaves it. */
     private fun halfDone(): Pair<String, ByteArray> {
         val bytes = missing()
@@ -462,7 +491,7 @@ class PannesBitTorrentTest {
         val placed = sent.associate { u -> u.file.path to u.file.copyTo(free(File(here, u.path))) }
         File(dl, "pack").deleteRecursively()
         data.deleteRecursively()
-        resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { if (it.exists()) free(it) else it })
+        resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { f, _ -> if (f.exists()) free(f) else f })
         start(here)
         assertTrue("progress kept", waitFor { row(id)?.let { it.wantedDone == done && it.state != TransferState.CHECKING } ?: false })
         assertEquals(here.path, row(id)!!.savePath)
@@ -481,8 +510,23 @@ class PannesBitTorrentTest {
         engine!!.stop()
         assertEquals(emptyList<Any>(), engine!!.savedUnfinishedFiles())
         val state = resumeOf(id).readBytes()
-        val moved = MovedTorrents.attach(state, emptyMap()) { File(it.path + "x") }
+        val moved = MovedTorrents.attach(state, emptyMap()) { f, _ -> File(f.path + "x") }
         assertEquals(listOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), MovedTorrents.names(moved))
-        assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { it }.contentEquals(byteArrayOf(1, 2)))
+        assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { f, _ -> f }.contentEquals(byteArrayOf(1, 2)))
+    }
+
+    /** PN-2: neither « a.bin » nor « a (1).bin » of the torrent begun, « a.bin » here: each still has its own name. */
+    @Test fun twoFilesOfATorrentNeverGetTheSameName() {
+        val dir = File(root, "ailleurs/pack").apply { mkdirs() }
+        listOf("a (1).bin", "a.bin").forEachIndexed { i, n -> File(dir, n).writeBytes(Random(i).nextBytes(50_000)) }
+        start()
+        val id = add(TorrentBuilder().path(dir).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode())
+        engine!!.stop()
+        File(dl, "pack").mkdirs()
+        File(dl, "pack/a.bin").writeText("à moi")
+        fun free(f: File, taken: (File) -> Boolean) = generateSequence(0) { it + 1 }
+            .map { n -> if (n == 0) f else File(f.parentFile, f.nameWithoutExtension + " ($n)." + f.extension) }.first { !it.exists() && !taken(it) }
+        val names = MovedTorrents.names(MovedTorrents.attach(resumeOf(id).readBytes(), emptyMap(), ::free))
+        assertEquals(setOf("pack/a (1).bin", "pack/a (2).bin"), names.toSet())
     }
 }

@@ -159,6 +159,19 @@ class PannesPassageTest {
         k.getInputStream().bufferedReader().readLine().orEmpty()
     }
 
+    /** Whoever opens connections and says nothing does not keep the other phone out. */
+    @Test fun silentConnectionsDoNotKeepThePhoneOut() {
+        server("a").use { s ->
+            val c = Handover.Client(s.offer("127.0.0.1", "move"))
+            val list = c.list()
+            val other = InetAddress.getByName("127.0.0.2")
+            val idle = List(100) { Socket(home, s.port, other, 0) }
+            assertEquals("a", c.text(list[0], 0))
+            assertTrue("others sent away at once", waitFor { runCatching { idle.last().apply { soTimeout = 1_000 }.getInputStream().read() }.getOrDefault(-1) == -1 })
+            idle.forEach { it.close() }
+        }
+    }
+
     /** The two phones rarely have the same version of the app. */
     @Test fun aPhoneWithAnEarlierVersionStillWorks() {
         val offer = Handover.Offer("192.168.1.2", 4000, "jeton", ByteArray(32) { 1 }, "move")
@@ -209,11 +222,29 @@ class PannesPassageTest {
         listOf("film.mkv", "pack/un.bin", "autre").forEach { a.waiting("x/$it", File(base, it), base).writeText("reçu") }
         assertEquals("nothing seen before the end", listOf("film.mkv"), names().filterNot { it.startsWith(Arrivals.FOLDER) })
         val placed = a.settle()
+        a.done()
         a.clear()
         assertEquals(File(base, "film (1).mkv"), placed["x/film.mkv"])
         assertEquals(listOf("autre", "film (1).mkv", "film.mkv", "pack/un.bin"), names())
         assertEquals("à moi", File(base, "film.mkv").readText())
         assertFalse(marker.exists())
+    }
+
+    /** Killed once the files are in their place but before the downloads are put back: nothing knows them, they go. */
+    @Test fun filesPlacedButNotYetUsedAreNotForgotten() {
+        File(base, "a").writeText("à moi")
+        fun placed() = Arrivals(marker).also { a ->
+            a.waiting("x", File(base, "a"), base).writeText("reçu")
+            a.settle()
+        }
+        placed()
+        assertEquals(2, base.list()!!.count { !it.startsWith(Arrivals.FOLDER) })
+        Arrivals.clean(marker)
+        assertEquals(listOf("a"), names())
+        placed().done()
+        Arrivals.clean(marker)
+        assertEquals("used from then on", listOf("a", "a (1)"), names())
+        assertEquals("à moi", File(base, "a").readText())
     }
 
     @Test fun namesLeftFree() {
@@ -231,6 +262,7 @@ class PannesPassageTest {
         val a = Arrivals(marker)
         a.waiting("p", File(base, ".x.parts"), base).writeText("reçu")
         a.settle { it.name == ".x.parts" }
+        a.done()
         a.clear()
         assertEquals("reçu", File(base, ".x.parts").readText())
         assertEquals("à moi", File(base, ".x (1).parts").readText())
@@ -259,10 +291,13 @@ class PannesPassageTest {
     @Test fun aFailureWhilePlacingTakesBackWhatWasPlaced() {
         val a = Arrivals(marker)
         a.waiting("un", File(base, "un"), base).writeText("1")
+        File(base, "fixe").writeText("à moi")
+        a.waiting("fixe", File(base, "fixe"), base).writeText("3")
         a.waiting("deux", File(dir, "ailleurs/deux"), base).writeText("2")
-        assertTrue(runCatching { a.settle() }.isFailure)
+        assertTrue(runCatching { a.settle { it.name == "fixe" } }.isFailure)
         a.clear()
-        assertEquals(emptyList<String>(), names())
+        assertEquals(listOf("fixe"), names())
+        assertEquals("its name back", "à moi", File(base, "fixe").readText())
         assertFalse(File(dir, "ailleurs/deux").exists())
     }
 

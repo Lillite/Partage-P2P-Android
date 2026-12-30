@@ -66,7 +66,7 @@ object HandoverArrival {
             arrivals.clear()
             val items = c.list()
             val total = items.sumOf { it.size }
-            checkRoom(context, engines, arrivals, items)
+            if (offer.mode != "sync") checkRoom(context, engines, arrivals, items)
             var done = 0L
             var parts = emptyMap<String, ByteArray>()
             items.forEachIndexed { i, item ->
@@ -91,9 +91,12 @@ object HandoverArrival {
                 c.finish()
                 progress.value = Handovers.Progress("Synchronisation faite dans les deux sens", total, total, finished = true)
             } else {
-                restore(attached(engines, arrivals, parts))
+                val mine = attached(engines, arrivals, parts)
+                // from here on the files received are those of the downloads put back: never deleted
+                arrivals.done()
+                restore(mine)
                 // only now: until everything is in place here, the old phone keeps its own
-                c.finish()
+                if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
             }
             offer.mode != "sync"
@@ -120,21 +123,30 @@ object HandoverArrival {
     /** The files received take their place, and the saved transfers of [parts] are attached to them. */
     private fun attached(engines: Engines, arrivals: Arrivals, parts: Map<String, ByteArray>): Map<String, ByteArray> {
         val placed = arrivals.settle(PartSuffix.SUFFIX, MovedTorrents::isPartsFile)
-        return runCatching {
-            val there = parts[Handovers.PATHS_PART]?.let { Json.decodeFromString(Handovers.PATHS, String(it)) }.orEmpty()
-            // an earlier version does not say where its files were: in the same folder as here
-            val byPath = placed.entries.associate { (name, f) -> (there[name] ?: transferTarget(engines, name)!!.second.path) to f }
-            parts.filterKeys { it != Handovers.PATHS_PART }.mapValues { (name, bytes) ->
-                val file = name.substringAfter('/')
-                when {
-                    !name.startsWith("fichiers/") -> bytes
-                    file.startsWith("bittorrent/") && MovedTorrents.isState(file.substringAfter('/')) -> MovedTorrents.attach(bytes, byPath) { Arrivals.freeName(it, PartSuffix.SUFFIX) }
-                    file.startsWith("ed2k/") && MovedDownloads.isState(file.substringAfter('/')) -> MovedDownloads.attach(bytes, byPath, Arrivals::freeName)
-                    else -> bytes
-                }
+        val there = parts[Handovers.PATHS_PART]?.let { Json.decodeFromString(Handovers.PATHS, String(it)) }.orEmpty()
+        val mine = parts - Handovers.PATHS_PART
+        // no transfer came with the settings: files copied here by other means are found where they are
+        if (placed.isEmpty()) return mine
+        // an earlier version does not say where its files were: in the same folder as here
+        val byPath = placed.entries.associate { (name, f) -> (there[name] ?: transferTarget(engines, name)!!.second.path) to f }
+        return mine.mapValues { (name, bytes) ->
+            val file = name.substringAfter('/')
+            when {
+                !name.startsWith("fichiers/") -> bytes
+                file.startsWith("bittorrent/") && MovedTorrents.isState(file.substringAfter('/')) -> MovedTorrents.attach(bytes, byPath) { f, taken -> Arrivals.freeName(f, PartSuffix.SUFFIX, taken) }
+                file.startsWith("ed2k/") && MovedDownloads.isState(file.substringAfter('/')) -> MovedDownloads.attach(bytes, byPath) { Arrivals.freeName(it) }
+                else -> bytes
             }
-        }.onFailure { placed.values.forEach(File::delete) }.getOrThrow()
+        } + folders(mine, engines.emuleFolder())
     }
+
+    /** eMule only takes back downloads kept in a folder it knows: [here], where they are, may not be the one of the old phone's settings. */
+    private fun folders(parts: Map<String, ByteArray>, here: File): Map<String, ByteArray> {
+        val known = parts[FOLDERS_PART]?.let { String(it).lines() }.orEmpty().filter { it.isNotBlank() && it != here.absolutePath }
+        return mapOf(FOLDERS_PART to (known + here.absolutePath).joinToString("\n", postfix = "\n").toByteArray())
+    }
+
+    private const val FOLDERS_PART = "fichiers/ed2k/${fr.lillite.partage.ed2k.Ed2kEngine.FOLDERS_FILE}"
 
     /** Where the file [name] of an offer goes on this phone: the download folder, and its place inside. */
     private fun transferTarget(engines: Engines, name: String): Pair<File, File>? {

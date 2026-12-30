@@ -992,6 +992,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** « Démarrer les réseaux » on the Home screen, when they are stopped. */
     fun startNetworks() {
         fr.lillite.partage.core.Journal.action("démarrer les réseaux (accueil)")
+        // asked for by the user: a passage to another phone still waiting ends
+        fr.lillite.partage.automation.Handovers.close(engines)
         runCatching { ensureRunning() }
             .onFailure { _message.value = appText(R.string.zf_mvm_impossible_demarrer_reseaux) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
     }

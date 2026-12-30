@@ -163,6 +163,9 @@ object Handover {
 
         @Volatile var closed = false; private set
 
+        /** The other device said it has everything. */
+        @Volatile var finished = false; private set
+
         /** The offer ended by itself: nobody came, or the other device went away. */
         @Volatile var expired = false; private set
 
@@ -193,14 +196,17 @@ object Handover {
             while (!closed) {
                 val s = WhileOpen.next("Passage vers un autre téléphone", { closed || socket.isClosed }) { socket.accept() } ?: break
                 active += s
-                // more than one device asks for at once: someone else on the network
-                if (closed || active.size > MAX_CONNECTIONS) {
+                if (closed || !welcome(s)) {
                     end(s)
                     continue
                 }
                 Thread { try { runCatching { s.use { serve(it) } } } finally { active -= s } }.apply { isDaemon = true }.start()
             }
         }
+
+        /** Once the other device is known, it alone; before that, no address takes every connection for itself. */
+        private fun welcome(s: Socket): Boolean = client?.let { it == s.inetAddress }
+            ?: (active.count { it.inetAddress == s.inetAddress } <= MAX_PER_ADDRESS && active.size <= MAX_CONNECTIONS)
 
         private fun end(s: Socket) {
             active -= s
@@ -238,14 +244,24 @@ object Handover {
         }
 
         private fun serve(s: Socket) {
-            s.soTimeout = 60_000
+            s.soTimeout = HEAD_MS
             val inp = BufferedInputStream(s.getInputStream())
+            // a request comes at once: what drips keeps no place
+            val slow = Thread {
+                runCatching {
+                    Thread.sleep(HEAD_MS.toLong())
+                    end(s)
+                }
+            }.apply { isDaemon = true }
+            slow.start()
             val line = readLine(inp)
             val parts = line.split(' ')
             if (parts.size < 3) return
             val (method, path) = parts[0] to parts[1]
             var len = 0L
             while (true) { val h = readLine(inp); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toLong() }
+            slow.interrupt()
+            s.soTimeout = BODY_MS
             val q = path.substringAfter('?', "").split('&').filter { it.contains('=') }.associate { val (k, v) = it.split('=', limit = 2); k to URLDecoder.decode(v, "UTF-8") }
             val route = path.substringBefore('?')
             val name = asked(method, route, q, s.inetAddress)
@@ -291,7 +307,7 @@ object Handover {
                 route == "/fin" -> {
                     out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
                     active -= s // its answer still goes out
-                    if (finish()) onFinished?.invoke()
+                    if (finish(byPeer = true)) onFinished?.invoke()
                 }
 
                 else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
@@ -303,9 +319,10 @@ object Handover {
         }
 
         /** Ends the offer and what it was sending; true for the one call that ended it. */
-        private fun finish(): Boolean {
+        private fun finish(byPeer: Boolean = false): Boolean {
             synchronized(this) {
                 if (closed) return false
+                finished = byPeer
                 closed = true
             }
             runCatching { socket.close() }
@@ -316,7 +333,10 @@ object Handover {
         override fun close() { finish() }
     }
 
-    private const val MAX_CONNECTIONS = 32
+    private const val MAX_CONNECTIONS = 64
+    private const val MAX_PER_ADDRESS = 8
+    private const val HEAD_MS = 10_000
+    private const val BODY_MS = 60_000
 
     private fun readLine(inp: InputStream): String {
         val sb = StringBuilder()
@@ -387,6 +407,6 @@ object Handover {
         }
     }
 
-    private const val FINISH_TRIES = 3
-    private const val FINISH_PAUSE_MS = 500L
+    private const val FINISH_TRIES = 10
+    private const val FINISH_PAUSE_MS = 1_000L
 }

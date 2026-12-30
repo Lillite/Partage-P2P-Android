@@ -37,9 +37,12 @@ class PassageTelephoneTest {
     /** PN-5: the code closed before the end, the old phone's downloads go on. */
     @Test fun theOldPhoneStartsItsNetworksAgain() {
         if (!app.engines.started) app.engines.start()
-        val link = Handovers.offer(app, app.engines, app.prefs, "move", withTransfers = true, at = home)
+        val link = Handovers.offer(app, app.engines, app.prefs, "move", withTransfers = true, at = home)!!
         assertFalse(app.engines.started)
         assertTrue(Handovers.offering)
+        // the app comes back to the screen meanwhile: the files being sent still do not change
+        app.engines.start()
+        assertFalse(app.engines.started)
         // the other phone came, then went away
         assertTrue(Handover.Client(Handover.Offer.parse(link)!!).list().any { it.name == "sauvegarde" })
         Handovers.close(app.engines)

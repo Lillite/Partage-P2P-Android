@@ -8,7 +8,7 @@ import java.io.IOException
  * The files another phone sends (PN-2, PN-12). They wait in a hidden folder beside the downloads
  * until everything arrived, then take their place: one of this phone with the same name stays, the
  * one that arrived gets « (1) ». Nothing of a passage that did not end stays on the phone, even
- * when the app was killed: [marker] keeps the folders to delete.
+ * when the app was killed: [marker] keeps what to delete, until [done].
  */
 class Arrivals(private val marker: File, private val freeBytes: (File) -> Long = File::getUsableSpace) {
     /** One file received: [waiting] here, wanted at [target] (inside [base]). */
@@ -31,9 +31,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
     fun waiting(name: String, target: File, base: File): File {
         val dir = folders.getOrPut(base) {
             File(base, FOLDER + java.util.UUID.randomUUID()).also { d ->
-                // known before it exists: a kill never leaves it forgotten
-                marker.parentFile?.mkdirs()
-                marker.appendText(d.absolutePath + "\n")
+                note(d)
                 if (!d.mkdirs()) throw IOException(Texts.get("handover.noFolder", d.path))
             }
         }
@@ -47,22 +45,32 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
      */
     fun settle(unfinishedSuffix: String = "", keepsItsName: (File) -> Boolean = { false }): Map<String, File> {
         val placed = LinkedHashMap<String, File>()
+        val aside = ArrayList<Pair<File, File>>()
         try {
-            arrived.forEach { place(it, unfinishedSuffix, keepsItsName(it.target), placed) }
+            arrived.forEach { place(it, unfinishedSuffix, keepsItsName(it.target), placed, aside) }
         } catch (e: IOException) {
             placed.values.forEach { it.delete() }
+            // no longer to delete: a file of this phone may take its name back
+            done()
+            aside.forEach { (here, name) -> here.renameTo(name) }
             throw e
         }
         return placed
     }
 
-    private fun place(a: Arrived, unfinishedSuffix: String, fixed: Boolean, placed: MutableMap<String, File>) {
+    private fun place(a: Arrived, unfinishedSuffix: String, fixed: Boolean, placed: MutableMap<String, File>, aside: MutableList<Pair<File, File>>) {
         a.target.parentFile?.mkdirs()
         checkInside(a.target, a.base)
         val to = if (fixed) a.target else claim(a.target, unfinishedSuffix).also { placed[a.name] = it }
         // checked on the name really used too, once it exists
         checkInside(to, a.base)
-        if (fixed && to.exists()) move(to, freeName(to))
+        if (fixed) {
+            if (to.exists()) freeName(to).let {
+                move(to, it)
+                aside += it to to
+            }
+            note(to)
+        }
         move(a.waiting, to)
         placed[a.name] = to
     }
@@ -77,7 +85,24 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
 
     /** A free name taken at once, by an empty file: a download of this phone may be running beside. */
     private fun claim(target: File, unfinishedSuffix: String): File {
-        while (true) freeName(target, unfinishedSuffix).let { if (it.createNewFile()) return it }
+        while (true) {
+            val to = freeName(target, unfinishedSuffix)
+            note(to)
+            if (to.createNewFile()) return to
+            // taken in between: that file is not ours
+            marker.writeText(marker.readLines().dropLast(1).joinToString("") { it + "\n" })
+        }
+    }
+
+    /** Known before it exists: a kill never leaves it forgotten. */
+    private fun note(f: File) {
+        marker.parentFile?.mkdirs()
+        marker.appendText(f.absolutePath + "\n")
+    }
+
+    /** The files placed belong to the downloads of this phone from now on. */
+    fun done() {
+        marker.writeText(folders.values.joinToString("") { it.absolutePath + "\n" })
     }
 
     /** Deletes what still waits. */
@@ -92,24 +117,26 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
         /** Deletes what a passage left behind, here or before the app was killed. */
         @Synchronized fun clean(marker: File) {
             if (!marker.isFile) return
-            val left = marker.readLines().filter { it.isNotBlank() }.map(::File)
-                // only a folder made by [waiting], whatever the file says
-                .filterNot { d -> !d.name.startsWith(FOLDER) || !d.exists() || d.deleteRecursively() }
+            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filterNot { f ->
+                // a card taken out: later
+                f.parentFile?.exists() == true && (!f.exists() || (if (f.isDirectory) f.name.startsWith(FOLDER) && f.deleteRecursively() else f.delete()))
+            }
             if (left.isEmpty()) marker.delete()
         }
 
         /**
          * [target], or « name (1).ext » when a file has that name. A file still marked unfinished by
          * [unfinishedSuffix] loses that mark once complete: its name without it must be free too.
+         * [taken] tells other names already promised.
          */
-        fun freeName(target: File, unfinishedSuffix: String = ""): File {
+        fun freeName(target: File, unfinishedSuffix: String = "", taken: (File) -> Boolean = { false }): File {
             val mark = if (unfinishedSuffix.isNotEmpty() && target.name.endsWith(unfinishedSuffix)) unfinishedSuffix else ""
             val whole = target.name.removeSuffix(mark)
             val dot = whole.lastIndexOf('.').takeIf { it > 0 } ?: whole.length
             return generateSequence(0) { it + 1 }
                 .map { n -> if (n == 0) whole else whole.substring(0, dot) + " ($n)" + whole.substring(dot) }
                 .map { name -> File(target.parentFile, name + mark) to File(target.parentFile, name) }
-                .first { (a, b) -> !a.exists() && !b.exists() }.first
+                .first { (a, b) -> !a.exists() && !b.exists() && !taken(a) }.first
         }
     }
 }

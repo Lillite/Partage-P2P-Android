@@ -236,7 +236,7 @@ class Ed2kEngine(
             if (old.absolutePath != v.absolutePath) rememberFolder(old)
             scope.launch(Dispatchers.IO) { runCatching { shared.rescan() } }
         }
-    private val foldersFile = File(dataDir, "dossiers-precedents.txt")
+    private val foldersFile = File(dataDir, FOLDERS_FILE)
 
     /** Free bytes where a folder is (replaced by tests). */
     @Volatile internal var freeSpaceOf: (File) -> Long = { it.usableSpace }
@@ -3868,6 +3868,9 @@ class Ed2kEngine(
     }
 
     companion object {
+        /** Folders that may hold downloads of ours, one a line. */
+        const val FOLDERS_FILE = "dossiers-precedents.txt"
+
         /** Waits before each new try after a write error, the last one for all that follow. */
         private val WRITE_RETRY_MS = longArrayOf(30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 30 * 60_000)
         private const val WRITE_ERROR_FORGOTTEN_MS = 10 * 60_000L

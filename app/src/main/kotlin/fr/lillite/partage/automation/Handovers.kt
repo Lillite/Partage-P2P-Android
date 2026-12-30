@@ -42,8 +42,8 @@ object Handovers {
     /** A code is shown and can still be used. */
     val offering: Boolean get() = server?.closed == false
 
-    /** The networks this phone stopped to offer its transfers: started again if the passage does not end (PN-5). */
-    private var stoppedToOffer = false
+    /** Counts the times the user closed the page or the code: an offer still being prepared then is of no use. */
+    private val closings = java.util.concurrent.atomic.AtomicInteger()
 
     /** A « partagep2p://passage » link opened from the camera: shown on the page, used only on confirmation. */
     val pendingLink = MutableStateFlow<String?>(null)
@@ -71,36 +71,47 @@ object Handovers {
     /** Files of the transfers in progress, by name in the offer → file on this phone. The networks are stopped: read from what they saved. */
     private fun transferFiles(engines: Engines): Map<String, File> {
         val out = LinkedHashMap<String, File>()
-        fun add(kind: String, folder: File, file: File, path: String) {
-            val inside = file.canonicalPath.takeIf { it.startsWith(folder.path + File.separator) }?.removePrefix(folder.path + File.separator)
-            // a file kept in another folder goes under its own name, in a folder of its own if it is taken
-            val name = generateSequence(1) { it + 1 }.map { "transferts/$kind/" + (if (it == 1) "" else "$it/") + (inside ?: path) }
-                .first { out[it] == null || out[it] == file }
-            out[name] = file
+
+        // the files of one download stay together: libtorrent looks for some of them beside the others
+        fun add(kind: String, folder: File, files: List<Pair<File, String>>) {
+            val inside = files.associate { (f, _) -> f to f.canonicalPath.takeIf { it.startsWith(folder.path + File.separator) }?.removePrefix(folder.path + File.separator) }
+            // those kept in another folder go under their own names, in a folder of their own if one is taken
+            val names = generateSequence(1) { it + 1 }.map { n ->
+                files.associate { (f, path) -> "transferts/$kind/" + (inside[f] ?: if (n == 1) path else "$n/$path") to f }
+            }.first { all -> all.all { (name, f) -> out[name] == null || out[name] == f } }
+            out += names
         }
         val bt = engines.btFolder().canonicalFile
         runCatching { engines.torrent.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Torrents en cours illisibles", it) }
-            .getOrDefault(emptyList()).forEach { add("bt", bt, it.file, it.path) }
+            .getOrDefault(emptyList()).groupBy { it.torrent }.values.forEach { files -> add("bt", bt, files.map { it.file to it.path }) }
         val em = engines.emuleFolder().canonicalFile
         runCatching { engines.ed2k.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Téléchargements eMule en cours illisibles", it) }
-            .getOrDefault(emptySet()).forEach { add("ed2k", em, it, it.name) }
+            .getOrDefault(emptySet()).forEach { add("ed2k", em, listOf(it to it.name)) }
         return out
     }
 
-    /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link. */
-    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, at: java.net.InetAddress? = localAddress(context)): String = synchronized(networks) {
-        server?.close()
-        server = null
-        // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
-        val stops = mode == "move" && withTransfers && at != null
-        if (stops) {
-            stoppedToOffer = stoppedToOffer || engines.started
-            runCatching { engines.stop() }
-        }
-        try {
-            open(context, engines, prefs, mode, stops, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
-        } finally {
-            if (server == null || !stops) startAgain(engines)
+    /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link, null when it was closed meanwhile. */
+    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, at: java.net.InetAddress? = localAddress(context)): String? {
+        val before = closings.get()
+        return synchronized(networks) {
+            server?.close()
+            server = null
+            // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
+            val stops = mode == "move" && withTransfers && at != null
+            if (stops) runCatching { engines.holdForPassage() }
+            var link: String? = null
+            try {
+                link = open(context, engines, prefs, mode, stops, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
+                if (closings.get() != before) link = null
+            } finally {
+                if (link == null) {
+                    server?.close()
+                    server = null
+                    current.value = null
+                }
+                if (link == null || !stops) startAgain(engines)
+            }
+            link
         }
     }
 
@@ -127,41 +138,47 @@ object Handovers {
         s.onSent = { n, _ -> current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong()) }
         s.onFinished = {
             current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
-            // its transfers go on over there: they stay stopped here
+            // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
-                stoppedToOffer = false
-                if (server === s) server = null
+                if (server === s) {
+                    server = null
+                    engines.releaseAfterPassage()
+                }
             }
         }
         s.onExpired = {
             Journal.i(TAG, "Offre fermée : plus aucun signe de l'autre appareil")
             current.value = Progress(appText(R.string.panne_passage_expire), finished = true)
-            if (server === s) close(engines)
+            if (server === s) end(engines)
         }
         current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
     }
 
-    /** Ends the offer; when nothing passed, this phone's networks start again (PN-5). */
+    /** The user closes the offer; when nothing passed, this phone's networks start again (PN-5). */
     fun close(engines: Engines) {
-        val ended = server
-        if (ended?.closed == false) current.value = null
-        ended?.close()
+        closings.incrementAndGet()
+        end(engines)
+    }
+
+    private fun end(engines: Engines) {
+        val ended = server ?: return
+        if (!ended.closed) current.value = null
+        ended.close()
         scope.launch {
             synchronized(networks) {
                 // a new offer may have been opened since
                 if (server !== ended) return@launch
                 server = null
-                startAgain(engines)
+                if (ended.finished) engines.releaseAfterPassage() else startAgain(engines)
             }
         }
     }
 
     /** Under [networks]. */
     private fun startAgain(engines: Engines) {
-        if (!stoppedToOffer) return
-        stoppedToOffer = false
+        if (!engines.releaseAfterPassage()) return
         Journal.i(TAG, "Passage non terminé : les réseaux de ce téléphone repartent")
         runCatching { engines.start() }.onFailure { Journal.e(TAG, "Redémarrage des réseaux", it) }
     }
