@@ -654,7 +654,7 @@ def cmd_ordre(a) -> int:
         # RL-5 : copie complète avant toute modification, pour pouvoir tout remettre à l'identique.
         Path(a.sauvegarde).write_text(json.dumps(releases, ensure_ascii=False, indent=1), encoding="utf-8")
     if a.corriger and not a.essai and plan and os.environ.get("GITHUB_ACTIONS") != "true" and not a.hors_actions:
-        # Avec un jeton personnel, créer une étiquette v* relancerait build.yml : seulement depuis Actions.
+        # Avec un jeton personnel, rien d'autre que ce robot ne doit poser d'étiquette : seulement depuis Actions.
         resume("::error::Renommage refusé hors de GitHub Actions (--hors-actions pour forcer, en connaissance de cause)")
         return 1
     echecs, refus = 0, 0

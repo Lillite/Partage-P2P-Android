@@ -116,7 +116,7 @@ class Updater(private val app: PartageApp) {
             val asset = best?.let(::pickAsset)
             if (best == null || asset == null || best.versionCode!! <= versionCode(mine)) State.UpToDate(mine.versionName ?: "?")
             else {
-                val fixes = runCatching { fr.lillite.partage.diag.BugReport(app).fixedIn(releases.filter { (it.versionCode ?: 0) > versionCode(mine) }.joinToString("\n") { it.body.orEmpty() }) }.getOrDefault(emptyList())
+                val fixes = runCatching { fr.lillite.partage.diag.BugReport(app).fixedIn(UpdatePolicy.brought(releases, best, versionCode(mine)).joinToString("\n") { it.body.orEmpty() }) }.getOrDefault(emptyList())
                 Journal.i("Mises à jour", "Nouvelle version ${best.tag} disponible (installée : ${mine.versionName})")
                 State.Available(best, asset, fixes)
             }
@@ -340,7 +340,8 @@ class Updater(private val app: PartageApp) {
         state.value = ExtensionState.Searching
         val result = runCatching {
             val wanted = app.prefs.settings.value.preReleases
-            val found = UpdatePolicy.forExtension(releases(), if (wanted) null else latestStable(), wanted)
+            val present = runCatching { app.packageManager.getPackageInfo(which.packageName, 0).longVersionCode }.getOrDefault(0L)
+            val found = UpdatePolicy.forExtension(releases(), if (wanted) null else latestStable(), wanted, present)
                 .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(which.prefix) && it.name.endsWith(".apk") }?.let { r to it } }
                 ?: error(appText(R.string.uy_updater_extension_encore_publiee, which.label))
             val (r, a) = found

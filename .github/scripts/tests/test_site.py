@@ -727,6 +727,13 @@ class SiteTest(unittest.TestCase):
         finally:
             (racine / "docs" / "SEUL.md").unlink()
 
+    def test_si12_la_version_finale_reste_proposee_apres_une_pre_version(self):
+        racine = self.site.racine
+        finale = dict(RELEASES[1], tag_name="v1.0.0-build.02400", prerelease=False)
+        for releases, attendue in (([RELEASES[0], finale], finale), (RELEASES, RELEASES[0]), ([], None)):
+            site = S.Site(racine, self.site.sortie, "Lillite/Partage-P2P-Android", S.ADRESSE_DEFAUT, None, releases, PULLS, {})
+            self.assertEqual(site.derniere_release(), attendue)
+
     def test_si47_notes_lourdes_coupees_et_liens_surs(self):
         lourd = "## Nouveautés\n" + "".join(f"- Ligne {i} avec du texte pour remplir la note de version\n" for i in range(6000))
         corps = "[doc](docs/SITE.md) ![badge](https://img.example/b.svg)\n" + lourd

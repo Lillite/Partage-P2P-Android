@@ -25,7 +25,7 @@ defaults:
 jobs:
   publier:
     name: Contrôles, puis publication
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    # Un autre compte ou une autre branche : refus expliqué (première étape), pas un saut silencieux.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -37,6 +37,11 @@ jobs:
       CONFIRMER: ${{ inputs.confirmer }}
       ETIQUETTE: ${{ inputs.etiquette }}
     steps:
+      - name: Seulement le propriétaire, seulement main
+        if: github.ref != 'refs/heads/main' || github.actor != github.repository_owner || github.triggering_actor != github.repository_owner
+        run: |
+          echo "::error::Ce bouton ne répond qu'au compte propriétaire du dépôt ($GITHUB_REPOSITORY_OWNER), depuis la branche main."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

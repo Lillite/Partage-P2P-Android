@@ -66,7 +66,7 @@ jobs:
           # branche tableaux (une vitrine ou un tableau neuf est donc publié même appelé par cron). La
           # publication de chaque heure ne refait rien s'il est inchangé, pour ne pas occuper la
           # file de Pages devant les publications des tableaux (interop, performances, reproductible).
-          etat=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name // ""' || echo "?$RANDOM"
+          etat=$( { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[0].tag_name // "", (.[] | select(.prerelease | not) | .tag_name)]' || echo "?$RANDOM"
                     gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '[.[] | [.number, .title, .draft, .head.repo.full_name]]' || echo "?$RANDOM"
                     git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/tableaux || echo "?$RANDOM"
                     echo "$GITHUB_SHA"; } | sha256sum | cut -c1-64)
@@ -140,6 +140,10 @@ jobs:
         # Une API injoignable ne bloque pas le site : les pages renvoient alors vers GitHub (SI-24).
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json || echo '[]' > releases.json
+          # La version finale reste proposée même quand 100 pré-versions plus récentes la cachent (404 : aucune encore).
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > finale.json 2>/dev/null; then
+            jq -s '.[1] as $f | .[0] + (if any(.[0][]; .id == $f.id) then [] else [$f] end)' releases.json finale.json > toutes.json && mv toutes.json releases.json
+          fi
           gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json || echo 'null' > pulls.json
       - name: Site du projet (cahier SI) et contrôles
         env:

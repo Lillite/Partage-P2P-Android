@@ -149,7 +149,7 @@ class CrashReports(private val context: Context) {
         infos.maxByOrNull { it.timestamp }?.let { i ->
             if (isMemoryLimit(i.reason, i.description)) {
                 // DG-66: not the battery settings: the advice of a stop from outside would mislead.
-                fr.lillite.partage.core.Journal.anomaly("limite de mémoire d'Android", "appli", "Android a arrêté l'appli : elle dépassait la mémoire permise (${i.description ?: i.reason}) · PSS ${i.pss} Kio · RSS ${i.rss} Kio")
+                if (!firstStart) fr.lillite.partage.core.Journal.anomaly("limite de mémoire d'Android", "appli", "Android a arrêté l'appli : elle dépassait la mémoire permise (${i.description ?: i.reason}) · PSS ${i.pss} Kio · RSS ${i.rss} Kio")
                 return@let
             }
             val killed = i.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||

@@ -1,9 +1,15 @@
 """Publication de la version finale (RL-32 à RL-34) : publier_version.py, publier-version.yml, build.yml."""
+import hashlib
+import io
+import json
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 ICI = pathlib.Path(__file__).resolve().parent
 RACINE = ICI.parent.parent
@@ -113,6 +119,58 @@ class Controles(unittest.TestCase):
         self.assertEqual(P.champs(release()), {"name": "Partage P2P 1.0.0", "prerelease": "false", "make_latest": "true"})
 
 
+    def test_RL33_jamais_en_arriere(self):
+        finale = release("v1.0.1-build.02500", prerelease=False)
+        self.assertIsNone(P.defaut_ordre(TAG, [release(), release("v0.3.3", prerelease=False)]))
+        self.assertIsNone(P.defaut_ordre("v1.0.2-build.02600", [finale]))
+        self.assertIsNone(P.defaut_ordre("v1.0.10-build.02600", [release("v1.0.9-build.02550", prerelease=False)]))
+        for tag in (TAG, "v1.0.2-build.02500", "v1.0.1-build.02600", "v1.0.0-build.02600"):
+            self.assertTrue(P.defaut_ordre(tag, [finale]), tag)
+
+    def test_RL33_verifier_de_bout_en_bout(self):
+        """verifier() avec de vrais fichiers et un faux GitHub : tout bon, puis chaque panne refusée."""
+        with tempfile.TemporaryDirectory() as d:
+            r = release()
+            for a in r["assets"]:
+                (pathlib.Path(d) / a["name"]).write_bytes(a["name"].encode())
+                a["digest"] = "sha256:" + hashlib.sha256(a["name"].encode()).hexdigest()
+            comparaison = {"status": "ahead"}
+
+            def gh(chemin, *_):
+                return json.dumps({"sha": "c" * 40} if "/commits/" in chemin else comparaison)
+
+            def pages(chemin, cle=None):
+                return runs() if cle else [r]
+
+            def lancer(cmd, **_):
+                texte = "package: name='x' versionCode='3400' versionName='1.0.0+build.2400'\n"
+                return subprocess.CompletedProcess(cmd, attestation if cmd[0] == "gh" else 0, texte)
+
+            attestation, certificat = 0, (True, [P.cle_attendue()], False)
+            with mock.patch.multiple(P, gh=gh, pages=pages, outil=lambda n: n, certificats=lambda _: certificat), \
+                    mock.patch.object(P.subprocess, "run", lancer), redirect_stdout(io.StringIO()):
+                self.assertEqual(P.verifier(r, d, "x/y"), [])
+                comparaison["status"] = "diverged"
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
+                comparaison["status"] = "identical"
+                attestation = 1
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 10)
+                attestation, certificat = 0, (True, ["f" * 64], False)  # une autre clé que celle des téléphones
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 10)
+                certificat = (True, [P.cle_attendue()], False)
+                (pathlib.Path(d) / r["assets"][0]["name"]).write_bytes(b"autre")
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
+
+    def test_RL33_le_refus_est_visible(self):
+        """Le workflow capture stdout (l'étiquette) : la raison d'un refus doit sortir sur stderr."""
+        sortie, erreurs = io.StringIO(), io.StringIO()
+        with mock.patch.object(P, "pages", return_value=[]), mock.patch.dict("os.environ", GITHUB_REPOSITORY="x/y"), \
+                redirect_stdout(sortie), redirect_stderr(erreurs):
+            self.assertEqual(P.main(["choisir", "--sortie", "/dev/null"]), 1)
+        self.assertEqual(sortie.getvalue(), "")
+        self.assertIn("::error::aucune candidate", erreurs.getvalue())
+
+
 class Flux(unittest.TestCase):
     bouton = (RACINE / ".github/workflows/publier-version.yml").read_text(encoding="utf-8")
     build = (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8")
@@ -120,7 +178,9 @@ class Flux(unittest.TestCase):
     def test_RL33_le_bouton_seulement_a_la_main_par_le_proprietaire(self):
         on = self.bouton.split("\non:\n")[1].split("\npermissions:")[0]
         self.assertEqual(re.findall(r"^  (\w+):", on, re.M), ["workflow_dispatch"])
-        self.assertIn("github.actor == github.repository_owner && github.triggering_actor == github.repository_owner", self.bouton)
+        premiere = self.bouton.split("    steps:\n")[1].split("      - uses:")[0]
+        self.assertIn("if: github.ref != 'refs/heads/main' || github.actor != github.repository_owner || github.triggering_actor != github.repository_owner", premiere)
+        self.assertIn("exit 1", premiere)
         # Sans confirmation : essai. Les contrôles passent avant la publication, jamais tolérés en échec.
         etapes = self.bouton.split("      - name: ")
         noms = [e.split("\n")[0] for e in etapes]
@@ -133,7 +193,9 @@ class Flux(unittest.TestCase):
     def test_RL33_une_etiquette_ne_publie_plus_rien(self):
         push = self.build.split("\n  push:\n")[1].split("\n  pull_request:")[0]
         self.assertNotRegex(push, r"(?m)^    tags")
-        self.assertIn("github.ref == 'refs/heads/main'", self.build.split("\n  release:\n")[1].split("runs-on")[0])
+        condition = next(l for l in self.build.split("\n  release:\n")[1].splitlines() if l.startswith("    if: "))
+        self.assertIn(") && github.ref == 'refs/heads/main') && ", condition)
+        self.assertNotIn("refs/tags", condition)
 
     def test_RL34_les_notes_disent_ce_qui_est_publie(self):
         self.assertIn("${genre} depuis", self.build)

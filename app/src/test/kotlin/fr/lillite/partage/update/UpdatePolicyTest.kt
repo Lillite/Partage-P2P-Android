@@ -112,6 +112,14 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.newest(listOf(rel("v0.3.3", pre = false)), null, testVersions = false))
     }
 
+    /** Only what this update brings: neither a newer test version, nor what is already installed. */
+    @Test fun fixesReadFromTheVersionsBrought() {
+        val stable = rel("v1.0.1-build.02500", pre = false)
+        val recent = listOf(rel("v1.1.0-alpha1-build.02510"), rel("v1.0.1-build.02499"), rel("v1.0.0-build.02400"))
+        assertEquals(listOf("v1.0.1-build.02499", stable.tag), UpdatePolicy.brought(recent, stable, 3400).map { it.tag })
+        assertEquals(1, UpdatePolicy.brought(listOf(stable), stable, 3400).size)
+    }
+
     @Test fun extensionTakenFromTheVersionsTheUserAcceptsFirst() {
         val stable = rel("v1.0.0-build.02400", pre = false)
         val recent = listOf(rel("v1.1.0-alpha1-build.02410"), rel("v1.0.0-alpha1-build.02300"), stable)
@@ -119,6 +127,8 @@ class UpdatePolicyTest {
         assertEquals("v1.1.0-alpha1-build.02410", UpdatePolicy.forExtension(recent, null, testVersions = true).first().tag)
         // Never left without one: the test versions come after.
         assertEquals(3, UpdatePolicy.forExtension(recent, stable, testVersions = false).size)
+        // An extension newer than the stable version is never replaced by an older one: Android would refuse it.
+        assertEquals(listOf("v1.1.0-alpha1-build.02410"), UpdatePolicy.forExtension(recent, stable, testVersions = false, installed = 3410).map { it.tag })
     }
 
     @Test fun installOnlyWhenReadyAndAllowed() {

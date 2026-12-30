@@ -291,7 +291,8 @@ class Site:
 
     # ------------------------------------------------------------------ données vivantes
     def derniere_release(self) -> dict | None:
-        return self.releases[0] if self.releases else None
+        """Celle à télécharger : la version finale la plus récente dès qu'il y en a une, sinon la dernière pré-version."""
+        return next((r for r in self.releases if not r.get("prerelease") and not r.get("draft")), self.releases[0] if self.releases else None)
 
     def chiffres(self) -> dict:
         """SI-13 : chiffres calculés, jamais écrits à la main ; absents s'ils sont introuvables."""

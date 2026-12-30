@@ -88,9 +88,10 @@ def defauts_robots(runs: list) -> list:
         # Un robot obligatoire sauté n'a rien vérifié : pas vert ici, contrairement au verdict d'une PR.
         verts = {"success"} if nom in OBLIGATOIRES else verdict.VERTS
         if x["status"] != "completed":
-            out.append(f"robot pas encore fini : {nom}")
+            out.append(f"robot pas encore fini : {nom} (attendre, sans rien fusionner sur main)")
         elif x["conclusion"] not in verts:
-            out.append(f"robot pas vert ({x['conclusion']}) : {nom}")
+            relance = " ; une fusion l'a coupé : « Re-run » sur cette exécution, main au repos" if x["conclusion"] == "cancelled" else ""
+            out.append(f"robot pas vert ({x['conclusion']}) : {nom}{relance}")
     return out
 
 
@@ -110,13 +111,30 @@ def defauts_apk(nom: str, texte: str, tag: str) -> list:
     return out
 
 
+def defaut_ordre(tag: str, toutes: list):
+    """Jamais en arrière : la mise à jour intégrée ne redescend pas, et « Latest » ne doit pas non plus."""
+    finales = [lire_etiquette(r.get("tag_name")) for r in toutes if not r.get("prerelease") and not r.get("draft")]
+    version, build = lire_etiquette(tag)
+    for v, b in filter(None, finales):
+        if b >= build or [int(x) for x in v.split(".")] >= [int(x) for x in version.split(".")]:
+            return f"la version finale {v} (build {b}) est déjà publiée : celle-ci n'est pas plus récente"
+    return None
+
+
+def cle_attendue() -> str:
+    """Le certificat de l'appli, celui que tous les téléphones ont déjà (docs/REPRODUCTIBLE.md)."""
+    with open(os.path.join(ICI, "..", "..", "docs", "REPRODUCTIBLE.md"), encoding="utf-8") as f:
+        return re.search(r"AllowedAPKSigningKeys: ([0-9a-f]{64})", f.read()).group(1)
+
+
 def defaut_empreinte(asset: dict, sha256: str):
     attendu = asset.get("digest") or ""
     return None if attendu == f"sha256:{sha256}" else f"{asset['name']} : empreinte différente de celle publiée par GitHub"
 
 
 def gh(chemin: str, *args) -> str:
-    return subprocess.run(["gh", "api", chemin, *args], capture_output=True, text=True, check=True).stdout
+    # Les erreurs de gh restent visibles dans le journal (stderr non capturé).
+    return subprocess.run(["gh", "api", chemin, *args], stdout=subprocess.PIPE, text=True, check=True).stdout
 
 
 def pages(chemin: str, cle: str | None = None) -> list:
@@ -150,8 +168,12 @@ def verifier(r: dict, dossier: str, depot: str) -> list:
     sha = json.loads(gh(f"repos/{depot}/commits/{tag}"))["sha"]
     if json.loads(gh(f"repos/{depot}/compare/{sha}...main"))["status"] not in ("ahead", "identical"):
         out.append(f"le commit {sha[:7]} n'est pas dans main")
+    arriere = defaut_ordre(tag, pages(f"repos/{depot}/releases"))
+    if arriere:
+        out.append(arriere)
+    if not os.path.exists(os.path.join(ICI, "..", "..", "docs", "versions", f"{tag}.md")):
+        print(f"::warning::docs/versions/{tag}.md n'existe pas : les notes de la version finale ne décriraient que sa dernière fusion.")
     out += defauts_robots(pages(f"repos/{depot}/actions/runs?head_sha={sha}&event=push", "workflow_runs"))
-    cles = set()
     for a in r["assets"]:
         nom = a["name"]
         if not nom.endswith(".apk"):
@@ -162,16 +184,13 @@ def verifier(r: dict, dossier: str, depot: str) -> list:
         if ecart:
             out.append(ecart)
         ok, certs, debogage = certificats(chemin)
-        if not ok or not certs or debogage:
+        if not ok or debogage or certs != [cle_attendue()]:
             out.append(f"{nom} : pas signé avec la clé de l'appli")
-        cles.update(certs)
         if not nom.endswith("-debug.apk"):
             texte = subprocess.run([outil("aapt2"), "dump", "badging", chemin], capture_output=True, text=True, check=False).stdout
             out += defauts_apk(nom, texte, tag)
         if subprocess.run(["gh", "attestation", "verify", chemin, "-R", depot], capture_output=True, check=False).returncode:
             out.append(f"{nom} : attestation d'origine absente ou fausse")
-    if len(cles) != 1:
-        out.append(f"{len(cles)} clés de signature différentes dans la release")
     return out
 
 
@@ -193,7 +212,7 @@ def main(argv=None) -> int:
         try:
             r = choisir(pages(f"repos/{depot}/releases"), a.etiquette.strip())
         except ValueError as e:
-            print(f"::error::{e}")
+            print(f"::error::{e}", file=sys.stderr)  # stdout est lu par le workflow (étiquette)
             return 1
         with open(a.sortie, "w", encoding="utf-8") as f:
             json.dump(r, f)

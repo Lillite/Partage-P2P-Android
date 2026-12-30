@@ -21,8 +21,7 @@ on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] code de la branche par défaut seulement ; la release est cherchée par son commit dans NOS releases
     workflows: ['Compilation et tests']
     types: [completed]
-    # Pas de filtre de branche : une compilation lancée par une étiquette v* (vraie release) a
-    # l'étiquette pour branche ; le job « release » vérifie l'événement (push) et le dépôt.
+    # Pas de filtre de branche : le job « release » vérifie l'événement (push) et le dépôt.
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
     # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.

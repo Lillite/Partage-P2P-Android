@@ -79,7 +79,7 @@ jobs:
         env:
           # Poser une étiquette sur un ancien commit exige le droit Workflows, que le jeton d'Actions n'a
           # jamais : jeton à grain fin facultatif JETON_RELEASES (Contents + Workflows en écriture).
-          # Ses étiquettes « -build. » ne relancent pas build.yml (motif négatif dans build.yml).
+          # Ses étiquettes « -build. » ne relancent pas build.yml (aucune étiquette ne le lance).
           GH_TOKEN: ${{ secrets.JETON_RELEASES || github.token }}
           # Si JETON_RELEASES a expiré : repli automatique sur le jeton d'Actions.
           GH_TOKEN_SECOURS: ${{ github.token }}
