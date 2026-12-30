@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.WhileOpen
 import org.dkf.jed2k.protocol.SearchEntry
 import org.dkf.jed2k.protocol.server.SharedFileEntry
 import org.dkf.jed2k.protocol.server.search.SearchRequest
@@ -9,7 +10,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.SocketException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.SecureRandom
@@ -151,13 +151,7 @@ class ServerUdp(
         val buf = ByteArray(MAX_PACKET)
         while (!closed) {
             val p = DatagramPacket(buf, buf.size)
-            try {
-                socket.receive(p)
-            } catch (e: SocketException) {
-                if (closed) return else continue
-            } catch (_: Exception) {
-                continue
-            }
+            WhileOpen.next("Serveurs eMule (UDP)", { closed || socket.isClosed }) { socket.receive(p) } ?: return
             val from = "${p.address.hostAddress}:${p.port}"
             val id = byAddress[from] ?: continue // only servers we wrote to
             try {

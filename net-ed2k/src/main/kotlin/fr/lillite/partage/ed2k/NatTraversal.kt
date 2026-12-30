@@ -351,14 +351,14 @@ class UdpStream internal constructor(
 
     /**
      * Beyond [RX_LIMIT] a segment is dropped, not acknowledged: a peer that ignores our window cannot
-     * fill the memory, an honest one sends it again. The next one expected only needs room among
-     * what waits to be read: it frees the ones after it.
+     * fill the memory, an honest one sends it again. The next one expected frees the ones after it, and
+     * an older version always keeps one under way even when told of a full window: it has some room more.
      */
     private fun room(seq: Int, size: Int): Boolean =
-        size == 0 || rxBytes + size + (if (seq == expected) 0 else outOfOrderBytes) <= RX_LIMIT
+        size == 0 || if (seq == expected) rxBytes + size <= RX_LIMIT / 2 * 3 else rxBytes + outOfOrderBytes + size <= RX_LIMIT
 
     private fun sendAck() {
-        val window = ((RX_LIMIT - rxBytes).coerceAtLeast(0) / NatTraversal.SEGMENT).coerceAtMost(0xFFFF)
+        val window = ((RX_LIMIT - rxBytes - outOfOrderBytes).coerceAtLeast(0) / LARGEST_SEGMENT).coerceAtMost(0xFFFF)
         // Selective acknowledgement: bit i = segment expected + 1 + i already here.
         if (window < SHUT_WINDOW) shut = true
         var sack = 0L
@@ -553,6 +553,9 @@ class UdpStream internal constructor(
         const val RX_SEGMENTS = 2048
         const val RX_LIMIT = 2 * 1024 * 1024
         const val SHUT_WINDOW = 4
+
+        /** The window is counted in segments: of the largest size a peer may use, so that what is announced always fits. */
+        const val LARGEST_SEGMENT = 1_472
         const val TX_LIMIT = 512 * 1024
         const val MAX_CWND = 512.0
         const val MIN_RTO = 200L

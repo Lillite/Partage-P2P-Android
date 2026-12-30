@@ -150,7 +150,7 @@ class I2pDhtTest {
         repeat(60) { now += minute; me.maintenance() }
         assertEquals("tunnels coupés : rien n'est oublié", 2, me.stats().nodes)
         reachable = true
-        repeat(60) { now += minute; me.maintenance() }
+        repeat(180) { now += minute; me.maintenance() }
         assertEquals("le nœud mort est parti, l'autre reste", 1, me.stats().nodes)
     }
 }

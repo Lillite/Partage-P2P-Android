@@ -80,5 +80,8 @@ class QbtSafetyTest {
         assertEquals("article-12", plain.content)
         assertEquals("7", number.content)
         assertFalse("un nombre reste un nombre", number.isString)
+        // the feeds of a rule are a plain list of addresses
+        val rules = QbtSecrets.forReader(HttpResponse.json("""{"r":{"affectedFeeds":["$link","Nom"]}}""")).body.decodeToString()
+        assertEquals("""{"r":{"affectedFeeds":["https://site.example/","Nom"]}}""", rules)
     }
 }

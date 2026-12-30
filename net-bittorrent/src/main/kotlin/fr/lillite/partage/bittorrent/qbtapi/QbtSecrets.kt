@@ -46,7 +46,7 @@ object QbtSecrets {
             },
         )
 
-        is JsonArray -> JsonArray(e.map(::scrub))
+        is JsonArray -> JsonArray(e.map { v -> if (v is JsonPrimitive && v.isString) JsonPrimitive(shown(v.content)) else scrub(v) })
 
         else -> e
     }

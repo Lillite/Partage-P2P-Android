@@ -184,6 +184,24 @@ class NatTraversalTest {
         }
     }
 
+    /** What is announced always fits: a window of one refused at each try ended a healthy stream. */
+    @Test fun theAnnouncedWindowFits() {
+        java.net.DatagramSocket(0, lo).use { peer ->
+            peer.soTimeout = 2_000
+            val owner = nat(1)
+            val s = UdpStream(owner, InetSocketAddress(lo, peer.localPort), 7, initiator = false)
+            val size = 1_462
+            for (i in 0 until 2 * 1024 * 1024 / size + 5) {
+                s.onPacket(NatTraversal.DATA, ByteBuffer.allocate(4 + size).putInt(i).array())
+                val p = java.net.DatagramPacket(ByteArray(64), 64).also(peer::receive)
+                val window = ByteBuffer.wrap(p.data, 10, 2).short.toInt() and 0xFFFF
+                val held = UdpStream::class.java.getDeclaredField("rxBytes").apply { isAccessible = true }.getInt(s)
+                assertTrue("fenêtre $window avec $held octets gardés", window == 0 || held + window * size <= 2 * 1024 * 1024)
+                if (held + size > 2 * 1024 * 1024) assertEquals(0, window)
+            }
+        }
+    }
+
     @Test fun aProbeAfterTheClosingIsNoError() {
         val n = nat(1)
         n.close()

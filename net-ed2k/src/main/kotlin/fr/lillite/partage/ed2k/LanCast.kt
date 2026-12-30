@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.WhileOpen
 import java.net.DatagramPacket
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -124,8 +125,15 @@ class LanCast(
         val buf = ByteArray(64)
         while (socket === s) {
             val p = DatagramPacket(buf, buf.size)
-            try { s.receive(p) } catch (_: SocketTimeoutException) { continue } catch (_: Exception) { break }
-            heard(p.address, buf.copyOf(p.length))
+            val came = WhileOpen.next("Réseau local", { socket !== s || s.isClosed }) {
+                try {
+                    s.receive(p)
+                    true
+                } catch (_: SocketTimeoutException) {
+                    false // nothing said for a second: time to see whether we still listen
+                }
+            } ?: break
+            if (came) heard(p.address, buf.copyOf(p.length))
         }
     }
 

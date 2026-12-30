@@ -66,6 +66,7 @@ class I2pDht(
         @Volatile var dest: String? = null
         @Volatile var lastSeen = 0L
         @Volatile var fails = 0
+        @Volatile var pingedAt = 0L
         val key: String get() = nid.hex()
         val address: String get() = dest ?: I2pAddr.b32(hash)
 
@@ -120,7 +121,7 @@ class I2pDht(
     private val rx = AtomicLong()
     private val tx = AtomicLong()
 
-    private class Pending(val node: Node, val infoHash: ByteArray?, val reply: CompletableDeferred<Map<String, Any>?>, val sentAt: Long)
+    private class Pending(val node: Node, val infoHash: ByteArray?, val reply: CompletableDeferred<Map<String, Any>?>, val sentAt: Long, val silence: Long)
 
     fun stats() = Stats(nodes.size, tracker.size, tracker.values.sumOf { it.size }, rx.get(), tx.get(), nodes.size >= K)
 
@@ -222,7 +223,8 @@ class I2pDht(
             p.reply.complete(null)
             // a ping nobody waits for: unanswered while others are heard, it counts against its node,
             // otherwise dead nodes stay for ever; when nothing comes in at all, our own tunnels are down
-            if (lastHeard > p.sentAt) timeout(p.node)
+            val listening = p.silence < SILENT && lastHeard >= p.sentAt
+            if (listening && (nodes[p.node.key]?.lastSeen ?: 0) < p.sentAt) timeout(p.node)
         }
         outTokens.entries.removeIf { now > it.value.second }
         inTokens.entries.removeIf { now > it.value.second }
@@ -230,7 +232,8 @@ class I2pDht(
         tracker.values.forEach { m -> m.entries.removeIf { now > it.value.second } }
         tracker.entries.removeIf { it.value.isEmpty() }
         nodes.entries.removeIf { now - it.value.lastSeen > 2 * 60 * MINUTE && it.value.fails > 0 }
-        return nodes.values.filter { now - it.lastSeen > 15 * MINUTE }.sortedBy { it.lastSeen }.take(8).onEach {
+        return nodes.values.filter { now - it.lastSeen > 15 * MINUTE && now - it.pingedAt > QUERY_TIMEOUT + 2 * MINUTE }.sortedBy { it.lastSeen }.take(8).onEach {
+            it.pingedAt = now
             query(it, mapOf("q" to "ping", "a" to mapOf<String, Any>()), null)
         }
     }
@@ -345,7 +348,7 @@ class I2pDht(
         @Suppress("UNCHECKED_CAST")
         val args = (body["a"] as Map<String, Any>) + ("id" to myNid)
         val msg = body + mapOf("y" to "q", "t" to t, "a" to args)
-        val p = Pending(n, infoHash, CompletableDeferred(), clock())
+        val p = Pending(n, infoHash, CompletableDeferred(), clock(), clock() - lastHeard)
         pending[t.hex()] = p
         val payload = Bencode.encode(msg)
         runCatching {
@@ -435,6 +438,9 @@ class I2pDht(
         const val ALPHA = 3
         const val MINUTE = 60_000L
         const val QUERY_TIMEOUT = 75_000L
+
+        /** Beyond this without a datagram our own tunnels are probably down: silence then proves nothing about a node. */
+        private const val SILENT = 20 * 60_000L
         const val MAX_NODES = 2000
         const val MAX_WANT = 150
         const val MAX_TOKENS = 5000

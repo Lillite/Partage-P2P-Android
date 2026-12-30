@@ -673,6 +673,8 @@ public class Session extends Thread {
         }
     }
 
+    private long lastAcceptFailureLog = 0;
+
     void incomingConnection() {
         try {
             SocketChannel sc = ssc.accept();
@@ -703,7 +705,14 @@ public class Session extends Thread {
             }
         }
         catch(IOException e) {
-            log.error("Socket accept failed {}", e);
+            // no descriptor left: the connection stays waiting and the selector returns at once, so
+            // without this pause the thread would spin until one is free
+            final long now = Time.currentTimeHiRes();
+            if (lastAcceptFailureLog == 0 || now - lastAcceptFailureLog >= 60_000) {
+                lastAcceptFailureLog = now;
+                log.error("Socket accept failed", e);
+            }
+            try { Thread.sleep(20); } catch (InterruptedException i) { Thread.currentThread().interrupt(); }
         }
         catch (JED2KException e) {
             log.error("Peer connection creation failed {}", e);
