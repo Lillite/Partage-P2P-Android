@@ -58,6 +58,8 @@ class TriblerHost(
     /** LH-16: on Wi-Fi or Ethernet now, and charging: the relay for others needs both by default. */
     private val onWifi: () -> Boolean = { false },
     private val charging: () -> Boolean = { false },
+    /** DG-62: the networks are starting: BitTorrent not up yet is no stop to write down. */
+    private val starting: () -> Boolean = { false },
     /** LH-13: the socket the gate opened, as a file descriptor the tunnel engine takes over (Android: a dup). */
     private val descriptor: ((DatagramSocket) -> Int)? = null,
     /** LH-14: the tunnel engine of the node now (null: none), for the anonymous BitTorrent sessions. */
@@ -78,6 +80,8 @@ class TriblerHost(
     @Volatile private var node: TriblerNode? = null
 
     @Volatile private var block: TriblerBlock? = null
+
+    private val notice = fr.lillite.partage.core.StopNotice()
 
     @Volatile private var running: Want? = null
 
@@ -124,7 +128,7 @@ class TriblerHost(
             node = null
             running = null
         }
-        if (why != null && why.text != block?.text) Journal.i("Tribler", "Nœud Tribler à l'arrêt : ${why.text}")
+        if (!starting() && notice.say(why?.text, why?.kind == TriblerStopKind.BT_STOPPED)) Journal.i("Tribler", "Nœud Tribler à l'arrêt : ${why?.text}")
         block = why
         if (why == null && node == null) start(want)
     }

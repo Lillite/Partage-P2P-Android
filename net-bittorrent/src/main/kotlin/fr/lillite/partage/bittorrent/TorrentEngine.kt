@@ -518,7 +518,10 @@ class TorrentEngine(
             if (alert is org.libtorrent4j.alerts.SaveResumeDataFailedAlert) { runCatching { awaitingResume -= idOf(alert.handle()) }; return }
             synchronized(alertLock) {
                 if (closing) return
-                runCatching { handleAlert(alert) }.onFailure { Journal.w(TAG, "Alerte ${alert.type()} non traitée", it) }
+                runCatching { handleAlert(alert) }.onFailure {
+                    if (isGoneTorrent(it)) Journal.debug(TAG) { "Alerte ${alert.type()} : torrent retiré entre-temps" }
+                    else Journal.w(TAG, "Alerte ${alert.type()} non traitée", it)
+                }
             }
         }
 
@@ -2719,15 +2722,21 @@ class TorrentEngine(
     private fun clearHeld(ids: List<String>) =
         ids.forEach { k -> if (meta[k].heldForPatterns) meta.update(k) { it.copy(heldForPatterns = false, heldGiven = 0) } }
 
+    /** DG-58: writes [e] down; when the torrent left meanwhile, thrown again instead: there is nothing more to do for it. */
+    private fun warnUnlessGone(what: String, e: Throwable) {
+        if (isGoneTorrent(e)) throw e
+        Journal.w(TAG, "$what : ${e.message}")
+    }
+
     /** A magnet's info dictionary arrived. */
     private fun onMetadata(h: TorrentHandle) {
         // the copy read for its file list, just replaced by the real one: what was chosen for that one stays for it
         if (!h.inSession()) return
         // LC-4 first and on its own: a magnet held for its exclusions must never stay held
         if (!isTemporary(h)) {
-            runCatching { followNewId(h) }.onFailure { Journal.w(TAG, "Nouvel identifiant non suivi : ${it.message}") }
+            runCatching { followNewId(h) }.onFailure { warnUnlessGone("Nouvel identifiant non suivi", it) }
             runCatching { organizeMetadata(h) }.onFailure { e ->
-                Journal.w(TAG, "Organisation à la réception des métadonnées : ${e.message}")
+                warnUnlessGone("Organisation à la réception des métadonnées", e)
                 releaseHeld(h)
             }
         }
@@ -2740,7 +2749,7 @@ class TorrentEngine(
             Journal.w(TAG, "Torrent anonyme ${idOf(h)} privé d'après ses métadonnées : mis en pause")
         }
         if (!isTemporary(h)) {
-            runCatching { addMirrorSeeds(h) }.onFailure { Journal.w(TAG, "Miroirs web : ${it.message}") }
+            runCatching { addMirrorSeeds(h) }.onFailure { warnUnlessGone("Miroirs web", it) }
             applyFirstLast(h)
             rememberMetadata(h)
             indexOwnLater(h)
@@ -5302,7 +5311,9 @@ class TorrentEngine(
         // LD-7: only the torrent's own trackers say it was replaced (a public tracker the app
         // added answers « torrent not found » for any torrent it does not know)
         if (!added) runCatching { checkSuperseded(h, a.errorMessage()) }
-        if (url in publicTrackers.addedTo(idOf(h))) publicTrackers.health.failure(url)
+        // DG-56: no route from here says nothing about the tracker
+        val ours = url in publicTrackers.addedTo(idOf(h))
+        if (ours && !isNoRouteToTracker(runCatching { a.message() }.getOrDefault(""))) publicTrackers.health.failure(url)
     }
 
     /** Trackers met in a public torrent or magnet, to test and then use (setting « récolte »). */
@@ -6427,14 +6438,41 @@ class TorrentEngine(
     suspend fun crossSeedSearch(ownedId: String): Int {
         val finder = crossSeedFinder ?: return 0
         val owned = crossOwned(ownedId) ?: return 0
-        val found = runCatching { finder(CrossSeed.query(owned.name), owned.private) }.getOrElse {
-            crossFailedAt[ownedId] = System.currentTimeMillis()
-            return 0
-        }
+        val found = crossFind(ownedId) { finder(CrossSeed.query(owned.name), owned.private) } ?: return 0
         crossFailedAt.remove(ownedId)
         crossSeeds.searched(ownedId)
         return found.filter { CrossSeed.sizeFits(it.size, owned.total) || CrossSeed.sizeFits(it.size, owned.padded) }.distinctBy { it.link }.take(CROSS_MAX_CANDIDATES)
             .count { crossTry(ownedId, owned.private, it) }
+    }
+
+    /** What [ask] finds for [id]; null when it failed (noted, asked again later) or the torrent left the list. */
+    private suspend fun crossFind(id: String, ask: suspend () -> List<CrossSeedCandidate>): List<CrossSeedCandidate>? = try {
+        whileThere(id, ask)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (@Suppress("TooGenericExceptionCaught") _: Exception) {
+        crossFailedAt[id] = System.currentTimeMillis()
+        null
+    }
+
+    /** DG-59: [work], given up (null) as soon as torrent [id] leaves the list: no site is asked for nothing. */
+    private suspend fun <T : Any> whileThere(id: String, work: suspend () -> T): T? = kotlinx.coroutines.supervisorScope {
+        val gone = java.util.concurrent.atomic.AtomicBoolean()
+        val search = async { work() }
+        val watch = launch {
+            while (synchronized(sessionLock) { handle(id) } != null) delay(CROSS_WATCH_MS)
+            gone.set(true)
+            search.cancel()
+        }
+        try {
+            search.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (!gone.get()) throw e
+            Journal.i(TAG, "Cross-seed : recherche arrêtée, le torrent n'est plus actif (retiré, ou BitTorrent arrêté)")
+            null
+        } finally {
+            watch.cancel()
+        }
     }
 
     /** Fetches candidate [c]; a new one whose files all match is proposed, and added in automatic mode. */
@@ -7851,6 +7889,12 @@ private const val CROSS_POLL_MS = 500L
 private const val CROSS_PACE_MS = 5 * 60_000L
 private const val CROSS_RESEARCH_MS = 7 * 24 * 3_600_000L
 private const val CROSS_RETRY_MS = 3_600_000L
+
+/** DG-59: how often a cross-seed search looks whether its torrent is still in the list. */
+private const val CROSS_WATCH_MS = 1_000L
+
+/** DG-58: libtorrent's error for a torrent that left the session while its alert was handled: nothing left to do for it. */
+internal fun isGoneTorrent(e: Throwable): Boolean = "invalid torrent handle" in e.message.orEmpty()
 
 /** LF-16: time a candidate's check gets: a minute, plus 20 MB/s of data. */
 private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L

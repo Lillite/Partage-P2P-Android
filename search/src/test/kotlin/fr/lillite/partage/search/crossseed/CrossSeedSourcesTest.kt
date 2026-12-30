@@ -76,4 +76,17 @@ class CrossSeedSourcesTest {
         assertEquals(listOf("x"), hits.map { it.title })
         assertTrue(CrossSeedSources.find(listOf(good), " ").isEmpty())
     }
+
+    /** DG-59 : une ligne pour toute la recherche, pas une par source en panne. */
+    @Test fun oneLineForAllTheSilentSources() = runBlocking {
+        fun broken(n: Int) = object : SearchSource {
+            override val name = "panne $n"
+            override val network = NetworkId.BITTORRENT
+            override fun search(query: SearchQuery): Flow<SearchHit> = flow { throw java.io.IOException("hors ligne") }
+        }
+        assertTrue(CrossSeedSources.find((1..5).map { broken(it) }, "Un Film 2024").isEmpty())
+        val lines = fr.lillite.partage.core.Journal.recent().filter { "sans réponse pour le cross-seed" in it && "panne 5" in it }
+        assertEquals(1, lines.size)
+        assertTrue(lines.single(), "5 source(s) sur 5" in lines.single())
+    }
 }

@@ -114,6 +114,7 @@ class PartageApp : Application() {
         Journal.i("Appli", "Lancement · ${crashes.describeApp()}")
         followDetailedLog()
         TransferService.readHeld(filesDir)
+        io.launch { listOf(TransferService.autoPaused, TransferService.pausedByWidget, TransferService.pausedByRule).forEach { it.warm() } }
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }

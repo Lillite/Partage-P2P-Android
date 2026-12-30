@@ -1,0 +1,10 @@
+## 2026-12-30
+# Steadier networks, a more accurate log
+- eMule: with no network (airplane mode, no coverage), servers are no longer called every second nor counted as failing; the connection comes back by itself with the network
+- eMule: a server that answers is no longer counted as failing a minute later, so it gives sources again
+- eMule: the Kad buddy is kept longer behind a home router or a mobile operator
+- RSS feeds: a public feed that fails is read less and less often instead of every minute; "Refresh" reads it at once
+- The compressed diagnostic file no longer takes up to a gigabyte in clear while it is made
+- Sharing on the local network: it starts again when Wi-Fi comes after the app started
+- A site blocked by the operator gives a clear error instead of a connection to the phone itself
+- The log no longer reports as errors what is not one (no IPv6, peers on a web port, start under way)

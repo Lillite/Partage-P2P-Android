@@ -26,18 +26,22 @@ object CrossSeedSources {
         if (text.isBlank()) return emptyList()
         val query = SearchQuery(text)
         val out = ArrayList<SearchHit>()
-        for (s in sources.filter { it.network == NetworkId.BITTORRENT }) {
+        val silent = ArrayList<String>()
+        val asked = sources.filter { it.network == NetworkId.BITTORRENT }
+        for (s in asked) {
             val hits = try {
                 withTimeoutOrNull(sourceMs) { s.search(query).take(perSource).toList() }.orEmpty()
             } catch (e: CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 // one source down never stops the others (account to fill, site away)
-                fr.lillite.partage.core.Journal.w("CrossSeed", "Source ${s.name} sans réponse pour le cross-seed", e)
+                silent += "${s.name} (${fr.lillite.partage.core.Journal.redact(e.message ?: e.javaClass.simpleName).take(80)})"
                 emptyList()
             }
             out += hits.filter { fetchable(it.link) && it.size > 0 }
         }
+        // DG-59: one line for the whole search, not one with its stack per source
+        if (silent.isNotEmpty()) fr.lillite.partage.core.Journal.w("CrossSeed", "${silent.size} source(s) sur ${asked.size} sans réponse pour le cross-seed : ${silent.joinToString()}")
         return out.distinctBy { it.link }
     }
 

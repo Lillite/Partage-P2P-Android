@@ -31,7 +31,7 @@ data class BuddyState(
 
 /**
  * eMule's Kad buddies. Firewalled, we look for a buddy (FINDBUDDY search toward our inverted
- * Kad ID), keep a TCP connection to it (OP_BUDDYPING every 10 min), publish it in our source
+ * Kad ID), keep a TCP connection to it (OP_BUDDYPING every 4 min), publish it in our source
  * entries, and connect out when it relays a callback (OP_CALLBACK). Open, we accept to be the
  * buddy of one firewalled client and relay the KADEMLIA_CALLBACK_REQ that downloaders send us.
  */
@@ -121,7 +121,7 @@ class Ed2kBuddy(
                 Journal.debug(TAG) { "Kad : recherche d'un buddy" }
             }
             val cur = buddy
-            if (cur != null && t - lastPing > PING_EVERY) {
+            if (cur != null && pingDue(lastPing, t)) {
                 lastPing = t
                 s.post { if (!cur.isClosed) cur.send(RawPacket(EMULE, OP_BUDDYPING, ByteArray(0))) }
             }
@@ -284,6 +284,9 @@ class Ed2kBuddy(
     }
 
     companion object {
+        /** A ping to our buddy is due at [now], the last one having left at [last]. */
+        internal fun pingDue(last: Long, now: Long): Boolean = now - last >= PING_EVERY
+
         /** OP_REASKCALLBACKTCP's payload for an OP_REASKCALLBACKUDP [p] from [from] (eMule's layout). */
         fun reaskTcp(from: InetSocketAddress, p: ByteArray): ByteArray? {
             val ip4 = from.address.address.takeIf { it.size == 4 } ?: return null
@@ -317,7 +320,13 @@ class Ed2kBuddy(
         const val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()
         /** eMule looks for a buddy again 5 minutes after a failed try. */
         const val SEARCH_EVERY = 5 * 60_000L
-        const val PING_EVERY = 10 * 60_000L
+
+        /**
+         * eMule sends it every 10 minutes; mobile operators and boxes forget a silent connection
+         * sooner, and the buddy was then lost at the first or second ping (DG-54). eMule's buddies
+         * accept one every 3 minutes at most: 4 stays within that.
+         */
+        const val PING_EVERY = 4 * 60_000L
         const val CONNECT_WAIT = 60_000L
     }
 }

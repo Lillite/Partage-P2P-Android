@@ -14,12 +14,20 @@ object PhoneEvents {
      * process), the whole time counts, the app's own start included.
      */
     fun firstScreen(processMs: Long, activityMs: Long?, startedForScreen: Boolean? = null, slowMs: Long = 5_000, gapMs: Long = 2_000): FirstScreen {
-        val text = "Premier écran affiché $processMs ms après le lancement" + (activityMs?.let { ", $it ms après l'ouverture de l'écran" } ?: "")
         val counted = when {
             activityMs == null || startedForScreen == true -> processMs
             startedForScreen == false -> activityMs
             processMs - activityMs <= gapMs -> processMs
             else -> activityMs
+        }
+        // DG-64: opened long after the app started in the background, the launch says nothing of the wait
+        val text = when {
+            activityMs == null -> "Premier écran affiché $processMs ms après le lancement"
+
+            startedForScreen == false && processMs - activityMs > gapMs ->
+                "Premier écran affiché $activityMs ms après son ouverture (appli en arrière-plan depuis ${(processMs - activityMs) / 1000} s)"
+
+            else -> "Premier écran affiché $processMs ms après le lancement, $activityMs ms après l'ouverture de l'écran"
         }
         return FirstScreen(text, counted > slowMs, counted)
     }

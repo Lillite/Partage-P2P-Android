@@ -389,9 +389,16 @@ private fun AddNameAndLayout(
 }
 
 /** LB-6: the space the chosen files need against what is free where they land. */
+@android.annotation.SuppressLint("UsableSpace") // the space really free now, not what clearing the caches could give
 @Composable
 private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities: List<FilePriority>) {
-    val free = remember(savePath) { runCatching { java.io.File(savePath).let { f -> generateSequence(f) { it.parentFile }.first { it.exists() } }.usableSpace }.getOrDefault(-1L) }
+    // DG-63: read off the main thread; the line shows once it is known
+    val free by androidx.compose.runtime.produceState(-1L, savePath) {
+        value = -1L // never the last folder's while this one is read
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { java.io.File(savePath).let { f -> generateSequence(f) { it.parentFile }.first { it.exists() } }.usableSpace }.getOrDefault(-1L)
+        }
+    }
     val wanted = preview.files.indices.filter { priorities.getOrNull(it) != FilePriority.SKIP && !preview.files[it].padding }.sumOf { preview.files[it].size }
     if (free < 0) return
     val short = wanted > free

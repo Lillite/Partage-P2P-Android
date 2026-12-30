@@ -13,7 +13,11 @@ import java.util.concurrent.ConcurrentHashMap
  * if Android kills the app meanwhile, only this list tells which ones must go on afterwards.
  */
 class HeldTransfers(private val file: File) {
-    private val ids: MutableSet<Pair<NetworkId, String>> = ConcurrentHashMap.newKeySet<Pair<NetworkId, String>>().apply { addAll(load()) }
+    // DG-63: read at the first need, or by [warm] off the main thread, never by the constructor (Application.onCreate)
+    private val ids: MutableSet<Pair<NetworkId, String>> by lazy { ConcurrentHashMap.newKeySet<Pair<NetworkId, String>>().apply { addAll(load()) } }
+
+    /** Reads the file now, on the caller's thread. */
+    fun warm() { ids.size }
 
     operator fun contains(t: Pair<NetworkId, String>): Boolean = t in ids
     fun all(): List<Pair<NetworkId, String>> = ids.toList()

@@ -30,6 +30,8 @@ class FakeEd2kServer(
     private val fileBase: Int = 0,
     /** OP_GETSOURCES answered from [sources] too (by default it gives 10.1.2.3:4662 only). */
     private val plainSources: Boolean = false,
+    /** 0: a free port; else this one (a server back where it was). */
+    port: Int = 0,
 ) : AutoCloseable {
     /** Searches (0x16) and « more » requests (0x21) received. */
     val searches = java.util.concurrent.atomic.AtomicInteger()
@@ -42,7 +44,10 @@ class FakeEd2kServer(
 
     /** What became of each OP_CALLBACKREQUEST, timestamped, for the test reports (#289). */
     val callbackLog = CopyOnWriteArrayList<String>()
-    private val server = ServerSocket(0, 10, bind)
+    private val server = ServerSocket().apply {
+        reuseAddress = true
+        bind(java.net.InetSocketAddress(bind, port), 10)
+    }
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
     /** TCP port each login announced, in order (CX-36: the public one). */

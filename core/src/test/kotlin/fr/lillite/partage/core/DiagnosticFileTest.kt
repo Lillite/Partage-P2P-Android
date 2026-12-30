@@ -106,12 +106,17 @@ class DiagnosticFileTest {
     /** JD-12 : copie compressée relue à l'identique, copie simple identique. */
     @Test fun gzipCopyRoundTrips() {
         // java.nio: the file is readable by its owner only
-        val f = java.nio.file.Files.createTempFile("diag", ".txt").toFile().apply { writeText("bonjour\n".repeat(5000)); deleteOnExit() }
-        val z = ByteArrayOutputStream().also { DiagnosticFile.copy(f, it, gzip = true) }
-        assertTrue(z.size() < f.length())
-        assertEquals(f.readText(), GZIPInputStream(z.toByteArray().inputStream()).readBytes().toString(Charsets.UTF_8))
-        val p = ByteArrayOutputStream().also { DiagnosticFile.copy(f, it, gzip = false) }
-        assertEquals(f.readText(), p.toString(Charsets.UTF_8))
+        val f = java.nio.file.Files.createTempFile("diag", ".gz").toFile().apply { deleteOnExit() }
+        val all = listOf(DiagnosticFile.Section(DiagnosticFile.Part.JOURNAL) { line -> repeat(5000) { line("bonjour") } })
+        val plain = ByteArrayOutputStream()
+        val told = DiagnosticFile.write(DiagnosticFile.packed(plain, gzip = false), "Titre", all, setOf(DiagnosticFile.Part.JOURNAL)) { it }
+        val packed = DiagnosticFile.packed(f.outputStream(), gzip = true).use { DiagnosticFile.write(it, "Titre", all, setOf(DiagnosticFile.Part.JOURNAL)) { l -> l } }
+        // DG-53: compressed as it is written, the sizes told stay those of the text
+        assertTrue(f.length() < plain.size() / 10)
+        assertEquals(plain.size().toLong(), packed.bytes)
+        assertEquals(told.bytes, packed.bytes)
+        val out = ByteArrayOutputStream().also { DiagnosticFile.copy(f, it) }
+        assertEquals(plain.toString(Charsets.UTF_8), GZIPInputStream(out.toByteArray().inputStream()).readBytes().toString(Charsets.UTF_8))
     }
 
     /** JD-11 : valeurs connues des trackers à compte retirées, majuscules comprises. */

@@ -32,4 +32,39 @@ class LanCastTest {
         assertTrue(h.contentEquals(other))
         assertEquals(65535, p)
     }
+
+    /** DG-60 : sans réseau local au démarrage, le groupe est rejoint plus tard, et de nouveau après un changement de réseau. */
+    @Test fun joinsTheGroupOnceTheLocalNetworkIsThere() {
+        var t = 1_000_000L
+        var wifi = false
+        var joins = 0
+        var tries = 0
+        val port = java.net.DatagramSocket(0).use { it.localPort }
+        val l = LanCast({ me }, { 4662 }, java.net.InetSocketAddress(LanCast.GROUP, port), { t }, {
+            tries++
+            if (wifi) joins++ else throw java.io.IOException("No such device")
+        })
+        l.start()
+        try {
+            assertTrue(l.running)
+            assertEquals(1, tries)
+            t += 10_000
+            l.tick()
+            assertEquals("un essai par minute", 1, tries)
+            t += LanCast.ANNOUNCE_MS
+            l.tick()
+            assertEquals(2 to 0, tries to joins)
+            wifi = true
+            t += LanCast.ANNOUNCE_MS
+            l.tick()
+            t += LanCast.ANNOUNCE_MS
+            l.tick()
+            assertEquals("rejoint une seule fois", 3 to 1, tries to joins)
+            l.networkChanged()
+            l.tick()
+            assertEquals("nouveau réseau, rejoint de nouveau", 2, joins)
+        } finally {
+            l.stop()
+        }
+    }
 }

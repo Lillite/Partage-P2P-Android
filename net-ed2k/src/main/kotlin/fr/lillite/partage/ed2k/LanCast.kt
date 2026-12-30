@@ -26,11 +26,18 @@ class LanCast(
     private val tcpPort: () -> Int,
     private val group: InetSocketAddress = InetSocketAddress(GROUP, PORT),
     private val now: () -> Long = System::currentTimeMillis,
+    private val join: (MulticastSocket) -> Unit = { s ->
+        runCatching { s.leaveGroup(group, null) } // a membership of the last network would refuse a new one
+        s.joinGroup(group, null)
+    },
 ) {
     private val peers = ConcurrentHashMap<String, LanPeer>()
     @Volatile private var socket: MulticastSocket? = null
     @Volatile private var thread: Thread? = null
     @Volatile private var lastAnnounce = 0L
+    /** DG-60: in the group; without a local network Android refuses, and [tick] tries again. */
+    @Volatile private var joined = false
+    @Volatile private var refusalTold = false
     /** Called once for each new client heard. */
     @Volatile var onPeer: (LanPeer) -> Unit = {}
 
@@ -44,13 +51,38 @@ class LanCast(
                 reuseAddress = true
                 soTimeout = 1_000
                 timeToLive = 1 // never past the router
-                runCatching { joinGroup(group, null) }.onFailure { Journal.w(TAG, "Groupe LAN refusé : ${it.message}") }
             }
         }.getOrElse { Journal.w(TAG, "LanCast impossible : ${it.message}"); return }
         socket = s
+        joined = false; refusalTold = false
+        joinIfNeeded()
         thread = Thread({ listen(s) }, "lancast").apply { isDaemon = true; start() }
         announce()
         Journal.i(TAG, "LanCast démarré")
+    }
+
+    /** Joins the group when not in it yet; the refusal is written once, then the success. */
+    @Synchronized
+    private fun joinIfNeeded() {
+        val s = socket ?: return
+        if (joined) return
+        runCatching { join(s) }
+            .onSuccess {
+                joined = true
+                if (refusalTold) Journal.i(TAG, "Réseau local de nouveau écouté")
+                refusalTold = false
+            }
+            .onFailure {
+                if (!refusalTold) Journal.i(TAG, "Pas de réseau local à écouter (${it.message}) : nouvel essai chaque minute")
+                refusalTold = true
+            }
+    }
+
+    /** The phone changed network: the group is joined again on the new one, at the next [tick]. */
+    @Synchronized
+    fun networkChanged() {
+        joined = false
+        lastAnnounce = 0L
     }
 
     @Synchronized
@@ -73,10 +105,13 @@ class LanCast(
             .onFailure { Journal.d(TAG, "Annonce LAN : ${it.message}") }
     }
 
-    /** Announces every minute and forgets clients silent for 3 minutes. */
+    /** Announces every minute (joining the group first when it was refused) and forgets clients silent for 3 minutes. */
     fun tick() {
         if (socket == null) return
-        if (now() - lastAnnounce >= ANNOUNCE_MS) announce()
+        if (now() - lastAnnounce >= ANNOUNCE_MS) {
+            joinIfNeeded()
+            announce()
+        }
         val old = now() - EXPIRE_MS
         peers.values.removeIf { it.seenAt < old }
     }

@@ -27,9 +27,10 @@ object StrictModeText {
 
     /**
      * Protocol and destination port of the first packet in a cleartext report; [tracker] when it is a
-     * BitTorrent request to an HTTP tracker (DG-38): many public trackers have no HTTPS at all.
+     * BitTorrent request to an HTTP tracker (DG-38): many public trackers have no HTTPS at all;
+     * [peer] when it carries something else than an HTTP request (DG-57): a peer listening on a web port.
      */
-    data class Packet(val protocol: String, val port: Int, val tracker: Boolean = false)
+    data class Packet(val protocol: String, val port: Int, val tracker: Boolean = false, val peer: Boolean = false)
 
     private val DUMP_LINE = Regex("0x[0-9A-Fa-f]{8}((?: {1,3}[0-9A-Fa-f]{2}){1,16})")
 
@@ -46,15 +47,27 @@ object StrictModeText {
         }
         if (bytes.size < l4 + 4) return null
         val port = (bytes[l4 + 2] shl 8) or bytes[l4 + 3]
-        return Packet(when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port, proto == 6 && isTrackerRequest(bytes, l4))
+        val text = if (proto == 6) segmentText(bytes, l4) else ""
+        val protocol = when (proto) {
+            6 -> "TCP"
+            17 -> "UDP"
+            else -> "IP/$proto"
+        }
+        return Packet(
+            protocol, port,
+            tracker = TRACKER_REQUEST.containsMatchIn(text.lineSequence().first()),
+            peer = port in WEB_PORTS && text.isNotEmpty() && !HTTP_REQUEST.containsMatchIn(text),
+        )
     }
 
-    /** « GET …announce?…info_hash=… » or the same with « scrape », in the TCP segment starting at [l4]. */
-    private fun isTrackerRequest(bytes: List<Int>, l4: Int): Boolean {
-        val data = l4 + ((bytes.getOrNull(l4 + 12) ?: return false) ushr 4) * 4
-        val text = bytes.drop(data).joinToString("") { it.toChar().toString() }.lineSequence().first()
-        return TRACKER_REQUEST.containsMatchIn(text)
+    /** What the TCP segment starting at [l4] carries, one character per byte; empty when the dump stops before. */
+    private fun segmentText(bytes: List<Int>, l4: Int): String {
+        val data = l4 + ((bytes.getOrNull(l4 + 12) ?: return "") ushr 4) * 4
+        return bytes.drop(data).joinToString("") { it.toChar().toString() }
     }
+    private val HTTP_REQUEST = Regex("^(?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|CONNECT|TRACE) ")
+
+    /** « GET …announce?…info_hash=… » or the same with « scrape ». */
     private val TRACKER_REQUEST = Regex("^GET /\\S*(?:announce|scrape)\\S*[?&]info_hash=")
 
     /** Enough for the headers and the start of a tracker request; the rest of the packet is not needed. */
@@ -73,7 +86,7 @@ object StrictModeText {
     private val KNOWN_PORTS = setOf(6881, 1900, 5351, 4661, 4662, 4665, 4672, 25401, 42069)
 
     /** True for plain web traffic, the one kind of cleartext worth fixing. */
-    fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS && !p.tracker
+    fun isPlainWeb(p: Packet?): Boolean = p != null && p.protocol == "TCP" && p.port in WEB_PORTS && !p.tracker && !p.peer
     private val WEB_PORTS = setOf(80, 8080)
 
     /** What a VM-policy violation means, in a few words, by its class name. */

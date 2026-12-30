@@ -47,12 +47,10 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         if (alert is ExternalIpAlert) learnt(alert)
         val name = alert.type().name
         val kind = kinds[name] ?: return
-        // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
-        // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
-        if (name == "LISTEN_FAILED" && isRouteListingRefused(runCatching { alert.message() }.getOrDefault(""))) {
-            if (Journal.enabled(Journal.Level.INFO, kind.tag)) Journal.log(Journal.Level.INFO, kind.tag,
-                runCatching { alert.message() }.getOrDefault(name) + " · sans effet : Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part",
-                null, mapOf("alerte" to name.lowercase()))
+        harmless(name, alert)?.let { (level, why) ->
+            if (Journal.enabled(level, kind.tag)) {
+                Journal.log(level, kind.tag, runCatching { alert.message() }.getOrDefault(name) + " · sans effet : $why", null, mapOf("alerte" to name.lowercase()))
+            }
             return
         }
         if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
@@ -65,6 +63,24 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         }
         Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
         watch(name, alert)
+    }
+
+    /** The errors that are none, with the level they are worth and why; null for every other alert. */
+    private fun harmless(name: String, alert: Alert<*>): Pair<Journal.Level, String>? {
+        if (name != "LISTEN_FAILED" && name != "TRACKER_ERROR") return null
+        val message = runCatching { alert.message() }.getOrDefault("")
+        return when {
+            // DG-10: Android forbids apps to read the routing table (netlink), so libtorrent's route
+            // listing fails once at start; the real listens (TCP/uTP, IPv4/IPv6) are not affected.
+            name == "LISTEN_FAILED" && isRouteListingRefused(message) ->
+                Journal.Level.INFO to "Android interdit aux applis de lire la table des routes, les écoutes réelles sont indiquées à part"
+
+            // DG-56: said once per tracker, torrent and round on a network without IPv6: a detail, not an error
+            name == "TRACKER_ERROR" && isNoRouteToTracker(message) ->
+                Journal.Level.DEBUG to "pas de route pour cette adresse, les autres annonces sont indiquées à part"
+
+            else -> null
+        }
     }
 
     private fun learnt(alert: ExternalIpAlert) {
@@ -133,6 +149,13 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
 /** libtorrent's « listen failed » that only says the route table could not be read (DG-10). */
 internal fun isRouteListingRefused(message: String): Boolean = message.contains("[enum_route]")
+
+/**
+ * An announce the phone itself could not send for lack of a route (DG-56): from the IPv6 socket on a
+ * network without IPv6, or skipped by libtorrent for that reason. It says nothing about the tracker.
+ */
+internal fun isNoRouteToTracker(message: String): Boolean =
+    "skipping tracker announce (unreachable)" in message || ("[[::]:" in message && "Network is unreachable" in message)
 
 /** What becomes of each kind of alert in the log. */
 private enum class Kind(val tag: String, val level: Journal.Level) {
