@@ -11,9 +11,12 @@ sans rien changer à la série :
   piles complètes vont dans DOSSIER/piles-<pid>.txt (artefact) ;
 - côté émulateur : quels paquets de test sont installés (appli, APK de test, orchestrateur,
   services de test) et les processus d'installation ou d'instrumentation en cours ;
-- une conclusion : l'étape où la série s'est arrêtée, déduite de ce qui est installé.
+- une conclusion : l'étape où la série s'est arrêtée, déduite de ce qui est installé et du journal
+  (DOSSIER/logcat.txt : un test a-t-il déjà démarré ?).
 
-Chaque appel a sa propre limite de temps : un adb bloqué ne bloque pas le diagnostic.
+La veille (veille-progression.py --avant-arret) le lance AVANT d'arrêter Gradle : après l'arrêt, UTP
+est parti et peut avoir désinstallé les APK. Chaque appel a sa propre limite de temps, et le relevé
+des piles s'arrête après ECHEANCE secondes : un adb ou une JVM bloqués ne bloquent pas le diagnostic.
 
   etape-bloquee.py DOSSIER
 """
@@ -21,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 PAQUETS = (
     ("fr.lillite.partage", "l'appli"),
@@ -29,7 +33,11 @@ PAQUETS = (
     ("androidx.test.services", "les services de test"),
 )
 # Fils intéressants dans une pile Java : installation, adb, lancement des tests par UTP.
-MOTIF_FIL = re.compile(r"(?i)utp|ddmlib|adblib|\badb\b|install|instrument|orchestrat|DeviceController|AndroidDevice")
+# « utp » seul prendrait aussi « output » (LineBufferingOutputStream…) : on vise ses paquets.
+MOTIF_FIL = re.compile(r"(?i)\butp\b|com\.google\.testing\.platform|com\.android\.tools\.utp|ddmlib|adblib|\badb\b"
+                       r"|installPackage|install(er|Apk|Session)|instrument|orchestrat|DeviceController|AndroidDevice")
+ECHEANCE = 180  # au-delà, les piles des JVM suivantes ne sont plus relevées
+PAS_DE_REPONSE = "(pas de réponse en"
 MOTIF_PROC_HOTE = re.compile(r"(^|/)(java|adb)(\s|$)")
 MOTIF_PROC_APPAREIL = re.compile(r"app_process|instrument|\bpm\b|\bam\b|installd|dex2oat|androidx\.test|fr\.lillite")
 
@@ -40,7 +48,7 @@ def lancer(args, delai=20):
         p = subprocess.run(args, capture_output=True, text=True, timeout=delai)
         return p.stdout + p.stderr
     except subprocess.TimeoutExpired:
-        return f"(pas de réponse en {delai} s)"
+        return f"{PAS_DE_REPONSE} {delai} s)"
     except OSError as e:
         return f"({e})"
 
@@ -78,26 +86,49 @@ def installes(liste_pm):
     return {nom: nom in presents for nom, _ in PAQUETS}
 
 
-def conclusion(etat, appli_lancee):
-    """L'étape où la série s'est arrêtée, déduite de ce qui est installé sur l'émulateur."""
-    if etat is None:
+def conclusion(etat, appli_lancee, test_demarre=False, adb_repond=True, ps_lu=True):
+    """L'étape où la série s'est arrêtée, déduite de ce qui est installé sur l'émulateur.
+
+    etat None : « pm list packages » n'a pas répondu. Si adb répond encore, c'est le gestionnaire de
+    paquets qui attend, donc l'installation."""
+    if not adb_repond:
         return "émulateur muet : adb ne répond plus, l'étape ne peut pas être déduite"
+    if etat is None:
+        return "installation : le gestionnaire de paquets ne répond pas (adb, lui, répond)"
     manquants = [texte for nom, texte in PAQUETS if not etat.get(nom)]
     if manquants:
         return "installation : il manque " + ", ".join(manquants)
-    if not appli_lancee:
-        return "lancement : tout est installé, mais aucun test n'a démarré (orchestrateur ou instrumentation)"
-    return "tests : l'appli tourne, la série était en cours"
+    if test_demarre:
+        return "tests : au moins un test a démarré, la série attendait pendant ou entre deux tests"
+    if appli_lancee:
+        return "tests : l'appli tourne, mais aucun test n'a encore démarré"
+    if not ps_lu:
+        return ("lancement probable : tout est installé et aucun test n'a démarré, mais la liste des "
+                "processus de l'émulateur n'a pas pu être lue")
+    return "lancement : tout est installé, mais aucun test n'a démarré (orchestrateur ou instrumentation)"
 
 
-def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer):
+def test_demarre(journal):
+    """Un test a-t-il déjà démarré, d'après le journal de l'émulateur ?"""
+    try:
+        with open(journal, encoding="utf-8", errors="replace") as f:
+            return any("TestRunner: started:" in l for l in f)
+    except OSError:
+        return False
+
+
+def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer, horloge=time.monotonic):
     os.makedirs(dossier, exist_ok=True)
+    debut = horloge()
     print("Processus java et adb de la machine (pid, âge, commande) :")
     procs = lister()
     for pid, age, ligne in procs:
         print(f"  {pid} {age} s {ligne[:180]}")
     for pid, _, ligne in procs:
         if not ligne.split(" ", 1)[0].endswith("java"):
+            continue
+        if horloge() - debut > ECHEANCE:
+            print(f"Piles du processus {pid} non relevées : le relevé dépasse déjà {ECHEANCE} s.")
             continue
         piles = lancer(["jcmd", str(pid), "Thread.print"], 30)
         with open(os.path.join(dossier, f"piles-{pid}.txt"), "w", encoding="utf-8") as f:
@@ -107,19 +138,31 @@ def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer):
               f" (piles complètes : {dossier}/piles-{pid}.txt)")
         for bloc in utiles[:8]:
             print("\n".join("    " + l for l in bloc.splitlines()[:18]))
-    pm = lancer([adb, "shell", "pm", "list", "packages"])
-    etat = installes(pm) if "package:" in pm else None
-    print("Paquets sur l'émulateur :", "adb ne répond pas (" + pm.strip()[:120] + ")" if etat is None else
-          ", ".join(f"{texte} {'oui' if etat[nom] else 'non'}" for nom, texte in PAQUETS))
-    ps = lancer([adb, "shell", "ps", "-A", "-o", "PID,ETIME,NAME,ARGS"])
-    if "PID" not in ps:  # colonnes refusées par une ancienne version de ps : liste simple
-        ps = lancer([adb, "shell", "ps", "-A"])
+    sonde = lancer([adb, "shell", "echo", "ok"], 10)
+    adb_repond = sonde.strip().endswith("ok")
+    etat = None
+    if adb_repond:
+        pm = lancer([adb, "shell", "pm", "list", "packages"])
+        etat = installes(pm) if "package:" in pm else None
+        print("Paquets sur l'émulateur :", "le gestionnaire de paquets ne répond pas (" + pm.strip()[:120] + ")"
+              if etat is None else ", ".join(f"{texte} {'oui' if etat[nom] else 'non'}" for nom, texte in PAQUETS))
+    else:
+        print("adb ne répond pas : " + sonde.strip()[:120])
+    ps = ""
+    if adb_repond:
+        ps = lancer([adb, "shell", "ps", "-A", "-o", "PID,ETIME,NAME,ARGS"])
+        if "PID" not in ps and PAS_DE_REPONSE not in ps:  # colonnes refusées par un vieux ps : liste simple
+            ps = lancer([adb, "shell", "ps", "-A"])
+    ps_lu = "PID" in ps
     utiles = [l for l in ps.splitlines() if MOTIF_PROC_APPAREIL.search(l)]
-    print("Processus d'installation ou de test sur l'émulateur :")
+    print("Processus d'installation ou de test sur l'émulateur :" if ps_lu else
+          "Liste des processus de l'émulateur illisible : " + ps.strip()[:120])
     for l in utiles[:30]:
         print("  " + l.strip())
-    lancee = any(re.search(r"\bfr\.lillite\.partage(\s|$)", l) for l in utiles)
-    print("Étape bloquée : " + conclusion(etat, lancee))
+    # Le processus de l'appli elle-même, pas celui de l'APK de test (fr.lillite.partage.test).
+    lancee = any(re.search(r"(^|\s)fr\.lillite\.partage(\s|$)", l) for l in utiles)
+    demarre = test_demarre(os.path.join(dossier, "logcat.txt"))
+    print("Étape bloquée : " + conclusion(etat, lancee, demarre, adb_repond, ps_lu))
     return 0
 
 
