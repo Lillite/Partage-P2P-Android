@@ -66,6 +66,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json || echo '[]' > releases.json
+          # La version finale reste proposée même quand 100 pré-versions plus récentes la cachent (404 : aucune encore).
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > finale.json 2>/dev/null; then
+            jq -s '.[1] as $f | .[0] + (if any(.[0][]; .id == $f.id) then [] else [$f] end)' releases.json finale.json > toutes.json && mv toutes.json releases.json
+          fi
           gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json || echo 'null' > pulls.json
       - name: Site produit et contrôles
         env:

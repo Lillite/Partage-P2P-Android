@@ -44,7 +44,7 @@ site's behaviour.
 | OpenSubtitles key and account (LG-16) | sealed with the media database keys (`medias/cles-medias.bin`), never shown again; « Oublier » erases the key, the account and the token |
 | Certificate fingerprint of each Chromecast (LG-13) | private preferences `tele-empreintes` (a fingerprint is no secret): kept at the first contact; a certificate changed afterwards stops playback until the person keeps the new one (a Chromecast renews its own every day or two); « Forget known TVs » erases them. CASTV2 device authentication planned: issue #287 |
 | Telegram bot token, e-mail application password | sealed by `KeystoreSealer` in `notify-secrets.bin`, never shown again (LE-47, LE-49) |
-| Torznab indexer API key, proxy passwords | **plain text** in the app's private preferences (open problem, see [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md)) |
+| Torznab indexer API key, proxy passwords | sealed field by field by `KeystoreSealer` in the settings JSON (`SealedFields`, DG-13); a plain value left by an older version is sealed at the first write |
 | Log | recognised secrets (keys, passkeys, passwords) are masked when written |
 
 ## Web interface and qBittorrent-compatible API

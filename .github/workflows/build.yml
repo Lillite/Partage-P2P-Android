@@ -4,12 +4,12 @@ on:
   merge_group:
     types: [checks_requested]
   # Les branches de travail passent par leur PR (événement pull_request) : ne pas tout compiler
-  # deux fois. Un push ne compte que sur main (pré-version) et les étiquettes v* (version).
+  # deux fois. Un push ne compte que sur main (pré-version).
   push:
+    # Aucune étiquette : la version finale est une pré-version déjà essayée, publiée telle quelle par
+    # publier-version.yml (RL-33). Une étiquette v* sans numéro de build ne serait jamais proposée par
+    # la mise à jour intégrée (UpdatePolicy.versionCode).
     branches: [main]
-    # Les étiquettes de pré-versions (posées par la CI ou par releases.yml lors d'un renommage) ne relancent
-    # rien (« tags » et « tags-ignore » ne peuvent pas aller ensemble : motif négatif).
-    tags: ['v*', '!v*-build.*']
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
     # en prête (ready_for_review), et le verdict reste « en attente » tant que la PR est en brouillon.
@@ -21,7 +21,7 @@ concurrency:
   # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR
   # prête (commit poussé juste avant le passage en prête, vu sur la PR 216).
   group: build-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
-  # Sur une PR, un nouveau commit annule l'exécution périmée. Sur main (et pour une étiquette), la
+  # Sur une PR, un nouveau commit annule l'exécution périmée. Sur main, la
   # compilation en cours va toujours jusqu'à la publication de sa release (choix du mainteneur,
   # 29 déc.) : les fusions suivantes attendent, et GitHub ne garde en attente que la plus récente,
   # qui compile tout ce qui a été fusionné entre-temps. Avant, chaque fusion annulait la
@@ -39,7 +39,7 @@ jobs:
     needs: moteur
     runs-on: ubuntu-24.04
     # Large : la compilation et les tests durent ~20 min, les tests aMule relancés peuvent rallonger.
-    # 120 : la version optimisée publiée (PF-A15, bornée à 30 min) s'ajoute sur main et les étiquettes.
+    # 120 : la version optimisée publiée (PF-A15, bornée à 30 min) s'ajoute sur main.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      # Cache Gradle : jamais pour une version (étiquette v*), compilée entièrement à neuf.
+      # Cache Gradle : jamais sur une étiquette.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
         with:
           cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -161,7 +161,7 @@ jobs:
       # avant usage : sans lui, la version optimisée se compile simplement sans profil (cahier PF-B12).
       # Ici pour la version publiée (PF-A15) ; les fichiers du profil entrent dans le kit de reproduction.
       - name: Profil de démarrage du dernier passage de main
-        # Seulement quand une release peut partir (push sur main ou v*) : sur une PR, le job optimisee
+        # Seulement quand une release peut partir (push sur main) : sur une PR, le job optimisee
         # compile et vérifie déjà la version optimisée.
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
@@ -424,15 +424,14 @@ jobs:
           path: optimisee-main
           key: optimisee-main-${{ github.run_id }}
 
-  # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main,
-  # une version à chaque étiquette v* (par ex. v1.0.0).
+  # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main. La version
+  # finale est l'une d'elles, choisie par le mainteneur (publier-version.yml).
   release:
     # PF-A15 : l'APK publié est la version optimisée compilée par build dans l'environnement figé ;
     # si elle manque (R8 en échec), la release part avec l'APK de débogage sous les noms habituels.
     needs: build
-    # Les étiquettes « -build. » sont celles des pré-versions (posées par cette CI ou par releases.yml lors
-    # d'une remise en ordre) : elles ne republient jamais d'APK.
-    if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-build.')))) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Seulement main : une étiquette, même lancée à la main, ne republie jamais d'APK.
+    if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -497,9 +496,9 @@ jobs:
           path: extension-python-apk
       - name: Préparer les fichiers
         run: |
-          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          version=$(sed -n 's/^partage\.version=//p' gradle.properties)
           # Même étiquette que « Publier la release » (5 chiffres, RL-1) : les noms des fichiers la reprennent.
-          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
+          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER")
           mkdir -p dist
           # PF-A15 : la version optimisée (R8) prend les noms habituels, ceux que la mise à jour
           # intégrée télécharge ; l'APK de débogage reste publié à côté, en « -debug.apk ».
@@ -542,8 +541,8 @@ jobs:
         if: hashFiles('reproduction/manifeste.json') != ''
         run: |
           # Même étiquette que les APK préparés ci-dessus (5 chiffres, RL-1).
-          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
+          version=$(sed -n 's/^partage\.version=//p' gradle.properties)
+          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER")
           (cd reproduction && zip -qrX "../dist/PartageP2P-${tag}-reproduction.zip" .)
           ls -la dist/*reproduction*
       - name: Publier la release
@@ -552,19 +551,11 @@ jobs:
           # Noms privés à ne jamais publier dans les notes (secret facultatif, séparés par des virgules).
           PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
         run: |
-          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            tag="${GITHUB_REF_NAME}"
-            flags=""
-            [[ "$tag" == *-* ]] && flags="--prerelease"
-            title="Partage P2P ${tag}"
-          else
-            # Numéro sur 5 chiffres (build.00460) : GitHub range les releases d'un même jour en comparant
-            # les noms comme du texte ; sans les zéros, « build.94 » passait devant « build.452 ».
-            tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER" "$GITHUB_REF")
-            flags="--prerelease"
-            title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
-          fi
+          version=$(sed -n 's/^partage\.version=//p' gradle.properties)
+          # Numéro sur 5 chiffres (build.00460) : GitHub range les releases d'un même jour en comparant
+          # les noms comme du texte ; sans les zéros, « build.94 » passait devant « build.452 ».
+          tag=$(bash .github/scripts/etiquette-release.sh "$version" "$GITHUB_RUN_NUMBER")
+          title="Partage P2P ${version} (build ${GITHUB_RUN_NUMBER})"
           # One APK per ABI when the build splits them (arm64-v8a, armeabi-v7a, x86_64…), else a universal
           # one, renamed by « Préparer les fichiers », plus the SBOM.
           # Les extensions RAR et Python y sont déjà, rangées par « Préparer les fichiers ».
@@ -579,8 +570,11 @@ jobs:
           else
             signature="Signé avec la clé de l'appli : s'installe par-dessus la version précédente sans rien perdre."
           fi
+          # RL-34 : ce qui est vraiment publié sous les noms habituels (l'APK « -debug » n'existe à côté
+          # que si la version optimisée a réussi, voir noms-release.py).
+          if compgen -G 'dist/PartageP2P-*-debug.apk' > /dev/null; then genre="Version optimisée construite"; else genre="APK de débogage construit"; fi
           cat > notes.md <<NOTES
-          APK de débogage construit depuis \`${GITHUB_SHA::7}\` sur \`${GITHUB_REF_NAME}\`.
+          ${genre} depuis \`${GITHUB_SHA::7}\` sur \`${GITHUB_REF_NAME}\`.
 
           Installation : sur un téléphone récent, prendre le fichier **arm64-v8a** (ou **universal**, qui marche partout mais pèse plus lourd), l'ouvrir sur le téléphone et autoriser l'installation depuis cette source.
           ${signature}
@@ -609,5 +603,5 @@ jobs:
           else
             # La liste des PR (classée par .github/release.yml) est déjà dans les notes complètes, passée
             # au masque de releases.py : pas de liste brute de GitHub, qui citerait des noms (RL-25, RL-31).
-            gh release create "$tag" dist/* $flags --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi

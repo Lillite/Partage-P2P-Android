@@ -47,6 +47,15 @@ class PannesAppliTest {
         assertTrue(CrashReports.isCrash(ApplicationExitInfo.REASON_CRASH_NATIVE, 0))
     }
 
+    /** DG-66: Android 17 stopping the app for its memory is told apart from the phone's battery manager. */
+    @Test fun memoryLimitIsNamed() {
+        assertTrue(CrashReports.isMemoryLimit(17, null))
+        assertTrue(CrashReports.isMemoryLimit(ApplicationExitInfo.REASON_OTHER, "MemoryLimiter:AnonSwap"))
+        assertFalse(CrashReports.isMemoryLimit(ApplicationExitInfo.REASON_OTHER, "[UNKNOWN] o-kill(79)"))
+        assertFalse(CrashReports.isMemoryLimit(ApplicationExitInfo.REASON_OTHER, null))
+        assertFalse(CrashReports.isCrash(17, 0))
+    }
+
     @Test fun transfersHeldWhenTheAppWasKilledGoOnAfterTheHold() {
         val file = File(dir, "attente.tsv")
         val a = NetworkId.BITTORRENT to "aa"

@@ -66,7 +66,7 @@ nobody else can answer them. "Unmet": to be fixed before asking for the badge, w
 | `test` | MUST | met | `./gradlew test`, Android tests, interoperability |
 | `test_invocation` | SHOULD | met | standard Gradle command |
 | `test_most` | SUGGESTED | met | coverage measured by Kover (`qualite.yml`, report per module in the robot's log); to be put in figures in the answer |
-| `test_continuous_integration` | SUGGESTED | met | GitHub Actions on every PR and in the merge queue ([ROBOTS.en.md](ROBOTS.en.md)) |
+| `test_continuous_integration` | SUGGESTED | met | GitHub Actions on every PR and on `main` after every merge ([ROBOTS.en.md](ROBOTS.en.md)) |
 | `test_policy` | MUST | met | rule 3 of [CONTRIBUER.en.md](CONTRIBUER.en.md): one real test per behaviour |
 | `tests_are_added` | MUST | met | "line / test / result" table of every PR |
 | `tests_documented_added` | SUGGESTED | met | [PR template](../.github/pull_request_template.md) |
@@ -82,7 +82,7 @@ nobody else can answer them. "Unmet": to be fixed before asking for the badge, w
 | `crypto_working` | MUST | met (protocol exception) | SHA-1, MD4, MD5 and RC4 only where the protocol requires them (BitTorrent v1 infohash, eD2k hashes, BitTorrent MSE encryption and eD2k obfuscation, RSA-384/SHA-1 signatures of eMule identification); never for our own secrets; CodeQL alerts explained in [SECURITE.en.md](SECURITE.en.md) |
 | `crypto_weaknesses` | SHOULD | met (protocol exception) | same remark; BitTorrent v2 (SHA-256) supported; obfuscation and MSE encryption hide the traffic without claiming to protect it |
 | `crypto_pfs` | SHOULD | met | platform and OpenSSL TLS (ephemeral key exchange suites) |
-| `crypto_password_storage` | MUST | unmet | web interface passwords encrypted, not hashed: [open problem](PROBLEMES-OUVERTS.en.md#security) |
+| `crypto_password_storage` | MUST | met | web interface passwords kept only as a salted PBKDF2-HMAC-SHA512 hash, 100,000 rounds ([SECURITE.en.md](SECURITE.en.md)) |
 | `crypto_random` | MUST | met | `SecureRandom` and Android Keystore keys |
 | `delivery_mitm` | MUST | met | GitHub releases over HTTPS; built-in update checks the signature ([ADR 0011](adr/0011-mise-a-jour-integree-par-les-releases-github-signature-verifiee.en.md)) |
 | `delivery_unsigned` | MUST | met | fingerprint and signed attestation checked, never a checksum fetched over HTTP |

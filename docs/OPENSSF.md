@@ -66,7 +66,7 @@ de demander le badge, avec sa piste dans [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERT
 | `test` | obligatoire | atteint | `./gradlew test`, tests Android, interopérabilité |
 | `test_invocation` | recommandé | atteint | commande standard de Gradle |
 | `test_most` | suggéré | atteint | couverture mesurée par Kover (`qualite.yml`, rapport par module dans le journal du robot) ; à chiffrer dans la réponse |
-| `test_continuous_integration` | suggéré | atteint | GitHub Actions sur chaque PR et dans la file de fusion ([ROBOTS.md](ROBOTS.md)) |
+| `test_continuous_integration` | suggéré | atteint | GitHub Actions sur chaque PR et sur `main` après chaque fusion ([ROBOTS.md](ROBOTS.md)) |
 | `test_policy` | obligatoire | atteint | règle 3 de [CONTRIBUER.md](CONTRIBUER.md) : un vrai test par comportement |
 | `tests_are_added` | obligatoire | atteint | tableau « ligne / test / résultat » de chaque PR |
 | `tests_documented_added` | suggéré | atteint | [modèle de PR](../.github/pull_request_template.md) |
@@ -82,7 +82,7 @@ de demander le badge, avec sa piste dans [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERT
 | `crypto_working` | obligatoire | atteint (exception de protocole) | SHA-1, MD4, MD5 et RC4 seulement là où le protocole les impose (infohash BitTorrent v1, empreintes eD2k, chiffrement MSE de BitTorrent et obfuscation eD2k, signatures RSA-384/SHA-1 de l'identification eMule) ; jamais pour nos propres secrets ; alertes CodeQL expliquées dans [SECURITE.md](SECURITE.md) |
 | `crypto_weaknesses` | recommandé | atteint (exception de protocole) | même remarque ; BitTorrent v2 (SHA-256) pris en charge ; l'obfuscation et le chiffrement MSE masquent le trafic sans prétendre le protéger |
 | `crypto_pfs` | recommandé | atteint | TLS de la plateforme et d'OpenSSL (suites à échange de clés éphémère) |
-| `crypto_password_storage` | obligatoire | non atteint | mots de passe de l'interface web chiffrés, pas hachés : [problème ouvert](PROBLEMES-OUVERTS.md#sécurité) |
+| `crypto_password_storage` | obligatoire | atteint | mots de passe de l'interface web gardés seulement en empreinte PBKDF2-HMAC-SHA512 salée, 100 000 tours ([SECURITE.md](SECURITE.md)) |
 | `crypto_random` | obligatoire | atteint | `SecureRandom` et clés du coffre Android |
 | `delivery_mitm` | obligatoire | atteint | releases GitHub en HTTPS ; mise à jour intégrée qui vérifie la signature ([ADR 0011](adr/0011-mise-a-jour-integree-par-les-releases-github-signature-verifiee.md)) |
 | `delivery_unsigned` | obligatoire | atteint | empreinte et attestation signée vérifiées, jamais une somme téléchargée en HTTP |

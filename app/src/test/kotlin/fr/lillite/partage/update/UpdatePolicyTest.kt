@@ -91,6 +91,46 @@ class UpdatePolicyTest {
         assertTrue(UpdatePolicy.versionCode("v1.0.0-alpha1-build.00452")!! > UpdatePolicy.versionCode("v1.0.0-alpha1-build.94")!!)
     }
 
+    private fun rel(tag: String, pre: Boolean = true) = Updater.Release(tag = tag, prerelease = pre)
+
+    /** RL-33: the final version keeps its build number, so every phone already equipped is offered it. */
+    @Test fun theFinalVersionIsOfferedToThePhonesAlreadyEquipped() {
+        val stable = rel("v1.0.0-build.02400", pre = false)
+        val recent = listOf(rel("v1.0.0-alpha1-build.02399"), stable, rel("v1.0.0-alpha1-build.02301"))
+        assertEquals(stable, UpdatePolicy.newest(recent, null, testVersions = true))
+        assertEquals(stable, UpdatePolicy.newest(recent, stable, testVersions = false))
+        assertTrue(UpdatePolicy.announcedNewer(stable.tag, 3301))
+    }
+
+    /** RL-35: many test versions later, the stable one is out of the recent page and still offered. */
+    @Test fun stableVersionFoundBehindManyTestVersions() {
+        val stable = rel("v1.0.1-build.02500", pre = false)
+        val recent = (2501..2520).map { rel("v1.1.0-alpha1-build.0$it") }
+        assertEquals(stable, UpdatePolicy.newest(recent, stable, testVersions = false))
+        assertEquals("v1.1.0-alpha1-build.02520", UpdatePolicy.newest(recent, null, testVersions = true)?.tag)
+        assertNull(UpdatePolicy.newest(recent, null, testVersions = false))
+        assertNull(UpdatePolicy.newest(listOf(rel("v0.3.3", pre = false)), null, testVersions = false))
+    }
+
+    /** Only what this update brings: neither a newer test version, nor what is already installed. */
+    @Test fun fixesReadFromTheVersionsBrought() {
+        val stable = rel("v1.0.1-build.02500", pre = false)
+        val recent = listOf(rel("v1.1.0-alpha1-build.02510"), rel("v1.0.1-build.02499"), rel("v1.0.0-build.02400"))
+        assertEquals(listOf("v1.0.1-build.02499", stable.tag), UpdatePolicy.brought(recent, stable, 3400).map { it.tag })
+        assertEquals(1, UpdatePolicy.brought(listOf(stable), stable, 3400).size)
+    }
+
+    @Test fun extensionTakenFromTheVersionsTheUserAcceptsFirst() {
+        val stable = rel("v1.0.0-build.02400", pre = false)
+        val recent = listOf(rel("v1.1.0-alpha1-build.02410"), rel("v1.0.0-alpha1-build.02300"), stable)
+        assertEquals(stable, UpdatePolicy.forExtension(recent, stable, testVersions = false).first())
+        assertEquals("v1.1.0-alpha1-build.02410", UpdatePolicy.forExtension(recent, null, testVersions = true).first().tag)
+        // Never left without one: the test versions come after.
+        assertEquals(3, UpdatePolicy.forExtension(recent, stable, testVersions = false).size)
+        // An extension newer than the stable version is never replaced by an older one: Android would refuse it.
+        assertEquals(listOf("v1.1.0-alpha1-build.02410"), UpdatePolicy.forExtension(recent, stable, testVersions = false, installed = 3410).map { it.tag })
+    }
+
     @Test fun installOnlyWhenReadyAndAllowed() {
         val ready = State.Ready(r, File("x"))
         assertTrue(UpdatePolicy.installNow(ready, true))

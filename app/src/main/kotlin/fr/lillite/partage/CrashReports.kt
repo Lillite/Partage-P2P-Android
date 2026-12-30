@@ -147,6 +147,11 @@ class CrashReports(private val context: Context) {
         abnormalExit = infos.any { isCrash(it.reason, it.status) }
         // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
         infos.maxByOrNull { it.timestamp }?.let { i ->
+            if (isMemoryLimit(i.reason, i.description)) {
+                // DG-66: not the battery settings: the advice of a stop from outside would mislead.
+                if (!firstStart) fr.lillite.partage.core.Journal.anomaly("limite de mémoire d'Android", "appli", "Android a arrêté l'appli : elle dépassait la mémoire permise (${i.description ?: i.reason}) · PSS ${i.pss} Kio · RSS ${i.rss} Kio")
+                return@let
+            }
             val killed = i.reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
                 (i.reason == ApplicationExitInfo.REASON_SIGNALED && i.status == 9) || i.reason == ApplicationExitInfo.REASON_OTHER
             if (killed && !firstStart) {
@@ -164,7 +169,7 @@ class CrashReports(private val context: Context) {
 
     /** The kind of report an exit deserves, null for one that is neither a crash nor a freeze. */
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun kindOfExit(reason: Int): String? = when (reason) {
+    private fun kindOfExit(reason: Int, description: String?): String? = when (reason) {
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "natif"
 
         // Killed by a signal without going through Android's crash handler (no tombstone):
@@ -177,7 +182,7 @@ class CrashReports(private val context: Context) {
 
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "ressources"
 
-        else -> null
+        else -> if (isMemoryLimit(reason, description)) "memoire" else null
     }
 
     /** What Android says of an exit, in readable lines; the same in a full report and in a short one. */
@@ -199,7 +204,7 @@ class CrashReports(private val context: Context) {
         fr.lillite.partage.core.Journal.i("Appli", "Fin précédente du processus · raison ${i.reason} (${i.description ?: "-"}) · " +
             time(i.timestamp) + " · PSS ${i.pss} Kio" +
             if (i.reason == ApplicationExitInfo.REASON_SIGNALED) " · signal ${signalName(i.status)}" else "")
-        val kind = kindOfExit(i.reason) ?: return
+        val kind = kindOfExit(i.reason, i.description) ?: return
         if (isBug(i.reason, i.status)) prefs.edit { putBoolean("aSignaler", true) }
         runCatching { write(kind, fullExit(i, kind)) }.getOrElse { e ->
             fr.lillite.partage.core.Journal.w("Appli", "Rapport « $kind » abrégé : ${e.javaClass.simpleName}")
@@ -273,6 +278,17 @@ class CrashReports(private val context: Context) {
             ApplicationExitInfo.REASON_SIGNALED -> status != SIGKILL
             else -> false
         }
+
+        /**
+         * DG-66: Android 17 stops an app that uses more memory than the phone allows it. It says so with
+         * its own reason since API 37.2, and before with REASON_OTHER and « MemoryLimiter:AnonSwap ».
+         */
+        @RequiresApi(Build.VERSION_CODES.R)
+        fun isMemoryLimit(reason: Int, description: String?): Boolean = reason == MEMORY_LIMITER ||
+            (reason == ApplicationExitInfo.REASON_OTHER && description?.contains("MemoryLimiter") == true)
+
+        /** ApplicationExitInfo.REASON_MEMORY_LIMITER (API 37.2), by its value: older phones do not have the name. */
+        private const val MEMORY_LIMITER = 17
 
         /**
          * Whether an exit is the end of a process of the app other than the main one (the I2P router),

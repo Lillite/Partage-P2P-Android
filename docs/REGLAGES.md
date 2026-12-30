@@ -15,9 +15,8 @@ request si ce document ne correspond plus au code ; pour le mettre à jour :
 - Quelques états propres à une fonction sont gardés à part, dans d'autres préférences privées, et ne sont
   pas des réglages au sens de ce document : démarrages programmés, état de la messagerie, quota de données
   mobiles. Les clés d'API, passkeys et identifiants des sites, bases de médias, flux RSS, seedbox et
-  VirusTotal sont scellés par le coffre Android ; les mots de passe de l'interface web et du proxy et la clé
-  d'un indexeur Torznab ajouté à la main sont pour l'instant dans `UserSettings`, en clair dans les
-  préférences privées de l'appli.
+  VirusTotal sont scellés par le coffre Android ; le mot de passe du proxy et la clé d'un indexeur Torznab
+  ajouté à la main sont dans `UserSettings`, scellés eux aussi dans le JSON enregistré (`SealedFields`).
 - **Valeurs par défaut au maximum utile** (règle du mainteneur, 9 déc. 2026) : sources, pairs, connexions,
   recherches et débits sont réglés au plus haut sans risque pour le téléphone ; seuls restent les garde-fous
   réels (mémoire, nombre de sockets, bannissement par les serveurs et les trackers).
