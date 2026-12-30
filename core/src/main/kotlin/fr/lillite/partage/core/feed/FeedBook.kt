@@ -32,6 +32,8 @@ data class FeedSettings(
     val liveOrigins: Set<String> = emptySet(),
     /** When each live origin was turned on: only what is seen after enters the Flux (no burst of old names). */
     val liveSince: Map<String, Long> = emptyMap(),
+    /** FX-27: origins the user could already choose (null: a file saved before, see [FeedLiveOrigins.BEFORE_KNOWN]). */
+    val liveOriginsKnown: Set<String>? = null,
     val nextAlertId: Long = 1,
     /** DG-19 : version des flux prêts à l'emploi déjà proposés (0 = jamais) ; un flux retiré n'est jamais réajouté. */
     val recommendedRev: Int = 0,
@@ -44,6 +46,15 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     @Volatile var settings: FeedSettings = load()
         private set
+
+    init {
+        // FX-27: an origin an update brings is turned on beside its network, once, and kept
+        val adopted = FeedLiveOrigins.adopt(settings, clock())
+        if (adopted != settings) {
+            settings = adopted
+            if (file.isFile) save()
+        }
+    }
 
     @Synchronized fun update(f: (FeedSettings) -> FeedSettings) {
         val next = f(settings)

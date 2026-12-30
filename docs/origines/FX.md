@@ -1,6 +1,6 @@
 # Famille FX de docs/ORIGINES.md
 
-Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026).
+Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026), puis FX-27 (30 déc. 2026, Flux eMule).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -30,3 +30,4 @@ Cahier de l'onglet Flux, FX-1 à FX-26 (validé le 9 déc. 2026).
 | FX-24 |Liens Recherche ↔ Flux | Conception Partage P2P | — | — | — | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-25 |Badge de non-lus, widget, raccourci | Inoreader, Feedly | — | — | Inoreader, Feedly | — | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | Combine : Inoreader + Feedly | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
 | FX-26 |Nouveautés en direct (DHT, Kad, sites) comme sources du Flux | Conception Partage P2P (reprend la recherche vivante de la PR 26) | — | — | — | DHT, Kad | core (FeedSource, FeedItem, FeedStore, FeedRules) + search + app | — | Réimplémentation | Fait, PR 57 (lot 2 du Flux) |
+| FX-27 |Une origine « En direct » apportée par une mise à jour s'allume d'elle-même à côté d'une origine du même réseau déjà allumée (serveurs eD2k à côté de Kad), une seule fois ; un choix de l'utilisateur reste ; le diagnostic dit « origine éteinte dans le Flux » | Conception Partage P2P (journal du 30 déc. : serveurs eD2k jamais proposés, Flux eMule presque vide) | — | — | — | eD2k, Kad | core (FeedLiveOrigins, FeedBook) + app (DiagnosticSections) | — | Réimplémentation | Fait, cette PR |

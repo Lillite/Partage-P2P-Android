@@ -1,0 +1,5 @@
+## 2026-12-30
+# Le Flux en direct reçoit de nouveau les fichiers des serveurs eMule
+- Flux : si Kad était déjà allumé « En direct », les serveurs eD2k s'allument aussi, une seule fois ; ils apportent la plupart des fichiers eMule et n'avaient jamais été proposés après leur ajout
+- Un choix fait ensuite reste : les serveurs éteints à la main ne se rallument plus
+- Diagnostic : une origine éteinte dans le Flux est dite comme telle, au lieu de « aucun frein »
