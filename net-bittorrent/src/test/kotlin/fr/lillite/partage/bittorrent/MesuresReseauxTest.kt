@@ -50,7 +50,11 @@ class MesuresReseauxTest {
         val notes = ArrayList<String>()
         val i2pStart: String? = runCatching {
             I2pRouter.start(
-                File(root, "i2p").apply { mkdirs() },
+                File(root, "i2p").apply {
+                    mkdirs()
+                    // the certificates i2pd checks reseeds against, as I2pService copies them from the APK
+                    I2P_CERTIFICATES?.copyRecursively(File(this, "certificates"), overwrite = true)
+                },
                 I2pConfig(samPort = BtSettings.I2P_SAM_PORT, bandwidthKBps = s.i2pBandwidthKBps, sharePercent = s.i2pSharePercent, transit = s.i2pTransit),
             )
         }.getOrElse { it.toString() }
@@ -135,6 +139,10 @@ class MesuresReseauxTest {
 
     private companion object {
         const val MAX_NOTES = 30
+
+        /** native/out/i2pd-assets/i2pd/certificates, next to the native libraries (build-native.sh). */
+        val I2P_CERTIFICATES: File? = System.getProperty("libtorrent4j.jni.path")?.let { File(it).parentFile?.parentFile?.resolve("i2pd-assets/i2pd/certificates") }
+            ?.takeIf { it.isDirectory }
         val Loopback: InetAddress = InetAddress.getByName("127.0.0.1")
 
         /** I2P's open trackers, as i2psnark ships them (SnarkManager.DEFAULT_TRACKERS). */
@@ -190,15 +198,19 @@ class MesuresReseauxTest {
         } finally {
             root.deleteRecursively()
         }
-        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + buildString {
-            appendLine()
-            appendLine("Compteurs bruts (dernier relevé) : ${samples.lastOrNull()?.why.orEmpty()}")
-            appendLine()
-            notes.forEach { appendLine("- DHT Vuze : $it") }
-        }
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + raw(samples, notes)
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    /** What explains a zero: i2pd's certificates, the raw counters of the last sample, the Vuze DHT's lines. */
+    private fun raw(samples: List<Sample>, notes: List<String>) = buildString {
+        appendLine()
+        appendLine("Certificats d'i2pd : ${I2P_CERTIFICATES?.list()?.size ?: "absents"}")
+        appendLine("Compteurs bruts (dernier relevé) : ${samples.lastOrNull()?.why.orEmpty()}")
+        appendLine()
+        notes.forEach { appendLine("- DHT Vuze : $it") }
     }
 
     private fun collect(name: String, d: BtDetail, peers: MutableMap<String, Map<String, Int>>, trackers: MutableList<String>) {
