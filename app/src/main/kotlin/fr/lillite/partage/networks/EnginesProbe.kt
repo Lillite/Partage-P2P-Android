@@ -5,6 +5,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.DhtRoutersCheck
+import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,7 +99,7 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
             Check.DHT -> Measure(
                 dhtNodes = t.stats.value.dhtNodes,
                 // the names only, and never beside a proxy, I2P or the anonymous mode (same rule as at start)
-                deadRouters = if (DhtRoutersCheck.allowed(bt)) DhtRoutersCheck.check(bt.dhtBootstrapNodes).dead else null,
+                deadRouters = if (NetGuard.why() == null && DhtRoutersCheck.allowed(bt)) DhtRoutersCheck.check(bt.dhtBootstrapNodes).dead else null,
                 skippedRouters = t.bootstrapPlan.value.skipped,
             )
 
@@ -106,7 +107,7 @@ class EnginesProbe(private val vm: MainViewModel) : NetworkProbe {
 
             Check.PUBLIC_TRACKERS -> Measure(trackers = t.publicTrackersStatus())
 
-            Check.PROXY -> Measure(proxyReachable = if (bt.proxyHost.isBlank() || bt.proxyPort !in 1..65_535) null else answers(bt.proxyHost, bt.proxyPort))
+            Check.PROXY -> Measure(proxyReachable = if (NetGuard.why() != null || bt.proxyHost.isBlank() || bt.proxyPort !in 1..65_535) null else answers(bt.proxyHost, bt.proxyPort))
 
             Check.I2P_DHT -> Measure(i2pDht = t.i2pDhtStatus)
 

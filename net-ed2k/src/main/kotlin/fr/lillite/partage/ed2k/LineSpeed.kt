@@ -51,7 +51,7 @@ object LineSpeed {
         val u = URI(url)
         require(u.scheme == "https" || u.scheme == "http") { Texts.get("ed2k.lineSpeed.adresseNonPrise") }
         fr.lillite.partage.core.LocalHosts.requireSecure(u)
-        return (u.toURL().openConnection() as HttpURLConnection).apply {
+        return fr.lillite.partage.core.net.NetGuard.open(u.toURL()).apply {
             connectTimeout = 10_000; readTimeout = 10_000
             useCaches = false
             setRequestProperty("User-Agent", "PartageP2P")

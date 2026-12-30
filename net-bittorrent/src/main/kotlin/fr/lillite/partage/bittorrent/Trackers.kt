@@ -3,7 +3,6 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URI
 
 /**
@@ -65,7 +64,7 @@ object Trackers {
         // proxy null: the BitTorrent proxy cannot carry it, nothing is downloaded (the cache is used)
         if (!fresh && proxy != null) runCatching {
             require(url.startsWith("https://")) { "HTTPS obligatoire" }
-            val c = URI(url).toURL().openConnection(proxy) as HttpURLConnection
+            val c = fr.lillite.partage.core.net.NetGuard.open(URI(url).toURL(), proxy)
             c.connectTimeout = 10_000
             c.readTimeout = 10_000
             c.instanceFollowRedirects = false

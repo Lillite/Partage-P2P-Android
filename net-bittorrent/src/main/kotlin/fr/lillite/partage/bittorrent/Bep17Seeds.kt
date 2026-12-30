@@ -179,7 +179,7 @@ class Bep17Seeds(
         private fun hostOf(url: String) = runCatching { URI(url).host }.getOrNull() ?: "?"
 
         private fun httpGet(u: URL, proxy: Proxy, max: Int): Answer {
-            val c = u.openConnection(proxy) as HttpURLConnection
+            val c = fr.lillite.partage.core.net.NetGuard.open(u, proxy)
             c.connectTimeout = 20_000
             c.readTimeout = 60_000
             c.instanceFollowRedirects = true

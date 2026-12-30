@@ -31,7 +31,7 @@ class OpenSubtitles(
 
         companion object {
             val DEFAULT = Http { method, url, headers, body ->
-                val c = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+                val c = fr.lillite.partage.core.net.NetGuard.open(java.net.URI(url).toURL())
                 c.requestMethod = method
                 c.connectTimeout = TIMEOUT_MS
                 c.readTimeout = TIMEOUT_MS

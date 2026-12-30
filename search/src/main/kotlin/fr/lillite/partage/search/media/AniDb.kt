@@ -206,7 +206,10 @@ class AniDbUdp(
 
     class UdpTransport(private val host: String = "api.anidb.net", private val port: Int = 9000) : Transport {
         private val socket by lazy { DatagramSocket().also { it.connect(InetSocketAddress(host, port)) } }
-        override fun send(data: ByteArray) = socket.send(DatagramPacket(data, data.size))
+        override fun send(data: ByteArray) {
+            fr.lillite.partage.core.net.NetGuard.check()
+            socket.send(DatagramPacket(data, data.size))
+        }
         override fun receive(timeoutMs: Int): ByteArray? {
             socket.soTimeout = timeoutMs
             val buf = ByteArray(1400)

@@ -166,7 +166,7 @@ class CatalogLoader(
         /** One request: the [Fetched] result, or the next [URI] for a redirection on the same site. */
         private fun fetchOnce(target: URI, proxy: java.net.Proxy): Any {
             if (target.scheme != "https") return Fetched(null, "adresse hors HTTPS ($target)")
-            val c = target.toURL().openConnection(proxy) as HttpURLConnection
+            val c = fr.lillite.partage.core.net.NetGuard.open(target.toURL(), proxy)
             c.connectTimeout = 15_000
             c.readTimeout = 15_000
             c.instanceFollowRedirects = false

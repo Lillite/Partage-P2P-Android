@@ -27,6 +27,7 @@ import fr.lillite.partage.core.net.MapMethod
 import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
 import fr.lillite.partage.core.net.MethodMemory
+import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.net.PortMapper
 import fr.lillite.partage.core.net.PortMapping
 import fr.lillite.partage.core.readUpTo
@@ -641,7 +642,35 @@ class Ed2kEngine(
         bind = { session?.bindAddress },
         firewalled = { !kadTcpOpen() },
         blocked = { a -> peerFilter.blocked(a) },
+        ownIpv6 = { Ipv6Link.announceable(vpnAddresses()) },
     )
+
+    /**
+     * VP-2: the addresses of the VPN that carries the app's traffic (empty when they are not known),
+     * or null without a VPN; given by the app.
+     */
+    @Volatile var vpnAddresses: () -> List<InetAddress>? = { null }
+
+    /** VP-2: the IPv6 addresses listened on and announced follow the VPN now, not at the next minute. */
+    fun followVpn() { if (session != null && !mutedIfHeld()) scope.launch(Dispatchers.IO) { if (session != null && !muted) runCatching { links.tick() } } }
+
+    /** VP-4: told to say nothing more (see [mute]), until the next start. */
+    @Volatile var muted = false
+        private set
+
+    /** VP-4: everything may be held while the start, which nobody can stop, goes on: muted then. */
+    private fun mutedIfHeld(): Boolean {
+        if (!muted && NetGuard.why() != null) mute()
+        return muted
+    }
+
+    /** VP-4: servers, clients and Kad closed at once, ahead of [stop], which then saves what it must. Never waits. */
+    fun mute() {
+        val s = session ?: return
+        muted = true
+        s.mute()
+        kad?.abort()
+    }
 
     /** eMuleAI's NAT traversal between low IDs (rendezvous through Kad buddies, uTP). */
     val emuleAiNatT = EmuleAiNatT(
@@ -1134,6 +1163,8 @@ class Ed2kEngine(
 
     override fun start() {
         if (session != null) return
+        NetGuard.check() // VP-8: whoever asks for the start
+        muted = false
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
@@ -1215,9 +1246,7 @@ class Ed2kEngine(
         s.uploadHandler = uploads
         steps.mark("bannis, crédits et file d'attente")
         s.start()
-        // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
-        startPortMapping()
-        if (options.kad) startKad(s)
+        startPortsAndKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         steps.mark("session et Kad")
         noteFolder(downloadDir)
@@ -1236,18 +1265,26 @@ class Ed2kEngine(
         links.allowed = bind == null
         links.config = linksConfig()
         applyEmuleAiNatT()
-        scope.launch(Dispatchers.IO) { runCatching { links.tick() } }
+        followVpn()
         activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
         shared.onChange = { offerWanted = true }
         srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }
-        srv.online = { online() }
+        srv.online = { online() && !muted } // muted: cut by us, no failure of the server
         srv.waitPorts = { portsWaitUntil != 0L && System.currentTimeMillis() < portsWaitUntil }
         shared.start()
         srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
         harvestJob = scope.launch { harvest.run() }
+        mutedIfHeld()
         steps.mark("partage et serveurs")
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms" + steps.slow()?.let { " (étapes lentes : $it)" }.orEmpty())
+    }
+
+    private fun startPortsAndKad(s: Session) {
+        if (mutedIfHeld()) return
+        // The home router's ports are useless through a VPN (its own forwarding goes by NAT-PMP on its gateway).
+        startPortMapping()
+        if (options.kad) startKad(s)
     }
 
     override fun stop() {
@@ -3048,6 +3085,7 @@ class Ed2kEngine(
             }
         }
         lanCast.networkChanged()
+        followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
         kad?.let { t -> runCatching { t.networkChanged() } }
     }

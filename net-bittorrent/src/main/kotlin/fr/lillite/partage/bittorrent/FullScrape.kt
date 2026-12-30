@@ -208,7 +208,7 @@ class FullScrape(
 
         /** GET with short timeouts, gzip accepted, no redirect followed. */
         fun httpGet(url: String, proxy: java.net.Proxy = java.net.Proxy.NO_PROXY): Reply {
-            val c = URI(url).toURL().openConnection(proxy) as HttpURLConnection
+            val c = fr.lillite.partage.core.net.NetGuard.open(URI(url).toURL(), proxy)
             c.connectTimeout = TIMEOUT_MS
             c.readTimeout = TIMEOUT_MS
             c.instanceFollowRedirects = false

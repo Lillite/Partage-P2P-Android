@@ -43,6 +43,7 @@ object UdpScrape {
         resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
         allow: (InetAddress) -> Boolean = { !TrackerProbe.isReserved(it) },
     ): Map<String, Counts> {
+        fr.lillite.partage.core.net.NetGuard.check() // before the name is asked
         val wanted = hashes.map { it.lowercase() }.filter { HEX40.matches(it) }.distinct()
         val to = if (wanted.isEmpty()) null else target(tracker, resolve, allow)
         if (to == null) return emptyMap()

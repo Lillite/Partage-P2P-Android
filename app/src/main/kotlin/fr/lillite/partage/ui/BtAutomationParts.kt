@@ -38,7 +38,6 @@ import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
 import java.net.URL
 
 private typealias SetA = ((BtAutomationSettings) -> BtAutomationSettings) -> Unit
@@ -203,7 +202,7 @@ private fun SpeedTestPart(vm: MainViewModel) {
 
 /** Bytes per second down then up, about 10 seconds each at most. */
 private fun measure(): Pair<Long, Long> {
-    fun open(u: String) = (URL(u).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "PartageP2P") }
+    fun open(u: String) = fr.lillite.partage.core.net.NetGuard.open(URL(u)).apply { connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", "PartageP2P") }
     val d = open("https://speed.cloudflare.com/__down?bytes=25000000")
     val t0 = System.currentTimeMillis()
     var got = 0L

@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URI
@@ -434,7 +433,7 @@ class ServerList(
             var target = uri.toURL()
             repeat(4) {
                 fr.lillite.partage.core.LocalHosts.requireSecure(target.toURI())
-                val c = target.openConnection() as HttpURLConnection
+                val c = fr.lillite.partage.core.net.NetGuard.open(target)
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 15_000
                 c.readTimeout = 20_000

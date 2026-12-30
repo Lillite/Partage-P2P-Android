@@ -1,0 +1,94 @@
+package fr.lillite.partage.ed2k
+
+import fr.lillite.partage.core.net.NetGuard
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+
+/** VP-2, VP-5: the IPv6 addresses eMule announces, and its own requests while everything is held. */
+class AdressesEtCoupureTest {
+    @After fun free() { NetGuard.blocked = null }
+
+    private fun ip(a: String): InetAddress = InetAddress.getByName(a)
+
+    @Test fun vp2OnlyTheTunnelsIpv6IsAnnounced() {
+        val phone = { listOf(ip("2a01:e0a:1::5")) }
+        assertEquals("sans VPN : comme avant", phone(), Ipv6Link.announceable(null, phone))
+        assertEquals(listOf(ip("2a02:1::4")), Ipv6Link.announceable(listOf(ip("10.8.0.2"), ip("fd00::2"), ip("2a02:1::4")), phone))
+        assertTrue(Ipv6Link.announceable(listOf(ip("10.8.0.2")), phone).isEmpty())
+        assertTrue(Ipv6Link.announceable(emptyList(), phone).isEmpty())
+    }
+
+    /** VP-4, VP-8: muted, eMule leaves its server and does not come back to it; no start while held; then as usual. */
+    @Test fun vp4MutedThenStartedAgain() {
+        val root = java.nio.file.Files.createTempDirectory("coupure").toFile()
+        var ahead = 0L // the engine keeps away from a server that fell for 2 minutes
+        val e = FakeEd2kServer("S").use { server ->
+            val list = ServerList(java.io.File(root, "server.met"), { emptyList() })
+            list.add(ServerEntry("Sûr", "127.0.0.1", server.port))
+            val e = Ed2kEngine(
+                java.io.File(root, "data"), java.io.File(root, "dl"), serverList = list, bundledNodes = { null },
+                options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
+                serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) }, serverClock = { System.currentTimeMillis() + ahead },
+            )
+            fun waitFor(what: String, ok: () -> Boolean) {
+                val end = System.currentTimeMillis() + 20_000
+                while (!ok()) {
+                    check(System.currentTimeMillis() < end) { "délai dépassé : $what" }
+                    Thread.sleep(50)
+                }
+            }
+            try {
+                e.start()
+                waitFor("connexion") { e.state.value.server != null }
+                NetGuard.blocked = { "en attente" }
+                e.mute()
+                waitFor("déconnexion") { e.state.value.server == null }
+                ahead = 600_000
+                repeat(60) {
+                    assertTrue("reconnecté", e.state.value.server == null)
+                    Thread.sleep(50)
+                }
+                e.stop()
+                assertThrows(NetGuard.Held::class.java) { e.start() }
+                NetGuard.blocked = null
+                e.start()
+                waitFor("reconnexion") { e.state.value.server != null }
+                e.stop()
+                // held while it starts, after the first question: muted by itself, no server asked
+                val asked = java.util.concurrent.atomic.AtomicInteger()
+                NetGuard.blocked = { if (asked.incrementAndGet() > 1) "en attente" else null }
+                e.start()
+                assertTrue(e.muted)
+                repeat(40) {
+                    assertTrue("connecté", e.state.value.server == null)
+                    Thread.sleep(50)
+                }
+                e
+            } finally { e.close() }
+        }
+        assertTrue(!e.sessionOpen)
+        root.deleteRecursively()
+    }
+
+    @Test fun vp5HeldRequestsReachNoServer() {
+        NetGuard.blocked = { "en attente" }
+        ServerSocket(0, 5, ip("127.0.0.1")).use { web ->
+            web.soTimeout = 500
+            assertThrows(Exception::class.java) { ServerList.download("http://127.0.0.1:${web.localPort}/", 100) }
+            assertThrows(SocketTimeoutException::class.java) { web.accept() }
+        }
+        DatagramSocket(0, ip("127.0.0.1")).use { stun ->
+            stun.soTimeout = 500
+            assertThrows(NetGuard.Held::class.java) { NatKindProbe.probe(listOf("127.0.0.1:${stun.localPort}"), emptySet(), 200) }
+            assertThrows(SocketTimeoutException::class.java) { stun.receive(DatagramPacket(ByteArray(64), 64)) }
+        }
+    }
+}

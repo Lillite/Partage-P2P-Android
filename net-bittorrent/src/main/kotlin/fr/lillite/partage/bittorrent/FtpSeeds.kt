@@ -48,6 +48,7 @@ class FtpClient(
 
     private fun open() {
         if (control?.isClosed == false) return
+        fr.lillite.partage.core.net.NetGuard.check()
         val s = Socket().also { it.soTimeout = timeoutMs; it.connect(InetSocketAddress(host, port), timeoutMs) }
         attach(s)
         expect(reply(), 220)
@@ -159,6 +160,7 @@ class FtpClient(
             // The address in the answer is often a private one behind NAT: the control host is used.
             InetSocketAddress(c.inetAddress, n[4] * 256 + n[5])
         }
+        fr.lillite.partage.core.net.NetGuard.check()
         val s = Socket().also { it.soTimeout = timeoutMs; it.connect(addr, timeoutMs) }
         if (!tls || clearData) return s
         val ssl = SSLContext.getDefault().socketFactory.createSocket(s, host, addr.port, true) as SSLSocket

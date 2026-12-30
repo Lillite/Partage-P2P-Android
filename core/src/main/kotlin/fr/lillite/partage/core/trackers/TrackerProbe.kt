@@ -5,7 +5,6 @@ import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.readUpTo
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -51,6 +50,8 @@ object TrackerProbe {
 
     fun probe(url: String, o: Options = Options()): ProbeResult {
         val t = TrackerUrl.parse(url) ?: return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = Texts.get("tracker.probe.badAddress"))
+        // before the name is asked; not tested is not a failure of the tracker
+        fr.lillite.partage.core.net.NetGuard.why()?.let { return ProbeResult(ProbeResult.Verdict.NOT_TESTED, detail = it) }
         if (t.family == TrackerFamily.I2P_HTTP && o.i2pHttpProxy != null) {
             return runCatching { probeHttp(t, o, o.i2pHttpProxy) }.getOrElse { ProbeResult(ProbeResult.Verdict.NO_ANSWER, detail = it.message?.take(120)) }
         }
@@ -131,6 +132,7 @@ object TrackerProbe {
     }
 
     private fun probeUdpOne(to: InetSocketAddress, o: Options): ProbeResult {
+        fr.lillite.partage.core.net.NetGuard.check()
         DatagramSocket().use { s ->
             s.soTimeout = (o.timeoutMs / o.udpTries).coerceAtLeast(1_000)
             val t0 = System.nanoTime()
@@ -238,7 +240,7 @@ object TrackerProbe {
                 val (seeders, leechers, peers) = v.second!!
                 return verdictForRandomTorrent(seeders, leechers, peers, latency)
             }
-            val c = (if (proxy != null) target.toURL().openConnection(proxy) else target.toURL().openConnection()) as HttpURLConnection
+            val c = fr.lillite.partage.core.net.NetGuard.open(target.toURL(), proxy)
             c.connectTimeout = o.timeoutMs; c.readTimeout = o.timeoutMs
             c.instanceFollowRedirects = false
             c.setRequestProperty("User-Agent", USER_AGENT)
@@ -288,7 +290,7 @@ object TrackerProbe {
 
     private fun stop(t: TrackerUrl, q: String, o: Options, proxy: java.net.Proxy?) {
         val u = URI(t.url + q).toURL()
-        val c = (if (proxy != null) u.openConnection(proxy) else u.openConnection()) as HttpURLConnection
+        val c = fr.lillite.partage.core.net.NetGuard.open(u, proxy)
         c.connectTimeout = o.timeoutMs; c.readTimeout = o.timeoutMs; c.instanceFollowRedirects = false
         c.setRequestProperty("User-Agent", USER_AGENT)
         try { c.inputStream.use { it.readUpTo(16 * 1024) } } finally { c.disconnect() }
