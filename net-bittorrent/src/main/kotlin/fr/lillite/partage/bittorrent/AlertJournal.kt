@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.core.Journal
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.alerts.Alert
@@ -8,6 +9,7 @@ import org.libtorrent4j.alerts.DhtReplyAlert
 import org.libtorrent4j.alerts.ExternalIpAlert
 import org.libtorrent4j.alerts.SessionStatsAlert
 import org.libtorrent4j.alerts.TorrentAlert
+import org.libtorrent4j.alerts.TrackerErrorAlert
 import org.libtorrent4j.swig.libtorrent
 
 /**
@@ -78,6 +80,10 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
             // DG-56: said once per tracker, torrent and round on a network without IPv6: a detail, not an error
             name == "TRACKER_ERROR" && isNoRouteToTracker(message) ->
                 Journal.Level.DEBUG to "pas de route pour cette adresse, les autres annonces sont indiquées à part"
+
+            // DG-66: libtorrent cannot reach udp://….i2p trackers; the app announces to them itself
+            name == "TRACKER_ERROR" && isAppAnnouncedI2pTracker((alert as? TrackerErrorAlert)?.trackerUrl().orEmpty()) ->
+                Journal.Level.DEBUG to "tracker UDP d'I2P, l'appli y annonce elle-même (son état est dans la liste des trackers)"
 
             else -> null
         }
@@ -156,6 +162,12 @@ internal fun isRouteListingRefused(message: String): Boolean = message.contains(
  */
 internal fun isNoRouteToTracker(message: String): Boolean =
     "skipping tracker announce (unreachable)" in message || ("[[::]:" in message && "Network is unreachable" in message)
+
+/**
+ * DG-66: a udp://….i2p tracker, which libtorrent cannot reach and tries anyway; the app announces
+ * to it itself through I2P (I2pUdpTrackers), so libtorrent's failure says nothing about it.
+ */
+internal fun isAppAnnouncedI2pTracker(url: String): Boolean = I2pUdpTracker.parseUrl(url) != null
 
 /** What becomes of each kind of alert in the log. */
 private enum class Kind(val tag: String, val level: Journal.Level) {
