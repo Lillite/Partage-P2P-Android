@@ -75,6 +75,8 @@ class VuzeTransfer(
 
     private val writes = ConcurrentHashMap<Long, Write>()
 
+    @Volatile private var closed = false
+
     /** Our writes in pieces of which the other side acknowledged a piece (it is alive: only the first piece goes again). */
     private val pieceAcknowledged = ConcurrentHashMap.newKeySet<Long>()
 
@@ -144,14 +146,15 @@ class VuzeTransfer(
         val end = clock() + timeoutMs
         var acknowledged = false
         try {
-            while (clock() < end) {
+            while (!closed && clock() < end) {
                 // after a first acknowledgement only the first piece goes again: it asks the other side where it is
                 val starts = (0 until data.size step node.maxData).let { if (acknowledged) it.take(1) else it.toList() }
                 starts.forEach { s ->
                     val n = minOf(node.maxData, data.size - s)
                     node.sendData(to, connection, piece(VuzeWire.DATA_WRITE_REQUEST, transferKey, key, data.copyOfRange(s, s + n), s, data.size))
                 }
-                if (waitFor(w.done, minOf(resendMs, end - clock())) == true) return true
+                // false when the transfers close: nothing goes again
+                waitFor(w.done, minOf(resendMs, end - clock()))?.let { return it }
                 acknowledged = acknowledged || pieceAcknowledged.remove(connection)
             }
             return false
@@ -246,6 +249,8 @@ class VuzeTransfer(
                 replies.execute {
                     try {
                         write(from, connection, transferKey, key, reply, REPLY_MS)
+                    } catch (_: InterruptedException) {
+                        // the transfers close
                     } finally {
                         replying.remove(to)
                     }
@@ -285,6 +290,7 @@ class VuzeTransfer(
     }
 
     override fun close() {
+        closed = true
         if (node.onData == ::onData) node.onData = null
         calls.values.forEach { it.reply.complete(null) }
         writes.values.forEach { it.done.complete(false) }

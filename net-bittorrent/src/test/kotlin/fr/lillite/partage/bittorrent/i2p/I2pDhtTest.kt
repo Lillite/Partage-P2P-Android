@@ -122,4 +122,35 @@ class I2pDhtTest {
         fresh.import(saved)
         assertEquals(11, fresh.stats().nodes)
     }
+
+    /** Nodes that stopped answering leave the table; when nothing at all comes in, our own tunnels are down and all stay. */
+    @Test fun aNodeThatStoppedAnsweringLeavesTheTable() {
+        var now = 1_000_000L
+        val minute = 60_000L
+        var reachable = true
+        val dests = List(2) { I2pAddr.encode64(ByteArray(391).also(rnd::nextBytes)) }
+        lateinit var me: I2pDht
+        lateinit var alive: I2pDht
+        val toAlive = object : DatagramLink {
+            override fun sendRepliable(dest: String, toPort: Int, payload: ByteArray) {
+                if (reachable && toPort == alive.queryPort) alive.onRepliable(dests[0], me.queryPort, payload)
+            }
+            override fun sendRaw(dest: String, toPort: Int, payload: ByteArray) = Unit
+        }
+        val toMe = object : DatagramLink {
+            override fun sendRepliable(dest: String, toPort: Int, payload: ByteArray) = Unit
+            override fun sendRaw(dest: String, toPort: Int, payload: ByteArray) = me.onRaw(payload)
+        }
+        me = I2pDht(toAlive, dests[0], 7001, { now })
+        alive = I2pDht(toMe, dests[1], 7002, { now })
+        fun known(d: I2pDht) = I2pDht.Node(d.myNid, d.myHash, d.queryPort).compact()
+        val dead = I2pDht(toMe, I2pAddr.encode64(ByteArray(391).also(rnd::nextBytes)), 7003, { now })
+        me.import(known(alive) + known(dead))
+        reachable = false
+        repeat(60) { now += minute; me.maintenance() }
+        assertEquals("tunnels coupés : rien n'est oublié", 2, me.stats().nodes)
+        reachable = true
+        repeat(180) { now += minute; me.maintenance() }
+        assertEquals("le nœud mort est parti, l'autre reste", 1, me.stats().nodes)
+    }
 }

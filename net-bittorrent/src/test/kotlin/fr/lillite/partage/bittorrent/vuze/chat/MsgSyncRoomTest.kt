@@ -218,4 +218,17 @@ class MsgSyncRoomTest {
         if (bits > 0) sb.append(alphabet[(buffer shl (5 - bits)) and 31])
         return sb.toString()
     }
+
+    /** Beyond its places for nodes, a room keeps nothing of the strangers that call it. */
+    @Test
+    fun strangersLeaveNothingInAFullRoom() {
+        val room = World().room(1, roomName)
+        val nodeOf = MsgSyncRoom::class.java.declaredMethods.single { it.name == "nodeOf" }.apply { isAccessible = true }
+        repeat(2_000) { n ->
+            val from = VuzeContact(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(10, 1, (n shr 8).toByte(), n.toByte())), 6881), 55)
+            nodeOf.invoke(room, from, java.nio.ByteBuffer.allocate(MsgSyncRoom.UID).putInt(n).array(), null)
+        }
+        val kept = MsgSyncRoom::class.java.getDeclaredField("nodes").apply { isAccessible = true }.get(room) as Map<*, *>
+        assertEquals(room.nodeCount(), kept.size)
+    }
 }

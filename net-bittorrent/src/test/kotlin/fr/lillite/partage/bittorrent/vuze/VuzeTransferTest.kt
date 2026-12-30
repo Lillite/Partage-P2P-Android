@@ -70,4 +70,19 @@ class VuzeTransferTest {
         assertArrayEquals(data, got.toSortedMap().values.reduce { x, y -> x + y })
         ta.close()
     }
+
+    /** A write under way stops with the transfers: it used to send its pieces again, without a pause, until its time ran out. */
+    @Test(timeout = 20_000)
+    fun theClosingEndsAWriteUnderWay() {
+        val (a, ta) = node(17)
+        val silent = VuzeContact(InetSocketAddress(InetAddress.getByName("127.18.0.1"), 9), VuzeWire.VERSION)
+        val done = java.util.concurrent.CompletableFuture<ByteArray?>()
+        Thread { done.complete(ta.call(silent, key, ByteArray(5_000), 60_000)) }.start()
+        Thread.sleep(300)
+        ta.close()
+        assertNull(done.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        val sent = a.sent.get()
+        Thread.sleep(300)
+        assertEquals("plus rien ne part", sent, a.sent.get())
+    }
 }

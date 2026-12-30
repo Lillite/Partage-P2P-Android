@@ -74,7 +74,14 @@ public class NodeImpl implements ReqDispatcher {
      * (Linux conntrack: 120 s), so a later answer would most likely be dropped on the way.
      */
     public static final long ANSWER_DEADLINE_MS = 100_000;
-    private final Map<Integer, Long> firewallRequestAt = new HashMap<>();
+    /** Requests remembered at most: forged senders must not fill the memory. */
+    static final int MAX_FIREWALL_REQUESTS = 4096;
+    private final Map<Integer, Long> firewallRequestAt = new LinkedHashMap<Integer, Long>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, Long> eldest) {
+            return size() > MAX_FIREWALL_REQUESTS;
+        }
+    };
     private final List<DelayedAnswer> delayedAnswers = new LinkedList<>();
 
     private static final class DelayedAnswer {
@@ -89,9 +96,6 @@ public class NodeImpl implements ReqDispatcher {
     /** a firewall check request from this IP: remembered so a buddy answer can avoid the collision */
     void firewallRequestFrom(int ip, long now) {
         firewallRequestAt.put(ip, now);
-        if (firewallRequestAt.size() > 256) {
-            firewallRequestAt.values().removeIf(t -> now - t > FIREWALL_COLLISION_MS);
-        }
     }
 
     /**
@@ -445,11 +449,20 @@ public class NodeImpl implements ReqDispatcher {
         return table;
     }
 
+    /** eMule purges its Kad index every 30 minutes (CIndexed::Clean). */
+    static final long INDEX_CLEAN_MS = Time.minutes(30);
+    private long lastIndexClean = Time.currentTime();
+
     public void tick() {
         assert !isAborted();
         rpc.tick();
         startWaitingSearches();
         if (!delayedAnswers.isEmpty()) sendDelayedAnswers(Time.currentTimeHiRes());
+        final long now = Time.currentTime();
+        if (index != null && now - lastIndexClean >= INDEX_CLEAN_MS) {
+            lastIndexClean = now;
+            index.clean(now);
+        }
         log.trace("[node] routing table size {}", table.getSize());
 
         if (!runningRequests.isEmpty()) {
@@ -736,6 +749,21 @@ public class NodeImpl implements ReqDispatcher {
         sendSearchResult(address, target, publishes, false);
     }
 
+    /** eMule's limit of results for one keyword or source search (Indexed.cpp, SendValidKeywordResult). */
+    static final int MAX_SEARCH_RESULTS = 300;
+
+    /**
+     * At most MAX_SEARCH_RESULTS entries after the first [skip], the last published first: what is
+     * left out is the oldest, and the asker can still reach it with its start position.
+     */
+    private static Collection<IndexedImpl.Published> page(final Collection<IndexedImpl.Published> all, final int skip) {
+        if (all == null) return null;
+        final List<IndexedImpl.Published> newest = new ArrayList<>(all);
+        Collections.reverse(newest);
+        final int from = Math.min(skip, newest.size());
+        return newest.subList(from, Math.min(from + MAX_SEARCH_RESULTS, newest.size()));
+    }
+
     /** [keywords]: keyword answers, with the AICH hashes publishers reported (Kad 9). */
     private void sendSearchResult(final InetSocketAddress address, final KadId target, final Collection<IndexedImpl.Published> publishes, boolean keywords) {
         if (publishes != null) {
@@ -746,6 +774,8 @@ public class NodeImpl implements ReqDispatcher {
             // (the 0x05 fallback keeps its old count, header only)
             final int head = KadPacketHeader.KAD_SIZE + (legacyKad() ? 0 : keywordsSearchRes.bytesCount());
 
+            // a small request, whose sender may be forged, never empties a whole bucket
+            assert publishes.size() <= MAX_SEARCH_RESULTS;
             for(final IndexedImpl.Published p: publishes) {
                 final KadSearchEntry e = keywords && !legacyKad() ? index.resultEntry(p) : p.getEntry();
                 // limit was reached - send packet
@@ -890,7 +920,7 @@ public class NodeImpl implements ReqDispatcher {
     public void process(Kad2SearchNotesReq p, InetSocketAddress address) {
         assert tracker != null;
         if (index != null) {
-            sendSearchResult(address, p.getKid(), index.getNotesByHash(p.getKid()));
+            sendSearchResult(address, p.getKid(), page(index.getNotesByHash(p.getKid()), 0));
         }
     }
 
@@ -1080,17 +1110,14 @@ public class NodeImpl implements ReqDispatcher {
             Collection<IndexedImpl.Published> found = index.getFileByHash(p.getTarget());
             KadSearchExpr expr = KadSearchExpr.parse(p.getRawExpression());
             int skip = p.getStartPos().intValue() & 0x7FFF;
-            if (found != null && (expr != null || skip > 0)) {
+            // words we cannot read (or without end): no answer, as eMule, rather than everything
+            if (expr == null && p.getRawExpression() != null) return;
+            if (found != null && expr != null) {
                 List<IndexedImpl.Published> kept = new java.util.ArrayList<>();
-                for (IndexedImpl.Published f : found) {
-                    if (expr != null && !expr.matches(f.getEntry())) continue;
-                    if (skip > 0) { skip--; continue; }
-                    kept.add(f);
-                    if (kept.size() >= 300) break; // eMule's answer limit for a keyword
-                }
+                for (IndexedImpl.Published f : found) if (expr.matches(f.getEntry())) kept.add(f);
                 found = kept;
             }
-            sendSearchResult(address, p.getTarget(), found, true);
+            sendSearchResult(address, p.getTarget(), page(found, skip), true);
         } else {
             log.debug("[node] index is not created, unable to answer for search keywords {}", p.getTarget());
         }
@@ -1100,7 +1127,7 @@ public class NodeImpl implements ReqDispatcher {
     public void process(Kad2SearchSourcesReq p, InetSocketAddress address) {
         assert tracker != null;
         if (index != null) {
-            sendSearchResult(address, p.getTarget(), index.getSourceByHash(p.getTarget()));
+            sendSearchResult(address, p.getTarget(), page(index.getSourceByHash(p.getTarget()), p.getStartPos().intValue() & 0x7FFF));
         } else {
             log.debug("[node] index is not created, unable to answer for search sources {}", p.getTarget());
         }
@@ -1137,8 +1164,14 @@ public class NodeImpl implements ReqDispatcher {
         return aich;
     }
 
+    /**
+     * The address seen, never the one a publisher writes in its entry: it could publish someone
+     * else's as a source, and escape the limits per address.
+     */
     private void addSourceIp(final KadSearchEntry entry, final Endpoint ep) {
-        if (entry.getInfo().contains(Tag.tag(Tag.TAG_SOURCEIP, null, 0))) return;
+        for (final Iterator<Tag> it = entry.getInfo().iterator(); it.hasNext(); ) {
+            if (it.next().getId() == Tag.TAG_SOURCEIP) it.remove();
+        }
         entry.getInfo().addFirst(Tag.tag(Tag.TAG_SOURCEIP, null, ep.getIP()));
     }
 

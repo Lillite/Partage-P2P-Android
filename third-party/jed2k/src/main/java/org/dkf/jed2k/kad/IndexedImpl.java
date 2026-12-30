@@ -422,6 +422,46 @@ public class IndexedImpl implements Indexed {
         return false;
     }
 
+    /** Largest entries kept (a file name of 255 characters and its tags fit): thousands of them stay in memory. */
+    static final int MAX_ENTRY_BYTES = 1600;
+    static final int MAX_SOURCE_BYTES = 512;
+    static final int MAX_ENTRY_TAGS = 32;
+
+    private static boolean tooBig(final KadSearchEntry entry, int bytes) {
+        return entry.getInfo().size() > MAX_ENTRY_TAGS || entry.bytesCount() > bytes;
+    }
+
+    /**
+     * Forgets what has expired (eMule's CIndexed::Clean): without it the entries nobody publishes
+     * again hold their place, and a full index refuses every new keyword or file for good.
+     * Returns how many entries went.
+     */
+    public int clean(long now) {
+        final int k = expire(keywords, now - KADEMLIAREPUBLISHTIMEK);
+        final int s = expire(sources, now - KADEMLIAREPUBLISHTIMES);
+        final int n = expire(notes, now - KADEMLIAREPUBLISHTIMEN);
+        totalKeywordFiles -= k;
+        totalSources -= s;
+        totalNotes -= n;
+        return k + s + n;
+    }
+
+    private int expire(final Map<KadId, Map<KadId, Published>> index, long before) {
+        int gone = 0;
+        for (final java.util.Iterator<Map<KadId, Published>> buckets = index.values().iterator(); buckets.hasNext(); ) {
+            final Map<KadId, Published> bucket = buckets.next();
+            for (final java.util.Iterator<Published> it = bucket.values().iterator(); it.hasNext(); ) {
+                final Published p = it.next();
+                if (p.getLastActiveTime() >= before) continue;
+                p.releaseAll(tracking);
+                it.remove();
+                gone++;
+            }
+            if (bucket.isEmpty()) buckets.remove();
+        }
+        return gone;
+    }
+
     private Map<KadId, Map<KadId, Published>> keywords = new HashMap<>();
     private Map<KadId, Map<KadId, Published>> sources = new HashMap<>();
     private Map<KadId, Map<KadId, Published>> notes = new HashMap<>();
@@ -432,6 +472,7 @@ public class IndexedImpl implements Indexed {
      */
     @Override
     public int addNote(KadId resourceId, final KadSearchEntry entry, long lastActivityTime) {
+        if (tooBig(entry, MAX_ENTRY_BYTES)) return 100;
         Map<KadId, Published> bucket = notes.get(resourceId);
         if (bucket == null) {
             if (totalNotes >= KAD_MAX_NOTES) return 100;
@@ -473,6 +514,7 @@ public class IndexedImpl implements Indexed {
      */
     public int addKeyword(KadId resourceId, final KadSearchEntry entry, long lastActivityTime, final Long publisher, final byte[] aich) {
 
+        if (tooBig(entry, MAX_ENTRY_BYTES)) return 100;
         Map<KadId, Published> bucket = keywords.get(resourceId);
 
         if (bucket == null) {
@@ -506,6 +548,7 @@ public class IndexedImpl implements Indexed {
 
     @Override
     public int addSource(KadId resourceId, final KadSearchEntry entry, long lastActivityTime) {
+        if (tooBig(entry, MAX_SOURCE_BYTES)) return 100;
         Map<KadId, Published> resource = sources.get(resourceId);
 
         if (resource == null) {

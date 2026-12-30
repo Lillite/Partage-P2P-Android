@@ -309,13 +309,31 @@ public class DhtTracker extends Thread {
         // process user's command every second
         long tickIntervalMs = Time.currentTime() - lastTick;
         if (tickIntervalMs >= 1000) {
-            node.tick();
-
+            // set first: a failing round is not tried again before its second
             lastTick = Time.currentTime();
+            guarded(node::tick);
             Runnable r = commands.poll();
             while(r != null) {
-                r.run();
+                guarded(r);
                 r = commands.poll();
+            }
+        }
+    }
+
+    private long lastFailureLog = 0;
+
+    /**
+     * One round of the node, or one command (some come from strangers' packets): its failure is
+     * logged (once a minute at most) and Kad goes on, instead of stopping until the next start.
+     */
+    private void guarded(final Runnable work) {
+        try {
+            work.run();
+        } catch (Exception | AssertionError | StackOverflowError e) {
+            final long now = Time.currentTimeHiRes();
+            if (lastFailureLog == 0 || now - lastFailureLog >= 60_000) {
+                lastFailureLog = now;
+                log.error("[tracker] unexpected error in a Kad round, Kad goes on", e);
             }
         }
     }
@@ -469,7 +487,7 @@ public class DhtTracker extends Thread {
             // logged above or harmless: no stack trace on stderr (logcat noise)
             log.error("[tracker] exception {} on parse packet {}", e, incomingHeader);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));
-        } catch (Exception | AssertionError e) {
+        } catch (Exception | AssertionError | StackOverflowError e) {
             // one bad packet must never stop Kad (an AssertionError ended the tracker in a test)
             log.error("[tracker] unexpected error on parse packet {} {}", incomingHeader, e);
             //log.error("packet dump \n{}", HexDump.dump(incomingBuffer.array()));

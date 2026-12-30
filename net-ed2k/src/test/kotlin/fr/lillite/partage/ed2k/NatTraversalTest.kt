@@ -159,4 +159,52 @@ class NatTraversalTest {
     }.apply { isDaemon = true; start() }
 
     private fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b)
+
+    /** A peer that ignores our window cannot fill the memory; what was refused comes again and nothing is lost. */
+    @Test(timeout = 20_000)
+    fun aPeerThatIgnoresTheWindowIsHeldBack() {
+        val owner = nat(1)
+        val s = UdpStream(owner, InetSocketAddress(lo, 9), 7, initiator = false)
+        fun send(seq: Int) = s.onPacket(NatTraversal.DATA, ByteBuffer.allocate(4 + 1_400).putInt(seq).put(ByteArray(1_400) { seq.toByte() }).array())
+        // the first one is missing: the others wait out of order, then it comes and all can be read
+        for (i in 1 until 2_000) send(i)
+        send(0)
+        for (i in 0 until 6_000) send(i)
+        val limit = 2 * 1024 * 1024
+        fun octets(name: String) = UdpStream::class.java.getDeclaredField(name).apply { isAccessible = true }.getInt(s)
+        val held = octets("rxBytes") + octets("outOfOrderBytes")
+        assertTrue("$held octets gardés", held in limit / 2..limit * 2)
+        // read slowly, sent again as an honest peer does: everything arrives, in order
+        val inp = DataInputStream(s.input)
+        val b = ByteArray(1_400)
+        for (i in 0 until 6_000) {
+            if (octets("rxBytes") < b.size) for (j in i until i + 1_000) send(j)
+            inp.readFully(b)
+            assertTrue("morceau $i", b.all { it == i.toByte() })
+        }
+    }
+
+    /** What is announced always fits: a window of one refused at each try ended a healthy stream. */
+    @Test fun theAnnouncedWindowFits() {
+        java.net.DatagramSocket(0, lo).use { peer ->
+            peer.soTimeout = 2_000
+            val owner = nat(1)
+            val s = UdpStream(owner, InetSocketAddress(lo, peer.localPort), 7, initiator = false)
+            val size = 1_462
+            for (i in 0 until 2 * 1024 * 1024 / size + 5) {
+                s.onPacket(NatTraversal.DATA, ByteBuffer.allocate(4 + size).putInt(i).array())
+                val p = java.net.DatagramPacket(ByteArray(64), 64).also(peer::receive)
+                val window = ByteBuffer.wrap(p.data, 10, 2).short.toInt() and 0xFFFF
+                val held = UdpStream::class.java.getDeclaredField("rxBytes").apply { isAccessible = true }.getInt(s)
+                assertTrue("fenêtre $window avec $held octets gardés", window == 0 || held + window * size <= 2 * 1024 * 1024)
+                if (held + size > 2 * 1024 * 1024) assertEquals(0, window)
+            }
+        }
+    }
+
+    @Test fun aProbeAfterTheClosingIsNoError() {
+        val n = nat(1)
+        n.close()
+        n.probe(InetSocketAddress(lo, 9))
+    }
 }

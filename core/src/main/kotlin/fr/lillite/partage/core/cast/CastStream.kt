@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.cast
 
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.OutputStream
@@ -7,7 +8,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -73,11 +73,7 @@ class CastStream internal constructor(bind: InetAddress, private val allowed: In
 
     private fun acceptLoop() {
         while (!server.isClosed) {
-            val s = try {
-                server.accept()
-            } catch (_: SocketException) {
-                break
-            }
+            val s = WhileOpen.next("Diffusion vers la télévision", server::isClosed) { server.accept() } ?: break
             welcome(s)
         }
     }

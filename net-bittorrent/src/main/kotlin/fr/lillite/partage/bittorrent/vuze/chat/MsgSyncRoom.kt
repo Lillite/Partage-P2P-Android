@@ -186,14 +186,13 @@ class MsgSyncRoom(
         // LF-19: a room lives on one network: an I2P node in a public room (or the reverse) can never be reached
         val otherNetwork = (contact.i2p != null) != (net.self.i2p != null)
         if (uid.size != UID || uid.contentEquals(identity.uid) || otherNetwork) return null
-        val list = nodes.getOrPut(hex(uid)) { ArrayList() }
-        val same = list.firstOrNull { it.contact.address == contact.address }
+        val same = nodes[hex(uid)]?.firstOrNull { it.contact.address == contact.address }
         if (same != null) {
             if (same.publicKey == null && publicKey != null) same.publicKey = publicKey
             return same
         }
         if (nodes.values.sumOf { it.size } >= MAX_NODES * 2) return null
-        MsgSyncNode(contact, uid, publicKey).also { list += it }
+        MsgSyncNode(contact, uid, publicKey).also { nodes.getOrPut(hex(uid)) { ArrayList() } += it }
     }
 
     private fun remove(node: MsgSyncNode): Unit = synchronized(lock) {

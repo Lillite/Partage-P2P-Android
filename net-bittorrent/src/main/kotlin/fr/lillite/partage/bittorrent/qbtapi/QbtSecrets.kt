@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
+import java.util.UUID
 
 /**
  * LE-5, LE-23: a read-only caller (guest, read-only key) sees what happens, never a secret. The
@@ -34,10 +35,27 @@ object QbtSecrets {
     }
 
     internal fun scrub(e: JsonElement): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { (k, v) -> if (k in KEYS && v is JsonPrimitive && v.isString) JsonPrimitive(shown(v.content)) else scrub(v) })
-        is JsonArray -> JsonArray(e.map(::scrub))
+        is JsonObject -> JsonObject(
+            e.mapValues { (k, v) ->
+                when {
+                    v !is JsonPrimitive || !v.isString -> scrub(v)
+                    k in KEYS -> JsonPrimitive(shown(v.content))
+                    k == "id" -> JsonPrimitive(opaque(v.content))
+                    else -> v
+                }
+            },
+        )
+
+        is JsonArray -> JsonArray(e.map { v -> if (v is JsonPrimitive && v.isString) JsonPrimitive(shown(v.content)) else scrub(v) })
+
         else -> e
     }
+
+    /**
+     * An RSS article's id is often its download link, key included: a stable name in its place, so the
+     * reader still tells the articles apart. An id that is no address stays as it is.
+     */
+    internal fun opaque(id: String): String = if (id.any { it in "/=?" }) UUID.nameUUIDFromBytes(id.toByteArray()).toString() else id
 
     /** « https://tracker.example/abc/announce?passkey=… » → « https://tracker.example/ » ; a magnet → its hash and name. */
     fun shown(url: String): String {

@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.WhileOpen
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -71,7 +72,7 @@ class Ipv6Link(
 
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
-            val c = runCatching { s.accept() }.getOrNull() ?: break
+            val c = WhileOpen.next("IPv6 eMule", s::isClosed) { s.accept() } ?: break
             if (runCatching { blocked(c.inetAddress) }.getOrDefault(true)) { runCatching { c.close() }; continue }
             accepted++
             bridge.incoming(SocketStream(c, KIND), jed2k(), null)

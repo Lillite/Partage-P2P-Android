@@ -9,7 +9,7 @@ import java.io.File
  */
 internal object SourcesDuDepot {
     private val modules = listOf(
-        "app", "core", "net-ed2k", "net-bittorrent", "net-i2p", "search",
+        "app", "core", "net-ed2k", "net-bittorrent", "net-i2p", "net-tribler", "search",
         "extension-python", "extension-python-contrat", "extension-rar", "extension-rar-contrat",
     )
 

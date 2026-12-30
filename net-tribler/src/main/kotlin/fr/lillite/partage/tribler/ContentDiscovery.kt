@@ -80,22 +80,26 @@ class ContentDiscovery(
      */
     private fun answer(peer: Ipv8Peer, msgId: Int, body: ByteArray): Boolean {
         if (!peer.proven) return false
-        val now = System.currentTimeMillis()
-        val cost = body.size + Packets.HEADER_LEN + Ipv8PublicKey.BIN_LEN + 2 + Ipv8PublicKey.SIGNATURE_LEN
-        val ok = synchronized(buckets) {
-            val b = buckets.getOrPut(peer.address) { Bucket(ANSWER_BURST.toDouble(), now) }
-            b.tokens = minOf(ANSWER_BURST.toDouble(), b.tokens + (now - b.at) * ANSWER_RATE / 1000.0)
-            b.at = now
-            while (buckets.size > MAX_BUCKETS) buckets.remove(buckets.keys.first())
-            if (b.tokens >= cost) {
-                b.tokens -= cost
-                true
-            } else {
-                false
-            }
-        }
-        return ok && send(peer, msgId, body)
+        return spend(peer, body.size + ENVELOPE) && send(peer, msgId, body)
     }
+
+    /** Takes [cost] octets from the budget of [peer]; false, and nothing taken, when it has not that many left. */
+    private fun spend(peer: Ipv8Peer, cost: Int): Boolean = synchronized(buckets) {
+        val now = System.currentTimeMillis()
+        val b = buckets.getOrPut(peer.address) { Bucket(ANSWER_BURST.toDouble(), now) }
+        b.tokens = minOf(ANSWER_BURST.toDouble(), b.tokens + (now - b.at) * ANSWER_RATE / 1000.0)
+        b.at = now
+        while (buckets.size > MAX_BUCKETS) buckets.remove(buckets.keys.first())
+        val ok = b.tokens >= cost
+        if (ok) b.tokens -= cost
+        ok
+    }
+
+    /**
+     * LH-4: whether a request of [peer] is worth reading the store for (every title is read, on the
+     * network's only thread): each costs a little of its budget, whatever it finds.
+     */
+    private fun mayAsk(peer: Ipv8Peer) = answerOthers() && peer.proven && spend(peer, REQUEST_COST)
 
     override fun onMessage(id: Int, peer: Ipv8Peer, body: WireReader) {
         when (id) {
@@ -135,7 +139,7 @@ class ContentDiscovery(
     private fun onRemoteSelect(peer: Ipv8Peer, r: WireReader) {
         val id = r.u32()
         val q = runCatching { Json.parseToJsonElement(r.varlenH().toString(Charsets.UTF_8)) as JsonObject }.getOrNull() ?: return
-        if (!answerOthers() || !peer.proven) return
+        if (!mayAsk(peer)) return
         if (DEPRECATED.any { it in q }) {
             answer(peer, SELECT_RESPONSE, WireWriter().u32(id).bytes(Lz4Frame.EMPTY).toByteArray())
             return
@@ -149,7 +153,7 @@ class ContentDiscovery(
             val hideXxx = (q["hide_xxx"] as? JsonPrimitive)?.booleanOrNull == true
             val found = when {
                 infohash != null -> listOfNotNull(store.byInfohash(infohash))
-                text != null -> store.search(ftsWords(text), limit = last)
+                text != null -> store.search(ftsWords(text).distinct(), limit = last)
                 else -> store.recent(last)
             }.let { if (hideXxx) it.filterNot { e -> TriblerStore.looksXxx(e.title) } else it }
                 .drop(first - 1).take(last - first + 1)
@@ -193,7 +197,7 @@ class ContentDiscovery(
     // LH-5: torrent health, both ways
     private fun onHealthRequest(peer: Ipv8Peer, r: WireReader) {
         val type = r.u8()
-        if (!answerOthers() || !peer.proven) return
+        if (!mayAsk(peer)) return
         val alive = store.alive()
         val chosen = if (type == HEALTH_POPULAR) alive.sortedByDescending { it.seeders + it.leechers }.take(HEALTH_COUNT) else alive.shuffled().take(HEALTH_COUNT)
         answer(peer, HEALTH, healthPayload(type, chosen))
@@ -205,7 +209,7 @@ class ContentDiscovery(
         val items = readHealth(r)
         val unknown = items.filterNot { (ih, s, l, ts) -> store.updateHealth(ih, s, l, ts) }.map { it.infohash }
         // as Tribler: a torrent heard of for the first time is asked of the peer that named it
-        for (ih in unknown.take(HEALTH_COUNT)) select(peer, """{"infohash": "${ih.hex()}", "last": 1}""", null)
+        for (ih in unknown.take(HEALTH_COUNT)) if (pending.size < MAX_PENDING) select(peer, """{"infohash": "${ih.hex()}", "last": 1}""", null)
     }
 
     /** One item of a HealthPayload. */
@@ -239,6 +243,13 @@ class ContentDiscovery(
         const val ANSWER_BURST = 32 * 1024
         const val ANSWER_RATE = 8 * 1024
         private const val MAX_BUCKETS = 1_000
+        private const val REQUEST_COST = 256
+
+        /** What an answer adds around its content: prefix, key, signature. */
+        private const val ENVELOPE = Packets.HEADER_LEN + Ipv8PublicKey.BIN_LEN + 2 + Ipv8PublicKey.SIGNATURE_LEN
+
+        /** Selects awaiting their answer beyond which the torrents peers name are not asked; our searches always are. */
+        internal const val MAX_PENDING = 512
 
         /**
          * HealthPayload (Tribler payload.py): `u8` type, `u8` count, then each HealthFormat as a

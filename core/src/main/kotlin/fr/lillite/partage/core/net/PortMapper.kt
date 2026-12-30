@@ -454,7 +454,7 @@ class PortMapper(
             val buf = ByteArray(1100)
             while (!s.isClosed) {
                 val pkt = DatagramPacket(buf, buf.size)
-                try { s.receive(pkt) } catch (_: java.io.IOException) { break }
+                WhileOpen.next("Annonces de la box", s::isClosed) { s.receive(pkt) } ?: break
                 runCatching { announced(pkt.address, buf.copyOf(pkt.length)) }
             }
         }, "annonces-box").apply { isDaemon = true; start() }

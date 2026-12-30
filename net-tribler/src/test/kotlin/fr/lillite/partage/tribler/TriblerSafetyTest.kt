@@ -113,6 +113,19 @@ class TriblerSafetyTest {
                 cd.onPacket(other.address, Packets.signed(prefix, ContentDiscovery.HEALTH, k, byteArrayOf(2, 9, 0)))
                 val answers = other.receiveAll().filter { Packets.msgId(it) == ContentDiscovery.SELECT_RESPONSE }
                 assertEquals(queries.size, answers.size)
+                // a flood of names never heard of: only so many are asked, and our own searches still go
+                val pending = ContentDiscovery::class.java.getDeclaredField("pending").apply { isAccessible = true }.get(cd) as Map<*, *>
+                for (j in 0 until 200) {
+                    val names = List(10) { TorrentMetadata.unsignedOf(java.nio.ByteBuffer.allocate(20).putInt(j * 10 + it + 1_000).array(), 1, "n", "", 0) }
+                    cd.onPacket(other.address, Packets.signed(prefix, ContentDiscovery.HEALTH, k, ContentDiscovery.healthPayload(2, names)))
+                }
+                assertEquals(ContentDiscovery.MAX_PENDING, pending.size)
+                assertEquals(1, cd.search("ubuntu") { _, _ -> }.peersAsked.get())
+                other.receiveAll()
+                // a flood of searches that find nothing: the budget runs out, the store is no longer read for it
+                repeat(400) { cd.onPacket(other.address, Packets.signed(prefix, ContentDiscovery.REMOTE_SELECT, k, select("""{"txt_filter":"\"absent\""}"""))) }
+                val empty = other.receiveAll().count { Packets.msgId(it) == ContentDiscovery.SELECT_RESPONSE }
+                assertTrue("$empty réponses", empty in 1..200)
             }
         }
     }
@@ -128,5 +141,33 @@ class TriblerSafetyTest {
                 assertEquals(2, asked)
             }
         }
+    }
+
+    /** The texts peers send are bounded as a whole, whatever their number. */
+    @Test
+    fun longTextsPushTheOldestOut() {
+        val store = TriblerStore(capacity = 1_000, maxText = 100_000)
+        for (i in 1..200) store.add(TorrentMetadata.unsignedOf(ByteArray(20) { i.toByte() }, 1, "Titre $i " + "x".repeat(2_000), "", 0))
+        assertTrue("${store.size()} gardés", store.size() in 20..25)
+        assertEquals("les plus récents restent", 1, store.search(listOf("Titre", "200")).size)
+        // the same one again takes no more room
+        repeat(100) { store.add(TorrentMetadata.unsignedOf(ByteArray(20) { 200.toByte() }, 1, "Court", "", 0)) }
+        assertTrue(store.size() in 20..25)
+        assertEquals(1, store.search(listOf("Court")).size)
+    }
+
+    /** A health dated in the future would hide every true one that follows. */
+    @Test
+    fun aHealthFromTheFutureIsIgnored() {
+        val now = 1_800_000_000L
+        val store = TriblerStore(100, now = { now })
+        val ih = ByteArray(20) { 1 }
+        val e = TorrentMetadata.unsignedOf(ih, 1, "Ubuntu", "", 0)
+        store.add(e.copy(seeders = 9_999, lastCheck = now + 86_400))
+        assertEquals(0, store.byInfohash(ih)!!.seeders)
+        for (bad in listOf(now + 86_400, Long.MAX_VALUE, -1L)) assertTrue(store.updateHealth(ih, 9_999, 0, bad))
+        assertEquals(0, store.byInfohash(ih)!!.seeders)
+        store.updateHealth(ih, 5, 1, now)
+        assertEquals(5, store.byInfohash(ih)!!.seeders)
     }
 }
