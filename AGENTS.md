@@ -2,8 +2,8 @@
 
 Partage P2P est une appli Android de partage pair à pair. Elle couvre BitTorrent (libtorrent),
 eMule (eD2k et Kad), I2P et les tunnels anonymes de Tribler, plus un onglet Flux, une recherche
-unifiée et des extensions. Le dépôt est écrit en français. Les relectures se font aussi en
-français.
+unifiée et des extensions. La documentation est en français, avec une version anglaise. Les
+relectures se font en français.
 
 Ce fichier sert aux relectures de pull requests. Un agent qui relit n'écrit pas de code et ne pousse
 rien sur le dépôt : il signale.
@@ -15,13 +15,14 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
 
 ### Ce qui compte, dans cet ordre
 
-1. **Sécurité.** Entrée du réseau lue sans limite (taille, profondeur, nombre), injection, chemin de
+1. **Sécurité.** Entrée du réseau lue sans limite (taille, profondeur, nombre), donnée reçue passée
+   au code natif (JNI) sans contrôle de taille, injection, chemin de
    fichier construit depuis une donnée reçue, secret ou jeton écrit dans le code, les journaux ou un
    fichier public, droit Android ou permission de workflow plus large que nécessaire, action GitHub
-   non épinglée par son empreinte.
+   extérieure ajoutée sans être épinglée par son empreinte (SHA de 40 caractères).
 2. **Fuite de données.** Adresse IP, nom de fichier, recherche ou identifiant envoyé à un tiers ou
-   écrit dans un journal partagé sans que l'utilisateur l'ait voulu ; contournement du mode avion ou
-   d'une coupure VPN prévue par l'appli.
+   écrit dans un journal partagé sans que l'utilisateur l'ait voulu ; trafic qui passe hors du VPN
+   ou de l'interface choisie, alors que l'appli doit couper quand le VPN tombe.
 3. **Fonction retirée ou régression.** Toutes les fonctions existantes restent. Le code interne peut
    être remplacé ou regroupé, mais une fonction, un réglage, un écran ou une option visible qui
    disparaît, ou qui ne marche plus comme avant, est un défaut, même si le diff semble seulement
@@ -37,6 +38,11 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
 
 ### Règles propres au projet
 
+- **Comportement loyal sur les réseaux.** Rien de ce que liste `docs/INTERDITS.md` : faux ratio ou
+  fausses statistiques envoyés à un tracker, envoi bridé caché, faux identifiant de client ou de mod,
+  fausses sources ou fausses annonces, surcharge de trackers, de serveurs ou de nœuds DHT et Kad,
+  contournement d'un bannissement. Un torrent privé (BEP 27) garde DHT, PEX et LSD coupés et ne
+  reçoit jamais de tracker ajouté.
 - **Aucune information personnelle.** Ni nom, ni prénom, ni adresse mail, ni autre donnée privée
   d'une personne dans le code, les commentaires, les tests, la documentation, les commits ou les
   textes de PR. On écrit « le mainteneur ».
@@ -44,11 +50,15 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
   tracker privé ou d'une communauté discrète dans la documentation publique, les notes de version
   ou les textes de PR. On écrit « trackers privés » en général. Dans l'appli elle-même, rien n'est
   retiré (définitions, connexion, recherche).
-- **Textes de l'interface.** Tout texte visible passe par les ressources Android, en français dans
-  `values/` et en anglais dans `values-en/`, avec les deux langues dans la même PR. Une chaîne écrite
-  en dur dans le code Kotlin est un défaut.
-- **Moteurs indépendants d'Android.** `core`, `search` et les moteurs `net-*` ne dépendent pas
-  d'Android, pour une future version de bureau. Le code propre à Android reste dans `app`.
+- **Textes de l'interface.** Tout nouveau texte visible passe par les ressources Android du module :
+  français dans `res/values/`, anglais dans `res/values-en/`, les deux langues dans la même PR. Un
+  nouveau texte écrit en dur dans le code Kotlin de `app` est un défaut. Les textes en dur déjà
+  présents (listés dans `config/textes-en-dur.txt`) ne se signalent que si la PR en ajoute.
+- **Moteurs sans API Android.** Le code de `core`, `search` et des moteurs `net-*` n'importe aucune
+  API Android (`android.*`, `androidx.*`), pour une future version de bureau
+  (`docs/adr/0004-moteurs-independants-d-android.md`). `net-bittorrent` et `net-ed2k` sont encore
+  compilés comme bibliothèques Android : ce n'est pas un défaut. Le code propre à Android reste dans
+  `app`.
 - **Documentation qui suit le code.** Un nouvel identifiant est décrit dans
   `docs/origines/<FAMILLE>.md`, une nouvelle dépendance dans `docs/PROJETS.md`, et un correctif
   natif dans `docs/CORRECTIFS.md` et sa version anglaise. Après un nouveau réglage, il faut lancer
@@ -56,9 +66,12 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
 - **Réglages par défaut.** Ils prennent la valeur qui donne le meilleur résultat mesuré. Un
   réglage par défaut abaissé sans mesure, ou un garde-fou retiré (mémoire, sockets, anti-bannissement),
   est un défaut.
-- **Compilation reproductible.** Deux compilations des mêmes sources doivent donner le même APK :
-  date, ordre de fichiers ou chemin de la machine qui entre dans l'APK est un défaut.
-- **Signature.** La clé de signature des APK et le `versionCode` croissant ne changent jamais.
+- **Compilation reproductible.** Deux compilations des mêmes sources donnent le même APK, octet pour
+  octet, signature mise à part (`docs/REPRODUCTIBLE.md`). Faire entrer dans l'APK une date, un ordre
+  de fichiers variable ou un chemin de la machine est un défaut.
+- **Signature et mises à jour.** La clé de signature des APK ne change jamais. Chaque APK publié a un
+  `versionCode` plus grand que le précédent : un changement qui casse cette règle empêche la mise à
+  jour et est un défaut.
 
 ### À ignorer
 
