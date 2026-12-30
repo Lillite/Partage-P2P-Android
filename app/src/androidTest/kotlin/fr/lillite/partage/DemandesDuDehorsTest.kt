@@ -2,11 +2,16 @@ package fr.lillite.partage
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -17,6 +22,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.security.LockMode
 import fr.lillite.partage.security.CoveredWindows
 import fr.lillite.partage.security.LockState
@@ -50,7 +56,7 @@ class DemandesDuDehorsTest {
     @After
     fun remettre() {
         LockState.questionForTests = null
-        prefs.update { it.copy(appLock = LockMode.OFF.name, display = DisplaySettings()) }
+        prefs.update { it.copy(appLock = LockMode.OFF.name, display = DisplaySettings(), theme = "system") }
     }
 
     private fun lien() = Intent(Intent.ACTION_VIEW, Uri.parse(LIEN)).setClass(ctx, MainActivity::class.java)
@@ -69,6 +75,17 @@ class DemandesDuDehorsTest {
     }
 
     private fun attendre(texte: String) = compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText(texte).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Captures claire et sombre de la fenêtre du dessus, jointes aux rapports de la CI. */
+    private fun capturer(nom: String) {
+        for ((theme, suffixe) in listOf("light" to "clair", "dark" to "sombre")) {
+            prefs.update { it.copy(theme = theme) }
+            compose.waitForIdle()
+            val image = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
+            TestStorage().openOutputFile("captures/$nom-$suffixe.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 
     @Test
     fun uneFenetreOuverteEstCacheePendantLeVerrouPuisRevient() {
@@ -133,6 +150,7 @@ class DemandesDuDehorsTest {
         ActivityScenario.launch<MainActivity>(envoi(u)).use {
             attendre("vacances-essai.txt")
             compose.onNodeWithText("vacances-essai.txt").assertIsDisplayed()
+            capturer("envoyer-a-un-ami")
         }
     }
 
@@ -154,6 +172,7 @@ class DemandesDuDehorsTest {
         val demande = Intent(Intent.ACTION_VIEW).setClass(ctx, MainActivity::class.java).putExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, true)
         ActivityScenario.launch<MainActivity>(demande).use {
             attendre("Remettre l'affichage par défaut")
+            capturer("affichage-defaut")
             assertEquals(PERSO, prefs.settings.value.display)
             compose.onNodeWithText("Annuler").performClick()
             compose.waitForIdle()
