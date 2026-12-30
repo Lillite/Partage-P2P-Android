@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import fr.lillite.partage.core.Journal
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -17,20 +16,19 @@ class WebUiMdns(context: Context, private val version: String) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private var listener: NsdManager.RegistrationListener? = null
     private var announced: Pair<Int, Boolean>? = null
-    private val _name = MutableStateFlow<String?>(null)
+    private val state = AnnounceState()
 
     /** The name the network knows the phone by, null while not announced. */
-    val name: StateFlow<String?> = _name
+    val name: StateFlow<String?> = state.name
 
     /** Why the last announce did not happen (Android's code, or the error), null when it did or is under way. */
-    @Volatile var problem: String? = null
-        private set
+    val problem: String? get() = state.problem
 
     /**
      * The announce is asked of Android and neither accepted nor refused yet: Android keeps it until a
      * network that carries multicast comes up (a phone with no Wi-Fi, an emulator with no network).
      */
-    val waiting: Boolean get() = listener != null && _name.value == null && problem == null
+    val waiting: Boolean get() = state.waiting
 
     @Synchronized fun announce(port: Int, https: Boolean) {
         if (announced == port to https && listener != null) return
@@ -45,34 +43,31 @@ class WebUiMdns(context: Context, private val version: String) {
         }
         val l = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(i: NsdServiceInfo) {
-                problem = null
-                _name.value = i.serviceName
+                state.accepted(this, i.serviceName)
             }
 
             override fun onRegistrationFailed(i: NsdServiceInfo, error: Int) {
-                _name.value = null
-                problem = "refusée par Android (code $error)"
-                Journal.w(TAG, "Annonce mDNS refusée par Android (code $error)")
+                if (state.refused(this, "refusée par Android (code $error)")) Journal.w(TAG, "Annonce mDNS refusée par Android (code $error)")
             }
 
             override fun onServiceUnregistered(i: NsdServiceInfo) {
-                _name.value = null
+                state.gone(this)
             }
 
             override fun onUnregistrationFailed(i: NsdServiceInfo, error: Int) = Unit
         }
         if (nsd == null) {
-            problem = "aucun service NSD sur cet appareil"
+            state.end("aucun service NSD sur cet appareil")
             return
         }
-        problem = null
+        state.begin(l)
         runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
             .onSuccess {
                 listener = l
                 announced = port to https
             }
             .onFailure {
-                problem = it.message ?: it.javaClass.simpleName
+                state.end(it.message ?: it.javaClass.simpleName)
                 Journal.w(TAG, "Annonce mDNS impossible", it)
             }
     }
@@ -81,7 +76,7 @@ class WebUiMdns(context: Context, private val version: String) {
         listener?.let { l -> runCatching { nsd?.unregisterService(l) } }
         listener = null
         announced = null
-        _name.value = null
+        state.end()
     }
 
     companion object {

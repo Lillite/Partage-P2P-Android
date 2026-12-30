@@ -217,7 +217,13 @@ class I2pDht(
     /** Expiry of old entries; call about once a minute. Returns the nodes to ping. */
     fun maintenance(): List<Node> {
         val now = clock()
-        pending.entries.removeIf { (_, p) -> if (now - p.sentAt > QUERY_TIMEOUT + MINUTE) { p.reply.complete(null); true } else false }
+        for ((t, p) in pending) {
+            if (now - p.sentAt <= QUERY_TIMEOUT + MINUTE || !pending.remove(t, p)) continue
+            p.reply.complete(null)
+            // a ping nobody waits for: unanswered while others are heard, it counts against its node,
+            // otherwise dead nodes stay for ever; when nothing comes in at all, our own tunnels are down
+            if (lastHeard > p.sentAt) timeout(p.node)
+        }
         outTokens.entries.removeIf { now > it.value.second }
         inTokens.entries.removeIf { now > it.value.second }
         blacklist.entries.removeIf { now - it.value > 67 * MINUTE }
@@ -231,9 +237,13 @@ class I2pDht(
 
     // ---- Datagrams in
 
+    /** When a datagram last came in. */
+    @Volatile private var lastHeard = 0L
+
     /** Signed datagram on our query port: queries only. [fromPort] when the router tells it. */
     fun onRepliable(srcDest: String, fromPort: Int?, payload: ByteArray) {
         rx.incrementAndGet()
+        lastHeard = clock()
         val m = decode(payload) ?: return
         if (m.str("y") != "q") return
         val hash = I2pAddr.hashOf(srcDest) ?: return
@@ -250,6 +260,7 @@ class I2pDht(
     /** Raw datagram on our reply port: replies, errors, announces. */
     fun onRaw(payload: ByteArray) {
         rx.incrementAndGet()
+        lastHeard = clock()
         val m = decode(payload) ?: return
         val t = m.bytes("t") ?: return
         when (m.str("y")) {

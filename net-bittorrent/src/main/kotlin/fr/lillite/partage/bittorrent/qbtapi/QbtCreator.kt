@@ -29,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap
 class QbtCreator(
     private val engine: TorrentEngine,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** The source must be outside the app's own data ([QbtPaths]). */
+    /** The source, and the .torrent written, must be outside the app's own data ([QbtPaths]). */
     private val checkPath: (String) -> String = { it },
 ) {
     private class Task(val id: String, val req: CreateRequest, val seed: Boolean, val out: File?, val added: Long) {
@@ -79,7 +79,7 @@ class QbtCreator(
             canonicalFiles = r.param("optimizeAlignment") == "true",
             addPublicTrackers = false,
         )
-        val out = r.param("torrentFilePath")?.takeIf { it.isNotBlank() }?.let(::File)
+        val out = r.param("torrentFilePath")?.takeIf { it.isNotBlank() }?.let { File(checkPath(it)) }
         val task = Task(UUID.randomUUID().toString(), req, r.param("startSeeding") == "true", out, clock())
         tasks[task.id] = task
         task.job = scope.launch { one.withPermit { run(task) } }

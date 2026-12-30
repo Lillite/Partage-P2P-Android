@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.Loopback
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.OutputStream
@@ -60,7 +61,7 @@ class StreamServer(
 
     private fun acceptLoop() {
         while (open) {
-            val s = try { server.accept() } catch (_: SocketException) { break }
+            val s = WhileOpen.next("Lecture des torrents", { !open || server.isClosed }) { server.accept() } ?: break
             try {
                 pool.execute { s.use { runCatching { serve(it) } } }
             } catch (_: java.util.concurrent.RejectedExecutionException) {

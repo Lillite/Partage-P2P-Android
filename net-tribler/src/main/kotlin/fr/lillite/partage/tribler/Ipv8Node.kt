@@ -1,9 +1,9 @@
 package fr.lillite.partage.tribler
 
+import fr.lillite.partage.core.net.WhileOpen
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
-import java.net.SocketException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -54,11 +54,7 @@ class UdpTransport private constructor(private val socket: DatagramSocket, priva
         val buf = ByteArray(Packets.MAX_PACKET * 2)
         while (!socket.isClosed) {
             val p = DatagramPacket(buf, buf.size)
-            try {
-                socket.receive(p)
-            } catch (_: SocketException) {
-                break
-            }
+            WhileOpen.next("Réseau Tribler", socket::isClosed) { socket.receive(p) } ?: break
             onPacket(p.socketAddress as InetSocketAddress, buf.copyOf(p.length))
         }
     }
