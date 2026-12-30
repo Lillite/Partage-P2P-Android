@@ -16,9 +16,9 @@
     <string name="al_couleur_orange">Orange</string>
     <string name="al_couleur_turquoise">Turquoise</string>
     <string name="al_couleur_marron">Marron</string>
-    <string name="al_graphique_sources">Dernière heure. Sources : %1$d maintenant, %2$d au maximum. Vitesse : %3$s maintenant, %4$s au maximum</string>
-    <string name="al_carte_pieces">Carte des pièces : %1$d reçues sur %2$d</string>
-    <string name="al_carte_disponibilite">Carte de disponibilité, en %1$d zones : %2$d sans aucune source, %3$s copies en tout</string>
+    <string name="al_graphique_sources">Dernière heure. Sources maintenant : %1$d, au maximum : %2$d. Vitesse : %3$s maintenant, %4$s au maximum</string>
+    <string name="al_carte_pieces">Carte des pièces. Reçues : %1$d. Total : %2$d</string>
+    <string name="al_carte_disponibilite">Carte de disponibilité. Zones : %1$d. Zones sans aucune source : %2$d. Copies en tout : %3$s</string>
     <string name="al_grille_plage">Régler une plage d\'heures</string>
     <string name="al_grille_de">De (heure)</string>
     <string name="al_grille_a">À (heure)</string>

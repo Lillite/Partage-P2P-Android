@@ -197,7 +197,8 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
             Column {
                 fr.lillite.partage.core.Links.LinkStyle.entries.forEach { s ->
                     Row(Modifier.fillMaxWidth().radioRow(style == s) { style = s }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(style == s, null, RowControl); Text(s.label)
+                        RadioButton(style == s, null, RowControl)
+                        Text(s.label)
                     }
                 }
                 Row(Modifier.toggleable(aich, role = Role.Checkbox, onValueChange = { aich = it }), verticalAlignment = Alignment.CenterVertically) {

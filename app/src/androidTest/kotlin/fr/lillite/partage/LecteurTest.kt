@@ -2,8 +2,8 @@ package fr.lillite.partage
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
@@ -15,11 +15,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -194,10 +191,17 @@ class LecteurTest {
             instr.runOnMainSync { PlaybackService.current!!.pause() }
             compose.onNode(hasContentDescription(app.getString(R.string.al_afficher_commandes))).performSemanticsAction(SemanticsActions.OnClick)
             attendre("commandes rappelées", hasTestTag("lecteur-lecture"))
-            // au clavier : la flèche donne la main au bouton « Lecture »
-            compose.onNode(hasTestTag("lecteur-commandes")).requestFocus()
-            compose.onNode(hasTestTag("lecteur-commandes")).performKeyInput { pressKey(Key.DirectionDown) }
-            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            // au clavier : une vraie touche (elle sort du mode tactile, où un bouton ne prend pas la main ;
+            // Android peut garder la première pour ce passage)
+            compose.onNode(hasContentDescription(app.getString(R.string.al_masquer_commandes))).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture")).fetchSemanticsNodes().isEmpty() }
+            val prise = (1..2).any {
+                instr.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                runCatching {
+                    compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+                }.isSuccess
+            }
+            assertTrue("la touche ne donne pas la main au bouton « Lecture »", prise)
         }
     }
 

@@ -297,7 +297,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                     } else {
                         OutlinedTextField(label, { label = it }, label = { Text(appText(R.string.bt_seedboxui_categorie_etiquette_facultatif)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
-                    Row(Modifier.switchRow(paused) { paused = it }, verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_ajouter_pause), Modifier.weight(1f)); Switch(paused, null, RowControl) }
+                    Row(Modifier.switchRow(paused) { paused = it }, verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_ajouter_pause), Modifier.weight(1f))
+                        Switch(paused, null, RowControl) }
                     // Only the clients that have a sequential mode get the switch.
                     if (first?.kind in setOf(SeedboxKind.QBITTORRENT, SeedboxKind.DELUGE, SeedboxKind.FLOOD)) {
                         Row(Modifier.switchRow(sequential) { sequential = it }, verticalAlignment = Alignment.CenterVertically) {

@@ -275,6 +275,7 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
                     s["help"]?.toString()?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     when (type) {
                         "info" -> Text(htmlText(s["default"]?.toString().orEmpty()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+
                         "checkbox" -> Row(Modifier.switchRow(current[name]?.toString().equals("true", true)) { v -> vm.setSiteSetting(id, name, if (v) "True" else "False", false) }, verticalAlignment = Alignment.CenterVertically) {
                             Text(label, Modifier.weight(1f))
                             Switch(current[name]?.toString().equals("true", true), null, RowControl)

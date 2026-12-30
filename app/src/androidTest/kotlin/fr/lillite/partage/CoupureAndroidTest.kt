@@ -19,10 +19,12 @@ class CoupureAndroidTest {
             // the start of an answer, then nothing more
             Thread {
                 runCatching {
-                    val s = server.accept()
-                    s.getInputStream().read()
-                    s.getOutputStream().apply { write(listOf("HTTP/1.1 200 OK", "Content-Length: 100", "", "a").joinToString(System.lineSeparator()).toByteArray()) }.flush()
-                    Thread.sleep(60_000)
+                    // use: held until the end, or the garbage collector may close it and end the reading too early
+                    server.accept().use { s ->
+                        s.getInputStream().read()
+                        s.getOutputStream().apply { write(listOf("HTTP/1.1 200 OK", "Content-Length: 100", "", "a").joinToString(System.lineSeparator()).toByteArray()) }.flush()
+                        Thread.sleep(60_000)
+                    }
                 }
             }.apply { isDaemon = true }.start()
             val c = NetGuard.open(URL("http://127.0.0.1:${server.localPort}/"))

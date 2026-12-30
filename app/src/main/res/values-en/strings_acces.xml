@@ -16,9 +16,9 @@
     <string name="al_couleur_orange">Orange</string>
     <string name="al_couleur_turquoise">Teal</string>
     <string name="al_couleur_marron">Brown</string>
-    <string name="al_graphique_sources">Last hour. Sources: %1$d now, %2$d at most. Speed: %3$s now, %4$s at most</string>
-    <string name="al_carte_pieces">Piece map: %1$d received out of %2$d</string>
-    <string name="al_carte_disponibilite">Availability map, in %1$d areas: %2$d with no source, %3$s copies in all</string>
+    <string name="al_graphique_sources">Last hour. Sources now: %1$d, at most: %2$d. Speed: %3$s now, %4$s at most</string>
+    <string name="al_carte_pieces">Piece map. Received: %1$d. Total: %2$d</string>
+    <string name="al_carte_disponibilite">Availability map. Areas: %1$d. Areas with no source at all: %2$d. Copies in all: %3$s</string>
     <string name="al_grille_plage">Set a time range</string>
     <string name="al_grille_de">From (hour)</string>
     <string name="al_grille_a">To (hour)</string>

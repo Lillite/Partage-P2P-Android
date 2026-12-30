@@ -388,7 +388,8 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             )
             r.result.parts.forEachIndexed { i, w ->
                 Row(Modifier.fillMaxWidth().clickable { openPart = if (openPart == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(true, { choose(parts = s.parts - w.part); if (s.parts.isNotEmpty()) prepare() }, Modifier.named(w.part.title))
+                    Checkbox(true, { choose(parts = s.parts - w.part)
+                        if (s.parts.isNotEmpty()) prepare() }, Modifier.named(w.part.title))
                     Text("${w.part.title} (${size(w.bytes)})", Modifier.weight(1f))
                     Text(if (openPart == i) appText(R.string.diag_diagnostichub_masquer) else appText(R.string.diag_diagnostichub_lire), color = MaterialTheme.colorScheme.primary)
                 }
