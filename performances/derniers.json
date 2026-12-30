@@ -48,10 +48,10 @@
     "valeur": 1793619
   },
   "apk_r8_arm64-v8a_octets": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 67442669.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 67461351.0
   },
   "apk_universal_octets": {
     "build": 2304,
@@ -66,279 +66,279 @@
     "valeur": 71178215
   },
   "changementOnglet.frameDurationCpuMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 5.5100935
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 5.5322005
   },
   "changementOnglet.frameOverrunMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": -9.4149535
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": -9.5926555
   },
   "cx_box_redemarree_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
     "valeur": 101.0
   },
   "cx_filtre_ip_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 13.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 12.0
   },
   "cx_happy_eyeballs_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 255.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 254.0
   },
   "cx_id_haute_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
     "valeur": 6067.0
   },
   "cx_kad_contacts_morts_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1084.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1092.0
   },
   "cx_pairs_retenus_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1009.67
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1030.33
   },
   "cx_ports_ensemble_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 7776.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 7771.0
   },
   "cx_ports_memoire_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 2512.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 2513.0
   },
   "cx_premier_octet_bt_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 822.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1004.0
   },
   "cx_rang_source_rapide": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
     "valeur": 1.0
   },
   "cx_serveur_premier_ms": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1069.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1061.0
   },
   "demarrageAvecProfil.memoryHeapSizeLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 31155.5
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 30421.0
   },
   "demarrageAvecProfil.memoryRssAnonLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 98950.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 97192.0
   },
   "demarrageAvecProfil.timeToFullDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1398.5842235
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1313.9018945
   },
   "demarrageAvecProfil.timeToInitialDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1039.9939645
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1022.098035
   },
   "demarrageChaud.memoryHeapSizeLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 10846.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 10220.0
   },
   "demarrageChaud.memoryRssAnonLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 88456.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 87060.0
   },
   "demarrageChaud.timeToInitialDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 51.012552
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 45.916675999999995
   },
   "demarrageSansProfil.memoryHeapSizeLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 33659.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 33004.0
   },
   "demarrageSansProfil.memoryRssAnonLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 109128.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 107414.0
   },
   "demarrageSansProfil.timeToFullDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1623.1715075
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1456.267264
   },
   "demarrageSansProfil.timeToInitialDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1142.2161879999999
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1088.255478
   },
   "demarrageTiede.memoryHeapSizeLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 9672.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 9546.0
   },
   "demarrageTiede.memoryRssAnonLastKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 88042.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 86912.0
   },
   "demarrageTiede.timeToFullDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 212.411005
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 194.87871
   },
   "demarrageTiede.timeToInitialDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 94.704041
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 87.36536849999999
   },
   "etalonMachine.timeToFullDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1001.6561405
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 890.6788704999999
   },
   "etalonMachine.timeToInitialDisplayMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1001.6561405
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 890.6788704999999
   },
   "fluiditeDesOnglets.frameDurationCpuMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 4.98063
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 4.53986
   },
   "fluiditeDesOnglets.frameOverrunMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": -10.713603
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": -11.067946
   },
   "fluiditeDesOnglets.memoryHeapSizeMaxKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 16458.5
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 16290.0
   },
   "fluiditeDesOnglets.memoryRssAnonMaxKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 102430.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 100506.0
   },
   "fluiditeRecherche.frameDurationCpuMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 16.100645
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 9.587035499999999
   },
   "fluiditeRecherche.frameOverrunMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 3.359529
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": -4.675036
   },
   "fluiditeRecherche.memoryHeapSizeMaxKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 18390.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 17886.0
   },
   "fluiditeRecherche.memoryRssAnonMaxKb": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 106848.0
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 106182.0
   },
   "ongletLePlusLent.Partage.ongletMaxMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 44.8512235
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 41.773056499999996
   },
   "ongletMoyen.Partage.ongletAverageMs": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 39.55501816666667
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 38.624945458333336
   },
   "tcp_posix_mbit_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1019.72
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1516.8
   },
   "tcp_pread_mbit_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 2095.19
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1775.29
   },
   "utp_mbit_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 801.1
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 728.98
   },
   "verification_1fil_mo_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 549.66
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 661.5
   },
   "verification_auto_mo_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 1252.41
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 1602.09
   },
   "verification_pread_mo_s": {
-    "build": 2304,
-    "commit": "1de62e9953cea019eb91b4b4e130136e405d136b",
-    "date": "2026-12-29T21:28:51+00:00",
-    "valeur": 251.95
+    "build": 2308,
+    "commit": "43951729b470f4c820be907b1ceebd8141a0f894",
+    "date": "2026-12-30T15:46:00+00:00",
+    "valeur": 133.9
   }
 }
