@@ -325,7 +325,12 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             if (private) synchronized(this) { state = state.copy(lastRefresh = state.lastRefresh + (feed.url to now)); save() }
             val started = System.currentTimeMillis()
             val list = runCatching { read(feed, private, siteRecent) }
-                .onSuccess { l -> if (l != null) { retries.remove(feed.url); recordHealth(feed, started, null, l.size) } }
+                .onSuccess { l ->
+                    if (l != null) {
+                        retries.remove(feed.url)
+                        recordHealth(feed, started, null, l.size)
+                    }
+                }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     recordHealth(feed, started, it, null)

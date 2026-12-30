@@ -2045,6 +2045,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** What the default network callback said last: false between a loss and the next network. */
     @Volatile private var phoneOnline = true
+
     @Volatile private var networkValidated = false
 
     private val i2pNetworkWriter = Dispatchers.IO.limitedParallelism(1)

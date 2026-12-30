@@ -320,6 +320,7 @@ class Ed2kBuddy(
         const val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()
         /** eMule looks for a buddy again 5 minutes after a failed try. */
         const val SEARCH_EVERY = 5 * 60_000L
+
         /**
          * eMule sends it every 10 minutes; mobile operators and boxes forget a silent connection
          * sooner, and the buddy was then lost at the first or second ping (DG-54). eMule's buddies

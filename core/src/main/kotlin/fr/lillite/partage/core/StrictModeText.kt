@@ -48,8 +48,13 @@ object StrictModeText {
         if (bytes.size < l4 + 4) return null
         val port = (bytes[l4 + 2] shl 8) or bytes[l4 + 3]
         val text = if (proto == 6) segmentText(bytes, l4) else ""
+        val protocol = when (proto) {
+            6 -> "TCP"
+            17 -> "UDP"
+            else -> "IP/$proto"
+        }
         return Packet(
-            when (proto) { 6 -> "TCP"; 17 -> "UDP"; else -> "IP/$proto" }, port,
+            protocol, port,
             tracker = TRACKER_REQUEST.containsMatchIn(text.lineSequence().first()),
             peer = port in WEB_PORTS && text.isNotEmpty() && !HTTP_REQUEST.containsMatchIn(text),
         )

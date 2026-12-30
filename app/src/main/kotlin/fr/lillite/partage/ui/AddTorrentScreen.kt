@@ -389,6 +389,7 @@ private fun AddNameAndLayout(
 }
 
 /** LB-6: the space the chosen files need against what is free where they land. */
+@android.annotation.SuppressLint("UsableSpace") // the space really free now, not what clearing the caches could give
 @Composable
 private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities: List<FilePriority>) {
     // DG-63: read off the main thread; the line shows once it is known

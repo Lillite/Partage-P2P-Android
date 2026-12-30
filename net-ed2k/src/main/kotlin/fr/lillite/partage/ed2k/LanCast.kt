@@ -108,7 +108,10 @@ class LanCast(
     /** Announces every minute (joining the group first when it was refused) and forgets clients silent for 3 minutes. */
     fun tick() {
         if (socket == null) return
-        if (now() - lastAnnounce >= ANNOUNCE_MS) { joinIfNeeded(); announce() }
+        if (now() - lastAnnounce >= ANNOUNCE_MS) {
+            joinIfNeeded()
+            announce()
+        }
         val old = now() - EXPIRE_MS
         peers.values.removeIf { it.seenAt < old }
     }

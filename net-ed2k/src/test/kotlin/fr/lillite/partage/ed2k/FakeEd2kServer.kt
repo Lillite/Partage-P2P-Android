@@ -44,7 +44,10 @@ class FakeEd2kServer(
 
     /** What became of each OP_CALLBACKREQUEST, timestamped, for the test reports (#289). */
     val callbackLog = CopyOnWriteArrayList<String>()
-    private val server = ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(bind, port), 10) }
+    private val server = ServerSocket().apply {
+        reuseAddress = true
+        bind(java.net.InetSocketAddress(bind, port), 10)
+    }
     val port get() = server.localPort
     val logins = java.util.concurrent.atomic.AtomicInteger()
     /** TCP port each login announced, in order (CX-36: the public one). */

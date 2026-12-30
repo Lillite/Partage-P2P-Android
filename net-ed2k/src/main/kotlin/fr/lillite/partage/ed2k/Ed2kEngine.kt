@@ -370,6 +370,7 @@ class Ed2kEngine(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("eMule"))
+
     @Volatile private var session: Session? = null
     private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
