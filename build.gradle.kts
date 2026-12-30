@@ -65,8 +65,8 @@ allprojects {
         // (net.jpountz) et corrige toutes ces failles : elle la remplace partout.
         resolutionStrategy.dependencySubstitution {
             substitute(module("org.lz4:lz4-java"))
-                .using(module("at.yawk.lz4:lz4-java:1.17.1"))
                 .because("LZ4 Java abandonnée, failles corrigées seulement dans sa suite (outil de compilation)")
+                .using(module("at.yawk.lz4:lz4-java:1.17.1"))
         }
         resolutionStrategy.eachDependency {
             val minimum = versionsMinimales["${requested.group}:${requested.name}"] ?: return@eachDependency
