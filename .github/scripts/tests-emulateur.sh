@@ -38,6 +38,10 @@ diagnostic_blocage() {
   adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|ResumedActivity|mLastPausedActivity' | head -10 || true
   adb exec-out screencap -p > emulateur/blocage.png 2>/dev/null || true
+  # Étape où la série s'est arrêtée (installation des APK, lancement de l'orchestrateur ou tests),
+  # piles de Gradle et du lanceur de tests : le 29 et le 30 déc. 2026, Android 9 s'est arrêté avant
+  # le premier test sans que le journal dise où.
+  python3 .github/scripts/etape-bloquee.py emulateur || true
   local pid
   pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r')
   echo "Processus de l'appli : ${pid:-aucun}"
@@ -46,7 +50,7 @@ diagnostic_blocage() {
     adb shell kill -3 "$pid" >/dev/null 2>&1 || true
     sleep 5
   fi
-  grep -E "TestRunner|MonitoringInstr|AndroidRuntime|ActivityManager: ANR|Espresso|ComposeTest|${pid:-xxxx}" emulateur/logcat.txt | tail -200
+  grep -E "TestRunner|MonitoringInstr|AndroidRuntime|ActivityManager: ANR|ActivityManager: Start proc|PackageManager|PackageInstaller|installd|Espresso|ComposeTest|${pid:-xxxx}" emulateur/logcat.txt | tail -200
   adb logcat -b crash -d 2>/dev/null | tail -60 || true
   echo "::endgroup::"
 }
