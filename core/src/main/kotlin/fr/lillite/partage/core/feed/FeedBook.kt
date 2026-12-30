@@ -44,6 +44,9 @@ data class FeedSettings(
 /** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */
 class FeedBook(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+    /** False when the file was there but could not be read: nothing is written over it at start (declared before [settings], which load() sets it for). */
+    private var loadedWell = true
+
     @Volatile var settings: FeedSettings = load()
         private set
 
@@ -52,7 +55,7 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
         val adopted = FeedLiveOrigins.adopt(settings, clock())
         if (adopted != settings) {
             settings = adopted
-            if (file.isFile) save()
+            if (file.isFile && loadedWell) save()
         }
     }
 
@@ -107,8 +110,12 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
         return hits
     }
 
-    private fun load(): FeedSettings =
-        runCatching { file.takeIf { it.isFile }?.let { json.decodeStored(FeedSettings.serializer(), it.readText(), it) } }.getOrNull() ?: FeedSettings()
+    private fun load(): FeedSettings {
+        if (!file.isFile) return FeedSettings()
+        val read = runCatching { json.decodeStored(FeedSettings.serializer(), file.readText(), file) }.getOrNull()
+        if (read == null) loadedWell = false
+        return read ?: FeedSettings()
+    }
 
     private fun save() {
         runCatching { file.writeTextAtomically(json.encodeToString(FeedSettings.serializer(), settings)) }

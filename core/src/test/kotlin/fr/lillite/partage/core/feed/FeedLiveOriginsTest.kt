@@ -33,6 +33,11 @@ class FeedLiveOriginsTest {
         assertEquals(known, FeedLiveOrigins.adopt(known, now = 1L))
     }
 
+    @Test fun fx27TheSitesTurnNothingOnByThemselves() {
+        val s = FeedLiveOrigins.adopt(FeedSettings(liveOrigins = setOf("ARCHIVE")), now = 1L)
+        assertEquals(setOf("ARCHIVE"), s.liveOrigins)
+    }
+
     @Test fun fx27AFreshInstallTurnsNothingOn() {
         val s = FeedLiveOrigins.adopt(FeedSettings(), now = 1L)
         assertTrue(s.liveOrigins.isEmpty())
@@ -51,6 +56,10 @@ class FeedLiveOriginsTest {
             // the user turns it off: a new reading keeps it off
             book.update { it.copy(liveOrigins = it.liveOrigins - "ED2K", liveSince = it.liveSince - "ED2K") }
             assertFalse("ED2K" in FeedBook(f) { 43L }.settings.liveOrigins)
+            // a fresh install writes no file at start
+            val absent = File(dir, "absent.json")
+            FeedBook(absent) { 1L }
+            assertFalse(absent.exists())
         } finally {
             dir.deleteRecursively()
         }

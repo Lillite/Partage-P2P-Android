@@ -73,7 +73,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | SB | Sending to a seedbox |
 | CF | Features to add, CF-1 to CF-90 |
 | JR | Log and bug detection, JR-1 to JR-62 |
-| FX | Feeds tab, FX-1 to FX-26 |
+| FX | Feeds tab, FX-1 to FX-27 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | SV | Less safe eMule servers and the server table, SV-1 to SV-29 |

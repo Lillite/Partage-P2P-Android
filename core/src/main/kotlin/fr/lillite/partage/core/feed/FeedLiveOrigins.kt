@@ -10,11 +10,14 @@ import fr.lillite.partage.core.FeedOrigin
  * never turned on again, and nothing is turned on for a user who reads no origin of that network.
  */
 object FeedLiveOrigins {
-    /** Origins every saved file knew before [FeedSettings.liveOriginsKnown] existed: all but the servers. */
-    val BEFORE_KNOWN: Set<String> = (FeedOrigin.entries - FeedOrigin.ED2K).map { it.name }.toSet()
+    /** Origins every saved file knew before [FeedSettings.liveOriginsKnown] existed: all but the servers (fixed: a later origin is new to it). */
+    val BEFORE_KNOWN: Set<String> = setOf("DHT", "KAD", "SITES", "ACCOUNTS", "PEERTUBE", "ARCHIVE")
 
-    /** Origins that come from the same network: Kad and the eD2k servers are eMule, the others BitTorrent and the sites. */
-    fun sameNetwork(a: FeedOrigin, b: FeedOrigin): Boolean = emule(a) == emule(b)
+    /**
+     * Origins of one network: Kad and the eD2k servers, both eMule. The DHT and the sites are
+     * different sources even when they all list torrents: none of them turns another on.
+     */
+    fun sameNetwork(a: FeedOrigin, b: FeedOrigin): Boolean = a == b || (emule(a) && emule(b))
 
     private fun emule(o: FeedOrigin) = o == FeedOrigin.KAD || o == FeedOrigin.ED2K
 
