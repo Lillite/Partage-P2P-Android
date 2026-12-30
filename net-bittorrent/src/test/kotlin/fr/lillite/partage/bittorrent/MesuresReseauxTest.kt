@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.bittorrent.vuze.VuzeAsk
+import fr.lillite.partage.bittorrent.vuze.VuzeNode
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
 import fr.lillite.partage.i2p.I2pConfig
@@ -74,6 +76,10 @@ class MesuresReseauxTest {
             runBlocking { e.start() }
             val ids = magnets.mapValues { (_, h) -> runBlocking { e.addMagnet("magnet:?xt=urn:btih:$h", AddOptions(downloadLimit = 32 * 1024)).id } }
             vuze.start()
+            Thread({ probeVuzeSeeds() }, "mesure-graines-vuze").apply {
+                isDaemon = true
+                start()
+            }
             tribler.start()
             return ids
         }
@@ -118,6 +124,21 @@ class MesuresReseauxTest {
             val tr = I2P_TRACKERS.joinToString("") { "&tr=" + java.net.URLEncoder.encode("http://$it/a", "UTF-8") }
             return found.values.sortedByDescending { it.seeds + it.peers }.take(keep).associate { t ->
                 "I2P ${t.hash.take(8)} (${t.seeds}/${t.peers})" to runBlocking { e.addMagnet("magnet:?xt=urn:btih:${t.hash}$tr", AddOptions(downloadLimit = 32 * 1024)).id }
+            }
+        }
+
+        /** Asks BiglyBT's seeds directly (a ping, IPv4), to say whether they answer at all. */
+        fun probeVuzeSeeds() {
+            val seeds = runCatching { VuzeService.defaultSeeds() }.getOrDefault(emptyList()).filter { it.address is java.net.Inet4Address }
+            if (seeds.isEmpty()) synchronized(notes) { notes += "graines de BiglyBT introuvables (DNS)" }
+            java.net.DatagramSocket(0).use { s ->
+                val n = VuzeNode(s)
+                for (a in seeds) {
+                    val r = runCatching { n.ask(a, VuzeAsk.Ping, 15_000).get(20, java.util.concurrent.TimeUnit.SECONDS) }
+                    val said = r.getOrNull()?.let { "réponse ${it.answer::class.simpleName}" } ?: "aucune réponse ${r.exceptionOrNull()?.message.orEmpty()}"
+                    synchronized(notes) { notes += "graine $a : $said" }
+                }
+                n.close()
             }
         }
 

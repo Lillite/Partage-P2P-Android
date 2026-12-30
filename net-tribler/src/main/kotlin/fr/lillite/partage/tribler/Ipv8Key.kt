@@ -38,7 +38,7 @@ class Ipv8PublicKey private constructor(val bin: ByteArray) {
         const val BIN_LEN = PREFIX_LEN + 2 * KEY_LEN
         const val SIGNATURE_LEN = 64
 
-        /** Only the LibNaCL form: the old M2Crypto curves are gone from Tribler; anything else is refused. */
+        /** Only the LibNaCL form of Tribler's users; the old M2Crypto keys, still those of py-ipv8's bootstrap servers, are [Ipv8EcPublicKey]. */
         fun fromBin(bin: ByteArray): Ipv8PublicKey? {
             if (bin.size != BIN_LEN) return null
             for (i in 0 until PREFIX_LEN) if (bin[i] != PUBLIC_PREFIX[i]) return null

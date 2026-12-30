@@ -105,13 +105,19 @@ abstract class Community(
             onPunctureRequest(source, packet, id == Discovery.NEW_PUNCTURE_REQUEST)
             return
         }
-        val signed = Packets.openSigned(packet) ?: return
+        val signed = Packets.openSigned(packet) ?: run {
+            // DG-67: py-ipv8's bootstrap servers still sign with an old M2Crypto key; their answer to our
+            // request is read for the peers it introduces, and the server itself is never a peer of ours
+            val bootstrapAnswer = id == Discovery.INTRO_RESPONSE || id == Discovery.NEW_INTRO_RESPONSE
+            if (bootstrapAnswer) Packets.openEcSigned(packet)?.let { onIntroResponse(source, null, it.body, id == Discovery.NEW_INTRO_RESPONSE) }
+            return
+        }
         // the peer at this address only if it is the one that signed (a spoofed source gets nothing of it)
         val known = peers[source]?.takeIf { it.key == signed.sender }
         known?.lastSeen = System.currentTimeMillis()
         when (id) {
             Discovery.INTRO_REQUEST, Discovery.NEW_INTRO_REQUEST -> onIntroRequest(source, signed, id == Discovery.NEW_INTRO_REQUEST)
-            Discovery.INTRO_RESPONSE, Discovery.NEW_INTRO_RESPONSE -> onIntroResponse(source, signed, id == Discovery.NEW_INTRO_RESPONSE)
+            Discovery.INTRO_RESPONSE, Discovery.NEW_INTRO_RESPONSE -> onIntroResponse(source, signed.sender, signed.body, id == Discovery.NEW_INTRO_RESPONSE)
             Discovery.PUNCTURE, Discovery.NEW_PUNCTURE -> Unit
             // as py-ipv8's lazy_wrapper: an unknown sender is a throwaway peer, never added nor moved
             else -> onMessage(id, known ?: Ipv8Peer(signed.sender, source, false), signed.body)
@@ -180,14 +186,15 @@ abstract class Community(
         node.send(source, Packets.signed(prefix, respId, node.key, Discovery.introResponse(node.claimGlobalTime(), resp)))
     }
 
-    private fun onIntroResponse(source: InetSocketAddress, signed: Packets.Signed, newStyle: Boolean) {
-        val resp = Discovery.readIntroResponse(signed.body, newStyle)
+    /** [sender] is null for a bootstrap server's answer (DG-67): read, but the server is not kept as a peer. */
+    private fun onIntroResponse(source: InetSocketAddress, sender: Ipv8PublicKey?, body: WireReader, newStyle: Boolean) {
+        val resp = Discovery.readIntroResponse(body, newStyle)
         // only the answer to a request of ours, from the address we sent it to, with its identifier
         val asked = pending[source] ?: return
         if (asked.first != resp.identifier) return
         pending.remove(source)
         if (resp.destination.address is Inet4Address && !isLan(resp.destination.address)) estimatedWan = resp.destination
-        addPeer(signed.sender, source, newStyle || resp.supportsNewStyle, proven = true)?.let { onIntroExtra(it, resp.extra) }
+        if (sender != null) addPeer(sender, source, newStyle || resp.supportsNewStyle, proven = true)?.let { onIntroExtra(it, resp.extra) }
         val now = System.currentTimeMillis()
         val intros = buildList {
             if (!resp.introWan.isNone() && resp.introWan.address != estimatedWan.address) {
