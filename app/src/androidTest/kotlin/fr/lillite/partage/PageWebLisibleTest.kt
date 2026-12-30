@@ -136,7 +136,14 @@ class PageWebLisibleTest {
             compose.runOnUiThread { vm.openSettings("remote") }
             val ouvrir = hasText(app.getString(R.string.outils_ecran_ouvrir))
             compose.waitUntil(15_000) { compose.onAllNodes(ouvrir).fetchSemanticsNodes().isNotEmpty() }
-            compose.onAllNodes(ouvrir).onFirst().performClick()
+            // the first screen may still be settling right after the start, and a tap given then can be lost
+            // (seen once on Android 17): tapped again until the page is open. What is tested here is the reading.
+            val fermer = hasText(app.getString(R.string.outils_ecran_fermer))
+            compose.waitUntil(30_000) {
+                val ouverte = compose.onAllNodes(fermer).fetchSemanticsNodes().isNotEmpty()
+                if (!ouverte && compose.onAllNodes(ouvrir).fetchSemanticsNodes().isNotEmpty()) compose.onAllNodes(ouvrir).onFirst().performClick()
+                ouverte
+            }
             verifierLecture()
         } finally {
             app.prefs.update { avant }
