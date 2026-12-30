@@ -108,6 +108,7 @@ object DiagnosticFile {
      * Writes [header] then, in the order of [Part], each section whose part is in [chosen], every
      * line passed through [filter]. A section that fails leaves a line saying so and the rest goes on.
      */
+    // DG-53: [out] may be a packed stream ([packed]): the sizes told are those of the text
     fun write(out: OutputStream, header: String, sections: List<Section>, chosen: Set<Part>, filter: (String) -> String): Result {
         val counting = CountingStream(out)
         val w = BufferedWriter(OutputStreamWriter(counting, Charsets.UTF_8), 64 * 1024)
@@ -141,11 +142,14 @@ object DiagnosticFile {
         return Result(counting.count, done)
     }
 
-    /** Copies a plain file to [out], compressed when [gzip] (JD-12). */
-    fun copy(plain: File, out: OutputStream, gzip: Boolean) {
-        if (gzip) GZIPOutputStream(out, 64 * 1024).use { z -> plain.inputStream().use { it.copyTo(z, 64 * 1024) } }
-        else plain.inputStream().use { it.copyTo(out, 64 * 1024) }
-    }
+    /**
+     * [out], compressed when [gzip] (JD-12). DG-53: the file is written compressed from the start; a
+     * complete journal took a gigabyte of storage in clear before, then was compressed at each way out.
+     */
+    fun packed(out: OutputStream, gzip: Boolean): OutputStream = if (gzip) GZIPOutputStream(out, 64 * 1024) else out
+
+    /** Copies the finished file to [out], as it is. */
+    fun copy(file: File, out: OutputStream) { file.inputStream().use { it.copyTo(out, 64 * 1024) } }
 
     private class CountingStream(private val out: OutputStream) : OutputStream() {
         var count = 0L

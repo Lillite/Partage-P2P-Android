@@ -1,0 +1,10 @@
+## 2026-12-30
+# Réseaux plus stables, journal plus juste
+- eMule : sans réseau (mode avion, zone blanche), les serveurs ne sont plus appelés chaque seconde ni comptés en panne ; la connexion reprend seule au retour du réseau
+- eMule : un serveur qui répond n'est plus compté en panne une minute après, et donne donc de nouveau des sources
+- eMule : le contact relais de Kad est gardé plus longtemps derrière une box ou un opérateur mobile
+- Flux RSS : un flux public en panne est relu de moins en moins souvent au lieu de chaque minute ; « Actualiser » le relit tout de suite
+- Le fichier de diagnostic compressé n'occupe plus jusqu'à un gigaoctet en clair pendant sa création
+- Partage sur le réseau local : il se remet en route quand le Wi-Fi arrive après le démarrage
+- Un site bloqué par l'opérateur donne une erreur claire au lieu d'une connexion vers le téléphone lui-même
+- Le journal ne signale plus comme erreurs ce qui n'en est pas (IPv6 absent, pairs sur un port web, démarrage en cours)

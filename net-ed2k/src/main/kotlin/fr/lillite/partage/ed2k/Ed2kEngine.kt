@@ -370,7 +370,7 @@ class Ed2kEngine(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("eMule"))
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
     private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
     private val kadPeers = KadPeerBootstrap({ kad })
@@ -1125,6 +1125,12 @@ class Ed2kEngine(
         notes
     }
 
+    /** DG-51: whether the phone has a network at all, said by the app; the servers are left alone without one. */
+    @Volatile var online: () -> Boolean = { true }
+
+    /** DG-55: started (or starting) and not stopped, known at once; [status] says so only a moment later. */
+    val sessionOpen: Boolean get() = session != null
+
     override fun start() {
         if (session != null) return
         val t0 = System.currentTimeMillis()
@@ -1162,6 +1168,8 @@ class Ed2kEngine(
             sourceConfig().applyTo(this)
         }
         val s = Session(st)
+        val bind = bindAddress()
+        boundTo = bind?.hostAddress // before the session is seen open: the app compares it with the VPN's address
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
@@ -1170,9 +1178,7 @@ class Ed2kEngine(
         s.obfuscationMode = security().obfuscation.coerceIn(0, 3)
         s.serverNatT = serverNatT
         s.serverIpv6 = serverIpv6
-        val bind = bindAddress()
         s.bindAddress = bind
-        boundTo = bind?.hostAddress
         proxyApplied = null
         applyProxy(s, now = true)
         if (bind != null) Journal.i(TAG, "Toutes les connexions passent par ${bind.hostAddress} (VPN)")
@@ -1233,6 +1239,7 @@ class Ed2kEngine(
         activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
         shared.onChange = { offerWanted = true }
         srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }
+        srv.online = { online() }
         srv.waitPorts = { portsWaitUntil != 0L && System.currentTimeMillis() < portsWaitUntil }
         shared.start()
         srv.start(s, options.udpPort)
@@ -3039,6 +3046,7 @@ class Ed2kEngine(
                 mapPorts()
             }
         }
+        lanCast.networkChanged()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
         kad?.let { t -> runCatching { t.networkChanged() } }
     }

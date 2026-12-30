@@ -67,4 +67,56 @@ class FeedHealthTest {
             assertTrue(info.nextRead > 0)
         }
     }
+
+    /** DG-52 : un échec sans réseau n'est pas celui du flux ; le réseau revenu ou le flux rajouté effacent l'attente. */
+    @Test fun failuresWithoutANetworkDoNotCount() = runBlocking {
+        MockWebServer().use { server ->
+            repeat(4) { server.enqueue(MockResponse.Builder().code(500).build()) }
+            server.start()
+            val a = RssAutomation(File(Files.createTempDirectory("hors-ligne").toFile(), "rss.json"), OkHttpClient())
+            val url = server.url("/public.xml").toString()
+            a.addFeed(url, "Public", refreshMinutes = 5)
+            val t = System.currentTimeMillis()
+            a.online = { false }
+            a.refresh(now = t, force = true)
+            a.online = { true }
+            a.refresh(now = t + 1)
+            assertEquals("l'échec hors réseau n'a rien repoussé", 2, server.requestCount)
+            a.refresh(now = t + 2)
+            assertEquals(2, server.requestCount)
+            a.networkBack()
+            a.refresh(now = t + 3)
+            assertEquals("réseau revenu", 3, server.requestCount)
+            a.setFeeds(emptyList())
+            val again = a.addFeed(url, "Public", refreshMinutes = 5)
+            assertNull(a.health(again).error)
+            a.refresh(now = t + 4)
+            assertEquals("flux rajouté", 4, server.requestCount)
+        }
+    }
+
+    /** DG-52 : un flux public en panne n'est plus relu chaque minute ; « Actualiser » passe outre. */
+    @Test fun aFailingFeedIsLeftAloneLongerEachTime() = runBlocking {
+        MockWebServer().use { server ->
+            repeat(4) { server.enqueue(MockResponse.Builder().code(500).build()) }
+            server.enqueue(MockResponse.Builder().body(rss).build())
+            server.start()
+            val a = RssAutomation(File(Files.createTempDirectory("recul").toFile(), "rss.json"), OkHttpClient())
+            val f = a.addFeed(server.url("/public.xml").toString(), "Public", refreshMinutes = 5)
+            val min = 60_000L
+            val t = System.currentTimeMillis()
+            for (m in 0L..4L) a.refresh(now = t + m * min)
+            assertEquals("un seul essai en 5 min", 1, server.requestCount)
+            assertEquals(1L, a.waitMinutes(f, t + 4 * min))
+            for (m in 5L..14L) a.refresh(now = t + m * min)
+            assertEquals("puis 10 min", 2, server.requestCount)
+            a.refresh(now = t + 15 * min)
+            assertEquals(3, server.requestCount)
+            a.refresh(now = t + 16 * min, force = true)
+            assertEquals("« Actualiser » passe outre", 4, server.requestCount)
+            a.refresh(now = t + 17 * min, force = true)
+            assertEquals(0, a.health(f).failures)
+            assertEquals("lu : son rythme normal", a.intervalMinutes(f).toLong(), a.waitMinutes(f, t + 17 * min))
+        }
+    }
 }

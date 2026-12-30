@@ -733,6 +733,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile var automationHold = false
 
     init {
+        ed2k.online = { phoneOnline } // DG-51
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
@@ -1131,6 +1132,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         fr.lillite.partage.tribler.TriblerHost(
             dir = context.filesDir,
             settings = ::btSettings,
+            starting = { startingThread != null },
             btRunning = { started && prefs.settings.value.bittorrent && torrent.isRunning },
             killSwitch = ::killSwitchReason,
             takenPorts = ::otherNetworksPorts,
@@ -1535,6 +1537,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var vuze: fr.lillite.partage.bittorrent.vuze.VuzeService? = null
     @Volatile private var vuzeOn: List<java.net.InetAddress> = emptyList()
     @Volatile private var vuzeBlock: VuzeDhtBlock? = null
+    private val vuzeNotice = fr.lillite.partage.core.StopNotice()
 
     /** What the Vuze DHT does now, for the screens and the diagnostics; null while stopped, with [vuzeDhtWhy]. */
     fun vuzeDhtStatus(): fr.lillite.partage.bittorrent.vuze.VuzeStatus? = vuze?.status()
@@ -1564,7 +1567,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             vuze = null
             vuzeOn = emptyList()
         }
-        if (why != null && why.text != vuzeBlock?.text) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why.text}")
+        if (startingThread == null && vuzeNotice.say(why?.text, why?.kind == VuzeDhtStopKind.BT_STOPPED)) Journal.i("BitTorrent", "DHT Vuze à l'arrêt : ${why?.text}")
         vuzeBlock = why
         if (why == null && vuze == null) startVuzeDht(binds)
         applyChat()
@@ -2014,6 +2017,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // a new network is a network, networks running or not (a router started later must not start
         // offline); unless it was lost again during the 2 s of the burst
         if (anyNetwork()) phoneOnline = true
+        rss.networkBack()
         if (!started) return@NetworkChangeDebouncer
         if (torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
@@ -2041,6 +2045,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** What the default network callback said last: false between a loss and the next network. */
     @Volatile private var phoneOnline = true
+    @Volatile private var networkValidated = false
 
     private val i2pNetworkWriter = Dispatchers.IO.limitedParallelism(1)
 
@@ -2076,6 +2081,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The phone has no network any more: the I2P router stops sending and judging routers until the next one. */
     fun onNetworkLost() {
         phoneOnline = false
+        networkValidated = false
         tellI2pNetwork(I2pService.NETWORK_LOST)
     }
 
@@ -2113,6 +2119,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Android validated the default network: a pending recovery runs now (CX-4). */
     fun onNetworkValidated() {
+        // a captive portal just opened: what failed behind it is read again
+        if (!networkValidated) rss.networkBack()
+        networkValidated = true
         networkDebouncer.onValidated()
         onNetworkUp()
     }
@@ -2142,13 +2151,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun applyEd2kLink() {
         if (!started) return
         val run = ed2kAllowed()
-        val running = ed2k.status.value.running
+        val running = ed2k.sessionOpen // not the status, which follows a moment later (DG-55)
         // Tied to the VPN and its address changed: start again on the new one.
         val moved = running && run && ed2k.boundTo != vpnAddress()?.hostAddress
         if (moved) {
             scope.launch(Dispatchers.IO) {
                 synchronized(this@Engines) {
-                    if (!started) return@synchronized
+                    // looked at again under the lock: a start under way may have taken the new address
+                    if (!started || ed2k.boundTo == vpnAddress()?.hostAddress) return@synchronized
                     Journal.i("Réseaux", "eMule redémarré sur la nouvelle adresse du VPN")
                     runCatching { ed2k.stop() }
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
@@ -2162,7 +2172,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             synchronized(this@Engines) {
                 if (!started) return@synchronized
                 // The start of all the networks, which held the lock, may have started it meanwhile (DG-48).
-                if (run && ed2k.status.value.running) return@synchronized
+                if (run && ed2k.sessionOpen) return@synchronized
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
@@ -3201,7 +3211,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     }
 
     /** RSS feeds and automatic download rules. */
-    val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json"))
+    val rss = fr.lillite.partage.search.RssAutomation(File(context.filesDir, "rss.json")).also { it.online = { phoneOnline } }
 
     /**
      * The Flux (cahier FX): every item the feeds of every network brought, kept forever by
@@ -3596,8 +3606,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }),
     )
 
-    /** Fetches the feeds that are due and adds what the rules select. Returns the titles added. */
-    suspend fun checkRss(force: Boolean = false): List<String> = rssLock.withLock { checkRssNow(force) }
+    /** Fetches the feeds that are due (none by itself offline, DG-52) and adds what the rules select. Returns the titles added. */
+    suspend fun checkRss(force: Boolean = false): List<String> = if (!force && !phoneOnline) emptyList() else rssLock.withLock { checkRssNow(force) }
 
     /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
     private val rssLock = kotlinx.coroutines.sync.Mutex()

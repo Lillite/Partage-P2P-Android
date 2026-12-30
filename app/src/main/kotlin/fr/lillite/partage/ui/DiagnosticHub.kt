@@ -268,7 +268,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     }
     LaunchedEffect(job.running, job.ready, job.error) {
         if (job.running || job.choice == null) return@LaunchedEffect
-        job.ready?.let { r -> if (r.plain.isFile) s.ready = r }
+        job.ready?.let { r -> if (r.file.isFile) s.ready = r }
         job.error?.let { e -> if (e !is java.util.concurrent.CancellationException) s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, e.message ?: e.javaClass.simpleName) }
         DiagnosticJob.taken(job.choice)
     }

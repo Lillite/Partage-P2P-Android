@@ -125,7 +125,8 @@ internal class Ed2kServers(
     private val slots = ConcurrentHashMap<String, ServerSlot>()
     /** Servers the user picked: tried first, in this order. */
     @Volatile private var preferred: ServerEntry? = null
-    private val lastPing = HashMap<String, Long>()
+    /** When each server was last asked for its status; negative once settled (answered or failed). */
+    private val lastPing = ConcurrentHashMap<String, Long>()
     private val described = HashSet<String>()
     private var pingQueue = ArrayDeque<ServerEntry>()
     /** SV-16: servers whose status the user asked for, asked at the next tick. */
@@ -156,6 +157,13 @@ internal class Ed2kServers(
      */
     @Volatile var waitPorts: () -> Boolean = { false }
 
+    /**
+     * DG-51: the phone has a network. Without one, no server is dialled or asked, and what fails says
+     * nothing about the servers: a night in airplane mode used to try one server per second and count
+     * each try against it, until the servers left the list. Read under this object's lock: it must not block.
+     */
+    @Volatile var online: () -> Boolean = { true }
+
     /** Servers whose link was closed because the phone changed network (CX-1): no failure, same server again. */
     private val networkDropped = ConcurrentHashMap.newKeySet<String>()
 
@@ -185,7 +193,7 @@ internal class Ed2kServers(
         session = s
         slots.clear(); lastPing.clear(); described.clear(); messages.clear(); closing.clear()
         portsOpenedAt = 0L; relogsForHighId = 0
-        networkDropped.clear(); resumeEntry = null; firstConnectionDone = false
+        networkDropped.clear(); resumeEntry = null; lastCut = null; firstConnectionDone = false
         pingQueue = ArrayDeque(); udpSourcesQueue = ArrayDeque()
         udp = runCatching { ServerUdp(udpPort, listener, bind = s.bindAddress) }
             .onFailure { Journal.w(TAG, "Canal UDP des serveurs indisponible : ${it.message}") }
@@ -207,6 +215,8 @@ internal class Ed2kServers(
     @Synchronized
     fun connect(e: ServerEntry) {
         preferred = e
+        resumeEntry = null
+        lastCut = null
         userStopped = false
         // a secondary link of that server closes; the primary one is closed by openPrimary (ticket #202)
         slots[e.id]?.takeIf { !it.primary }?.let {
@@ -221,6 +231,8 @@ internal class Ed2kServers(
     @Synchronized
     fun disconnect() {
         userStopped = true
+        resumeEntry = null
+        lastCut = null
         val s = session ?: return
         // Their close alerts come later: without this mark, the one of the old primary link
         // would be taken for a failure of the next link to the same server (the « Reconnecter »
@@ -258,7 +270,7 @@ internal class Ed2kServers(
 
     private fun connectNext() {
         if (!autoConnect || session == null) return
-        if (waitPorts()) return
+        if (!online() || waitPorts()) return // offline (DG-51): the next tick with a network dials
         val busy = slots.keys
         resumeEntry?.let { r ->
             resumeEntry = null
@@ -340,13 +352,45 @@ internal class Ed2kServers(
         if (closing.remove(a.identifier)) { networkDropped.remove(a.identifier); return }
         if (networkDropped.remove(a.identifier)) { onNetworkLinkClosed(a.identifier); return }
         val slot = slots.remove(a.identifier) ?: return
+        if (!online()) { // DG-51: cut with the network, no failure of the server: the same one first when it is back
+            Journal.i(TAG, "Serveur ${slot.entry.name} fermé : le téléphone n'a plus de réseau")
+            if (slot.primary) resumeOnline(slot.entry)
+            return
+        }
         failedAt[slot.entry.id] = now()
+        if (slot.primary && slot.loggedIn) lastCut = slot.entry to now()
         if (!slot.loggedIn) list.onFailure(slot.entry.id)
         Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
         if (slot.primary) {
             if (preferred?.id == slot.entry.id && !slot.loggedIn) preferred = null
             promoteOrReconnect()
         }
+    }
+
+    /** The last primary link that closed while the network still seemed there, and when. */
+    private var lastCut: Pair<ServerEntry, Long>? = null
+
+    /** DG-51: [e] is the server to log in to when the network is back, at the pace of [onNetworkLinkClosed]. */
+    private fun resumeOnline(e: ServerEntry) {
+        if (resumeEntry != null) return // the one really in use when the network went, not one dialled since
+        val t = now()
+        if (t - (networkResumedAt[e.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) { failedAt[e.id] = t; return }
+        networkResumedAt[e.id] = t
+        resumeEntry = e
+    }
+
+    /**
+     * DG-51: no network. The answers still awaited will not come, through no fault of the servers, and
+     * a link cut just before Android said the network was lost was cut by that loss.
+     */
+    private fun offlineTick(t: Long) {
+        lastPing.entries.removeIf { it.value > 0 }
+        val (e, at) = lastCut ?: return
+        lastCut = null
+        if (t - at > CUT_BEFORE_LOSS || userStopped) return
+        failedAt.remove(e.id)
+        resumeEntry = null
+        resumeOnline(e)
     }
 
     /** Cut because the phone changed network, not by the server: no failure, same server again. */
@@ -466,7 +510,7 @@ internal class Ed2kServers(
 
     /** The primary link closed: a logged-in secondary takes its place at once, as eMule would reconnect. */
     private fun promoteOrReconnect() {
-        if (!autoConnect) return
+        if (!autoConnect || !online()) return
         val sec = slots.values.filter { !it.primary && it.loggedIn }.maxByOrNull { it.users }
         if (sec != null) {
             // The primary gives the session its ID: reconnect that server as primary.
@@ -499,7 +543,9 @@ internal class Ed2kServers(
         }
         primary?.let { dropHungPrimary(s, it, t) } ?: connectNext()
         manageSecondaries(s, t)
-        if (p.udpSources) {
+        if (!online()) {
+            offlineTick(t)
+        } else if (p.udpSources) {
             pingServers(t)
             udpSources(s, t)
         }
@@ -524,7 +570,7 @@ internal class Ed2kServers(
                 closing += it.entry.id
                 s.disconnectSecondary(it.entry.id)
             }
-        } else if (live.size < wanted) {
+        } else if (live.size < wanted && online()) {
             // One new login at a time, among servers that answered lately.
             val c = tcpCandidates().filter { it.id !in slots.keys && !recentlyFailed(it.id) }
             val next = c.firstOrNull { it.fails == 0 && it.lastSeen > 0 } ?: c.firstOrNull { it.fails < BACKOFF_FAILS } ?: return
@@ -540,8 +586,12 @@ internal class Ed2kServers(
         if (p.loggedIn || t - p.since <= LOGIN_TIMEOUT) return
         Journal.w(TAG, "Pas de réponse de ${p.entry.name} en ${LOGIN_TIMEOUT / 1000} s, serveur suivant")
         slots.remove(p.entry.id)
-        failedAt[p.entry.id] = t
-        list.onFailure(p.entry.id)
+        if (online()) {
+            failedAt[p.entry.id] = t
+            list.onFailure(p.entry.id)
+        } else {
+            resumeOnline(p.entry)
+        }
         // the hanging link still closes with an alert: it must not end the next one (ticket #202)
         closing.forget(p.entry.id)
         closing += p.entry.id
@@ -554,7 +604,7 @@ internal class Ed2kServers(
     private fun dropHungSecondaries(s: Session, t: Long) {
         slots.values.filter { !it.primary && !it.loggedIn && t - it.since > LOGIN_TIMEOUT }.forEach {
             slots.remove(it.entry.id)
-            list.onFailure(it.entry.id)
+            if (online()) list.onFailure(it.entry.id)
             closing.forget(it.entry.id)
             closing += it.entry.id
             s.disconnectSecondary(it.entry.id)
@@ -660,6 +710,9 @@ internal class Ed2kServers(
     private val listener = object : ServerUdpListener {
         override fun onStatus(serverId: String, status: ServerUdpStatus) {
             lastAnswer = now()
+            // DG-65: answered. Left as awaited, it was counted as a failure a minute later, and a server
+            // that answers was then never asked for sources by UDP
+            lastPing.computeIfPresent(serverId) { _, at -> -kotlin.math.abs(at) }
             list.onStatus(serverId, status)
         }
 
@@ -688,6 +741,8 @@ internal class Ed2kServers(
         private const val TAG = "eMule serveur"
         const val MAX_SECONDARY = 10
         const val LOGIN_TIMEOUT = 20_000L
+        /** A link that closed this long before the network was said lost was cut by that loss. */
+        const val CUT_BEFORE_LOSS = 10_000L
         /** Servers that failed this often are tried last. */
         const val BACKOFF_FAILS = 2
 

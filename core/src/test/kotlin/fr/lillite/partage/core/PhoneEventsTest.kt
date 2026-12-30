@@ -48,11 +48,19 @@ class PhoneEventsTest {
     @Test fun aSlowLaunchFromTheIconIsStillFlagged() {
         // The screen opened right after the process (slow app start): the whole time counts.
         val f = PhoneEvents.firstScreen(6500, 5200)
+        assertEquals("Premier écran affiché 6500 ms après le lancement, 5200 ms après l'ouverture de l'écran", f.text)
         assertEquals(true, f.slow); assertEquals(6500L, f.ms)
         // Android 15+ says the process was started for the screen: whole time, whatever the gap.
         assertEquals(true, PhoneEvents.firstScreen(7000, 900, startedForScreen = true).slow)
         // Started by the service, screen opened later: only the screen time counts.
         assertEquals(false, PhoneEvents.firstScreen(7000, 900, startedForScreen = false).slow)
         assertEquals(900L, PhoneEvents.firstScreen(7000, 900, startedForScreen = false).ms)
+    }
+
+    /** DG-64 : écran ouvert des heures après un lancement en arrière-plan : le lancement ne dit rien de l'attente. */
+    @Test fun screenOpenedLongAfterABackgroundStart() {
+        val f = PhoneEvents.firstScreen(7_200_700, 700, startedForScreen = false)
+        assertEquals("Premier écran affiché 700 ms après son ouverture (appli en arrière-plan depuis 7200 s)", f.text)
+        assertEquals(false, f.slow)
     }
 }

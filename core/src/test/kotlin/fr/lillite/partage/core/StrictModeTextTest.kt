@@ -97,4 +97,17 @@ class StrictModeTextTest {
             assertTrue(r, StrictModeText.isPlainWeb(StrictModeText.packet(http(r))))
         }
     }
+
+    /** DG-57 : un pair qui écoute sur le port 80 ou 8080 n'est pas du web en clair. */
+    @Test fun aPeerOnAWebPortIsExpected() {
+        for (port in listOf("00 50", "1F 90")) {
+            for (r in listOf("\u0013BitTorrent protocol", "\u0001\u0002\u0003\u0004\u0005")) {
+                val p = StrictModeText.packet(http(r, port))
+                assertTrue(p!!.peer)
+                assertFalse(StrictModeText.isPlainWeb(p))
+                assertEquals("TCP/autre", StrictModeText.throttleKey(p))
+            }
+            assertTrue(StrictModeText.isPlainWeb(StrictModeText.packet(http("GET / HTTP/1.1\r\n", port))))
+        }
+    }
 }

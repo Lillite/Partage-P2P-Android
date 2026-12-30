@@ -95,6 +95,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val headersNow = f.flatMap { it.headers.values }.toSet()
         state = state.copy(feeds = f)
         save()
+        gone.forEach(::forgetFailures)
         if (gone.any { it.startsWith(SEALED) }) dropSecrets(gone)
         val dropped = (headersBefore - headersNow).filter { it.startsWith(SEALED) }.toSet()
         if (dropped.isNotEmpty()) dropSecrets(dropped)
@@ -232,6 +233,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         )
         state = state.copy(feeds = state.feeds.filter { it.url != ref && it.url != existing?.url } + feed)
         save()
+        forgetFailures(ref)
         return feed
     }
 
@@ -240,6 +242,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     fun setAddress(f: RssFeed, url: String) {
         if (!f.url.startsWith(SEALED)) return
         secrets[f.url] = url.trim(); saveSecrets()
+        forgetFailures(f.url)
     }
 
     /** Private feed: marked so, or an address with a key in it. */
@@ -273,8 +276,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     /** Minutes before [f] may be read again (0: now). */
     fun waitMinutes(f: RssFeed, now: Long = System.currentTimeMillis()): Long {
-        val last = state.lastRefresh[f.url] ?: return 0
-        val left = last + intervalMinutes(f) * 60_000L - now
+        val due = state.lastRefresh[f.url]?.let { it + intervalMinutes(f) * 60_000L } ?: 0L
+        val left = maxOf(due, retries[f.url]?.at ?: 0L) - now // DG-52: or the pause after a failure
         val paused = siteKey(f)?.let { SitePolicy.pausedMinutes(it, now) } ?: 0
         return maxOf(if (left > 0) (left + 59_999) / 60_000 else 0, paused)
     }
@@ -316,14 +319,17 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             // « Actualiser » skips the user's interval on public feeds only: a private feed keeps its care floor.
             val wait = if (force && !private) 0L else intervalMinutes(feed) * 60_000L
             if (last > 0 && now - last < wait) continue
+            // DG-52: a public feed that failed is left alone a while, longer each time; « Actualiser » asks it anyway
+            if (!force && now < (retries[feed.url]?.at ?: 0L)) continue
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
             if (private) synchronized(this) { state = state.copy(lastRefresh = state.lastRefresh + (feed.url to now)); save() }
             val started = System.currentTimeMillis()
             val list = runCatching { read(feed, private, siteRecent) }
-                .onSuccess { l -> if (l != null) recordHealth(feed, started, null, l.size) }
+                .onSuccess { l -> if (l != null) { retries.remove(feed.url); recordHealth(feed, started, null, l.size) } }
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     recordHealth(feed, started, it, null)
+                    if (!private) retryLater(feed.url, now, it.message)
                     failedCount++
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
@@ -372,6 +378,18 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val failures: Int = 0,
     )
 
+    /** DG-52: [failures] in a row of a public feed, and when it may be read again by itself; [slow]: its site asked for the pause. */
+    private class Retry(val failures: Int, val at: Long, val slow: Boolean)
+
+    /** In memory: a restart tries at once. */
+    private val retries = java.util.concurrent.ConcurrentHashMap<String, Retry>()
+
+    /** The phone has a network, said by the app: a failure without one is not the feed's. */
+    @Volatile var online: () -> Boolean = { true }
+
+    /** A network came back (or opened its portal): what failed before may be read at once, except a site that asked for a pause. */
+    fun networkBack() { retries.values.removeIf { !it.slow } }
+
     private val healthOf = java.util.concurrent.ConcurrentHashMap<String, Health>()
 
     private fun recordHealth(feed: RssFeed, started: Long, error: Throwable?, count: Int?) {
@@ -381,6 +399,21 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             if (error == null) old.copy(lastTry = now, lastOk = now, lastMillis = now - started, items = count ?: old.items, error = null, failures = 0)
             else old.copy(lastTry = now, lastMillis = now - started, error = safeError(error), failures = old.failures + 1)
         }
+    }
+
+    /** 5 min after a first failure, doubled each time up to [RETRY_MAX_MS]; that at once when the site asks to slow down. */
+    private fun retryLater(url: String, now: Long, message: String?) {
+        if (!online()) return
+        val slow = fr.lillite.partage.core.FeedPace.slowDown(message)
+        val failures = (retries[url]?.failures ?: 0) + 1
+        val pause = if (slow) RETRY_MAX_MS else (RETRY_FIRST_MS shl (failures - 1).coerceIn(0, 4)).coerceAtMost(RETRY_MAX_MS)
+        retries[url] = Retry(failures, now + pause, slow)
+    }
+
+    /** The feed at [url] was removed or added again: what failed before says nothing of the new one. */
+    private fun forgetFailures(url: String) {
+        retries.computeIfPresent(url) { _, r -> r.takeIf { it.slow } }
+        healthOf.computeIfPresent(url) { _, h -> h.takeIf { it.error == null } }
     }
 
     /** An error message fit to show: the feed's address and any key in it taken out. */
@@ -499,6 +532,10 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     companion object {
         /** Between two tries to write the addresses a Keystore error kept in memory only. */
         private const val UNSAVED_RETRY_MS = 60_000L
+
+        /** DG-52: the pause after a first failure of a public feed, and the longest. */
+        private const val RETRY_FIRST_MS = 5 * 60_000L
+        private const val RETRY_MAX_MS = 60 * 60_000L
 
         /**
          * DG-22: the log line of one pass over the feeds, or null when no feed was due. Counts only:

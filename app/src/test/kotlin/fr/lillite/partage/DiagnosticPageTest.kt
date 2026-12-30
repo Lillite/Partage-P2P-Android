@@ -89,12 +89,20 @@ class DiagnosticPageTest {
         listOf("FilterChip(current == p", "toggleable(p in s.parts", "Checkbox(p in s.parts", "toggleable(s.clean", "Switch(s.clean", "toggleable(s.gzip", "Switch(s.gzip").forEach { k ->
             assertTrue(k, c.substringAfter(k).substringBefore("\n").contains("enabled = !preparing"))
         }
-        assertTrue(c.contains("DiagnosticJob.taken(job.choice)") && c.contains("r.plain.isFile"))
+        assertTrue(c.contains("DiagnosticJob.taken(job.choice)") && c.contains("r.file.isFile"))
         val job = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticJob.kt").readText()
         assertTrue(job.contains("previous?.cancel()") && job.contains("previous?.join()"))
         val export = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticExport.kt").readText()
-        assertTrue(export.contains("Files.createTempFile(dir.toPath()") && export.contains("partial.renameTo(plain)"))
+        assertTrue(export.contains("Files.createTempFile(dir.toPath()") && export.contains("partial.renameTo(file)"))
         assertTrue(export.substringAfter("DiagnosticFile.Section(s.part, s.filtered) { w ->").substringBefore("s.write(w)").contains("if (stop())"))
+    }
+
+    /** DG-53 : compressé dès l'écriture, et sorti tel quel (plus de copie en clair d'un gigaoctet). */
+    @Test fun compressedFromTheStart() {
+        val e = src("diag/DiagnosticExport.kt")
+        assertTrue(e.contains("DiagnosticFile.packed(partial.outputStream(), c.gzip).use { DiagnosticFile.write(it, "))
+        assertEquals(2, e.split("DiagnosticFile.copy(r.file, it)").size - 1)
+        assertTrue(e.contains("fun outgoing(r: Ready): File = r.file.also { it.setLastModified("))
     }
 
     /** JD-15 à JD-19 : toutes les sorties sont là. */

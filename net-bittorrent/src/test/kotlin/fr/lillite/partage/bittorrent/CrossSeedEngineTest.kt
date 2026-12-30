@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -189,6 +190,34 @@ class CrossSeedEngineTest {
             assertTrue(!e.keepsFiles(otherId))
         } finally {
             server?.close()
+            e.close()
+            root.deleteRecursively()
+        }
+    }
+
+    /** DG-59: the torrent removed while the sources are asked ends the search at once, without an error kept for it. */
+    @Test fun aSearchEndsWithItsTorrent() = runBlocking {
+        val root = Files.createTempDirectory("cross-retire").toFile()
+        val e = TorrentEngine(
+            File(root, "data"), File(root, "dl"),
+            BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, crossSeed = false),
+        )
+        try {
+            e.start()
+            val file = File(root, "Mon.Film.2024.mkv").apply { writeBytes(ByteArray(1 shl 20) { (it * 31).toByte() }) }
+            val id = TorrentInfo(e.createTorrent(CreateRequest(file, addPublicTrackers = false), seed = true)).swig().info_hashes().get_best().to_hex()
+            assertTrue("torrent fini jamais prêt", until(30_000) { e.transfers.value.any { it.id == id && it.doneBytes == it.totalBytes && it.totalBytes > 0 } })
+            val asked = kotlinx.coroutines.CompletableDeferred<Unit>()
+            e.crossSeedFinder = { _, _ ->
+                asked.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            val search = async(kotlinx.coroutines.Dispatchers.IO) { e.crossSeedSearch(id) }
+            asked.await()
+            e.remove(id, deleteFiles = false)
+            assertEquals(0, kotlinx.coroutines.withTimeout(15_000) { search.await() })
+            assertEquals(0L, e.crossSeeds.searchedAt(id))
+        } finally {
             e.close()
             root.deleteRecursively()
         }

@@ -36,8 +36,8 @@ class DiagnosticExport(private val app: PartageApp) {
         val crash: File? = null,
     )
 
-    /** A file ready to leave: [plain] is the text, [name] the name it gets outside (.gz when compressed). */
-    data class Ready(val plain: File, val name: String, val gzip: Boolean, val result: DiagnosticFile.Result, val cleaned: Boolean) {
+    /** A file ready to leave: [file] as it goes out (compressed when [gzip], DG-53), [name] the name it gets outside. */
+    data class Ready(val file: File, val name: String, val gzip: Boolean, val result: DiagnosticFile.Result, val cleaned: Boolean) {
         val mime get() = DiagnosticFile.mime(gzip)
     }
 
@@ -85,7 +85,7 @@ class DiagnosticExport(private val app: PartageApp) {
         val now = System.currentTimeMillis()
         // Old files go, but not those of the last hour: a share menu may still be reading one.
         listOfNotNull(dir, dir.parentFile).forEach { d -> d.listFiles()?.filter { it.isFile && now - it.lastModified() > HOUR }?.forEach { it.delete() } }
-        val plain = File(dir, DiagnosticFile.fileName(now, false))
+        val file = File(dir, DiagnosticFile.fileName(now, c.gzip))
         // JD-33: written under a name of its own, given its real name only once complete: a file
         // replaced by a newer request never mixes with it, and a half-written file is never shown
         val partial = java.nio.file.Files.createTempFile(dir.toPath(), "en-cours-", ".part").toFile()
@@ -103,18 +103,18 @@ class DiagnosticExport(private val app: PartageApp) {
             }
         }
         val result = try {
-            partial.outputStream().use { DiagnosticFile.write(it, header, sections, c.parts, filter) }.also {
+            DiagnosticFile.packed(partial.outputStream(), c.gzip).use { DiagnosticFile.write(it, header, sections, c.parts, filter) }.also {
                 if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
-                if (!partial.renameTo(plain)) {
-                    plain.delete()
-                    check(partial.renameTo(plain)) { "fichier impossible à nommer" }
+                if (!partial.renameTo(file)) {
+                    file.delete()
+                    check(partial.renameTo(file)) { "fichier impossible à nommer" }
                 }
             }
         } finally {
             partial.delete()
         }
         Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
-        return Ready(plain, DiagnosticFile.fileName(now, c.gzip), c.gzip, result, c.clean)
+        return Ready(file, file.name, c.gzip, result, c.clean)
     }
 
     /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
@@ -146,7 +146,7 @@ class DiagnosticExport(private val app: PartageApp) {
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Téléchargements inaccessible")
         runCatching {
-            resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(r.plain, it, r.gzip) } ?: error("écriture refusée")
+            resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(r.file, it) } ?: error("écriture refusée")
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         }.onFailure { resolver.delete(uri, null, null); throw it }
         Journal.action("diagnostic enregistré dans Téléchargements")
@@ -155,7 +155,7 @@ class DiagnosticExport(private val app: PartageApp) {
 
     /** To a place picked in Android's picker (JD-16). */
     fun saveTo(r: Ready, uri: Uri): Saved {
-        openForWriting(uri).use { DiagnosticFile.copy(r.plain, it, r.gzip) }
+        openForWriting(uri).use { DiagnosticFile.copy(r.file, it) }
         Journal.action("diagnostic enregistré à l'endroit choisi")
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -164,12 +164,7 @@ class DiagnosticExport(private val app: PartageApp) {
     }
 
     /** The file as it leaves (compressed when asked), in the cache, for the share menu (JD-18). */
-    fun outgoing(r: Ready): File {
-        if (!r.gzip) return r.plain
-        val gz = File(r.plain.parentFile, r.name)
-        gz.outputStream().use { DiagnosticFile.copy(r.plain, it, true) }
-        return gz
-    }
+    fun outgoing(r: Ready): File = r.file.also { it.setLastModified(System.currentTimeMillis()) } // kept an hour from now
 
     /** Short text of the parts the relay and a GitHub ticket accept, always cleaned (JD-19). */
     fun publicParts(c: Choice): List<BugReport.Part> {

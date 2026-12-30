@@ -90,4 +90,16 @@ class BlockedSitesTest {
             assertEquals("25", s.takeRequest().url.queryParameter("size"))
         }
     }
+
+    /** DG-61 : un site bloqué ne mène jamais au téléphone lui-même ; un nom local, si. */
+    @Test fun aBlockedSiteNeverLeadsToThePhoneItself() {
+        val sinkhole = Dns { listOf(InetAddress.getByName("::1")) }
+        MockWebServer().use { doh ->
+            repeat(4) { doh.enqueue(MockResponse.Builder().body("""{"Status":3}""").build()) }
+            doh.start()
+            val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), sinkhole)
+            org.junit.Assert.assertThrows(UnknownHostException::class.java) { dns.lookup("site-bloque.example") }
+            assertTrue(dns.lookup("localhost").single().isLoopbackAddress)
+        }
+    }
 }
