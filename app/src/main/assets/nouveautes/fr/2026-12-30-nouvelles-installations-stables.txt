@@ -1,0 +1,4 @@
+## 2026-12-30
+# Versions stables pour les nouvelles installations
+- Mise à jour intégrée : à partir de la version finale, une nouvelle installation ne reçoit que les versions stables ; les versions de test restent au choix dans la page des mises à jour
+- Rien ne change si l'appli est déjà installée : votre réglage est gardé

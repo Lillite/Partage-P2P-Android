@@ -121,7 +121,7 @@ fun UpdateScreen(vm: MainViewModel) {
         ) { Text(appText(R.string.ui_updatescreen_voir_toutes_versions)) }
 
         Line(appText(R.string.ui_updatescreen_verifier_chaque_jour), appText(R.string.ui_updatescreen_seule_requete_publique), s.autoUpdateCheck) { v -> vm.update { it.copy(autoUpdateCheck = v) } }
-        Line(appText(R.string.ui_updatescreen_versions_test), appText(R.string.ui_updatescreen_proposer_aussi_pre), s.preReleases) { v -> vm.update { it.copy(preReleases = v) } }
+        Line(appText(R.string.ui_updatescreen_versions_test), appText(R.string.ui_updatescreen_proposer_aussi_pre), s.preReleases || s.testVersionsUntilStable) { v -> vm.update { it.copy(preReleases = v, testVersionsUntilStable = false) } }
         Line(appText(R.string.ui_updatescreen_telecharger_seule), appText(R.string.ui_updatescreen_nouvelle_version_prete), s.autoDownloadUpdate) { v -> vm.update { it.copy(autoDownloadUpdate = v) } }
     }
 }
