@@ -1,4 +1,4 @@
 ## 2026-12-31
 # Pages web de l'appli lisibles à voix haute
 - « Sélectionner pour prononcer » et les autres services de lecture d'Android atteignent maintenant le texte des pages web ouvertes dans l'appli : connexion à un site, vérification anti-robot, interface d'un autre appareil
-- Les caractères d'un champ de mot de passe ne sont jamais donnés à ces services
+- Un mot de passe masqué n'est donné à ces services que sous forme de points

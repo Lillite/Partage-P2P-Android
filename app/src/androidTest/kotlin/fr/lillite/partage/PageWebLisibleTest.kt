@@ -1,7 +1,9 @@
 package fr.lillite.partage
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
@@ -20,7 +22,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import java.net.InetAddress
 
 /**
@@ -35,6 +40,8 @@ class PageWebLisibleTest {
     val rules: RuleChain = RuleChain
         .outerRule(AutorisationsAccordees())
         .around(AssistantDejaVu())
+        // before the app's screen: Compose reads the list of services when its window opens
+        .around(ServiceDeLecture())
         .around(compose)
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -45,16 +52,9 @@ class PageWebLisibleTest {
     private val marque = "n" + System.nanoTime()
     private val site = MockWebServer()
     private val adresse get() = "http://$HOTE:${site.port}/"
-    private var services = ""
-
-    /** Without this flag, the test's own connection to Android switches every reading service off. */
-    private fun shell(commande: String): String {
-        val ui = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-        return ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(commande)).use { it.readBytes().decodeToString() }
-    }
 
     @Before
-    fun preparer() {
+    fun ouvrirLeSite() {
         site.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = MockResponse.Builder()
                 .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -67,38 +67,50 @@ class PageWebLisibleTest {
         }
         // 127.0.0.1 and nothing else: Android's own loopback address is ::1
         site.start(InetAddress.getByName(HOTE), 0)
-        services = shell("settings get secure enabled_accessibility_services").trim()
-        shell("settings put secure enabled_accessibility_services ${instrumentation.context.packageName}/${LecteurDEssai::class.java.name}")
-        shell("settings put secure accessibility_enabled 1")
     }
 
     @After
-    fun ranger() {
-        if (services.isEmpty() || services == "null") {
-            shell("settings delete secure enabled_accessibility_services")
-            shell("settings put secure accessibility_enabled 0")
-        } else {
-            shell("settings put secure enabled_accessibility_services $services")
+    fun fermerLeSite() = site.close()
+
+    /** What a complete pass of the service said since the page of this test (its unique mark) is on screen. */
+    private fun derniereLecture(): List<String> {
+        val lignes = shell("logcat -d -v raw -s ${LecteurDEssai.TAG}:I").lines()
+        val passes = mutableListOf<List<String>>()
+        var passe = mutableListOf<String>()
+        for (ligne in lignes) {
+            if (ligne == LecteurDEssai.FIN) {
+                passes += passe
+                passe = mutableListOf()
+            } else {
+                passe += ligne
+            }
         }
-        site.close()
+        toutLu = passes.flatten()
+        return passes.lastOrNull().orEmpty()
     }
 
-    private fun lu(): List<String> = shell("logcat -d -v raw -s ${LecteurDEssai.TAG}:I").lines().filter { it.isNotBlank() }
+    private var toutLu = emptyList<String>()
+
+    private fun attendreLecture(quoi: String, ok: (List<String>) -> Boolean): List<String> {
+        val fin = System.currentTimeMillis() + 60_000
+        var lecture = derniereLecture()
+        while (!ok(lecture)) {
+            if (System.currentTimeMillis() > fin) throw AssertionError("$quoi : pas lu en 60 s ; dernière lecture : ${lecture.joinToString(" | ")}")
+            Thread.sleep(1_000)
+            lecture = derniereLecture()
+        }
+        return lecture
+    }
 
     private fun verifierLecture() {
-        val fin = System.currentTimeMillis() + 60_000
-        var lignes: List<String>
-        do {
-            Thread.sleep(1_000)
-            lignes = lu()
-        } while (System.currentTimeMillis() < fin && lignes.none { "Bloc $marque" in it })
-        val vues = lignes.takeLast(30).joinToString(" | ")
-        for (texte in listOf("Titre $marque", "Paragraphe $marque", "Bloc $marque", "pseudo-$marque")) {
-            assertTrue("« $texte » jamais lu ; lu : $vues", lignes.any { texte in it })
+        val textes = listOf("Titre $marque", "Paragraphe $marque", "Bloc $marque", "pseudo-$marque")
+        // in one same pass: every text of the page, and the password field, announced as such
+        val lecture = attendreLecture("page entière") { lignes ->
+            textes.all { t -> lignes.any { t in it } } && lignes.any { it.startsWith(LecteurDEssai.MOT_DE_PASSE) }
         }
-        // the field itself is announced as a password, and its characters are never given
-        assertTrue("champ de mot de passe non signalé ; lu : $vues", lignes.any { it.startsWith(LecteurDEssai.MOT_DE_PASSE) })
-        assertFalse("mot de passe donné au service de lecture", lignes.any { "secret-$marque" in it })
+        val champ = lecture.first { it.startsWith(LecteurDEssai.MOT_DE_PASSE) }.removePrefix(LecteurDEssai.MOT_DE_PASSE)
+        assertTrue("champ de mot de passe rempli, mais donné vide ou en clair : « $champ »", champ.isNotBlank() && champ.none { it.isLetterOrDigit() })
+        assertFalse("mot de passe donné au service de lecture", toutLu.any { "secret-$marque" in it })
     }
 
     @Test
@@ -131,5 +143,44 @@ class PageWebLisibleTest {
 
     private companion object {
         const val HOTE = "127.0.0.1"
+    }
+}
+
+/** Without this flag, the test's own connection to Android switches every reading service off. */
+private fun shell(commande: String): String {
+    val ui = InstrumentationRegistry.getInstrumentation().getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    return ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(commande)).use { it.readBytes().decodeToString() }
+}
+
+/** [LecteurDEssai] switched on for the whole test, and the phone's own choice put back after it. */
+private class ServiceDeLecture : TestRule {
+    override fun apply(base: Statement, description: Description): Statement = object : Statement() {
+        override fun evaluate() {
+            val avant = shell("settings get secure enabled_accessibility_services").trim()
+            val nom = InstrumentationRegistry.getInstrumentation().context.packageName + "/" + LecteurDEssai::class.java.name
+            try {
+                shell("settings put secure enabled_accessibility_services $nom")
+                shell("settings put secure accessibility_enabled 1")
+                attendreLeService()
+                base.evaluate()
+            } finally {
+                if (avant.isEmpty() || avant == "null") {
+                    shell("settings delete secure enabled_accessibility_services")
+                    shell("settings put secure accessibility_enabled 0")
+                } else {
+                    shell("settings put secure enabled_accessibility_services $avant")
+                }
+            }
+        }
+    }
+
+    private fun attendreLeService() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = app.getSystemService(AccessibilityManager::class.java)
+        val fin = System.currentTimeMillis() + 30_000
+        while (manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).none { it.id.endsWith("LecteurDEssai") }) {
+            if (System.currentTimeMillis() > fin) throw AssertionError("service de lecture d'essai pas allumé en 30 s")
+            Thread.sleep(500)
+        }
     }
 }

@@ -17,7 +17,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
  * what it really is; it still has no text and cannot be focused, so TalkBack has nothing to stop on.
  *
  * Nothing else changes: the page's own elements were already offered to these services, and a
- * password field stays marked as one, its characters replaced by dots by the page's engine.
+ * password field stays marked as one; as long as the site hides it, the page's engine gives only dots.
  */
 internal fun WebView.readableByServices() {
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
