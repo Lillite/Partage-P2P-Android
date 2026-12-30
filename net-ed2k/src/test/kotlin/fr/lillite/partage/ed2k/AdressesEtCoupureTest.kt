@@ -11,6 +11,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicLong
 
 /** VP-2, VP-5: the IPv6 addresses eMule announces, and its own requests while everything is held. */
 class AdressesEtCoupureTest {
@@ -29,14 +30,14 @@ class AdressesEtCoupureTest {
     /** VP-4, VP-8: muted, eMule leaves its server and does not come back to it; no start while held; then as usual. */
     @Test fun vp4MutedThenStartedAgain() {
         val root = java.nio.file.Files.createTempDirectory("coupure").toFile()
-        var ahead = 0L // the engine keeps away from a server that fell for 2 minutes
+        val ahead = AtomicLong() // the engine keeps away from a server that fell for 2 minutes
         val e = FakeEd2kServer("S").use { server ->
             val list = ServerList(java.io.File(root, "server.met"), { emptyList() })
             list.add(ServerEntry("Sûr", "127.0.0.1", server.port))
             val e = Ed2kEngine(
                 java.io.File(root, "data"), java.io.File(root, "dl"), serverList = list, bundledNodes = { null },
                 options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
-                serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) }, serverClock = { System.currentTimeMillis() + ahead },
+                serverPolicy = { ServerPolicy(secondary = 0, udpSources = false) }, serverClock = { System.currentTimeMillis() + ahead.get() },
             )
             fun waitFor(what: String, ok: () -> Boolean) {
                 val end = System.currentTimeMillis() + 20_000
@@ -51,7 +52,7 @@ class AdressesEtCoupureTest {
                 NetGuard.blocked = { "en attente" }
                 e.mute()
                 waitFor("déconnexion") { e.state.value.server == null }
-                ahead = 600_000
+                ahead.set(600_000)
                 repeat(60) {
                     assertTrue("reconnecté", e.state.value.server == null)
                     Thread.sleep(50)
@@ -62,15 +63,16 @@ class AdressesEtCoupureTest {
                 e.start()
                 waitFor("reconnexion") { e.state.value.server != null }
                 e.stop()
-                // held while it starts, after the first question: muted by itself, no server asked
-                val asked = java.util.concurrent.atomic.AtomicInteger()
-                NetGuard.blocked = { if (asked.incrementAndGet() > 1) "en attente" else null }
+                // held while it starts, once its session is open: muted by itself, no server asked
+                val logins = server.logins.get()
+                NetGuard.blocked = { if (e.sessionOpen) "en attente" else null }
                 e.start()
                 assertTrue(e.muted)
                 repeat(40) {
                     assertTrue("connecté", e.state.value.server == null)
                     Thread.sleep(50)
                 }
+                assertEquals("connexions au serveur", logins, server.logins.get())
                 e
             } finally { e.close() }
         }

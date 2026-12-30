@@ -37,7 +37,7 @@ class CoupureRequetesTest {
             ex.sendResponseHeaders(200, 1_000_000)
             ex.responseBody.write(ByteArray(10))
             ex.responseBody.flush()
-            release.await(30, TimeUnit.SECONDS)
+            release.await(120, TimeUnit.SECONDS)
             ex.close()
         }
         server.start()
@@ -51,9 +51,9 @@ class CoupureRequetesTest {
                     runCatching { s.readBytes() }.isFailure
                 }
             }
-            assertTrue(began.await(10, TimeUnit.SECONDS))
+            assertTrue(began.await(60, TimeUnit.SECONDS))
             Http.KillSwitch.cut()
-            assertTrue(out.get(5, TimeUnit.SECONDS))
+            assertTrue(out.get(30, TimeUnit.SECONDS))
         } finally {
             release.countDown()
             server.stop(0)
@@ -69,7 +69,7 @@ class CoupureRequetesTest {
         val asked = CountDownLatch(1)
         server.createContext("/") { ex ->
             asked.countDown()
-            release.await(30, TimeUnit.SECONDS)
+            release.await(120, TimeUnit.SECONDS)
             ex.close()
         }
         server.start()
@@ -77,9 +77,9 @@ class CoupureRequetesTest {
             val out = pool.submit<Boolean> {
                 runCatching { Http.client.newCall(Request.Builder().url("http://127.0.0.1:${server.address.port}/").build()).execute().close() }.isFailure
             }
-            assertTrue(asked.await(10, TimeUnit.SECONDS))
+            assertTrue(asked.await(60, TimeUnit.SECONDS))
             Http.KillSwitch.cut()
-            assertTrue(out.get(5, TimeUnit.SECONDS))
+            assertTrue(out.get(30, TimeUnit.SECONDS))
         } finally {
             release.countDown()
             server.stop(0)

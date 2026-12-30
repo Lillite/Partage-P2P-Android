@@ -282,6 +282,9 @@ class FermetureWebRtcTest {
 
         @Volatile var offresRecues = 0
 
+        /** Offres reçues sans aucun candidat « host » : le pair qui les recevrait ne pourrait pas nous joindre. */
+        @Volatile var offresSansAdresse = 0
+
         @Volatile var annonces = 0
 
         @Volatile var connexions = 0
@@ -371,6 +374,13 @@ class FermetureWebRtcTest {
             }
         }
 
+        /** [offresRecues] en dernier : qui attend une offre trouve ses adresses déjà lues (#417). */
+        private fun compter(adressesDesOffres: List<List<String>>) {
+            offresSansAdresse += adressesDesOffres.count { it.isEmpty() }
+            adressesDesOffres.forEach { adressesOffertes += it }
+            offresRecues += adressesDesOffres.size
+        }
+
         private fun recevoir(p: Pair, m: JsonObject) {
             val ih = m["info_hash"] ?: return
             p.infoHashes += ih
@@ -389,8 +399,7 @@ class FermetureWebRtcTest {
                 put("complete", JsonPrimitive(0)); put("incomplete", JsonPrimitive(autres.size + 1))
             })
             val lesOffres = m["offers"]?.jsonArray ?: return
-            offresRecues += lesOffres.size
-            lesOffres.forEach { o -> adressesOffertes += adresses(o.jsonObject["offer"]) }
+            compter(lesOffres.map { adresses(it.jsonObject["offer"]) })
             autres.zip(lesOffres).forEach { (autre, o) ->
                 offres++
                 noter("offre ${nom(p)} → ${nom(autre)} [${candidats(o.jsonObject["offer"])}]")
