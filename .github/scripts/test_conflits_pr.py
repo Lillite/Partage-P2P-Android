@@ -93,10 +93,11 @@ class ConflitsPr(unittest.TestCase):
         lancer(f)
         self.assertEqual(len(f.postes), 2)
 
-    def test_brouillon_jamais_signale(self):
+    def test_un_brouillon_en_conflit_est_signale_aussi(self):
+        # PR 397 (30 déc. 2026) : conflit né en brouillon, PR passée prête sans que personne le sache.
         f = FausseApi([pr(288, draft=True)])
         lancer(f)
-        self.assertEqual(f.postes, [])
+        self.assertEqual([n for n, _ in f.postes], [288])
 
     def test_sans_conflit_rien_n_est_poste(self):
         for etat in ("clean", "blocked", "unstable", "behind"):
@@ -162,9 +163,18 @@ class ConflitsPr(unittest.TestCase):
     def test_le_workflow_ne_demande_que_le_droit_de_commenter(self):
         y = (ICI.parent / "workflows" / "conflits-pr.yml").read_text(encoding="utf-8")
         self.assertIn("pull-requests: write", y)
-        for droit in ("contents: write", "issues: write", "actions: write", "checks: write", "statuses: write"):
+        self.assertIn("issues: write", y)  # son propre ticket « Compilation de main arrêtée »
+        for droit in ("contents: write", "actions: write", "checks: write", "statuses: write"):
             self.assertNotIn(droit, y)
         self.assertIn("branches: [main]", y)
+
+    def test_relu_apres_chaque_verdict_jamais_sur_un_evenement_de_pr(self):
+        # workflow_run tourne avec les droits du dépôt ; pull_request donnerait à une PR de fork un
+        # jeton sans droit d'écriture, et ferait du robot un robot de PR compté par le verdict.
+        y = (ICI.parent / "workflows" / "conflits-pr.yml").read_text(encoding="utf-8")
+        self.assertIn("workflows: [Verdict des robots]", y)
+        self.assertNotRegex(y, r"(?m)^  pull_request")
+        self.assertIn("veille-blocages.py", y)
 
 
 class Api(unittest.TestCase):

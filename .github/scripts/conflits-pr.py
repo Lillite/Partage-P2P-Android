@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Signal des PR prêtes devenues en conflit avec main (robot « Conflits des PR », conflits-pr.yml).
+"""Signal des PR devenues en conflit avec main (robot « Conflits des PR », conflits-pr.yml).
 
-Après chaque push sur main, chaque PR ouverte qui n'est pas un brouillon est relue : si GitHub la
+Après chaque push sur main, chaque PR ouverte vers main, brouillon compris, est relue : si GitHub la
 dit en conflit avec main (mergeable false, état « dirty »), un commentaire le dit sur la PR, avec
 les fichiers touchés des deux côtés depuis le point de départ de la branche. Le fil qui suit la PR
 en est averti (il reçoit les commentaires de sa PR) au lieu de rester des heures devant une PR
-verte que GitHub refuse de fusionner (cas de la PR 305, 24 déc. 2026).
+verte que GitHub refuse de fusionner (cas de la PR 305, 24 déc. 2026). Les brouillons aussi : la
+PR 397 est entrée en conflit en brouillon, puis passée prête sans que personne le sache (30 déc. 2026).
 
 Un seul commentaire par conflit : il porte la marque <!-- conflit-main:<tête de la PR> -->. Tant que
 la tête de la PR ne change pas, aucun nouveau commentaire, même si main avance encore. Un nouveau
 commit sur la PR qui reste ou redevient en conflit en reçoit un nouveau au passage suivant (push sur
-main, ou passage de chaque heure, qui rattrape aussi un brouillon passé en prête et un calcul de
-GitHub encore inachevé au passage précédent).
+main, fin de chaque verdict des robots, ou ronde de chaque demi-heure, qui rattrape aussi un calcul
+de GitHub encore inachevé au passage précédent).
 
 Le robot ne fait que lire et commenter : il ne fusionne rien, ne résout rien, ne pousse rien.
 """
@@ -139,7 +140,8 @@ def texte(p: dict, fichiers: list[str], sha_main: str, coupee: bool = False) -> 
 
 def principal(depot: str, sha_main: str, dormir=time.sleep) -> int:
     # Seules les PR vers main : un push sur main ne change rien aux autres.
-    pretes = [r["number"] for r in pages(f"repos/{depot}/pulls?state=open&base=main") if not r.get("draft")]
+    # Brouillons compris : un brouillon en conflit le reste en passant prêt (PR 397, 30 déc. 2026).
+    pretes = [r["number"] for r in pages(f"repos/{depot}/pulls?state=open&base=main")]
     prets, en_calcul = etats_fusion(depot, pretes, dormir)
     for n in en_calcul:
         print(f"PR {n} : état de fusion pas encore calculé par GitHub, relue au prochain passage")
