@@ -86,6 +86,8 @@ internal fun PeerCard(vm: MainViewModel, p: PeerRow, close: () -> Unit) {
     var looking by remember { mutableStateOf(false) }
     if (looking) {
         androidx.compose.runtime.LaunchedEffect(p.address) {
+            // VP-5: no name asked while everything is held; nothing kept, so it can be asked again later
+            fr.lillite.partage.core.net.NetGuard.why()?.let { host = it; looking = false; return@LaunchedEffect }
             host = withContext(Dispatchers.IO) {
                 runCatching { java.net.InetAddress.getByName(peerHost(p.address)).canonicalHostName }.getOrNull()
                     ?.takeIf { it != peerHost(p.address) } ?: appText(R.string.zf_tdf_aucun_nom)

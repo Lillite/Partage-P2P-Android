@@ -84,9 +84,22 @@ object Http {
      * the VPN. [blocked] says why, or null when requests may go.
      */
     object KillSwitch : okhttp3.Interceptor {
-        @Volatile var blocked: (() -> String?)? = null
+        /** The same rule for the requests that do not use this client (NetGuard, VP-5). */
+        var blocked: (() -> String?)? by fr.lillite.partage.core.net.NetGuard::blocked
+
+        /** Every call whose answer may still be read (an answer being read keeps its call; the others go by themselves). */
+        private val live: MutableSet<okhttp3.Call> =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap()))
+
+        /** VP-6: ends the requests under way (this client's, and those of the clients built from it), big downloads too. */
+        fun cut() {
+            synchronized(live) { live.toList().also { live.clear() } }.forEach { it.cancel() }
+            client.dispatcher.cancelAll()
+            dns.cut()
+        }
 
         override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
+            live += chain.call() // first: a cut between the two lines sees it
             blocked?.invoke()?.let { why -> throw IOException(why) }
             return chain.proceed(chain.request())
         }

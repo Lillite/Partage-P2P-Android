@@ -65,12 +65,14 @@ class Ed2kLinks(
     private val firewalled: () -> Boolean,
     /** The IP filter and bans. */
     private val blocked: (InetAddress) -> Boolean,
+    /** VP-2: our global IPv6 addresses that may be listened on and announced. */
+    private val ownIpv6: () -> List<InetAddress> = Ipv6Link::globalAddresses,
 ) : ClientExtension {
     val bridge = PeerBridge()
     @Volatile var config = LinksConfig()
     /** Off while eMule is tied to a VPN (no traffic outside the tunnel). */
     @Volatile var allowed = true
-    private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress, blocked = blocked)
+    private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress, { ownIpv6() }, blocked)
     @Volatile private var nat: NatTraversal? = null
     @Volatile private var natOn = 0
     @Volatile private var natPacket = 0

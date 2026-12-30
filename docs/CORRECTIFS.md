@@ -41,6 +41,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
+| libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
@@ -462,6 +463,16 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   le correctif, 776 sockets et 114 Mio avec ; les 480 annonces partent dans les deux cas.
   `SourcesLot16Test.rs85EveryActiveTorrentAnnouncesItself` (100 torrents) échouait par manque de
   descripteurs deux fois sur trois.
+- **Amont.** Non proposé.
+
+### 0019-webrtc-follows-listen-interfaces
+
+- **But.** Un seul réglage d'interface, `listen_interfaces`, pour TCP, uTP et WebRTC.
+- **Correctif.** Quand `listen_interfaces` nomme des adresses ou des interfaces, les sockets WebRTC
+  s'attachent à la première. Avec `0.0.0.0` ou `::`, rien ne change. Une interface sans adresse donne
+  la boucle locale ; une adresse marquée locale (`l`) n'est pas prise.
+- **Vérification.** `AdressesAnnonceesTest` : les offres reçues par un tracker local portent l'adresse
+  réglée (à lancer sur une machine à deux adresses).
 - **Amont.** Non proposé.
 
 ## i2pd

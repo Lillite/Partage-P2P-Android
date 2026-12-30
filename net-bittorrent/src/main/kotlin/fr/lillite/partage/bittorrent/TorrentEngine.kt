@@ -31,6 +31,7 @@ import fr.lillite.partage.core.files.TMP_SUFFIX
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -59,6 +60,7 @@ import org.libtorrent4j.AlertListener
 import org.libtorrent4j.AnnounceEntry
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.SessionParams
+import org.libtorrent4j.SettingsPack
 import org.libtorrent4j.Sha1Hash
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
@@ -76,6 +78,7 @@ import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
 import org.libtorrent4j.swig.session_handle
+import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.swig.torrent_handle
 import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
@@ -598,6 +601,8 @@ class TorrentEngine(
 
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
+        NetGuard.check() // VP-8: whoever asks for the start
+        silent = false
         savedTorrents.clear()
         dhtSavedEarly = false; portRedrawn = false; startGen++
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
@@ -644,6 +649,7 @@ class TorrentEngine(
         applyIpFilter()
         applyPeerClasses()
         restoreTorrents()
+        silenceIfHeld()
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms")
         trackerJob = scope.launch(Dispatchers.IO) { trackerLoop() }
         fullScrapeJob = scope.launch(Dispatchers.IO) { fullScrapeLoop() }
@@ -677,6 +683,40 @@ class TorrentEngine(
     @Volatile private var closing = false
     /** Torrents whose resume data stop() is waiting for: exact ids, so an answer to an earlier request cannot end the wait too soon. */
     private val awaitingResume = ConcurrentHashMap.newKeySet<String>()
+
+    /** VP-4: the session was told to say nothing more (see [silence]); every settings pack keeps it so until it stops. */
+    @Volatile private var silent = false
+
+    /** True between [silence] and the end of [stop]. */
+    val isSilent: Boolean get() = silent
+
+    /** VP-4: the VPN fell during the start, which holds the lock [silence] waits for. */
+    private fun silenceIfHeld() { if (!silent && NetGuard.why() != null) silence() }
+
+    /**
+     * VP-4: the session goes quiet at once, ahead of [stop]: peers, trackers, DHT and listening
+     * sockets. The session itself stays, for [stop] to save what it must; only [stop] ends it.
+     */
+    fun silence(): Unit = synchronized(sessionLock) {
+        if (!session.isRunning || silent) return
+        silent = true
+        session.applySettings(SettingsPack().setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0))
+        // the DHT's nodes go with its sockets: saved before; a session just started has none yet, the file keeps its own
+        val nodes = runCatching { session.stats().dhtNodes() }.getOrDefault(0L)
+        session.pause()
+        runCatching { anonymous.pause() }
+        if (nodes > 0) saveSessionState()
+        session.applySettings(silenced(SettingsPack()))
+        ftpSeeds.stopAll()
+        bep17Seeds.stopAll()
+        Journal.i(TAG, "Session muette : plus rien ne part jusqu'à l'arrêt")
+    }
+
+    private fun silenced(p: SettingsPack): SettingsPack = p
+        .setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0)
+        .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), false)
+        .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
+        .setString(settings_pack.string_types.listen_interfaces.swigValue(), "")
 
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
@@ -714,7 +754,7 @@ class TorrentEngine(
         synchronized(resumeLock) { resumeClosed = true }
         val missing = awaitingResume.size
         saveStats()
-        saveSessionState()
+        if (!silent) saveSessionState() // saved by silence() while the DHT still had its nodes
         runCatching { peerSpeeds.save() }
         session.removeListener(listener)
         session.removeListener(alertJournal)
@@ -722,6 +762,7 @@ class TorrentEngine(
         joinedSwarms.clear()
         session.stop()
         closing = false
+        silent = false
         Journal.i(TAG, "Arrêté ($missing données de reprise non reçues)")
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
@@ -792,7 +833,37 @@ class TorrentEngine(
 
     private fun altNow() = settings.altSpeed || settings.schedule.isActive(java.time.LocalDateTime.now())
 
-    private fun effectivePack(): org.libtorrent4j.SettingsPack {
+    /**
+     * VP-1, VP-3: the addresses of the VPN that carries the app's traffic (empty when they are not
+     * known), or null without a VPN; given by the app.
+     */
+    @Volatile var vpnAddresses: () -> List<java.net.InetAddress>? = { null }
+
+    /** What listen_interfaces was last set to for the VPN, null = the user's setting (under [sessionLock]). */
+    private var vpnListening: String? = null
+
+    /** Where to listen while a VPN is up and the user chose no interface; null = as the settings say. */
+    private fun vpnListen(): String? {
+        if (settings.networkInterface.isNotBlank()) return null
+        val vpn = runCatching { vpnAddresses() }.getOrNull() ?: return null
+        return VpnListen.interfaces(vpn, VpnListen.phoneAddresses(), sessionPort, settings.ipVersion)
+    }
+
+    /** VP-1, VP-3: called when the VPN or the addresses of the phone may have changed; does nothing when they did not. */
+    fun followVpn(): Unit = synchronized(sessionLock) {
+        if (!session.isRunning || silent || vpnListen() == vpnListening) return
+        session.applySettings(effectivePack())
+        Journal.i(TAG, if (vpnListening != null) "VPN actif : écoute et annonces limitées à son adresse et au réseau local" else "Écoute sur toutes les adresses, comme réglé")
+    }
+
+    private fun effectivePack(): SettingsPack {
+        val p = settingsPackNow()
+        if (silent) return silenced(p)
+        vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
+        return p
+    }
+
+    private fun settingsPackNow(): org.libtorrent4j.SettingsPack {
         val alt = altNow()
         altActive = alt
         val base = packBase(settings, alt, _bootstrapPlan.value, dhtStorageLimits)
@@ -847,8 +918,9 @@ class TorrentEngine(
      * libtorrent cannot see it by itself on Android 11 and later: apps may not listen to netlink.
      */
     fun networkChanged() = synchronized(sessionLock) {
-        if (!session.isRunning) return@synchronized
+        if (!session.isRunning || silent) return@synchronized
         networkChanges++
+        followVpn()
         // the automatic upload limit measured on the old network is lifted at once, not left as it was
         val hadLimit = autoUploadApplied != 0
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
@@ -874,6 +946,7 @@ class TorrentEngine(
     }
     fun resumeAll() = synchronized(sessionLock) {
         autoPaused = false
+        if (silent) return@synchronized
         if (session.isRunning) session.resume()
         anonymous.resume()
     }
@@ -923,7 +996,7 @@ class TorrentEngine(
     /** Downloads the block list from [url] (HTTPS, gzip accepted, 64 MiB max). */
     suspend fun loadIpFilter(url: String): Int = withContext(Dispatchers.IO) {
         require(url.startsWith("https://")) { "Adresse HTTPS requise" }
-        val c = URI(url).toURL().openConnection() as HttpURLConnection
+        val c = NetGuard.open(URI(url).toURL())
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         c.setRequestProperty("User-Agent", "PartageP2P")
         try {
@@ -1191,6 +1264,7 @@ class TorrentEngine(
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): ByteArray =
         withContext(Dispatchers.IO) {
+            if (seed) NetGuard.check() // VP-8: said at once, not after the files were read
             val bytes = TorrentCreator.create(withPublicTrackers(req), cancelled, progress)
             if (seed) {
                 if (!session.isRunning) start()
@@ -4166,7 +4240,7 @@ class TorrentEngine(
                     if (n > 0 && n % (settings.resumeSaveIntervalMinutes.coerceAtLeast(1) * 60) == 0) runCatching { saveAllResume() }
                     if (n % 30 == 5 || (n % 3 == 1 && spaceIsTight())) runCatching { checkFreeSpace() }
                     runCatching { keepSafe(n) }.onFailure { Journal.w(TAG, "Avancement non enregistré", it) }
-                    if (n % 600 == 300) saveSessionState()
+                    if (n % 600 == 300 && !silent) saveSessionState()
                     // CX-17: the DHT table is saved as soon as it first holds enough nodes, not only after
                     // 5 then every 10 minutes: a kill in the first minutes no longer loses a fresh table.
                     // RS-38: time to 100 DHT nodes, read from the stats libtorrent already posts every 2 s
@@ -5041,7 +5115,7 @@ class TorrentEngine(
     fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
-        val c = java.net.URI(TORRENTS_CSV_URL).toURL().openConnection(proxy) as HttpURLConnection
+        val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
         c.connectTimeout = 30_000
         c.readTimeout = 60_000
         c.setRequestProperty("Accept-Encoding", "gzip")
@@ -5709,7 +5783,7 @@ class TorrentEngine(
         val read = good + bad.mapNotNull { rebuildOrSetAside(it) }
         val ordered = withoutStaleCopies(read).sortedBy { (_, atp, _) -> if (isActiveDownload(atp)) 0 else 1 }
         lastRestoreOrder = ordered.map { it.second.info_hashes.get_best().to_hex() }
-        ordered.forEach { r -> if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${r.first.name}", it) }.getOrDefault(false)) held++ }
+        ordered.forEach { r -> silenceIfHeld(); if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${r.first.name}", it) }.getOrDefault(false)) held++ }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
     }
@@ -5851,7 +5925,7 @@ class TorrentEngine(
                 "Adresse I2P : passe par le routeur I2P de la recherche, jamais par une connexion directe"
             }
             fr.lillite.partage.core.LocalHosts.requireSecure(target)
-            val c = target.toURL().openConnection() as HttpURLConnection
+            val c = NetGuard.open(target.toURL())
             c.instanceFollowRedirects = false
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
@@ -7233,6 +7307,7 @@ class TorrentEngine(
 
     /** LD-30: the app tells which interfaces are up (names, and their addresses). */
     fun setInterfaces(up: Set<String>) {
+        followVpn()
         if (up == interfacesUp) return
         interfacesUp = up
         scope.launch { synchronized(sessionLock) { if (session.isRunning) automationStep() } }
@@ -7277,9 +7352,14 @@ class TorrentEngine(
 
     /** Every 5 s and at each change: pause, limits, shares of each torrent. Under [sessionLock]. */
     private fun automationStep() {
+        if (silent) return
         val reasons = pauseReasons()
         if (reasons.isNotEmpty() && !session.isPaused) {
+            // VP-4: the chosen interface is gone: a quiet pause
+            val quiet = vpnState() == VpnGuard.State.DOWN
+            if (quiet) session.applySettings(SettingsPack().setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0))
             session.pause()
+            if (quiet) session.applySettings(SettingsPack().setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), settings.stopTrackerTimeout.coerceIn(0, 60)))
             anonymous.pause()
             autoPaused = true
             Journal.i(TAG, "Tout en pause : ${reasons.joinToString(", ")}")
@@ -7739,7 +7819,7 @@ class TorrentEngine(
     /** One block list, HTTPS, gzip accepted, 64 MiB at most, through the BitTorrent proxy when one is set. */
     private fun downloadList(url: String): String {
         val proxy = settings.sideProxy() ?: error("proxy avec identifiant : liste non téléchargée")
-        val c = URI(url).toURL().openConnection(proxy) as HttpURLConnection
+        val c = NetGuard.open(URI(url).toURL(), proxy)
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         c.setRequestProperty("User-Agent", "PartageP2P")
         try {

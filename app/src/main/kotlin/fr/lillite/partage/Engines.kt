@@ -507,6 +507,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Round trip to the USS host: ICMP echo when Android allows it, else a TCP connection. */
     private fun pingLatency(): Long? {
+        if (killSwitchReason() != null) return null
         val host = prefs.settings.value.emule.pingHost.ifBlank { "1.1.1.1" }
         return runCatching {
             val a = java.net.InetAddress.getByName(host)
@@ -645,13 +646,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     ?.inetAddresses?.toList()?.firstOrNull { it is java.net.Inet4Address }
             } else {
                 val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-                @Suppress("DEPRECATION")
-                cm.allNetworks.asSequence()
-                    .filter { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true }
-                    .mapNotNull { cm.getLinkProperties(it) }
-                    .flatMap { it.linkAddresses.asSequence() }
-                    .map { it.address }
-                    .firstOrNull { it is java.net.Inet4Address }
+                // VP-7: the VPN that carries this app's traffic, as vpnUp() says; one the app is excluded from does not count
+                val vpn = cm.activeNetwork.takeIf { vpnUp() }
+                cm.getLinkProperties(vpn)?.linkAddresses?.map { it.address }?.firstOrNull { it is java.net.Inet4Address }
             }
         }.getOrNull()
     }
@@ -663,6 +660,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
     }.getOrDefault(false)
+
+    /** VP-1 to VP-3: addresses of the VPN that carries the traffic (empty: not known yet), null without a VPN. */
+    private fun vpnOwnAddresses(): List<java.net.InetAddress>? =
+        if (vpnUp() && vpnCarriesInternet()) defaultNetworkAddresses().toList() else null
+
+    /** False for a VPN that only reaches a private network or filters names: the Internet does not go through it. */
+    private fun vpnCarriesInternet(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val routes = cm.getLinkProperties(cm.activeNetwork)?.routes.orEmpty()
+            .filter { android.os.Build.VERSION.SDK_INT < 33 || it.type == android.net.RouteInfo.RTN_UNICAST }
+        // routes not known yet: taken as carrying everything
+        routes.isEmpty() || fr.lillite.partage.core.net.VpnRoutes.carriesInternet(defaultNetworkAddresses()) { a -> routes.any { it.matches(a) } }
+    }.getOrDefault(true)
 
     // ---- VPN assistant: port forwarding (step 9) ----
     val vpnForward = fr.lillite.partage.ed2k.VpnForward()
@@ -734,6 +744,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     init {
         ed2k.online = { phoneOnline } // DG-51
+        torrent.vpnAddresses = ::vpnOwnAddresses
+        ed2k.vpnAddresses = ::vpnOwnAddresses
         // CF-83: the sites' requests wait for the VPN too, even before the networks start, and a
         // missed VPN event is caught within 30 s.
         fr.lillite.partage.search.Http.KillSwitch.blocked = ::killSwitchReason
@@ -776,48 +788,93 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** BitTorrent was running (or starting) when the kill switch stopped it: started again when the VPN is back, not otherwise. */
     @Volatile private var killStoppedBt = false
 
+    /**
+     * VP-4, VP-6: every network quiet at once. Never waits for this object's lock, which a start under
+     * way holds for seconds; the orderly stops come after, in [followKillSwitch].
+     */
+    private fun quietAll() {
+        fr.lillite.partage.search.Http.KillSwitch.cut()
+        fr.lillite.partage.core.net.NetGuard.cut()
+        ed2k.mute()
+        runCatching { torrent.silence() }.onFailure { Journal.w("Réseaux", "Coupure générale : BitTorrent", it) }
+    }
+
     /** Stops or restarts everything as the VPN goes and comes back. Called on each VPN change and every 30 s. */
-    @Synchronized fun applyKillSwitch() {
+    fun applyKillSwitch() {
+        if (killSwitchReason() != null) quietAll()
+        followKillSwitch()
+    }
+
+    /** What eMule last followed: held or not, a VPN or not, its address. */
+    private var ed2kFollowed: Triple<Boolean, Boolean, String?>? = null
+
+    @Synchronized private fun followKillSwitch() {
         val why = killSwitchReason()
-        // At every pass, not only on the change: a BitTorrent started meanwhile is stopped again.
-        // Stopped, not paused: a paused session still talks to the DHT.
-        // Asked of the session itself: the status says « running » only a moment after the start.
-        if (why != null && torrent.isRunning) {
-            killStoppedBt = true
-            runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
-        }
-        // LD-40: the Vuze DHT's own UDP socket stops with it, at once
-        if (why != null && vuze != null) runCatching { applyVuzeDht() }
-        // LF-21: the IRC listeners too (nothing goes out while the VPN is down)
-        if (why != null) applyIrc()
+        // silenced, then the VPN came back before this pass: stopped in order all the same, and started again below
+        if (why == null && torrent.isSilent) stopBtHeld()
+        val ed2kStopped = stopEd2kHeld(why)
+        if (why != null) stopSideNetworks()
         applyEmuleIrc()
-        // LH-10: and the Tribler node's (its gate already refuses every packet)
-        if (why != null) runCatching { tribler.apply() }
         if (why != null && !killed) {
             killed = true
             Journal.w("Réseaux", why)
-            applyEd2kLink()
             notifyKillSwitch(why)
-        } else if (why == null && killed) {
-            killed = false
-            Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
-            if (killStoppedBt) {
-                killStoppedBt = false
-                startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
-                scope.launch(Dispatchers.IO) {
-                    // under the lock and asked again: the VPN may fall, or everything be stopped, meanwhile
-                    synchronized(this@Engines) {
-                        if (started && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
-                    }
-                }
-            }
-            applyEd2kLink()
-            runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
-            fr.lillite.partage.notify.RemoteNotify.vpnBack()
-        }
+        } else if (why == null) comeBack()
+        // VP-7: a VPN that carries our traffic a moment after its first event; nothing to do when nothing changed
+        followEd2kLink(why, ed2kStopped)
         // the built-in I2P router stops and starts with the kill switch too, at every pass: it carries
         // other users' tunnels and would reach them without the VPN
         runCatching { applyI2p() }
+        // Last, it can take seconds. At every pass, not only on the change: a BitTorrent started meanwhile is stopped again.
+        if (why != null) stopBtHeld()
+    }
+
+    /** LD-40, LF-21, LH-10: the Vuze DHT's own socket, the IRC listeners and the Tribler node (its gate already refuses every packet). */
+    private fun stopSideNetworks() {
+        if (vuze != null) runCatching { applyVuzeDht() }
+        applyIrc()
+        runCatching { tribler.apply() }
+    }
+
+    /** Nothing holds the networks any more: what the kill switch stopped starts again. */
+    private fun comeBack() {
+        if (killed) {
+            killed = false
+            Journal.i("Réseaux", "VPN revenu (ou coupure générale désactivée) : les réseaux reprennent")
+            runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancel(KILL_NOTIFY_ID) }
+            fr.lillite.partage.notify.RemoteNotify.vpnBack()
+        }
+        if (!killStoppedBt) return
+        killStoppedBt = false
+        startErrors.update { it - fr.lillite.partage.core.NetworkId.BITTORRENT }
+        scope.launch(Dispatchers.IO) {
+            // under the lock and asked again: the VPN may fall, or everything be stopped, meanwhile
+            synchronized(this@Engines) {
+                if (started && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
+            }
+        }
+    }
+
+    /** eMule stopped in order when it must be, or when it was muted before the VPN came back. True when it was. */
+    private fun stopEd2kHeld(why: String?): Boolean {
+        val must = why != null || ed2k.muted
+        if (!must || !started || !ed2k.sessionOpen) return false
+        stopEd2kPaused()
+        return true
+    }
+
+    private fun followEd2kLink(why: String?, again: Boolean) {
+        val link = Triple(why != null, vpnUp(), vpnAddress()?.hostAddress)
+        if (again || link != ed2kFollowed) applyEd2kLink()
+        ed2kFollowed = link
+    }
+
+    /** Stopped, not paused: a paused session still talks to the DHT. */
+    private fun stopBtHeld() {
+        // Asked of the session itself: the status says « running » only a moment after the start.
+        if (!torrent.isRunning) return
+        killStoppedBt = true
+        runCatching { torrent.stop() }.onFailure { Journal.w("Réseaux", "Coupure générale : arrêt de BitTorrent impossible", it) }
     }
 
     private fun notifyKillSwitch(text: String) = runCatching {
@@ -858,6 +915,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun vpnChanged(why: String) {
         runCatching { torrent.forgetExternalIps() }
         applyKillSwitch()
+        // VP-1 to VP-3: what is listened on and announced follows the VPN at once
+        runCatching { torrent.followVpn() }
+        ed2k.followVpn()
         // LH-9: the Tribler socket tied to the VPN's network follows it (off the callback's thread)
         scope.launch(Dispatchers.IO) { runCatching { tribler.networkChanged() } }
         if (!prefs.settings.value.emule.vpnOnly) return
@@ -1051,6 +1111,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
         try {
             block()
             startErrors.update { it - id }
+        } catch (e: fr.lillite.partage.core.net.NetGuard.Held) {
+            // the VPN fell just now: waits for it, as above
+            if (id == fr.lillite.partage.core.NetworkId.BITTORRENT) killStoppedBt = true
+            startErrors.update { it + (id to if (id == fr.lillite.partage.core.NetworkId.ED2K) "En pause : ${e.message}" else e.message.orEmpty()) }
         } catch (e: Throwable) {
             if (e is VirtualMachineError && e !is OutOfMemoryError) throw e
             startErrors.update { it + (id to (e.message ?: e.javaClass.simpleName)) }
@@ -2019,9 +2083,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (anyNetwork()) phoneOnline = true
         rss.networkBack()
         if (!started) return@NetworkChangeDebouncer
-        if (torrent.status.value.running) runCatching { torrent.networkChanged() }
+        // VP-4: a network that must not be used: quiet, not told to come back on it
+        val held = killSwitchReason() != null
+        if (held) applyKillSwitch()
+        if (!held && torrent.status.value.running) runCatching { torrent.networkChanged() }
         // eMule follows the change too (CX-1 to CX-3), not only a VPN's.
-        if (ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
+        if (!held && ed2k.status.value.running) runCatching { ed2k.networkChanged() }.onFailure { Journal.w("Réseaux", "eMule : reprise après changement de réseau", it) }
         // CX-45: the registry's rules stay on the old box (out of reach); the next tick asks the new
         // box afresh (returns at once, never waits for a tick in progress)
         portRegistry.networkChanged()
@@ -2177,15 +2244,19 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 if (run) {
                     Journal.i("Réseaux", "eMule redémarré (connexion autorisée)")
                     startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
-                } else {
-                    val why = ed2kPauseReason
-                    Journal.i("Réseaux", "eMule arrêté : " + (why ?: "désactivé"))
-                    if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
-                    runCatching { ed2k.stop() }
-                }
+                } else stopEd2kPaused()
                 Unit
             }
         }
+    }
+
+    /** Stops eMule and shows why ([ed2kAllowed] says it). */
+    private fun stopEd2kPaused() {
+        ed2kAllowed()
+        val why = ed2kPauseReason
+        Journal.i("Réseaux", "eMule arrêté : " + (why ?: if (ed2k.muted) "coupure générale" else "désactivé"))
+        if (why != null) startErrors.update { it + (fr.lillite.partage.core.NetworkId.ED2K to why) }
+        runCatching { ed2k.stop() }
     }
 
     /** Applies settings changed by the user. */
@@ -3940,6 +4011,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun checkVpnGuard() {
         val countries = prefs.settings.value.emule.vpnGuardCountries
         if (countries.isEmpty()) { guardCountry = null; return }
+        if (killSwitchReason() != null) return // everything is held already: nothing to ask
         val now = System.currentTimeMillis()
         if (now - guardChecked < 120_000 && guardNetwork == link) return
         guardChecked = now

@@ -47,6 +47,7 @@ class Bep9Fetcher(
      */
     fun fetch(hash: ByteArray, host: String, port: Int, sockets: MutableSet<Socket>? = null): Result {
         require(hash.size == 20)
+        if (fr.lillite.partage.core.net.NetGuard.why() != null) return Result.Failed(Failure.CONNECT)
         val socket = Socket()
         sockets?.add(socket)
         val watchdog = WATCHDOG.schedule({ runCatching { socket.close() } }, totalTimeoutMs, TimeUnit.MILLISECONDS)

@@ -218,6 +218,7 @@ class IrcAnnounceClient(
 
         /** TLS with the certificate's name checked against [Config.host] (an SSLSocket alone does not). */
         fun tlsSocket(c: Config, opened: (Socket) -> Unit): Socket {
+            fr.lillite.partage.core.net.NetGuard.check()
             val raw = Socket().also(opened).apply { connect(InetSocketAddress(c.host, c.port), CONNECT_TIMEOUT_MS) }
             if (!c.tls) return raw
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, c.host, c.port, true) as SSLSocket

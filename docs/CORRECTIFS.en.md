@@ -43,6 +43,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | taken from libtorrent RC_2_1 (RS-48); C++ tests `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | measured: 60 torrents and 4 WebTorrent trackers, 4,808 sockets at once → 776; `OffresWebRtcTest` |
+| libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -451,6 +452,16 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   patch, 776 sockets and 114 MiB with it; the 480 announces go out either way.
   `SourcesLot16Test.rs85EveryActiveTorrentAnnouncesItself` (100 torrents) failed for lack of
   descriptors two times out of three.
+- **Upstream.** Not proposed.
+
+### 0019-webrtc-follows-listen-interfaces
+
+- **Goal.** One interface setting, `listen_interfaces`, for TCP, uTP and WebRTC.
+- **Patch.** When `listen_interfaces` names addresses or devices, the WebRTC sockets bind to the
+  first one. With `0.0.0.0` or `::` nothing changes. A device without an address gives the loopback;
+  an address marked local (`l`) is not taken.
+- **Check.** `AdressesAnnonceesTest`: the offers a local tracker receives carry the address that was
+  set (to be run on a machine with two addresses).
 - **Upstream.** Not proposed.
 
 ## i2pd

@@ -499,7 +499,7 @@ public class Session extends Thread {
         // second tick on server connection or re-connect to server
         if (serverConection != null) {
             serverConection.secondTick(tickIntervalMS);
-        } else if (settings.reconnectoToServer) {
+        } else if (settings.reconnectoToServer && !muted) {
             Pair<String, InetSocketAddress> serverConnectionCandidate = serverConnectionPolicy.getConnectCandidate(currentSessionTime);
 
             // somehow second(address) is null in rare cases
@@ -677,6 +677,10 @@ public class Session extends Thread {
         try {
             SocketChannel sc = ssc.accept();
             if (sc == null) return;
+            if (muted) {
+                try { sc.close(); } catch (IOException ignored) { }
+                return;
+            }
             PeerFilter f = peerFilter;
             if (f != null) {
                 java.net.SocketAddress ra = null;
@@ -864,6 +868,24 @@ public class Session extends Thread {
         });
     }
 
+    /** Partage P2P (VP-4): no connection any more, in or out, until this session ends. */
+    private volatile boolean muted = false;
+
+    /** Closes every server and client connection and opens none again. The transfers stay, to be saved. Any thread. */
+    public void mute() {
+        muted = true;
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (serverConection != null) serverConection.close(ErrorCode.NO_ERROR);
+                for (ServerConnection sc : new ArrayList<ServerConnection>(secondaryServers)) sc.close(ErrorCode.NO_ERROR);
+                for (PeerConnection c : new ArrayList<PeerConnection>(connections)) c.close(ErrorCode.NO_ERROR);
+            }
+        });
+        Selector s = selector;
+        if (s != null) s.wakeup();
+    }
+
     /** Open client connections, for the statistics. */
     public int connectionCount() { return connections.size(); }
 
@@ -880,7 +902,7 @@ public class Session extends Thread {
     }
 
     void openConnection(Endpoint point, byte[] obfuscateHash) throws JED2KException {
-        if (blocked(point)) return;
+        if (muted || blocked(point)) return;
         if (findPeerConnection(point) == null) {
             PeerConnection p = PeerConnection.make(Session.this, point, null, null);
             if (p != null) {
@@ -898,6 +920,7 @@ public class Session extends Thread {
         commands.add(new Runnable() {
             @Override
             public void run() {
+                if (muted) return;
                 serverConnectionPolicy.removeConnectCandidates();
 
                 if (serverConection != null) {
@@ -921,6 +944,7 @@ public class Session extends Thread {
         commands.add(new Runnable() {
             @Override
             public void run() {
+                if (muted) return;
                 try {
                     serverConnectionPolicy.removeConnectCandidates();
 
@@ -954,7 +978,7 @@ public class Session extends Thread {
         commands.add(new Runnable() {
             @Override
             public void run() {
-                if (serverConection != null && identifier.equals(serverConection.getIdentifier())) return;
+                if (muted || serverConection != null && identifier.equals(serverConection.getIdentifier())) return;
                 for(final ServerConnection sc: secondaryServers) {
                     if (identifier.equals(sc.getIdentifier())) return;
                 }
@@ -1113,6 +1137,7 @@ public class Session extends Thread {
         commands.add(new Runnable() {
             @Override
             public void run() {
+                    if (muted) return;
                     try {
                         PeerConnection pc = PeerConnection.make(Session.this, point, null, null);
                         connections.add(pc);
@@ -1471,6 +1496,7 @@ public class Session extends Thread {
     }
 
     void connectNewPeers() {
+        if (muted) return;
         int stepsSinceLastConnect = 0;
         int maxConnectionsPerSecond = settings.maxConnectionsPerSecond;
         int numTransfers = transfers.size();

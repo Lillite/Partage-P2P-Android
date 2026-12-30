@@ -96,6 +96,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   étaient refusés. Test : `TrackerHttpsTest`.
   `0018` (OPT-14) : les négociations WebRTC en cours (offres WebTorrent) sont bornées pour toute
   l'appli, un socket chacune. Test : OffresWebRtcTest.
+  `0019` (VP-1) : les sockets WebRTC suivent `listen_interfaces`, comme TCP et uTP. Test :
+  AdressesAnnonceesTest.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.

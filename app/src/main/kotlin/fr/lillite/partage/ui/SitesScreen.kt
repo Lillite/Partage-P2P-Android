@@ -86,7 +86,11 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                 )
                 if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                AndroidView(
+                // VP-5: this page goes to the Internet by itself: closed while everything is held, opened again after
+                val held by produceState(fr.lillite.partage.core.net.NetGuard.why()) {
+                    while (true) { value = fr.lillite.partage.core.net.NetGuard.why(); kotlinx.coroutines.delay(500) }
+                }
+                held?.let { Text(it, Modifier.padding(16.dp)) } ?: AndroidView(
                     modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     factory = { ctx ->
                         val view = WebView(ctx)
@@ -112,7 +116,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                             // LD-41: this page goes straight to the Internet: nothing on I2P (scripts and images included),
                             // which would be asked of a DNS server and reached without the router.
                             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
-                                if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)) null
+                                if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host) && fr.lillite.partage.core.net.NetGuard.why() == null) null
                                 else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                             override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
                             override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }

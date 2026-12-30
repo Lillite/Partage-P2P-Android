@@ -1,0 +1,67 @@
+diff --git a/src/rtc_signaling.cpp b/src/rtc_signaling.cpp
+index b20613b..011e99b 100644
+--- a/src/rtc_signaling.cpp
++++ b/src/rtc_signaling.cpp
+@@ -21,6 +21,8 @@ see LICENSE file.
+ #include "libtorrent/aux_/rtc_signaling.hpp"
+ #include "libtorrent/aux_/rtc_stream.hpp"
+ #include "libtorrent/aux_/session_interface.hpp"
++#include "libtorrent/aux_/listen_socket_handle.hpp"
++#include "libtorrent/aux_/string_util.hpp"
+ 
+ #include "libtorrent/aux_/disable_warnings_push.hpp"
+ #include <rtc/rtc.hpp>
+@@ -82,6 +84,43 @@ int offers_allowed(int const wanted)
+ 
+ template <class T> std::weak_ptr<T> make_weak_ptr(std::shared_ptr<T> ptr) { return ptr; }
+ 
++// The address WebRTC sockets are bound to: the first of listen_interfaces when
++// that setting names addresses or devices, as TCP and uTP follow it. Empty when
++// it listens on every interface (0.0.0.0 or ::). The addresses marked local
++// ("l") are left out: no tracker nor STUN server is spoken to from them. With
++// nothing left, the loopback.
++std::string rtc_bind_address(session_interface& ses)
++{
++	std::vector<std::string> err;
++	auto const ifaces = parse_listen_interfaces(
++		ses.settings().get_str(settings_pack::listen_interfaces), err);
++	std::vector<address> named;
++	for (auto const& i : ifaces)
++	{
++		if (i.local) continue;
++		error_code ec;
++		address const a = make_address(i.device, ec);
++		if (!ec)
++		{
++			if (a.is_unspecified()) return {};
++			named.push_back(a);
++			continue;
++		}
++		address v6;
++		address v4;
++		ses.for_each_listen_socket([&](aux::listen_socket_handle const& s) {
++			if (s.device() != i.device) return;
++			address const l = s.get_local_endpoint().address();
++			if (l.is_unspecified()) return;
++			if (l.is_v4()) v4 = l;
++			else if (!l.to_v6().is_link_local()) v6 = l;
++		});
++		if (!v4.is_unspecified()) named.push_back(v4);
++		else if (!v6.is_unspecified()) named.push_back(v6);
++	}
++	return named.empty() ? "127.0.0.1" : named.front().to_string();
++}
++
+ #if DEBUG_RTC
+ class rtc_log_appender
+ {
+@@ -374,6 +413,9 @@ rtc_signaling::connection& rtc_signaling::create_connection(rtc_offer_id const&
+ 	std::string stun_server = m_torrent->settings().get_str(settings_pack::webtorrent_stun_server);
+ 	if (!stun_server.empty())
+ 		config.iceServers.emplace_back(std::move(stun_server));
++	std::string bind_address = rtc_bind_address(m_torrent->session());
++	if (!bind_address.empty())
++		config.bindAddress = std::move(bind_address);
+ 
+ 	auto pc = std::make_shared<rtc::PeerConnection>(config);
+ 	pc->onStateChange([weak_this = weak_from_this(), weak_pc = make_weak_ptr(pc), offer_id, handler]

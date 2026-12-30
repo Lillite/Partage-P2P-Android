@@ -123,6 +123,10 @@ class Ipv6Link(
                 !a.isAnyLocalAddress && (b0 and 0xFE) != 0xFC && (b0 and 0xE0) == 0x20 // 2000::/3, not ULA
         }
 
+        /** VP-2: the global IPv6 addresses to listen on: those of the [vpn] when there is one, else the phone's. */
+        fun announceable(vpn: List<InetAddress>?, phone: () -> List<InetAddress> = ::globalAddresses): List<InetAddress> =
+            vpn?.filter { it is Inet6Address && isGlobal(it) } ?: phone()
+
         fun globalAddresses(): List<Inet6Address> = runCatching {
             Collections.list(NetworkInterface.getNetworkInterfaces())
                 .filter { it.isUp && !it.isLoopback }

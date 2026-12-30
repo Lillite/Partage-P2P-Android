@@ -35,6 +35,9 @@ class FallbackDns(
     private val distrusted = ConcurrentHashMap<String, Long>()
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** VP-6: ends the encrypted DNS requests under way. */
+    fun cut() = http.dispatcher.cancelAll()
+
     private fun refused(hostname: String): Nothing = throw UnknownHostException(Texts.get("search.i2p.noDns", hostname))
 
     /** LD-41: names no DNS server may hear of: I2P names, and « .invalid » (RFC 6761). */
@@ -121,6 +124,8 @@ class FallbackDns(
         internal fun newClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS)
             .dns(Dns.SYSTEM)
+            // VP-5: the same rule as the shared client
+            .addInterceptor(Http.KillSwitch)
             .fastFallback(true)
             .build()
 

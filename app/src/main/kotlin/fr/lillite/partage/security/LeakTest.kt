@@ -37,6 +37,8 @@ object LeakTest {
         val vpnUp = vpnNets.isNotEmpty()
         // The connection without the VPN: Wi-Fi first, then mobile data.
         val under = others.sortedBy { if (caps(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) 0 else 1 }.firstOrNull()
+        // while everything is held nothing leaves, this test included
+        fr.lillite.partage.core.net.NetGuard.why()?.let { return@withContext Report(LeakCheck.Verdict(LeakCheck.Level.UNKNOWN, listOf(it)), vpnUp, null) }
         val directs = if (under == null) emptyList() else ECHO.mapNotNull { ask(under, it) }
         val seen = buildList {
             engines.torrent.externalIps.forEach { add(LeakCheck.Seen("BitTorrent (DHT, trackers, pairs)", it)) }

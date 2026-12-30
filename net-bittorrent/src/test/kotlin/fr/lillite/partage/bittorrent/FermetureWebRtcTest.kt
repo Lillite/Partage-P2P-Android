@@ -316,6 +316,14 @@ class FermetureWebRtcTest {
             return if (liste.isEmpty()) "aucun candidat" else liste.joinToString(", ")
         }
 
+        /** Adresses des candidats « host » de toutes les offres reçues. */
+        val adressesOffertes: MutableSet<String> = java.util.concurrent.CopyOnWriteArraySet()
+
+        private fun adresses(offre: JsonElement?): List<String> {
+            val sdp = runCatching { offre?.jsonObject?.get("sdp")?.jsonPrimitive?.content }.getOrNull().orEmpty()
+            return sdp.lineSequence().map { it.trim().split(' ') }.filter { it.first().startsWith("a=candidate") && it.getOrNull(7) == "host" }.map { it[4] }.toList()
+        }
+
         fun releve(): String = "Signalisation (#166) :\n" + evenements.joinToString("\n")
 
         private class Pair(val s: Socket, val apresCoupure: Boolean) {
@@ -382,6 +390,7 @@ class FermetureWebRtcTest {
             })
             val lesOffres = m["offers"]?.jsonArray ?: return
             offresRecues += lesOffres.size
+            lesOffres.forEach { o -> adressesOffertes += adresses(o.jsonObject["offer"]) }
             autres.zip(lesOffres).forEach { (autre, o) ->
                 offres++
                 noter("offre ${nom(p)} → ${nom(autre)} [${candidats(o.jsonObject["offer"])}]")

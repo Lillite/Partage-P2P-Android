@@ -22,6 +22,7 @@ internal object PinnedHttp {
         val port = if (uri.port > 0) uri.port else 80
         val path = (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "")
         val host = uri.host + if (uri.port > 0 && uri.port != 80) ":${uri.port}" else ""
+        fr.lillite.partage.core.net.NetGuard.check()
         Socket().use { s ->
             s.soTimeout = timeoutMs
             s.connect(InetSocketAddress(address, port), timeoutMs)

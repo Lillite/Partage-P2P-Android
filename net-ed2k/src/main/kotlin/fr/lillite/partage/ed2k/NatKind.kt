@@ -32,6 +32,7 @@ object NatKindProbe {
      * call it off the main thread. The servers learn only the phone's public address, as any server does.
      */
     fun probe(servers: List<String>, ours: Set<InetAddress>, timeoutMs: Int = 1_500): NatKind {
+        fr.lillite.partage.core.net.NetGuard.check()
         val seen = ArrayList<Pair<InetSocketAddress, InetSocketAddress>>()
         DatagramSocket().use { s ->
             s.soTimeout = timeoutMs
