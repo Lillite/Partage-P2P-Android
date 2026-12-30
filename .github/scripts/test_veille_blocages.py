@@ -53,7 +53,10 @@ class FausseApi:
         if "/statuses" in chemin:
             return self.statuts.get(chemin.split("/")[-2], [])
         if "/check-runs" in chemin:
-            return {"check_runs": self.controles.get(chemin.split("/")[-2], [])}
+            sha = chemin.split("/")[-2]
+            if "page=2" in chemin:
+                return {"check_runs": getattr(self, "page2", {}).get(sha, [])}
+            return {"check_runs": self.controles.get(sha, []) if page1 else []}
         if "/comments" in chemin:
             return self.commentaires.get(int(chemin.split("/")[-2]), []) if page1 else []
         if "/actions/workflows/build.yml/runs" in chemin:
@@ -79,14 +82,41 @@ def ligne(id_):
 
 
 class Identifiants(unittest.TestCase):
-    def test_meme_identifiant_dans_deux_pr_signale_aux_deux(self):
+    def test_meme_identifiant_seule_la_pr_la_plus_recente_change(self):
         f = FausseApi([pr(1, draft=True), pr(2)], fichiers={1: [ligne("DG-66")], 2: [ligne("DG-66"), ligne("DG-65")]})
         lancer(f, 0)
         textes = {c.split("/")[-2]: b["body"] for c, b in f.postes}
-        self.assertIn("`DG-66` est aussi ajouté par #2", textes["1"])
-        self.assertIn("`DG-66` est aussi ajouté par #1", textes["2"])
+        self.assertEqual(list(textes), ["2"])
+        self.assertIn("`DG-66` est aussi ajouté par la PR plus ancienne #1", textes["2"])
+        self.assertIn("dans cette PR-ci", textes["2"])
         self.assertNotIn("DG-65", textes["2"])
         self.assertIn("prochain-identifiant.py DG", textes["2"])
+
+    def test_nouveau_commit_ne_redit_pas_le_meme_double(self):
+        f = FausseApi([pr(1), pr(2)], fichiers={1: [ligne("DG-66")], 2: [ligne("DG-66")]})
+        lancer(f, 0)
+        f.commentaires[2] = [f.postes[0][1]]
+        f.postes.clear()
+        f.prs[2]["head"]["sha"] = "9" * 40
+        lancer(f, 5)
+        self.assertEqual(f.postes, [])
+
+    def test_deux_pr_qui_modifient_la_meme_ligne_ne_sont_pas_un_double(self):
+        modif = {"filename": "docs/origines/DG.md", "patch": "-| DG-5 | a | x |\n+| DG-5 | b | x |"}
+        f = FausseApi([pr(1), pr(2)], fichiers={1: [modif], 2: [dict(modif)]})
+        lancer(f, 0)
+        self.assertEqual(f.postes, [])
+
+    def test_diff_trop_gros_est_signale_dans_le_journal(self):
+        msgs = []
+        V.ids_ajoutes([{"filename": "docs/origines/DG.md", "status": "modified"}], avertir=msgs.append)
+        self.assertIn("non relus", msgs[0])
+
+    def test_apres_un_verdict_les_identifiants_ne_sont_pas_relus(self):
+        f = FausseApi([pr(1), pr(2)], fichiers={1: [ligne("DG-66")], 2: [ligne("DG-66")]})
+        with redirect_stdout(io.StringIO()):
+            V.principal(DEPOT, api=f, maintenant=T0, tete="2" * 40)
+        self.assertEqual(f.postes, [])
 
     def test_une_ligne_seulement_modifiee_ou_hors_origines_ne_compte_pas(self):
         autre = {"filename": "docs/ROBOTS.md", "patch": "+| DG-66 | x |"}
@@ -134,7 +164,55 @@ class Blocages(unittest.TestCase):
         lancer(f, 20)
         self.assertEqual(f.postes, [])
         lancer(f, 40)
-        self.assertIn("Aucun contrôle lancé", f.postes[0][1]["body"])
+        self.assertIn("Aucun contrôle en cours", f.postes[0][1]["body"])
+
+    def test_pr_en_conflit_sans_controle_n_a_que_le_message_de_conflit(self):
+        p = pr(6, etat="dirty")
+        sha = p["head"]["sha"]
+        f = FausseApi([p], commits={sha: {"commit": {"committer": {"date": heure(0)}}}})
+        lancer(f, 120)
+        self.assertEqual(f.postes, [])
+
+    def test_verdict_en_attente_sans_contole_actif_est_signale(self):
+        p = pr(6)
+        sha = p["head"]["sha"]
+        statut = {sha: [{"context": "Tous les robots", "state": "pending", "updated_at": heure(0),
+                         "description": "PR en brouillon"}]}
+        sautes = {sha: [{"name": "Android 9", "status": "completed", "conclusion": "skipped", "started_at": heure(0)}]}
+        f = FausseApi([p], statuts=statut, controles=sautes)
+        lancer(f, 20)
+        self.assertEqual(f.postes, [])
+        lancer(f, 40)
+        self.assertIn("Aucun contrôle en cours", f.postes[0][1]["body"])
+        f2 = FausseApi([p], statuts=statut, controles={sha: [{"name": "Lint", "status": "in_progress", "started_at": heure(30)}]})
+        lancer(f2, 40)
+        self.assertEqual(f2.postes, [])
+
+    def test_fusion_automatique_attend_3_h_avant_le_message(self):
+        p = dict(pr(5), auto_merge={"merge_method": "squash"})
+        f = FausseApi([p], statuts=vert(p["head"]["sha"], 0))
+        lancer(f, 120)
+        self.assertEqual(f.postes, [])
+        lancer(f, 200)
+        self.assertIn("pas fusionnée", f.postes[0][1]["body"])
+
+    def test_verdict_a_retester_n_est_pas_redit(self):
+        p = pr(8)
+        sha = p["head"]["sha"]
+        f = FausseApi([p], statuts={sha: [{"context": "Tous les robots", "state": "failure", "updated_at": heure(0),
+                                           "description": "à retester : règles Detekt changées sur main"}]})
+        lancer(f, 1)
+        self.assertEqual(f.postes, [])
+
+    def test_controles_lus_sur_plusieurs_pages(self):
+        p = pr(7)
+        sha = p["head"]["sha"]
+        fini = [{"name": f"j{i}", "status": "completed", "started_at": heure(0)} for i in range(100)]
+        bloque = [{"name": "Android 17", "status": "in_progress", "started_at": heure(0)}]
+        f = FausseApi([p], controles={sha: fini}, statuts={sha: [{"context": "Tous les robots", "state": "pending", "updated_at": heure(0)}]})
+        f.page2 = {sha: bloque}
+        lancer(f, 200)
+        self.assertIn("`Android 17`", " ".join(b["body"] for _, b in f.postes))
 
     def test_controle_bloque_plus_de_3_h(self):
         p = pr(7)
@@ -197,12 +275,22 @@ class Main(unittest.TestCase):
         lancer(f3, 30)
         self.assertTrue(f3.postes[0][0].endswith("/issues/50/comments"))
 
-    def test_main_bloquee_plus_de_3_h(self):
+    def test_main_bloquee_plus_de_3_h_puis_en_echec_est_dit_deux_fois(self):
         f = FausseApi([], runs=[self.run_(None, status="in_progress", minutes=0)])
         lancer(f, 100)
         self.assertEqual(f.postes, [])
         lancer(f, 200)
         self.assertIn("en cours depuis plus de 3 h", f.postes[0][1]["body"])
+        ticket = {"number": 50, "body": f.postes[0][1]["body"]}
+        f2 = FausseApi([], runs=[self.run_("failure")], tickets=[ticket])
+        lancer(f2, 230)
+        self.assertIn("**failure**", f2.postes[0][1]["body"])
+
+    def test_ticket_retrouve_sans_son_etiquette(self):
+        ticket = {"number": 50, "body": V.MARQUE_TICKET, "labels": []}
+        f = FausseApi([], runs=[self.run_("success")], tickets=[ticket])
+        lancer(f, 10)
+        self.assertEqual(len(f.modifs), 1)
 
     def test_main_de_nouveau_verte_ferme_le_ticket(self):
         ticket = {"number": 50, "body": V.MARQUE_TICKET}

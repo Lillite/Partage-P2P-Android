@@ -23,12 +23,20 @@ on:
 permissions:
   contents: read
 concurrency:
-  # Une exécution à la fois ; celle qui tourne finit toujours (jamais annulée, ronde comprise),
-  # et seule la plus récente des exécutions en attente est gardée : elle relit toutes les PR.
-  group: conflits-pr
+  # Une exécution à la fois par sorte ; celle qui tourne finit toujours (jamais annulée, ronde
+  # comprise), et seule la plus récente des exécutions en attente est gardée. Deux groupes : une
+  # relecture d'une seule PR après un verdict ne doit jamais remplacer, en attente, la relecture de
+  # toutes les PR après un push sur main.
+  group: conflits-pr-${{ github.event_name == 'workflow_run' && 'verdict' || 'tout' }}
   cancel-in-progress: false
 jobs:
   signaler:
+    # Après un verdict : seulement celui d'une PR (jamais d'un push sur main), et pas un verdict sauté.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion != 'skipped' &&
+        github.event.workflow_run.head_branch != 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -49,10 +57,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
           SHA_MAIN: ${{ github.sha }}
+          TETE: ${{ github.event.workflow_run.head_sha }}  # vide hors verdict : toutes les PR
         run: python3 -I .github/scripts/conflits-pr.py
       - name: Message sur tout ce qui s'arrête (PR et compilation de main)
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
+          TETE: ${{ github.event.workflow_run.head_sha }}
         run: python3 -I .github/scripts/veille-blocages.py

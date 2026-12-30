@@ -138,10 +138,13 @@ def texte(p: dict, fichiers: list[str], sha_main: str, coupee: bool = False) -> 
     return "\n".join(lignes)
 
 
-def principal(depot: str, sha_main: str, dormir=time.sleep) -> int:
+def principal(depot: str, sha_main: str, dormir=time.sleep, tete: str = "") -> int:
     # Seules les PR vers main : un push sur main ne change rien aux autres.
     # Brouillons compris : un brouillon en conflit le reste en passant prêt (PR 397, 30 déc. 2026).
-    pretes = [r["number"] for r in pages(f"repos/{depot}/pulls?state=open&base=main")]
+    # Après un verdict (tete donnée), seule la PR de ce commit est relue : un verdict ne change
+    # rien aux autres, et relire toutes les PR à chaque verdict userait la limite d'appels à l'API.
+    pretes = [r["number"] for r in pages(f"repos/{depot}/pulls?state=open&base=main")
+              if not tete or r.get("head", {}).get("sha") == tete]
     prets, en_calcul = etats_fusion(depot, pretes, dormir)
     for n in en_calcul:
         print(f"PR {n} : état de fusion pas encore calculé par GitHub, relue au prochain passage")
@@ -166,4 +169,4 @@ def principal(depot: str, sha_main: str, dormir=time.sleep) -> int:
     return 1 if erreurs else 0
 
 if __name__ == "__main__":
-    sys.exit(principal(os.environ["DEPOT"], os.environ.get("SHA_MAIN", "")))
+    sys.exit(principal(os.environ["DEPOT"], os.environ.get("SHA_MAIN", ""), tete=os.environ.get("TETE", "")))

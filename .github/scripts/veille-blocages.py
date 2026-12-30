@@ -7,12 +7,22 @@ fusionnées par les robots, donc jamais relancées par eux) :
 
 - identifiant en double : deux PR ouvertes ajoutent la même ligne XX-NN dans docs/origines/ (cas de
   DG-66, PR 397, 30 déc. 2026). Le conflit arrive dès que la première est fusionnée ; le signaler
-  avant laisse le temps de prendre un autre numéro (.github/scripts/prochain-identifiant.py) ;
+  avant laisse le temps de prendre un autre numéro (.github/scripts/prochain-identifiant.py). Seule
+  la PR au plus grand numéro est prévenue (une seule change de numéro), et seulement lors d'une
+  ronde complète. Une ligne modifiée (retirée puis remise dans le même diff) n'est pas un ajout ;
 - PR prête, verdict « Tous les robots » vert et fusionnable, mais toujours pas fusionnée plus de
-  PRETE_NON_FUSIONNEE secondes après ce verdict ;
-- PR prête dont la tête n'a reçu aucun contrôle AUCUN_CONTROLE secondes après son commit ;
+  PRETE_NON_FUSIONNEE secondes après ce verdict (EN_FUSION_AUTO si sa fusion automatique est
+  activée : la file de fusion peut la garder longtemps) ;
+- PR prête, sans conflit, dont aucun contrôle ne tourne : ni contrôle ni verdict AUCUN_CONTROLE
+  secondes après son commit, ou verdict resté « en attente » AUCUN_CONTROLE secondes sans aucun
+  contrôle en file ou en cours (GitHub ne lance rien sur une PR en conflit : ce cas-là est le
+  message de conflit) ;
 - PR prête dont un contrôle est en file ou en cours depuis plus de CONTROLE_BLOQUE secondes ;
-- PR prête dont le verdict est rouge (un robot en échec ou annulé).
+- PR prête dont le verdict est rouge (un robot en échec ou annulé), sauf « à retester », déjà dit
+  par le verdict lui-même.
+
+Après un verdict (variable TETE), seule la PR de ce commit est relue, sans les identifiants :
+relire toutes les PR à chaque verdict userait la limite d'appels à l'API du jeton.
 
 Chaque message porte une marque (<!-- veille:<cas>:<tête de la PR>… -->) : un seul message par cas
 et par tête, jamais de doublon d'un passage à l'autre. Le commentaire réveille le fil qui suit la PR.
@@ -39,6 +49,7 @@ _C = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_C)
 
 PRETE_NON_FUSIONNEE = 45 * 60
+EN_FUSION_AUTO = 3 * 3600
 AUCUN_CONTROLE = 30 * 60
 CONTROLE_BLOQUE = 3 * 3600
 VERDICT = "Tous les robots"
@@ -56,26 +67,41 @@ def marque(*parties: str) -> str:
     return "<!-- veille:" + ":".join(parties) + " -->"
 
 
-def ids_ajoutes(fichiers: list) -> set[str]:
-    """Identifiants dont la PR ajoute la ligne dans un tableau de docs/origines/."""
+LIGNE_ID_RETIREE = re.compile(r"^-\|\s*([A-Z][A-Z0-9]{0,5}-\d+)\s*\|")
+
+
+def ids_ajoutes(fichiers: list, avertir=print) -> set[str]:
+    """Identifiants dont la PR ajoute la ligne dans un tableau de docs/origines/.
+
+    Une ligne retirée et remise dans le même diff est une ligne modifiée, pas un nouveau numéro."""
     ids = set()
     for f in fichiers:
         nom = f.get("filename") or ""
         if nom.startswith("docs/origines/") and nom.endswith(".md"):
+            if f.get("patch") is None and f.get("status") != "removed":
+                avertir(f"::warning::{nom} : diff trop gros, rendu sans texte par GitHub ; identifiants non relus")
+            plus, moins = set(), set()
             for ligne in (f.get("patch") or "").splitlines():
                 m = LIGNE_ID.match(ligne)
                 if m:
-                    ids.add(m.group(1))
+                    plus.add(m.group(1))
+                m = LIGNE_ID_RETIREE.match(ligne)
+                if m:
+                    moins.add(m.group(1))
+            ids |= plus - moins
     return ids
 
 
 def doubles(ids_par_pr: dict[int, set[str]]) -> dict[int, dict[str, list[int]]]:
-    """Pour chaque PR : identifiant -> autres PR ouvertes qui ajoutent le même."""
+    """PR qui doit changer de numéro -> identifiant -> PR plus anciennes qui le gardent.
+
+    Seule la PR au plus grand numéro de chaque groupe est prévenue : si toutes changeaient, le
+    travail serait fait deux fois et elles risqueraient de reprendre le même nouveau numéro."""
     out: dict[int, dict[str, list[int]]] = {}
     for n, ids in ids_par_pr.items():
         for i in sorted(ids):
             autres = sorted(m for m, ids2 in ids_par_pr.items() if m != n and i in ids2)
-            if autres:
+            if autres and n > autres[-1]:
                 out.setdefault(n, {})[i] = autres
     return out
 
@@ -91,26 +117,35 @@ def constats(p: dict, verdict: dict | None, controles: list, date_commit: float 
     sha = p["head"]["sha"]
     out = []
     etat = (verdict or {}).get("state")
-    if etat in ("failure", "error"):
+    description = (verdict or {}).get("description") or ""
+    if etat in ("failure", "error") and not description.startswith("à retester"):
         out.append((marque("verdict-rouge", sha),
                     f"**Verdict rouge** sur la tête `{sha[:8]}` : {(verdict or {}).get('description') or 'un robot a échoué'}. "
                     "Trouver la cause et la corriger (une seule relance par job, jamais un test sauté)."))
     if etat == "success" and p.get("mergeable_state") == "clean":
         depuis = instant((verdict or {}).get("updated_at"))
-        if depuis is not None and maintenant - depuis > PRETE_NON_FUSIONNEE:
+        delai = EN_FUSION_AUTO if p.get("auto_merge") else PRETE_NON_FUSIONNEE
+        if depuis is not None and maintenant - depuis > delai:
             out.append((marque("prete-non-fusionnee", sha),
                         f"**Prête et toute verte, mais pas fusionnée** depuis {int((maintenant - depuis) // 60)} min "
                         f"(tête `{sha[:8]}`). Fusionner si la relecture est faite, sinon dire ce qui manque."))
-    if not controles and verdict is None and date_commit is not None and maintenant - date_commit > AUCUN_CONTROLE:
-        out.append((marque("aucun-controle", sha),
-                    f"**Aucun contrôle lancé** sur la tête `{sha[:8]}`, {int((maintenant - date_commit) // 60)} min "
-                    "après son commit. Vérifier que la PR est prête et que les robots ont démarré."))
+    actifs = [c for c in controles if c.get("status") in ("queued", "in_progress")]
+    if p.get("mergeable_state") != "dirty" and not actifs:
+        if verdict is None and not controles:
+            depuis = date_commit
+        elif etat == "pending":
+            depuis = instant((verdict or {}).get("updated_at"))
+        else:
+            depuis = None
+        if depuis is not None and maintenant - depuis > AUCUN_CONTROLE:
+            out.append((marque("aucun-controle", sha),
+                        f"**Aucun contrôle en cours** sur la tête `{sha[:8]}` depuis {int((maintenant - depuis) // 60)} min, "
+                        "et pas de verdict final. Vérifier que les robots ont démarré (PR prête, déclencheurs, file des machines)."))
     bloques = []
-    for c in controles:
-        if c.get("status") in ("queued", "in_progress"):
-            debut = instant(c.get("started_at"))
-            if debut is not None and maintenant - debut > CONTROLE_BLOQUE:
-                bloques.append(f"`{c.get('name')}` ({int((maintenant - debut) // 60)} min)")
+    for c in actifs:
+        debut = instant(c.get("started_at"))
+        if debut is not None and maintenant - debut > CONTROLE_BLOQUE:
+            bloques.append(f"`{c.get('name')}` ({int((maintenant - debut) // 60)} min)")
     if bloques:
         out.append((marque("controle-bloque", sha),
                     f"**Contrôle bloqué** sur la tête `{sha[:8]}` : " + ", ".join(sorted(bloques))
@@ -118,7 +153,7 @@ def constats(p: dict, verdict: dict | None, controles: list, date_commit: float 
     return out
 
 
-def principal(depot: str, api=None, maintenant=None) -> int:
+def principal(depot: str, api=None, maintenant=None, tete: str = "") -> int:
     api = api or _C.api
     maintenant = maintenant if maintenant is not None else time.time()
 
@@ -136,7 +171,9 @@ def principal(depot: str, api=None, maintenant=None) -> int:
     ouvertes = [r for r in pages(f"repos/{depot}/pulls?state=open&base=main")
                 if (r.get("head", {}).get("repo") or {}).get("full_name") == depot]
     ids_par_pr = {}
-    for r in ouvertes:
+    if tete:  # après un verdict : la PR de ce commit seulement, sans les identifiants
+        ouvertes = [r for r in ouvertes if r["head"]["sha"] == tete]
+    for r in ([] if tete else ouvertes):
         try:
             ids_par_pr[r["number"]] = ids_ajoutes(pages(f"repos/{depot}/pulls/{r['number']}/files"))
         except Exception as e:
@@ -149,15 +186,16 @@ def principal(depot: str, api=None, maintenant=None) -> int:
         try:
             a_poster = []
             for i, autres in en_double.get(n, {}).items():
-                a_poster.append((marque("identifiant-double", i, sha),
-                                 f"**Identifiant en double** : `{i}` est aussi ajouté par "
+                a_poster.append((marque("identifiant-double", i, *map(str, autres)),
+                                 f"**Identifiant en double** : `{i}` est aussi ajouté par la PR plus ancienne "
                                  + ", ".join(f"#{m}" for m in autres)
-                                 + ". La seconde PR fusionnée sera en conflit. Prendre un numéro libre avec "
-                                 "`python3 .github/scripts/prochain-identifiant.py " + i.split("-")[0] + "`."))
+                                 + ", qui le garde. La seconde fusionnée serait en conflit : changer de numéro "
+                                 "**dans cette PR-ci** avec `python3 .github/scripts/prochain-identifiant.py "
+                                 + i.split("-")[0] + "`."))
             if not r.get("draft"):
                 p = api("GET", f"repos/{depot}/pulls/{n}") or r
                 verdict = verdict_de(api("GET", f"repos/{depot}/commits/{sha}/statuses?per_page=100") or [])
-                controles = (api("GET", f"repos/{depot}/commits/{sha}/check-runs?per_page=100") or {}).get("check_runs") or []
+                controles = controles_de(api, depot, sha)
                 date_commit = None
                 if not controles and verdict is None:
                     c = api("GET", f"repos/{depot}/commits/{sha}") or {}
@@ -178,12 +216,24 @@ def principal(depot: str, api=None, maintenant=None) -> int:
             print(f"::warning::PR {n} : veille impossible ({type(e).__name__}: {e})")
 
     try:
-        postes += veille_main(depot, api, pages, maintenant)
+        if not tete:  # la compilation de main est relue au push sur main et à chaque ronde
+            postes += veille_main(depot, api, pages, maintenant)
     except Exception as e:
         erreurs += 1
         print(f"::warning::Compilation de main : veille impossible ({type(e).__name__}: {e})")
     print(f"{postes} message(s), {erreurs} erreur(s)")
     return 1 if erreurs else 0
+
+
+def controles_de(api, depot: str, sha: str) -> list:
+    """Tous les contrôles d'un commit (plusieurs pages : 26 robots et leurs matrices)."""
+    out, n = [], 1
+    while True:
+        lot = (api("GET", f"repos/{depot}/commits/{sha}/check-runs?per_page=100&page={n}") or {}).get("check_runs") or []
+        out += lot
+        if len(lot) < 100:
+            return out
+        n += 1
 
 
 def veille_main(depot: str, api, pages, maintenant: float) -> int:
@@ -194,7 +244,8 @@ def veille_main(depot: str, api, pages, maintenant: float) -> int:
     sha = dernier["head_sha"]
     arretee = dernier.get("conclusion") in ("failure", "timed_out", "cancelled", "startup_failure") or (
         dernier.get("status") != "completed" and maintenant - (instant(dernier.get("created_at")) or maintenant) > CONTROLE_BLOQUE)
-    tickets = [t for t in pages(f"repos/{depot}/issues?state=open&labels=ci")
+    # Retrouvé par sa marque, pas par l'étiquette (qu'une personne peut retirer).
+    tickets = [t for t in pages(f"repos/{depot}/issues?state=open&creator=github-actions%5Bbot%5D")
                if MARQUE_TICKET in (t.get("body") or "") and not t.get("pull_request")]
     ticket = tickets[0] if tickets else None
     if arretee:
@@ -202,7 +253,7 @@ def veille_main(depot: str, api, pages, maintenant: float) -> int:
         ligne = (f"Compilation n° {dernier.get('run_number')} de `main` (`{sha[:8]}`) : **{cause}**. "
                  f"[Exécution]({dernier.get('html_url')}). Trouver la cause et la corriger ; aucun build ne "
                  "sera publié tant qu'elle reste arrêtée.")
-        m = marque("main", sha, str(dernier.get("id")))
+        m = marque("main", sha, str(dernier.get("id")), dernier.get("conclusion") or "bloquee")
         if ticket is None:
             api("POST", f"repos/{depot}/issues", {
                 "title": "Compilation de main arrêtée", "labels": ["ci"],
@@ -224,4 +275,4 @@ def veille_main(depot: str, api, pages, maintenant: float) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(principal(os.environ["DEPOT"]))
+    sys.exit(principal(os.environ["DEPOT"], tete=os.environ.get("TETE", "")))

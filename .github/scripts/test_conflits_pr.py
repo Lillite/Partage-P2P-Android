@@ -69,6 +69,12 @@ def lancer(fausse):
 
 
 class ConflitsPr(unittest.TestCase):
+    def test_apres_un_verdict_seule_la_pr_de_ce_commit_est_relue(self):
+        f = FausseApi([pr(1, sha="1" * 40), pr(2, sha="2" * 40)])
+        with mock.patch.object(C, "api", f), redirect_stdout(io.StringIO()):
+            C.principal("o/d", "d" * 40, dormir=lambda s: None, tete="2" * 40)
+        self.assertEqual([n for n, _ in f.postes], [2])
+
     def test_une_pr_prete_en_conflit_recoit_un_commentaire_avec_les_fichiers(self):
         f = FausseApi([pr(305)])
         lancer(f)

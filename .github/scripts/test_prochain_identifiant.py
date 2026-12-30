@@ -20,7 +20,7 @@ def faux_lire(main_txt, prs):
         if args[:3] == ["git", "remote", "get-url"]:
             return "https://github.com/o/d.git\n"
         if args[:2] == ["gh", "api"] and "pulls?state=open" in args[2]:
-            return json.dumps(sorted(prs))
+            return json.dumps(sorted(prs) if "page=1" in args[2] else [])
         if args[:2] == ["gh", "api"] and "/files" in args[2]:
             n = int(args[2].split("/")[-2])
             return json.dumps(prs[n] if "page=1" in args[2] else [])
@@ -63,6 +63,12 @@ class ProchainIdentifiant(unittest.TestCase):
         P.depot = lambda: "o/d"
         self.assertEqual(lancer(["ZZ"], faux_lire("", {}))[0], 1)
         self.assertEqual(lancer(["zz"], faux_lire("", {}))[0], 64)
+
+    def test_adresse_du_depot(self):
+        for url, attendu in [("https://github.com/o/d.git", "o/d"), ("git@github.com:o/d.v2", "o/d.v2"),
+                             ("http://relais@127.0.0.1:9/git/o/d", "o/d"), ("/chemin/local", None)]:
+            P.lancer = lambda args, url=url: url + "\n"
+            self.assertEqual(P.depot(), attendu, url)
 
     def test_une_ligne_retiree_n_est_pas_un_numero_pris(self):
         self.assertEqual(P.numeros("-| ZZ-9 | x |\n+| ZZ-3 | y |", "ZZ", ajouts_seulement=True), {3})
