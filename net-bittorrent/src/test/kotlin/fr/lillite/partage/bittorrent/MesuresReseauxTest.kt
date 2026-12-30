@@ -85,12 +85,46 @@ class MesuresReseauxTest {
             )
         }
 
+        /**
+         * Torrents that live on I2P: the full scrape of I2P's open trackers (those i2psnark ships), read
+         * through the router's HTTP proxy once it is ready; the [keep] largest swarms, added with those
+         * trackers. Without them the I2P DHT would only see the clearnet films, which have no I2P peers.
+         */
+        fun addI2pSwarms(keep: Int): Map<String, String> {
+            val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(Loopback, I2pConfig().httpProxyPort))
+            val found = HashMap<String, FullScrape.Torrent>()
+            for (host in I2P_TRACKERS) {
+                for (path in listOf("/scrape", "/s")) {
+                    runCatching {
+                        val c = java.net.URI("http://$host$path").toURL().openConnection(proxy) as java.net.HttpURLConnection
+                        c.connectTimeout = 120_000
+                        c.readTimeout = 120_000
+                        c.inputStream.use { FullScrape.parse(it, 64L shl 20) { t -> found.merge(t.hash, t) { a, b -> if (a.seeds + a.peers >= b.seeds + b.peers) a else b } } }
+                    }
+                }
+            }
+            val tr = I2P_TRACKERS.joinToString("") { "&tr=" + java.net.URLEncoder.encode("http://$it/a", "UTF-8") }
+            return found.values.sortedByDescending { it.seeds + it.peers }.take(keep).associate { t ->
+                "I2P ${t.hash.take(8)} (${t.seeds}/${t.peers})" to runBlocking { e.addMagnet("magnet:?xt=urn:btih:${t.hash}$tr", AddOptions(downloadLimit = 32 * 1024)).id }
+            }
+        }
+
         override fun close() {
             runCatching { tribler.close() }
             runCatching { vuze.close() }
             e.close()
             runCatching { I2pRouter.stop() }
         }
+    }
+
+    private companion object {
+        val Loopback: InetAddress = InetAddress.getByName("127.0.0.1")
+
+        /** I2P's open trackers, as i2psnark ships them (SnarkManager.DEFAULT_TRACKERS). */
+        val I2P_TRACKERS = listOf(
+            "w7tpbzncbcocrqtwwm3nezhnnsw4ozadvi2hmvzdhrqzfxfum7wa.b32.i2p",
+            "2rv2kch37xsn2fqdz6huyevq76njop4inumscnspklh3ufo7mkwa.b32.i2p",
+        )
     }
 
     private val magnets = mapOf(
@@ -113,13 +147,19 @@ class MesuresReseauxTest {
         try {
             Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false)).use { r ->
                 i2pStart = r.i2pStart
-                val ids = r.start(magnets)
+                val ids = r.start(magnets).toMutableMap()
                 val t0 = System.currentTimeMillis()
                 var searched = false
+                var i2pAdded = false
                 while (System.currentTimeMillis() < t0 + minutes * 60_000L) {
                     Thread.sleep(30_000)
                     val minute = (System.currentTimeMillis() - t0) / 60_000.0
-                    samples += r.sample(minute)
+                    val x = r.sample(minute)
+                    samples += x
+                    if (!i2pAdded && (x.i2pReady || minute >= minutes / 2.0)) {
+                        i2pAdded = true
+                        ids += runCatching { r.addI2pSwarms(5) }.getOrDefault(emptyMap())
+                    }
                     if (!searched && minute >= minutes / 2.0) {
                         searched = true
                         // Tribler's remote search (Content Discovery), on a common word
