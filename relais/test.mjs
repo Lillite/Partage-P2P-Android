@@ -62,3 +62,40 @@ test("aides", () => {
   const c = couper(long, 60_000);
   assert.ok(c.length <= 60_000 && c.startsWith("d") && c.endsWith("f"));
 });
+
+test("un rapport reste un simple texte : ni bloc fermé, ni mention, ni mise en forme", async () => {
+  const mention = "@quelquun";
+  const piege = "début du rapport\n```\n# Titre " + mention + " [lien](https://exemple.invalid)\n`````\nfin sig-ffffffffffff";
+  for (const existant of [null, { number: 7, html_url: "https://github.com/x/y/issues/7" }]) {
+    const appels = faussesApi(existant);
+    await traiter(requete({ ...bon, title: "Titre\n" + mention, version: "1.0\n# gros", device: "`" + mention + "` <b>x</b>", category: "[c](https://exemple.invalid)", body: piege }), env);
+    const envoi = JSON.parse(appels.at(-1).init.body);
+    // le corps du rapport est dans un bloc que rien de ce qu'il contient ne peut fermer
+    const lignes = envoi.body.split("\n");
+    const cloture = lignes.find((l) => /^`{3,}$/.test(l));
+    const debut = lignes.indexOf(cloture);
+    const fin = lignes.findIndex((l, i) => i > debut && /^`{3,}$/.test(l) && l.length >= cloture.length);
+    const dedans = lignes.slice(debut + 1, fin).join("\n");
+    assert.ok(dedans.includes("# Titre " + mention) && dedans.includes("fin sig"), "tout le rapport est dans le bloc");
+    // hors du bloc, les champs reçus sont entre accents graves, sur une ligne
+    const dehors = [...lignes.slice(0, debut), ...lignes.slice(fin + 1)].join("\n");
+    assert.ok(!dehors.replace(/`[^`\n]*`/g, "").includes(mention), dehors);
+    assert.ok(!/^# /m.test(dehors) && !dehors.replace(/`[^`\n]*`/g, "").includes("<b>") && !dehors.replace(/`[^`\n]*`/g, "").includes("]("), dehors);
+    if (envoi.title) assert.equal(envoi.title, "Titre " + mention);
+  }
+});
+
+test("adresses IPv6 masquées, le reste du journal intact", () => {
+  assert.equal(nettoyer("pair 2001:db8:85a3::8a2e:370:7334, [fe80::1ff:fe23:4567:890a%wlan0]:80 et 2001:db8:1:2:3:4:5:6."), "pair IP-?, [IP-?]:80 et IP-?.");
+  assert.equal(nettoyer("pair ::ffff:198.51.100.7 fini"), "pair IP-? fini");
+  for (const intact of ["12-09 13:45:12.345 W [w-3] ok", "écoute sur ::1 et [::]:6881", "Foo::bar std::vector<int>", "pile (App.kt:118)", "10:12:13:14"]) assert.equal(nettoyer(intact), intact);
+});
+
+test("une signature citée dans un autre rapport n'attire pas les suivants", async () => {
+  const cite = { number: 8, html_url: "https://github.com/x/y/issues/8", body: "Signature : `sig-000000000000`\n\n```\nSignature : `sig-a1b2c3d4e5f6`\n```" };
+  let appels = faussesApi(cite);
+  assert.equal((await traiter(requete(bon), env)).status, 201);
+  appels = faussesApi({ ...cite, body: "Type : plantage\nSignature : `sig-a1b2c3d4e5f6`\n\n```\nx\n```" });
+  assert.equal((await traiter(requete(bon), env)).status, 200);
+  assert.ok(appels.at(-1).url.endsWith("/issues/8/comments"));
+});

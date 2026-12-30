@@ -1,6 +1,7 @@
 package fr.lillite.partage.security
 
 import android.os.Build
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
@@ -14,21 +15,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -66,6 +74,10 @@ object LockState {
 
     /** Turned off in the settings: nothing to ask any more. */
     fun turnedOff() { _locked.value = false }
+
+    /** Tests only: asks in place of Android's own question, on a device with no screen lock. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile internal var questionForTests: ((onDone: (Boolean) -> Unit) -> Unit)? = null
 }
 
 /** Fingerprint, face, or the phone's PIN, pattern or password. */
@@ -84,6 +96,7 @@ tailrec fun android.content.Context.findActivity(): FragmentActivity? = when (th
  * still asks (the phone's code is always there as a fallback).
  */
 fun lockUnavailable(context: android.content.Context): String? {
+    if (LockState.questionForTests != null) return null
     val secure = runCatching { context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure }.getOrDefault(true)
     if (secure) return null
     return when (BiometricManager.from(context).canAuthenticate(AUTHENTICATORS)) {
@@ -95,6 +108,13 @@ fun lockUnavailable(context: android.content.Context): String? {
 }
 
 fun askUnlock(activity: FragmentActivity, onDone: (Boolean) -> Unit) {
+    LockState.questionForTests?.let { ask ->
+        ask { ok ->
+            if (ok) LockState.unlocked()
+            onDone(ok)
+        }
+        return
+    }
     val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { LockState.unlocked(); onDone(true) }
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onDone(false) }
@@ -113,7 +133,8 @@ val LocalLockMode = androidx.compose.runtime.staticCompositionLocalOf { LockMode
 /**
  * What the lock covers ([messages]: the messages only). While locked, an opaque screen is drawn
  * over the content, which stays composed underneath (tab, drafts and scroll are kept) but hidden
- * from accessibility services. The question opens by itself once, then from the button.
+ * from accessibility services. The dialogs and menus opened over it are windows of their own: they
+ * are hidden too, and come back as they were. The question opens by itself once, then from the button.
  */
 @Composable
 fun LockGate(messages: Boolean, mode: LockMode = LocalLockMode.current, content: @Composable () -> Unit) {
@@ -121,8 +142,63 @@ fun LockGate(messages: Boolean, mode: LockMode = LocalLockMode.current, content:
     val covered = lockedNow && AppLock.covers(mode, messages)
     Box(Modifier.fillMaxSize()) {
         Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { content() }
-        if (covered) LockScreen(messages)
+        if (covered) {
+            LockScreen(messages)
+        }
     }
+}
+
+/** While shown: the windows opened over this one are hidden, those already there and those to come. */
+@Composable
+private fun CoverWindows() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val windows = CoveredWindows(view)
+        // a window that opens takes the focus; the regular look covers one opened behind Android's own question
+        val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { windows.hide() }
+        val look = object : Runnable {
+            override fun run() {
+                windows.hide()
+                view.postDelayed(this, LOOK_MS)
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(onFocus)
+        look.run()
+        onDispose {
+            view.removeCallbacks(look)
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(onFocus)
+            windows.show()
+        }
+    }
+}
+
+private const val LOOK_MS = 250L
+
+/**
+ * [value], what a window is asked to show; null while the whole app is locked, unless that window was
+ * already open: a request that arrives meanwhile (link, shared file) waits, and opens once unlocked.
+ */
+@Composable
+fun <T : Any> heldWhileLocked(value: T?): T? {
+    val lockedNow by LockState.locked.collectAsState()
+    val covered = lockedNow && AppLock.covers(LocalLockMode.current, messagesScreen = false)
+    var open by remember { mutableStateOf<T?>(null) }
+    SideEffect { if (!covered) open = value }
+    return value.takeIf { !covered || it == open || true }
+}
+
+/** In place of a small window that shows friends or messages, while these are locked. */
+@Composable
+fun MessagesLockedDialog(close: () -> Unit) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(appText(R.string.em_emuleclientstab_messages_verrouilles)) },
+        text = { Text(appText(R.string.em_emuleclientstab_deverrouille_ton_empreinte)) },
+        confirmButton = { TextButton({ activity?.let { a -> askUnlock(a) {} } }) { Text(appText(R.string.em_emuleclientstab_deverrouiller)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
+    )
 }
 
 @Composable

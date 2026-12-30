@@ -2138,7 +2138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val canonical = runCatching { java.io.File(p).canonicalPath }.getOrNull() ?: return@let null
         val own = listOfNotNull(app.applicationInfo.dataDir, app.filesDir.parent, app.cacheDir.absolutePath, app.getExternalFilesDir(null)?.parent, app.obbDir?.absolutePath)
             .mapNotNull { runCatching { java.io.File(it).canonicalPath }.getOrNull() }
-        canonical.takeUnless { SharedPaths.isPrivateToApp(it, own) }
+        canonical.takeUnless { SharedPaths.isSystemPlace(it) || SharedPaths.isPrivateToApp(it, own) }
     }
 
     /** [pathOf] off the main thread (a media provider is asked through a query), then [done] on it. */
@@ -2325,7 +2325,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _shareToFriend = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
     /** Files shared to the app from another one, waiting for the user to pick who gets them (CF-26). */
     val shareToFriend: kotlinx.coroutines.flow.StateFlow<List<android.net.Uri>> = _shareToFriend
-    fun proposeShare(uris: List<android.net.Uri>) { _shareToFriend.value = uris }
+    fun proposeShare(uris: List<android.net.Uri>) {
+        viewModelScope.launch {
+            val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.filter { ownFile(it) }.toSet() }
+            if (mine.isNotEmpty()) say(appText(R.string.partage_fichier_interne))
+            _shareToFriend.value = uris - mine
+        }
+    }
+
+    /**
+     * A file of the app's private folders (settings, conversations, keys), named by another app that could
+     * not read it itself: never sent. A finished download comes through the app's provider instead.
+     */
+    private fun ownFile(uri: android.net.Uri): Boolean {
+        if (uri.scheme != "sans") return false
+        val path = runCatching { java.io.File(uri.path.orEmpty()).canonicalPath }.getOrNull() ?: return true
+        val own = listOfNotNull(app.applicationInfo.dataDir, app.applicationInfo.deviceProtectedDataDir)
+            .mapNotNull { runCatching { java.io.File(it).canonicalPath }.getOrNull() }
+        return SharedPaths.isSystemPlace(path) || SharedPaths.isPrivateToApp(path, own)
+    }
+
+    /** The names of files to send, as their provider tells them: shown before a friend is chosen. */
+    suspend fun sharedNames(uris: List<android.net.Uri>): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uris.map { fr.lillite.partage.core.chat.ChatCodec.safeName(nameOf(it)) } }
+
+    private fun nameOf(u: android.net.Uri): String = runCatching {
+        app.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "fichier"
+
+    private val _defaultDisplayAsked = MutableStateFlow(false)
+
+    /** « Affichage par défaut » asked from outside the app (AF-25), waiting for the user's answer. */
+    val defaultDisplayAsked: StateFlow<Boolean> = _defaultDisplayAsked.asStateFlow()
+    fun askDefaultDisplay() { _defaultDisplayAsked.value = true }
+    fun keepDisplay() { _defaultDisplayAsked.value = false }
+    fun defaultDisplay() {
+        _defaultDisplayAsked.value = false
+        update { it.copy(display = DisplaySettings()) }
+        copyMessage(appText(R.string.up_mainactivity_affichage_remis_defaut))
+    }
     fun cancelShare() { _shareToFriend.value = emptyList() }
 
     /** A web link tapped in a message: its real address is shown and confirmed before the browser opens. */
@@ -2362,10 +2401,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun copyIn(u: android.net.Uri, dir: java.io.File): java.io.File {
+        require(!ownFile(u)) { appText(R.string.partage_fichier_interne) }
         val cr = app.contentResolver
-        val name = cr.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-            ?: u.lastPathSegment?.substringAfterLast('/') ?: "fichier"
-        val safe = fr.lillite.partage.core.chat.ChatCodec.safeName(name)
+        val safe = fr.lillite.partage.core.chat.ChatCodec.safeName(nameOf(u))
         var f = java.io.File(dir, safe)
         var n = 1
         while (f.exists()) { f = java.io.File(dir, safe.substringBeforeLast('.') + " ($n)" + (safe.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" })); n++ }

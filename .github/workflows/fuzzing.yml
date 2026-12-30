@@ -41,7 +41,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Classe.cible : DecoderFuzzTest (jed2k, liens, recherche), PartageFuzzTest (trames maison).
+        # Classe.cible : DecoderFuzzTest (jed2k, liens, recherche), PartageFuzzTest (trames maison),
+        # TriblerFuzzTest (paquets du réseau Tribler).
+        # .github/scripts/tests/test_cibles_fuzzing.py refuse une cible oubliée ici.
         target:
           - DecoderFuzzTest.serverPackets
           - DecoderFuzzTest.clientPackets
@@ -50,6 +52,10 @@ jobs:
           - DecoderFuzzTest.searchExpressions
           - PartageFuzzTest.chatFrames
           - PartageFuzzTest.sharedIndex
+          - TriblerFuzzTest.lz4
+          - TriblerFuzzTest.metadataAndHealth
+          - TriblerFuzzTest.discoveryMessages
+          - TriblerFuzzTest.contentDiscovery
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

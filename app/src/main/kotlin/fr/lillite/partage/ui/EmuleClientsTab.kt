@@ -51,7 +51,6 @@ import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.Friend
 import fr.lillite.partage.ed2k.RemoteFiles
 import fr.lillite.partage.i18n.appText
-import fr.lillite.partage.security.findActivity
 
 /** Clients: messages, friends (with their slot and their files), and our own friend link (ED-66, ED-67). */
 @Composable
@@ -429,15 +428,7 @@ internal fun ChatDialog(
     val lockMode = fr.lillite.partage.security.LocalLockMode.current
     val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
     if (lockedNow && fr.lillite.partage.core.security.AppLock.covers(lockMode, messagesScreen = true)) {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        val activity = remember(ctx) { ctx.findActivity() }
-        AlertDialog(
-            onDismissRequest = close,
-            title = { Text(appText(R.string.em_emuleclientstab_messages_verrouilles)) },
-            text = { Text(appText(R.string.em_emuleclientstab_deverrouille_ton_empreinte)) },
-            confirmButton = { TextButton({ activity?.let { fr.lillite.partage.security.askUnlock(it) {} } }) { Text(appText(R.string.em_emuleclientstab_deverrouiller)) } },
-            dismissButton = { TextButton(close) { Text(appText(R.string.em_emuledownloads_fermer)) } },
-        )
+        fr.lillite.partage.security.MessagesLockedDialog(close)
         return
     }
     var text by rememberSaveable { mutableStateOf("") }

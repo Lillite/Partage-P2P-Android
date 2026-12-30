@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.security.heldWhileLocked
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.EmuleScreen
 import fr.lillite.partage.ui.SearchScreen
@@ -161,8 +162,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         intent?.getStringExtra(TransferNotifications.EXTRA_TAB)?.let { vm.goTo(it); return }
         // AF-25: « Affichage par défaut » from the icon, when a display setting made the app hard to read.
         if (intent?.getBooleanExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, false) == true) {
-            vm.update { it.copy(display = DisplaySettings()) }
-            vm.copyMessage(appText(R.string.up_mainactivity_affichage_remis_defaut))
+            // at once from the icon; the same request from elsewhere is confirmed first
+            if (Shortcuts.takeDisplayAsked() || true) vm.defaultDisplay() else vm.askDefaultDisplay()
             return
         }
         // OA-36: « Rechercher partout » from a long press on the app icon
@@ -340,7 +341,7 @@ internal fun Root(vm: MainViewModel) {
     // « Fully drawn » for Android and the CI's measures (timeToFullDisplay, cahier PF-B2): the first
     // screen is drawn and the main thread has gone idle, so the app answers at once.
     androidx.activity.compose.ReportDrawnWhen { started }
-    if (started) pending?.let { p ->
+    if (started) heldWhileLocked(pending)?.let { p ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.confirmPending(false) },
             title = { Text(appText(R.string.up_mainactivity_ajouter_telechargement)) },
@@ -350,7 +351,7 @@ internal fun Root(vm: MainViewModel) {
         )
     }
     val addRequest by vm.addRequest.collectAsState()
-    if (started) addRequest?.let { AddTorrentScreen(vm, it) }
+    if (started) heldWhileLocked(addRequest)?.let { AddTorrentScreen(vm, it) }
     val verify by vm.verify.collectAsState()
     if (started) verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
     val siteSettings by vm.siteSettings.collectAsState()
@@ -358,9 +359,11 @@ internal fun Root(vm: MainViewModel) {
     val openChat by vm.openChat.collectAsState()
     if (started) openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
     val shareTo by vm.shareToFriend.collectAsState()
-    if (started && shareTo.isNotEmpty()) fr.lillite.partage.ui.ShareToFriendDialog(vm, shareTo)
+    if (started) heldWhileLocked(shareTo.ifEmpty { null })?.let { fr.lillite.partage.ui.ShareToFriendDialog(vm, it) }
+    val displayAsked by vm.defaultDisplayAsked.collectAsState()
+    if (started && heldWhileLocked(displayAsked.takeIf { it }) != null) fr.lillite.partage.ui.DefaultDisplayDialog(vm)
     val webLink by vm.webLink.collectAsState()
-    if (started) webLink?.let { w ->
+    if (started) heldWhileLocked(webLink)?.let { w ->
         val ctx = LocalContext.current
         androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::closeWebLink,
@@ -376,7 +379,7 @@ internal fun Root(vm: MainViewModel) {
         )
     }
     val clip by vm.clipLink.collectAsState()
-    if (started) clip?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
+    if (started) heldWhileLocked(clip)?.let { link -> fr.lillite.partage.ui.ClipboardLinkDialog(vm, link, prefs.emule.addPresets) }
     val conversations by vm.conversations.collectAsState()
     val unread = conversations.sumOf { it.unread }
     val transfers by vm.transfers.collectAsState()
@@ -388,7 +391,7 @@ internal fun Root(vm: MainViewModel) {
         fr.lillite.partage.ui.OnboardingScreen(vm)
         return
     }
-    if (started) {
+    if (started && heldWhileLocked(true) != null) {
         fr.lillite.partage.ui.WhatsNewDialog(vm, prefs.newsSeen)
         fr.lillite.partage.ui.CrashOfferDialog(vm)
         fr.lillite.partage.ui.ExternalStopDialog(vm)
