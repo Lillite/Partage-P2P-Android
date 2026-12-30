@@ -38,6 +38,12 @@ class FeedLiveOriginsTest {
         assertEquals(setOf("ARCHIVE"), s.liveOrigins)
     }
 
+    @Test fun fx27TheDiagnosticKnowsAnOriginIsOff() {
+        val s = FeedSettings(liveOrigins = setOf("KAD"))
+        assertTrue(FeedLiveOrigins.isOn(s, FeedOrigin.KAD))
+        assertFalse(FeedLiveOrigins.isOn(s, FeedOrigin.ED2K))
+    }
+
     @Test fun fx27AFreshInstallTurnsNothingOn() {
         val s = FeedLiveOrigins.adopt(FeedSettings(), now = 1L)
         assertTrue(s.liveOrigins.isEmpty())

@@ -160,7 +160,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             val v = e.feedNetworkView(o) ?: return@forEach
             w("Direct ${o.label} : ${v.perHour} nouveaux en 1 h" + (if (o == fr.lillite.partage.core.FeedOrigin.KAD) " · ${v.published} publiés chez nous" else "") +
                 // FX-27: an origin left off in the Flux holds its harvest too (it said « aucun » before)
-                " · frein : ${if (o.name !in e.flux.book.settings.liveOrigins) "origine éteinte dans le Flux (En direct)" else v.low?.let { fr.lillite.partage.core.i18n.Texts.get(it.key) } ?: "aucun"}")
+                " · frein : ${if (!fr.lillite.partage.core.feed.FeedLiveOrigins.isOn(e.flux.book.settings, o)) "origine éteinte dans le Flux (En direct)" else v.low?.let { fr.lillite.partage.core.i18n.Texts.get(it.key) } ?: "aucun"}")
         }
         w("Moisson : Kad ${h.kadSearches} recherches / ${h.kadFiles} fichiers · serveurs ${h.serverSearches} / ${h.serverFiles}" +
             " · Kad joignable ${if (e.ed2k.kadOpenForPublishes) "oui" else "non"}" +

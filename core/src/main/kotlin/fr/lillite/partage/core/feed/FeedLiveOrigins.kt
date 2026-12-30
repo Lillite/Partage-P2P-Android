@@ -19,6 +19,9 @@ object FeedLiveOrigins {
      */
     fun sameNetwork(a: FeedOrigin, b: FeedOrigin): Boolean = a == b || (emule(a) && emule(b))
 
+    /** [o] is turned on « En direct » in [s]. */
+    fun isOn(s: FeedSettings, o: FeedOrigin): Boolean = o.name in s.liveOrigins
+
     private fun emule(o: FeedOrigin) = o == FeedOrigin.KAD || o == FeedOrigin.ED2K
 
     /** [s] with every origin it did not know yet: turned on beside an origin of its network that is on, then known. */
