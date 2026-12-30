@@ -44,7 +44,7 @@ peuvent pas garantir le comportement de chaque site.
 | Clé et compte OpenSubtitles (LG-16) | scellés avec les clés des bases de médias (`medias/cles-medias.bin`), jamais réaffichés ; « Oublier » efface la clé, le compte et le jeton |
 | Empreinte du certificat de chaque Chromecast (LG-13) | préférences privées `tele-empreintes` (une empreinte n'est pas un secret) : gardée au premier contact ; un certificat changé ensuite arrête la lecture tant que la personne ne garde pas le nouveau (un Chromecast renouvelle le sien tous les un ou deux jours) ; « Oublier les télés connues » les efface. Authentification d'appareil CASTV2 prévue : ticket #287 |
 | Jeton du bot Telegram, mot de passe d'application de l'e-mail | scellés par `KeystoreSealer` dans `notify-secrets.bin`, jamais réaffichés (LE-47, LE-49) |
-| Clé API d'un indexeur Torznab, mots de passe de proxy | **en clair** dans les préférences privées de l'appli (problème ouvert, voir [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md)) |
+| Clé API d'un indexeur Torznab, mots de passe de proxy | scellés champ par champ par `KeystoreSealer` dans le JSON des réglages (`SealedFields`, DG-13) ; une valeur en clair laissée par une ancienne version est scellée à la première écriture |
 | Journal | les secrets reconnus (clés, passkeys, mots de passe) sont masqués à l'écriture |
 
 ## Interface web et API compatible qBittorrent

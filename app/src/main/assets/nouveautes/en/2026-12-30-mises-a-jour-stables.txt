@@ -1,0 +1,5 @@
+## 2026-12-30
+# Updates and stops followed more closely
+- Built-in update: without test versions, the latest stable version is always found, even after many test versions
+- RAR and Python extensions: without test versions, the extension comes from the stable version when there is one
+- Log: when Android 17 stops the app because of its memory, the real reason is written instead of blaming the battery

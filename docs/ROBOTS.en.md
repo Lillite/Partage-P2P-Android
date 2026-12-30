@@ -143,14 +143,14 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
-| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`, release on a `v*` tag |
+| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
 | CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |
 | PR conflicts | `conflits-pr.yml` | push to `main`, every hour (catch-up), by hand | every ready PR that `main` has put in conflict gets a comment (one per conflict, marked with the PR head) listing the files changed on both sides, so the thread following it knows at once; drafts, red statuses and an unfinished GitHub computation trigger nothing; the robot only reads and comments, it never merges nor resolves anything |
 | Dependabot auto-merge | `dependabot-auto.yml` | Dependabot PRs | merge once CI is green: patch versions always (except libtorrent4j), minor except the Android plugin, Kotlin and libtorrent4j, major never (reviewed) |
 | Dependencies | `dependances.yml` | push to `main`, PR to `main` | full graph for Dependabot; refusal of an added library carrying a high or critical vulnerability |
-| Discord | `discord.yml` | end of "Compilation et tests" on `main` or a `v*` tag (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
+| Discord | `discord.yml` | end of "Compilation et tests" on `main` (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
 | Personal data (PR texts) | `donnees-personnelles-textes.yml` | PR opened, edited or updated | same check on the title, description, branch, commit messages and authors, read through the API (no file of the PR is run) |
 | Personal data | `donnees-personnelles.yml` | push to `main`, PR, merge queue, every day | no private name or word (secret `PARTAGE_NOMS_PRIVES`), no personal e-mail address and no "Requested by" line in the files; every day, also re-reads everything already published |
 | PR labels | `etiquettes.yml` | PR opened or updated | labels (`bittorrent`, `emule`, `recherche`…) by the files touched (`.github/labeler.yml`), to sort the release changelog |
@@ -165,6 +165,7 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Optimised build parity | `parite-optimisee.yml` | push to `main`, ready PR, by hand | optimised build (R8, not debuggable) walked through like a user on Android 9 and 17, then the monkey; also fails on any class, method, field, serialization or JNI error that the app caught without crashing (`erreurs-r8.py`, explained exceptions in `.github/parite-erreurs-connues.txt`); counts for switching the published APK (PF-A15) |
 | Performance | `performances.yml` | push to `main`, merge queue, ready PR, every Monday | optimised build (R8) on an Android 16 emulator: start-up profile, cold start with and without profile, smoothness, memory; comparison with `main`, warning beyond 25 %, never blocking; the reference (main) is measured right after on the same emulator (PF-H9): every measure on `main`, only the suspicious ones on a PR and in the merge queue; on Mondays, the reference is the previous Monday's commit, every measure (#368) |
 | Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
+| Publish the final version | `publier-version.yml` | by hand, by the repository owner only | compiles nothing: takes a pre-release already tried (`vX.Y.Z-build.NNNNN`, without "-alpha"), checks its files, digests, signature, attestations, version number, the presence of the optimised build and every robot of its commit, then marks it "Latest"; without the version typed in "confirmer" it is a dry run and nothing is published |
 | Code quality | `qualite.yml` | push to `main`, merge queue, ready PR, by hand | Detekt with the ktlint rules (only new issues fail, baseline `config/detekt/baseline.xml`), test coverage by Kover module by module, 16 KB memory pages of the APK's native libraries |
 | Report relay | `relais.yml` | PRs touching `relais/` | Worker tests; deployment on `main` when the secrets exist |
 | Bot re-runs | `relance.yml` | end of a bot in its list (build, Android tests, parity, performance, quality, lint, CodeQL, APK audit, fuzzing, CI security, dependencies, Scorecard, origins, personal data, eMuleAI, relay, DHT watch, releases, RS bench) | re-runs only jobs that fell over for an infrastructure failure (lost GitHub machine, network cut, Maven Central saturated, emulator that never boots), twice at most; a real failure (test, build, a tool's finding) is never re-run and stays red |
@@ -186,30 +187,19 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Robots verdict | `verdict.yml` | end of every robot of a PR or of the merge queue | single status "Tous les robots": green only when every robot of the commit is green, heavy tests included; waits for `relance.yml` to decide before declaring a failure (only for a "failure", the only conclusion `relance.yml` re-runs: a cancelled run is a failure at once, without holding a machine for 10 min; unless it was cancelled before running any step and a run of the same robot on the same commit, started no earlier, succeeded: two events in the same second, the first one in being cancelled by the concurrency group, PR 310; never for a heavy robot, never by an older success, never for a run stopped midway); the end of a robot skipped entirely (draft) does not start a verdict. A PR whose "Qualité du code" ran before a change of the Detekt rules on main (`config/detekt/`, version in `libs.versions.toml`) becomes "à retester" (to test again) and gets a comment saying to bring main in; a push to main changing these rules reviews every open PR. On a PR it also keeps a single "Robots en échec" (failing robots) comment up to date (`resume-echecs.py`): every red robot and job, its first error lines and annotations, then "Tous les robots sont verts" (all robots green) once fixed (the last summary stays folded below); "à retester" leaves this summary as it is. Every robot that runs on a PR must be listed under `workflow_run.workflows` of `verdict.yml`, otherwise its end does not recompute the verdict (checked by `test_verdict.py`). If a verdict stays pending while everything is green: rerun the latest "Verdict des robots" run of the head, which reruns no test |
 | Website showcase | `vitrine.yml` | the 1st of each month, by hand, PRs touching the showcase | light and dark app screenshots and tour video on an Android 17 emulator, scaled down, compressed, FR and EN subtitles, checked (weight, formats); kept in the `tableaux` branch, then site published again; nothing is published from a PR (see [SITE.en.md](SITE.en.md#showcase-screenshots-and-video)) |
 
-### Merge queue
+### Before a merge
 
-A PR no longer merges directly: it enters GitHub's merge queue (auto-merge enabled), which
-recombines it with up-to-date `main` and reruns **all** robots declared for `merge_group` (build
-and tests, emulators, quality, performance, CodeQL, Lint, CI security, origins, personal data,
-fuzzing, eMuleAI, relay, DHT nodes, APK audit, releases). The queue only merges when the "Tous les
-robots" status is green on that recombined commit. So `main` no longer has to be merged into a PR
-by hand: a real conflict still has to be fixed in the PR, but a PR that is merely behind `main` is
-tested up to date by the queue. Steps reserved for `main` (pre-release, fresh eMule lists,
-dependency graph, relay deployment, DHT watch) never run in the queue.
+A PR merges when the "Tous les robots" status is green on its head and its review is addressed.
+GitHub's merge queue is not active: GitHub keeps it for repositories owned by an organisation, and
+this one is personal. The workflows keep their `merge_group` trigger, which has no effect today, for
+the day it becomes possible; "merge queue" in the table above refers to that trigger.
 
-In the queue, robots run with the repository secrets (signing key included), as on `main`. A PR
-from a fork therefore only enters it after the maintainer has fully reviewed its code (never
-auto-merge for an outside contributor): on its PR it had no secret. Fuzzing, the APK audit and
-eMuleAI interoperability, which on a PR only run when it touches their area, run and block in the
-queue like the other tests.
+As a result, a PR is tested against `main` as it was at its last push. Every robot of `main`
+therefore runs again after each merge, and a final version is accepted only when they are green on
+its own commit (`publier-version.yml`).
 
-Repository setting (once, by the maintainer): in the "Protection de main" rule, tick "Require
-merge queue" (Squash method, checks timeout 360 minutes, since the heavy tests exceed the default
-60 minutes) and add "Tous les robots" to the required checks.
-
-Quality robots being added (Android emulator tests, performance, Detekt, coverage, architecture
-check, workflow security, PR screenshots, "nothing removed" guard) will be described here once in
-`main`.
+A PR from a fork has none of the repository's secrets. The maintainer reviews all of its code before
+merging it, never through auto-merge.
 
 ### Known flaky tests
 

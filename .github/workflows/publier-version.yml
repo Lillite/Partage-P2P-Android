@@ -1,0 +1,78 @@
+name: Publier la version finale
+# RL-33 : le bouton du mainteneur, et de lui seul. Rien ne le lance tout seul.
+# Il ne compile rien : il prend une pré-version déjà publiée et déjà essayée (essai de 24 heures,
+# téléphone), vérifie ses fichiers et les robots de son commit, puis la marque « Latest ».
+# Sans la version recopiée dans « confirmer », c'est un essai : les contrôles tournent, rien n'est publié.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmer:
+        description: "Pour publier vraiment, écrire la version (par exemple 1.0.0). Vide : essai, rien n'est publié"
+        type: string
+        default: ''
+      etiquette:
+        description: "Étiquette de la pré-version essayée. Vide : la candidate la plus récente (essai seulement)"
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: publier-version
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  publier:
+    name: Contrôles, puis publication
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CONFIRMER: ${{ inputs.confirmer }}
+      ETIQUETTE: ${{ inputs.etiquette }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pré-version choisie
+        id: choix
+        run: |
+          # Publier exige de nommer la pré-version essayée : une plus récente a pu sortir depuis l'essai.
+          if [ -n "$CONFIRMER" ] && [ -z "$ETIQUETTE" ]; then
+            echo "::error::Pour publier, indiquer aussi l'étiquette de la pré-version essayée."
+            exit 1
+          fi
+          tag=$(python3 .github/scripts/publier_version.py choisir --etiquette "$ETIQUETTE" --sortie "$RUNNER_TEMP/release.json")
+          if [ -n "$CONFIRMER" ] && [[ "$tag" != "v$CONFIRMER-build."* ]]; then
+            echo "::error::« $CONFIRMER » n'est pas la version de $tag."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Contrôles (fichiers, signature, attestations, robots du commit)
+        env:
+          TAG: ${{ steps.choix.outputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/fichiers"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern '*.apk' -D "$RUNNER_TEMP/fichiers"
+          python3 .github/scripts/publier_version.py verifier --release "$RUNNER_TEMP/release.json" --fichiers "$RUNNER_TEMP/fichiers" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publication
+        if: inputs.confirmer != ''
+        run: python3 .github/scripts/publier_version.py publier --release "$RUNNER_TEMP/release.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Annonce sur Discord
+        if: inputs.confirmer != ''
+        continue-on-error: true
+        env:
+          TAG: ${{ steps.choix.outputs.tag }}
+          DISCORD_WEBHOOK_ANNONCES: ${{ secrets.DISCORD_WEBHOOK_ANNONCES }}
+          PARTAGE_NOMS_PRIVES: ${{ secrets.PARTAGE_NOMS_PRIVES }}
+          DISCORD_NOMS_AUTOMOD: ${{ secrets.DISCORD_NOMS_AUTOMOD }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{release: .}' > "$RUNNER_TEMP/annonce.json"
+          python3 -I .github/scripts/discord.py release --evenement "$RUNNER_TEMP/annonce.json"

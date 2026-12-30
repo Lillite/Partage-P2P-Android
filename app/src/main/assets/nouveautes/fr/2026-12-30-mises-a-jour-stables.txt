@@ -1,0 +1,5 @@
+## 2026-12-30
+# Mises à jour et arrêts mieux suivis
+- Mise à jour intégrée : sans les versions de test, la dernière version stable est toujours trouvée, même après beaucoup de versions de test
+- Extensions RAR et Python : sans les versions de test, l'extension est prise dans la version stable quand elle existe
+- Journal : quand Android 17 arrête l'appli à cause de sa mémoire, la vraie raison est écrite au lieu de parler de la batterie

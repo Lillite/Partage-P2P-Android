@@ -25,7 +25,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = ciBuild?.let { 1000 + it } ?: 100
-        versionName = "1.0.0-alpha1"
+        versionName = providers.gradleProperty("partage.version").get()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         externalNativeBuild {
             cmake {

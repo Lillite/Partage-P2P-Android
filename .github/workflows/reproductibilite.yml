@@ -42,6 +42,7 @@ on:
       - 'app/build.gradle.kts'
       - 'app/proguard-rules.pro'
       - 'build.gradle.kts'
+      - 'gradle.properties'
       - 'settings.gradle.kts'
       - 'gradle/**'
       - '.github/workflows/reproductibilite.yml'

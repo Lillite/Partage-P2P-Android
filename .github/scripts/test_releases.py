@@ -80,7 +80,7 @@ class Etiquettes(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT_ETIQUETTE), *args], capture_output=True, text=True)
 
     def test_RL01_pre_version_sur_5_chiffres(self):
-        self.assertEqual(self.etiquette("1.0.0-alpha1", "460", "refs/heads/main").stdout.strip(), "v1.0.0-alpha1-build.00460")
+        self.assertEqual(self.etiquette("1.0.0-alpha1", "460").stdout.strip(), "v1.0.0-alpha1-build.00460")
         self.assertEqual(self.etiquette("1.0.0-alpha1", "94").stdout.strip(), "v1.0.0-alpha1-build.00094")
         self.assertEqual(self.etiquette("1.0.0-alpha1", "99999").stdout.strip(), "v1.0.0-alpha1-build.99999")
         self.assertNotEqual(self.etiquette("1.0.0-alpha1", "100000").returncode, 0)
@@ -101,7 +101,7 @@ class Etiquettes(unittest.TestCase):
         self.assertIn('Regex("build\\\\.(\\\\d+)")', politique)
 
     def test_RL09_version_finale_inchangee(self):
-        self.assertEqual(self.etiquette("1.0.0", "500", "refs/tags/v1.0.0").stdout.strip(), "v1.0.0")
+        self.assertEqual(self.etiquette("1.0.0", "500").stdout.strip(), "v1.0.0-build.00500")  # RL-33
         self.assertEqual(R.etiquette_triable("v1.0.0"), "v1.0.0")
         self.assertIsNone(R.numero_build("v0.3.3"))
 
@@ -147,7 +147,7 @@ class Ordre(unittest.TestCase):
         self.assertIn("if: ${{ !cancelled() && steps.tests.outcome == 'success' }}", notes[:300])
         self.assertIn("secrets.JETON_RELEASES || github.token", flux)
         build = (RACINE / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("tags: ['v*', '!v*-build.*']", build)
+        self.assertNotIn("\n    tags:", build)  # RL-33 : une étiquette posée ne relance jamais build.yml
 
     def test_RL03_etiquette_deja_posee_sur_le_meme_commit(self):
         faux = FauxGitHub(AFFICHAGE_10_DEC[:1])
@@ -464,7 +464,7 @@ class Automatisation(unittest.TestCase):
         bloc = flux[i - 300: i + 500]
         self.assertIn("if timeout 300 python3 .github/scripts/releases.py notes", bloc)
         self.assertIn('-lt 125000 ]', flux)  # jamais plus long que ce que GitHub accepte
-        self.assertIn("!contains(github.ref, '-build.')", flux)  # une remise en ordre ne republie jamais d'APK
+        self.assertIn("&& github.ref == 'refs/heads/main')", flux)  # une remise en ordre ne republie jamais d'APK
         self.assertTrue(re.search(r"else\n\s+echo \"::warning::Notes complètes non générées", flux), "pas de repli")
         self.assertTrue("etiquette-release.sh" in flux, "build.yml ne calcule pas l'étiquette par le script")
         self.assertFalse("--generate-notes" in flux, "liste des PR publiée sans masque (RL-25, RL-31)")

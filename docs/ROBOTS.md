@@ -143,14 +143,14 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
 | Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
-| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main`, release sur étiquette `v*` |
+| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main` ; aucune étiquette n'en publie (voir « Publier la version finale ») |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
 | CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
 | Conflits des PR | `conflits-pr.yml` | push sur `main`, chaque heure (rattrapage), à la main | chaque PR prête que `main` a mise en conflit reçoit un commentaire (un seul par conflit, marque de la tête de la PR) avec les fichiers changés des deux côtés, pour que le fil qui la suit le sache aussitôt ; brouillons, statuts rouges et calcul de GitHub inachevé ne déclenchent rien ; le robot lit et commente seulement, il ne fusionne ni ne résout rien |
 | Dependabot auto-fusion | `dependabot-auto.yml` | PR de Dependabot | fusion une fois la CI verte : versions correctives toujours (sauf libtorrent4j), mineures sauf plugin Android, Kotlin et libtorrent4j, majeures jamais (relues) |
 | Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique |
-| Discord | `discord.yml` | fin de « Compilation et tests » sur `main` ou une étiquette `v*` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
+| Discord | `discord.yml` | fin de « Compilation et tests » sur `main` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
 | Données personnelles (textes de la PR) | `donnees-personnelles-textes.yml` | PR ouverte, modifiée ou mise à jour | même contrôle sur le titre, la description, la branche, les messages et auteurs des commits, lus par l'API (aucun fichier de la PR exécuté) |
 | Données personnelles | `donnees-personnelles.yml` | push sur `main`, PR, file de fusion, chaque jour | aucun nom ou mot privé (secret `PARTAGE_NOMS_PRIVES`), aucune adresse mail personnelle ni ligne « Requested by » dans les fichiers ; chaque jour, relit aussi tout ce qui est déjà publié |
 | Étiquettes des PR | `etiquettes.yml` | PR ouverte ou mise à jour | étiquettes (`bittorrent`, `emule`, `recherche`…) selon les fichiers touchés (`.github/labeler.yml`), pour ranger le journal des releases |
@@ -165,6 +165,7 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 | Parité de la version optimisée | `parite-optimisee.yml` | push sur `main`, PR prête, à la main | version optimisée (R8, non débogable) parcourue comme un utilisateur sur Android 9 et 17, puis le singe ; échoue aussi sur toute erreur de classe, de méthode, de champ, de sérialisation ou JNI que l'appli a rattrapée sans planter (`erreurs-r8.py`, exceptions expliquées dans `.github/parite-erreurs-connues.txt`) ; compte pour la bascule de l'APK publié (PF-A15) |
 | Performances | `performances.yml` | push sur `main`, file de fusion, PR prête, chaque lundi | version optimisée (R8) sur émulateur Android 16 : profil de démarrage, démarrage à froid avec et sans profil, fluidité, mémoire ; comparaison avec `main`, avertissement au-delà de 25 %, jamais bloquant ; la référence (main) est mesurée juste après sur le même émulateur (PF-H9) : toutes les mesures sur `main`, seulement les mesures suspectes sur une PR et dans la file de fusion ; le lundi, la référence est le commit du lundi précédent, toutes les mesures (#368) |
 | Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
+| Publier la version finale | `publier-version.yml` | à la main, par le propriétaire du dépôt seulement | ne compile rien : prend une pré-version déjà essayée (`vX.Y.Z-build.NNNNN`, sans « -alpha »), contrôle ses fichiers, empreintes, signature, attestations, numéro de version, la présence de la version optimisée et tous les robots de son commit, puis la marque « Latest » ; sans la version recopiée dans « confirmer », c'est un essai et rien n'est publié |
 | Qualité du code | `qualite.yml` | push sur `main`, file de fusion, PR prête, à la main | Detekt avec les règles ktlint (seuls les nouveaux défauts échouent, ligne de base `config/detekt/baseline.xml`), couverture des tests par Kover module par module, pages mémoire de 16 Ko des bibliothèques natives de l'APK |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Relance des robots | `relance.yml` | fin d'un robot de sa liste (compilation, tests sur Android, parité, performances, qualité, lint, CodeQL, audit de l'APK, fuzzing, sécurité de la CI, dépendances, Scorecard, origines, données personnelles, eMuleAI, relais, veille DHT, releases, banc RS) | relance seulement les jobs tombés pour une panne d'infrastructure (machine de GitHub perdue, coupure réseau, Maven Central saturé, émulateur qui ne démarre jamais), deux fois au plus ; un vrai échec (test, compilation, constat d'un outil) n'est jamais relancé et reste rouge |
@@ -186,31 +187,20 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 | Verdict des robots | `verdict.yml` | fin de chaque robot d'une PR ou de la file de fusion | statut unique « Tous les robots » : vert seulement quand tous les robots du commit sont verts, tests lourds compris ; attend la décision de `relance.yml` avant de déclarer un échec (seulement pour un échec « failure », le seul que `relance.yml` relance : une exécution annulée est un échec tout de suite, sans garder une machine 10 min ; sauf si elle a été annulée avant de lancer le moindre pas et qu'une exécution du même robot sur le même commit, lancée au plus tôt en même temps, a réussi : deux événements à la même seconde, dont le groupe de concurrence annule le premier entré, PR 310 ; jamais pour un robot lourd, jamais par un succès plus ancien, jamais pour une exécution arrêtée en cours de route) ; la fin d'un robot entièrement sauté (brouillon) ne relance pas de verdict. Une PR dont « Qualité du code » a été testé avant un changement des règles de Detekt sur main (`config/detekt/`, version dans `libs.versions.toml`) passe « à retester » et reçoit un commentaire qui dit de reprendre main ; un push sur main qui change ces règles revoit toutes les PR ouvertes. Sur une PR, il tient aussi à jour un seul commentaire « Robots en échec » (`resume-echecs.py`) : chaque robot et job rouge, ses premières lignes d'erreur et annotations, puis « Tous les robots sont verts » une fois réglé (le dernier résumé reste replié dessous) ; « à retester » laisse ce résumé tel quel. Tout robot qui tourne sur une PR doit figurer sous `workflow_run.workflows` de `verdict.yml`, sinon sa fin ne recalcule pas le verdict (contrôlé par `test_verdict.py`). Si un verdict reste en attente alors que tout est vert : relancer la dernière exécution « Verdict des robots » de la tête, ce qui ne relance aucun test |
 | Vitrine du site | `vitrine.yml` | le 1er de chaque mois, à la main, PR qui touchent la vitrine | captures de l'appli en clair et en sombre et vidéo du parcours sur un émulateur Android 17, réduites, compressées, sous-titrées FR et EN, contrôlées (poids, formats) ; gardées dans la branche `tableaux`, puis site republié ; rien n'est publié depuis une PR (voir [SITE.md](SITE.md#vitrine--captures-et-vidéo)) |
 
-### File de fusion
+### Avant une fusion
 
-Une PR ne fusionne plus directement : elle entre dans la file de fusion de GitHub (auto-fusion
-activée), qui la recombine avec `main` à jour et relance **tous** les robots déclarés pour
-`merge_group` (compilation et tests, émulateurs, qualité, performances, CodeQL, Lint, sécurité de
-la CI, origines, données personnelles, fuzzing, eMuleAI, relais, nœuds DHT, audit de l'APK,
-releases). La file ne fusionne que si le statut « Tous les robots » est vert sur ce commit
-recombiné. Il n'y a donc plus à refusionner `main` dans une PR à la main : un conflit réel reste à
-corriger dans la PR, mais une PR simplement en retard sur `main` est testée à jour par la file.
-Les étapes réservées à `main` (pré-release, listes eMule fraîches, graphe de dépendances,
-déploiement du relais, veille DHT) ne tournent jamais dans la file.
+Une PR fusionne quand le statut « Tous les robots » est vert sur sa tête et que sa relecture est
+corrigée. La file de fusion de GitHub n'est pas active : GitHub la réserve aux dépôts d'une
+organisation, et celui-ci est personnel. Les workflows gardent leur déclencheur `merge_group`, sans
+effet aujourd'hui, pour le jour où elle serait possible ; « file de fusion » dans le tableau
+ci-dessus parle de ce déclencheur.
 
-Dans la file, les robots tournent avec les secrets du dépôt (clé de signature comprise), comme sur
-`main`. Une PR venue d'un fork n'y entre donc qu'après relecture complète de son code par le
-mainteneur (jamais d'auto-fusion pour un contributeur extérieur) : sur sa PR, elle n'avait aucun
-secret. Le fuzzing, l'audit de l'APK et l'interopérabilité eMuleAI, qui sur une PR ne tournent que
-si elle touche leur domaine, tournent et bloquent dans la file comme les autres tests.
+Conséquence : une PR est testée contre `main` tel qu'il était à son dernier envoi. Tous les robots
+de `main` repassent donc après chaque fusion, et une version finale n'est acceptée que s'ils sont
+verts sur son propre commit (`publier-version.yml`).
 
-Réglage du dépôt (une fois, par le mainteneur) : dans la règle « Protection de main », cocher
-« Require merge queue » (méthode Squash, délai des contrôles 360 minutes, les tests lourds
-dépassant les 60 minutes par défaut) et ajouter « Tous les robots » aux contrôles exigés.
-
-Les robots de qualité en cours d'ajout (tests sur émulateur Android, performances, Detekt,
-couverture, contrôle d'architecture, sécurité des workflows, captures d'écran des PR, garde-fou
-« rien retiré ») seront décrits ici à leur arrivée dans `main`.
+Une PR venue d'un fork n'a aucun secret du dépôt. Le mainteneur relit tout son code avant de la
+fusionner, jamais d'auto-fusion.
 
 ### Tests instables connus
 
