@@ -8,6 +8,7 @@ import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.Handover
+import fr.lillite.partage.core.backup.OfferNames
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,24 +71,14 @@ object Handovers {
 
     /** Files of the transfers in progress, by name in the offer → file on this phone. The networks are stopped: read from what they saved. */
     private fun transferFiles(engines: Engines): Map<String, File> {
-        val out = LinkedHashMap<String, File>()
-
-        // the files of one download stay together: libtorrent looks for some of them beside the others
-        fun add(kind: String, folder: File, files: List<Pair<File, String>>) {
-            val inside = files.associate { (f, _) -> f to f.canonicalPath.takeIf { it.startsWith(folder.path + File.separator) }?.removePrefix(folder.path + File.separator) }
-            // those kept in another folder go under their own names, in a folder of their own if one is taken
-            val names = generateSequence(1) { it + 1 }.map { n ->
-                files.associate { (f, path) -> "transferts/$kind/" + (inside[f] ?: if (n == 1) path else "$n/$path") to f }
-            }.first { all -> all.all { (name, f) -> out[name] == null || out[name] == f } }
-            out += names
-        }
-        val bt = engines.btFolder().canonicalFile
+        val names = OfferNames()
+        val bt = engines.btFolder()
         runCatching { engines.torrent.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Torrents en cours illisibles", it) }
-            .getOrDefault(emptyList()).groupBy { it.torrent }.values.forEach { files -> add("bt", bt, files.map { it.file to it.path }) }
-        val em = engines.emuleFolder().canonicalFile
+            .getOrDefault(emptyList()).groupBy { it.torrent }.values.forEach { files -> names.add("bt", bt, files.map { it.file to it.path }) }
+        val em = engines.emuleFolder()
         runCatching { engines.ed2k.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Téléchargements eMule en cours illisibles", it) }
-            .getOrDefault(emptySet()).forEach { add("ed2k", em, listOf(it to it.name)) }
-        return out
+            .getOrDefault(emptySet()).forEach { names.add("ed2k", em, listOf(it to it.name)) }
+        return names.all
     }
 
     /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link, null when it was closed meanwhile. */

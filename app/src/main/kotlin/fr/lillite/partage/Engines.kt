@@ -995,8 +995,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
     @Volatile private var passage: Boolean? = null
 
     @Synchronized fun holdForPassage() {
-        passage = passage ?: started
+        val before = passage ?: started
         stop()
+        passage = before
     }
 
     private fun waitsForPassage(): Boolean {
@@ -1516,6 +1517,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private suspend fun ensureStarted() { if (!started) kotlinx.coroutines.withContext(Dispatchers.IO) { start() } }
 
     @Synchronized fun stop() {
+        // stopped by the user during a passage: they stay so after it
+        if (passage != null) passage = false
         if (!started) return
         Journal.i("Réseaux", "Arrêt de tous les réseaux")
         started = false

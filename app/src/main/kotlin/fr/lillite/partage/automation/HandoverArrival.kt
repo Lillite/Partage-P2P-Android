@@ -91,7 +91,8 @@ object HandoverArrival {
                 c.finish()
                 progress.value = Handovers.Progress("Synchronisation faite dans les deux sens", total, total, finished = true)
             } else {
-                val mine = attached(engines, arrivals, parts)
+                val placed = arrivals.settle(PartSuffix.SUFFIX, MovedTorrents::isPartsFile)
+                val mine = runCatching { attached(engines, placed, parts) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
                 arrivals.done()
                 restore(mine)
@@ -120,21 +121,23 @@ object HandoverArrival {
 
     private fun formatSize(context: Context, bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)
 
-    /** The files received take their place, and the saved transfers of [parts] are attached to them. */
-    private fun attached(engines: Engines, arrivals: Arrivals, parts: Map<String, ByteArray>): Map<String, ByteArray> {
-        val placed = arrivals.settle(PartSuffix.SUFFIX, MovedTorrents::isPartsFile)
+    /** The saved transfers of [parts], attached to the files received, now [placed]. */
+    private fun attached(engines: Engines, placed: Map<String, File>, parts: Map<String, ByteArray>): Map<String, ByteArray> {
         val there = parts[Handovers.PATHS_PART]?.let { Json.decodeFromString(Handovers.PATHS, String(it)) }.orEmpty()
         val mine = parts - Handovers.PATHS_PART
         // no transfer came with the settings: files copied here by other means are found where they are
         if (placed.isEmpty()) return mine
         // an earlier version does not say where its files were: in the same folder as here
         val byPath = placed.entries.associate { (name, f) -> (there[name] ?: transferTarget(engines, name)!!.second.path) to f }
+        // two eMule downloads whose file did not come never get the same name (each has two saved states)
+        val promised = HashMap<File, String>()
+        fun free(f: File, id: String) = Arrivals.freeName(f) { promised.getOrDefault(it, id) != id }.also { promised[it] = id }
         return mine.mapValues { (name, bytes) ->
             val file = name.substringAfter('/')
             when {
                 !name.startsWith("fichiers/") -> bytes
                 file.startsWith("bittorrent/") && MovedTorrents.isState(file.substringAfter('/')) -> MovedTorrents.attach(bytes, byPath) { f, taken -> Arrivals.freeName(f, PartSuffix.SUFFIX, taken) }
-                file.startsWith("ed2k/") && MovedDownloads.isState(file.substringAfter('/')) -> MovedDownloads.attach(bytes, byPath) { Arrivals.freeName(it) }
+                file.startsWith("ed2k/") && MovedDownloads.isState(file.substringAfter('/')) -> MovedDownloads.attach(bytes, byPath) { free(it, file.substringBeforeLast('.')) }
                 else -> bytes
             }
         } + folders(mine, engines.emuleFolder())

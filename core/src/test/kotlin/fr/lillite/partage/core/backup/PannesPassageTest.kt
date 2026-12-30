@@ -247,6 +247,38 @@ class PannesPassageTest {
         assertEquals("à moi", File(base, "a").readText())
     }
 
+    /** What was deleted is forgotten even while something else cannot be: a file of the user may take that name later. */
+    @Test fun aNameOnceDeletedIsForgotten() {
+        val card = File(dir, "carte/a")
+        marker.apply { parentFile?.mkdirs() }.writeText(listOf(card, File(base, "a")).joinToString("") { it.path + "\n" })
+        File(base, "a").writeText("reçu")
+        Arrivals.clean(marker)
+        assertFalse(File(base, "a").exists())
+        File(base, "a").writeText("à moi")
+        card.apply { parentFile?.mkdirs() }.writeText("reçu")
+        Arrivals.clean(marker)
+        assertEquals("à moi", File(base, "a").readText())
+        assertFalse(card.exists() || marker.exists())
+    }
+
+    @Test fun filesOfTheOfferNeverShareAName() {
+        val other = File(dir, "ailleurs").apply { mkdirs() }
+        fun f(d: File, n: String) = File(d, n).apply { parentFile?.mkdirs() }.also { it.writeText(it.path) }
+        val here = f(base, "film.avi")
+        val there = f(other, "film.avi")
+        val twins = listOf(f(other, "x/a.bin"), f(other, "y/a.bin"))
+        val n = OfferNames()
+        n.add("ed2k", base, listOf(there to "film.avi"))
+        n.add("ed2k", base, listOf(here to "film.avi"))
+        n.add("ed2k", base, listOf(here to "film.avi"))
+        n.add("bt", base, twins.map { it to it.name } + (f(base, "s/b.bin") to "b.bin"))
+        val expected = mapOf(
+            "transferts/ed2k/film.avi" to there, "transferts/ed2k/2/film.avi" to here,
+            "transferts/bt/a.bin" to twins[0], "transferts/bt/2/a.bin" to twins[1], "transferts/bt/s/b.bin" to File(base, "s/b.bin"),
+        )
+        assertEquals(expected, n.all)
+    }
+
     @Test fun namesLeftFree() {
         File(base, "a.mkv").writeText("")
         File(base, "a (1).mkv.!pp").writeText("")
@@ -283,9 +315,10 @@ class PannesPassageTest {
         }
         // never anything but such a folder
         File(base, "photos").mkdirs()
+        File(base, "photos/a").writeText("")
         marker.writeText(File(base, "photos").path + "\n")
         Arrivals.clean(marker)
-        assertTrue(File(base, "photos").exists())
+        assertTrue(File(base, "photos/a").exists())
     }
 
     @Test fun aFailureWhilePlacingTakesBackWhatWasPlaced() {
@@ -308,6 +341,14 @@ class PannesPassageTest {
         assertEquals(0, a.missing(mapOf(base to 100L)))
         assertEquals(50, a.missing(mapOf(base to 150L, other to 100L)))
         assertEquals("the same storage", 150, a.missing(mapOf(base to 150L, other to 100L)) { "phone" })
+    }
+
+    @Test fun aPassageWithoutTransfersHasNothingToPlace() {
+        val a = Arrivals(marker)
+        assertEquals(emptyMap<String, File>(), a.settle())
+        a.done()
+        a.clear()
+        assertFalse(marker.exists())
     }
 
     @Test fun aRequestIsForItsRouteOnly() {

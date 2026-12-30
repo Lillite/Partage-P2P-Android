@@ -16,6 +16,10 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
 
     private val arrived = ArrayList<Arrived>()
     private val folders = LinkedHashMap<File, File>()
+    private val placed = LinkedHashMap<String, File>()
+
+    /** Files of this phone renamed for one received: where they are, and their name. */
+    private val aside = ArrayList<Pair<File, File>>()
 
     /**
      * How many bytes are missing for [sizes] (folder → bytes to come), 0 when everything fits with
@@ -44,30 +48,34 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
      * change ([keepsItsName]) keeps it: the one of this phone is renamed instead.
      */
     fun settle(unfinishedSuffix: String = "", keepsItsName: (File) -> Boolean = { false }): Map<String, File> {
-        val placed = LinkedHashMap<String, File>()
-        val aside = ArrayList<Pair<File, File>>()
         try {
-            arrived.forEach { place(it, unfinishedSuffix, keepsItsName(it.target), placed, aside) }
+            arrived.forEach { place(it, unfinishedSuffix, keepsItsName(it.target)) }
         } catch (e: IOException) {
-            placed.values.forEach { it.delete() }
-            // no longer to delete: a file of this phone may take its name back
-            done()
-            aside.forEach { (here, name) -> here.renameTo(name) }
+            undo()
             throw e
         }
         return placed
     }
 
-    private fun place(a: Arrived, unfinishedSuffix: String, fixed: Boolean, placed: MutableMap<String, File>, aside: MutableList<Pair<File, File>>) {
+    /** Takes back what [settle] did: the files received go, those of this phone have their names again. */
+    fun undo() {
+        placed.values.forEach { it.delete() }
+        // no longer to delete: a file of this phone may take its name back
+        done()
+        aside.forEach { (here, name) -> here.renameTo(name) }
+    }
+
+    private fun place(a: Arrived, unfinishedSuffix: String, fixed: Boolean) {
         a.target.parentFile?.mkdirs()
         checkInside(a.target, a.base)
         val to = if (fixed) a.target else claim(a.target, unfinishedSuffix).also { placed[a.name] = it }
         // checked on the name really used too, once it exists
         checkInside(to, a.base)
         if (fixed) {
-            if (to.exists()) freeName(to).let {
-                move(to, it)
-                aside += it to to
+            if (to.exists()) {
+                val other = freeName(to)
+                move(to, other)
+                aside += other to to
             }
             note(to)
         }
@@ -102,7 +110,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
 
     /** The files placed belong to the downloads of this phone from now on. */
     fun done() {
-        marker.writeText(folders.values.joinToString("") { it.absolutePath + "\n" })
+        if (marker.isFile) marker.writeText(folders.values.joinToString("") { it.absolutePath + "\n" })
     }
 
     /** Deletes what still waits. */
@@ -117,11 +125,16 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
         /** Deletes what a passage left behind, here or before the app was killed. */
         @Synchronized fun clean(marker: File) {
             if (!marker.isFile) return
-            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filterNot { f ->
-                // a card taken out: later
-                f.parentFile?.exists() == true && (!f.exists() || (if (f.isDirectory) f.name.startsWith(FOLDER) && f.deleteRecursively() else f.delete()))
-            }
-            if (left.isEmpty()) marker.delete()
+            // what could not be deleted yet, a card taken out: later. The rest is forgotten: another file may take its name
+            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filter { it.parentFile?.exists() != true || !delete(it) }
+            if (left.isEmpty()) marker.delete() else marker.writeText(left.joinToString("") { it.absolutePath + "\n" })
+        }
+
+        /** True when nothing is left to do for [f]; a folder not made by [waiting] is never touched. */
+        private fun delete(f: File): Boolean = when {
+            !f.exists() -> true
+            !f.isDirectory -> f.delete()
+            else -> !f.name.startsWith(FOLDER) || f.deleteRecursively()
         }
 
         /**

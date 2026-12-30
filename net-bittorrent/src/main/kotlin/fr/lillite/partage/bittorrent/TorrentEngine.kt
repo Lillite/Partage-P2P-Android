@@ -3342,6 +3342,7 @@ class TorrentEngine(
     /** Starts now, outside the queue's limits. */
     fun forceStart(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
             if (startLater(id, AwayPause.FORCED)) return
             withHandle(id) {
@@ -3400,8 +3401,8 @@ class TorrentEngine(
         // its files put back by the user are looked for, nothing is downloaded: libtorrent only checks one that runs
         val look = id in withoutFiles
         if (clearError(id, h) && (stopped || look)) {
-            if (look) onlyChecked += id
             resume(id)
+            if (look) onlyChecked += id
         }
         h.swig().force_recheck()
     }
@@ -3607,6 +3608,7 @@ class TorrentEngine(
     // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
     override fun pause(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             backAgain -= id
             meta.update(id) { it.copy(paused = true, awayPause = AwayPause.NONE) }
             if (pauseAway(id, true)) return
@@ -3620,6 +3622,7 @@ class TorrentEngine(
 
     override fun resume(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
             if (startLater(id, AwayPause.QUEUED)) return
             handle(id)?.takeIf { clearError(id, it) }?.let {
