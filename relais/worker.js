@@ -23,7 +23,7 @@ export function nettoyer(texte) {
     .replace(/((?:pass(?:word)?|passkey|authkey|apikey|api_key|token|secret|torrent_pass|rsskey)["']?\s*[=:]\s*["']?)[^\s&"',;}]+/gi, "$1***")
     .replace(/magnet:\?[^\s"'<>]*/g, "magnet:?…")
     .replace(/ed2k:\/\/\|[^\s"'<>]*/gi, "ed2k://…")
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "email-?")
+    .replace(/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "email-?")
     .replace(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)/g, (m) => (m === "127.0.0.1" || m === "0.0.0.0" ? m : "IP-?"))
     .replace(IPV6, (m) => (estIpv6(m) ? "IP-?" : m))
     .replace(/(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])/g, "empreinte-?");
@@ -40,7 +40,9 @@ export function champ(texte) {
 }
 
 // Bloc de texte brut : sa clôture est plus longue que toute suite d'accents graves du contenu.
-export function bloc(texte) {
+// Une très longue suite est raccourcie : sa clôture ferait dépasser la taille d'un ticket.
+export function bloc(recu) {
+  const texte = recu.replace(/`{50,}/g, "`".repeat(50));
   const plus = (texte.match(/`+/g) || []).reduce((n, m) => Math.max(n, m.length), 2);
   const cloture = "`".repeat(plus + 1);
   return `${cloture}\n${texte}\n${cloture}`;
@@ -121,7 +123,7 @@ export async function traiter(request, env) {
 
   // Même signature : un commentaire sur le ticket existant (ouvert ou fermé), pas un nouveau ticket.
   const q = encodeURIComponent(`repo:${depot} label:rapport-auto in:body "${marque}"`);
-  const trouve = await github(env, `/search/issues?q=${q}&per_page=20`);
+  const trouve = await github(env, `/search/issues?q=${q}&per_page=100`);
   const existant = (trouve.items || []).find((t) => memeSignature(t, marque));
   if (existant) {
     await github(env, `/repos/${depot}/issues/${existant.number}/comments`, {

@@ -52,7 +52,7 @@ class ExternalCommands : BroadcastReceiver() {
                 Journal.i(TAG, "Commande « $command » : $result")
                 val state = state(app)
                 runCatching { pending.setResultData(result); pending.setResultExtras(state) }
-                context.sendBroadcast(Intent(ACTION_STATE).putExtras(state).putExtra("resultat", resultForAll(done)).putExtra("commande", command))
+                context.sendBroadcast(Intent(ACTION_STATE).putExtras(state).putExtra("resultat", resultForAll(done)).putExtra("commande", commandForAll(command)))
             } finally {
                 pending.finish()
             }
@@ -106,9 +106,13 @@ class ExternalCommands : BroadcastReceiver() {
         internal fun resultForAll(done: Result<String>): String =
             done.getOrElse { "erreur : " + (it.message.takeIf { _ -> it is Refused } ?: it.javaClass.simpleName) }
 
+        /** The command as every app may read it: a text that is none of ours stays with its sender. */
+        internal fun commandForAll(command: String): String = command.takeIf { it in COMMANDS } ?: "inconnue"
+
         const val ACTION = "fr.lillite.partage.COMMANDE"
         const val ACTION_STATE = "fr.lillite.partage.ETAT"
         private const val TAG = "Commande externe"
+        private val COMMANDS = setOf("pause", "reprise", "lien", "profil", "etat")
         private val LINKS = listOf("magnet:", "ed2k://")
 
         @Volatile private var lastRefusalLog = 0L

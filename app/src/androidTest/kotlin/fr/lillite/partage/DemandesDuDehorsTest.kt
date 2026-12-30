@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -86,6 +88,24 @@ class DemandesDuDehorsTest {
     }
 
     @Test
+    fun uneSaisieResteQuandSaDemandeChangePendantLeVerrou() {
+        ActivityScenario.launch<MainActivity>(lien().setData(Uri.parse(MAGNET))).use { ecran ->
+            attendre(ETIQUETTES)
+            compose.onNodeWithText(ETIQUETTES).performScrollTo().performTextInput("essai-saisie")
+            verrouillerAuRetour()
+            ecran.moveToState(Lifecycle.State.CREATED)
+            ecran.moveToState(Lifecycle.State.RESUMED)
+            attendre(VERROUILLEE)
+            ecran.onActivity { ViewModelProvider(it)[MainViewModel::class.java].setAddAnonymous(1) }
+            compose.waitForIdle()
+            deverrouiller()
+            compose.waitUntil(ATTENTE_MS) { fenetres() == 2 }
+            compose.onNodeWithText("essai-saisie").assertExists()
+            ecran.onActivity { ViewModelProvider(it)[MainViewModel::class.java].cancelAdd() }
+        }
+    }
+
+    @Test
     fun unLienRecuPendantLeVerrouAttendLeDeverrouillage() {
         verrouillerAuRetour()
         ActivityScenario.launch<MainActivity>(lien()).use {
@@ -147,16 +167,22 @@ class DemandesDuDehorsTest {
         }
         // et celui de l'icône n'a rien à demander
         prefs.update { it.copy(display = PERSO) }
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { ecran ->
+            var depart: Intent? = null
+            ecran.onActivity { depart = it.intent }
             ctx.startActivity(
                 Intent(ctx, BtShortcutActivity::class.java).setAction(BtShortcutActivity.ACTION_DISPLAY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             compose.waitUntil(ATTENTE_MS) { prefs.settings.value.display == DisplaySettings() }
+            // le test retrouve sa fenêtre par la demande qui l'a ouverte : la lui rendre
+            ecran.onActivity { it.intent = depart }
         }
     }
 
     private companion object {
         const val LIEN = "ed2k://|file|essai-partage.bin|1048576|0123456789ABCDEF0123456789ABCDEF|/"
+        const val MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=essai"
+        const val ETIQUETTES = "Étiquettes (séparées par des virgules)"
         const val AJOUTER = "Ajouter ce téléchargement ?"
         const val VERROUILLEE = "Partage P2P est verrouillée"
         const val AUTORITE = ".fichiers"

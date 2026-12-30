@@ -13,4 +13,10 @@ class ExternalCommandsTest {
         val inside = java.io.FileNotFoundException("/storage/emulated/0/Download/Vacances.mkv")
         assertEquals("erreur : FileNotFoundException", ExternalCommands.resultForAll(Result.failure(inside)))
     }
+
+    @Test
+    fun aTextThatIsNoCommandIsNotRepeated() {
+        assertEquals("lien", ExternalCommands.commandForAll("lien"))
+        assertEquals("inconnue", ExternalCommands.commandForAll("magnet:?xt=urn:btih:essai"))
+    }
 }

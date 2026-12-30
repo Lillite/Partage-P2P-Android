@@ -351,11 +351,11 @@ internal fun Root(vm: MainViewModel) {
         )
     }
     val addRequest by vm.addRequest.collectAsState()
-    if (started) heldWhileLocked(addRequest)?.let { AddTorrentScreen(vm, it) }
+    if (started) heldWhileLocked(addRequest) { it.token }?.let { AddTorrentScreen(vm, it) }
     val verify by vm.verify.collectAsState()
-    if (started) verify?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
+    if (started) heldWhileLocked(verify)?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(url, vm::verificationDone, vm::closeVerification) }
     val siteSettings by vm.siteSettings.collectAsState()
-    if (started) siteSettings?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
+    if (started) heldWhileLocked(siteSettings)?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
     val openChat by vm.openChat.collectAsState()
     if (started) openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
     val shareTo by vm.shareToFriend.collectAsState()

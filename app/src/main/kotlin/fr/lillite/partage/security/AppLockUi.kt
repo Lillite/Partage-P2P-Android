@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import fr.lillite.partage.R
 import fr.lillite.partage.core.security.AppLock
 import fr.lillite.partage.core.security.LockMode
@@ -153,7 +156,8 @@ fun LockGate(messages: Boolean, mode: LockMode = LocalLockMode.current, content:
 @Composable
 private fun CoverWindows() {
     val view = LocalView.current
-    DisposableEffect(view) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle) {
         val windows = CoveredWindows(view)
         // a window that opens takes the focus; the regular look covers one opened behind Android's own question
         val onFocus = ViewTreeObserver.OnWindowFocusChangeListener { windows.hide() }
@@ -164,8 +168,17 @@ private fun CoverWindows() {
             }
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(onFocus)
-        look.run()
+        // no regular look while the app is away
+        val onVisible = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> look.run()
+                Lifecycle.Event.ON_STOP -> view.removeCallbacks(look)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(onVisible)
         onDispose {
+            lifecycle.removeObserver(onVisible)
             view.removeCallbacks(look)
             view.viewTreeObserver.removeOnWindowFocusChangeListener(onFocus)
             windows.show()
@@ -178,14 +191,16 @@ private const val LOOK_MS = 250L
 /**
  * [value], what a window is asked to show; null while the whole app is locked, unless that window was
  * already open: a request that arrives meanwhile (link, shared file) waits, and opens once unlocked.
+ * [key] says which window it is, for a value that changes while its window is open.
  */
 @Composable
-fun <T : Any> heldWhileLocked(value: T?): T? {
+fun <T : Any> heldWhileLocked(value: T?, key: (T) -> Any = { it }): T? {
     val lockedNow by LockState.locked.collectAsState()
     val covered = lockedNow && AppLock.covers(LocalLockMode.current, messagesScreen = false)
-    var open by remember { mutableStateOf<T?>(null) }
-    SideEffect { if (!covered) open = value }
-    return value.takeIf { !covered || it == open }
+    val asked = value?.let(key)
+    var open by remember { mutableStateOf<Any?>(null) }
+    SideEffect { if (!covered) open = asked }
+    return value.takeIf { !covered || asked == open }
 }
 
 /** In place of a small window that shows friends or messages, while these are locked. */
@@ -193,6 +208,8 @@ fun <T : Any> heldWhileLocked(value: T?): T? {
 fun MessagesLockedDialog(close: () -> Unit) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    // as on the lock's own screen: a phone without any screen lock left has nothing to ask
+    LaunchedEffect(Unit) { if (lockUnavailable(context) != null) LockState.unlocked() }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(appText(R.string.em_emuleclientstab_messages_verrouilles)) },

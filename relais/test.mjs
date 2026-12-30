@@ -1,7 +1,7 @@
 // Tests du relais : node --test relais/test.mjs (sans dépendance).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { traiter, nettoyer, valider, couper } from "./worker.js";
+import { traiter, nettoyer, valider, couper, bloc } from "./worker.js";
 
 const bon = { v: 1, signature: "a1b2c3d4e5f6", title: "[rapport-auto] Plantage", kind: "plantage", category: "plantage", version: "1.0.0", device: "OnePlus X", android: "17", body: "pile de plantage assez longue" };
 
@@ -98,4 +98,15 @@ test("une signature citée dans un autre rapport n'attire pas les suivants", asy
   appels = faussesApi({ ...cite, body: "Type : plantage\nSignature : `sig-a1b2c3d4e5f6`\n\n```\nx\n```" });
   assert.equal((await traiter(requete(bon), env)).status, 200);
   assert.ok(appels.at(-1).url.endsWith("/issues/8/comments"));
+});
+
+test("un très long texte est nettoyé sans attendre, et reste dans la taille d'un ticket", () => {
+  const n = 1_000_000;
+  for (const motif of ["a", "a@a.", "1.1.", "a.b", "token ", "f:", "%"]) {
+    const avant = Date.now();
+    nettoyer(motif.repeat(n / motif.length));
+    assert.ok(Date.now() - avant < 2000, `${motif} : ${Date.now() - avant} ms`);
+  }
+  assert.equal(nettoyer(`${"x".repeat(80)}@exemple.fr`), "email-?");
+  assert.ok(bloc(couper("`".repeat(n))).length < 65_000);
 });
