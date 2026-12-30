@@ -102,7 +102,7 @@ jobs:
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
           # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || 'lot14')) || 'tout' }}
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || endsWith(github.head_ref, '-reseaux') && 'reseaux' || 'lot14')) || 'tout' }}
         run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --tests '*MesuresWebTorrentTest*' --tests '*MesuresReseauxTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()

@@ -17,11 +17,11 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Bench of the networks around BitTorrent (verification notebook of 30 Dec. 2026), on the real
  * Internet. Runs only from mesures-sources.yml (MESURES=1, MESURES_BANC=reseaux). The app's
- * default settings, nothing changed: it says what the app reaches today, not what it could.
+ * default settings, with one change: the built-in I2P router is turned on (it is off by default),
+ * so that I2P is measured too. It says what the app reaches today, not what it could.
  *
- * One engine for [minutes] minutes, with everything the app turns on by default: the libtorrent
- * DHT (IPv4 and IPv6), the Vuze DHT, the built-in I2P router with the I2P DHT and the I2P
- * trackers, WebTorrent, and a Tribler node. A few public, legal torrents (the WebTorrent demo
+ * One engine for [minutes] minutes: the libtorrent DHT (IPv4 and IPv6), the Vuze DHT, the built-in
+ * I2P router with the I2P DHT and the I2P trackers, WebTorrent, and a Tribler node. A few public, legal torrents (the WebTorrent demo
  * films, Creative Commons) as bare magnets. Sampled every 30 s; the table gives the value at 1, 5,
  * 10, 20 and [minutes] minutes, then the peers of each torrent by where they came from.
  */
@@ -93,14 +93,14 @@ class MesuresReseauxTest {
         fun addI2pSwarms(keep: Int): Map<String, String> {
             val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(Loopback, I2pConfig().httpProxyPort))
             val found = HashMap<String, FullScrape.Torrent>()
-            for (host in I2P_TRACKERS) {
-                for (path in listOf("/scrape", "/s")) {
-                    runCatching {
-                        val c = java.net.URI("http://$host$path").toURL().openConnection(proxy) as java.net.HttpURLConnection
-                        c.connectTimeout = 120_000
-                        c.readTimeout = 120_000
-                        c.inputStream.use { FullScrape.parse(it, 64L shl 20) { t -> found.merge(t.hash, t) { a, b -> if (a.seeds + a.peers >= b.seeds + b.peers) a else b } } }
-                    }
+            // the first full scrape that answers is enough: each try through I2P can take minutes
+            for (url in I2P_TRACKERS.flatMap { h -> listOf("http://$h/scrape", "http://$h/s") }) {
+                if (found.isNotEmpty()) break
+                runCatching {
+                    val c = java.net.URI(url).toURL().openConnection(proxy) as java.net.HttpURLConnection
+                    c.connectTimeout = 90_000
+                    c.readTimeout = 90_000
+                    c.inputStream.use { FullScrape.parse(it, 64L shl 20) { t -> found.merge(t.hash, t) { a, b -> if (a.seeds + a.peers >= b.seeds + b.peers) a else b } } }
                 }
             }
             val tr = I2P_TRACKERS.joinToString("") { "&tr=" + java.net.URLEncoder.encode("http://$it/a", "UTF-8") }
@@ -109,10 +109,18 @@ class MesuresReseauxTest {
             }
         }
 
+        /** [addI2pSwarms] on its own thread, so that sampling goes on while I2P answers; [ids] gets them. */
+        fun addI2pSwarmsLater(ids: MutableMap<String, String>) {
+            Thread({ runCatching { addI2pSwarms(5) }.onSuccess { synchronized(ids) { ids += it } } }, "mesure-i2p").apply {
+                isDaemon = true
+                start()
+            }
+        }
+
         override fun close() {
             runCatching { tribler.close() }
             runCatching { vuze.close() }
-            e.close()
+            runCatching { e.close() }
             runCatching { I2pRouter.stop() }
         }
     }
@@ -145,7 +153,7 @@ class MesuresReseauxTest {
         val hits = AtomicInteger()
         var i2pStart: String? = null
         try {
-            Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false)).use { r ->
+            Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true)).use { r ->
                 i2pStart = r.i2pStart
                 val ids = r.start(magnets).toMutableMap()
                 val t0 = System.currentTimeMillis()
@@ -158,7 +166,7 @@ class MesuresReseauxTest {
                     samples += x
                     if (!i2pAdded && (x.i2pReady || minute >= minutes / 2.0)) {
                         i2pAdded = true
-                        ids += runCatching { r.addI2pSwarms(5) }.getOrDefault(emptyMap())
+                        r.addI2pSwarmsLater(ids)
                     }
                     if (!searched && minute >= minutes / 2.0) {
                         searched = true
@@ -166,7 +174,7 @@ class MesuresReseauxTest {
                         runCatching { r.tribler.discovery.search("ubuntu") { _, list -> hits.addAndGet(list.size) } }
                     }
                 }
-                ids.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
+                synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
             }
         } finally {
             root.deleteRecursively()
@@ -199,7 +207,7 @@ class MesuresReseauxTest {
         for (m in listOf(1.0, 5.0, 10.0, 20.0, minutes.toDouble()).distinct().filter { it <= minutes }) {
             val x = samples.firstOrNull { it.minute >= m - 0.01 } ?: samples.lastOrNull() ?: continue
             appendLine(
-                "| ${"%.0f".format(m)} | ${x.dhtV4} | ${x.dhtV6} | ${x.dhtTotal} | ${x.vuze} | ${x.vuzePeers} | ${x.i2pRouters} | ${x.i2pTunnels} " +
+                "| ${"%.1f".format(x.minute)} | ${x.dhtV4} | ${x.dhtV6} | ${x.dhtTotal} | ${x.vuze} | ${x.vuzePeers} | ${x.i2pRouters} | ${x.i2pTunnels} " +
                     "| ${if (x.i2pReady) "oui" else "non"} | ${x.i2pDht} | ${x.i2pFound} | ${x.tribler} | ${x.triblerKnown} |",
             )
         }
