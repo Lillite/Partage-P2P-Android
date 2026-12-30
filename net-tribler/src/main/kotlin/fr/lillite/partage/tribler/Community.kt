@@ -108,7 +108,8 @@ abstract class Community(
         val signed = Packets.openSigned(packet) ?: run {
             // DG-67: py-ipv8's bootstrap servers still sign with an old M2Crypto key; their answer to our
             // request is read for the peers it introduces, and the server itself is never a peer of ours
-            val bootstrapAnswer = id == Discovery.INTRO_RESPONSE || id == Discovery.NEW_INTRO_RESPONSE
+            // only from an address we asked: the ECDSA check costs ten times an Ed25519 one
+            val bootstrapAnswer = (id == Discovery.INTRO_RESPONSE || id == Discovery.NEW_INTRO_RESPONSE) && pending.containsKey(source)
             if (bootstrapAnswer) Packets.openEcSigned(packet)?.let { onIntroResponse(source, null, it.body, id == Discovery.NEW_INTRO_RESPONSE) }
             return
         }

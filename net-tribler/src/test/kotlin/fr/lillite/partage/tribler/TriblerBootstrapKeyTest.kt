@@ -49,6 +49,9 @@ class TriblerBootstrapKeyTest {
         // a P-256 key: a curve py-ipv8 never makes
         val p256 = ECNamedDomainParameters(X9ObjectIdentifiers.prime256v1, org.bouncycastle.asn1.x9.ECNamedCurveTable.getByOID(X9ObjectIdentifiers.prime256v1))
         assertNull(Ipv8EcPublicKey.fromDer(der(generate(p256))))
+        // nor a larger binary curve of py-ipv8 (« high »): the servers use sect163k1, and sect571r1 costs 4 ms a check
+        val high = ECNamedDomainParameters(SECObjectIdentifiers.sect571r1, SECNamedCurves.getByOID(SECObjectIdentifiers.sect571r1))
+        assertNull(Ipv8EcPublicKey.fromDer(der(generate(high))))
         // and the Ed25519 keys of Tribler's users are not read as such
         assertNull(Ipv8EcPublicKey.fromDer(Ipv8PrivateKey.generate().public.bin))
     }
@@ -60,6 +63,10 @@ class TriblerBootstrapKeyTest {
                 val n = Ipv8Node(Ipv8PrivateKey.generate(), 0).apply { start() }
                 n.use {
                     val cd = ContentDiscovery(n, TriblerStore(10), bootstrap = { listOf(server.address) })
+                    // an answer from an address never asked is not even checked
+                    cd.onPacket(introduced.address, ecSigned(generate(SECT163K1), Discovery.introResponse(1, Discovery.IntroResponse(
+                        InetSocketAddress(InetAddress.getLoopbackAddress(), n.localPort), NO_ADDRESS, NO_ADDRESS, NO_ADDRESS, server.address, 1, false, false, false, false,
+                    ))))
                     cd.step()
                     val asked = server.receiveAll().single { Packets.msgId(it) == Discovery.INTRO_REQUEST }
                     val id = Discovery.readIntroRequest(Packets.openSigned(asked)!!.body, false).identifier

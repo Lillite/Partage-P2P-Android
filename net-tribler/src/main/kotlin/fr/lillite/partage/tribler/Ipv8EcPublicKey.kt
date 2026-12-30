@@ -35,14 +35,14 @@ class Ipv8EcPublicKey private constructor(private val key: ECPublicKeyParameters
     }
 
     companion object {
-        /** Longest key accepted: sect571 in DER is under 170 octets. */
-        const val MAX_BIN_LEN = 200
+        /** Longest key accepted: a sect163k1 key in DER is 66 octets. */
+        const val MAX_BIN_LEN = 80
 
-        /** py-ipv8's security levels (very-low, low, medium, high), the only curves accepted: no explicit parameters. */
-        private val CURVES: Set<ASN1ObjectIdentifier> = setOf(
-            SECObjectIdentifiers.sect163k1, SECObjectIdentifiers.sect233k1, SECObjectIdentifiers.sect409k1,
-            SECObjectIdentifiers.sect571k1, SECObjectIdentifiers.sect571r1,
-        )
+        /**
+         * The bootstrap servers' curve (« very-low »), the only one accepted: no explicit parameters, and
+         * a verification that stays cheap (about 0.5 ms, against 4 ms on sect571r1).
+         */
+        private val CURVES: Set<ASN1ObjectIdentifier> = setOf(SECObjectIdentifiers.sect163k1)
 
         /** The key of [bin], or null when it is not a public key on one of [CURVES]. */
         fun fromDer(bin: ByteArray): Ipv8EcPublicKey? {
