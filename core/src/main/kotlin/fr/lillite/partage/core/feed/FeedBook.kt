@@ -44,6 +44,7 @@ data class FeedSettings(
 /** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */
 class FeedBook(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
     /** False when the file was there but could not be read: nothing is written over it at start (declared before [settings], which load() sets it for). */
     private var loadedWell = true
 
