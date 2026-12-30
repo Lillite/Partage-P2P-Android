@@ -1,6 +1,6 @@
 # Famille OPT de docs/ORIGINES.md
 
-Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026), puis OPT-12 et OPT-13 (vitesse de réception, 26 déc. 2026) et OPT-14 (sockets WebRTC, 28 déc. 2026).
+Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026), puis OPT-12 et OPT-13 (vitesse de réception, 26 déc. 2026), OPT-14 (sockets WebRTC, 28 déc. 2026) et OPT-15 (réglages sans plafond caché, 30 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -18,3 +18,4 @@
 | OPT-12 |Limite d'envoi automatique : ne plus réduire l'envoi quand c'est la réception qui remplit la ligne (l'envoi baisse, le délai reste) | Nouveau (conçu pour Partage P2P) | — | — | — | DHT | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait, PR 364 (AutoUploadTest) : envoi gardé à 95 % au lieu de tomber à 16-24 Kio/s |
 | OPT-13 |Délais de connexion courts : un pair muet rend sa place en 6 s, 1,5 s pour le premier paquet uTP ; réglages enregistrés déplacés une fois ; départ jamais remis à zéro au-delà de 255 pairs | Nouveau (conçu pour Partage P2P) | — | — | — | uTP | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait, PR 364 (DelaisConnexionTest) : 400 sources et 1 000 pairs muets, 11,1 (120 s) et 12,9 (10 s) → 15,4 Mio/s |
 | OPT-14 |Offres WebRTC en attente bornées pour toute l'appli (1 024 au plus, un huitième des descripteurs si c'est moins) ; chaque torrent s'annonce toujours | Nouveau (conçu pour Partage P2P) | — | — | — | WebTorrent | net-bittorrent + libtorrent 2.1.3 (correctif 0018) | — | Réimplémentation | Fait, PR 375 (OffresWebRtcTest) : 60 torrents, 4 808 → 776 sockets à la fois |
+| OPT-15 |Réglages BitTorrent sans plafond caché : limites de débit jusqu'à 2 Gio/s (le champ s'arrêtait à 9 765 Kio/s), seuils de lenteur jusqu'à 100 000 Kio/s, pairs contactés au démarrage et file d'écriture bornés à ce que le moteur prend (255 et 2 047 Mio) | Nouveau (conçu pour Partage P2P) | — | — | — | — | net-bittorrent + libtorrent 2.1.3 | — | Réimplémentation | Fait (ReglagesVraisTest) |

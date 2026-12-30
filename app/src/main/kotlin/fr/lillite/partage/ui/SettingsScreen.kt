@@ -756,8 +756,8 @@ private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, clo
         )
         is SettingItem.Number -> {
             var text by remember { mutableStateOf((item.get(bt) / item.scale).toString()) }
-            val v = text.toIntOrNull()
-            val ok = v != null && v * item.scale in item.min..item.max
+            val v = text.toLongOrNull()?.let(item::stored)
+            val ok = v != null
             AlertDialog(
                 onDismissRequest = close,
                 title = { Text(item.label) },
@@ -773,7 +773,7 @@ private fun EditDialog(vm: MainViewModel, bt: BtSettings, item: SettingItem, clo
                         )
                     }
                 },
-                confirmButton = { TextButton({ vm.updateBt { item.set(it, v!! * item.scale) }; close() }, enabled = ok) { Text("OK") } },
+                confirmButton = { TextButton({ vm.updateBt { item.set(it, v!!) }; close() }, enabled = ok) { Text("OK") } },
                 dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
             )
         }

@@ -635,8 +635,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             // connections would cripple a phone), and its source limit is not taken:
                             // no setting may make a file or a source be missed
                             maxConnections = maxOf(st.maxConnections?.coerceIn(20, 10_000) ?: 0, e.maxConnections),
-                            halfOpen = maxOf(st.halfOpen?.coerceIn(5, 1_000) ?: 0, e.halfOpen),
-                            newConnectionsPer5s = maxOf(st.newConnectionsPer5s?.coerceIn(5, 1_000) ?: 0, e.newConnectionsPer5s),
+                            halfOpen = maxOf(st.halfOpen?.coerceIn(5, fr.lillite.partage.ed2k.Ed2kOptions.MAX_HALF_OPEN) ?: 0, e.halfOpen),
+                            newConnectionsPer5s = maxOf(st.newConnectionsPer5s?.coerceIn(5, fr.lillite.partage.ed2k.Ed2kOptions.MAX_CONNECTIONS_PER_SECOND * 5) ?: 0, e.newConnectionsPer5s),
                             maxSourcesPerFile = if (e.maxSourcesPerFile <= 0) 0 else maxOf(st.maxSourcesPerFile ?: 0, e.maxSourcesPerFile),
                             obfuscation = st.obfuscation ?: e.obfuscation,
                         ))
