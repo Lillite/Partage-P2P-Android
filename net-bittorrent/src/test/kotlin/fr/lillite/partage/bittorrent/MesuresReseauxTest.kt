@@ -40,10 +40,14 @@ class MesuresReseauxTest {
         val i2pFound: Int,
         val tribler: Int,
         val triblerKnown: Int,
+        /** Raw counters that explain a zero: Tribler packets, I2P router state and traffic. */
+        val why: String = "",
     )
 
     /** Everything one run starts, stopped by [close]. */
     private class Run(val root: File, val s: BtSettings) : AutoCloseable {
+        /** What the Vuze DHT says (its first lines), to explain a zero. */
+        val notes = ArrayList<String>()
         val i2pStart: String? = runCatching {
             I2pRouter.start(
                 File(root, "i2p").apply { mkdirs() },
@@ -58,6 +62,7 @@ class MesuresReseauxTest {
             torrents = { e.vuzeTorrents() },
             ourValue = { e.listenPort().takeIf { it > 0 }?.let { VuzePeers.encode(it, it, vuzePort, false) } },
             onPeers = { id, peers -> peers.forEach { p -> runCatching { e.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+            log = { line -> synchronized(notes) { if (notes.size < MAX_NOTES) notes += line } },
         )
         val tribler = TriblerNode(Ipv8PrivateKey.generate(), maxPeers = s.triblerMaxPeers)
 
@@ -82,6 +87,9 @@ class MesuresReseauxTest {
                 minute, nodesOf(false), nodesOf(true), runCatching { e.dhtNodeCount().toLong() }.getOrDefault(0L), vs.contacts, vs.peersFound,
                 st?.knownRouters ?: 0, "${st?.inboundTunnels ?: 0}/${st?.outboundTunnels ?: 0}", st?.ready == true,
                 i2pDht.nodes, i2pDht.peersFound, ts.peers, ts.known,
+                "Tribler reçus/envoyés ${ts.received}/${ts.sent} · I2P réseau ${st?.networkOk} erreur ${st?.error} " +
+                    "v4 ${st?.statusV4} reçus/envoyés ${st?.received}/${st?.sent} SAM ${st?.samReady} · Vuze ${vs.running} " +
+                    "reçus/envoyés ${vs.received}/${vs.sent} · graines Vuze ${runCatching { VuzeService.defaultSeeds().size }.getOrDefault(-1)}",
             )
         }
 
@@ -126,6 +134,7 @@ class MesuresReseauxTest {
     }
 
     private companion object {
+        const val MAX_NOTES = 30
         val Loopback: InetAddress = InetAddress.getByName("127.0.0.1")
 
         /** I2P's open trackers, as i2psnark ships them (SnarkManager.DEFAULT_TRACKERS). */
@@ -152,6 +161,7 @@ class MesuresReseauxTest {
         val trackers = ArrayList<String>()
         val hits = AtomicInteger()
         var i2pStart: String? = null
+        var notes: List<String> = emptyList()
         try {
             Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true)).use { r ->
                 i2pStart = r.i2pStart
@@ -175,18 +185,24 @@ class MesuresReseauxTest {
                     }
                 }
                 synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
+                notes = synchronized(r.notes) { r.notes.toList() }
             }
         } finally {
             root.deleteRecursively()
         }
-        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get())
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + buildString {
+            appendLine()
+            appendLine("Compteurs bruts (dernier relevé) : ${samples.lastOrNull()?.why.orEmpty()}")
+            appendLine()
+            notes.forEach { appendLine("- DHT Vuze : $it") }
+        }
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
     }
 
     private fun collect(name: String, d: BtDetail, peers: MutableMap<String, Map<String, Int>>, trackers: MutableList<String>) {
-        val bySource = d.peers.groupingBy { p -> if (p.connection.contains("WebRTC", ignoreCase = true)) "WebRTC" else p.source }.eachCount()
+        val bySource = d.peers.groupingBy { p -> if (p.connection.startsWith(PeerFlags.WEBTORRENT)) "WebRTC" else p.source }.eachCount()
         peers[name] = bySource + ("connus (candidats)" to d.connectCandidates)
         d.trackers.filter { it.url.contains(".i2p") || it.url.startsWith("ws") }.forEach { t ->
             val msg = t.message.take(60).replace('|', '/')
