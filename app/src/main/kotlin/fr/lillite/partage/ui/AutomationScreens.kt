@@ -805,6 +805,7 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { c ->
                 val w = android.webkit.WebView(c)
+                w.readableByServices()
                 // The other device's web interface is a script page: it needs JavaScript. Only local
                 // addresses are loaded (checked again on every navigation), no file access.
                 // Explicit setter calls (CodeQL does not follow Kotlin property syntax on WebSettings).

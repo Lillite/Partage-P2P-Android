@@ -1,0 +1,4 @@
+## 2026-12-31
+# The app's web pages can be read aloud
+- Select to Speak and Android's other reading services now reach the text of the web pages opened in the app: signing in to a site, anti-robot check, another device's interface
+- The characters of a password field are never given to these services

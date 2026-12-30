@@ -94,6 +94,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                     modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     factory = { ctx ->
                         val view = WebView(ctx)
+                        view.readableByServices()
                         // Settings set on the view itself, by explicit calls, so that code analysis follows them.
                         view.getSettings().setAllowContentAccess(false)
                         view.getSettings().setAllowFileAccess(false)
