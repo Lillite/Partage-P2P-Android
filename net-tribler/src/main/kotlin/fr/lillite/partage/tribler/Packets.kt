@@ -46,6 +46,21 @@ object Packets {
         return Signed(key, WireReader(packet, bodyStart, sigStart))
     }
 
+    /** DG-68: a message signed with an old M2Crypto key ([Ipv8EcPublicKey]), once its signature is checked. */
+    class EcSigned(val sender: Ipv8EcPublicKey, val body: WireReader)
+
+    /** DG-68: opens a message signed with an old M2Crypto key (py-ipv8's bootstrap servers); null otherwise. */
+    fun openEcSigned(packet: ByteArray): EcSigned? {
+        val r = WireReader(packet, HEADER_LEN)
+        val keyBin = runCatching { r.varlenH() }.getOrNull() ?: return null
+        val key = Ipv8EcPublicKey.fromDer(keyBin) ?: return null
+        val bodyStart = r.pos
+        val sigStart = packet.size - key.signatureLen
+        if (sigStart < bodyStart) return null
+        if (!key.verify(packet, packet.copyOfRange(sigStart, packet.size), 0, sigStart)) return null
+        return EcSigned(key, WireReader(packet, bodyStart, sigStart))
+    }
+
     fun msgId(packet: ByteArray): Int = packet[PREFIX_LEN].toInt() and 0xFF
 
     fun hasPrefix(packet: ByteArray, prefix: ByteArray): Boolean {

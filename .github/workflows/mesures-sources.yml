@@ -40,7 +40,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92, reseaux]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -51,6 +51,7 @@ on:
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresActifsTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresComptageTest.kt'
       - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresWebTorrentTest.kt'
+      - 'net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/MesuresReseauxTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresEmuleTest.kt'
       - 'net-ed2k/src/test/kotlin/fr/lillite/partage/ed2k/MesuresRechercheEmuleTest.kt'
       - 'app/src/androidTest/kotlin/fr/lillite/partage/MesuresActifsEmulateurTest.kt'
@@ -101,8 +102,8 @@ jobs:
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
           # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
-          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || 'lot14')) || 'tout' }}
-        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --tests '*MesuresWebTorrentTest*' --rerun --no-build-cache
+          MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || endsWith(github.head_ref, '-reseaux') && 'reseaux' || 'lot14')) || 'tout' }}
+        run: ./gradlew :net-bittorrent:testDebugUnitTest --tests '*MesuresDhtTest*' --tests '*MesuresActifsTest*' --tests '*MesuresComptageTest*' --tests '*MesuresWebTorrentTest*' --tests '*MesuresReseauxTest*' --rerun --no-build-cache
       - name: Résultats
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

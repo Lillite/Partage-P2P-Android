@@ -1,0 +1,5 @@
+## 2026-12-30
+# Tribler trouve enfin ses pairs, trackers I2P mieux suivis
+- Tribler : les réponses des serveurs d'amorçage sont maintenant lues, alors qu'elles étaient refusées ; l'appli trouve des pairs Tribler dès la première minute et la recherche Tribler donne des résultats
+- I2P : un tracker UDP d'I2P n'est plus mis de côté pendant 6 heures à tort, et le journal ne le signale plus comme une erreur
+- DHT I2P : une écoute en panne attend avant de réessayer, au lieu d'occuper le processeur

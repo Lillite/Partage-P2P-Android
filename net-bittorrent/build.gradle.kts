@@ -36,6 +36,8 @@ android.testOptions.unitTests.all {
     it.systemProperty("libtorrent4j.jni.path", desktopNative.absolutePath)
     it.systemProperty("i2psnark.classes", rootProject.file("build/i2psnark/classes").absolutePath)
     it.systemProperty("biglybt.classes", rootProject.file("build/biglybt/classes").absolutePath)
+    // Bench of the networks (MesuresReseauxTest): the built-in I2P router, built beside libtorrent4j.so
+    it.systemProperty("i2pd4j.jni.path", desktopNative.parentFile.resolve("libi2pd4j.so").absolutePath)
     it.systemProperty("qbtapi.python", rootProject.file("build/qbittorrent-api/venv/bin/python").absolutePath)
     // LH-14 (AnonymousDownloadTest): Tribler's tunnel engine (libpartagetunnels.so, beside libtorrent4j.so)
     // and the three py-ipv8 tunnel nodes that net-tribler/interop/tunnels.sh prepares
@@ -80,6 +82,8 @@ dependencies {
     testImplementation(project(":net-tribler"))
     // i2psnark's DHT, compiled by interop/i2psnark.sh, runs on I2P's core library
     testImplementation(libs.i2p.core)
+    // Bench of the networks (MesuresReseauxTest) starts the app's own I2P router
+    testImplementation(project(":net-i2p"))
 }
 
 // Un test en échec est relancé jusqu'à 2 fois, seulement pour le diagnostic : le rapport dit s'il

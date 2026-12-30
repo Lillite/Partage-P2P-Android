@@ -1,0 +1,5 @@
+## 2026-12-30
+# Tribler finally finds its peers, I2P trackers better followed
+- Tribler: the answers of the bootstrap servers are now read, where they were refused; the app finds Tribler peers within the first minute and Tribler search gives results
+- I2P: an I2P UDP tracker is no longer set aside for 6 hours by mistake, and the log no longer reports it as an error
+- I2P DHT: a failing listener waits before trying again, instead of keeping the processor busy
