@@ -5,6 +5,7 @@ import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.Loopback
+import fr.lillite.partage.core.net.WhileOpen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +65,8 @@ class SamUdpLink(
             val buf = ByteArray(65_536)
             while (isActive && !queryIn.isClosed) {
                 val p = DatagramPacket(buf, buf.size)
-                runCatching { queryIn.receive(p) }.onFailure { if (queryIn.isClosed) return@launch else return@onFailure }.getOrNull() ?: continue
+                // a lasting failure waits before the next try, instead of holding a core
+                WhileOpen.next("DHT I2P (requêtes)", { queryIn.isClosed }) { queryIn.receive(p) } ?: return@launch
                 parseSigned(buf.copyOf(p.length))?.let { (d, port, data) -> runCatching { onSigned(d, port, data) } }
             }
         },
@@ -72,7 +74,8 @@ class SamUdpLink(
             val buf = ByteArray(65_536)
             while (isActive && !replyIn.isClosed) {
                 val p = DatagramPacket(buf, buf.size)
-                runCatching { replyIn.receive(p) }.onFailure { if (replyIn.isClosed) return@launch else return@onFailure }.getOrNull() ?: continue
+                // a lasting failure waits before the next try, instead of holding a core
+                WhileOpen.next("DHT I2P (réponses)", { replyIn.isClosed }) { replyIn.receive(p) } ?: return@launch
                 runCatching { onRaw(buf.copyOf(p.length)) }
             }
         },
@@ -80,7 +83,8 @@ class SamUdpLink(
             val buf = ByteArray(65_536)
             while (isActive && !trackerIn.isClosed) {
                 val p = DatagramPacket(buf, buf.size)
-                runCatching { trackerIn.receive(p) }.onFailure { if (trackerIn.isClosed) return@launch else return@onFailure }.getOrNull() ?: continue
+                // a lasting failure waits before the next try, instead of holding a core
+                WhileOpen.next("Trackers UDP d'I2P", { trackerIn.isClosed }) { trackerIn.receive(p) } ?: return@launch
                 // tracker replies start with the action (0..3, big endian); a signed datagram
                 // starts with the sender's base64 destination
                 if (p.length >= 8 && buf[0] == 0.toByte()) runCatching { onTrackerRaw(buf.copyOf(p.length)) }

@@ -18,8 +18,8 @@ class EcoutesDurablesTest {
         assertEquals(emptyList<String>(), accueils.filterNot { "WhileOpen.next(" in it })
     }
 
-    // une question, une réponse, avec un délai ; I2pDhtService essaie déjà de nouveau tant que son port est ouvert
-    private val questions = setOf("Ssdp.kt", "TrackerProbe.kt", "UdpScrape.kt", "BtSecurity.kt", "NatKind.kt", "AniDb.kt", "I2pDhtService.kt")
+    // une question, une réponse, avec un délai
+    private val questions = setOf("Ssdp.kt", "TrackerProbe.kt", "UdpScrape.kt", "BtSecurity.kt", "NatKind.kt", "AniDb.kt")
 
     @Test
     fun chaqueReceptionDePaquetsReprendApresUnePanne() {
