@@ -1,0 +1,6 @@
+## 2026-12-30
+# Premier lancement et accessibilité
+- À la première ouverture, les réseaux démarrent dès que l'assistant se ferme, même avec « Passer »
+- Android demande ses autorisations après l'assistant, et non plus par-dessus l'écran de bienvenue
+- La lecture d'écran (TalkBack) dit le nom de chaque interrupteur, et retrouve les commandes du lecteur vidéo
+- Planificateur BitTorrent : une plage d'heures se règle aussi sans viser les petites cases de la grille

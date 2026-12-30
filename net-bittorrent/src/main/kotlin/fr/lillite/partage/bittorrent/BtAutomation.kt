@@ -44,6 +44,28 @@ data class WeekGrid(
         return copy(cells = String(c))
     }
 
+    /**
+     * AL-9: [action] from [from] h to [to] h (1 to 24) on [days]. An end at or before the start is
+     * the next day's: « 22 h to 6 h » on Friday also sets Saturday from 0 h to 6 h.
+     */
+    fun range(days: Collection<Int>, from: Int, to: Int, action: GridAction): WeekGrid =
+        if (to > from) with(days, (from until to).toList(), action)
+        else with(days, (from..23).toList(), action).with(days.map { it % 7 + 1 }, (0 until to).toList(), action)
+
+    /** AL-9: one stretch of a day with the same action, [to] excluded (24 = midnight). */
+    data class Run(val from: Int, val to: Int, val action: GridAction)
+
+    /** AL-9: the day [day] as stretches, to write it out in words. */
+    fun runs(day: Int): List<Run> {
+        val out = mutableListOf<Run>()
+        for (h in 0..23) {
+            val a = at(day, h)
+            val last = out.lastOrNull()
+            if (last?.action == a) out[out.lastIndex] = last.copy(to = h + 1) else out += Run(h, h + 1, a)
+        }
+        return out
+    }
+
     private fun normalized(): String = cells.padEnd(HOURS, 'F').take(HOURS)
 
     companion object {

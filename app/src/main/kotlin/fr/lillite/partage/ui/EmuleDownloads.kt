@@ -65,6 +65,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -361,8 +367,8 @@ private fun DeleteDialog(count: Int, onConfirm: (Boolean) -> Unit, onClose: () -
         onDismissRequest = onClose,
         title = { Text(if (count > 1) appText(R.string.em_emuledownloads_retirer_telechargements, count) else appText(R.string.em_emuledownloads_retirer_telechargement)) },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(files, { files = it })
+            Row(Modifier.checkRow(files) { files = it }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(files, null, RowControl)
                 Text(appText(R.string.em_emuledownloads_supprimer_aussi_fichiers))
             }
         },
@@ -380,8 +386,8 @@ private fun CategoryPicker(categories: List<Ed2kCategory>, current: Int?, onPick
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 categories.forEach { c ->
-                    Row(Modifier.fillMaxWidth().clickable { onPick(c.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(current == c.id, { onPick(c.id) })
+                    Row(Modifier.fillMaxWidth().radioRow(current == c.id) { onPick(c.id) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(current == c.id, null, RowControl)
                         Text(if (c.id == 0) appText(R.string.em_emuledownloads_aucune_tous) else c.name)
                     }
                 }
@@ -488,28 +494,28 @@ private fun AddEd2kDialog(vm: MainViewModel, categories: List<Ed2kCategory>, onC
                         TextButton({ vm.removePreset(n); presetName = null }) { Text(appText(R.string.em_emuledownloads_supprimer_prereglage, n)) }
                     }
                     Text(appText(R.string.em_emuledownloads_categorie2), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth().clickable { category = null }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(category == null, { category = null }); Text(appText(R.string.em_emuledownloads_automatique_regles_categories))
+                    Row(Modifier.fillMaxWidth().radioRow(category == null) { category = null }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(category == null, null, RowControl); Text(appText(R.string.em_emuledownloads_automatique_regles_categories))
                     }
                     categories.forEach { c ->
-                        Row(Modifier.fillMaxWidth().clickable { category = c.id }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(category == c.id, { category = c.id }); Text(if (c.id == 0) appText(R.string.em_emuledownloads_aucune) else c.name)
+                        Row(Modifier.fillMaxWidth().radioRow(category == c.id) { category = c.id }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(category == c.id, null, RowControl); Text(if (c.id == 0) appText(R.string.em_emuledownloads_aucune) else c.name)
                         }
                     }
                     Text(appText(R.string.em_emuledownloads_priorite), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth().clickable { priority = null }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(priority == null, { priority = null }); Text(appText(R.string.em_emuledownloads_automatique_haute_rare))
+                    Row(Modifier.fillMaxWidth().radioRow(priority == null) { priority = null }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(priority == null, null, RowControl); Text(appText(R.string.em_emuledownloads_automatique_haute_rare))
                     }
                     Ed2kPriority.entries.reversed().forEach { p ->
-                        Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(priority == p, { priority = p }); Text(p.label)
+                        Row(Modifier.fillMaxWidth().radioRow(priority == p) { priority = p }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(priority == p, null, RowControl); Text(p.label)
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(paused, { paused = it }); Text(appText(R.string.em_emuledownloads_ajouter_pause))
+                    Row(Modifier.fillMaxWidth().checkRow(paused) { paused = it }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(paused, null, RowControl); Text(appText(R.string.em_emuledownloads_ajouter_pause))
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(sequential, { sequential = it })
+                    Row(Modifier.fillMaxWidth().checkRow(sequential) { sequential = it }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(sequential, null, RowControl)
                         Column {
                             Text(appText(R.string.em_emuledownloads_telecharger_ordre))
                             Text(appText(R.string.em_emuledownloads_lire_video_pendant), style = MaterialTheme.typography.bodySmall)
@@ -629,8 +635,8 @@ fun Ed2kDetailScreen(vm: MainViewModel, id: String, inline: Boolean = false, onC
                 onDismissRequest = { dialog = null },
                 title = { Text(appText(R.string.em_emuledownloads_retirer_telechargement)) },
                 text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(files, { files = it }); Text(appText(R.string.em_emuledownloads_supprimer_aussi_fichier))
+                    Row(Modifier.checkRow(files) { files = it }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(files, null, RowControl); Text(appText(R.string.em_emuledownloads_supprimer_aussi_fichier))
                     }
                 },
                 confirmButton = { TextButton({ vm.ed2kRemove(listOf(id), files); dialog = null; onClose() }) { Text(appText(R.string.em_emuledownloads_retirer)) } },
@@ -706,13 +712,13 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
         }
         if (!d.finished) {
             Text(appText(R.string.em_emuledownloads_priorite), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().clickable { vm.ed2kPriority(listOf(d.id), null) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(d.autoPriority, { vm.ed2kPriority(listOf(d.id), null) })
+            Row(Modifier.fillMaxWidth().radioRow(d.autoPriority) { vm.ed2kPriority(listOf(d.id), null) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(d.autoPriority, null, RowControl)
                 Text(appText(R.string.em_emuledownloads_automatique) + if (d.autoPriority) appText(R.string.em_emuledownloads_moment, d.effectivePriority.label.lowercase()) else "")
             }
             Ed2kPriority.entries.reversed().forEach { p ->
-                Row(Modifier.fillMaxWidth().clickable { vm.ed2kPriority(listOf(d.id), p) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(!d.autoPriority && d.priority == p, { vm.ed2kPriority(listOf(d.id), p) }); Text(p.label)
+                Row(Modifier.fillMaxWidth().radioRow(!d.autoPriority && d.priority == p) { vm.ed2kPriority(listOf(d.id), p) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(!d.autoPriority && d.priority == p, null, RowControl); Text(p.label)
                 }
             }
             Text(appText(R.string.em_emuledownloads_ordre_parties), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
@@ -920,7 +926,10 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
 private fun SourceGraph(points: List<fr.lillite.partage.ed2k.GraphPoint>, modifier: Modifier) {
     val speed = MaterialTheme.colorScheme.primary
     val count = MaterialTheme.colorScheme.tertiary
-    androidx.compose.foundation.Canvas(modifier) {
+    // AL-11: the curves in one sentence
+    val last = points.last()
+    val spoken = appText(R.string.al_graphique_sources, last.sources, points.maxOf { it.sources }, Format.rate(last.rate), Format.rate(points.maxOf { it.rate }))
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = spoken }) {
         val maxRate = (points.maxOf { it.rate }).coerceAtLeast(1)
         val maxSrc = (points.maxOf { it.sources }).coerceAtLeast(1)
         val step = size.width / (points.size - 1).coerceAtLeast(1)
@@ -1194,6 +1203,12 @@ private fun HistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
 
 private val CATEGORY_COLORS = listOf(0xFF607D8B, 0xFF1565C0, 0xFF2E7D32, 0xFFC62828, 0xFF6A1B9A, 0xFFEF6C00, 0xFF00838F, 0xFF4E342E)
 
+/** AL-10: the name of each colour of [CATEGORY_COLORS], in the same order. */
+private val CATEGORY_COLOR_NAMES = listOf(
+    R.string.al_couleur_gris, R.string.al_couleur_bleu, R.string.al_couleur_vert, R.string.al_couleur_rouge,
+    R.string.al_couleur_violet, R.string.al_couleur_orange, R.string.al_couleur_turquoise, R.string.al_couleur_marron,
+)
+
 @Composable
 private fun CategoriesScreen(vm: MainViewModel, onClose: () -> Unit) {
     val categories by vm.ed2kCategories.collectAsState()
@@ -1254,17 +1269,27 @@ private fun CategoryEditor(vm: MainViewModel, c: Ed2kCategory, onClose: () -> Un
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.em_emuledownloads_mots_nom)) }, singleLine = true)
                 Text(appText(R.string.em_emuledownloads_couleur), Modifier.padding(top = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CATEGORY_COLORS.forEach { k ->
+                    CATEGORY_COLORS.forEachIndexed { i, k ->
+                        // AL-10: its name and whether it is the chosen one, for TalkBack
+                        val name = appText(CATEGORY_COLOR_NAMES[i])
                         Box(
-                            Modifier.width(28.dp).height(28.dp).background(Color(k)).clickable { color = k },
+                            Modifier.width(28.dp).height(28.dp).background(Color(k)).radioRow(k == color) { color = k }.clearAndSetSemantics {
+                                contentDescription = name
+                                role = Role.RadioButton
+                                selected = k == color
+                                onClick {
+                                    color = k
+                                    true
+                                }
+                            },
                             contentAlignment = Alignment.Center,
                         ) { if (k == color) Text("✓", color = Color.White) }
                     }
                 }
                 Text(appText(R.string.em_emuledownloads_priorite_nouveaux_telechargements), Modifier.padding(top = 8.dp))
                 (listOf<Ed2kPriority?>(null) + Ed2kPriority.entries.reversed()).forEach { p ->
-                    Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(priority == p, { priority = p }); Text(p?.label ?: appText(R.string.em_emuledownloads_habituelle))
+                    Row(Modifier.fillMaxWidth().radioRow(priority == p) { priority = p }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(priority == p, null, RowControl); Text(p?.label ?: appText(R.string.em_emuledownloads_habituelle))
                     }
                 }
             }

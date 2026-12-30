@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -223,10 +224,13 @@ private fun HealthLine(l: HealthCenter.Line, open: (String?) -> Unit) {
 }
 
 @Composable
-private fun lightColor(l: Light): Color = when (l) {
-    Light.GREEN -> Color(0xFF2E7D32)
-    Light.ORANGE -> Color(0xFFE65100)
-    Light.RED -> MaterialTheme.colorScheme.error
+private fun lightColor(l: Light): Color = healthColor(l, MaterialTheme.colorScheme.background.luminance() < 0.5f) ?: MaterialTheme.colorScheme.error
+
+/** AL-7: one shade per theme, so that the word stays readable (contrast of 4.5 or more); null = the theme's error colour. */
+internal fun healthColor(l: Light, dark: Boolean): Color? = when (l) {
+    Light.GREEN -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
+    Light.ORANGE -> if (dark) Color(0xFFFFB74D) else Color(0xFF8A5300)
+    Light.RED -> null
 }
 
 /** OA-51: what « Tout réparer » will do, shown first; nothing runs before « Réparer ». */

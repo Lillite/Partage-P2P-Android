@@ -272,9 +272,9 @@ private fun RecentSearches(vm: MainViewModel, recent: List<String>, off: Boolean
             }
             recent.forEach { r -> Text(r, Modifier.fillMaxWidth().clickable { pick(r) }.padding(horizontal = 16.dp, vertical = 10.dp)) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().switchRow(!off) { vm.setFindRecentOff(!it) }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("partout-garder-recentes"), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.find_recent_keep), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            Switch(!off, { vm.setFindRecentOff(!it) }, Modifier.testTag("partout-garder-recentes"))
+            Switch(!off, null, RowControl)
         }
     }
 }

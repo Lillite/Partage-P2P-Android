@@ -1,8 +1,6 @@
 package fr.lillite.partage
 
-import android.Manifest
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -98,19 +96,21 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** The screen itself, measured as one step of the start (cahier PF-H4). */
     private fun create(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
-        val wanted = buildList {
-            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (LocalNetwork.required()) add(LocalNetwork.PERMISSION)
-            // Android 9 and 10: writing to the public Download folder needs this permission
-            if (Build.VERSION.SDK_INT < 30) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         // After a rotation or a theme change: no second permission prompt, and the same link is not handled twice.
         if (savedInstanceState == null) {
-            if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
+            // AL-2: at first launch, the assistant explains them first; they are asked when it closes
+            if (vm.settings.value.onboardingDone) LaunchPermissions.ask(this, permissions, vm.permissionsAnswered)
             handle(intent)
         }
         setContent {
             val prefs by vm.settings.collectAsState()
+            val ask by vm.askPermissions.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(ask) {
+                if (ask) {
+                    vm.askPermissions.value = false
+                    LaunchPermissions.ask(this@MainActivity, permissions, vm.permissionsAnswered)
+                }
+            }
             // CF-79: screenshots and the recent apps' preview, as chosen
             androidx.compose.runtime.LaunchedEffect(prefs.secureScreen) { fr.lillite.partage.security.applySecureScreen(this@MainActivity, prefs.secureScreen) }
             val lockMode = fr.lillite.partage.core.security.LockMode.of(prefs.appLock)

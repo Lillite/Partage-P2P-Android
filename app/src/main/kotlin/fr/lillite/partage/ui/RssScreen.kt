@@ -96,14 +96,14 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Switch(f.enabled, { v -> edit(f) { it.copy(enabled = v) } })
+                Switch(f.enabled, { v -> edit(f) { it.copy(enabled = v) } }, Modifier.named(f.name))
                 IconButton({ vm.rss.setFeeds(vm.rss.feeds.filter { it.url != f.url }); changed() }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
             }
             if (open == f.url) {
                 Column(Modifier.padding(start = 28.dp, end = 16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.switchRow(auto) { v -> edit(f) { it.copy(autoDownload = v) } }, verticalAlignment = Alignment.CenterVertically) {
                         Text(appText(R.string.flux_rss_regles_peuvent_telecharger), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Switch(auto, { v -> edit(f) { it.copy(autoDownload = v) } })
+                        Switch(auto, null, RowControl)
                     }
                     if (private) {
                         Text(
@@ -111,9 +111,9 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
                             else appText(R.string.flux_rss_lecture_seule_vois),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.switchRow(f.background) { v -> edit(f) { it.copy(background = v) } }, verticalAlignment = Alignment.CenterVertically) {
                             Text(appText(R.string.flux_rss_relever_aussi_quand), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Switch(f.background, { v -> edit(f) { it.copy(background = v) } })
+                            Switch(f.background, null, RowControl)
                         }
                     }
                     if (!vm.rss.hasAddress(f)) {
@@ -162,9 +162,9 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
                     OutlinedTextField(url, { url = it.trim(); if (!touched) privateFeed = RssAutomation.looksPrivate(url) }, label = { Text(appText(R.string.flux_rss_adresse_https)) }, singleLine = true)
                     OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.flux_rss_nom)) }, singleLine = true)
                     OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, label = { Text(appText(R.string.flux_rss_actualiser_toutes_minutes)) }, singleLine = true)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.checkRow(privateFeed || RssAutomation.looksPrivate(url), enabled = !RssAutomation.looksPrivate(url)) { privateFeed = it; touched = true }, verticalAlignment = Alignment.CenterVertically) {
                         // An address with a key in it is always treated as private.
-                        Checkbox(privateFeed || RssAutomation.looksPrivate(url), { privateFeed = it; touched = true }, enabled = !RssAutomation.looksPrivate(url))
+                        Checkbox(privateFeed || RssAutomation.looksPrivate(url), null, RowControl, enabled = !RssAutomation.looksPrivate(url))
                         Text(appText(R.string.flux_rss_flux_personnel_tracker))
                     }
                     Text(
@@ -225,7 +225,7 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Switch(r.enabled, { v -> vm.rss.setRules(vm.rss.rules.map { if (it.name == r.name) it.copy(enabled = v) else it }); changed() })
+                Switch(r.enabled, { v -> vm.rss.setRules(vm.rss.rules.map { if (it.name == r.name) it.copy(enabled = v) else it }); changed() }, Modifier.named(r.name))
             }
             HorizontalDivider()
         }
@@ -241,16 +241,16 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
                     OutlinedTextField(r.name, { r = r.copy(name = it) }, label = { Text(appText(R.string.flux_rss_nom)) }, singleLine = true, enabled = isNew)
                     OutlinedTextField(r.mustContain, { r = r.copy(mustContain = it) }, label = { Text(appText(R.string.flux_rss_doit_contenir_mots)) })
                     OutlinedTextField(r.mustNotContain, { r = r.copy(mustNotContain = it) }, label = { Text(appText(R.string.flux_rss_ne_doit_pas_contenir)) })
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.regex, { r = r.copy(regex = it) }); Text(appText(R.string.flux_rss_expressions_regulieres)) }
+                    Row(Modifier.checkRow(r.regex) { r = r.copy(regex = it) }, verticalAlignment = Alignment.CenterVertically) { Checkbox(r.regex, null, RowControl); Text(appText(R.string.flux_rss_expressions_regulieres)) }
                     OutlinedTextField(r.episodeFilter, { r = r.copy(episodeFilter = it) }, label = { Text(appText(R.string.flux_rss_episodes2)) })
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.smartEpisodes, { r = r.copy(smartEpisodes = it) }); Text(appText(R.string.flux_rss_chaque_episode_seule)) }
+                    Row(Modifier.checkRow(r.smartEpisodes) { r = r.copy(smartEpisodes = it) }, verticalAlignment = Alignment.CenterVertically) { Checkbox(r.smartEpisodes, null, RowControl); Text(appText(R.string.flux_rss_chaque_episode_seule)) }
                     OutlinedTextField(r.category, { r = r.copy(category = it) }, label = { Text(appText(R.string.flux_rss_categorie)) }, singleLine = true)
                     FolderField(vm, appText(R.string.flux_rss_dossier), r.savePath, { r = r.copy(savePath = it) }, emptyLabel = appText(R.string.flux_rss_dossier_defaut), defaultPath = vm.defaultSavePath())
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(r.startPaused, { r = r.copy(startPaused = it) }); Text(appText(R.string.flux_rss_ajouter_pause)) }
+                    Row(Modifier.checkRow(r.startPaused) { r = r.copy(startPaused = it) }, verticalAlignment = Alignment.CenterVertically) { Checkbox(r.startPaused, null, RowControl); Text(appText(R.string.flux_rss_ajouter_pause)) }
                     Text(appText(R.string.flux_rss_flux_surveilles_aucun), style = MaterialTheme.typography.labelLarge)
                     vm.rss.feeds.forEach { f ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(f.url in r.feeds, { on -> r = r.copy(feeds = if (on) r.feeds + f.url else r.feeds - f.url) })
+                        Row(Modifier.checkRow(f.url in r.feeds) { on -> r = r.copy(feeds = if (on) r.feeds + f.url else r.feeds - f.url) }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(f.url in r.feeds, null, RowControl)
                             Text(f.name + if (!vm.rss.autoDownloads(f)) appText(R.string.flux_rss_lecture_seule_rien) else "")
                         }
                     }

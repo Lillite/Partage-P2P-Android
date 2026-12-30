@@ -157,7 +157,7 @@
     <string name="ui_onboarding_emule_kad">eMule : Kad</string>
     <string name="ui_onboarding_reseau_emule_sans">Le réseau eMule sans serveur, qui trouve des sources même quand les serveurs ne répondent pas</string>
     <string name="ui_onboarding_vont_fichiers">Où vont les fichiers</string>
-    <string name="ui_onboarding_telechargements_arrivent_dossier">Les téléchargements arrivent dans le dossier de l\'appli, visible depuis un ordinateur branché en USB et depuis les gestionnaires de fichiers :</string>
+    <string name="ui_onboarding_telechargements_arrivent_dossier">Les téléchargements arrivent dans ces dossiers, visibles depuis un ordinateur branché en USB et depuis les gestionnaires de fichiers :</string>
     <string name="ui_onboarding_peux_aussi_faire">Tu peux aussi faire copier les fichiers eMule terminés dans un dossier de ton choix (Téléchargements, carte SD…).</string>
     <string name="ui_onboarding_choisir_dossier_fichiers">Choisir un dossier pour les fichiers terminés</string>
     <string name="ui_onboarding_changer_dossier">Changer de dossier</string>
@@ -169,7 +169,7 @@
     <string name="ui_onboarding_reseau_local">Réseau local</string>
     <string name="ui_onboarding_ouvrir_port_box">Pour ouvrir le port sur ta box (UPnP) et trouver les appareils de la maison : sans elle, moins de sources.</string>
     <string name="ui_onboarding_tous_fichiers">Tous les fichiers</string>
-    <string name="ui_onboarding_partager_enregistrer_importe">Pour partager ou enregistrer n\'importe où sur le téléphone, pas seulement dans le dossier de l\'appli.</string>
+    <string name="ui_onboarding_partager_enregistrer_importe">Pour partager ou enregistrer n\'importe où sur le téléphone, pas seulement dans Téléchargements.</string>
     <string name="ui_onboarding_batterie_sans_restriction">Batterie sans restriction</string>
     <string name="ui_onboarding_android_coupe_transferts">Pour qu\'Android ne coupe pas les transferts quand l\'écran est éteint.</string>
     <string name="ui_onboarding_accordee">" : accordée"</string>

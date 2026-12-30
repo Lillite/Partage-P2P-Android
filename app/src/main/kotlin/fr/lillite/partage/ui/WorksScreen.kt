@@ -259,13 +259,13 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                         setKey = { f, v -> vm.setMediaKey("${i.id}.$f", v) }, open = { runCatching { uri.openUri(it) } })
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(settings.imdbFiles) { vm.setImdbFiles(it) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(appText(R.string.rq_worksscreen_imdb_fichiers), style = MaterialTheme.typography.titleSmall)
                         Text(appText(R.string.rq_worksscreen_tous_films_series),
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    Switch(settings.imdbFiles, { vm.setImdbFiles(it) })
+                    Switch(settings.imdbFiles, null, RowControl)
                 }
                 if (settings.imdbFiles) {
                     if (imdbState.isNotBlank()) Text(imdbState, style = MaterialTheme.typography.bodySmall)
@@ -279,12 +279,12 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                 )) {
                     val info = MediaCatalog.info(id) ?: continue
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.switchRow(on) { set(it) }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(info.name, style = MaterialTheme.typography.titleSmall)
                             Text(info.content, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(on, { set(it) })
+                        Switch(on, null, RowControl)
                     }
                 }
                 if (settings.imdbAkas || settings.animeOffline) {
@@ -305,12 +305,12 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
 @Composable
 private fun DbBlock(i: MediaDbInfo, on: Boolean, keys: Map<String, String>, setOn: (Boolean) -> Unit, setKey: (String, String?) -> Unit, open: (String) -> Unit) {
     val hasKeys = i.fields.filter { !it.optional }.all { !keys["${i.id}.${it.id}"].isNullOrBlank() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.switchRow(on, onChange = setOn), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(i.name + if (i.needsKey && !hasKeys) appText(R.string.rq_worksscreen_cle_entrer) else "", style = MaterialTheme.typography.titleSmall)
             Text(i.content, style = MaterialTheme.typography.bodySmall)
         }
-        Switch(on, setOn)
+        Switch(on, null, RowControl)
     }
     if (!on) return
     for (f in i.fields) KeyField(f.label, keys["${i.id}.${f.id}"], f.secret) { setKey(f.id, it) }

@@ -253,9 +253,9 @@ internal fun FollowShowDialog(vm: MainViewModel, tvmaze: Int, name: String, clos
                     appText(R.string.ui_searchextras_calendrier_diffusion_vient),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(Modifier.fillMaxWidth().clickable { past = !past }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().switchRow(past) { past = it }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.ui_searchextras_prendre_aussi_episodes), Modifier.weight(1f))
-                    Switch(past, { past = it })
+                    Switch(past, null, RowControl)
                 }
                 CriteriaEditor(c, { c = it }, showKinds = false)
             }
@@ -310,7 +310,7 @@ fun WishlistScreen(vm: MainViewModel) {
                     )
                     if (w.done) TextButton({ vm.wishAgain(w.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text(appText(R.string.ui_searchextras_chercher_nouveau)) }
                 }
-                if (!w.done) Switch(w.enabled, { vm.setWishEnabled(w.id, it) })
+                if (!w.done) Switch(w.enabled, { vm.setWishEnabled(w.id, it) }, Modifier.named(w.text))
                 IconButton({ vm.removeWish(w.id) }) { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_retirer)) }
             }
             HorizontalDivider()
@@ -348,7 +348,7 @@ fun WishlistScreen(vm: MainViewModel) {
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(f.enabled, { vm.setFollowEnabled(f.tvmaze, it) })
+                Switch(f.enabled, { vm.setFollowEnabled(f.tvmaze, it) }, Modifier.named(f.name))
                 IconButton({ vm.unfollow(f.tvmaze) }) { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_plus_suivre)) }
             }
             HorizontalDivider()

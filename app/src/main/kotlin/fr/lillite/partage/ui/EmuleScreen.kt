@@ -45,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -324,7 +326,9 @@ private fun LineChart(series: List<Pair<String, List<Long>>>, format: (Long) -> 
     }
     if (n < 2) { Text(appText(R.string.em_emulescreen_encore_assez_mesures), style = MaterialTheme.typography.bodySmall); return }
     Text(appText(R.string.em_emulescreen_max) + format(max), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(140.dp).padding(vertical = 4.dp)) {
+    // AL-11: the curves in one sentence, as in the other charts
+    val spoken = series.joinToString(". ") { (name, v) -> appText(R.string.ux_chartseries_dernier_maximum, name, format(v.lastOrNull() ?: 0), format(v.maxOrNull() ?: 0)) }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(140.dp).padding(vertical = 4.dp).semantics { contentDescription = spoken }) {
         for (k in 0..4) {
             val y = size.height * k / 4
             drawLine(grid, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1f)

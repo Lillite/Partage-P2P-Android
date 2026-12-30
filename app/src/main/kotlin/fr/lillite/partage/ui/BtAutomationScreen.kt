@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,9 +23,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,10 +113,36 @@ private fun GridPart(a: BtAutomationSettings, set: SetAuto) {
                 Row { Box(Modifier.size(10.dp).background(colorOf(act))); Text(" " + act.label, style = MaterialTheme.typography.labelSmall) }
             }
         }
+        GridRange(g, brush, days) { on, from, to -> set { it.copy(grid = it.grid.range(on, from, to, brush)) } }
         OrgNumber(appText(R.string.bt_btautomationscreen_limites_reduites_reception), kib(g.reducedDownload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedDownload = v * 1024)) } }
         OrgNumber(appText(R.string.bt_btautomationscreen_limites_reduites_envoi), kib(g.reducedUpload), 0..1_000_000) { v -> set { it.copy(grid = it.grid.copy(reducedUpload = v * 1024)) } }
         TextButton({ set { it.copy(grid = WeekGrid(enabled = g.enabled, reducedDownload = g.reducedDownload, reducedUpload = g.reducedUpload)) } }, Modifier.padding(horizontal = 8.dp)) {
             Text(appText(R.string.bt_btautomationscreen_tout_remettre_pleine))
+        }
+    }
+}
+
+/**
+ * AL-9: the same grid without aiming at its small cells: days, a start, an end, one button. The
+ * week is also written out, for those who do not tell its colours apart or have it read aloud.
+ */
+@Composable
+private fun GridRange(g: WeekGrid, brush: GridAction, days: List<String>, apply: (Set<Int>, Int, Int) -> Unit) {
+    var on by rememberSaveable { mutableStateOf((1..5).toList()) }
+    var from by rememberSaveable { mutableIntStateOf(8) }
+    var to by rememberSaveable { mutableIntStateOf(18) }
+    OrgTitle(appText(R.string.al_grille_plage))
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (d in 1..7) FilterChip(d in on, { on = if (d in on) on - d else on + d }, { Text(days[d - 1]) })
+    }
+    OrgNumber(appText(R.string.al_grille_de), from, 0..23) { from = it }
+    OrgNumber(appText(R.string.al_grille_a), to, 1..24) { to = it }
+    if (to <= from) OrgNote(appText(R.string.al_grille_lendemain))
+    Button({ apply(on.toSet(), from, to) }, Modifier.padding(horizontal = 16.dp), enabled = on.isNotEmpty()) { Text(appText(R.string.al_grille_poser, brush.label)) }
+    for (d in 1..7) {
+        val runs = g.runs(d)
+        if (runs.any { it.action != GridAction.FULL }) {
+            OrgNote(appText(R.string.em_libelle_valeur, days[d - 1], runs.map { appText(R.string.al_grille_heures, it.from, it.to, it.action.label) }.joinToString(", ")))
         }
     }
 }

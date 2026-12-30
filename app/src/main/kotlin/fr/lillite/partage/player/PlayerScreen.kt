@@ -52,15 +52,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -97,6 +104,12 @@ internal class Overlay {
 
     /** LG-15: the list of TVs is open. */
     var tv by mutableStateOf(false)
+
+    /** AL-6: keys pressed (keyboard, remote): each one brings the controls back and gives them their time again. */
+    var keys by mutableIntStateOf(0)
+
+    /** AL-6: the controls were just called by a key: « Lecture » takes the focus. */
+    var byKey by mutableStateOf(false)
 }
 
 @OptIn(UnstableApi::class)
@@ -117,21 +130,29 @@ internal fun PlayerScreen(
     openTv: Boolean = false,
     onTvOpened: () -> Unit = {},
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("lecteur")) {
+    val o = remember { Overlay() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).testTag("lecteur").onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && !o.locked) o.keys++
+            false
+        },
+    ) {
         if (asking) AskDialog(items.firstOrNull(), onAnswer)
         if (player == null) {
             if (!asking) CircularProgressIndicator(Modifier.align(Alignment.Center))
             return@Box
         }
-        val o = remember { Overlay() }
         val state = rememberPlayerState(player)
         var aspect by remember { mutableStateOf(settings.aspect) }
         Picture(player, settings, aspect, o.zoom)
         if (inPip) return@Box
         if (settings.gestures) Gestures(player, settings, o)
         else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { o.controls = !o.controls }) })
-        LaunchedEffect(o.controls, state.playing) {
-            if (o.controls && state.playing) {
+        val spoken = rememberTouchExploration()
+        if (!o.locked) ControlsSwitch(o)
+        LaunchedEffect(o.controls, state.playing, spoken, o.keys) {
+            // AL-6: with a screen reader the controls stay: finding them again takes longer than their few seconds
+            if (o.controls && state.playing && !spoken) {
                 delay(HIDE_MS)
                 o.controls = false
             }
@@ -296,6 +317,13 @@ private fun Controls(
     var menu by remember { mutableStateOf<PlayerMenu?>(null) }
     var more by remember { mutableStateOf(false) }
     var rotationLocked by remember { mutableStateOf(false) }
+    val play = remember { FocusRequester() }
+    LaunchedEffect(o.byKey) {
+        if (o.byKey) {
+            runCatching { play.requestFocus() }
+            o.byKey = false
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.lecteur_fermer), tint = Color.White) }
@@ -340,7 +368,7 @@ private fun Controls(
             IconButton({ if (player.isPlaying) player.pause() else {
                 if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                 player.play()
-            } }, Modifier.size(72.dp).testTag("lecteur-lecture")) {
+            } }, Modifier.size(72.dp).focusRequester(play).testTag("lecteur-lecture")) {
                 Icon(
                     if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     stringResource(if (state.playing) R.string.lecteur_pause else R.string.lecteur_lire),

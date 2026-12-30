@@ -63,8 +63,8 @@ fun TransfersScreen(vm: MainViewModel, modifier: Modifier) {
             text = {
                 Column {
                     Text(t.name)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(files, { files = it })
+                    Row(Modifier.checkRow(files) { files = it }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(files, null, RowControl)
                         Text(appText(R.string.ux_transfersscreen_supprimer_aussi_fichiers))
                     }
                 }

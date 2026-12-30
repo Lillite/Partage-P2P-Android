@@ -684,9 +684,9 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
     val changed = !item.isDefault(bt, base)
     val levels by vm.settings.collectAsState()
     Row(
-        Modifier.fillMaxWidth().findMark(item.label).clickable {
-            if (item is SettingItem.Bool) vm.updateBt { item.set(it, !item.get(it)) } else editing = true
-        }.padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
+        Modifier.fillMaxWidth().findMark(item.label).then(
+            if (item is SettingItem.Bool) Modifier.switchRow(item.get(bt)) { v -> vm.updateBt { item.set(it, v) } } else Modifier.clickable { editing = true },
+        ).padding(start = 16.dp, end = 4.dp).rowPadding(0.dp, 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -702,7 +702,7 @@ private fun ItemRow(vm: MainViewModel, bt: BtSettings, item: SettingItem, showSe
         }
         HelpButton(item.label + " " + item.help)
         if (changed) IconButton({ vm.updateBt { item.reset(it, base) } }) { Icon(Icons.Default.Restore, appText(R.string.zf_reg_retablir, item.display(base))) }
-        if (item is SettingItem.Bool) Switch(item.get(bt), { v -> vm.updateBt { item.set(it, v) } })
+        if (item is SettingItem.Bool) Switch(item.get(bt), null, RowControl)
     }
     HorizontalDivider()
     if (editing) EditDialog(vm, bt, item) { editing = false }
@@ -966,7 +966,7 @@ private fun AppSettings(vm: MainViewModel, openDisplay: () -> Unit = {}) {
 @Composable
 private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().findMark(title).clickable { onChange(!value) }.rowPadding(16.dp, 10.dp),
+        Modifier.fillMaxWidth().findMark(title).switchRow(value, onChange = onChange).rowPadding(16.dp, 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -974,7 +974,7 @@ private fun Toggle(title: String, summary: String, value: Boolean, onChange: (Bo
             Display.summary(LocalDisplay.current, summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         HelpButton("$title $summary")
-        Switch(value, onChange)
+        Switch(value, null, RowControl)
     }
 }
 

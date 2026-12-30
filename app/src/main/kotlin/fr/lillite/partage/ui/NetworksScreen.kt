@@ -128,7 +128,7 @@ fun SearchSourcesSection(vm: MainViewModel) {
         settings.indexers.forEachIndexed { i, idx ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(idx.name + when (idx.kind) { "rss" -> " (RSS)"; "page" -> appText(R.string.up_networksscreen_page_web); "bitmagnet" -> " (bitmagnet)"; "peertube" -> " (PeerTube)"; else -> "" }, Modifier.weight(1f))
-                Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } })
+                Switch(idx.enabled, { v -> vm.update { s -> s.copy(indexers = s.indexers.toMutableList().also { it[i] = idx.copy(enabled = v) }) } }, Modifier.named(idx.name))
                 IconButton({ vm.update { s -> s.copy(indexers = s.indexers.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Default.Delete, appText(R.string.up_networksscreen_supprimer)) }
             }
         }
@@ -160,12 +160,12 @@ fun SearchSourcesSection(vm: MainViewModel) {
                         "prowlarr" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_prowlarr),
                         "jackett" to androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.sources_import_jackett),
                     ).forEach { (k, label) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.radioRow(kind == k, enabled = !busy) {
+                            kind = k
+                            importState = null
+                        }, verticalAlignment = Alignment.CenterVertically) {
                             // not during an import: its result belongs to the kind it was started for
-                            RadioButton(kind == k, {
-                                kind = k
-                                importState = null
-                            }, enabled = !busy)
+                            RadioButton(kind == k, null, RowControl, enabled = !busy)
                             Text(label)
                         }
                     }
@@ -232,10 +232,10 @@ private fun StatusCard(title: String, status: EngineStatus) {
 
 @Composable
 private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().findMark(label).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().findMark(label).switchRow(value, onChange = onChange).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         HelpButton(label)
-        Switch(value, onChange)
+        Switch(value, null, RowControl)
     }
 }
 

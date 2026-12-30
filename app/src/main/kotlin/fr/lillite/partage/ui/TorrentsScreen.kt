@@ -379,8 +379,8 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             onDismissRequest = { deleting = emptySet() },
             title = { Text(if (deleting.size == 1) appText(R.string.bt_torrentsscreen_supprimer_torrent) else appText(R.string.bt_torrentsscreen_supprimer_torrents, deleting.size)) },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(files, { files = it })
+                Row(Modifier.checkRow(files) { files = it }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(files, null, RowControl)
                     Text(appText(R.string.bt_torrentsscreen_supprimer_aussi_fichiers))
                 }
             },
