@@ -48,6 +48,13 @@ object UpdatePolicy {
         (recent + listOfNotNull(latest)).filter { !it.draft && (testVersions || !it.prerelease) && it.versionCode != null }
             .maxByOrNull { it.versionCode!! }
 
+    /**
+     * RL-36: whether a new installation of a final version still waits for a stable release: none that
+     * the app can install is published yet, so the version installed is itself a candidate. The first one
+     * ends the wait for good, even when a newer test version was installed meanwhile.
+     */
+    fun waitsForStable(latest: Updater.Release?): Boolean = latest?.versionCode == null
+
     /** The releases an update to [best] brings, from the version [installed]: their notes say what it fixes. */
     fun brought(recent: List<Updater.Release>, best: Updater.Release, installed: Long): List<Updater.Release> =
         (recent + best).distinctBy { it.tag }.filter { !it.draft && (it.versionCode ?: 0) in (installed + 1)..(best.versionCode ?: 0) }

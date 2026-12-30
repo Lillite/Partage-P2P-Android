@@ -112,6 +112,27 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.newest(listOf(rel("v0.3.3", pre = false)), null, testVersions = false))
     }
 
+    /** RL-36: stable versions only for a new installation of a final version; nothing changes for the others. */
+    @Test fun newInstallationsOfAFinalVersionGetStableOnes() {
+        val final = fr.lillite.partage.freshSettings(finalVersion = true)
+        assertFalse(final.preReleases)
+        assertTrue(final.testVersionsUntilStable)
+        val test = fr.lillite.partage.freshSettings(finalVersion = false)
+        assertTrue(test.preReleases)
+        assertFalse(test.testVersionsUntilStable)
+        // Settings saved by an earlier version, with nothing written about it: test versions as before.
+        val before = kotlinx.serialization.json.Json.decodeFromString(fr.lillite.partage.UserSettings.serializer(), "{}")
+        assertTrue(before.preReleases)
+        assertFalse(before.testVersionsUntilStable)
+    }
+
+    /** RL-36: before 1.0.0 is published, whoever installs its candidate keeps getting the next ones. */
+    @Test fun aCandidateWaitsForItsStableVersion() {
+        assertTrue(UpdatePolicy.waitsForStable(null))
+        assertTrue(UpdatePolicy.waitsForStable(rel("v0.3.3", pre = false)))
+        assertFalse(UpdatePolicy.waitsForStable(rel("v1.0.0-build.02400", pre = false)))
+    }
+
     /** Only what this update brings: neither a newer test version, nor what is already installed. */
     @Test fun fixesReadFromTheVersionsBrought() {
         val stable = rel("v1.0.1-build.02500", pre = false)

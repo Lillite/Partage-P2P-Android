@@ -1,0 +1,4 @@
+## 2026-12-30
+# Stable versions for new installations
+- Built-in update: from the final version on, a new installation only gets stable versions; beta versions remain a choice on the update page
+- Nothing changes if the app is already installed: your setting is kept

@@ -95,6 +95,7 @@ object ReportContext {
 
     /** Settings that differ from a fresh install: the name, and the value only for numbers and switches. */
     fun changedSettings(app: PartageApp): List<String> = diff(fr.lillite.partage.freshSettings(), app.prefs.settings.value)
+        .filterNot { it.startsWith("testVersionsUntilStable=") } // RL-36: changed by the app itself, never by the user
 
     /** What changed between two versions of the settings (JR-21): « name=old→new » for numbers and switches, the name alone otherwise. */
     fun diff(before: UserSettings, after: UserSettings): List<String> {

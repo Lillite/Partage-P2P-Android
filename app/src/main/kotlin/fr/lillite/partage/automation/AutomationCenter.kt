@@ -55,7 +55,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     val historyCount: StateFlow<Int> = _historyCount
 
     /** Leaves that are state, not choices: dates, marks, lists the app fills by itself. */
-    private val stateNames = Regex("(?i)^(last.*|.*rev|offered.*|.*seen|recent.*|onboardingDone|barVersion|levelsVersion|tcpPort|udpPort|.*LastUpdate|.*Updated|.*At)$")
+    private val stateNames = Regex("(?i)^(last.*|.*rev|offered.*|.*seen|recent.*|onboardingDone|testVersionsUntilStable|barVersion|levelsVersion|tcpPort|udpPort|.*LastUpdate|.*Updated|.*At)$")
     private fun isState(path: String) = stateNames.matches(path.substringAfterLast('.'))
 
     /** The defaults, with the BitTorrent settings of the profile in use (they exist only once chosen). */

@@ -716,8 +716,10 @@ data class UserSettings(
     val quietTo: Int = 7 * 60,
     /** Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. */
     val autoUpdateCheck: Boolean = true,
-    /** Offer test versions (pre-releases) too: every published version is one until v1.0.0. */
+    /** Offer test versions (pre-releases) too. Off on a new installation of a final version (RL-36, [freshSettings]). */
     val preReleases: Boolean = true,
+    /** RL-36: a final version installed before it is published still gets the next test versions, until the first stable one is out. */
+    val testVersionsUntilStable: Boolean = false,
     /** Download a new version as soon as it is found (installation still asks, unless Android allows it silently). */
     val autoDownloadUpdate: Boolean = true,
     /** What happens to finished files (lot F). */
@@ -772,8 +774,13 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     // OA-41: settings saved before the levels keep every setting in sight (nothing visible goes away)
     .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
 
-/** OA-41: the settings of a new installation (no saved file): the essential settings only. */
-fun freshSettings(): UserSettings = UserSettings(levelsVersion = 1, everywherePending = true)
+/**
+ * OA-41: the settings of a new installation (no saved file): the essential settings only.
+ * RL-36: with a final version (« 1.0.0+build.N », no « -alpha »), stable versions only; whoever
+ * already has the app, or installs a test version, keeps the test versions.
+ */
+fun freshSettings(finalVersion: Boolean = '-' !in BuildConfig.VERSION_NAME): UserSettings =
+    UserSettings(levelsVersion = 1, everywherePending = true, preReleases = !finalVersion, testVersionsUntilStable = finalVersion)
 
 /** Finished files (lot F): names, tidying, archives, trash, safety checks. */
 @Serializable

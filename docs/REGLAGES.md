@@ -165,7 +165,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `quietFrom` | `Int` | `23 * 60` | — |
 | `quietTo` | `Int` | `7 * 60` | — |
 | `autoUpdateCheck` | `Boolean` | `true` | Look for a new version on GitHub once a day (mise à jour intégrée). Sends nothing about the user. |
-| `preReleases` | `Boolean` | `true` | Offer test versions (pre-releases) too: every published version is one until v1.0.0. |
+| `preReleases` | `Boolean` | `true` | Offer test versions (pre-releases) too. Off on a new installation of a final version (RL-36, [freshSettings]). |
+| `testVersionsUntilStable` | `Boolean` | `false` | RL-36: a final version installed before it is published still gets the next test versions, until the first stable one is out. |
 | `autoDownloadUpdate` | `Boolean` | `true` | Download a new version as soon as it is found (installation still asks, unless Android allows it silently). |
 | `files` | `FilesSettings` | `FilesSettings()` | What happens to finished files (lot F). |
 | `player` | `fr.lillite.partage.core.media.PlayerSettings` | `fr.lillite.partage.core.media.PlayerSettings()` | The built-in player (cahier LG, Réglages › Lecteur), shared by BitTorrent, eMule and « Mes fichiers ». |

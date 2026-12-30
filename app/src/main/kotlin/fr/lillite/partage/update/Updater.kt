@@ -110,8 +110,8 @@ class Updater(private val app: PartageApp) {
         val result = runCatching {
             val releases = releases()
             val mine = installed()
-            val wanted = app.prefs.settings.value.preReleases
-            val best = UpdatePolicy.newest(releases, if (wanted) null else latestStable(), wanted)
+            val (wanted, stable) = accepted()
+            val best = UpdatePolicy.newest(releases, stable, wanted)
             prefs.edit { putLong("derniereVerification", System.currentTimeMillis()) }
             val asset = best?.let(::pickAsset)
             if (best == null || asset == null || best.versionCode!! <= versionCode(mine)) State.UpToDate(mine.versionName ?: "?")
@@ -266,6 +266,18 @@ class Updater(private val app: PartageApp) {
     /** The release GitHub marks as the latest stable one; null while the project has only test versions (404). */
     private fun latestStable(): Release? = github("releases/latest")?.let { json.decodeFromString(it) }
 
+    /** Whether the user gets the test versions, and the latest stable release when it had to be asked for (RL-35, RL-36). */
+    private fun accepted(): Pair<Boolean, Release?> {
+        val s = app.prefs.settings.value
+        if (s.preReleases) return true to null
+        val stable = latestStable()
+        if (!s.testVersionsUntilStable) return false to stable
+        val waits = UpdatePolicy.waitsForStable(stable)
+        // A stable version exists: stable versions only from now on, as the switch then shows.
+        if (!waits) app.prefs.update { it.copy(testVersionsUntilStable = false) }
+        return waits to stable
+    }
+
     /** A public page of the project on GitHub's API; null when it does not exist. */
     private fun github(path: String): String? {
         val req = Request.Builder().url("https://api.github.com/repos/${BuildConfig.DEPOT}/$path")
@@ -339,9 +351,9 @@ class Updater(private val app: PartageApp) {
         val state = states.getValue(which)
         state.value = ExtensionState.Searching
         val result = runCatching {
-            val wanted = app.prefs.settings.value.preReleases
+            val (wanted, stable) = accepted()
             val present = runCatching { app.packageManager.getPackageInfo(which.packageName, 0).longVersionCode }.getOrDefault(0L)
-            val found = UpdatePolicy.forExtension(releases(), if (wanted) null else latestStable(), wanted, present)
+            val found = UpdatePolicy.forExtension(releases(), stable, wanted, present)
                 .firstNotNullOfOrNull { r -> r.assets.firstOrNull { it.name.startsWith(which.prefix) && it.name.endsWith(".apk") }?.let { r to it } }
                 ?: error(appText(R.string.uy_updater_extension_encore_publiee, which.label))
             val (r, a) = found
