@@ -417,4 +417,72 @@ class PannesBitTorrentTest {
         val id = add(missing())
         assertNotNull(row(id))
     }
+
+    /** PN-17: on a new phone, or once its files were deleted, a complete torrent never downloads everything again by itself. */
+    @Test fun aCompleteTorrentWithoutItsFilesWaitsForTheUser() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue("complete", waitFor { row(id)?.wantedDone == 900_000L })
+        engine!!.close()
+        File(dl, "pack").deleteRecursively()
+        start()
+        assertTrue("held", waitFor { row(id)?.let { it.state == TransferState.PAUSED && it.error == Texts.get("bt.files.gone") } ?: false })
+        assertFalse(engine!!.runs(id))
+        engine!!.resume(id)
+        assertTrue("the user's choice", waitFor { engine!!.runs(id) && row(id)?.error == null })
+    }
+
+    /** One file complete, another begun, the third not yet: [folder]'s torrent as a stopped phone leaves it. */
+    private fun halfDone(): Pair<String, ByteArray> {
+        val bytes = missing()
+        File(dl, "pack").mkdirs()
+        val from = File(root, "ailleurs/pack")
+        File(from, "a.bin").copyTo(File(dl, "pack/a.bin"))
+        File(dl, "pack/b.bin").writeBytes(File(from, "b.bin").readBytes().copyOf(200_000))
+        start()
+        val id = add(bytes)
+        assertTrue("begun", waitFor { (row(id)?.wantedDone ?: 0) in 400_000L..600_000L && row(id)?.state != TransferState.CHECKING })
+        engine!!.stop()
+        return id to resumeOf(id).readBytes()
+    }
+
+    /** PN-2: received beside files of the same name, a torrent goes on with its own, and touches no other. */
+    @Test fun aMovedTorrentGoesOnWithItsOwnFilesAndLeavesTheOthers() {
+        val (id, state) = halfDone()
+        val sent = engine!!.savedUnfinishedFiles()
+        assertEquals(listOf("pack/a.bin", "pack/b.bin"), sent.map { it.path })
+        val done = row(id)!!.wantedDone
+        engine!!.close()
+
+        // the new phone, with another folder and files of its own
+        val here = File(root, "ici").apply { mkdirs() }
+        listOf("a.bin", "b.bin", "c.bin").forEach { File(here, "pack/$it").apply { parentFile?.mkdirs() }.writeText("à moi") }
+        fun free(f: File) = File(f.parentFile, f.nameWithoutExtension + " (1)." + f.extension)
+        val placed = sent.associate { u -> u.file.path to u.file.copyTo(free(File(here, u.path))) }
+        File(dl, "pack").deleteRecursively()
+        data.deleteRecursively()
+        resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { if (it.exists()) free(it) else it })
+        start(here)
+        assertTrue("progress kept", waitFor { row(id)?.let { it.wantedDone == done && it.state != TransferState.CHECKING } ?: false })
+        assertEquals(here.path, row(id)!!.savePath)
+        engine!!.close()
+        listOf("a.bin", "b.bin", "c.bin").forEach { assertEquals("à moi", File(here, "pack/$it").readText()) }
+        val names = MovedTorrents.names(resumeOf(id).readBytes())
+        assertEquals("a name free for the file not begun", listOf("pack/a (1).bin", "pack/b (1).bin", "pack/c (1).bin"), names)
+    }
+
+    /** PN-2: copied to the new phone by the user, the files of a complete torrent are found where they are. */
+    @Test fun aCompleteTorrentKeepsTheFilesAlreadyOnTheNewPhone() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue(waitFor { row(id)?.wantedDone == 900_000L })
+        engine!!.stop()
+        assertEquals(emptyList<Any>(), engine!!.savedUnfinishedFiles())
+        val state = resumeOf(id).readBytes()
+        val moved = MovedTorrents.attach(state, emptyMap()) { File(it.path + "x") }
+        assertEquals(listOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), MovedTorrents.names(moved))
+        assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { it }.contentEquals(byteArrayOf(1, 2)))
+    }
 }

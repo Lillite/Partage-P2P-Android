@@ -3713,6 +3713,12 @@ class Ed2kEngine(
     private fun savedFile(id: String): File? = runCatching { File(readParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }
         .getOrNull()?.takeIf(::inOurFolders)
 
+    /** Files of the downloads in progress, from their saved state: eMule may be stopped (PN-5, moving to another phone). */
+    fun savedUnfinishedFiles(): Set<File> = resumeDir.listFiles { f -> f.name.endsWith(".atp") }.orEmpty()
+        .map { it.name.removeSuffix(".atp") }.filter { (metas[it]?.finishedAt ?: 0L) == 0L }
+        .mapNotNull { id -> runCatching { File(savedParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }.getOrNull() }
+        .filterTo(LinkedHashSet()) { it.isFile }
+
     private fun inOurFolders(f: File) = downloadFolders().any { f.canonicalPath.startsWith(it.canonicalPath + File.separator) }
 
     /** The state in [f]; a file full of zeros (power cut) reads too, but is not that of [id]. */

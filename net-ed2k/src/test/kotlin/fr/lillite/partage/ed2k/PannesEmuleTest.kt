@@ -408,4 +408,28 @@ class PannesEmuleTest {
         assertTrue("the list goes on", f.isFile && f.length() > 5)
         f.parentFile.deleteRecursively()
     }
+
+    /** PN-2, PN-5: moved to another phone once eMule is stopped, a download goes on with its own file and touches no other. */
+    @Test fun aMovedDownloadGoesOnWithItsOwnFile() {
+        val content = kotlin.random.Random(5).nextBytes(PART.toInt() + 1000)
+        val e = engine().also { it.start() }
+        val id = import(e, "x.bin", content, 1)
+        e.stop()
+        val mine = e.savedUnfinishedFiles().single()
+        e.close()
+
+        val here = File(root, "ici").apply { mkdirs() }
+        File(here, "x.bin").writeText("à moi")
+        val placed = mine.copyTo(File(here, "x (1).bin"))
+        val there = mine.path
+        mine.delete()
+        val states = File(data, "resume").listFiles()!!.filter { MovedDownloads.isState("resume/" + it.name) }
+        assertTrue(states.isNotEmpty())
+        states.forEach { it.writeBytes(MovedDownloads.attach(it.readBytes(), mapOf(there to placed)) { f -> f }) }
+        val moved = engine(folder = here).also { it.start() }
+        waitFor("reprise", detail = { moved.downloads.value }) { (moved.dl(id)?.done ?: 0) >= PART }
+        assertEquals(placed.path, moved.savedUnfinishedFiles().single().path)
+        assertEquals("à moi", File(here, "x.bin").readText())
+        assertArrayEquals(byteArrayOf(1, 2), MovedDownloads.attach(byteArrayOf(1, 2), emptyMap()) { it })
+    }
 }

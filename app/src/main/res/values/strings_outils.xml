@@ -358,7 +358,7 @@
     <string name="auto_ecran_tout_recuperer">Tout récupérer…</string>
     <string name="auto_ecran_ignorer">Ignorer</string>
     <string name="auto_ecran_passer_nouveau_telephone">Passer à un nouveau téléphone</string>
-    <string name="auto_ecran_ancien_telephone_montrer">Sur l\'ancien téléphone : « Montrer le code ». Sur le nouveau, connecté au même Wi-Fi : lis le code avec l\'appareil photo. Tout passe par le Wi-Fi de la maison, chiffré, sans serveur extérieur ; le code ne sert qu\'une fois et s\'éteint au bout de 15 minutes.</string>
+    <string name="auto_ecran_ancien_telephone_montrer">Sur l\'ancien téléphone : « Montrer le code ». Sur le nouveau, connecté au même Wi-Fi : lis le code avec l\'appareil photo. Tout passe par le Wi-Fi de la maison, chiffré, sans serveur extérieur ; le code ne sert qu\'une fois et s\'éteint après 15 minutes sans activité.</string>
     <string name="auto_ecran_transferts_cours_morceaux">Avec les transferts en cours (les morceaux déjà reçus)</string>
     <string name="auto_ecran_montrer_code_ancien">Montrer le code (ancien téléphone)</string>
     <string name="auto_ecran_synchroniser_deux_appareils">Synchroniser deux appareils</string>

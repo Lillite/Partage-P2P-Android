@@ -4956,7 +4956,7 @@ class TorrentEngine(
         meta.update(id) { it.copy(rebuilt = false) }
     }
 
-    /** Torrents whose line tells of [rebuiltChecked], until the user starts them again. */
+    /** Torrents whose line tells of [rebuiltChecked] or [holdWithoutFiles], until the user starts them again. */
     private val rebuiltNotes = ConcurrentHashMap.newKeySet<String>()
 
     // ---- Room left ----
@@ -5825,6 +5825,7 @@ class TorrentEngine(
         holdAgain(atp)
         dropTemporary(idsOf(atp))
         runAsBefore(id, atp)
+        holdWithoutFiles(id, atp)
         val held = safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()
         if (held) atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
         resumeWriter.known(id, atp.total_downloaded)
@@ -5833,6 +5834,21 @@ class TorrentEngine(
         session.swig().async_add_torrent(atp)
         return held
     }
+
+    /**
+     * PN-17: a complete torrent whose files are gone (a new phone, files deleted) waits for the user:
+     * started, it would download everything again by itself.
+     */
+    private fun holdWithoutFiles(id: String, atp: add_torrent_params) {
+        if (runCatching { !MovedTorrents.complete(atp) || MovedTorrents.anyFile(atp) }.getOrDefault(true)) return
+        Journal.w(TAG, "Fichiers absents pour $id, déjà terminé : en pause")
+        atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        errors[id] = Texts.get("bt.files.gone")
+        rebuiltNotes += id
+    }
+
+    /** Files of the torrents in progress, from their resume data: the engine is stopped (moving to another phone). */
+    fun savedUnfinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.unfinished(resumeDir)
 
     /** What [meta] knows of a stop goes before the resume data: a kill, or a full storage, may have kept the last of it from being written. */
     private fun runAsBefore(id: String, atp: add_torrent_params) {

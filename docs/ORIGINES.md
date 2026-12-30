@@ -70,6 +70,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) |
 | [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026) |
+| [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.) |
@@ -237,6 +238,10 @@ Lignes de cette famille : [origines/P.md](origines/P.md).
 ## PF
 
 Lignes de cette famille : [origines/PF.md](origines/PF.md).
+
+## PN
+
+Lignes de cette famille : [origines/PN.md](origines/PN.md).
 
 ## PR
 

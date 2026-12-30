@@ -176,11 +176,10 @@ class HandoverTest {
             }
             c.send("amis", "fusion".toByteArray())
             assertEquals("fusion", String(got["amis"]!!))
-            // A wrong key cannot read; a wrong token closes the offer for good.
+            // A wrong key or a wrong token gets nothing, and does not end the offer of the right device.
             try { Handover.Client(offer.copy(key = ByteArray(32))).list(); error("lu sans la clé") } catch (_: Exception) {}
-            try { Handover.Client(offer.copy(token = "faux")).list(); error("accepté") } catch (_: Exception) {}
-            Thread.sleep(200)
-            assertTrue(server.closed)
+            try { Handover.Client(offer.copy(token = "faux", version = 1)).list(); error("accepté") } catch (_: Exception) {}
+            assertEquals(data.size, c.list().size)
         }
     }
 

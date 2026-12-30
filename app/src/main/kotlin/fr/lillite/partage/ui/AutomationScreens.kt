@@ -301,7 +301,16 @@ fun HandoverScreen(vm: MainViewModel) {
     var pasted by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmMove by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) { onDispose { Handovers.close() } }
+    DisposableEffect(Unit) { onDispose { Handovers.close(vm.engines) } }
+    // the screen off, the phone would sleep in the middle of the passage
+    val view = androidx.compose.ui.platform.LocalView.current
+    val passing = progress?.let { !it.finished && it.error == null } ?: false
+    DisposableEffect(passing) {
+        view.keepScreenOn = passing
+        onDispose { view.keepScreenOn = false }
+    }
+    // the offer ended by itself: its code is of no use any more
+    LaunchedEffect(progress) { if (link != null && !Handovers.offering) link = null }
 
     fun offer(mode: String) {
         error = null
@@ -313,10 +322,7 @@ fun HandoverScreen(vm: MainViewModel) {
     fun receive(l: String) {
         error = null
         Handovers.pendingLink.value = null
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { Handovers.receive(ctx, vm.engines, vm.settingsStore, l) }
-            if (ok && !l.contains("&m=sync")) withContext(Dispatchers.IO) { Backups.restart(ctx) }
-        }
+        fr.lillite.partage.automation.HandoverArrival.receive(ctx.applicationContext, vm.engines, vm.settingsStore, l)
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -360,7 +366,7 @@ fun HandoverScreen(vm: MainViewModel) {
             QrCode(l, Modifier.fillMaxWidth().height(260.dp).padding(16.dp))
             ASmall(appText(R.string.auto_ecran_appareil_photo_copie))
             SelectionContainer { Text(l, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
-            TextButton({ Handovers.close(); link = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
+            TextButton({ Handovers.close(vm.engines); link = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))

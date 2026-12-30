@@ -3,13 +3,21 @@ package fr.lillite.partage.automation
 import android.content.Context
 import fr.lillite.partage.Engines
 import fr.lillite.partage.Prefs
+import fr.lillite.partage.R
+import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.Handover
-import fr.lillite.partage.core.files.writeBytesAtomically
+import fr.lillite.partage.i18n.appText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
@@ -21,10 +29,21 @@ object Handovers {
 
     data class Progress(val text: String, val done: Long = 0, val total: Long = 0, val finished: Boolean = false, val error: String? = null)
 
-    private val _progress = MutableStateFlow<Progress?>(null)
-    val progress: StateFlow<Progress?> = _progress
+    internal val current = MutableStateFlow<Progress?>(null)
+    val progress: StateFlow<Progress?> = current
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Passage"))
+
+    /** Held while the networks stop or start for a passage. */
+    private val networks = Any()
 
     @Volatile private var server: Handover.Server? = null
+
+    /** A code is shown and can still be used. */
+    val offering: Boolean get() = server?.closed == false
+
+    /** The networks this phone stopped to offer its transfers: started again if the passage does not end (PN-5). */
+    private var stoppedToOffer = false
 
     /** A « partagep2p://passage » link opened from the camera: shown on the page, used only on confirmation. */
     val pendingLink = MutableStateFlow<String?>(null)
@@ -49,30 +68,54 @@ object Handovers {
 
     // ---- The old phone ----
 
-    /** Files of the transfers in progress, by name in the offer → file on this phone. */
+    /** Files of the transfers in progress, by name in the offer → file on this phone. The networks are stopped: read from what they saved. */
     private fun transferFiles(engines: Engines): Map<String, File> {
         val out = LinkedHashMap<String, File>()
+        fun add(kind: String, folder: File, file: File, path: String) {
+            val inside = file.canonicalPath.takeIf { it.startsWith(folder.path + File.separator) }?.removePrefix(folder.path + File.separator)
+            // a file kept in another folder goes under its own name, in a folder of its own if it is taken
+            val name = generateSequence(1) { it + 1 }.map { "transferts/$kind/" + (if (it == 1) "" else "$it/") + (inside ?: path) }
+                .first { out[it] == null || out[it] == file }
+            out[name] = file
+        }
         val bt = engines.btFolder().canonicalFile
-        engines.torrent.torrents.value.filter { it.progress < 1f }.forEach { t ->
-            val top = File(t.savePath, t.name).canonicalFile
-            if (!top.path.startsWith(bt.path + File.separator)) return@forEach
-            top.walkTopDown().filter { it.isFile }.forEach { f -> out["transferts/bt/" + f.path.removePrefix(bt.path + File.separator)] = f }
-        }
+        runCatching { engines.torrent.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Torrents en cours illisibles", it) }
+            .getOrDefault(emptyList()).forEach { add("bt", bt, it.file, it.path) }
         val em = engines.emuleFolder().canonicalFile
-        runCatching { engines.ed2k.unfinishedFiles() }.getOrDefault(emptySet()).map { File(it).canonicalFile }.forEach { f ->
-            if (f.isFile && f.path.startsWith(em.path + File.separator)) out["transferts/ed2k/" + f.path.removePrefix(em.path + File.separator)] = f
-        }
+        runCatching { engines.ed2k.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Téléchargements eMule en cours illisibles", it) }
+            .getOrDefault(emptySet()).forEach { add("ed2k", em, it, it.name) }
         return out
     }
 
     /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link. */
-    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean): String {
-        close()
-        val address = localAddress(context) ?: error("Connecte le téléphone au Wi-Fi de la maison")
+    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, at: java.net.InetAddress? = localAddress(context)): String = synchronized(networks) {
+        server?.close()
+        server = null
         // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
-        if (mode == "move" && withTransfers) runCatching { engines.stop() }
-        val backup by lazy { BackupArchive.zip(if (mode == "sync") Syncs.collect(engines, prefs) else Backups.collect(context, engines, prefs)) }
-        val transfers = if (mode == "move" && withTransfers) transferFiles(engines) else emptyMap()
+        val stops = mode == "move" && withTransfers && at != null
+        if (stops) {
+            stoppedToOffer = stoppedToOffer || engines.started
+            runCatching { engines.stop() }
+        }
+        try {
+            open(context, engines, prefs, mode, stops, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
+        } finally {
+            if (server == null || !stops) startAgain(engines)
+        }
+    }
+
+    private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, address: java.net.InetAddress): String {
+        val transfers = if (withTransfers) transferFiles(engines) else emptyMap()
+        val backup by lazy {
+            BackupArchive.zip(
+                if (mode == "sync") {
+                    Syncs.collect(engines, prefs)
+                } else {
+                    // where each file was here: the new phone may put it elsewhere (PN-2)
+                    Backups.collect(context, engines, prefs) + (PATHS_PART to Json.encodeToString(PATHS, transfers.mapValues { it.value.path }).toByteArray())
+                },
+            )
+        }
         val s = Handover.Server(
             items = { listOf(Handover.Item("sauvegarde", backup.size.toLong())) + transfers.map { (n, f) -> Handover.Item(n, f.length()) } },
             open = { n -> if (n == "sauvegarde") backup.inputStream() else transfers[n]?.inputStream() },
@@ -81,78 +124,51 @@ object Handovers {
         )
         server = s
         val count = 1 + transfers.size
-        s.onSent = { n, _ -> _progress.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong()) }
+        s.onSent = { n, _ -> current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong()) }
         s.onFinished = {
-            _progress.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
-            server = null
+            current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
+            // its transfers go on over there: they stay stopped here
+            synchronized(networks) {
+                stoppedToOffer = false
+                if (server === s) server = null
+            }
         }
-        _progress.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
-        Journal.i(TAG, "Offre ouverte ($mode), 15 minutes")
+        s.onExpired = {
+            Journal.i(TAG, "Offre fermée : plus aucun signe de l'autre appareil")
+            current.value = Progress(appText(R.string.panne_passage_expire), finished = true)
+            if (server === s) close(engines)
+        }
+        current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
+        Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
     }
 
-    fun close() { server?.close(); server = null }
-
-    // ---- The new phone ----
-
-    /**
-     * Fetches everything from [link], restores it, then the caller restarts the app. Transfers
-     * are written straight into this phone's download folders (same places as on the old one).
-     */
-    fun receive(context: Context, engines: Engines, prefs: Prefs, link: String): Boolean {
-        val offer = Handover.Offer.parse(link) ?: error("Code QR non reconnu ou hors du réseau local")
-        val c = Handover.Client(offer)
-        _progress.value = Progress("Connexion à l'autre appareil…")
-        return runCatching {
-            val items = c.list()
-            val total = items.sumOf { it.size }
-            var done = 0L
-            val parts = HashMap<String, ByteArray>()
-            items.forEachIndexed { i, item ->
-                _progress.value = Progress("Reçu : ${item.name.substringAfterLast('/')}", done, total)
-                when {
-                    item.name == "sauvegarde" -> {
-                        require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
-                        val bo = java.io.ByteArrayOutputStream(); c.fetch(item, i, bo); parts.putAll(BackupArchive.unzip(bo.toByteArray()))
-                    }
-
-                    item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { c.fetchToFile(item, i, it) }
-                }
-                done += item.size
+    /** Ends the offer; when nothing passed, this phone's networks start again (PN-5). */
+    fun close(engines: Engines) {
+        val ended = server
+        if (ended?.closed == false) current.value = null
+        ended?.close()
+        scope.launch {
+            synchronized(networks) {
+                // a new offer may have been opened since
+                if (server !== ended) return@launch
+                server = null
+                startAgain(engines)
             }
-            if (offer.mode == "sync") {
-                Syncs.apply(engines, prefs, parts)
-                c.send("fusion", BackupArchive.zip(Syncs.collect(engines, prefs)))
-                c.finish()
-                _progress.value = Progress("Synchronisation faite dans les deux sens", total, total, finished = true)
-            } else {
-                c.finish()
-                Backups.restore(context, engines, prefs, parts)
-                _progress.value = Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
-            }
-            true
-        }.getOrElse { e ->
-            Journal.w(TAG, "Passage interrompu", e)
-            _progress.value = Progress("Interrompu", error = e.message ?: e.javaClass.simpleName)
-            false
         }
     }
 
-    private fun transferTarget(engines: Engines, name: String): File? {
-        val base = when {
-            name.startsWith("transferts/bt/") -> engines.btFolder()
-            name.startsWith("transferts/ed2k/") -> engines.emuleFolder()
-            else -> return null
-        }.canonicalFile
-        val f = File(base, name.substringAfter('/').substringAfter('/')).canonicalFile
-        return f.takeIf { it.path.startsWith(base.path + File.separator) }
+    /** Under [networks]. */
+    private fun startAgain(engines: Engines) {
+        if (!stoppedToOffer) return
+        stoppedToOffer = false
+        Journal.i(TAG, "Passage non terminé : les réseaux de ce téléphone repartent")
+        runCatching { engines.start() }.onFailure { Journal.e(TAG, "Redémarrage des réseaux", it) }
     }
 
-    /** A transfer file that came inside a backup (small ones only). */
-    fun placeTransfer(context: Context, engines: Engines, name: String, bytes: ByteArray) {
-        val f = transferTarget(engines, name) ?: return
-        f.writeBytesAtomically(bytes)
-    }
+    /** In the backup of a passage: where each transfer file was on the old phone, by its name in the offer. */
+    internal const val PATHS_PART = "passage/chemins.json"
+    internal val PATHS = MapSerializer(String.serializer(), String.serializer())
 }
 
 /**

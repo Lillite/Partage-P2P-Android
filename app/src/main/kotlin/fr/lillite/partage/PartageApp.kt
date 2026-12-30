@@ -122,6 +122,8 @@ class PartageApp : Application() {
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this).also { u -> io.launch { runCatching { u.deleteOldPackages() } } }
+        // PN-12: what a passage from another phone left when the app was killed
+        io.launch { fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp) }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
