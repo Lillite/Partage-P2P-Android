@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import java.io.IOException
@@ -98,7 +99,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
             note(to)
             if (to.createNewFile()) return to
             // taken in between: that file is not ours
-            marker.writeText(marker.readLines().dropLast(1).joinToString("") { it + "\n" })
+            marker.writeTextAtomically(marker.readLines().dropLast(1).joinToString("") { it + "\n" })
         }
     }
 
@@ -110,7 +111,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
 
     /** The files placed belong to the downloads of this phone from now on. */
     fun done() {
-        if (marker.isFile) marker.writeText(folders.values.joinToString("") { it.absolutePath + "\n" })
+        if (marker.isFile) marker.writeTextAtomically(folders.values.joinToString("") { it.absolutePath + "\n" })
     }
 
     /** Deletes what still waits. */
@@ -127,7 +128,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
             if (!marker.isFile) return
             // what could not be deleted yet, a card taken out: later. The rest is forgotten: another file may take its name
             val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filter { it.parentFile?.exists() != true || !delete(it) }
-            if (left.isEmpty()) marker.delete() else marker.writeText(left.joinToString("") { it.absolutePath + "\n" })
+            if (left.isEmpty()) marker.delete() else marker.writeTextAtomically(left.joinToString("") { it.absolutePath + "\n" })
         }
 
         /** True when nothing is left to do for [f]; a folder not made by [waiting] is never touched. */
