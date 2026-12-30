@@ -1,25 +1,42 @@
-# Conflits des PR : après chaque push sur main, chaque PR prête que ce push a mise en conflit avec
-# main reçoit un commentaire (un seul par conflit), pour que le fil qui la suit le sache aussitôt.
-# Le robot lit et commente seulement : il ne fusionne ni ne résout rien (voir
-# .github/scripts/conflits-pr.py et docs/ROBOTS.md).
+# Conflits des PR : chaque PR vers main, brouillon compris, que main a mise en conflit reçoit un
+# commentaire (un seul par conflit), pour que le fil qui la suit le sache aussitôt. Puis tout ce qui
+# s'arrête reçoit aussi un message : identifiant pris par deux PR, PR verte non fusionnée, aucun
+# contrôle lancé, contrôle bloqué, verdict rouge, et compilation de main arrêtée (ticket).
+# Le robot lit et commente seulement : il ne fusionne, ne relance ni ne résout rien (voir
+# .github/scripts/conflits-pr.py, .github/scripts/veille-blocages.py et docs/ROBOTS.md).
 name: Conflits des PR
 on:
   push:
     branches: [main]
-  # Rattrapage : un brouillon passé en prête, un nouveau commit encore en conflit, un calcul de GitHub
-  # inachevé ou un passage interrompu sont relus au plus tard dans l'heure (marque : jamais de doublon).
+  # Après chaque verdict des robots : une PR passée prête, un nouveau commit ou un robot fini sont
+  # relus aussitôt, avec les droits du dépôt (jamais ceux d'une PR de fork).
+  workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : script de main, seuls l'API et les commentaires sont lus et écrits
+    workflows: [Verdict des robots]
+    types: [completed]
+  # Ronde de rattrapage : un calcul de GitHub inachevé, un passage interrompu ou un délai dépassé sans
+  # nouvel événement (PR verte non fusionnée, contrôle bloqué) sont relus au plus tard dans la
+  # demi-heure. GitHub retarde parfois ces rondes de plusieurs heures : les deux déclencheurs
+  # ci-dessus restent la voie principale. Marques : jamais de doublon.
   schedule:
-    - cron: '23 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # Une exécution à la fois ; celle qui tourne finit toujours (jamais annulée, passage de l'heure compris),
-  # et seule la plus récente des exécutions en attente est gardée : elle relit toutes les PR.
-  group: conflits-pr
+  # Une exécution à la fois par sorte ; celle qui tourne finit toujours (jamais annulée, ronde
+  # comprise), et seule la plus récente des exécutions en attente est gardée. Deux groupes : une
+  # relecture d'une seule PR après un verdict ne doit jamais remplacer, en attente, la relecture de
+  # toutes les PR après un push sur main.
+  group: conflits-pr-${{ github.event_name == 'workflow_run' && 'verdict' || 'tout' }}
   cancel-in-progress: false
 jobs:
   signaler:
+    # Après un verdict : seulement celui d'une PR (jamais d'un push sur main), et pas un verdict sauté.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion != 'skipped' &&
+        github.event.workflow_run.head_branch != 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -27,13 +44,25 @@ jobs:
       # État de fusion, fichiers et commentaire sur la PR : commenter une PR par l'API des tickets
       # exige le droit d'écriture sur les PR (le droit d'écriture des tickets seul ne suffit pas : 403 vu le 24 déc. 2026).
       pull-requests: write
+      issues: write         # ticket « Compilation de main arrêtée », tenu par le robot lui-même
+      statuses: read        # verdict « Tous les robots » de chaque PR
+      checks: read          # contrôles en file ou bloqués
+      actions: read         # dernière compilation de main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Commentaire sur chaque PR prête devenue en conflit
+      - name: Commentaire sur chaque PR devenue en conflit (brouillons compris)
         env:
           GH_TOKEN: ${{ github.token }}
           DEPOT: ${{ github.repository }}
           SHA_MAIN: ${{ github.sha }}
+          TETE: ${{ github.event.workflow_run.head_sha }}  # vide hors verdict : toutes les PR
         run: python3 -I .github/scripts/conflits-pr.py
+      - name: Message sur tout ce qui s'arrête (PR et compilation de main)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPOT: ${{ github.repository }}
+          TETE: ${{ github.event.workflow_run.head_sha }}
+        run: python3 -I .github/scripts/veille-blocages.py
