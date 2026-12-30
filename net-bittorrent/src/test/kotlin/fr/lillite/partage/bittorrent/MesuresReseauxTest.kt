@@ -1,0 +1,177 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.bittorrent.vuze.VuzePeers
+import fr.lillite.partage.bittorrent.vuze.VuzeService
+import fr.lillite.partage.i2p.I2pConfig
+import fr.lillite.partage.i2p.I2pRouter
+import fr.lillite.partage.tribler.Ipv8PrivateKey
+import fr.lillite.partage.tribler.TriblerNode
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetAddress
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Bench of the networks around BitTorrent (verification notebook of 30 Dec. 2026), on the real
+ * Internet. Runs only from mesures-sources.yml (MESURES=1, MESURES_BANC=reseaux). The app's
+ * default settings, nothing changed: it says what the app reaches today, not what it could.
+ *
+ * One engine for [minutes] minutes, with everything the app turns on by default: the libtorrent
+ * DHT (IPv4 and IPv6), the Vuze DHT, the built-in I2P router with the I2P DHT and the I2P
+ * trackers, WebTorrent, and a Tribler node. A few public, legal torrents (the WebTorrent demo
+ * films, Creative Commons) as bare magnets. Sampled every 30 s; the table gives the value at 1, 5,
+ * 10, 20 and [minutes] minutes, then the peers of each torrent by where they came from.
+ */
+class MesuresReseauxTest {
+    data class Sample(
+        val minute: Double,
+        val dhtV4: Int,
+        val dhtV6: Int,
+        val dhtTotal: Int,
+        val vuze: Int,
+        val vuzePeers: Long,
+        val i2pRouters: Int,
+        val i2pTunnels: String,
+        val i2pReady: Boolean,
+        val i2pDht: Int,
+        val i2pFound: Int,
+        val tribler: Int,
+        val triblerKnown: Int,
+    )
+
+    /** Everything one run starts, stopped by [close]. */
+    private class Run(val root: File, val s: BtSettings) : AutoCloseable {
+        val i2pStart: String? = runCatching {
+            I2pRouter.start(
+                File(root, "i2p").apply { mkdirs() },
+                I2pConfig(samPort = BtSettings.I2P_SAM_PORT, bandwidthKBps = s.i2pBandwidthKBps, sharePercent = s.i2pSharePercent, transit = s.i2pTransit),
+            )
+        }.getOrElse { it.toString() }
+        val e = TorrentEngine(File(root, "data"), File(root, "dl"), s).also { it.onCharger = { true } }
+        private val vuzePort = TestPorts.free()
+        val vuze = VuzeService(
+            vuzePort,
+            listOf(InetAddress.getByName("0.0.0.0")) + if (s.vuzeDhtIpv6) listOf(InetAddress.getByName("::")) else emptyList(),
+            torrents = { e.vuzeTorrents() },
+            ourValue = { e.listenPort().takeIf { it > 0 }?.let { VuzePeers.encode(it, it, vuzePort, false) } },
+            onPeers = { id, peers -> peers.forEach { p -> runCatching { e.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+        )
+        val tribler = TriblerNode(Ipv8PrivateKey.generate(), maxPeers = s.triblerMaxPeers)
+
+        fun start(magnets: Map<String, String>): Map<String, String> {
+            runBlocking { e.start() }
+            val ids = magnets.mapValues { (_, h) -> runBlocking { e.addMagnet("magnet:?xt=urn:btih:$h", AddOptions(downloadLimit = 32 * 1024)).id } }
+            vuze.start()
+            tribler.start()
+            return ids
+        }
+
+        fun sample(minute: Double): Sample {
+            runCatching { e.requestDhtStats() }
+            Thread.sleep(500)
+            val dht = e.insights.dht.value
+            fun nodesOf(v6: Boolean) = dht.filter { (k, _) -> (k.count { it == ':' } > 1) == v6 }.values.sumOf { n -> n.buckets.sumOf { it.nodes } }
+            val st = runCatching { I2pRouter.status() }.getOrNull()
+            val i2pDht = e.i2pDhtStatus
+            val vs = vuze.status()
+            val ts = tribler.status()
+            return Sample(
+                minute, nodesOf(false), nodesOf(true), runCatching { e.dhtNodeCount() }.getOrDefault(0), vs.contacts, vs.peersFound,
+                st?.knownRouters ?: 0, "${st?.inboundTunnels ?: 0}/${st?.outboundTunnels ?: 0}", st?.ready == true,
+                i2pDht.nodes, i2pDht.peersFound, ts.peers, ts.known,
+            )
+        }
+
+        override fun close() {
+            runCatching { tribler.close() }
+            runCatching { vuze.close() }
+            e.close()
+            runCatching { I2pRouter.stop() }
+        }
+    }
+
+    private val magnets = mapOf(
+        "Sintel" to "08ada5a7a6183aae1e09d831df6748d566095a10",
+        "Big Buck Bunny" to "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
+        "Tears of Steel" to "209c8226b299b308beaf2b9cd3fb49212dbd13ec",
+        "Cosmos Laundromat" to "c9e15763f722f23e98a29decdfae341b98d53056",
+    )
+
+    @Test fun everyNetworkWithDefaults() {
+        assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
+        assumeTrue("banc « reseaux » non demandé", System.getenv("MESURES_BANC") == "reseaux")
+        val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 20).coerceIn(2, 60)
+        val root = Files.createTempDirectory("mesure-reseaux").toFile()
+        val samples = ArrayList<Sample>()
+        val peers = LinkedHashMap<String, Map<String, Int>>()
+        val trackers = ArrayList<String>()
+        val hits = AtomicInteger()
+        var i2pStart: String? = null
+        try {
+            Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false)).use { r ->
+                i2pStart = r.i2pStart
+                val ids = r.start(magnets)
+                val t0 = System.currentTimeMillis()
+                var searched = false
+                while (System.currentTimeMillis() < t0 + minutes * 60_000L) {
+                    Thread.sleep(30_000)
+                    val minute = (System.currentTimeMillis() - t0) / 60_000.0
+                    samples += r.sample(minute)
+                    if (!searched && minute >= minutes / 2.0) {
+                        searched = true
+                        // Tribler's remote search (Content Discovery), on a common word
+                        runCatching { r.tribler.discovery.search("ubuntu") { _, list -> hits.addAndGet(list.size) } }
+                    }
+                }
+                ids.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get())
+        println(table)
+        File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
+        System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun collect(name: String, d: BtDetail, peers: MutableMap<String, Map<String, Int>>, trackers: MutableList<String>) {
+        val bySource = d.peers.groupingBy { p -> if (p.connection.contains("WebRTC", ignoreCase = true)) "WebRTC" else p.source }.eachCount()
+        peers[name] = bySource + ("connus (candidats)" to d.connectCandidates)
+        d.trackers.filter { it.url.contains(".i2p") || it.url.startsWith("ws") }.forEach { t ->
+            val msg = t.message.take(60).replace('|', '/')
+            trackers += "| $name | ${t.url.take(60)} | ${if (t.working) "oui" else "non"} | $msg | ${t.complete} / ${t.incomplete} |"
+        }
+    }
+
+    private fun table(samples: List<Sample>, minutes: Int, i2pStart: String?, peers: Map<String, Map<String, Int>>, trackers: List<String>, hits: Int) = buildString {
+        appendLine("### Banc des réseaux autour de BitTorrent ($minutes min, réglages par défaut)")
+        appendLine()
+        appendLine("Démarrage du routeur I2P : ${i2pStart ?: "lancé"}")
+        appendLine()
+        appendLine(
+            "| Minute | DHT IPv4 | DHT IPv6 | DHT total | Vuze contacts | Vuze pairs | I2P routeurs connus | I2P tunnels (entrants/sortants) " +
+                "| I2P prêt | DHT I2P nœuds | DHT I2P pairs | Tribler pairs | Tribler torrents connus |",
+        )
+        appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for (m in listOf(1.0, 5.0, 10.0, 20.0, minutes.toDouble()).distinct().filter { it <= minutes }) {
+            val x = samples.firstOrNull { it.minute >= m - 0.01 } ?: samples.lastOrNull() ?: continue
+            appendLine(
+                "| ${"%.0f".format(m)} | ${x.dhtV4} | ${x.dhtV6} | ${x.dhtTotal} | ${x.vuze} | ${x.vuzePeers} | ${x.i2pRouters} | ${x.i2pTunnels} " +
+                    "| ${if (x.i2pReady) "oui" else "non"} | ${x.i2pDht} | ${x.i2pFound} | ${x.tribler} | ${x.triblerKnown} |",
+            )
+        }
+        appendLine()
+        appendLine("Recherche Tribler « ubuntu » : $hits réponses")
+        appendLine()
+        appendLine("| Torrent | Pairs par origine |")
+        appendLine("| --- | --- |")
+        for ((name, m) in peers) appendLine("| $name | ${m.entries.joinToString(" · ") { "${it.key} ${it.value}" }} |")
+        appendLine()
+        appendLine("| Torrent | Tracker I2P ou WebTorrent | Marche | Message | Complets / incomplets |")
+        appendLine("| --- | --- | --- | --- | --- |")
+        trackers.forEach { appendLine(it) }
+    }
+}
