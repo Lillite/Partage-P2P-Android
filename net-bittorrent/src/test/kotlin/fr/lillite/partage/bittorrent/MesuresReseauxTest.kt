@@ -30,7 +30,7 @@ class MesuresReseauxTest {
         val minute: Double,
         val dhtV4: Int,
         val dhtV6: Int,
-        val dhtTotal: Int,
+        val dhtTotal: Long,
         val vuze: Int,
         val vuzePeers: Long,
         val i2pRouters: Int,
@@ -79,7 +79,7 @@ class MesuresReseauxTest {
             val vs = vuze.status()
             val ts = tribler.status()
             return Sample(
-                minute, nodesOf(false), nodesOf(true), runCatching { e.dhtNodeCount() }.getOrDefault(0), vs.contacts, vs.peersFound,
+                minute, nodesOf(false), nodesOf(true), runCatching { e.dhtNodeCount().toLong() }.getOrDefault(0L), vs.contacts, vs.peersFound,
                 st?.knownRouters ?: 0, "${st?.inboundTunnels ?: 0}/${st?.outboundTunnels ?: 0}", st?.ready == true,
                 i2pDht.nodes, i2pDht.peersFound, ts.peers, ts.known,
             )
