@@ -131,14 +131,17 @@ private fun GridRange(g: WeekGrid, brush: GridAction, days: List<String>, apply:
     var on by rememberSaveable { mutableStateOf((1..5).toList()) }
     var from by rememberSaveable { mutableIntStateOf(8) }
     var to by rememberSaveable { mutableIntStateOf(18) }
+    // the hour typed is not one: nothing is set from the last good one
+    var fromOk by remember { mutableStateOf(true) }
+    var toOk by remember { mutableStateOf(true) }
     OrgTitle(appText(R.string.al_grille_plage))
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (d in 1..7) FilterChip(d in on, { on = if (d in on) on - d else on + d }, { Text(days[d - 1]) })
     }
-    OrgNumber(appText(R.string.al_grille_de), from, 0..23) { from = it }
-    OrgNumber(appText(R.string.al_grille_a), to, 1..24) { to = it }
+    OrgNumber(appText(R.string.al_grille_de), from, 0..23, { fromOk = it }) { from = it }
+    OrgNumber(appText(R.string.al_grille_a), to, 1..24, { toOk = it }) { to = it }
     if (to <= from) OrgNote(appText(R.string.al_grille_lendemain))
-    Button({ apply(on.toSet(), from, to) }, Modifier.padding(horizontal = 16.dp), enabled = on.isNotEmpty()) { Text(appText(R.string.al_grille_poser, brush.label)) }
+    Button({ apply(on.toSet(), from, to) }, Modifier.padding(horizontal = 16.dp), enabled = on.isNotEmpty() && fromOk && toOk) { Text(appText(R.string.al_grille_poser, brush.label)) }
     for (d in 1..7) {
         val runs = g.runs(d)
         if (runs.any { it.action != GridAction.FULL }) {

@@ -1980,7 +1980,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sockets opened before the grant stay blocked: reopen them so UPnP and local peers start working. */
     fun onLocalNetworkGranted() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.reopenNetwork() } }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.onLocalNetworkGranted() } }
     }
 
     val crashes get() = app.crashes

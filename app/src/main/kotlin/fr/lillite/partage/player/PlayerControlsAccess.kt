@@ -51,7 +51,9 @@ internal fun ControlsSwitch(o: Overlay) {
             }
             .focusRequester(focus)
             .onKeyEvent {
-                if (it.type != KeyEventType.KeyDown || o.controls || it.key !in REVEAL_KEYS) return@onKeyEvent false
+                // controls already there: the arrows and Enter go to « Lecture », Tab moves on by itself
+                val leaves = o.controls && it.key == Key.Tab
+                if (it.type != KeyEventType.KeyDown || it.key !in REVEAL_KEYS || leaves) return@onKeyEvent false
                 o.byKey = true
                 o.controls = true
                 true

@@ -2,6 +2,8 @@ package fr.lillite.partage.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import fr.lillite.partage.LaunchPermissions
+import fr.lillite.partage.LocalNetwork
 import fr.lillite.partage.health.HealthCenter.Light
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,11 +35,24 @@ class PremierLancementEtAccesTest {
         val create = after(source("MainActivity"), "private fun create(", "\n    }\n")
         assertFalse("permissions.launch(" in create)
         assertTrue("if (vm.settings.value.onboardingDone) LaunchPermissions.ask(" in create)
+        // the same ones as before, on each version of Android
+        assertEquals(listOf("android.permission.WRITE_EXTERNAL_STORAGE"), LaunchPermissions.wanted(28, localNetwork = false))
+        assertEquals(listOf("android.permission.POST_NOTIFICATIONS"), LaunchPermissions.wanted(33, localNetwork = false))
+        assertEquals(listOf("android.permission.POST_NOTIFICATIONS", LocalNetwork.PERMISSION), LaunchPermissions.wanted(37, localNetwork = true))
+        // answered after the networks started: eMule opens its ports too
+        val granted = after(source("Engines"), "fun onLocalNetworkGranted()", "\n    }\n")
+        assertTrue("torrent.reopenNetwork()" in granted && "ed2k.retryPortMapping()" in granted)
     }
 
     /** AL-3: refused twice, the button leads to Android's settings. */
     @Test fun al3RefusedPermissionsOpenTheSettings() {
-        val f = after(source("ui/Onboarding"), "fun PermissionsStep(", "\n}\n")
+        val f = after(source("ui/PermissionAsker"), "fun rememberAsker(", "\n}\n")
+        // refused in the window: once (Android still asks), then for good
+        assertFalse(LaunchPermissions.blocked(before = false, after = true, silentBefore = false))
+        assertTrue(LaunchPermissions.blocked(before = true, after = false, silentBefore = false))
+        // the window closed without an answer: asked again; refused for good in an earlier run: said the second time
+        assertFalse(LaunchPermissions.blocked(before = false, after = false, silentBefore = false))
+        assertTrue(LaunchPermissions.blocked(before = false, after = false, silentBefore = true))
         assertTrue("shouldShowRequestPermissionRationale" in f && "ACTION_APPLICATION_DETAILS_SETTINGS" in f)
     }
 

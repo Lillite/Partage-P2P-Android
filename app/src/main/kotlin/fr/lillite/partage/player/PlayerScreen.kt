@@ -105,7 +105,7 @@ internal class Overlay {
     /** LG-15: the list of TVs is open. */
     var tv by mutableStateOf(false)
 
-    /** AL-6: keys pressed (keyboard, remote): each one brings the controls back and gives them their time again. */
+    /** AL-6: keys pressed (keyboard, remote): each one gives the controls on screen their time again. */
     var keys by mutableIntStateOf(0)
 
     /** AL-6: the controls were just called by a key: « Lecture » takes the focus. */
@@ -149,7 +149,6 @@ internal fun PlayerScreen(
         if (settings.gestures) Gestures(player, settings, o)
         else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { o.controls = !o.controls }) })
         val spoken = rememberTouchExploration()
-        if (!o.locked) ControlsSwitch(o)
         LaunchedEffect(o.controls, state.playing, spoken, o.keys) {
             // AL-6: with a screen reader the controls stay: finding them again takes longer than their few seconds
             if (o.controls && state.playing && !spoken) {
@@ -172,6 +171,7 @@ internal fun PlayerScreen(
             }
         }
         if (tvCasting(player, current, o)) return@Box
+        if (!o.locked) ControlsSwitch(o)
         resume?.let { r -> ResumeChip(r, onResume) }
         Missing(player, current)
         state.error?.let { e ->

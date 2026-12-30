@@ -21,4 +21,12 @@ object LaunchPermissions {
         // Android 9 and 10: writing to the public Download folder needs this permission
         if (sdk < 30) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     }
+
+    /**
+     * AL-3: whether Android will not show its window again after a « no ». [before] and [after]: does
+     * it advise to explain (shouldShowRequestPermissionRationale) before and after the request. Closing
+     * the window without answering looks the same as a final refusal the first time: only a second
+     * silent « no » ([silentBefore]) counts.
+     */
+    internal fun blocked(before: Boolean, after: Boolean, silentBefore: Boolean): Boolean = !after && (before || silentBefore)
 }

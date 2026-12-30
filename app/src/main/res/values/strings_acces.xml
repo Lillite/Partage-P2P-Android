@@ -25,4 +25,6 @@
     <string name="al_grille_lendemain">La plage se termine le lendemain.</string>
     <string name="al_grille_poser">Appliquer : %1$s</string>
     <string name="al_grille_heures">%1$d h à %2$d h, %3$s</string>
+    <string name="al_stockage">Stockage</string>
+    <string name="al_stockage_pourquoi">Pour enregistrer dans le dossier Téléchargements du téléphone. Sans elle, les fichiers restent dans le dossier de l\'appli.</string>
 </resources>

@@ -25,4 +25,6 @@
     <string name="al_grille_lendemain">The range ends the next day.</string>
     <string name="al_grille_poser">Apply: %1$s</string>
     <string name="al_grille_heures">%1$d:00 to %2$d:00, %3$s</string>
+    <string name="al_stockage">Storage</string>
+    <string name="al_stockage_pourquoi">To save in the phone\'s Download folder. Without it, files stay in the app\'s own folder.</string>
 </resources>

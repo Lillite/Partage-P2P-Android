@@ -3,18 +3,23 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -181,10 +186,18 @@ class LecteurTest {
                 PlaybackService.current!!.repeatMode = Player.REPEAT_MODE_ONE
                 PlaybackService.current!!.play()
             }
-            compose.waitUntil(20_000) { compose.onAllNodes(hasTestTag("lecteur-lecture")).fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(20_000) { main { PlaybackService.current!!.isPlaying } }
+            compose.waitUntil(20_000) {
+                compose.mainClock.advanceTimeBy(5_000)
+                compose.onAllNodes(hasTestTag("lecteur-lecture")).fetchSemanticsNodes().isEmpty()
+            }
             instr.runOnMainSync { PlaybackService.current!!.pause() }
             compose.onNode(hasContentDescription(app.getString(R.string.al_afficher_commandes))).performSemanticsAction(SemanticsActions.OnClick)
             attendre("commandes rappelées", hasTestTag("lecteur-lecture"))
+            // au clavier : la flèche donne la main au bouton « Lecture »
+            compose.onNode(hasTestTag("lecteur-commandes")).requestFocus()
+            compose.onNode(hasTestTag("lecteur-commandes")).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

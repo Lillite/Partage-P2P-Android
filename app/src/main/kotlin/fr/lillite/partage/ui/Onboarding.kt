@@ -1,6 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -33,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -57,6 +55,7 @@ import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 
 private const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+private const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
 
 /** The steps, in order; « eMule » (EM-20) only when eMule (servers or Kad) is on. */
 private enum class Step { NETWORKS, FOLDER, PERMISSIONS, PORT, EMULE, DONE }
@@ -137,19 +136,41 @@ private fun FolderStep(vm: MainViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
     StepTitle(appText(R.string.ui_onboarding_vont_fichiers))
     StepText(appText(R.string.ui_onboarding_telechargements_arrivent_dossier))
-    if (s.bittorrent) Text(appText(R.string.al_dossier_bittorrent, vm.defaultSavePath()), style = MaterialTheme.typography.bodySmall)
-    if (s.ed2k || s.kad) Text(appText(R.string.al_dossier_emule, vm.emuleSavePath()), style = MaterialTheme.typography.bodySmall)
+    // read again: the folders change once Android 9 and 10 let the app write to Download
+    val paths by produceState(vm.defaultSavePath() to vm.emuleSavePath()) {
+        while (true) {
+            value = vm.defaultSavePath() to vm.emuleSavePath()
+            delay(1_000)
+        }
+    }
+    if (s.bittorrent) Text(appText(R.string.al_dossier_bittorrent, paths.first), style = MaterialTheme.typography.bodySmall)
+    if (s.ed2k || s.kad) Text(appText(R.string.al_dossier_emule, paths.second), style = MaterialTheme.typography.bodySmall)
+    if (Build.VERSION.SDK_INT < 30) StoragePermission(vm)
     StepText(appText(R.string.ui_onboarding_peux_aussi_faire))
     OutlinedButton({ picker.launch(null) }) { Text(if (s.emule.finishedFolder.isBlank()) appText(R.string.ui_onboarding_choisir_dossier_fichiers) else appText(R.string.ui_onboarding_changer_dossier)) }
     if (s.emule.finishedFolder.isNotBlank()) Text(appText(R.string.ui_onboarding_choisi) + vm.shareFolderLabel(s.emule.finishedFolder), style = MaterialTheme.typography.bodySmall)
 }
 
+/** AL-2: Android 9 and 10 only: without it, downloads stay in the app's own folder. */
+@Composable
+private fun StoragePermission(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val asker = rememberAsker(vm)
+    val granted by produceState(false) {
+        while (true) {
+            val now = ctx.checkSelfPermission(STORAGE) == PackageManager.PERMISSION_GRANTED
+            if (now && !value) vm.refreshFolders()
+            value = now
+            delay(1_000)
+        }
+    }
+    Permission(appText(R.string.al_stockage), appText(R.string.al_stockage_pourquoi), granted, STORAGE in asker.blocked) { asker.request(STORAGE) }
+}
+
 @Composable
 private fun PermissionsStep(vm: MainViewModel) {
     val ctx = LocalContext.current
-    // AL-3: refused, and Android will not show its window again: the button opens the app's settings instead
-    var blocked by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var asked by rememberSaveable { mutableStateOf("") }
+    val asker = rememberAsker(vm)
     // read again every second: the user comes back from Android's settings screens
     val state by produceState(listOf(false, false, false, false)) {
         while (true) {
@@ -163,27 +184,14 @@ private fun PermissionsStep(vm: MainViewModel) {
             delay(1_000)
         }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        vm.permissionsAnswered += asked
-        if (ok && asked == LocalNetwork.PERMISSION) vm.onLocalNetworkGranted()
-        val again = (ctx as? Activity)?.shouldShowRequestPermissionRationale(asked) == true
-        blocked = if (ok || again) blocked - asked else (blocked + asked).distinct()
-    }
-    val request = { p: String ->
-        if (p in blocked) runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + ctx.packageName).toUri())) }
-        else {
-            asked = p
-            ask.launch(p)
-        }
-    }
     StepTitle(appText(R.string.ui_onboarding_autorisations))
     StepText(appText(R.string.ui_onboarding_aucune_obligatoire_voici))
     Permission(
-        appText(R.string.ui_onboarding_notifications), appText(R.string.ui_onboarding_voir_progression_etre), state[0], NOTIFICATIONS in blocked,
-    ) { if (Build.VERSION.SDK_INT >= 33) request(NOTIFICATIONS) }
+        appText(R.string.ui_onboarding_notifications), appText(R.string.ui_onboarding_voir_progression_etre), state[0], NOTIFICATIONS in asker.blocked,
+    ) { if (Build.VERSION.SDK_INT >= 33) asker.request(NOTIFICATIONS) }
     if (LocalNetwork.required()) Permission(
-        appText(R.string.ui_onboarding_reseau_local), appText(R.string.ui_onboarding_ouvrir_port_box), state[1], LocalNetwork.PERMISSION in blocked,
-    ) { request(LocalNetwork.PERMISSION) }
+        appText(R.string.ui_onboarding_reseau_local), appText(R.string.ui_onboarding_ouvrir_port_box), state[1], LocalNetwork.PERMISSION in asker.blocked,
+    ) { asker.request(LocalNetwork.PERMISSION) }
     if (Build.VERSION.SDK_INT >= 30) Permission(
         appText(R.string.ui_onboarding_tous_fichiers), appText(R.string.ui_onboarding_partager_enregistrer_importe), state[2],
     ) { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, ("package:" + ctx.packageName).toUri())) } }
