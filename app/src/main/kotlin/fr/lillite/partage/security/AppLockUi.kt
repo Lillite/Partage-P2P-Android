@@ -143,6 +143,7 @@ fun LockGate(messages: Boolean, mode: LockMode = LocalLockMode.current, content:
     Box(Modifier.fillMaxSize()) {
         Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { content() }
         if (covered) {
+            CoverWindows()
             LockScreen(messages)
         }
     }
@@ -184,7 +185,7 @@ fun <T : Any> heldWhileLocked(value: T?): T? {
     val covered = lockedNow && AppLock.covers(LocalLockMode.current, messagesScreen = false)
     var open by remember { mutableStateOf<T?>(null) }
     SideEffect { if (!covered) open = value }
-    return value.takeIf { !covered || it == open || true }
+    return value.takeIf { !covered || it == open }
 }
 
 /** In place of a small window that shows friends or messages, while these are locked. */

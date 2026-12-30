@@ -1,0 +1,5 @@
+## 2026-12-30
+# Demandes des autres applis et rapports : vérifications renforcées
+- Envoyer un fichier à un ami depuis une autre appli : la fenêtre montre maintenant le nom de chaque fichier avant que tu choisisses l'ami
+- Verrou de l'appli : un lien ou un fichier reçu pendant le verrou attend, et sa fenêtre s'ouvre après le déverrouillage
+- « Affichage par défaut » marche comme avant depuis l'icône ; demandé autrement, il te pose d'abord la question

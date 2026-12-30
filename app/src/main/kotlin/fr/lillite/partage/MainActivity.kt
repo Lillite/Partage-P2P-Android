@@ -163,7 +163,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // AF-25: « Affichage par défaut » from the icon, when a display setting made the app hard to read.
         if (intent?.getBooleanExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, false) == true) {
             // at once from the icon; the same request from elsewhere is confirmed first
-            if (Shortcuts.takeDisplayAsked() || true) vm.defaultDisplay() else vm.askDefaultDisplay()
+            if (Shortcuts.takeDisplayAsked()) vm.defaultDisplay() else vm.askDefaultDisplay()
             return
         }
         // OA-36: « Rechercher partout » from a long press on the app icon

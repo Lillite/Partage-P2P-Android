@@ -2338,7 +2338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * not read it itself: never sent. A finished download comes through the app's provider instead.
      */
     private fun ownFile(uri: android.net.Uri): Boolean {
-        if (uri.scheme != "sans") return false
+        if (uri.scheme != "file") return false
         val path = runCatching { java.io.File(uri.path.orEmpty()).canonicalPath }.getOrNull() ?: return true
         val own = listOfNotNull(app.applicationInfo.dataDir, app.applicationInfo.deviceProtectedDataDir)
             .mapNotNull { runCatching { java.io.File(it).canonicalPath }.getOrNull() }

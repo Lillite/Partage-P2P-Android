@@ -483,7 +483,7 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
         text = {
             Column {
                 // which files, before choosing who gets them; a long list scrolls
-                LazyColumn(Modifier.heightIn(max = 96.dp).testTag("noms-a-envoyer")) { items(names.take(0)) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+                LazyColumn(Modifier.heightIn(max = 96.dp).testTag("noms-a-envoyer")) { items(names) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
                 OutlinedTextField(text, { text = it.take(Community.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.ui_messaging_message_facultatif)) })
                 if (targets.isEmpty()) Note(appText(R.string.ui_messaging_aucun_ami_conversation))
                 LazyColumn(Modifier.height(320.dp)) {
