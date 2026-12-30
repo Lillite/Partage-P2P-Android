@@ -672,7 +672,7 @@ data class BtSettings(
         i(int_types.unchoke_slots_limit, uploadSlots)
         i(int_types.connection_speed, connectionsPerSecond)
         // libtorrent keeps it in one byte: 256 became 0 and 500 became 244
-        i(int_types.torrent_connect_boost, torrentConnectBoost.coerceIn(0, 255))
+        i(int_types.torrent_connect_boost, torrentConnectBoost.coerceIn(0, CONNECT_BOOST_MAX))
         i(int_types.peer_connect_timeout, peerConnectTimeout)
         i(int_types.peer_timeout, peerTimeout)
         i(int_types.request_timeout, requestTimeout)
@@ -788,7 +788,7 @@ data class BtSettings(
         // Disk and memory
         i(int_types.aio_threads, aioThreads)
         i(int_types.hashing_threads, effectiveHashingThreads)
-        i(int_types.max_queued_disk_bytes, maxQueuedDiskMiB * 1024 * 1024)
+        i(int_types.max_queued_disk_bytes, maxQueuedDiskMiB.coerceIn(1, QUEUED_DISK_MAX_MIB) * 1024 * 1024)
         i(int_types.checking_mem_usage, checkingMemBlocks)
         i(int_types.send_buffer_watermark, sendBufferKiB * 1024)
         i(int_types.send_buffer_low_watermark, sendBufferLowKiB * 1024)
@@ -900,6 +900,18 @@ data class BtSettings(
             "dht.anacrolix.link:42069",
             "router.bittorrent.cloud:42069",
         )
+
+        /** OPT-15: what the engine really takes. Rates: whole KiB/s, in bytes, in its signed 32 bits. */
+        const val RATE_MAX = Int.MAX_VALUE / 1024 * 1024
+
+        /** A rate typed in KiB/s, in bytes: past [RATE_MAX] it stays there instead of coming back low or negative. */
+        fun rateBytes(kib: Long): Int = (kib.coerceIn(0, RATE_MAX / 1024L) * 1024).toInt()
+
+        /** libtorrent keeps torrent_connect_boost in one byte. */
+        const val CONNECT_BOOST_MAX = 255
+
+        /** 2,048 MiB is one byte past its signed 32 bits: the write queue became the smallest one. */
+        const val QUEUED_DISK_MAX_MIB = 2047
 
         /** OPT-13: default seconds for a peer to answer, and milliseconds for its first µTP packet. */
         const val CONNECT_SECONDS = 6

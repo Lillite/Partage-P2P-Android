@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.Display
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.ed2k.Ed2kOptions
 import fr.lillite.partage.ed2k.ServerList
 import fr.lillite.partage.i18n.appText
 import kotlin.math.roundToInt
@@ -819,8 +820,12 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         "tcpPort" -> NumberEditor(appText(R.string.emr_port_tcp), appText(R.string.emr_pense_rediriger_box), e.tcpPort, { editing = null }) { v -> if (v in 1024..65_535) vm.updateEmule { it.copy(tcpPort = v) } }
         "udpPort" -> NumberEditor(appText(R.string.emr_port_udp), appText(R.string.emr_tcp3), e.udpPort, { editing = null }) { v -> if (v == 0 || v in 1024..65_535) vm.updateEmule { it.copy(udpPort = v) } }
         "maxConn" -> NumberEditor(appText(R.string.emr_connexions_max), appText(R.string.emr_seul_vrai_garde), e.maxConnections, { editing = null }) { v -> vm.updateEmule { it.copy(maxConnections = v.coerceIn(20, 10_000)) } }
-        "newConn" -> NumberEditor(appText(R.string.emr_nouvelles_connexions), appText(R.string.emr_trop_coup_sature), e.newConnectionsPer5s, { editing = null }) { v -> vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, 1_000)) } }
-        "halfOpen" -> NumberEditor(appText(R.string.emr_connexions_semi_ouvertes), appText(R.string.emr_cinq_a_mille), e.halfOpen, { editing = null }) { v -> vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, 1_000)) } }
+        "newConn" -> NumberEditor(appText(R.string.emr_nouvelles_connexions), appText(R.string.emr_trop_coup_sature), e.newConnectionsPer5s, { editing = null }) { v ->
+            vm.updateEmule { it.copy(newConnectionsPer5s = v.coerceIn(5, Ed2kOptions.MAX_CONNECTIONS_PER_SECOND * 5)) }
+        }
+        "halfOpen" -> NumberEditor(appText(R.string.emr_connexions_semi_ouvertes), appText(R.string.emr_cinq_a_mille), e.halfOpen, { editing = null }) { v ->
+            vm.updateEmule { it.copy(halfOpen = v.coerceIn(5, Ed2kOptions.MAX_HALF_OPEN)) }
+        }
         "timeouts" -> NumberEditor(appText(R.string.emr_delai_ouverture_connexion), appText(R.string.emr_secondes_delai_inactivite), e.connectTimeout, { editing = null }) { v ->
             vm.updateEmule { it.copy(connectTimeout = v.coerceIn(5, 120), idleTimeout = (v + 10).coerceIn(10, 600)) }
         }

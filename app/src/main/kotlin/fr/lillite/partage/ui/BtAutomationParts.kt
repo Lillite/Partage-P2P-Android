@@ -84,7 +84,7 @@ internal fun TrackerRulesPart(vm: MainViewModel, a: BtAutomationSettings, set: (
                 TextButton({
                     val r = old.copy(
                         host = host, category = cat.trim(), ratio = ratio.replace(',', '.').toFloatOrNull(), seedMinutes = minutes.toIntOrNull(),
-                        downloadLimit = (down.toIntOrNull() ?: 0) * 1024, uploadLimit = (up.toIntOrNull() ?: 0) * 1024,
+                        downloadLimit = BtSettings.rateBytes(down.toLongOrNull() ?: 0), uploadLimit = BtSettings.rateBytes(up.toLongOrNull() ?: 0),
                     )
                     set { s -> s.copy(trackerRules = if (i < 0) s.trackerRules + r else s.trackerRules.mapIndexed { j, x -> if (j == i) r else x }) }
                     editing = null
@@ -167,7 +167,7 @@ private fun GroupsPart(a: BtAutomationSettings, set: SetA) {
         OutlinedTextField(down, { down = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_reception_partagee_kio)) })
         OutlinedTextField(up, { up = it.filter(Char::isDigit) }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_envoi_partage_kio)) })
         TextButton({
-            val g = RateGroup(name.trim(), cat.trim(), tag.trim(), emptySet(), (down.toIntOrNull() ?: 0) * 1024, (up.toIntOrNull() ?: 0) * 1024)
+            val g = RateGroup(name.trim(), cat.trim(), tag.trim(), emptySet(), BtSettings.rateBytes(down.toLongOrNull() ?: 0), BtSettings.rateBytes(up.toLongOrNull() ?: 0))
             set { it.copy(rateGroups = it.rateGroups.filter { x -> x.name != g.name } + g) }
             name = ""; cat = ""; tag = ""; down = ""; up = ""
         }, Modifier.padding(horizontal = 8.dp), enabled = name.isNotBlank()) { Text(appText(R.string.bt_btautomationparts_ajouter_groupe)) }
