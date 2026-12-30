@@ -15,6 +15,9 @@ buildscript {
             classpath("org.freemarker:freemarker:2.3.35")
             classpath("com.squareup.wire:wire-runtime:7.2.2")
             classpath("com.squareup.wire:wire-runtime-jvm:7.2.2")
+            // Alertes du 30 déc. 2026 : JSON-java (GHSA-3vqj-43w4-2q58, GHSA-4jq9-2xhw-jpx7,
+            // GHSA-ghc9-756g-vrcv), tirée en 20160810 par le greffon Gradle de Chaquopy.
+            classpath("org.json:json:20260719")
         }
     }
 }
@@ -35,6 +38,11 @@ val versionsMinimales = mapOf(
     "org.freemarker:freemarker" to "2.3.35",
     "com.squareup.wire:wire-runtime" to "7.2.2",
     "com.squareup.wire:wire-runtime-jvm" to "7.2.2",
+    // Alertes du 30 déc. 2026 : JSON-java (greffon Chaquopy) et OpenTelemetry (GHSA-rcgg-9c38-7xpx,
+    // GHSA-ccrj-gw8r-854m), tirée en 1.41.0 par l'Analysis API de Kotlin dans Detekt.
+    "org.json:json" to "20260719",
+    "io.opentelemetry:opentelemetry-api" to "1.67.0",
+    "io.opentelemetry:opentelemetry-context" to "1.67.0",
 )
 
 fun plusAncienne(version: String, minimum: String): Boolean {
@@ -51,6 +59,15 @@ fun plusAncienne(version: String, minimum: String): Boolean {
 
 allprojects {
     configurations.configureEach {
+        // LZ4 Java (org.lz4:lz4-java 1.7.1, tirée par l'Analysis API de Kotlin dans Detekt) n'est plus
+        // maintenue et n'a aucun correctif pour 7 alertes du 30 déc. 2026 (GHSA-vqf4-7m7x-wgfc,
+        // GHSA-mcr4-qmvw-px4g…). Sa suite officielle at.yawk.lz4:lz4-java garde les mêmes paquets
+        // (net.jpountz) et corrige toutes ces failles : elle la remplace partout.
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("org.lz4:lz4-java"))
+                .using(module("at.yawk.lz4:lz4-java:1.17.1"))
+                .because("LZ4 Java abandonnée, failles corrigées seulement dans sa suite (outil de compilation)")
+        }
         resolutionStrategy.eachDependency {
             val minimum = versionsMinimales["${requested.group}:${requested.name}"] ?: return@eachDependency
             val demandee = requested.version ?: return@eachDependency
