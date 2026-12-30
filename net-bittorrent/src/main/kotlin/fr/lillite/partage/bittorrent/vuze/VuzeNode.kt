@@ -1,11 +1,11 @@
 package fr.lillite.partage.bittorrent.vuze
 
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.Closeable
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
-import java.net.SocketException
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -210,14 +210,7 @@ class VuzeNode(
         val buf = ByteArray(VuzeWire.MAX_PACKET * 2)
         while (open) {
             val p = DatagramPacket(buf, buf.size)
-            try {
-                socket.receive(p)
-            } catch (e: SocketException) {
-                if (open) log("DHT Vuze : réception arrêtée (${e.message})")
-                return
-            } catch (_: IOException) {
-                continue
-            }
+            WhileOpen.next("DHT Vuze", { !open || socket.isClosed }) { socket.receive(p) } ?: return
             received.incrementAndGet()
             val from = p.socketAddress as InetSocketAddress
             runCatching { onPacket(buf, p.length, from) }.onFailure { e ->

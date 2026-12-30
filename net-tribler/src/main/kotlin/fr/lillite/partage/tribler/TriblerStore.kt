@@ -5,11 +5,24 @@ package fr.lillite.partage.tribler
  * Tribler's FTS does (every word of the query in the title). Only what came from Tribler is here:
  * our own downloads are never added, so answering others from it says nothing about what we fetch.
  */
-class TriblerStore(private val capacity: Int = DEFAULT_CAPACITY) {
+class TriblerStore(
+    private val capacity: Int = DEFAULT_CAPACITY,
+    /** Characters of text kept at most: peers choose the length of theirs. */
+    private val maxText: Long = MAX_TEXT,
+    private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+) {
     private val byHash = LinkedHashMap<String, TorrentMetadata>(16, 0.75f, false)
 
     // titles folded once (a search reads them all, on the network thread)
     private val folded = HashMap<String, String>()
+    private var text = 0L
+
+    /** A check dated in the future would never be replaced by a true one. */
+    private fun credible(lastCheck: Long) = lastCheck in 0..now() + CLOCK_GAP_S
+
+    private fun forget(k: String): TorrentMetadata? = byHash.remove(k)?.also { text -= it.textSize() + (folded.remove(k)?.length ?: 0) }
+
+    private fun TorrentMetadata.textSize() = title.length + tags.length + trackerInfo.length
 
     @Synchronized
     fun addAll(entries: List<TorrentMetadata>) {
@@ -17,16 +30,19 @@ class TriblerStore(private val capacity: Int = DEFAULT_CAPACITY) {
     }
 
     @Synchronized
-    fun add(e: TorrentMetadata) {
-        if (e.title.isBlank() || e.infohash.size != 20) return
+    fun add(received: TorrentMetadata) {
+        if (received.title.isBlank() || received.infohash.size != 20) return
+        val e = if (credible(received.lastCheck)) received else received.copy(seeders = 0, leechers = 0, lastCheck = 0)
         val k = e.infohashHex
-        val old = byHash.remove(k)
+        val old = forget(k)
         // keep the freshest health and a signed entry over an unsigned one
         val keep = if (old != null && !old.unsigned && e.unsigned) old else e
         val merged = if (old != null && old.lastCheck > keep.lastCheck) keep.copy(seeders = old.seeders, leechers = old.leechers, lastCheck = old.lastCheck) else keep
         byHash[k] = merged
-        folded[k] = fold(merged.title)
-        while (byHash.size > capacity) folded.remove(byHash.keys.first().also { byHash.remove(it) })
+        val title = fold(merged.title)
+        folded[k] = title
+        text += merged.textSize() + title.length
+        while (byHash.size > capacity || text > maxText) forget(byHash.keys.first())
     }
 
     @Synchronized
@@ -38,7 +54,7 @@ class TriblerStore(private val capacity: Int = DEFAULT_CAPACITY) {
     @Synchronized
     fun updateHealth(ih: ByteArray, seeders: Int, leechers: Int, lastCheck: Long): Boolean {
         val e = byHash[ih.hex()] ?: return false
-        if (lastCheck >= e.lastCheck && seeders >= 0 && leechers >= 0) byHash[ih.hex()] = e.copy(seeders = seeders, leechers = leechers, lastCheck = lastCheck)
+        if (credible(lastCheck) && lastCheck >= e.lastCheck && seeders >= 0 && leechers >= 0) byHash[ih.hex()] = e.copy(seeders = seeders, leechers = leechers, lastCheck = lastCheck)
         return true
     }
 
@@ -61,6 +77,12 @@ class TriblerStore(private val capacity: Int = DEFAULT_CAPACITY) {
 
     companion object {
         const val DEFAULT_CAPACITY = 20_000
+
+        /** 400 characters for each of the 20 000 entries, far more than real ones take. */
+        const val MAX_TEXT = 8_000_000L
+
+        /** As Tribler (TORRENT_CHECK_WINDOW): a minute of difference between two clocks. */
+        private const val CLOCK_GAP_S = 60L
         private val MARKS = Regex("""\p{M}+""")
         private val XXX = Regex("""\b(xxx|porn|sex)\b""", RegexOption.IGNORE_CASE)
 

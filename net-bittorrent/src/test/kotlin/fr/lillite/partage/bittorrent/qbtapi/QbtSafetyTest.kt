@@ -7,6 +7,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
@@ -66,5 +68,20 @@ class QbtSafetyTest {
         assertEquals("3", row["size"]!!.jsonPrimitive.content)
         // not JSON: given as it is
         assertEquals("Ok.", QbtSecrets.forReader(HttpResponse.text(200, "Ok.")).body.decodeToString())
+    }
+
+    @Test fun aReadOnlyCallerSeesNoKeyInAnArticleId() {
+        fun ids(raw: String) = Json.parseToJsonElement(QbtSecrets.forReader(HttpResponse.json(raw)).body.decodeToString()).jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive }
+        val link = "https://site.example/dl/1?apikey=secret"
+        val (a, b, again, plain, number) = ids("""[{"id":"$link"},{"id":"${link}2"},{"id":"$link"},{"id":"article-12"},{"id":7}]""")
+        assertFalse(a.content, "secret" in a.content || "site.example" in a.content)
+        assertEquals("toujours le même nom", a.content, again.content)
+        assertNotEquals(a.content, b.content)
+        assertEquals("article-12", plain.content)
+        assertEquals("7", number.content)
+        assertFalse("un nombre reste un nombre", number.isString)
+        // the feeds of a rule are a plain list of addresses
+        val rules = QbtSecrets.forReader(HttpResponse.json("""{"r":{"affectedFeeds":["$link","Nom"]}}""")).body.decodeToString()
+        assertEquals("""{"r":{"affectedFeeds":["https://site.example/","Nom"]}}""", rules)
     }
 }

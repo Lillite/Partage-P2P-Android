@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -171,8 +172,11 @@ class NatTraversal(
 
     /** Opens our NAT towards [remote] (it will punch to us): a few probes over 10 s. */
     fun probe(remote: InetSocketAddress) {
-        for (i in 0 until 20) {
-            timer.schedule({ sendRaw(remote, packet(PUNCH, 0) { put(myHash).put(ROLE_PROBE) }) }, i * 500L, TimeUnit.MILLISECONDS)
+        // closed meanwhile (network change): there is no way to open any more
+        runCatching {
+            for (i in 0 until 20) {
+                timer.schedule({ sendRaw(remote, packet(PUNCH, 0) { put(myHash).put(ROLE_PROBE) }) }, i * 500L, TimeUnit.MILLISECONDS)
+            }
         }
     }
 
@@ -202,7 +206,7 @@ class NatTraversal(
         val buf = ByteArray(2048)
         while (!s.isClosed) {
             val p = DatagramPacket(buf, buf.size)
-            try { s.receive(p) } catch (e: IOException) { if (s.isClosed) return else continue }
+            WhileOpen.next("Traversée de NAT eMule", s::isClosed) { s.receive(p) } ?: return
             val from = p.socketAddress as InetSocketAddress
             val len = p.length
             if (Stun.isStun(buf, len)) {
@@ -302,9 +306,13 @@ class UdpStream internal constructor(
     private var expected = 0
     private val outOfOrder = TreeMap<Int, ByteArray>()
     private val rx = ArrayDeque<ByteArray>()
+    private var outOfOrderBytes = 0
     private var rxHead = 0
     private var rxBytes = 0
     private var eof = false
+
+    /** The peer was told of a full window, and not yet that it opened again. */
+    private var shut = false
     private var lastHeard = System.currentTimeMillis()
     private var lastSent = 0L
 
@@ -317,11 +325,12 @@ class UdpStream internal constructor(
                     established = true
                     val seq = ByteBuffer.wrap(body, 0, 4).int
                     val payload = body.copyOfRange(4, body.size)
-                    if (seq - expected in 0 until RX_SEGMENTS) {
-                        if (type == NatTraversal.FIN) outOfOrder[seq] = FIN_MARK else outOfOrder[seq] = payload
+                    if (seq - expected in 0 until RX_SEGMENTS && seq !in outOfOrder && room(seq, payload.size)) {
+                        outOfOrder[seq] = if (type == NatTraversal.FIN) FIN_MARK else payload.also { outOfOrderBytes += it.size }
                         while (true) {
                             val d = outOfOrder.remove(expected) ?: break
                             expected++
+                            outOfOrderBytes -= d.size
                             if (d === FIN_MARK) { eof = true; break }
                             if (d.isNotEmpty()) { rx.addLast(d); rxBytes += d.size }
                         }
@@ -340,9 +349,18 @@ class UdpStream internal constructor(
         flush()
     }
 
+    /**
+     * Beyond [RX_LIMIT] a segment is dropped, not acknowledged: a peer that ignores our window cannot
+     * fill the memory, an honest one sends it again. The next one expected frees the ones after it, and
+     * an older version always keeps one under way even when told of a full window: it has some room more.
+     */
+    private fun room(seq: Int, size: Int): Boolean =
+        size == 0 || if (seq == expected) rxBytes + size <= RX_LIMIT / 2 * 3 else rxBytes + outOfOrderBytes + size <= RX_LIMIT
+
     private fun sendAck() {
-        val window = ((RX_LIMIT - rxBytes).coerceAtLeast(0) / NatTraversal.SEGMENT).coerceAtMost(0xFFFF)
+        val window = ((RX_LIMIT - rxBytes - outOfOrderBytes).coerceAtLeast(0) / LARGEST_SEGMENT).coerceAtMost(0xFFFF)
         // Selective acknowledgement: bit i = segment expected + 1 + i already here.
+        if (window < SHUT_WINDOW) shut = true
         var sack = 0L
         for (k in outOfOrder.keys) {
             val d = k - expected - 1
@@ -431,7 +449,8 @@ class UdpStream internal constructor(
             if (closed) return
             val first = inflight.firstEntry()?.value
             if (first != null && now - first.sentAt > rto) {
-                if (first.retries >= MAX_RETRIES) { fail(Texts.get("ed2k.natTraversal.plusReponse")); return }
+                // a peer whose window is full is alive, only slow to read: its silence, not our retries, ends the stream
+                if (first.retries >= MAX_RETRIES && peerWindow > 0) { fail(Texts.get("ed2k.natTraversal.plusReponse")); return }
                 // Timeout: the window collapses, every segment sent before is resent.
                 ssthresh = (cwnd / 2).coerceAtLeast(2.0)
                 cwnd = 2.0
@@ -497,10 +516,10 @@ class UdpStream internal constructor(
                     copied += k; rxHead += k
                     if (rxHead == head.size) { rx.removeFirst(); rxHead = 0 }
                 }
-                val before = rxBytes
                 rxBytes -= copied
                 // The window reopens: tell the sender (it may have stopped on a full window).
-                ackNeeded = before >= RX_LIMIT - 4 * NatTraversal.SEGMENT && rxBytes < RX_LIMIT / 2
+                ackNeeded = shut && rxBytes < RX_LIMIT / 2
+                if (ackNeeded) shut = false
                 copied
             }
             if (ackNeeded) lock.withLock { sendAck() }
@@ -533,6 +552,10 @@ class UdpStream internal constructor(
         val FIN_MARK = ByteArray(0)
         const val RX_SEGMENTS = 2048
         const val RX_LIMIT = 2 * 1024 * 1024
+        const val SHUT_WINDOW = 4
+
+        /** The window is counted in segments: of the largest size a peer may use, so that what is announced always fits. */
+        const val LARGEST_SEGMENT = 1_472
         const val TX_LIMIT = 512 * 1024
         const val MAX_CWND = 512.0
         const val MIN_RTO = 200L

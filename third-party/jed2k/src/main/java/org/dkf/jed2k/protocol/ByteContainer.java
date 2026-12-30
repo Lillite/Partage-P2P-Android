@@ -51,7 +51,7 @@ public class ByteContainer<CS extends UNumber> implements Serializable {
                 throw new JED2KException(ErrorCode.BUFFER_GET_EXCEPTION);
             }
         } else {
-            log.error("byte buffer incorrect size {}", size.intValue());
+            log.debug("byte buffer without value, size {}", size.intValue());
         }
 
         return src;
@@ -120,7 +120,7 @@ public class ByteContainer<CS extends UNumber> implements Serializable {
 
     @Override
     public int bytesCount() {
-        return size.bytesCount() + value.length;
+        return size.bytesCount() + (value == null ? 0 : value.length); // read with a size of 0: no value
     }
 
     public CS getSize() {

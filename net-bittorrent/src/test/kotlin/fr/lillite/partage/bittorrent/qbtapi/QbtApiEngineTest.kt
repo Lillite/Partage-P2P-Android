@@ -219,4 +219,26 @@ class QbtApiEngineTest {
         // no RSS hook in this test: a clear 409, never a crash
         assertEquals(409, get("/api/v2/rss/items").code)
     }
+
+    /** The creator neither reads nor writes inside the app's own data. */
+    @Test fun aCreatedTorrentIsNeverWrittenInTheAppData() {
+        val source = File(root, "dl/film.bin").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(20_000))
+        }
+        val auth = WebAuth(WebAccess("motdepasse"))
+        val private = object : QbtHooks by hooks {
+            override val privateDirs = listOf(File(root, "data"))
+        }
+        WebServer(0, bindAll = false, auth = auth, router = Router(QbtApi(QbtContext(engine, private, File(root, "state2")), auth).routes)).use { s ->
+            val login = WebTestKit.send(s.port, WebTestKit.post("/api/v2/auth/login", "username=admin&password=motdepasse"))
+            val cookie = login.headers.getValue("set-cookie").substringBefore(';')
+            fun create(out: File) = WebTestKit.send(
+                s.port,
+                WebTestKit.post("/api/v2/torrentcreator/addTask", "sourcePath=${source.path}&torrentFilePath=${out.path}", "Cookie: $cookie"),
+            ).code
+            assertEquals(403, create(File(root, "data/reglages.json")))
+            assertEquals(200, create(File(root, "dl/film.torrent")))
+        }
+    }
 }

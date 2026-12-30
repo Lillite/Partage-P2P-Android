@@ -1,0 +1,6 @@
+## 2026-12-30
+# Sturdier remote control, Kad, I2P and tunnels
+- The remote control and playback during a download stay reachable after a brief network failure
+- Kad, I2P, the Vuze network and the anonymous tunnels go on after an error, instead of stopping until the next start
+- Less memory used when strangers send too much data
+- The remote control's name on the local network stays shown after a port change

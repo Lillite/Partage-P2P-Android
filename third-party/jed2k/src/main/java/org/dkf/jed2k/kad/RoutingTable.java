@@ -227,7 +227,7 @@ public class RoutingTable {
             public int compare(RoutingTableBucket lhs, RoutingTableBucket rhs) {
                 // add the number of nodes to prioritize buckets with few nodes in them
                 long diff = lhs.getLastActive() + Time.seconds(lhs.getLiveNodes().size() * 5) -
-                        rhs.getLastActive() + Time.seconds(rhs.getLiveNodes().size() * 5);
+                        (rhs.getLastActive() + Time.seconds(rhs.getLiveNodes().size() * 5));
                 if (diff < 0) return -1;
                 if (diff > 0) return 1;
                 return 0;

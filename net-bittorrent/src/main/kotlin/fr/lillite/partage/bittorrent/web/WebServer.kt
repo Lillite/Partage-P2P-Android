@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.web
 
 import fr.lillite.partage.core.net.Loopback
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -8,7 +9,6 @@ import java.io.PushbackInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -118,7 +118,7 @@ class WebServer(
 
     private fun loop() {
         while (open) {
-            val s = try { server.accept() } catch (_: SocketException) { break }
+            val s = WhileOpen.next("Télécommande", { !open || server.isClosed }) { server.accept() } ?: break
             // LE-6: an address outside the allowed networks is dropped before anything is read
             val inside = auth.reachable(s.inetAddress)
             val places = if (inside) slots else outsideSlots

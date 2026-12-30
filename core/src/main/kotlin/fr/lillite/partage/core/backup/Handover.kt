@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.backup
 
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.WhileOpen
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
@@ -164,7 +165,7 @@ object Handover {
 
         private fun loop() {
             while (!closed) {
-                val s = runCatching { socket.accept() }.getOrNull() ?: break
+                val s = WhileOpen.next("Passage vers un autre téléphone", { closed || socket.isClosed }) { socket.accept() } ?: break
                 if (now() - started > ttlMs) { close(); runCatching { s.close() }; break }
                 Thread { runCatching { s.use { serve(it) } } }.apply { isDaemon = true }.start()
             }

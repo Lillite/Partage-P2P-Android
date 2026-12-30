@@ -1,5 +1,6 @@
 package fr.lillite.partage.tribler.tunnels
 
+import fr.lillite.partage.core.net.WhileOpen
 import fr.lillite.partage.core.net.Loopback as LocalAddress
 import fr.lillite.partage.tribler.Ipv8Gate
 import fr.lillite.partage.tribler.Ipv8Transport
@@ -34,11 +35,7 @@ class Socks5UdpTransport private constructor(
         val buf = ByteArray(Packets.MAX_PACKET * 2 + HEADER_V6)
         while (!socket.isClosed) {
             val p = DatagramPacket(buf, buf.size)
-            try {
-                socket.receive(p)
-            } catch (_: IOException) {
-                break
-            }
+            WhileOpen.next("Tunnels anonymes", socket::isClosed) { socket.receive(p) } ?: break
             // only the engine's relay socket speaks to us; anything else is dropped
             if (p.socketAddress != relay) continue
             unwrap(buf, p.length)?.let { (from, data) -> onPacket(from, data) }

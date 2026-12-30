@@ -1,0 +1,6 @@
+## 2026-12-30
+# Télécommande, Kad, I2P et tunnels plus solides
+- La télécommande et la lecture pendant le téléchargement restent joignables après une panne passagère du réseau
+- Kad, I2P, le réseau de Vuze et les tunnels anonymes continuent après une erreur, au lieu de s'arrêter jusqu'au prochain lancement
+- Moins de mémoire utilisée quand des inconnus envoient trop de données
+- Le nom de la télécommande sur le réseau local reste affiché après un changement de port

@@ -16,6 +16,8 @@ import java.util.Locale;
  */
 public abstract class KadSearchExpr {
     private static final int MAX_DEPTH = 24;
+    /** Words, tests and operators of one expression at most (some 85 words): each one is tried on thousands of entries. */
+    static final int MAX_TERMS = 256;
 
     public abstract boolean matches(final KadSearchEntry e);
 
@@ -23,20 +25,26 @@ public abstract class KadSearchExpr {
         if (data == null || data.length == 0) return null;
         try {
             ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-            return read(b, 0);
+            return read(b, 0, new int[]{MAX_TERMS});
         } catch (RuntimeException e) {
             return null;
         }
     }
 
-    private static KadSearchExpr read(final ByteBuffer b, int depth) {
+    private static void spend(final int[] left, int terms) {
+        left[0] -= terms;
+        if (left[0] < 0) throw new IllegalStateException("terms");
+    }
+
+    private static KadSearchExpr read(final ByteBuffer b, int depth, final int[] left) {
         if (depth > MAX_DEPTH) throw new IllegalStateException("depth");
+        spend(left, 1);
         byte op = b.get();
         switch (op) {
             case 0x00: {
                 final byte bool = b.get();
-                final KadSearchExpr l = read(b, depth + 1);
-                final KadSearchExpr r = read(b, depth + 1);
+                final KadSearchExpr l = read(b, depth + 1, left);
+                final KadSearchExpr r = read(b, depth + 1, left);
                 if (bool == 0x00) return new KadSearchExpr() { public boolean matches(KadSearchEntry e) { return l.matches(e) && r.matches(e); } };
                 if (bool == 0x01) return new KadSearchExpr() { public boolean matches(KadSearchEntry e) { return l.matches(e) || r.matches(e); } };
                 if (bool == 0x02) return new KadSearchExpr() { public boolean matches(KadSearchEntry e) { return l.matches(e) && !r.matches(e); } };
@@ -44,6 +52,7 @@ public abstract class KadSearchExpr {
             }
             case 0x01: {
                 final String[] words = string(b).toLowerCase(Locale.ROOT).split("[\\s.,;:!?_\\-()\\[\\]{}'\"/\\\\]+");
+                spend(left, words.length);
                 return new KadSearchExpr() {
                     public boolean matches(KadSearchEntry e) {
                         String name = e.getFileName().toLowerCase(Locale.ROOT);
