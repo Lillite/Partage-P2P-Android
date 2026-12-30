@@ -140,13 +140,13 @@ class Controles(unittest.TestCase):
                 return json.dumps({"sha": "c" * 40} if "/commits/" in chemin else comparaison)
 
             def pages(chemin, cle=None):
-                return runs() if cle else [r]
+                return robots if cle else publiees
 
             def lancer(cmd, **_):
-                texte = "package: name='x' versionCode='3400' versionName='1.0.0+build.2400'\n"
+                texte = f"package: name='x' versionCode='{code}' versionName='1.0.0+build.2400'\n"
                 return subprocess.CompletedProcess(cmd, attestation if cmd[0] == "gh" else 0, texte)
 
-            attestation, certificat = 0, (True, [P.cle_attendue()], False)
+            attestation, certificat, code, robots, publiees = 0, (True, [P.cle_attendue()], False), 3400, runs(), [r]
             with mock.patch.multiple(P, gh=gh, pages=pages, outil=lambda n: n, certificats=lambda _: certificat), \
                     mock.patch.object(P.subprocess, "run", lancer), redirect_stdout(io.StringIO()):
                 self.assertEqual(P.verifier(r, d, "x/y"), [])
@@ -158,6 +158,14 @@ class Controles(unittest.TestCase):
                 attestation, certificat = 0, (True, ["f" * 64], False)  # une autre clé que celle des téléphones
                 self.assertEqual(len(P.verifier(r, d, "x/y")), 10)
                 certificat = (True, [P.cle_attendue()], False)
+                code = 3399
+                self.assertGreater(len(P.verifier(r, d, "x/y")), 0)
+                code, robots = 3400, []
+                self.assertGreater(len(P.verifier(r, d, "x/y")), 0)
+                robots, publiees = runs(), [r, release("v1.0.1-build.02500", prerelease=False)]
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
+                publiees = [r]
+                self.assertEqual(P.verifier(r, d, "x/y"), [])
                 (pathlib.Path(d) / r["assets"][0]["name"]).write_bytes(b"autre")
                 self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
 
