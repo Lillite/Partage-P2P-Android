@@ -1,0 +1,4 @@
+## 2026-12-31
+# Messages : un bouton « Déverrouiller » sur place
+- Avec le verrou « Seulement pour les messages », les pages qui montrent des messages ont leur propre bouton « Déverrouiller » ; le reste de la page reste utilisable
+- Un message en cours d'écriture revient après le déverrouillage

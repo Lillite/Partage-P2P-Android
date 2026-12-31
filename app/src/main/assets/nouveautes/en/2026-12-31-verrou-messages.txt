@@ -1,0 +1,4 @@
+## 2026-12-31
+# Messages: an « Unlock » button on the spot
+- With the lock set to « Only for messages », the pages that show messages have their own « Unlock » button; the rest of the page stays usable
+- A message being written comes back after unlocking
