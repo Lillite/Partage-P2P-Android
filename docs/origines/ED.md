@@ -1,6 +1,6 @@
 # Famille ED de docs/ORIGINES.md
 
-Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) ; ED-79 à ED-81, vitesse de réception (26 déc. 2026) ; ED-82, sources gardées (30 déc. 2026) ; ED-83, réglages de connexion (30 déc. 2026).
+Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) ; ED-79 à ED-81, vitesse de réception (26 déc. 2026) ; ED-82, sources gardées (30 déc. 2026) ; ED-83, réglages de connexion (30 déc. 2026) ; ED-90, sources gardées d'un lancement à l'autre (31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -87,6 +87,7 @@ Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (valid
 | ED-81 |Redémarrage : tous les blocs déjà reçus sont repris, quel que soit le nombre de tampons | Nouveau (conçu pour Partage P2P) | — | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 364 (DebitEmuleTest) |
 | ED-82 |Fin de tour normale (OP_OUTOFPARTREQS) : la source nous garde dans sa file, sans échec compté | aMule, eMule 0.70b | OP_OUTOFPARTREQS, DS_ONQUEUE | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 404 (FinDeTourTest) |
 | ED-83 |Nouvelles connexions et connexions semi-ouvertes : le moteur applique le maximum que l'écran accepte (1 000 par 5 s, 1 000), au lieu de la moitié | Nouveau (conçu pour Partage P2P) | — | — | — | ed2k | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 410 (ReglagesVraisEmuleTest) |
+| ED-90 | Sources qui ont répondu enregistrées pour le lancement suivant : leur date de réponse suivait l'horloge de la machine et non le calendrier, aucune n'était gardée ; une file pleine compte aussi comme une réponse | Nouveau (conçu pour Partage P2P) | eMule | — | — | eD2k | jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 458 (DebitEmuleTest, FullQueueAnswerTest) |
 | ED-NF-01 |Compatibilité avec eMule 0.70b, aMule 3.2, MLDonkey et les mods courants | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-02 |Comportement de bon citoyen du réseau | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-03 |Débits | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
