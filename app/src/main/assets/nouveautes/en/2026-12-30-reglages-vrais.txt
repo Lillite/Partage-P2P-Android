@@ -1,0 +1,5 @@
+## 2026-12-30
+# Settings applied as shown
+- BitTorrent: speed limits accept more than 9.5 MiB/s, up to 2 GiB/s, and the slow thresholds up to 100,000 KiB/s
+- BitTorrent: “Peers contacted at start” and “Write queue” stop at what the engine can apply
+- eMule: “New connections” and “Half-open connections” apply up to the maximum shown

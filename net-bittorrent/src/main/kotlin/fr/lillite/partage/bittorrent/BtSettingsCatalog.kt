@@ -40,6 +40,9 @@ sealed class SettingItem(val key: String, val section: Section, label: String, h
     ) : SettingItem(key, section, label, help) {
         private val frenchUnit = unit
 
+        /** [shown] (what the user types) in stored units, null when out of bounds. */
+        fun stored(shown: Long): Int? = shown.takeIf { it in min / scale..max / scale }?.let { (it * scale).toInt() }
+
         /** The unit in the user's language (KiB/s for Kio/s…). */
         val unit: String get() = if (frenchUnit.isEmpty()) "" else Texts.translation("bt.unit.$frenchUnit") ?: frenchUnit
 
@@ -143,7 +146,12 @@ object BtSettingsCatalog {
                 "6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement.",
             "s", 1, 120, { it.peerConnectTimeout }, { b, v -> b.copy(peerConnectTimeout = v) },
         )
-        num("torrentConnectBoost", S.CONNECTION, "Pairs contactés au démarrage", "Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent.", "", 0, 1000, { it.torrentConnectBoost }, { b, v -> b.copy(torrentConnectBoost = v) })
+        num("torrentConnectBoost", S.CONNECTION, "Pairs contactés au démarrage",
+            "Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. " +
+                "Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. " +
+                "Le mieux : autant que le maximum de connexions par torrent, sans dépasser 255, la limite du moteur.",
+            "", 0, BtSettings.CONNECT_BOOST_MAX, { it.torrentConnectBoost.coerceAtMost(BtSettings.CONNECT_BOOST_MAX) }, { b, v -> b.copy(torrentConnectBoost = v) },
+        )
         num("peerTimeout", S.CONNECTION, "Délai d'inactivité d'un pair", "", "s", 10, 3600, { it.peerTimeout }, { b, v -> b.copy(peerTimeout = v) })
         num("requestTimeout", S.CONNECTION, "Délai d'une requête de pièce", "", "s", 5, 600, { it.requestTimeout }, { b, v -> b.copy(requestTimeout = v) })
         bool("multipleConnectionsPerIp", S.CONNECTION, "Plusieurs connexions par IP", "Autorise plusieurs pairs derrière une même adresse (même box).", { it.multipleConnectionsPerIp }, { b, v -> b.copy(multipleConnectionsPerIp = v) })
@@ -451,11 +459,11 @@ object BtSettingsCatalog {
         bool("ssrfMitigation", S.DISCOVERY, "Protection SSRF", "Empêche un tracker de faire contacter des adresses du réseau local.", { it.ssrfMitigation }, { b, v -> b.copy(ssrfMitigation = v) })
 
         // Rates
-        num("downloadLimit", S.RATES, "Réception max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.downloadLimit }, { b, v -> b.copy(downloadLimit = v) }, scale = 1024)
-        num("uploadLimit", S.RATES, "Envoi max.", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.uploadLimit }, { b, v -> b.copy(uploadLimit = v) }, scale = 1024)
+        num("downloadLimit", S.RATES, "Réception max.", "0 = illimité.", "Kio/s", 0, BtSettings.RATE_MAX, { it.downloadLimit }, { b, v -> b.copy(downloadLimit = v) }, scale = 1024)
+        num("uploadLimit", S.RATES, "Envoi max.", "0 = illimité.", "Kio/s", 0, BtSettings.RATE_MAX, { it.uploadLimit }, { b, v -> b.copy(uploadLimit = v) }, scale = 1024)
         bool("altSpeed", S.RATES, "Vitesse réduite (tortue)", "Applique les limites réduites ci-dessous tout de suite.", { it.altSpeed }, { b, v -> b.copy(altSpeed = v) })
-        num("altDownloadLimit", S.RATES, "Vitesse réduite : réception", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altDownloadLimit }, { b, v -> b.copy(altDownloadLimit = v) }, scale = 1024)
-        num("altUploadLimit", S.RATES, "Vitesse réduite : envoi", "0 = illimité.", "Kio/s", 0, 10_000_000, { it.altUploadLimit }, { b, v -> b.copy(altUploadLimit = v) }, scale = 1024)
+        num("altDownloadLimit", S.RATES, "Vitesse réduite : réception", "0 = illimité.", "Kio/s", 0, BtSettings.RATE_MAX, { it.altDownloadLimit }, { b, v -> b.copy(altDownloadLimit = v) }, scale = 1024)
+        num("altUploadLimit", S.RATES, "Vitesse réduite : envoi", "0 = illimité.", "Kio/s", 0, BtSettings.RATE_MAX, { it.altUploadLimit }, { b, v -> b.copy(altUploadLimit = v) }, scale = 1024)
         bool("schedule", S.RATES, "Planificateur", "Active la vitesse réduite sur une plage horaire (écran Outils pour les jours et heures).", { it.schedule.enabled }, { b, v -> b.copy(schedule = b.schedule.copy(enabled = v)) })
         bool("autoUploadLimit", S.RATES, "Limite d'envoi automatique", "Quand le partage sature votre ligne montante (ADSL, 4G), tout ralentit, même vos téléchargements. Le délai vers des nœuds DHT le montre : l'envoi est alors réduit juste assez pour que la ligne respire, puis remonté peu à peu. Ne descend jamais sous 16 Kio/s. S'ajoute à votre propre limite.", { it.autoUploadLimit }, { b, v -> b.copy(autoUploadLimit = v) })
         bool("rateLimitIpOverhead", S.RATES, "Compter le surcoût du protocole", "Les limites incluent les en-têtes TCP/IP.", { it.rateLimitIpOverhead }, { b, v -> b.copy(rateLimitIpOverhead = v) })
@@ -469,8 +477,8 @@ object BtSettingsCatalog {
         num("activeSeeds", S.QUEUE, "Partages actifs max.", "", "", 1, ActiveLimits.CEILING, { it.activeSeeds }, { b, v -> b.copy(activeSeeds = v) })
         num("activeLimit", S.QUEUE, "Torrents actifs max.", "", "", 1, ActiveLimits.CEILING, { it.activeLimit }, { b, v -> b.copy(activeLimit = v) })
         bool("ignoreSlowTorrents", S.QUEUE, "Ne pas compter les torrents lents", "Un torrent lent ne bloque pas la file.", { it.ignoreSlowTorrents }, { b, v -> b.copy(ignoreSlowTorrents = v) })
-        num("slowDownRate", S.QUEUE, "Seuil de lenteur en réception", "", "Kio/s", 0, 100_000, { it.slowDownRate }, { b, v -> b.copy(slowDownRate = v) }, scale = 1024)
-        num("slowUpRate", S.QUEUE, "Seuil de lenteur en envoi", "", "Kio/s", 0, 100_000, { it.slowUpRate }, { b, v -> b.copy(slowUpRate = v) }, scale = 1024)
+        num("slowDownRate", S.QUEUE, "Seuil de lenteur en réception", "", "Kio/s", 0, 100_000 * 1024, { it.slowDownRate }, { b, v -> b.copy(slowDownRate = v) }, scale = 1024)
+        num("slowUpRate", S.QUEUE, "Seuil de lenteur en envoi", "", "Kio/s", 0, 100_000 * 1024, { it.slowUpRate }, { b, v -> b.copy(slowUpRate = v) }, scale = 1024)
         bool("prioritizePartialPieces", S.QUEUE, "Finir les pièces entamées d'abord", "Rend les fichiers rares utilisables plus vite.", { it.prioritizePartialPieces }, { b, v -> b.copy(prioritizePartialPieces = v) })
         bool("pieceExtentAffinity", S.QUEUE, "Pièces voisines groupées", "Moins d'accès disque dispersés.", { it.pieceExtentAffinity }, { b, v -> b.copy(pieceExtentAffinity = v) })
         bool("strictEndGame", S.QUEUE, "Fin de partie stricte", "Demande les dernières pièces à plusieurs pairs pour finir plus vite.", { it.strictEndGame }, { b, v -> b.copy(strictEndGame = v) })
@@ -489,7 +497,7 @@ object BtSettingsCatalog {
         choice("diskIo", S.DISK, "Accès au disque", "pread multi-fils : lectures, écritures et vérifications en parallèle (le plus rapide). Mono-fil : solution de secours si un stockage pose problème. Pris en compte au prochain démarrage du moteur.", DiskIo.entries.toTypedArray(), listOf("pread multi-fils", "Mono-fil (secours)"), { it.diskIo }, { b, v -> b.copy(diskIo = v) })
         num("aioThreads", S.DISK, "Threads disque", "Utilisés par l'accès pread multi-fils.", "", 1, 64, { it.aioThreads }, { b, v -> b.copy(aioThreads = v) })
         num("hashingThreads", S.DISK, "Threads de vérification", "0 = automatique : un par cœur du processeur (8 au plus). La vérification d'un torrent va presque d'autant plus vite. Mesuré sur 4 cœurs : 555 Mo/s avec 1, 1 834 Mo/s avec 4.", "", 0, 32, { it.hashingThreads }, { b, v -> b.copy(hashingThreads = v) })
-        num("maxQueuedDiskMiB", S.DISK, "File d'écriture max.", "", "Mio", 1, 2048, { it.maxQueuedDiskMiB }, { b, v -> b.copy(maxQueuedDiskMiB = v) })
+        num("maxQueuedDiskMiB", S.DISK, "File d'écriture max.", "", "Mio", 1, BtSettings.QUEUED_DISK_MAX_MIB, { it.maxQueuedDiskMiB.coerceAtMost(BtSettings.QUEUED_DISK_MAX_MIB) }, { b, v -> b.copy(maxQueuedDiskMiB = v) })
         num("checkingMemBlocks", S.DISK, "Mémoire de vérification", "En blocs de 16 Kio.", "blocs", 16, 65536, { it.checkingMemBlocks }, { b, v -> b.copy(checkingMemBlocks = v) })
         num("sendBufferKiB", S.DISK, "Tampon d'envoi", "", "Kio", 16, 65536, { it.sendBufferKiB }, { b, v -> b.copy(sendBufferKiB = v) })
         num("sendBufferLowKiB", S.DISK, "Seuil bas du tampon d'envoi", "", "Kio", 1, 16384, { it.sendBufferLowKiB }, { b, v -> b.copy(sendBufferLowKiB = v) })
