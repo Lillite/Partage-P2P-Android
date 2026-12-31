@@ -282,7 +282,7 @@ class PannesAppliTest {
 
     /** PN-6, PN-8 : ce qui a été mis de côté ne part pas dans une sauvegarde. */
     @Test fun whatWasPutAsideIsNotSaved() {
-        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "stats.json.illisible-12")) {
+        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "flux.db.a-vider", "stats.json.illisible-12")) {
             assertTrue(n, Backups.DAMAGED.containsMatchIn(n))
         }
         assertFalse(Backups.DAMAGED.containsMatchIn("stats.json"))

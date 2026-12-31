@@ -47,6 +47,7 @@ object Backups {
         "notify-secrets.bin" to "partage-notify-secrets",
         // only the passwords' hashes and the API keys: a restored phone keeps its web interface
         "webui-secrets.bin" to "partage-webui-secrets",
+        "webui-cert-importe.bin" to "partage-webui-cert",
         "commande-code.bin" to "partage-commande",
         fr.lillite.partage.mutable.MutableKey.FILE to fr.lillite.partage.mutable.MutableKey.ALIAS,
         // LF-20: the chat's identities, nicknames, rooms and blocked authors
@@ -172,7 +173,7 @@ object Backups {
     private fun entered(dir: String) = if ('/' in dir) dir.substringBefore('/') !in TOP_ONLY else dir !in SKIP_DIRS
 
     /** What the app put aside because it was damaged, and its marks: they say nothing on another phone. */
-    internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer)""")
+    internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer|a-vider)""")
 
     private fun saved(path: String, f: File): Boolean {
         val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path)

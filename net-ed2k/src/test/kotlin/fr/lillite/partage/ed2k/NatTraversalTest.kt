@@ -60,6 +60,30 @@ class NatTraversalTest {
         assertNull(Ipv6Link.parse("2a01:e0a:1::5:4662"))
     }
 
+    /** VP-4: cut, nothing goes out any more: no question to the STUN server, no end to the other side; [NatTraversal.close] after it is harmless. */
+    @Test fun cutSaysNothingMore() {
+        val got = ArrayBlockingQueue<UdpStream>(1)
+        val a = nat(1)
+        val b = nat(2) { got.offer(it) }
+        val sa = a.connect(addr(b), 10_000)!!
+        val sb = got.poll(5, TimeUnit.SECONDS)!!
+        sa.output.write(7)
+        assertEquals(7, sb.input.read())
+        val port = a.localPort
+        a.cut()
+        java.net.DatagramSocket(port, lo).close() // free at once
+        sa.close()
+        a.close()
+        Thread.sleep(1_500)
+        assertTrue("b a reçu une fin", !sb.closed && b.connections == 1)
+        // the same without the cut: the end arrives
+        val c = nat(3)
+        val sc = c.connect(addr(b), 10_000)!!
+        val sd = got.poll(5, TimeUnit.SECONDS)!!
+        sc.close()
+        assertEquals(-1, sd.input.read())
+    }
+
     /** Both directions at once, 3 MiB each, with 10 % of the packets lost. */
     @Test fun reliableStreamOverLossyUdp() {
         val got = ArrayBlockingQueue<UdpStream>(1)

@@ -32,12 +32,13 @@ class RestaurationTest {
     @Test fun theNextStartPutsEverythingInPlaceAndTellsWhatIsMissing() {
         mine.writeText("ancien")
         val settings = app.prefs.toJson(app.prefs.settings.value).toString()
-        val parts = mapOf("fichiers/${mine.name}" to "nouveau", "reglages.json" to settings, "inconnu/x" to "?").mapValues { it.value.toByteArray() }
+        val parts = mapOf("fichiers/${mine.name}" to "nouveau", "reglages.json" to settings, "inconnu/x" to "?", "fichiers/flux.db.a-vider" to "").mapValues { it.value.toByteArray() }
         Restores.stage(app, app.engines, BackupContent(parts), keepOwn = true)
         assertEquals("changed before the next start", "ancien", mine.readText())
         assertTrue("settings in clear", folder.listFiles()!!.none { settings.take(40) in it.readText() })
         Restores.putFilesBack(app, app.prefs)
         assertEquals("nouveau", mine.readText())
+        assertFalse("an order to empty a healthy base", File(app.filesDir, "flux.db.a-vider").exists())
         Restores.putRestBack(app, app.engines)
         assertFalse(folder.exists())
         assertEquals(listOf("inconnu/x"), BackupNotices.state(app).value.missing)

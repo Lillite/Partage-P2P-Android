@@ -693,6 +693,7 @@ class Ed2kEngine(
         val s = session ?: return
         muted = true
         outside?.stop()
+        links.cut() // before the clients: their ends would go out by it
         s.mute()
         kad?.abort()
     }
@@ -1221,6 +1222,7 @@ class Ed2kEngine(
         if (session != null) return
         NetGuard.check() // VP-8: whoever asks for the start
         muted = false
+        links.resume()
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
@@ -3673,6 +3675,7 @@ class Ed2kEngine(
         s.dhtTracker = t
         s.kadPort = options.kadPort
         kad = t
+        if (mutedIfHeld()) t.abort() // muted while it opened: [mute] did not see it
         saved?.entries?.list?.let { if (it.isNotEmpty()) t.addEntries(it) }
         if (saved?.entries?.list.isNullOrEmpty()) {
             userNodes()?.let { addNodesDat(t, it) }
@@ -3886,7 +3889,10 @@ class Ed2kEngine(
     internal fun saveKadNow() { kad?.let { saveKad(it) } }
 
     private fun saveKad(t: DhtTracker) {
-        writeKadState(kadId ?: return, t.trackerState, t.udpKeySecret)
+        val state = t.trackerState
+        // muted or stopped before it took its contacts: the ones of the file stay
+        if (state.list.isNullOrEmpty() && kadFile.isFile) return
+        writeKadState(kadId ?: return, state, t.udpKeySecret)
     }
 
     private fun writeKadState(id: KadId, entries: Container<UInt32, NodeEntry>, secret: Int) {

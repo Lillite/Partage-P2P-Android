@@ -258,6 +258,7 @@ class PannesSauvegardeTest {
         assertEquals(listOf("illisible"), next.finish())
         // a key gone for good does not hold the app for ever
         prepare(root).ready()
+        busy.placeFiles()
         repeat(3) { assertEquals(null, busy.finish()) }
         assertEquals(setOf("illisible", "secrets"), busy.finish()!!.toSet())
         assertFalse(busy.isReady)
@@ -273,6 +274,24 @@ class PannesSauvegardeTest {
         assertFalse(r.give("secrets") { error("refusé") })
         assertEquals("nouveau b", File(root, "dir/b.json").readText())
         assertEquals(setOf("illisible", "a.json", "secrets"), staged(root).finish()!!.toSet())
+    }
+
+    /** Stopped before the files were moved (full storage): tried again, then told, never forgotten. */
+    @Test fun filesNotPlacedYetAreNotForgotten() {
+        val root = phone()
+        prepare(root).ready()
+        val stopped = staged(root)
+        assertTrue(stopped.give("secrets") { })
+        assertEquals(null, stopped.finish())
+        val next = staged(root)
+        next.placeFiles()
+        assertEquals("nouveau a", File(root, "a.json").readText())
+        assertEquals(listOf("illisible"), next.finish())
+        prepare(root).ready()
+        val never = staged(root)
+        assertTrue(never.give("secrets") { })
+        repeat(3) { assertEquals(null, never.finish()) }
+        assertEquals(setOf("illisible", "a.json", "dir/b.json"), never.finish()!!.toSet())
     }
 
     @Test fun nothingIsWrittenOutsideTheApp() {

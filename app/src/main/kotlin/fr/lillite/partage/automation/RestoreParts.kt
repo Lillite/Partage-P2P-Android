@@ -23,6 +23,9 @@ internal class RestoreParts(private val staged: StagedRestore, private val conte
         when {
             name == Backups.INDEX_PART -> Unit
 
+            // saved by an older version: such a mark would put aside the healthy base of this phone
+            Backups.DAMAGED.containsMatchIn(rel) -> Unit
+
             name in Restores.KEPT -> staged.keep(name, bytes())
 
             name in Backups.FLUX_PARTS -> damaged(name) { staged.file(rel.removeSuffix(".gz")) { unpack(name, it) } }

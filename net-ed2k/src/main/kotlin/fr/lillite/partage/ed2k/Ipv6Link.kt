@@ -94,6 +94,14 @@ class Ipv6Link(
 
     fun close() = refresh(false)
 
+    /** VP-4: closed at once, without waiting for a [refresh] under way (its caller cuts again after it). */
+    fun cut() {
+        enabled = false
+        listeners.values.forEach { runCatching { it.close() } }
+        listeners.clear()
+        covered.clear()
+    }
+
     /**
      * True when jed2k listens on the wildcard of our port (its handover address is loopback or
      * « any ») and a connection to [a] on that port is answered: then IPv6 peers reach eMule

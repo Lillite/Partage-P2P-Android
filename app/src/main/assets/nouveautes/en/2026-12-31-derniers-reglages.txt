@@ -1,0 +1,6 @@
+## 2026-12-31
+# Kill switch, backup and rescue page
+- The kill switch also stops eMule's direct links between clients at once
+- A restore interrupted by a full storage resumes at the next start, and says what could not be put back
+- An HTTPS certificate imported for the web interface follows the backup to another phone
+- The rescue page has a button to every version of the app

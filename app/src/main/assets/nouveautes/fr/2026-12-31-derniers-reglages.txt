@@ -1,0 +1,6 @@
+## 2026-12-31
+# Coupure, sauvegarde et page de secours
+- La coupure générale arrête aussi tout de suite les liens directs d'eMule entre clients
+- Une restauration interrompue par un stockage plein reprend au démarrage suivant, et dit ce qui n'a pas pu être remis
+- Un certificat HTTPS importé pour l'interface web suit la sauvegarde sur un autre téléphone
+- La page de secours a un bouton vers toutes les versions de l'appli

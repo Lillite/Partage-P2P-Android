@@ -51,6 +51,7 @@
     <string name="prot_secours_pause_aide">À essayer en premier. Tu relances ensuite les torrents un par un : si l\'un d\'eux fait planter l\'appli, tu sauras lequel.</string>
     <string name="prot_secours_hors_ligne">Redémarrer sans les réseaux</string>
     <string name="prot_secours_hors_ligne_aide">L\'appli s\'ouvre, mais ni BitTorrent ni eMule ne démarrent avant que tu le demandes.</string>
+    <string name="prot_secours_versions_aide">Si l\'appli plante encore, une version plus récente corrige peut-être le défaut. Installe-la par-dessus : rien n\'est perdu.</string>
     <string name="prot_secours_garder">Mettre à l\'abri</string>
     <string name="prot_secours_sauvegarde">Faire une sauvegarde</string>
     <string name="prot_secours_journal">Enregistrer le journal et les rapports</string>

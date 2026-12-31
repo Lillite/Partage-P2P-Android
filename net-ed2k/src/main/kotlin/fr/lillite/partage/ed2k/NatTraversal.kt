@@ -41,7 +41,8 @@ class NatTraversal(
     /** Data bytes per segment: the packet less our 10-byte header. */
     internal val segment: Int = packetSize.coerceIn(576, 1_472) - 10
     private val random = SecureRandom()
-    private var socket: DatagramSocket? = null
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var silent = false
     private val conns = ConcurrentHashMap<String, UdpStream>()
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "nat-t").apply { isDaemon = true } }
     @Volatile private var stunTx: ByteArray? = null
@@ -66,10 +67,18 @@ class NatTraversal(
             bind(at)
         }
         socket = s
+        if (silent) { s.close(); return } // cut while it opened
         Thread({ receiveLoop(s) }, "nat-t-réception").apply { isDaemon = true; start() }
         timer.scheduleWithFixedDelay({ runCatching { tick() } }, 20, 20, TimeUnit.MILLISECONDS)
         // STUN at once, then every 4 minutes: it also keeps the NAT mapping alive.
         timer.scheduleWithFixedDelay({ runCatching { refreshExternal() } }, 0, 240, TimeUnit.SECONDS)
+    }
+
+    /** VP-4: nothing goes out any more, not even the end of the streams. Never waits; [close] tidies up later. */
+    fun cut() {
+        silent = true
+        socket?.close()
+        timer.shutdownNow()
     }
 
     fun close() {

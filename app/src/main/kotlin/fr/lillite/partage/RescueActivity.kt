@@ -61,7 +61,7 @@ class RescueActivity : FragmentActivity() { // the app lock asks its question on
                         RescueScreen(
                             message = said, busy = working,
                             crash = { withContext(Dispatchers.IO) { app.crashes.lastStop()?.let { f -> runCatching { DiagnosticExport(app).crashText(f) }.getOrNull() } } },
-                            saveLog = ::saveLog, saveBackup = ::saveBackup, restart = ::restart,
+                            saveLog = ::saveLog, saveBackup = ::saveBackup, restart = ::restart, openVersions = ::openVersions,
                         )
                     }
                 }
@@ -77,6 +77,12 @@ class RescueActivity : FragmentActivity() { // the app lock asks its question on
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) LockState.onStop()
+    }
+
+    /** Where a corrected version is: the app's own update does not run here. */
+    private fun openVersions() {
+        val page = Uri.parse("https://github.com/${BuildConfig.DEPOT}/releases")
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, page)) }
     }
 
     /** The log and the crash reports, without what names people or files. */

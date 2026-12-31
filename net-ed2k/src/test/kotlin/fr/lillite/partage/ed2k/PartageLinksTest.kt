@@ -54,6 +54,43 @@ class PartageLinksTest {
         throw AssertionError("$what : délai dépassé")
     }
 
+    /** VP-4: muted, eMule closes its NAT traversal at once and does not open it again by itself; the next start does. */
+    @Test fun mutedClosesTheNatTraversalUntilTheNextStart() {
+        val e = engine("c", File(root, "recus-c").apply { mkdirs() })
+        e.start()
+        waitFor("traversée de NAT prête", 20_000) { (e.links.natTraversal()?.localPort ?: 0) > 0 }
+        val port = e.links.natTraversal()!!.localPort
+        e.mute()
+        DatagramSocket(port, lo).close()
+        e.links.tick()
+        DatagramSocket(port, lo).close()
+        e.stop()
+        e.start()
+        waitFor("traversée de NAT rouverte", 20_000) { (e.links.natTraversal()?.localPort ?: 0) > 0 }
+    }
+
+    /** VP-4: cut while Kad opens, just before the engine knows it: Kad closes all the same. */
+    @Test fun mutedWhileKadOpens() {
+        val dir = File(root, "d").apply { mkdirs() }
+        val kadPort = freeUdp()
+        var engine: Ed2kEngine? = null
+        val e = Ed2kEngine(
+            dataDir = File(dir, "data"), downloadDir = File(dir, "recus"),
+            serverList = ServerList(File(dir, "data/server.met"), { emptyList() }), bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = freeTcp(), kadPort = kadPort, kad = true, portMapping = false),
+            linksConfig = { LinksConfig(ipv6 = false, natTraversal = false) },
+            kadConfig = {
+                if (Thread.currentThread().stackTrace.any { it.methodName == "startKad" }) engine!!.mute()
+                KadConfig()
+            },
+        )
+        engine = e
+        engines += e
+        e.start()
+        assertTrue(e.muted)
+        waitFor("port de Kad fermé", 5_000) { runCatching { DatagramSocket(kadPort).close() }.isSuccess }
+    }
+
     @Test fun downloadsThroughNatTraversal() = runBlocking {
         val shareDir = File(root, "partage-b").apply { mkdirs() }
         val data = ByteArray(5_000_000).also { java.util.Random(9).nextBytes(it) }

@@ -49,6 +49,7 @@ fun RescueScreen(
     saveLog: (Uri) -> Unit,
     saveBackup: (Uri, CharArray) -> Unit,
     restart: (StartMode) -> Unit,
+    openVersions: () -> Unit = {},
 ) {
     var asking by remember { mutableStateOf(false) }
     var showCrash by remember { mutableStateOf(false) }
@@ -81,6 +82,8 @@ fun RescueScreen(
             Text(appText(R.string.prot_secours_pause_aide), style = MaterialTheme.typography.bodySmall)
             OutlinedButton({ restart(StartMode.OFFLINE) }, Modifier.fillMaxWidth().testTag("secours-hors-ligne"), enabled = !busy) { Text(appText(R.string.prot_secours_hors_ligne)) }
             Text(appText(R.string.prot_secours_hors_ligne_aide), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(openVersions, Modifier.fillMaxWidth().testTag("secours-versions")) { Text(appText(R.string.ui_updatescreen_voir_toutes_versions)) }
+            Text(appText(R.string.prot_secours_versions_aide), style = MaterialTheme.typography.bodySmall)
 
             Text(appText(R.string.prot_secours_garder), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             OutlinedButton({ asking = true }, Modifier.fillMaxWidth().testTag("secours-sauvegarde"), enabled = !busy) { Text(appText(R.string.prot_secours_sauvegarde)) }

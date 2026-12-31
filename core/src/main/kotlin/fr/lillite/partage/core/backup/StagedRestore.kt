@@ -117,7 +117,8 @@ class StagedRestore(
     /** Everything is in place: nothing waits any more. Returns what could not be put back; null when the next start must go on. */
     fun finish(): List<String>? {
         val plan = plan()
-        val waiting = plan.kept.filterKeys { File(dir, it).isFile }.values
+        // files too: [placeFiles] may have been stopped by a full storage
+        val waiting = (plan.files + plan.kept).filterKeys { File(dir, it).isFile }.values
         if (waiting.isNotEmpty() && plan.tries < MAX_TRIES) {
             marker.writeTextAtomically(Json.encodeToString(plan.copy(tries = plan.tries + 1)))
             return null
