@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.kad.FirewallCheck
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
@@ -26,7 +27,7 @@ class RelaisKadTest {
 
     @After fun tearDown() {
         closing.forEach { runCatching { it() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun engine(host: String): Ed2kEngine {

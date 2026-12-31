@@ -68,6 +68,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
+| `openWithoutBox` | `Boolean` | `true` | TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). |
 | `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
 | `webUi` | `Boolean` | `false` | Remote control page for a computer on the same network. |
@@ -443,6 +444,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `uploadSlots` | `Int` | `20` | Envois simultanés max. (tous) | Nombre de pairs à qui on envoie en même temps. |
 | `uploadSlotsPerTorrent` | `Int` | `8` | Envois simultanés max. par torrent | — |
 | `connectionsPerSecond` | `Int` | `30` | Nouvelles connexions par seconde | Vitesse à laquelle on contacte de nouveaux pairs. |
+| `connectBurstPerSecond` | `Int` | `200` | Nouvelles connexions par seconde au démarrage | Vitesse utilisée quand un téléchargement démarre ou manque de pairs, puis retour à la vitesse ordinaire. Tant que cette valeur n'est pas changée, elle suit une vitesse ordinaire baissée. Mesuré avec 400 sources et 1 000 pairs muets, en 30 s : 780 Mio reçus à 100/s, 988 Mio à 500/s. |
+| `unansweredPerTorrent` | `Int` | `200` | Pairs appelés en plus des connexions, par torrent | Pairs appelés qui n'ont pas encore répondu et ne prennent pas la place des vrais pairs. 0 = ils comptent dans le maximum par torrent. Tant que cette valeur n'est pas changée, elle baisse avec les autres limites de connexions. |
+| `protectBox` | `Boolean` | `true` | Protéger la box | Appelle moins de pairs dès que la box ne suit plus, pour que tous les appareils de la maison gardent Internet. La limite de chaque box est retenue. Demande la DHT pour s'en rendre compte. |
 | `peerConnectTimeout` | `Int` | `CONNECT_SECONDS` | Délai de connexion | Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. 6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement. |
 | `torrentConnectBoost` | `Int` | `200` | Pairs contactés au démarrage | Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent, sans dépasser 255, la limite du moteur. |
 | `peerTimeout` | `Int` | `120` | Délai d'inactivité d'un pair | — |
@@ -1089,6 +1093,7 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `aioThreads` | `8` | — | `2` | `8` | `2` |
 | `boostBelowPeers` | `50` | — | — | `50` | — |
 | `checkingMemBlocks` | `2048` | — | `128` | `2048` | `128` |
+| `connectBurstPerSecond` | `500` | — | `10` | `100` | `8` |
 | `connectionsLimit` | `2000` | — | `150` | `MOBILE_CONNECTIONS` (= 500) | `50` |
 | `connectionsPerSecond` | `100` | — | `10` | `100` | `8` |
 | `connectionsPerTorrent` | `500` | — | `60` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
@@ -1108,6 +1113,7 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `requestTimeout` | — | — | — | — | `60` |
 | `sendBufferKiB` | `4096` | — | `512` | `4096` | `256` |
 | `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
+| `unansweredPerTorrent` | `1000` | — | `0` | `0` | `0` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 | `utpConnectTimeoutMs` | — | — | — | — | `3000` |

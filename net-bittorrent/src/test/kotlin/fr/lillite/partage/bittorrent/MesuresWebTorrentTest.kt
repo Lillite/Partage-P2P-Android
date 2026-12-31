@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -71,7 +72,7 @@ class MesuresWebTorrentTest {
             }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
         magnets.keys.map { name ->
             val l = samples[name].orEmpty()

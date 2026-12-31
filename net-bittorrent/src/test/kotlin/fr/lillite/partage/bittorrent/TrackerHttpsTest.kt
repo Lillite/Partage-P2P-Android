@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,7 +55,7 @@ class TrackerHttpsTest {
         ).redirectErrorStream(true).start()
         val sortie = p.inputStream.readBytes().decodeToString()
         assertEquals("keytool : $sortie", 0, p.waitFor())
-        return KeyStore.getInstance("PKCS12").apply { fichier.inputStream().use { load(it, MOT.toCharArray()) } }.also { dossier.deleteRecursively() }
+        return KeyStore.getInstance("PKCS12").apply { fichier.inputStream().use { load(it, MOT.toCharArray()) } }.also { dossier.deleteTree() }
     }
 
     /** Vrai si le tracker local a reçu l'annonce d'une session partie avec [autorites]. */
@@ -87,7 +88,7 @@ class TrackerHttpsTest {
         } finally {
             moteur.close()
             tracker.stop(0)
-            racine.deleteRecursively()
+            racine.deleteTree()
         }
     }
 

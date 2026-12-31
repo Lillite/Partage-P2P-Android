@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +35,7 @@ class EngineLifecycleTest {
             assertEquals(1048576L, e.transfers.value.single().totalBytes)
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import fr.lillite.partage.bittorrent.BtHistoryEntry
 import fr.lillite.partage.bittorrent.BtLeftFile
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,7 +14,7 @@ class RemovedLeftoversTest {
     private val dir: File = Files.createTempDirectory("restes").toFile()
     private val now = System.currentTimeMillis()
 
-    @After fun clean() { dir.deleteRecursively() }
+    @After fun clean() { dir.deleteTree() }
 
     private fun file(name: String) = File(dir, name).apply { parentFile?.mkdirs() }.apply { writeBytes(ByteArray(10)) }
 

@@ -1,5 +1,6 @@
 package fr.lillite.partage.files
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +16,7 @@ class TrashTest {
     private val root = File(dir, "appli").apply { mkdirs() }
     private val shared = File(dir, "Download").apply { mkdirs() }
 
-    @After fun clean() { dir.deleteRecursively() }
+    @After fun clean() { dir.deleteTree() }
 
     /** Depuis Android 11, un renommage entre Download et Android/data échoue. */
     private fun twoStorages(from: File, to: File) = from.startsWith(root) == to.startsWith(root) && from.renameTo(to)

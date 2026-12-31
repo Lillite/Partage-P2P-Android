@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.trackers.TrackerCatalog
 import fr.lillite.partage.core.trackers.TrackerEntry
 import fr.lillite.partage.core.trackers.TrackerFamily
@@ -47,7 +48,7 @@ class WebTorrentTrackersEngineTest {
 
     @After fun tearDown() {
         if (::engine.isInitialized) engine.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun content(name: String, size: Int = 256 * 1024): File {

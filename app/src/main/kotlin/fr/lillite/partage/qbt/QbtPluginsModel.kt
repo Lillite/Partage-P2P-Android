@@ -47,6 +47,7 @@ class QbtPluginsModel(application: Application) : AndroidViewModel(application) 
 
     fun aboutIntent() = store.extension.aboutIntent()
 
+    fun installUnchecked() { viewModelScope.launch { app.updater.installUnchecked(Updater.Extension.PYTHON) } }
     fun installExtension() { viewModelScope.launch { app.updater.installExtension(Updater.Extension.PYTHON) } }
 
     /** Python as the extension answers: starting, its version, or why it does not start (with a retry). */

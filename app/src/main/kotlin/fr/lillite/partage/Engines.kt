@@ -210,11 +210,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** CX-60: the ports the VPN gave last (TCP, UDP), null when none. */
     @Volatile private var vpnRaw: Pair<Int, Int>? = null
 
+    /** TM-11: one outside test for both networks: the service is asked at most once a minute. */
+    private val outsideWays = fr.lillite.partage.core.net.OutsideTest().let { t -> fr.lillite.partage.core.net.OutsideWays(test = t::reached) }
+
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),
         downloadDir = btFolder(),
         settings = torrentSettings(Link.WIFI),
+        outsideWays = outsideWays,
     ).also { t ->
+        t.openWithoutBox = { prefs.settings.value.openWithoutBox }
         // the system can also free cached data of other apps for a download
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
         t.freeSpaceOf = { path ->
@@ -229,6 +234,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // CX-61: a port drawn for BitTorrent is never another network's (read at each draw, never while building)
         t.otherNetworksPorts = { otherNetworksPorts() }
         t.chosenProfile = { btSettings().profile }
+        // OPT-16: what is known of each box, by network
+        t.networkKey = ::networkKey
+        // OPT-18: tells the processor limiter's cap from the user's own limit
+        t.processorCap = { cpuCap(fr.lillite.partage.core.NetworkId.BITTORRENT, up = false) }
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
@@ -313,13 +322,14 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             },
             portLeaseSeconds = e.portLeaseMinutes.coerceIn(5, 24 * 60) * 60L,
             portCheck = e.portCheck,
+            openWithoutBox = prefs.settings.value.openWithoutBox,
             portConflictMove = e.portConflictMove,
             // ports forwarded by a VPN are never moved: the VPN only forwards those
             portBusyNext = e.portBusyNext && portsOverride == null,
             serverKeepAlive = e.serverKeepAlive,
             socketSendKb = e.socketBufferKb.coerceIn(0, 16 * 1024),
             socketReceiveKb = e.socketBufferKb.coerceIn(0, 16 * 1024),
-            noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucun port ne peut s'ouvrir : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
+            noMappingReason = if (link == Link.MOBILE) "En données mobiles, aucune box n'ouvre de port : l'opérateur partage ton adresse entre plusieurs abonnés (CGNAT). " +
                 "eMule marche quand même en ID basse ; le rappel par les serveurs, Kad et les liens entre applis Partage P2P compensent en partie" else null,
             halfOpen = e.halfOpen.coerceIn(5, fr.lillite.partage.ed2k.Ed2kOptions.MAX_HALF_OPEN),
             connectTimeout = e.connectTimeout.coerceIn(5, 120),
@@ -347,6 +357,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     val ed2k: Ed2kEngine = Ed2kEngine(
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
+        outsideWays = outsideWays,
         dataDir = File(context.filesDir, "ed2k"),
         downloadDir = emuleFolder(),
         serverList = ed2kServers,
@@ -1210,7 +1221,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
             ),
             // libtorrent's answers on this box (forgotten at each network change and box restart)
-            opened = { d -> torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort },
+            opened = { d ->
+                val outside = (torrent.outsideState as? fr.lillite.partage.core.net.OutsideState.Open)?.port
+                outside?.takeIf { d.protocol == tcp } ?: torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort
+            },
             onBoxRestart = { torrent.remapPorts() },
         )
         declareEmulePorts(s)

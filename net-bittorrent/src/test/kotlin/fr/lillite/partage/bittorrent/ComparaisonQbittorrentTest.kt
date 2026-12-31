@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.MeasureLog
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
@@ -76,7 +77,7 @@ class ComparaisonQbittorrentTest {
             if (!program.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) program.destroyForcibly().waitFor()
             // a link to a folder would be followed: qBittorrent makes none, checked before
             check(Files.walk(root.toPath()).use { all -> all.noneMatch { Files.isSymbolicLink(it) && Files.isDirectory(it) } }) { "Lien vers un dossier dans $root" }
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

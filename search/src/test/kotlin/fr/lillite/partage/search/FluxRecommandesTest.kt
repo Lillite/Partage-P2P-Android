@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.search.FluxRecommandes.Site
 import fr.lillite.partage.search.cardigann.CardigannCatalog
 import kotlinx.coroutines.runBlocking
@@ -91,6 +92,7 @@ class FluxRecommandesTest {
         var asked: String? = null
         rss.refresh(siteRecent = { id -> asked = id; emptyList() })
         assertEquals("linuxtracker", asked)
-        dir.deleteRecursively(); Unit
+        dir.deleteTree()
+        Unit
     }
 }

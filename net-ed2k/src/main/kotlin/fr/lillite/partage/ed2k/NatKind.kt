@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.net.Stun
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress

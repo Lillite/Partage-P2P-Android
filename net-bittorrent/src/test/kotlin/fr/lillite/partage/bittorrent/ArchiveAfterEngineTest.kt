@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -22,7 +23,7 @@ class ArchiveAfterEngineTest {
 
     @After fun clean() {
         engine?.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun start() = TorrentEngine(File(root, "data"), dl, options).also {

@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +45,6 @@ class MutablePublicationsTest {
         assertEquals(p.list.value, MutablePublications(file) { now }.list.value)
         p.remove(a.saltHex)
         assertTrue(MutablePublications(file).list.value.isEmpty())
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

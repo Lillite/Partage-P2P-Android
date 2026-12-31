@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.i2p
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import net.i2p.I2PAppContext
 import net.i2p.client.I2PClientFactory
@@ -155,7 +156,7 @@ class I2psnarkInteropTest {
             assertTrue("mauvais ports : $wrongPorts", wrongPorts.isEmpty())
         } finally {
             krpcClass.getMethod("stop").invoke(krpc)
-            conf.deleteRecursively()
+            conf.deleteTree()
         }
     }
 

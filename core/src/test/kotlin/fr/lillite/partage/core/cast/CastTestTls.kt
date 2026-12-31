@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.cast
 
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -23,7 +24,7 @@ internal object CastTestTls {
         ).redirectErrorStream(true).start()
         val log = p.inputStream.readBytes().decodeToString()
         check(p.waitFor() == 0) { "keytool : $log" }
-        return KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, PASS.toCharArray()) } }.also { dir.deleteRecursively() }
+        return KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, PASS.toCharArray()) } }.also { dir.deleteTree() }
     }
 
     fun server(ks: KeyStore): SSLServerSocket {
@@ -71,7 +72,7 @@ internal object CastTestTls {
                 store.getKey("appareil", PASS.toCharArray()) as PrivateKey,
             )
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

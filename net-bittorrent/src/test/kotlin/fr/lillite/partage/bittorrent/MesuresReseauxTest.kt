@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.vuze.VuzeNode
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
 import fr.lillite.partage.bittorrent.vuze.VuzeWire
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.i2p.I2pConfig
 import fr.lillite.partage.i2p.I2pRouter
 import fr.lillite.partage.tribler.Ipv8PrivateKey
@@ -311,7 +312,7 @@ class MesuresReseauxTest {
                 catalogueHits = CATALOGUE_WORDS.associateWith { w -> runCatching { r.e.i2pCatalogue.index.search(fr.lillite.partage.core.index.IndexQuery.of(fr.lillite.partage.core.SearchQuery(w))).size }.getOrDefault(-1) }
             }
         } finally {
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + vuze(vuzePlan) + raw(samples, notes) + board
         println(table)

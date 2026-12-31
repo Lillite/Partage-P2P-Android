@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -29,7 +30,7 @@ class ProxyTest {
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
         runCatching { proxy.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }

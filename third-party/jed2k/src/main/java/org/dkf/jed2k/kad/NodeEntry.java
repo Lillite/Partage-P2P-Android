@@ -20,6 +20,9 @@ public class NodeEntry implements Serializable {
     private byte version = 0;
     private int timeoutCount;
     private long firstSeen;
+    /** ED-88: when it last answered us, and when we last greeted it to check it (0: never). */
+    private transient long lastSeen;
+    private transient long lastAsked;
 
     public NodeEntry() {
         id = new KadId();
@@ -33,7 +36,22 @@ public class NodeEntry implements Serializable {
         this.portTcp = portTcp;
         this.version = version;
         firstSeen = Time.currentTime();
+        lastSeen = firstSeen;
     }
+
+    /** It answered: alive, with what [now] says of it. What the answer left out (0) stays as known (ED-86). */
+    void answered(final NodeEntry now) {
+        timeoutCount = 0;
+        lastSeen = Time.currentTime();
+        if (now.portTcp != 0) portTcp = now.portTcp;
+        if (now.version != 0) version = now.version;
+    }
+
+    public long getLastSeen() { return lastSeen; }
+
+    long getLastAsked() { return lastAsked; }
+
+    void setLastAsked(long at) { lastAsked = at; }
 
     public NodeEntry(final InetSocketAddress address) {
         id = new KadId(Hash.INVALID);
@@ -82,6 +100,12 @@ public class NodeEntry implements Serializable {
 
     public Endpoint getEndpoint() {
         return this.endpoint;
+    }
+
+    /** ED-86: the port and version saved beside the contact (the file's first part holds neither). */
+    public void setKnown(int tcp, byte kadVersion) {
+        portTcp = tcp;
+        version = kadVersion;
     }
 
     public int getPortTcp() {

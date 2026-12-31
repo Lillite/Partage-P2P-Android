@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent.web
 
 import fr.lillite.partage.bittorrent.web.WebTestKit.get
 import fr.lillite.partage.bittorrent.web.WebTestKit.send
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -32,7 +33,7 @@ class WebSharesTest {
         val s = WebShares(File(folder, "shares.bin"), { now })
         val link = s.create(data, "film.mkv", 3_600_000, 0, anyNetwork = true)
         // the folder becomes a plain file: nothing can be written there any more
-        folder.deleteRecursively()
+        folder.deleteTree()
         folder.writeText("x")
         assertTrue(runCatching { s.revoke(link.token) }.isFailure)
         assertEquals(404, s.serve(request(link.token), reachable = true).code)

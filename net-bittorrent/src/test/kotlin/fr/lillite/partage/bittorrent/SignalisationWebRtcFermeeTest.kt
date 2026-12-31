@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,7 +57,7 @@ class SignalisationWebRtcFermeeTest {
         } finally {
             engine.close()
             trou.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -94,7 +95,7 @@ class SignalisationWebRtcFermeeTest {
             }
         } finally {
             trou.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

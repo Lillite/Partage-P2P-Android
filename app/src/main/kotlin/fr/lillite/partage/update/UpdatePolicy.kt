@@ -9,7 +9,8 @@ object UpdatePolicy {
     /**
      * Whether the window shows [state]. [closed]: « Plus tard » or « Ignorer » pressed since the
      * app opened. [hidden]: « Masquer » pressed during a download or an installation; the window
-     * comes back if it fails, or if the download is ready but Android does not let the app install.
+     * comes back if it fails, or if the download is ready but Android does not let the app install,
+     * or its SHA-256 was not published.
      * [fromWindow]: the download was started from the window. [offered]: the user did not ignore
      * that version. [lastOffer]: the version the window offered (the installation carries none).
      */
@@ -21,7 +22,7 @@ object UpdatePolicy {
         return when (state) {
             is Updater.State.Available -> offered(state.release.tag)
             is Updater.State.Downloading -> !hidden && (fromWindow || offered(state.release.tag))
-            is Updater.State.Ready -> (fromWindow || offered(state.release.tag)) && (!hidden || !canInstall)
+            is Updater.State.Ready -> (fromWindow || offered(state.release.tag)) && (!hidden || !canInstall || !state.checked)
             Updater.State.Installing -> !hidden && (fromWindow || lastOffer?.let(offered) == true)
             is Updater.State.Failed -> fromWindow
             else -> false
@@ -70,6 +71,16 @@ object UpdatePolicy {
     /** Whether the version announced earlier ([tag]) is still newer than the installed one: once installed, no more check on opening. */
     fun announcedNewer(tag: String?, installed: Long): Boolean = tag?.let(::versionCode)?.let { it > installed } == true
 
-    /** After the download: install now only when it is ready and Android lets the app install. */
-    fun installNow(afterDownload: Updater.State, canInstall: Boolean): Boolean = afterDownload is Updater.State.Ready && canInstall
+    /**
+     * After the download: install now only when it is ready, its published SHA-256 was the same, and
+     * Android lets the app install. Without a published SHA-256, the user is warned and decides.
+     */
+    fun installNow(afterDownload: Updater.State, canInstall: Boolean): Boolean =
+        afterDownload is Updater.State.Ready && afterDownload.checked && canInstall
+
+    /**
+     * The SHA-256 GitHub publishes for a file (« sha256:… »), null when it publishes none. An unreadable one
+     * is given back as it is: no file can match it, so the download is refused.
+     */
+    fun sha256(digest: String?): String? = digest?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.removePrefix("sha256:")
 }

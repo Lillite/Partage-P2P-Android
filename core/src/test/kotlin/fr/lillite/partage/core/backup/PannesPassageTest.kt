@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,7 +22,7 @@ class PannesPassageTest {
     private val home = InetAddress.getLoopbackAddress()
     private val clock = AtomicLong()
 
-    @After fun tearDown() { dir.deleteRecursively() }
+    @After fun tearDown() { dir.deleteTree() }
 
     private fun server(vararg names: String, open: (String) -> InputStream? = { it.byteInputStream() }, maxMs: Long = 12 * 3600_000L) =
         Handover.Server({ names.map { Handover.Item(it, 5_000_000) } }, open, bind = home, maxMs = maxMs, now = clock::get, checkMs = 5)

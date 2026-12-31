@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
@@ -140,7 +141,7 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
         private fun delete(f: File): Boolean = when {
             !f.exists() -> true
             !f.isDirectory -> f.delete()
-            else -> !f.name.startsWith(FOLDER) || f.deleteRecursively()
+            else -> !f.name.startsWith(FOLDER) || f.deleteTree()
         }
 
         /**

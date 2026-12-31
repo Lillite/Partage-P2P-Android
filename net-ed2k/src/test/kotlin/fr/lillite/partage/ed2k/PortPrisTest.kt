@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +21,8 @@ class PortPrisTest {
     private val root: File = Files.createTempDirectory("port-pris").toFile()
     private var engine: Ed2kEngine? = null
 
-    @After fun tearDown() { runCatching { engine?.close() }; root.deleteRecursively() }
+    @After fun tearDown() { runCatching { engine?.close() }
+        root.deleteTree() }
 
     @Test fun aPortAlreadyTakenIsLogged() {
         val loopback = InetAddress.getLoopbackAddress()

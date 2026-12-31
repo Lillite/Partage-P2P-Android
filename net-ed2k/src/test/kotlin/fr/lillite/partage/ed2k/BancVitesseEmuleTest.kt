@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.MeasureLog
 import fr.lillite.partage.core.SpeedFloors
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -90,9 +91,9 @@ class BancVitesseEmuleTest {
     /** VT-M3: blocks sent compressed. */
     @Test fun packedBlocks() = watched("compresse")
 
-    /** VT-M4: buffers eight times smaller are refused where they matter. */
+    /** VT-M4: an engine held at 10 MiB/s is refused; small buffers no longer slow it down (VT-E1). */
     @Test fun aSlowerEngineIsRefused() {
-        val r = measure(CasEmule.ALL.getValue("rapides"), bufferMb = 4)
+        val r = measure(CasEmule.ALL.getValue("rapides"), downLimit = 10L * 1024 * 1024)
         println("BANC eMule rapides, ralenti exprès : $r")
         assertTrue("arrêt complet, pas un ralentissement", r.whole && r.mean > 1)
         assertEquals(1, SpeedFloors.ofTheRepository().refused(mapOf("vt_ed2k_rapides_moyenne_mio_s" to r.mean)).size)
@@ -120,13 +121,16 @@ class BancVitesseEmuleTest {
         assertEquals("Vitesse en baisse, deux fois de suite (config/vitesse.txt)", emptyList<String>(), floors.refused(values))
     }
 
-    private fun measure(c: CasEmule, bufferMb: Int = c.bufferMb): ResultatEmule {
+    private fun measure(c: CasEmule, downLimit: Long = 0): ResultatEmule {
         val root = Files.createTempDirectory("banc-emule").toFile()
         val f = c.content()
         val sources = c.start(HOST, f)
-        val e = engine(root, bufferMb)
+        val e = engine(root, c.bufferMb, downLimit)
         try {
             e.start()
+            // the engine reads its limits every few seconds: the download waits for this one
+            val ready = System.nanoTime() + 30_000_000_000
+            while (downLimit > 0 && e.rateStatus.value.downLimit != downLimit && System.nanoTime() < ready) Thread.sleep(50)
             kotlinx.coroutines.runBlocking { e.add(checkNotNull(Links.parse(f.link(sources)))) }
             val end = System.nanoTime() + 180_000_000_000
             while (e.transfers.value.none { it.progress >= 1f } && System.nanoTime() < end) Thread.sleep(50)
@@ -135,11 +139,11 @@ class BancVitesseEmuleTest {
             e.close()
             sources.forEach { it.close() }
             // only plain files of the engine in there
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
-    private fun engine(root: File, bufferMb: Int) = Ed2kEngine(
+    private fun engine(root: File, bufferMb: Int, downLimit: Long) = Ed2kEngine(
         dataDir = File(root, "data"),
         downloadDir = File(root, "recus").apply { mkdirs() },
         serverList = ServerList(File(root, "data/server.met"), { emptyList() }),
@@ -152,6 +156,7 @@ class BancVitesseEmuleTest {
             kadPort = DatagramSocket(InetSocketAddress(US, 0)).use { it.localPort },
             kad = false, portMapping = false, diskBufferMb = bufferMb,
         ),
+        rateConfig = { RateConfig(downLimit = downLimit) },
         bindAddress = { InetAddress.getByName(US) },
     )
 

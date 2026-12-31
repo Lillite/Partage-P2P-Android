@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -27,7 +28,7 @@ class AnnuaireRapideTest {
 
     @After fun tearDown() {
         runCatching { engine?.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun profile(hash: String, pseudo: String, host: String = "203.0.113.7", port: Int = 4662): KadSearchEntry {

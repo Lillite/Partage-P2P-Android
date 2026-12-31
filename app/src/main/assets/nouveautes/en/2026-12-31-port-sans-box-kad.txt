@@ -1,0 +1,5 @@
+## 2026-12-31
+# Port open on 4G or 5G and a larger Kad
+- On mobile data or behind two routers, eMule and BitTorrent try to open their port without the router, then have it tested from the Internet; if the operator allows it, others can connect to you
+- Settings › All networks › Connection: "Open the port without the router", on by default
+- eMule: the Kad address book keeps three to four times more contacts, arranged as in eMule

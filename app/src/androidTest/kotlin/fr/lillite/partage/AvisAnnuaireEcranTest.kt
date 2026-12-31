@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.social.TorrentFriends
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.mutable.MutableKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -90,7 +91,7 @@ class AvisAnnuaireEcranTest {
         compose.runOnUiThread { engines = vm.engines }
         val e = engines!!
         val root = File(ctx.cacheDir, "avis-test")
-        root.deleteRecursively()
+        root.deleteTree()
         val ids = ArrayList<String>()
         try {
             app.prefs.update { it.copy(bittorrent = true) }
@@ -138,7 +139,7 @@ class AvisAnnuaireEcranTest {
                 runCatching { e.torrent.remove(id, deleteFiles = false) }
             }
             e.torrent.torrentFriends.remove("ab".repeat(32))
-            root.deleteRecursively()
+            root.deleteTree()
             MutableKey.forget(ctx)
             app.prefs.update { avant }
         }
