@@ -5,15 +5,18 @@ import androidx.sqlite.SQLiteStatement
 
 /** Rows of the `torrents` table and the SQL of the filters (RS-64, RS-68), shared by the store and its search. */
 internal object SqlRows {
-    const val COLUMNS = "hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, dead, dead_since"
-    const val COLUMN_COUNT = 13
-    private const val PATH_SEPARATOR = "\n"
+    const val COLUMNS = "hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, dead, dead_since, published"
+    const val COLUMN_COUNT = 14
+    const val PATH_SEPARATOR = "\n"
 
     /** Adds a torrent with its words (in the caller's transaction); false if it was already there. */
-    fun insert(db: SQLiteConnection, t: IndexedTorrent): Boolean {
+    fun insert(db: SQLiteConnection, t: IndexedTorrent): Boolean = insertId(db, t) != null
+
+    /** [insert], giving the id of the new row; null if the torrent was already there. */
+    fun insertId(db: SQLiteConnection, t: IndexedTorrent): Long? {
         val id = db.prepare(
-            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped, ntext, first, dead, dead_since, suspect) " +
-                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT OR IGNORE INTO torrents(hash, name, size, files, paths, seen, kind, seeds, peers, scraped, ntext, first, dead, dead_since, suspect, published) " +
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         ).use { st ->
             st.bindText(1, t.hash.lowercase())
             st.bindText(2, t.name)
@@ -32,20 +35,18 @@ internal object SqlRows {
             st.bindLong(13, t.deadScrapes.toLong())
             bindOrNull(st, 14, t.deadSince)
             st.bindLong(15, IndexQuality.Suspicion.mask(IndexQuality.suspicions(t)).toLong())
+            // RS-97: the date the list gives
+            bindOrNull(st, 16, t.published)
             if (st.step()) st.getLong(0) else null
-        } ?: return false
-        db.prepare("INSERT INTO fts(rowid, name, paths) VALUES(?, ?, ?)").use { st ->
-            st.bindLong(1, id)
-            st.bindText(2, IndexText.norm(t.name))
-            st.bindText(3, IndexText.norm(t.paths.joinToString(" ")))
-            st.step()
-        }
-        db.prepare("INSERT INTO tri(rowid, name) VALUES(?, ?)").use { st ->
-            st.bindLong(1, id)
-            st.bindText(2, IndexText.norm(t.name))
-            st.step()
-        }
-        return true
+        } ?: return null
+        SqlWords.words(db, id, t)
+        return id
+    }
+
+    /** RS-110: the id of a torrent's row, or null. */
+    fun idOf(db: SQLiteConnection, hash: String): Long? = db.prepare("SELECT id FROM torrents WHERE hash = ?").use { st ->
+        st.bindText(1, hash.lowercase())
+        if (st.step()) st.getLong(0) else null
     }
 
     /** The columns of [table] (lower case). */
@@ -71,6 +72,7 @@ internal object SqlRows {
         first = if (st.isNull(at + 10)) null else st.getLong(at + 10),
         deadScrapes = st.getLong(at + 11).toInt(),
         deadSince = if (st.isNull(at + 12)) null else st.getLong(at + 12),
+        published = if (st.isNull(at + 13)) null else st.getLong(at + 13),
     )
 
     private fun bindOrNull(st: SQLiteStatement, i: Int, v: Any?) {
@@ -90,6 +92,7 @@ internal object SqlRows {
         if (q.seenSince > 0) append(" AND ${p}seen >= ?")
         if (q.kinds.isNotEmpty()) append(" AND ${p}kind IN (${q.kinds.joinToString(", ") { "?" }})")
         if (q.withFiles) append(" AND ${p}files > 0")
+        if (q.origin != null) append(" AND ${p}id IN (SELECT o.torrent FROM torrent_origins o JOIN origins n ON n.id = o.origin WHERE n.name = ?)")
         // Only checked hexadecimal hashes are written into the SQL: nothing else can get in.
         val out = q.excluded.map { it.lowercase() }.filter { HEX.matches(it) }
         if (out.isNotEmpty()) append(" AND ${p}hash NOT IN (${out.joinToString(", ") { "'$it'" }})")
@@ -106,6 +109,7 @@ internal object SqlRows {
         if (q.minComplete > 0) st.bindLong(i++, q.minComplete.toLong())
         if (q.seenSince > 0) st.bindLong(i++, q.seenSince)
         q.kinds.sorted().forEach { st.bindText(i++, it) }
+        q.origin?.let { st.bindText(i++, it) }
         return i
     }
 }

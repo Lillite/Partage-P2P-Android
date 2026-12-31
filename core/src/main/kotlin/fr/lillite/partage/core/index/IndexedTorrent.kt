@@ -28,6 +28,10 @@ data class IndexedTorrent(
      * hybrid), grouped under this one by a search; never stored.
      */
     val versions: List<IndexedTorrent> = emptyList(),
+    /** RS-97: the date the list it came from gives (its own « added » or « created »), never overwritten by the import; null if none. */
+    val published: Long? = null,
+    /** RS-97: the imported lists it came from (written by an import, read by [TorrentStore.originsOf]); empty for the DHT. */
+    val origins: List<String> = emptyList(),
 ) {
     /** Sources known from the last swarm reading (0 before). */
     val sources: Int get() = (seeds ?: 0) + (peers ?: 0)
@@ -65,6 +69,8 @@ data class IndexQuery(
     val withFiles: Boolean = false,
     /** RS-31: hashes left out (the user's own torrents, never given to others). */
     val excluded: Set<String> = emptySet(),
+    /** RS-97: only torrents imported from this list (applied by the SQLite store; the memory store keeps no origin). */
+    val origin: String? = null,
 ) {
     val expr: SearchExpr by lazy { SearchExpr.parse(text) }
 
@@ -132,6 +138,22 @@ interface TorrentStore : AutoCloseable {
     fun putAll(ts: Sequence<IndexedTorrent>): Int = ts.count { put(it) }
 
     /**
+     * RS-97, RS-110: an imported list. A torrent already known gets one entry still: it keeps the
+     * longest valid name and the newest swarm reading, never loses metadata read in the swarm, and
+     * remembers every list it came from ([origin] here). The number really added.
+     */
+    fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String): Int = putAll(ts)
+
+    /** RS-97: the imported lists a torrent came from. */
+    fun originsOf(hash: String): List<String> = emptyList()
+
+    /** RS-97: every imported list, with its torrents. */
+    fun origins(): List<ListOrigin> = emptyList()
+
+    /** RS-97: forgets a list: its torrents that came from no other list go; the number of torrents taken out. */
+    fun removeOrigin(name: String): Int = 0
+
+    /**
      * RS-10, RS-63, RS-69: records a swarm reading. No source: one more empty scrape in a row (dead
      * after [IndexQuality.DEAD_AFTER]); a source: alive again, and seen now.
      */
@@ -167,6 +189,9 @@ interface TorrentStore : AutoCloseable {
     /** Bytes the store takes on disk (0 for memory). */
     val diskBytes: Long
 }
+
+/** RS-97: one imported list: its name, the torrents that came from it, its first and last import. */
+data class ListOrigin(val name: String, val torrents: Int, val first: Long, val last: Long)
 
 /** RS-72: the key of [IndexCounts.byKind] (and of [TorrentStore.newest]) for torrents without a kind. */
 const val UNKNOWN_KIND = "UNKNOWN"

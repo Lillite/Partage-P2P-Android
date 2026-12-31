@@ -18,7 +18,7 @@ internal object IndexRescue {
     private const val CHUNK = 500
 
     /** The columns added since the first index, and what stands for one that is absent. */
-    private val ABSENT = mapOf("first" to "NULL", "dead" to "0", "dead_since" to "NULL")
+    private val ABSENT = mapOf("first" to "NULL", "dead" to "0", "dead_since" to "NULL", "published" to "NULL")
 
     /** [put] writes a part into the new index, unless its base [IndexRescue] reads is gone (the user emptied the index). */
     fun start(file: File, put: (File, List<IndexedTorrent>) -> Int) {
