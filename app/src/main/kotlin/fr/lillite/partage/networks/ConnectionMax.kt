@@ -46,6 +46,7 @@ object ConnectionMax {
         "socketSendBufferKiB", "socketRecvBufferKiB", "listenQueueSize", "natpmpLeaseSeconds", "upnpIgnoreNonRouters",
         "maxFailcount", "minReconnectSeconds", "handshakeTimeout", "inactivityTimeout", "closeRedundantConnections", "smoothConnects",
         "utpConnectTimeoutMs", "utpSynResends", "maxRetryPortBind", "listenSystemPortFallback",
+        "connectBurstPerSecond", "unansweredPerTorrent", "protectBox",
     )
 
     /** BitTorrent's connection settings that are the user's own (or only shown): never touched. */
@@ -69,6 +70,8 @@ object ConnectionMax {
             uploadSlotsPerTorrent = maxOf(b.uploadSlotsPerTorrent, m.uploadSlotsPerTorrent),
             connectionsPerSecond = maxOf(b.connectionsPerSecond, m.connectionsPerSecond), peerConnectTimeout = m.peerConnectTimeout,
             torrentConnectBoost = maxOf(b.torrentConnectBoost, m.torrentConnectBoost),
+            connectBurstPerSecond = maxOf(b.connectBurstPerSecond, m.connectBurstPerSecond),
+            unansweredPerTorrent = maxOf(b.unansweredPerTorrent, m.unansweredPerTorrent), protectBox = m.protectBox,
             peerTimeout = maxOf(b.peerTimeout, m.peerTimeout), requestTimeout = maxOf(b.requestTimeout, m.requestTimeout), multipleConnectionsPerIp = m.multipleConnectionsPerIp,
             blockPrivilegedPorts = m.blockPrivilegedPorts, socketSendBufferKiB = ownBuffer(b.socketSendBufferKiB, m.socketSendBufferKiB),
             socketRecvBufferKiB = ownBuffer(b.socketRecvBufferKiB, m.socketRecvBufferKiB),

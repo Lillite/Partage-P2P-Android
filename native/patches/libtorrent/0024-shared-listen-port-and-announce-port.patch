@@ -1,0 +1,155 @@
+diff --git a/src/bt_peer_connection.cpp b/src/bt_peer_connection.cpp
+index b6d5b7a..1ef2eeb 100644
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -2481,7 +2481,16 @@ namespace {
+ 			auto const port = m_ses.listen_port(
+ 				t->is_ssl_torrent() ? aux::transport::ssl : aux::transport::plaintext
+ 				, local_endpoint().address());
+-			if (port != 0) handshake["p"] = port;
++			// Partage P2P (TM-11): peers get the port others reach us on, as the
++			// trackers do. On the local network, the listen port stays right.
++			int const announce_port = m_settings.get_int(settings_pack::announce_port);
++			bool const outside = announce_port != 0 && port != 0
++				&& !t->is_ssl_torrent() && !t->is_i2p()
++#if TORRENT_USE_I2P
++				&& !is_i2p(get_socket())
++#endif
++				&& remote().address().is_v4() && !aux::is_local(remote().address());
++			if (port != 0) handshake["p"] = outside ? announce_port : int(port);
+ 		}
+ 
+ 		// only send the port in case we bade the connection
+diff --git a/src/kademlia/node.cpp b/src/kademlia/node.cpp
+index 1285aaa..75daae9 100644
+--- a/src/kademlia/node.cpp
++++ b/src/kademlia/node.cpp
+@@ -345,7 +345,8 @@ void node::incoming(aux::listen_socket_handle const& s, msg const& m)
+ namespace {
+ 
+ 	void announce_fun(std::vector<std::pair<node_entry, std::string>> const& v
+-		, node& node, int const listen_port, sha1_hash const& ih, announce_flags_t const flags)
++		, node& node, int const listen_port, sha1_hash const& ih, announce_flags_t const flags
++		, bool const utp_beside)
+ 	{
+ #ifndef TORRENT_DISABLE_LOGGING
+ 		auto* logger = node.observer();
+@@ -387,6 +388,30 @@ namespace {
+ 			node.stats_counters().inc_stats_counter(counters::dht_announce_peer_out);
+ 			o->flags |= observer::flag_queried;
+ 			node.m_rpc.invoke(e, p.first.ep(), o);
++
++			// Partage P2P (TM-11): the announced port is a TCP one. The port our
++			// packets come from is announced beside it, for uTP, with the token
++			// of the same lookup.
++			if (!utp_beside) continue;
++			auto o2 = node.m_rpc.allocate_observer<announce_observer>(algo
++				, p.first.ep(), p.first.id);
++			if (!o2) return;
++#if TORRENT_USE_ASSERTS
++			o2->m_in_constructor = false;
++#endif
++			entry e2;
++			e2["y"] = "q";
++			e2["q"] = "announce_peer";
++			entry& a2 = e2["a"];
++			a2["info_hash"] = ih;
++			a2["port"] = node.observer() ? node.observer()->get_listen_port(
++				aux::transport::plaintext, node.m_sock) : listen_port;
++			a2["token"] = p.second;
++			a2["seed"] = (flags & announce::seed) ? 1 : 0;
++			a2["implied_port"] = 1;
++			node.stats_counters().inc_stats_counter(counters::dht_announce_peer_out);
++			o2->flags |= observer::flag_queried;
++			node.m_rpc.invoke(e2, p.first.ep(), o2);
+ 		}
+ 	}
+ }
+@@ -435,7 +460,7 @@ void node::get_peers(sha1_hash const& info_hash
+ 	ta->start();
+ }
+ 
+-void node::announce(sha1_hash const& info_hash, int listen_port, announce_flags_t const flags
++void node::announce(sha1_hash const& info_hash, int listen_port, announce_flags_t flags
+ 	, std::function<void(std::vector<tcp::endpoint> const&)> f)
+ {
+ #ifndef TORRENT_DISABLE_LOGGING
+@@ -446,6 +471,21 @@ void node::announce(sha1_hash const& info_hash, int listen_port, announce_flags_
+ 	}
+ #endif
+ 
++	// Partage P2P (TM-11): announce_port is our public port over IPv4 only. IPv6
++	// nodes get the listen port, as when there is no announce_port.
++	bool utp_beside = false;
++	if (listen_port != 0 && !(flags & announce::ssl_torrent)
++		&& listen_port == m_settings.get_int(settings_pack::announce_port))
++	{
++		bool const utp = m_settings.get_bool(settings_pack::enable_incoming_utp);
++		if (protocol() == udp::v6())
++		{
++			listen_port = 0;
++			if (utp) flags |= announce::implied_port;
++		}
++		else utp_beside = utp;
++	}
++
+ 	if (listen_port == 0 && m_observer != nullptr)
+ 	{
+ 		listen_port = m_observer->get_listen_port(
+@@ -455,7 +495,7 @@ void node::announce(sha1_hash const& info_hash, int listen_port, announce_flags_
+ 
+ 	get_peers(info_hash, std::move(f)
+ 		, std::bind(&announce_fun, _1, std::ref(*this)
+-		, listen_port, info_hash, flags), flags);
++		, listen_port, info_hash, flags, utp_beside), flags);
+ }
+ 
+ void node::direct_request(udp::endpoint const& ep, entry& e
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 4729405..5624e5c 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -1316,7 +1316,23 @@ namespace {
+ #endif
+ 			req.ssl_ctx = &m_ssl_ctx;
+ #endif
+-		if (const auto announce_port = std::uint16_t(m_settings.get_int(settings_pack::announce_port)))
++		// Partage P2P (TM-11): the announced port is the one others reach over
++		// plain TCP and IPv4. It means nothing in I2P, where no port of ours is
++		// given, over IPv6, where no address is translated, nor for the SSL
++		// listen port.
++		bool plaintext = true;
++#if TORRENT_USE_I2P
++		if (req.kind & tracker_request::i2p) plaintext = false;
++#endif
++#if TORRENT_USE_SSL && defined TORRENT_SSL_PEERS
++		if (use_ssl) plaintext = false;
++#endif
++		if (auto const from = req.outgoing_socket.get())
++		{
++			if (from->local_endpoint.address().is_v6()) plaintext = false;
++		}
++		const auto announce_port = std::uint16_t(m_settings.get_int(settings_pack::announce_port));
++		if (announce_port && plaintext)
+ 		{
+ 			req.listen_port = announce_port;
+ 		}
+@@ -1839,6 +1855,18 @@ retry:
+ 				ret->sock.reset();
+ 				return ret;
+ 			}
++#if !defined TORRENT_WINDOWS && defined SO_REUSEPORT
++			{
++				// Partage P2P (TM-11): the app keeps connections to STUN servers
++				// from this very port, to open it where no router can be asked.
++				// Set only once bound: a port already taken is still refused.
++				// Best effort, errors are ignored.
++				int const on = 1;
++				::setsockopt(ret->sock->native_handle(), SOL_SOCKET, SO_REUSEPORT
++					, &on, sizeof(on));
++			}
++#endif
++
+ 			ret->local_endpoint = ret->sock->local_endpoint(ec);
+ 			last_op = operation_t::getname;
+ 			if (ec)

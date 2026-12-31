@@ -507,6 +507,8 @@ data class UserSettings(
     val lowBatteryPercent: Int = 0,
     /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
     val ipv6Firewall: Boolean = true,
+    /** TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). */
+    val openWithoutBox: Boolean = true,
     /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */
     val autoPortTest: Boolean = true,
     /** Start the transfer service when the phone boots: transfers go on after a restart. */

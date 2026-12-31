@@ -14,6 +14,15 @@ public abstract class Pool<T> {
     private int maxBuffersCount = 0;
     private int allocatedBuffersCount = 0;
     private int maxAllocatedCount = 0;
+    /** The limit asked for: maxBuffersCount is lower after the memory ran out (VT-E4). */
+    private int wantedBuffersCount = 0;
+    /** No new buffer is created before this time; the ones that come back are used meanwhile. */
+    private long createAfter = 0;
+    private long nextGrowth = 0;
+    /** Never fewer than this: a transfer must go on, however slowly. */
+    public static final int MIN_BUFFERS = 4;
+    static final long RETRY_AFTER = 1000;
+    static final long GROW_EVERY = 30_000;
     LinkedList<T> freeBuffers = new LinkedList<>();
     LinkedList<Long> bufferReleaseTimes = new LinkedList<Long>();
 
@@ -21,6 +30,24 @@ public abstract class Pool<T> {
     public Pool(int maxBuffers) {
         assert(maxBuffers > 0);
         maxBuffersCount = maxBuffers;
+        wantedBuffersCount = maxBuffers;
+    }
+
+    /** A buffer can be had now: one that came back, or a new one. */
+    public boolean available(long now) {
+        return !freeBuffers.isEmpty() || (allocatedBuffersCount < maxBuffersCount && now >= createAfter);
+    }
+
+    /** How many could be had now. */
+    public int availableCount(long now) {
+        return now >= createAfter ? Math.max(0, maxBuffersCount - allocatedBuffersCount) : freeBuffers.size();
+    }
+
+    /** VT-E4: the memory ran out. The limit becomes what it could hold, and grows back little by little. */
+    public void outOfMemory(long now) {
+        maxBuffersCount = Math.min(maxBuffersCount, Math.max(MIN_BUFFERS, allocatedBuffersCount + freeBuffers.size()));
+        createAfter = now + RETRY_AFTER;
+        nextGrowth = now + GROW_EVERY;
     }
 
     protected abstract T createObject() throws JED2KException ;
@@ -83,7 +110,11 @@ public abstract class Pool<T> {
     }
 
     public void secondTick(long currentSessionTime) {
-        // free obsolete buffers
+        // memory may be free again: a little more is tried every 30 s, up to what was asked for
+        if (maxBuffersCount < wantedBuffersCount && currentSessionTime >= nextGrowth) {
+            maxBuffersCount = Math.min(wantedBuffersCount, maxBuffersCount + Math.max(1, maxBuffersCount / 8));
+            nextGrowth = currentSessionTime + GROW_EVERY;
+        }
     }
 
     /**
@@ -100,6 +131,7 @@ public abstract class Pool<T> {
         }
 
         maxBuffersCount = maxBuffers;
+        wantedBuffersCount = maxBuffers;
     }
 
     @Override

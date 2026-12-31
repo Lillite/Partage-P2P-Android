@@ -113,6 +113,18 @@ data class BtSettings(
     val uploadSlotsPerTorrent: Int = 8,
     val connectionsPerSecond: Int = 30,
     /**
+     * OPT-17: pace of new connections while a download starts or lacks peers, held back by [protectBox].
+     * Measured (400 sources, 1,000 silent peers, 30 s): 100/s → 780 MiB received, 200/s → 912, 500/s → 988.
+     */
+    val connectBurstPerSecond: Int = 200,
+    /**
+     * OPT-17: peers called but silent so far that do not count in [connectionsPerTorrent], so that
+     * the dead ones do not keep the live ones out; 0 = they all count (libtorrent's own way).
+     */
+    val unansweredPerTorrent: Int = 200,
+    /** OPT-16: fewer calls as soon as the box stops answering ([BoxGuard]). */
+    val protectBox: Boolean = true,
+    /**
      * Seconds a peer has to answer. Most known peers are gone and never answer: each holds a slot
      * that long, so shorter is faster. Measured (OPT-13, 400 sources and 1,000 silent peers, 30 s):
      * 120 s → 11.1 MiB/s, 10 s and 3 s for the first µTP packet → 12.9, 6 s and 1.5 s → 15.4.
@@ -538,6 +550,7 @@ data class BtSettings(
             connectionsLimit = base.connectionsLimit, connectionsPerTorrent = base.connectionsPerTorrent,
             uploadSlots = base.uploadSlots, uploadSlotsPerTorrent = base.uploadSlotsPerTorrent,
             connectionsPerSecond = base.connectionsPerSecond, torrentConnectBoost = base.torrentConnectBoost, activeDownloads = base.activeDownloads,
+            connectBurstPerSecond = base.connectBurstPerSecond, unansweredPerTorrent = base.unansweredPerTorrent,
             activeSeeds = base.activeSeeds, activeLimit = base.activeLimit, numWant = base.numWant,
             maxOutRequestQueue = base.maxOutRequestQueue, maxPeerlistSize = base.maxPeerlistSize,
             aioThreads = base.aioThreads, hashingThreads = base.hashingThreads, maxQueuedDiskMiB = base.maxQueuedDiskMiB,
@@ -575,6 +588,8 @@ data class BtSettings(
             uploadSlots = m(uploadSlots, { it.uploadSlots }, n.uploadSlots),
             uploadSlotsPerTorrent = m(uploadSlotsPerTorrent, { it.uploadSlotsPerTorrent }, n.uploadSlotsPerTorrent),
             connectionsPerSecond = m(connectionsPerSecond, { it.connectionsPerSecond }, n.connectionsPerSecond),
+            connectBurstPerSecond = m(connectBurstPerSecond, { it.connectBurstPerSecond }, n.connectBurstPerSecond),
+            unansweredPerTorrent = m(unansweredPerTorrent, { it.unansweredPerTorrent }, n.unansweredPerTorrent),
             torrentConnectBoost = m(torrentConnectBoost, { it.torrentConnectBoost }, n.torrentConnectBoost),
             activeDownloads = m(activeDownloads, { it.activeDownloads }, n.activeDownloads),
             activeSeeds = m(activeSeeds, { it.activeSeeds }, n.activeSeeds),
@@ -601,14 +616,62 @@ data class BtSettings(
      * OPT-13: connection delays saved before, moved once: the old defaults, and a delay over
      * [CONNECT_SECONDS_LONG] whoever set it (« plus haut » looked like more, and every silent peer
      * held its slot up to two minutes). Set again afterwards, it stays. « Connexion faible » keeps its own.
+     * OPT-17 (revision 2): settings saved before the two values of the fast start get their profile's.
      */
     fun withFasterConnects(): BtSettings {
         if (connectRev >= CONNECT_REV) return this
-        if (profile == BtProfile.POOR_LINK) return copy(connectRev = CONNECT_REV)
+        if (connectRev < 1) return withShorterDelays().copy(connectRev = 1).withFasterConnects()
+        val base = preset(profile)
+        return copy(
+            // values lowered by hand are followed too, now and later: [effectiveBurst], [effectiveUnanswered]
+            connectBurstPerSecond = base.connectBurstPerSecond,
+            unansweredPerTorrent = base.unansweredPerTorrent,
+            connectRev = CONNECT_REV,
+        )
+    }
+
+    /**
+     * [connectBurstPerSecond] as used: a pace lowered by hand is meant to spare the box, so the start
+     * is not faster than it as long as the start's own value was left alone.
+     */
+    val effectiveBurst: Int get() {
+        val base = presetBeforeRs92(profile)
+        return if (connectBurstPerSecond == base.connectBurstPerSecond && connectionsPerSecond < base.connectionsPerSecond) connectionsPerSecond else connectBurstPerSecond
+    }
+
+    /**
+     * [unansweredPerTorrent] as used: left alone, it shrinks with the connections lowered by hand; and one
+     * torrent never fills [connectionsLimit] with silent peers, which would leave the others none.
+     */
+    val effectiveUnanswered: Int get() {
+        val base = presetBeforeRs92(profile)
+        val share = minOf(1.0, connectionsPerTorrent.toDouble() / base.connectionsPerTorrent, connectionsLimit.toDouble() / base.connectionsLimit)
+        val wanted = when {
+            unansweredPerTorrent != base.unansweredPerTorrent -> unansweredPerTorrent
+            connectionsPerSecond < base.connectionsPerSecond -> 0
+            else -> (unansweredPerTorrent * share).toInt()
+        }
+        return wanted.coerceAtMost((connectionsLimit - connectionsPerTorrent).coerceAtLeast(0))
+    }
+
+    /**
+     * The two values above worked out for good, before others are scaled for a moment (processor limiter):
+     * one that would read as left alone is moved by one, so that it no longer follows them.
+     */
+    fun withStartResolved(): BtSettings {
+        val base = presetBeforeRs92(profile)
+        fun settled(v: Int, untouched: Int) = if (v == untouched && v > 0) v - 1 else v
+        return copy(
+            connectBurstPerSecond = settled(effectiveBurst, base.connectBurstPerSecond),
+            unansweredPerTorrent = settled(effectiveUnanswered, base.unansweredPerTorrent),
+        )
+    }
+
+    private fun withShorterDelays(): BtSettings {
+        if (profile == BtProfile.POOR_LINK) return this
         return copy(
             peerConnectTimeout = if (peerConnectTimeout == 10 || peerConnectTimeout > CONNECT_SECONDS_LONG) CONNECT_SECONDS else peerConnectTimeout,
             utpConnectTimeoutMs = if (utpConnectTimeoutMs == 3000) UTP_CONNECT_MS else utpConnectTimeoutMs,
-            connectRev = CONNECT_REV,
         )
     }
 
@@ -671,6 +734,8 @@ data class BtSettings(
         i(int_types.connections_limit, connectionsLimit)
         i(int_types.unchoke_slots_limit, uploadSlots)
         i(int_types.connection_speed, connectionsPerSecond)
+        // native patch 0022, known by its name only
+        RawSettings.apply(p, HALF_OPEN, unansweredPerTorrent.coerceIn(0, UNANSWERED_MAX).toString())
         // libtorrent keeps it in one byte: 256 became 0 and 500 became 244
         i(int_types.torrent_connect_boost, torrentConnectBoost.coerceIn(0, CONNECT_BOOST_MAX))
         i(int_types.peer_connect_timeout, peerConnectTimeout)
@@ -919,7 +984,11 @@ data class BtSettings(
 
         /** Past this, a delay is not patience for a slow peer but slots held by the silent ones. */
         const val CONNECT_SECONDS_LONG = 20
-        const val CONNECT_REV = 1
+        const val CONNECT_REV = 2
+
+        /** OPT-17: name in libtorrent of [unansweredPerTorrent] (native patch 0022), and its highest value. */
+        const val HALF_OPEN = "half_open_limit"
+        const val UNANSWERED_MAX = 5000
 
         /** Routers added to [DHT_ROUTERS] on 9 Dec. 2026: given to settings saved before. */
         val DHT_ROUTERS_ADDED_DEC_2026 = listOf("router.silotis.us:6881", "dht.anacrolix.link:42069", "router.bittorrent.cloud:42069")
@@ -949,6 +1018,7 @@ data class BtSettings(
             BtProfile.MAX_SPEED -> BtSettings(
                 profile = p, dhtIndexer = true, dhtIndexerOnMobile = true, connectionsLimit = 2000, connectionsPerTorrent = 500,
                 uploadSlots = 50, uploadSlotsPerTorrent = 16, connectionsPerSecond = 100, torrentConnectBoost = 500,
+                connectBurstPerSecond = 500, unansweredPerTorrent = 1000,
                 activeDownloads = 20, activeSeeds = 50, activeLimit = 200, numWant = 400, multipleConnectionsPerIp = true,
                 boostBelowPeers = 50, maxOutRequestQueue = 2000, maxPeerlistSize = 50000, aioThreads = 8, hashingThreads = 0,
                 maxQueuedDiskMiB = 64, checkingMemBlocks = 2048, sendBufferKiB = 4096, filePoolSize = 500, dhtSearchBranching = 16,
@@ -956,7 +1026,7 @@ data class BtSettings(
             BtProfile.BALANCED -> BtSettings(profile = p)
             BtProfile.BATTERY -> BtSettings(
                 profile = p, connectionsLimit = 150, connectionsPerTorrent = 60, uploadSlots = 8, uploadSlotsPerTorrent = 4,
-                connectionsPerSecond = 10, torrentConnectBoost = 30, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
+                connectionsPerSecond = 10, connectBurstPerSecond = 10, unansweredPerTorrent = 0, torrentConnectBoost = 30, activeDownloads = 3, activeSeeds = 2, activeLimit = 6, numWant = 100,
                 maxOutRequestQueue = 500, maxPeerlistSize = 3000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 512, filePoolSize = 40, dhtSearchBranching = 5, dhtAggressiveLookups = false,
             )
@@ -968,10 +1038,12 @@ data class BtSettings(
             BtProfile.MOBILE_DATA -> presetBeforeRs92(BtProfile.MAX_SPEED).copy(
                 profile = p, connectionsLimit = MOBILE_CONNECTIONS, connectionsPerTorrent = MOBILE_CONNECTIONS_PER_TORRENT,
                 torrentConnectBoost = MOBILE_CONNECTIONS_PER_TORRENT,
+                // the carrier's few hundred ports: peers called count too, and no faster start
+                connectBurstPerSecond = 100, unansweredPerTorrent = 0,
             )
             BtProfile.POOR_LINK -> BtSettings(
                 profile = p, connectionsLimit = 50, connectionsPerTorrent = 30, uploadSlots = 4, uploadSlotsPerTorrent = 2,
-                connectionsPerSecond = 8, torrentConnectBoost = 30, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
+                connectionsPerSecond = 8, connectBurstPerSecond = 8, unansweredPerTorrent = 0, torrentConnectBoost = 30, activeDownloads = 1, activeSeeds = 1, activeLimit = 3, numWant = 50,
                 maxOutRequestQueue = 300, maxPeerlistSize = 2000, aioThreads = 2, hashingThreads = 1, maxQueuedDiskMiB = 2,
                 checkingMemBlocks = 128, sendBufferKiB = 256, filePoolSize = 40, dhtSearchBranching = 5,
                 peerConnectTimeout = 20, utpConnectTimeoutMs = 3000, requestTimeout = 60, peerTimeout = 240,

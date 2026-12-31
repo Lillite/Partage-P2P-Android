@@ -1,0 +1,6 @@
+## 2026-12-31
+# BitTorrent: a faster start, a protected router
+- A download reaches its full speed sooner, above all when many peers no longer answer
+- When the router cannot keep up, the app calls fewer peers, so that the other devices at home keep their Internet access; the limit of each router is remembered
+- A torrent's page says what holds the download back: a limit, the storage, the queue, the connection, the router or the sources
+- Three new settings in Connection: pace at start, peers called beyond the connections, router protection
