@@ -38,6 +38,11 @@ data class Work(
     val rating: Double? = null,
     /** Length in minutes (a film, or an episode of a series), when known (CF-42). */
     val runtime: Int? = null,
+    /**
+     * OE-64: the language the work was first made in (« ja », « en », « zh-hant »…), when a database
+     * says it: TMDB's original language, AniList's country of origin, TVDB's original language.
+     */
+    val originalLanguage: String? = null,
 ) {
     /** The titles to search files with: the main one, the original, then the others, without repeats. */
     fun searchTitles(max: Int = 4): List<String> =
@@ -65,7 +70,8 @@ data class Work(
     }
 
     /** Every title known for this work, as language-less titles (the original first, then the others). */
-    fun knownTitles(): List<LangTitle> = (listOfNotNull(originalTitle) + altTitles).map { LangTitle(it) }
+    fun knownTitles(): List<LangTitle> =
+        listOfNotNull(originalTitle?.let { LangTitle(it, originalLanguage) }) + altTitles.map { LangTitle(it) }
 }
 
 /** A media database (TMDB, TVmaze, AniList…). */
@@ -109,6 +115,7 @@ object WorkMerger {
     private fun combine(a: Work, b: Work) = a.copy(
         year = a.year ?: b.year,
         originalTitle = a.originalTitle ?: b.originalTitle,
+        originalLanguage = a.originalLanguage ?: b.originalLanguage,
         altTitles = (a.altTitles + listOfNotNull(b.title, b.originalTitle) + b.altTitles).distinctBy { normalize(it) }.filter { normalize(it) != normalize(a.title) },
         overview = a.overview ?: b.overview,
         poster = a.poster ?: b.poster,

@@ -131,6 +131,7 @@ class MangaDexDb(private val client: OkHttpClient = Http.client, private val bas
             ids = WorkIds(mangadex = id, anilist = links.s("al")?.toIntOrNull(), mal = links.s("mal")?.toIntOrNull(), kitsu = links.s("kt")?.toIntOrNull()),
             sources = setOf(name),
             page = "https://mangadex.org/title/$id",
+            originalLanguage = a.s("originalLanguage"),
         )
     }
 }
@@ -166,12 +167,14 @@ class AniListMangaDb(private val client: OkHttpClient = Http.client, private val
             page = m.s("siteUrl"),
             rating = m.i("averageScore")?.let { it / 10.0 },
             creator = m.s("format")?.let { if (it == "NOVEL") "Roman" else null },
+            // OE-64: AniList gives the country of origin (JP, KR, CN, TW)
+            originalLanguage = m.s("countryOfOrigin")?.let { fr.lillite.partage.core.TitleLanguages.key(it, region = true) }?.takeIf { it.isNotEmpty() },
         )
     }
 
     private companion object {
         const val QUERY = "query(\$q:String){Page(perPage:15){media(search:\$q,type:MANGA){id idMal siteUrl format title{romaji english native} " +
-            "synonyms startDate{year} averageScore description(asHtml:false) coverImage{medium}}}}"
+            "synonyms countryOfOrigin startDate{year} averageScore description(asHtml:false) coverImage{medium}}}}"
     }
 }
 

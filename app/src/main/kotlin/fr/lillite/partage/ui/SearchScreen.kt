@@ -182,8 +182,10 @@ private data class Filters(
     val codec: String = "", val minBitrate: String = "", val minMinutes: String = "",
     /** Read from the release names (classifier): kinds of content, lowest resolution, language. */
     val kinds: Set<ContentKind> = emptySet(), val minRes: Int = 0, val lang: String = "",
+    /** OE-66: what the names must hold, words or a regular expression ([namesRegex]); on the screen only. */
+    val names: String = "", val namesRegex: Boolean = false,
 ) {
-    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes).count { it.isNotBlank() } +
+    val active get() = listOf(minMb, maxMb, ext, minSources, minComplete, codec, minBitrate, minMinutes, names).count { it.isNotBlank() } +
         (if (kinds.isNotEmpty()) 1 else 0) + (if (minRes > 0) 1 else 0) + (if (lang.isNotEmpty()) 1 else 0)
 
     val releaseActive get() = kinds.isNotEmpty() || minRes > 0 || lang.isNotEmpty()
@@ -312,7 +314,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         focus.clearFocus()
         picked = emptySet()
         if (worksMode) { vm.searchWorks(text); return }
-        runCatching { filters.query(text, category) }.onSuccess { vm.search(it, newTab) }
+        // OE-53: the « Exacte » chip, on or off at each search
+        runCatching { filters.query(text, category).copy(exact = vm.currentExact()) }.onSuccess { vm.search(it, newTab) }
     }
     // CF-41: what is said is searched at once
     val voice = rememberVoiceSearch { said -> text = said; run() }
@@ -352,6 +355,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                                 text = p.text
                                 worksMode = p.kind == fr.lillite.partage.core.SearchKind.WORKS
                                 if (!worksMode) vm.setSearchNetworks(p.emule, p.bittorrent, p.mode)
+                                if (!worksMode) vm.restoreExact(p.exact)
                                 run()
                             }, onRemove = { vm.removePastSearch(p) })
                         }
@@ -362,6 +366,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(!worksMode, { worksMode = false }, label = { Text(appText(R.string.rq_searchscreen_fichiers)) })
                 FilterChip(worksMode, { worksMode = true; if (text.isNotBlank()) vm.searchWorks(text) }, label = { Text(appText(R.string.rq_searchscreen_uvres)) })
+                // OE-53: exact search, for the files and for the works' cards
+                ExactChip(vm, forWorks = worksMode)
                 androidx.compose.material3.VerticalDivider(Modifier.height(24.dp))
                 // ED-18: which networks to ask, remembered
                 val both = settings.searchEmule && settings.searchBittorrent && settings.searchI2p
@@ -431,6 +437,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     WorksPane(vm, onSettings = { showMediaDbs = true }, onFiles = { worksMode = false })
                 } else if (current != null && s != null) {
                     if (!s.finished) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    // OE-60: what the exact search leaves out, shown again on the spot
+                    ExactHiddenLine(vm, current, s.hits)
                     // The sites: one button, opening the window where they are ticked (was a row of chips).
                     if (settings.searchBittorrent || s.sources.isNotEmpty()) SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)
                     // One live list: new results go into their place as they arrive, without a touch. The list keeps
@@ -440,11 +448,16 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     // main thread (PF-C13): the same list in the same order, without a stall as results pour in.
                     val sort = ResultSort.of(settings.searchSort)
                     val releaseFilter = filters.takeIf { it.releaseActive }
+                    // OE-51, OE-57, OE-60, OE-66: exact search, languages of the files, names filter, on the screen only
+                    val names = remember(filters.names, filters.namesRegex) { fr.lillite.partage.core.search.NameFilter(filters.names, filters.namesRegex) }
+                    val extra = tabKeeps(current, names)
+                    val shownFilter = listOf(releaseFilter, current.query.exact, current.exactOff, current.fileLanguages, names.text, names.regex)
+                    val keepsAll = both(releaseFilter?.let { f -> f::keeps }, extra)
                     // When each result first showed; the first burst (the opening second) is not lit. Noted with the
                     // list itself, off the main thread (PF-C16): thousands of results were looked up at every snapshot.
                     val firstSeen = remember(current.id, s.query) { java.util.concurrent.ConcurrentHashMap<String, Long>() }
                     val startedAt = remember(current.id, s.query) { java.util.concurrent.atomic.AtomicLong(0L) }
-                    val hits = rememberShownHits(current.id to s.query, s.hits, releaseFilter, releaseFilter?.let { f -> f::keeps }, sort, settings.hideOwned) { shown ->
+                    val hits = rememberShownHits(current.id to s.query, s.hits, shownFilter, keepsAll, sort, settings.hideOwned) { shown ->
                         noteFirstSeen(shown, firstSeen, startedAt, System.currentTimeMillis())
                     }
                     LaunchedEffect(current.id, s.query) { picked = emptySet() }
@@ -577,7 +590,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     }
 
     if (showMediaDbs) MediaDbsDialog(vm) { showMediaDbs = false }
-    if (wishing) WishDialog(vm, text.trim(), category, filters.wish()) { wishing = false }
+    if (wishing) WishDialog(vm, text.trim(), category, filters.wish().copy(exact = vm.currentExact()?.code.orEmpty())) { wishing = false }
     if (workOfHit) WorkOfHitDialog(vm) { workOfHit = false }
 
     if (addLink) {
@@ -600,6 +613,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         text = p.text
         worksMode = p.kind == fr.lillite.partage.core.SearchKind.WORKS
         if (!worksMode) vm.setSearchNetworks(p.emule, p.bittorrent, p.mode)
+        if (!worksMode) vm.restoreExact(p.exact)
         run()
     }) { showHistory = false }
 }
@@ -614,7 +628,9 @@ private fun SearchTabs(tabs: List<MainViewModel.SearchTab>, current: Long, vm: M
                 onClick = { vm.selectSearchTab(t.id); onSelect(t) },
                 label = {
                     Text(
-                        tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else if (it.hasMore) "+" else ""})" } ?: ""),
+                        // OE-60: an exact search says so on its tab
+                        (if (t.query.exact != null) appText(R.string.oe_exacte) + " · " else "") +
+                            tabLabel(t.query.text) + (t.snapshot?.let { " (${it.hits.size}${if (running) "…" else if (it.hasMore) "+" else ""})" } ?: ""),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp),
                     )
                 },
@@ -649,6 +665,17 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<Sa
             field(f.codec, appText(R.string.rq_searchscreen_codec), number = false) { onChange(f.copy(codec = it)) }
             field(f.minBitrate, appText(R.string.rq_searchscreen_debit_min_kbit)) { onChange(f.copy(minBitrate = it)) }
             field(f.minMinutes, appText(R.string.rq_searchscreen_duree_min_min)) { onChange(f.copy(minMinutes = it)) }
+        }
+        // OE-66: as qBittorrent's results filter: words in any order, or a regular expression
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                f.names, { onChange(f.copy(names = it)) }, Modifier.weight(1f).padding(end = 8.dp).testTag("filtre-noms"), singleLine = true,
+                label = { Text(appText(R.string.oe_noms_contiennent), maxLines = 1) },
+                isError = f.namesRegex && fr.lillite.partage.core.search.NameFilter(f.names, true).error != null,
+                supportingText = fr.lillite.partage.core.search.NameFilter(f.names, f.namesRegex).error?.let { e -> { Text(appText(R.string.oe_noms_regex_erreur, e.lineSequence().first())) } },
+            )
+            androidx.compose.material3.Checkbox(f.namesRegex, { onChange(f.copy(namesRegex = it)) }, Modifier.testTag("filtre-noms-regex"))
+            Text(appText(R.string.oe_noms_regex), style = MaterialTheme.typography.bodySmall)
         }
         // Read from the names, applied at once to the results shown.
         Text(appText(R.string.rq_searchscreen_type), style = MaterialTheme.typography.labelMedium)

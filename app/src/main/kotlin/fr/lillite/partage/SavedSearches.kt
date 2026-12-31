@@ -45,16 +45,22 @@ data class SavedSearch(
     val seen: List<String> = emptyList(),
     /** Titles found new at the last check, shown until the search is opened. */
     val fresh: List<String> = emptyList(),
+    /** OE-52: the other titles of the work it was saved from (in the languages chosen then). */
+    val variants: List<String> = emptyList(),
+    /** OE-61: the exact search it was saved as ([fr.lillite.partage.core.ExactSearch.code]), "" when not exact. */
+    val exact: String = "",
 ) {
     fun query() = SearchQuery(
         text, runCatching { Category.valueOf(category) }.getOrDefault(Category.ALL), minSize, maxSize, extension,
         minSources, minComplete, codec, minBitrate, minDuration,
+        variants = variants, exact = fr.lillite.partage.core.ExactSearch.of(exact),
     )
 
     companion object {
         fun of(id: Long, q: SearchQuery, emule: Boolean, bittorrent: Boolean) = SavedSearch(
             id, q.text, q.category.name, q.minSize, q.maxSize, q.extension, q.minSources, q.minComplete,
             q.codec, q.minBitrate, q.minDuration, emule, bittorrent,
+            variants = q.variants, exact = q.exact?.code.orEmpty(),
         )
     }
 }
@@ -105,6 +111,8 @@ class SavedSearches(private val context: Context, private val file: File) {
             } ?: continue
             // « Supprimé depuis » (CF-38) is new information, not a reason to stop alerting as before
             val newHits = snap.hits.filter { it.key !in s.seen && (it.check.marks - fr.lillite.partage.core.HitMark.DELETED - fr.lillite.partage.core.HitMark.DEAD).isEmpty() }
+                // OE-61: an exact search alerts only on the names that hold it exactly
+                .filter { fr.lillite.partage.core.ExactMatch.keeps(it.title, q) }
             val firstRun = s.seen.isEmpty()
             change { l ->
                 l.map {

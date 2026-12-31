@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OE, part F (OE-46 to OE-67): language of the titles and exact search, in English. -->
+<resources>
+    <string name="oe_exacte">Exact</string>
+    <string name="oe_exacte_options">Exact search options</string>
+    <string name="oe_exacte_suite">Exact phrase</string>
+    <string name="oe_exacte_suite_aide">The words typed, in that order, one after the other</string>
+    <string name="oe_exacte_tous">All the words</string>
+    <string name="oe_exacte_tous_aide">Every word typed, in any order</string>
+    <string name="oe_exacte_titre">Same title (works)</string>
+    <string name="oe_exacte_titre_aide">The title read in the file name is the work’s: “Matrix” does not keep “Matrix Reloaded”</string>
+    <string name="oe_exacte_accents">Match accents</string>
+    <string name="oe_exacte_majuscules">Match case</string>
+    <string name="oe_exacte_defaut">Exact search on at start</string>
+    <string name="oe_exacte_mots_entiers">Whole words only: “star” does not find “stars”. Dots, dashes and brackets in file names do not count.</string>
+    <plurals name="oe_pl_ecartes">
+        <item quantity="one">%1$d result left out: it does not match exactly</item>
+        <item quantity="other">%1$d results left out: they do not match exactly</item>
+    </plurals>
+    <string name="oe_exacte_voir">Show them</string>
+    <string name="oe_exacte_cacher">Hide them again</string>
+    <string name="oe_exacte_tous_titres">Search again with every title</string>
+    <string name="oe_langues_recherche">Search languages</string>
+    <string name="oe_langue_toutes">All</string>
+    <string name="oe_langue_aucune">None</string>
+    <string name="oe_langue_vo">Original</string>
+    <string name="oe_langue_vo_aide">Original language of the work</string>
+    <string name="oe_langue_inconnue">unknown language</string>
+    <string name="oe_langue_romaji">romaji</string>
+    <string name="oe_langue_transcription">transcription</string>
+    <string name="oe_langue_derivee">form of “%1$s”</string>
+    <string name="oe_langue_compte">%1$s (%2$d)</string>
+    <string name="oe_langue_garder">Keep this choice as default</string>
+    <string name="oe_langue_gardee">Languages kept for the next works</string>
+    <string name="oe_langue_aucune_titre">No language ticked: the search uses the chosen title alone.</string>
+    <string name="oe_langue_fichiers">Also filter the files in these languages</string>
+    <string name="oe_langue_fichiers_aide">A title’s language is not the language of the audio or the subtitles. This filter reads the language announced in the file name; names with no language and MULTI stay.</string>
+    <string name="oe_reglage_langues">Languages to search works in</string>
+    <string name="oe_reglage_langues_aide">Titles in these languages are ticked in advance on each card, in this order. No language ticked: all of them, as before.</string>
+    <string name="oe_monter">Move %1$s up</string>
+    <string name="oe_noms_contiennent">Names must contain</string>
+    <string name="oe_noms_regex">Regular expression</string>
+    <string name="oe_noms_regex_erreur">Invalid expression: %1$s</string>
+</resources>

@@ -66,7 +66,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [LH](#lh) | Cahier du lot 7, réseau Tribler : recherche Content Discovery (7a) et tunnels anonymes (7b), LH-1 à LH-24 (accepté d'avance le 24 déc. 2026) |
 | [MOD](#mod) | Inventaire des mods eMule (numérotation MOD créée pour ce document, dans l'ordre de l'inventaire) (validé le 9 déc. 2026) |
 | [OA](#oa) | Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026) |
-| [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) |
+| [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026), OE-46 à OE-67 (langue des titres et recherche exacte, 31 déc. 2026) |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) |
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) |

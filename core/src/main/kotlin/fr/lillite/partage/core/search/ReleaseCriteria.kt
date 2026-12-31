@@ -27,4 +27,20 @@ data class ReleaseCriteria(
             else -> lang in r.languages
         }
     }
+
+    companion object {
+        /**
+         * OE-51: the file announces one of the title languages [langs] (language keys of
+         * [fr.lillite.partage.core.TitleLanguages]: « zh-hant » counts as « zh », romaji as Japanese),
+         * or several (MULTI), or none at all: a name that says no language is kept, since most never say
+         * theirs. True for empty [langs].
+         */
+        fun anyLanguage(title: String, langs: Set<String>): Boolean {
+            if (langs.isEmpty()) return true
+            val r = Classifier.classify(title)
+            if (r.multi || (r.languages.isEmpty() && r.frenchTag == null)) return true
+            val wanted = langs.map { if (it == fr.lillite.partage.core.TitleLanguages.ROMAJI) "ja" else it.substringBefore('-') }.toSet()
+            return r.languages.any { it in wanted } || (r.frenchTag != null && "fr" in wanted)
+        }
+    }
 }

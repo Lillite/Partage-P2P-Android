@@ -37,6 +37,8 @@ messages, all transfers, my files, free space. Families: CF (lot S).
 | On-demand pages, sorting, hide what is already here, saved filters | result bar | CF (lot R) |
 | Work page (film, series, anime) from media databases | tap on a work | RE, CF |
 | Wider work search (more databases, retry without accents, article or subtitle) and file search under every title and language of the work | Œuvres › work page › "Titres cherchés ensemble" | OE |
+| Language of each title of a work, "Langues de recherche" chips (all, none, original, one per language), default languages in the settings, files in those languages only | Œuvres › work page; Œuvres › media databases | OE |
+| Exact search, on or off at each search (exact phrase, all words, same title; accents, case), left-out results shown on the spot, "Les noms doivent contenir" filter | "Exacte" chip; Filters | OE |
 | Search history (deletable, can be turned off) | search field | RE |
 | Saved searches, wish list and followed series | Recherche › Liste de souhaits | ED, CF |
 | Voice search, multiple selection | search bar | CF |
