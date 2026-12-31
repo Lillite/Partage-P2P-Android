@@ -28,6 +28,15 @@ class BtShortcutActivity : Activity() {
                 startActivity(openList(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
+            // AF-25: from here, so that no other app can ask for it without a confirmation
+            ACTION_DISPLAY -> {
+                Shortcuts.displayAsked()
+                startActivity(
+                    Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                        .putExtra(Shortcuts.EXTRA_DEFAULT_DISPLAY, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+
             ACTION_PAUSE, ACTION_RESUME -> {
                 val pause = intent.action == ACTION_PAUSE
                 val e = app.engines
@@ -49,6 +58,7 @@ class BtShortcutActivity : Activity() {
     companion object {
         const val ACTION_MAGNET = "fr.lillite.partage.bt.MAGNET"
         const val ACTION_PAUSE = "fr.lillite.partage.bt.PAUSE"
+        const val ACTION_DISPLAY = "fr.lillite.partage.AFFICHAGE"
         const val ACTION_RESUME = "fr.lillite.partage.bt.RESUME"
 
         /** Opens the app on the BitTorrent tab, where the list shows the paste window asked for. */

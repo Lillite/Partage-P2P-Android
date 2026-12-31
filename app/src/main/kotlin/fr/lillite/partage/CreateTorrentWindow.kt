@@ -106,6 +106,18 @@ object SharedPaths {
         return privateRoots.map { it.trimEnd('/') }.filter { it.isNotEmpty() }.any { r -> p == r || p.startsWith("$r/") }
     }
 
+    /**
+     * Whether [path] (canonical) is in a place only Android and the apps themselves use: never a file the
+     * user could mean. Android gives the same private folder several names (/data/data, /data/user/0…).
+     */
+    fun isSystemPlace(path: String): Boolean =
+        SYSTEM.any { path == it || path.startsWith("$it/") } || MOVED.containsMatchIn(path)
+
+    private val SYSTEM = listOf("/data", "/data_mirror", "/proc", "/sys", "/dev")
+
+    /** The private folders of an app moved to an adopted memory card. */
+    private val MOVED = Regex("^/mnt/expand/[^/]+/(user|user_de)/")
+
     fun fromDocumentId(docId: String, primaryRoot: String): String? {
         if (docId.startsWith("raw:")) return docId.removePrefix("raw:").takeIf { it.startsWith("/") }
         val volume = docId.substringBefore(':', "")

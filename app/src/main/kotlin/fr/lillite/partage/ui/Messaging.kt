@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -466,6 +468,13 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
     val friends by vm.friends.collectAsState()
     val chats by vm.conversations.collectAsState()
     var text by rememberSaveable { mutableStateOf("") }
+    val names by androidx.compose.runtime.produceState(emptyList<String>(), uris) { value = vm.sharedNames(uris) }
+    // CF-78: the friends and the conversations wait behind the messages' lock too
+    val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
+    if (lockedNow && fr.lillite.partage.core.security.AppLock.covers(fr.lillite.partage.security.LocalLockMode.current, messagesScreen = true)) {
+        fr.lillite.partage.security.MessagesLockedDialog(vm::cancelShare)
+        return
+    }
     val targets = (friends.map { Triple(it.shown, it.host, it.port) } + chats.filter { !it.room }.map { Triple(it.name, it.host, it.port) })
         .distinctBy { it.second to it.third }
     AlertDialog(
@@ -473,6 +482,8 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
         title = { Text(appText(R.string.ui_messaging_envoyer_fichier, uris.size)) },
         text = {
             Column {
+                // which files, before choosing who gets them; a long list scrolls
+                LazyColumn(Modifier.heightIn(max = 96.dp).testTag("noms-a-envoyer")) { items(names) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
                 OutlinedTextField(text, { text = it.take(Community.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.ui_messaging_message_facultatif)) })
                 if (targets.isEmpty()) Note(appText(R.string.ui_messaging_aucun_ami_conversation))
                 LazyColumn(Modifier.height(320.dp)) {
@@ -496,6 +507,18 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
         confirmButton = { TextButton({ vm.cancelShare() }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         // CT-6: the same files can become a torrent instead
         dismissButton = { TextButton({ vm.createFromShared(uris) }) { Text(fr.lillite.partage.CreateTorrentWindow.Entry.SHARE_SHEET.shownLabel) } },
+    )
+}
+
+/** AF-25: « Affichage par défaut » asked by something else than the icon: nothing changes before « Remettre ». */
+@Composable
+fun DefaultDisplayDialog(vm: MainViewModel) {
+    AlertDialog(
+        onDismissRequest = vm::keepDisplay,
+        title = { Text(appText(R.string.raccourci_affichage_long)) },
+        text = { Text(appText(R.string.affichage_defaut_question)) },
+        confirmButton = { TextButton(vm::defaultDisplay) { Text(appText(R.string.affichage_defaut_remettre)) } },
+        dismissButton = { TextButton(vm::keepDisplay) { Text(appText(R.string.ui_searchextras_annuler)) } },
     )
 }
 

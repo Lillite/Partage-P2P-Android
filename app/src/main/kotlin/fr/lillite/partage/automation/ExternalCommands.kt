@@ -23,7 +23,7 @@ import java.security.SecureRandom
  * that app lists it in its own manifest, which Tasker and Automate cannot do: each command must
  * carry instead a secret code shown in Réglages › Outils › Commande externe (sealed by the
  * keystore, compared in constant time). The state sent back holds counts and speeds only,
- * never a file name.
+ * never a file name; the words of an unexpected error go only to the app that sent the command.
  *
  * Action `fr.lillite.partage.COMMANDE`, extras `code`, `commande` (pause, reprise, lien,
  * profil, etat) and `valeur` (the link, or the profile's name). The state is broadcast as
@@ -47,11 +47,12 @@ class ExternalCommands : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                val result = runCatching { run(app, command, value) }.getOrElse { "erreur : " + (it.message ?: it.javaClass.simpleName) }
+                val done = runCatching { run(app, command, value) }
+                val result = done.getOrElse { "erreur : " + (it.message ?: it.javaClass.simpleName) }
                 Journal.i(TAG, "Commande « $command » : $result")
                 val state = state(app)
                 runCatching { pending.setResultData(result); pending.setResultExtras(state) }
-                context.sendBroadcast(Intent(ACTION_STATE).putExtras(state).putExtra("resultat", result).putExtra("commande", command))
+                context.sendBroadcast(Intent(ACTION_STATE).putExtras(state).putExtra("resultat", resultForAll(done)).putExtra("commande", commandForAll(command)))
             } finally {
                 pending.finish()
             }
@@ -73,28 +74,46 @@ class ExternalCommands : BroadcastReceiver() {
             }
 
             "lien" -> {
-                require(value.startsWith("magnet:", ignoreCase = true) || value.startsWith("ed2k://", ignoreCase = true)) { "lien magnet ou ed2k attendu" }
+                checkLink(value)
                 runCatching { fr.lillite.partage.TransferService.start(app) }
                 engines.download(value)
                 "ajouté"
             }
 
             "profil" -> {
-                val p = app.prefs.settings.value.profiles.firstOrNull { it.name.equals(value, ignoreCase = true) || it.id == value } ?: error("profil inconnu")
+                val p = app.prefs.settings.value.profiles.firstOrNull { it.name.equals(value, ignoreCase = true) || it.id == value } ?: refuse("profil inconnu")
                 engines.automation.applyProfile(p.id, "commande externe")
                 "ok"
             }
 
             "etat" -> "ok"
 
-            else -> error("commande inconnue")
+            else -> refuse("commande inconnue")
         }
     }
 
+    private fun checkLink(value: String) {
+        if (LINKS.none { value.startsWith(it, ignoreCase = true) }) refuse("lien magnet ou ed2k attendu")
+    }
+
+    private fun refuse(why: String): Nothing = throw Refused(why)
+
+    /** A command that cannot be done, in our own words: they name no file, link nor path. */
+    internal class Refused(why: String) : Exception(why)
+
     companion object {
+        /** What every app may read: the message of any other error could hold a name, a link or a path. */
+        internal fun resultForAll(done: Result<String>): String =
+            done.getOrElse { "erreur : " + (it.message.takeIf { _ -> it is Refused } ?: it.javaClass.simpleName) }
+
+        /** The command as every app may read it: a text that is none of ours stays with its sender. */
+        internal fun commandForAll(command: String): String = command.takeIf { it in COMMANDS } ?: "inconnue"
+
         const val ACTION = "fr.lillite.partage.COMMANDE"
         const val ACTION_STATE = "fr.lillite.partage.ETAT"
         private const val TAG = "Commande externe"
+        private val COMMANDS = setOf("pause", "reprise", "lien", "profil", "etat")
+        private val LINKS = listOf("magnet:", "ed2k://")
 
         @Volatile private var lastRefusalLog = 0L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors.handler("Commande externe"))

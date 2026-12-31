@@ -120,4 +120,15 @@ class CreateTorrentWindowTest {
         val single = listForCreation(File(root, "a.txt"), skipHidden = true)
         assertEquals(listOf(File(root, "a.txt").absolutePath to 2L), single)
     }
+
+    /** CF-26: Android gives an app's private folder several names; none of them is a file to send. */
+    @Test
+    fun placesOfAndroidAreNeverFilesToShare() {
+        listOf(
+            "/data/data/fr.lillite.partage/files/x", "/data/user/0/fr.lillite.partage/files/x", "/data/user_de/0/fr.lillite.partage/x",
+            "/data_mirror/data_ce/null/0/fr.lillite.partage/x", "/mnt/expand/0f-1a/user/0/fr.lillite.partage/x", "/proc/self/maps",
+        ).forEach { assertTrue(it, SharedPaths.isSystemPlace(it)) }
+        listOf("/storage/emulated/0/Download/a.mkv", "/storage/1234-ABCD/data/a", "/mnt/expand/0f-1a/media/0/a.mkv", "/database/a")
+            .forEach { assertFalse(it, SharedPaths.isSystemPlace(it)) }
+    }
 }

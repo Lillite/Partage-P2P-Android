@@ -408,7 +408,7 @@ private fun Invalid(title: String, lines: List<String>) {
 @Composable
 fun CreateTorrentHost(vm: MainViewModel) {
     val launch by vm.createWindow.open.collectAsState()
-    val l = launch ?: return
+    val l = fr.lillite.partage.security.heldWhileLocked(launch) ?: return
     androidx.compose.ui.window.Dialog(
         onDismissRequest = vm::closeCreateTorrent,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),

@@ -12,4 +12,7 @@
     <string name="raccourci_bt_pause">Pause all</string>
     <string name="raccourci_bt_reprendre">Resume all</string>
     <string name="raccourci_creer_torrent">Create a torrent</string>
+    <string name="affichage_defaut_question">Another app, or an old shortcut, asks to reset the size, scale and colors to their defaults. The rest of your settings are kept.</string>
+    <string name="affichage_defaut_remettre">Reset</string>
+    <string name="partage_fichier_interne">An internal file of Partage P2P cannot be sent</string>
 </resources>

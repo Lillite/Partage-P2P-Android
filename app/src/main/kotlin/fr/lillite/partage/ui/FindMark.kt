@@ -157,7 +157,7 @@ private const val SEEK_STEP = 0.8f
 @Composable
 fun FindHost(vm: fr.lillite.partage.MainViewModel, started: Boolean, openTab: (String) -> Unit) {
     val ask by vm.findAsk.collectAsState()
-    ask?.takeIf { started }?.let { a ->
+    fr.lillite.partage.security.heldWhileLocked(ask?.takeIf { started }) { it.serial }?.let { a ->
         androidx.compose.runtime.key(a.serial) {
             UniversalSearch(vm, openTab, a.query, a.scope, a.filters) { vm.findClosed() }
         }
