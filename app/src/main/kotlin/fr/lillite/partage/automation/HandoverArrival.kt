@@ -48,20 +48,21 @@ object HandoverArrival {
 
     /** Deletes what a passage cut by the end of the app left (PN-12). */
     fun cleanLeftovers(context: Context) {
-        if (receiving.get() || unnoted) return
+        if (receiving.get()) return
         Arrivals.clean(marker(context))
         File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
     }
 
     /** The restore of the passage is ready, whatever happened after: the files received belong to its downloads (PN-3). */
-    fun keepArrived(context: Context) {
-        unnoted = true
-        Arrivals.keepPlaced(marker(context))
-        unnoted = false
-    }
+    fun keepArrived(context: Context) = noted(context) { Arrivals.keepPlaced(marker(context)) }
 
-    /** [keepArrived] could not be written down (full storage): nothing received is deleted before the next start. */
-    @Volatile private var unnoted = false
+    /** A list that cannot be written (full storage) goes: it would delete what now belongs to the downloads. */
+    private fun noted(context: Context, write: () -> Unit) {
+        runCatching(write).onFailure {
+            Journal.w(TAG, "Liste des fichiers reçus non réécrite, effacée", it)
+            marker(context).delete()
+        }
+    }
 
     private fun spool(context: Context, n: Int) = File(context.filesDir, "passage/recu-$n").also { it.parentFile?.mkdirs() }
 
@@ -121,28 +122,19 @@ object HandoverArrival {
                 // PN-3: everything of the backup is ready for the next start, or nothing of this phone changed
                 runCatching { restore(BackupContent(mine, big)) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
-                keep(arrivals)
+                noted(context, arrivals::done)
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
             }
             offer.mode != "sync"
         }.also {
-            if (!unnoted) runCatching { arrivals.clear() }
+            runCatching { arrivals.clear() }
             big.values.forEach { it.delete() }
         }.getOrElse { e ->
             Journal.w(TAG, "Passage interrompu", e)
             progress.value = Handovers.Progress("Interrompu", error = e.message ?: e.javaClass.simpleName)
             false
-        }
-    }
-
-    /** The files received are those of the downloads put back, even when that cannot be written down (full storage). */
-    private fun keep(arrivals: Arrivals) {
-        runCatching { arrivals.done() }.onFailure {
-            // the next start notes it, before it deletes anything (see [keepArrived])
-            unnoted = true
-            Journal.w(TAG, "Fichiers reçus non notés, gardés jusqu'au redémarrage", it)
         }
     }
 

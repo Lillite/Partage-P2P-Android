@@ -137,7 +137,7 @@ private fun RoomMessages(vm: MainViewModel, room: String, onNetwork: ((String) -
                                 LineAction.REPORT -> {
                                     // no report travels in BiglyBT's open rooms: the author is blocked here and the fact kept in the log
                                     engines.chatStore.block(l.author)
-                                    Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans « $room », auteur ${l.author} bloqué")
+                                    Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans ${Journal.hidden(room)}, auteur ${Journal.hidden(l.author)} bloqué")
                                 }
                             }
                         }

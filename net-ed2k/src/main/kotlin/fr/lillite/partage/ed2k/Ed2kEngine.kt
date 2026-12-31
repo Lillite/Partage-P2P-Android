@@ -1896,7 +1896,7 @@ class Ed2kEngine(
             noteWriteError(id) // the card is not back: nothing is forgotten, tried again later
             return
         }
-        Journal.i(TAG, "Nouvel essai d'écriture pour ${metas[id]?.name}")
+        Journal.i(TAG, "Nouvel essai d'écriture pour ${Journal.hidden(metas[id]?.name)}")
         // the card may have come back repaired or replaced: what is no longer there is received again
         if (file != null) h.with { t -> forgetMissing(t, file, h.size) }
         errors.remove(id)
@@ -2045,7 +2045,7 @@ class Ed2kEngine(
 
     /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */
     private fun finishLater(id: String) {
-        Journal.w(TAG, "Fin de ${metas[id]?.name ?: id} non enregistrée : nouvel essai dans une minute")
+        Journal.w(TAG, "Fin de ${Journal.hidden(metas[id]?.name ?: id)} non enregistrée : nouvel essai dans une minute")
         finishing[id] = System.currentTimeMillis() + finishRetryMs
     }
 
@@ -4036,7 +4036,7 @@ class Ed2kEngine(
                 // shown in the list all the same
                 val status = if (atp.paused.toInt() != 0) DownloadStatus.PAUSED else DownloadStatus.ACTIVE
                 metas.putIfAbsent(id, DownloadMeta(id, target.name, size = atp.size.toLong(), status = status))
-                if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${metas[id]?.name} : téléchargement gardé tel quel")
+                if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${Journal.hidden(metas[id]?.name)} : téléchargement gardé tel quel")
                 return
             }
             // The serialized form keeps the path only; reattach the file handler.
@@ -4059,7 +4059,7 @@ class Ed2kEngine(
             if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis())
             restoreSources(id, h)
         }.onFailure {
-            Journal.e(TAG, "Reprise impossible pour ${metas[id]?.name ?: id}", it)
+            Journal.e(TAG, "Reprise impossible pour ${Journal.hidden(metas[id]?.name ?: id)}", it)
             f.renameTo(File(f.path + ".bad"))
         }
     }
@@ -4110,7 +4110,7 @@ class Ed2kEngine(
             there.forEach { trd.downloadedBlocks.add(it) }
         }
         if (lost > 0 || there.size < blocks.size) {
-            Journal.w(TAG, "Fichier partiel effacé ou coupé pour ${metas[id]?.name ?: id} : $lost partie(s) à recevoir de nouveau")
+            Journal.w(TAG, "Fichier partiel effacé ou coupé pour ${Journal.hidden(metas[id]?.name ?: id)} : $lost partie(s) à recevoir de nouveau")
         }
     }
 
@@ -4122,7 +4122,7 @@ class Ed2kEngine(
     }
 
     private fun restoreWaiting(s: Session) {
-        unreachable.toList().forEach { if (restoreIfReachable(s, it)) Journal.i(TAG, "Stockage revenu : ${metas[it]?.name ?: it} repris") }
+        unreachable.toList().forEach { if (restoreIfReachable(s, it)) Journal.i(TAG, "Stockage revenu : ${Journal.hidden(metas[it]?.name ?: it)} repris") }
     }
 
     private fun uniqueFile(name: String, dir: File = downloadDir): File {

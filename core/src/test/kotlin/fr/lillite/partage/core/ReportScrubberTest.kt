@@ -109,8 +109,58 @@ class ReportScrubberTest {
             assertFalse(out, out.contains("privées", ignoreCase = true) || out.contains("100123") || out.contains("moi"))
         }
         assertEquals("Réglages: telegramChat=[modifié], port=3", s.scrub(lines.last()))
+        // a text cut before its closing quote
+        assertFalse(s.scrub("""Réglages: emule.bio="bbb, emule.nick="Prive Nom", port=3""").contains("Prive"))
         // what the app writes now stays as it is
         assertEquals("Réglages: ircNick=modifié, encryption=PREFERRED, port=3", s.scrub("Réglages: ircNick=modifié, encryption=PREFERRED, port=3"))
+    }
+
+    /** Every line of an earlier version that held a name, in the words it was written with. */
+    @Test
+    fun everyLineOfEarlierVersionsIsCleaned() {
+        val lines = listOf(
+            "Dossier surveillé : X ajouté", "Copie de X impossible : plein", "Ouverture de X impossible : a", "Copié et partagé : X", "Déplacé et partagé : X", "Nom nettoyé : X",
+            "Torrent rangé dans /a : X", "Traitement de X", "Traitement du torrent X", "Organisation du torrent X", "Extrait : X → X (3 fichiers)", "Extraction de X : mot de passe",
+            "VirusTotal : X signalé par 1/2 antivirus", "Contrôle X : 1/2 fichiers justes", "X démarrera à 12:00", "Démarrage programmé : X", "Restauré : X",
+            "Miroir FTP a.example utilisé pour X", "X ressemble à un leecher (mod) mais c'est un ami", "Leecher : plus d'envoi pendant 4 h à X (mod)", "Client banni : X (mod)",
+            "Message indésirable mis dans le dossier Spam : X", "Captcha résolu par X : message montré", "Liste de fichiers de X : refus", "Liste de fichiers refusée par X",
+            "Liste de 12 fichier(s) reçue de X en 3 ms", "Liste de 12 fichier(s) partagé(s) envoyée à X", "Partie 3 de X corrompue : en attente", "X a changé depuis son hachage : AICH non disponible",
+            "Hachages AICH de X impossibles : a", "Pièce jointe X", "Pas assez de place pour X : 3 Mo", "Vérification de X : court", "Déplacement impossible de X vers X",
+            "Import de X : 3 partie(s) complète(s)", "Reprise abîmée pour X : copie", "Reprise impossible : X", "Identification de X : a", "Identification sécurisée de X : échec",
+            "X présente une autre clé que celle connue", "Lecture impossible de X : a", "Hachage impossible de X : a", "Souhait « a » trouvé : X", "« a » S01E02 trouvé : X",
+            "Fin de X non enregistrée : nouvel essai", "Slot de X : X → X", "Fin du slot de X : session finie", "libtorrent signale une limite atteinte : X: performance warning: a",
+        ).map { "12-30 10:00:00.000 I [main] eMule: $it" } + listOf(
+            "12-30 10:00:00.000 I [main] IRC: Annonces : X", "12-30 10:00:00.000 W [lt] BitTorrent trackers: X (https://t.example/a)[1.2.3.4] refused",
+            """12-30 10:00:00.000 D [lt] libtorrent: FILE_RENAMED · X: file 3 renamed from "a" to "X"""",
+        )
+        for (l in lines) {
+            val out = ReportScrubber().scrub(l.replace("X", "Privé d'été 2024.mkv"))
+            assertFalse("$l → $out", out.contains("Privé") || out.contains("été"))
+            assertTrue(out, out.startsWith("12-30 10:00:00.000 "))
+        }
+        val s = ReportScrubber()
+        listOf("Transferts: 3 en cours", "eMule: Démarrage en 12 ms", "Kad: 12 contacts").forEach { assertEquals(it, s.scrub(it)) }
+    }
+
+    /** A name may hold any mark, even one that looks like a secret. */
+    @Test
+    fun marksInsideANameHideNothingLess() {
+        for (name in listOf("Les « Privé » suite privé", "Privé Token:", "Secret: 'Privé", "password=\"Privé")) {
+            for (line in listOf("Transfert « $name » : fini (privé)".replace("(privé)", "(ok)"), "Transfert ${Journal.hidden(name)} : fini")) {
+                val out = ReportScrubber().scrub(Journal.redact(line))
+                assertFalse("$line → $out", out.contains("privé", ignoreCase = true))
+            }
+        }
+        val folder = ReportScrubber().scrub("/storage/emulated/0/Music/Artiste · Album/01.mp3: open failed")
+        assertEquals("fichier-1.mp3: open failed", folder)
+    }
+
+    /** A very long value never stops the log. */
+    @Test
+    fun longValuesAreMasked() {
+        assertEquals("password=\"***\"", Journal.redact("password=\"" + "a\\\"b".repeat(50_000) + "\""))
+        val long = "« " + "x ".repeat(100_000)
+        assertFalse(ReportScrubber().scrub(long).contains("x x"))
     }
 
     /** A folder or a file may hold spaces and apostrophes: nothing of it stays. */

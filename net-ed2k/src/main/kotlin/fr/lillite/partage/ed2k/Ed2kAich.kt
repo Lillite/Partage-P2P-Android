@@ -199,7 +199,7 @@ class Ed2kAich(
             val out = ByteBuffer.allocate(16 + 2 + Aich.HASH + data.size).order(ByteOrder.LITTLE_ENDIAN)
             out.put(md4b).putShort(part.toShort()).put(master).put(data)
             c.send(RawPacket(EMULE, OP_AICHANSWER, out.array()))
-            Journal.debug(TAG) { "Données AICH envoyées : partie $part de ${e?.known?.name}" }
+            Journal.debug(TAG) { "Données AICH envoyées : partie $part de ${Journal.hidden(e?.known?.name)}" }
         } else {
             c.send(RawPacket(EMULE, OP_AICHANSWER, md4b)) // eMule's "cannot" answer
         }

@@ -514,7 +514,9 @@ class TorrentEngine(
 
         override fun alert(alert: Alert<*>) {
             if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && !isNoisyAlert(alert) && !writtenByAlertJournal(alert.type().name)) {
-                Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
+                val said = runCatching { alert.message() }.getOrDefault("")
+                // it starts with the torrent's name, and may hold those of its files
+                Journal.d("libtorrent", "${alert.type()} · ${if (alert is org.libtorrent4j.alerts.TorrentAlert<*>) Journal.hidden(said) else said}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
             if (alert is SaveResumeDataAlert) {

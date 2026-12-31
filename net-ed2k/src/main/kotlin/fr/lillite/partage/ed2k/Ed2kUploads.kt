@@ -207,7 +207,7 @@ class Ed2kUploads(
      */
     private fun switchFile(slot: Slot, f: Served) {
         if (slot.file.hash == f.hash) return
-        Journal.debug(TAG) { "Slot de ${slot.name} : ${slot.file.name} → ${f.name}" }
+        Journal.debug(TAG) { "Slot de ${Journal.hidden(slot.name)} : ${Journal.hidden(slot.file.name)} → ${Journal.hidden(f.name)}" }
         runCatching { slot.channel?.close() }
         slot.channel = null
         slot.file = f
@@ -606,7 +606,7 @@ class Ed2kUploads(
         }
         slot.conn = c
         slot.lastData = now()
-        Journal.debug(TAG) { "Demande de ${slot.name} : " + begin.indices.joinToString { "${begin[it]}-${end[it]}" } + " · en cours " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } + " · budget $budget" }
+        Journal.debug(TAG) { "Demande de ${Journal.hidden(slot.name)} : " + begin.indices.joinToString { "${begin[it]}-${end[it]}" } + " · en cours " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } + " · budget $budget" }
         for (i in begin.indices) {
             val b = begin[i]; val e = end[i]
             if (e <= b || e > slot.file.size || e - b > MAX_REQUEST) continue
@@ -636,7 +636,7 @@ class Ed2kUploads(
         if (slot.conn === c) {
             slot.conn = null
             slots.remove(u)
-            Journal.debug(TAG) { "${slot.name} s'est déconnecté pendant son slot (${slot.sent} o envoyés, ${slot.ranges.size} plages en cours ; ${c.ioState()})" }
+            Journal.debug(TAG) { "${Journal.hidden(slot.name)} s'est déconnecté pendant son slot (${slot.sent} o envoyés, ${slot.ranges.size} plages en cours ; ${c.ioState()})" }
             // Cut before it could ask, or in the middle of its requests: it keeps its turn, back
             // in the queue with its waiting time. Gone with nothing left to ask (download over,
             // or it no longer wants the file): it leaves; it asks again if it needs more. Requeued
@@ -645,7 +645,7 @@ class Ed2kUploads(
             // connection broke (a timeout on either side), it did not leave. It keeps its turn;
             // a low ID could otherwise only come back at its next reask, half an hour later.
             val cut = slot.acceptSent && slot.ranges.isEmpty() && stillWants(slot) && !uploadBanned(u)
-            if (cut) Journal.debug(TAG) { "${slot.name} coupé en plein téléchargement : remis en file" }
+            if (cut) Journal.debug(TAG) { "${Journal.hidden(slot.name)} coupé en plein téléchargement : remis en file" }
             endSlot(slot, requeue = !slot.acceptSent || slot.ranges.isNotEmpty() || cut)
             queue[u]?.let { settle(it) }
         }
@@ -664,7 +664,7 @@ class Ed2kUploads(
         // Slots: session over (one part or an hour), unused grants, idle uploads.
         for (slot in slots.values.toList()) {
             if (slot.file.entry != null && shared.get(slot.file.hex) == null) {
-                Journal.debug(TAG) { "Fin du slot de ${slot.name} : ${slot.file.name} n'est plus partagé" }
+                Journal.debug(TAG) { "Fin du slot de ${Journal.hidden(slot.name)} : ${Journal.hidden(slot.file.name)} n'est plus partagé" }
                 slots.remove(slot.user)
                 slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
                 endSlot(slot, requeue = false)
@@ -682,13 +682,13 @@ class Ed2kUploads(
                 }
             }
             if ((slot.ranges.isNotEmpty() || (slot.conn?.pendingBytes() ?: 0) > 0) && idle >= 10_000 && idle % 10_000 < elapsed)
-                Journal.debug(TAG) { "Envoi à ${slot.name} à l'arrêt depuis ${idle / 1000} s : " + (slot.conn?.ioState() ?: "pas de connexion") + " · " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } }
+                Journal.debug(TAG) { "Envoi à ${Journal.hidden(slot.name)} à l'arrêt depuis ${idle / 1000} s : " + (slot.conn?.ioState() ?: "pas de connexion") + " · " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } }
             // A callback can still get lost (the client was busy closing a socket, the server
             // dropped it): ask once more before giving the slot up.
             if (slot.callbacks in 1 until CALLBACK_TRIES && !slot.acceptSent && slot.conn == null && now - slot.callbackAt >= CALLBACK_RETRY_MS) {
                 slot.callbackAt = now
                 slot.callbacks++
-                if (s.requestUploadCallback(slot.server, slot.point.ip)) Journal.debug(TAG) { "Rappel de ${slot.name} redemandé (essai ${slot.callbacks})" }
+                if (s.requestUploadCallback(slot.server, slot.point.ip)) Journal.debug(TAG) { "Rappel de ${Journal.hidden(slot.name)} redemandé (essai ${slot.callbacks})" }
             }
             val unanswered = !slot.acceptSent && now - maxOf(slot.granted, slot.reachAt) > GRANT_TIMEOUT
             val stale = idle > IDLE_TIMEOUT
@@ -696,14 +696,14 @@ class Ed2kUploads(
                 queue.values.any { it.retryAt <= now }
             if (slow) {
                 // eMule BB: the slot goes to someone faster; this client keeps its waiting time
-                Journal.debug(TAG) { "Slot lent de ${slot.name} recyclé (${slot.rate} o/s)" }
+                Journal.debug(TAG) { "Slot lent de ${Journal.hidden(slot.name)} recyclé (${slot.rate} o/s)" }
                 slots.remove(slot.user)
                 slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
                 endSlot(slot, requeue = true)
                 continue
             }
             if (over || unanswered || stale) {
-                Journal.debug(TAG) { "Fin du slot de ${slot.name} : " + when { over -> "session finie"; unanswered -> "pas de réponse"; else -> "inactif ${idle / 1000} s" } + ", ${slot.sent} o envoyés" }
+                Journal.debug(TAG) { "Fin du slot de ${Journal.hidden(slot.name)} : " + when { over -> "session finie"; unanswered -> "pas de réponse"; else -> "inactif ${idle / 1000} s" } + ", ${slot.sent} o envoyés" }
                 slots.remove(slot.user)
                 if (over) slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
                 endSlot(slot, requeue = over || unanswered)
@@ -880,18 +880,18 @@ class Ed2kUploads(
             conn.send(packet(EDONKEY, OP_ACCEPTUPLOADREQ, ByteArray(0)))
             slot.acceptSent = true
         } else if (direct) {
-            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse sans serveur) : connexion directe tentée" }
+            Journal.debug(TAG) { "Slot pour ${Journal.hidden(w.name)} (ID basse sans serveur) : connexion directe tentée" }
             slot.reachNext = linkTry
             slot.reachAt = now + DIRECT_TRY_MS
             s.connectForUpload(Endpoint(w.ip, w.point.port), key)
         } else if (callback) {
             if (serverCallback) { slot.callbackAt = now; slot.callbacks = 1 }
-            Journal.debug(TAG) { "Slot pour ${w.name} (ID basse) : rappel demandé" }
+            Journal.debug(TAG) { "Slot pour ${Journal.hidden(w.name)} (ID basse) : rappel demandé" }
         } else {
             // Call back obfuscated when the client said it supports it (its user hash keys RC4).
             s.connectForUpload(Endpoint().assign(w.point), key)
         }
-        Journal.debug(TAG) { "Slot d'envoi pour ${w.name} (${f.name})" }
+        Journal.debug(TAG) { "Slot d'envoi pour ${Journal.hidden(w.name)} (${Journal.hidden(f.name)})" }
         onGranted(w.user)
         return true
     }

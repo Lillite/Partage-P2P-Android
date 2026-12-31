@@ -53,6 +53,9 @@ object Handovers {
     /** The link of the code on screen, null when no offer is open: it outlives the page, made again when the phone turns. */
     val code: StateFlow<String?> = shown
 
+    /** An offer is being prepared: its code is not there yet. */
+    val preparing = MutableStateFlow(false)
+
     /** Counts the times the user closed the page or the code: an offer still being prepared then is of no use. */
     private val closings = java.util.concurrent.atomic.AtomicInteger()
 
@@ -95,6 +98,7 @@ object Handovers {
     fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, at: java.net.InetAddress? = localAddress(context)): String? {
         val before = closings.get()
         return synchronized(networks) {
+            preparing.value = true
             server?.close()
             server = null
             shown.value = null
@@ -113,6 +117,7 @@ object Handovers {
                     current.value = null
                 }
                 if (link == null || !stops) startAgain(engines)
+                preparing.value = false
             }
             shown.value = link
             // closed at this very moment: its code is of no use
@@ -150,11 +155,12 @@ object Handovers {
             current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong())
         }
         s.onFinished = {
-            shown.value = null
-            current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else passed(lacking), 1, 1, finished = true)
             // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
+                // a new offer may have been opened since
                 if (server === s) {
+                    current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else passed(lacking), 1, 1, finished = true)
+                    shown.value = null
                     server = null
                     clearSent()
                     engines.releaseAfterPassage()
@@ -163,8 +169,10 @@ object Handovers {
         }
         s.onExpired = {
             Journal.i(TAG, "Offre fermée : plus aucun signe de l'autre appareil")
-            current.value = Progress(appText(R.string.panne_passage_expire), finished = true)
-            if (server === s) end(engines)
+            if (server === s) {
+                current.value = Progress(appText(R.string.panne_passage_expire), finished = true)
+                end(engines)
+            }
         }
         current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")

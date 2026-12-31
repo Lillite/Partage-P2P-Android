@@ -75,18 +75,19 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
     /**
      * What the alert says, the name of its torrent (it starts with it) written as a name: a cleaned
-     * report hides it even once the torrent is gone.
+     * report hides it even once the torrent is gone. A torrent already gone no longer says its name:
+     * the whole message is written as one.
      */
     private fun said(alert: Alert<*>, type: String, id: String? = idOf(alert)): String {
         val message = runCatching { alert.message() }.getOrDefault(type)
         // a magnet whose name is not known yet: libtorrent says its hash
-        if (id == null || message.startsWith(id)) return message
-        val known = names[id]?.takeIf { message.startsWith(it) }
-        val name = known ?: runCatching { (alert as TorrentAlert<*>).handle().name }.getOrNull().orEmpty().also {
+        if (alert !is TorrentAlert<*> || (id != null && message.startsWith(id))) return message
+        val known = names[id.orEmpty()]?.takeIf { message.startsWith(it) }
+        val name = known ?: runCatching { alert.handle().name }.getOrNull().orEmpty().also {
             if (names.size >= MOST_NAMES) names.clear()
-            if (it.isNotBlank()) names[id] = it
+            if (it.isNotBlank() && id != null) names[id] = it
         }
-        return if (name.isNotBlank() && message.startsWith(name)) Journal.hidden(name) + message.substring(name.length) else message
+        return if (name.isNotBlank() && message.startsWith(name)) Journal.hidden(name) + message.substring(name.length) else Journal.hidden(message)
     }
 
     /** The errors that are none, with the level they are worth and why; null for every other alert. */
@@ -131,7 +132,7 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         when (name) {
             "HASH_FAILED" -> Journal.tooOften("parties corrompues", id, "Parties corrompues en série sur le torrent $id : disque défaillant ou source empoisonnée", 5, 3_600_000)
             "PERFORMANCE" -> Journal.anomaly("libtorrent performance", runCatching { alert.message().substringAfterLast(':').trim() }.getOrDefault(""),
-                "libtorrent signale une limite atteinte : ${runCatching { alert.message() }.getOrDefault("")}")
+                "libtorrent signale une limite atteinte : ${said(alert, name)}")
             "FILE_ERROR" -> Journal.tooOften("erreurs disque", id, "Erreurs d'écriture répétées sur le torrent $id", 3, 600_000)
             "ALERTS_DROPPED" -> Journal.anomaly("alertes perdues", "libtorrent", "La file d'alertes de libtorrent a débordé : agrandir la file d'alertes (réglages avancés)")
         }

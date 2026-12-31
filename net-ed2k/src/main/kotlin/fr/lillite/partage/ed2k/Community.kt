@@ -547,7 +547,7 @@ class Community(
         if (t - last < 12 * 3600_000L) return
         awayAnswered[c.key] = t
         if (awayAnswered.size > 1_000) awayAnswered.clear()
-        Journal.debug(TAG) { "Réponse d'absence envoyée à ${c.name} (${if (close) "proche" else "inconnu"})" }
+        Journal.debug(TAG) { "Réponse d'absence envoyée à ${Journal.hidden(c.name)} (${if (close) "proche" else "inconnu"})" }
         sendMessage(c.host, c.port, c.name, cfg.awayText.trim())
     }
 
@@ -587,7 +587,7 @@ class Community(
         if (challenges.size > 500) challenges.remove(challenges.keys.first())
         c.send(RawPacket(EMULE, OP_CHATCAPTCHAREQ, byteArrayOf(0) + Captcha.image(t)))
         hold(u, name, ip, port, text + attachmentNote(atts), REASON_CAPTCHA_WAIT)
-        Journal.debug(TAG) { "Captcha envoyé à ${c.remoteName() ?: u}" }
+        Journal.debug(TAG) { "Captcha envoyé à ${Journal.hidden(c.remoteName() ?: u)}" }
         return null
     }
     private val tries = HashMap<String, Int>()
@@ -1147,7 +1147,7 @@ class Community(
     private fun sendBrowse(s: Session, r: BrowseRequest, point: Endpoint, packet: RawPacket, hashObj: org.dkf.jed2k.protocol.Hash?) {
         val live = s.findLivePeer(point, hashObj)
         if (live != null) {
-            Journal.debug(TAG) { "Liste de fichiers demandée sur la connexion déjà ouverte avec ${live.remoteName() ?: r.ip}" }
+            Journal.debug(TAG) { "Liste de fichiers demandée sur la connexion déjà ouverte avec ${Journal.hidden(live.remoteName() ?: r.ip)}" }
             live.expectingList = true
             live.send(packet)
             listAsked(live)

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.diag.crashText
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,7 +69,7 @@ internal fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, 
             if (!rows.isNullOrEmpty()) Row {
                 TextButton({
                     scope.launch {
-                        val text = withContext(Dispatchers.IO) { rows.joinToString(CRASH_SEPARATOR) { export.crashText(it.file, clean = true) } }
+                        val text = withContext(Dispatchers.IO) { export.crashTexts(rows.map { it.file }, clean = true).joinToString(CRASH_SEPARATOR) }
                         runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, "rapports-plantage.txt", appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage)) }
                     }
                 }) { Text(appText(R.string.diag_diagnosticcrashes_tout_partager)) }

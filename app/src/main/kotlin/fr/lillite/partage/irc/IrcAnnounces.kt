@@ -1,5 +1,6 @@
 package fr.lillite.partage.irc
 
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.search.irc.AutodlAnnounces
 import fr.lillite.partage.search.irc.IrcAnnounceClient
 import java.io.Closeable
@@ -55,13 +56,13 @@ class IrcAnnounces(
         val filter = feed.filter()
         val c = client(feed, parser, { a ->
             when {
-                !filter.accepts(a) -> log(feed, say(Kind.FILTERED, a.torrentName))
+                !filter.accepts(a) -> log(feed, say(Kind.FILTERED, a.torrentName), a.torrentName)
 
-                !feed.autoAdd -> log(feed, say(Kind.NOT_AUTO, a.torrentName))
+                !feed.autoAdd -> log(feed, say(Kind.NOT_AUTO, a.torrentName), a.torrentName)
 
                 else -> runCatching { add(feed, a) }
-                    .onSuccess { log(feed, say(Kind.ADDED, a.torrentName)) }
-                    .onFailure { log(feed, say(Kind.FAILED, "${a.torrentName} : ${it.message ?: it.javaClass.simpleName}")) }
+                    .onSuccess { log(feed, say(Kind.ADDED, a.torrentName), a.torrentName) }
+                    .onFailure { log(feed, say(Kind.FAILED, "${a.torrentName} : ${it.message ?: it.javaClass.simpleName}"), a.torrentName) }
             }
         }) { log(feed, it) }
         running[feed.id] = Running(feed, c)
@@ -75,13 +76,13 @@ class IrcAnnounces(
 
     @Synchronized fun state(id: String): IrcAnnounceClient.State? = (running[id]?.client as? IrcAnnounceClient)?.state
 
-    @Synchronized private fun log(feed: IrcFeed, text: String) {
+    @Synchronized private fun log(feed: IrcFeed, text: String, name: String = "") {
         val clean = scrub(feed, text)
         logs.getOrPut(feed.id) { ArrayDeque() }.apply {
             addLast(Entry(clock(), clean))
             while (size > LOG_LINES) removeFirst()
         }
-        journal("${feed.title()} : $clean")
+        journal("${Journal.hidden(feed.title())} : " + if (name.isBlank()) clean else clean.replace(name, Journal.hidden(name)))
     }
 
     @Synchronized override fun close() {

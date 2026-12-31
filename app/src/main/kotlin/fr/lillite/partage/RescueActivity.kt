@@ -19,6 +19,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.security.LockMode
 import fr.lillite.partage.diag.DiagnosticExport
+import fr.lillite.partage.diag.crashText
 import fr.lillite.partage.i18n.AppLanguage
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.security.LocalLockMode

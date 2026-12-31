@@ -322,7 +322,7 @@ fun HandoverScreen(vm: MainViewModel) {
     val link by Handovers.code.collectAsState()
     var withTransfers by remember { mutableStateOf(true) }
     var pasted by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    val preparing by Handovers.preparing.collectAsState()
     var confirmMove by remember { mutableStateOf<String?>(null) }
     // the page left, not made again because the phone turned or changed its theme
     DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) Handovers.close(vm.engines) } }
@@ -335,14 +335,13 @@ fun HandoverScreen(vm: MainViewModel) {
     }
 
     fun offer(mode: String) {
-        error = null
-        scope.launch {
-            withContext(Dispatchers.IO) { runCatching { Handovers.offer(ctx, vm.engines, vm.settingsStore, mode, withTransfers) } }
-                .onFailure { error = it.message }
+        scope.launch(Dispatchers.IO) {
+            // said with the progress: the page may be made again meanwhile
+            runCatching { Handovers.offer(ctx.applicationContext, vm.engines, vm.settingsStore, mode, withTransfers) }
+                .onFailure { Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName) }
         }
     }
     fun receive(l: String) {
-        error = null
         Handovers.pendingLink.value = null
         fr.lillite.partage.automation.HandoverArrival.receive(ctx.applicationContext, vm.engines, vm.settingsStore, l)
     }
@@ -377,12 +376,12 @@ fun HandoverScreen(vm: MainViewModel) {
             Checkbox(withTransfers, null); Text(appText(R.string.auto_ecran_transferts_cours_morceaux), Modifier.padding(start = 8.dp))
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ offer("move") }) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
+            TextButton({ offer("move") }, enabled = !preparing) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_synchroniser_deux_appareils))
         ASmall(appText(R.string.auto_ecran_amis_recherches_enregistrees))
-        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }) { Text(appText(R.string.auto_ecran_montrer_code_synchronisation)) } }
+        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }, enabled = !preparing) { Text(appText(R.string.auto_ecran_montrer_code_synchronisation)) } }
 
         link?.let { l ->
             QrCode(l, Modifier.fillMaxWidth().height(260.dp).padding(16.dp))
@@ -401,7 +400,6 @@ fun HandoverScreen(vm: MainViewModel) {
             if (p.total > 0) LinearProgressIndicator({ (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             p.error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
         }
-        error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
     }
     confirmMove?.let { l ->
         AlertDialog(
