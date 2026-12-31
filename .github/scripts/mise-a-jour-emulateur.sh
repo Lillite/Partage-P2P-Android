@@ -161,6 +161,8 @@ essai() { # ancien APK
   [ "$pose1" = "$pose2" ] || echec "Android a réinstallé l'appli au lieu de la mettre à jour"
   ouvrir
   vivante "premier lancement après la mise à jour" || return
+  # Vu à l'écran : le fichier des réglages peut être intact et n'être plus lu.
+  if visible "Bienvenue dans Partage P2P" 3; then echec "L'assistant du premier lancement s'affiche après la mise à jour"; return; fi
   # Lu avant de toucher l'écran : fermer l'assistant effacerait la preuve.
   regle onboardingDone true || echec "L'assistant du premier lancement revient après la mise à jour"
   regle swipeToPause false || echec "Un réglage changé par l'utilisateur est perdu après la mise à jour"

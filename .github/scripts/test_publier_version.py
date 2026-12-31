@@ -31,21 +31,28 @@ def runs(**changes):
 
 
 def essai(sujet="c" * 40, **champs):
-    return {"id": 1, "display_title": f"Mise à jour par-dessus {sujet}", "event": "workflow_run",
+    return {"id": 1, "display_title": f"Mise à jour par-dessus {sujet}", "event": "workflow_run", "head_branch": "main",
             "status": "completed", "conclusion": "success", **champs}
+
+
+def essais_faits(*noms):
+    return [{"name": n, "conclusion": "success"} for n in noms or ("Versions à essayer", "Android 9 (API 28)", "Android 17 (API 37)")]
 
 
 class Candidate(unittest.TestCase):
     def test_OUT8_la_candidate_doit_avoir_ete_posee_par_dessus(self):
         def defauts(*x):
-            return len(P.defauts_mise_a_jour(list(x), "c" * 40, TAG))
+            return len(P.defauts_mise_a_jour(list(x), "c" * 40, TAG, lambda _: essais_faits()))
         self.assertEqual(defauts(essai()), 0)
         self.assertEqual(defauts(essai(TAG, event="workflow_dispatch")), 0)
-        for rate in ((), (essai("d" * 40),), (essai(event="pull_request"),), (essai(conclusion="skipped"),),
+        for rate in ((), (essai("d" * 40),), (essai(event="pull_request"),), (essai(head_branch="autre"),), (essai(conclusion="skipped"),),
                      (essai(conclusion="failure"),), (essai(status="in_progress", conclusion=None),),
                      (essai(), essai(id=2, conclusion="failure"))):
             self.assertEqual(defauts(*rate), 1, rate)
         self.assertEqual(defauts(essai(conclusion="failure"), essai(TAG, id=2, event="workflow_dispatch")), 0)
+        # vert à vide : aucun essai, puis un seul des deux Android
+        self.assertEqual(len(P.defauts_mise_a_jour([essai()], "c" * 40, TAG, lambda _: essais_faits("Versions à essayer"))), 2)
+        self.assertEqual(len(P.defauts_mise_a_jour([essai()], "c" * 40, TAG, lambda _: essais_faits("Android 17 (API 37)"))), 1)
         flux = (RACINE / ".github/workflows/mise-a-jour.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_run.head_sha || inputs.etiquette", flux.split("\non:")[0])
 
@@ -158,6 +165,8 @@ class Controles(unittest.TestCase):
                 return json.dumps({"sha": "c" * 40} if "/commits/" in chemin else comparaison)
 
             def pages(chemin, cle=None):
+                if "/jobs" in chemin:
+                    return essais_faits()
                 if "mise-a-jour.yml" in chemin:
                     return essais
                 return robots if cle else publiees

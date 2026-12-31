@@ -96,17 +96,22 @@ def defauts_robots(runs: list) -> list:
     return out
 
 
-def defauts_mise_a_jour(executions: list, sha: str, tag: str) -> list:
+def defauts_mise_a_jour(executions: list, sha: str, tag: str, jobs) -> list:
     """OUT-8 : la candidate posée par-dessus d'anciennes versions, essai réussi. Ce robot suit la compilation
-    (workflow_run) : il n'est pas rangé sous le commit, son titre porte le commit ou l'étiquette."""
+    (workflow_run) : il n'est pas rangé sous le commit, son titre porte le commit ou l'étiquette. [jobs] donne les jobs d'une exécution : un robot vert dont les
+    essais ont été sautés (aucune version trouvée) ne prouve rien."""
     siennes = [x for x in executions if {sha, tag} & set((x.get("display_title") or "").split())
-               and x["event"] in ("workflow_run", "workflow_dispatch") and x.get("conclusion") != "skipped"]
+               and x["event"] in ("workflow_run", "workflow_dispatch") and x.get("head_branch") == "main" and x.get("conclusion") != "skipped"]
     if not siennes:
         return [f"mise à jour par-dessus jamais essayée : lancer « Mise à jour par-dessus » avec l'étiquette {tag}"]
     derniere = max(siennes, key=lambda x: x["id"])
     if derniere["status"] != "completed":
         return ["mise à jour par-dessus encore en cours"]
-    return [] if derniere["conclusion"] == "success" else [f"mise à jour par-dessus en échec ({derniere['conclusion']}) : {derniere.get('html_url', '')}"]
+    if derniere["conclusion"] != "success":
+        return [f"mise à jour par-dessus en échec ({derniere['conclusion']}) : {derniere.get('html_url', '')}"]
+    faits = [j["name"] for j in jobs(derniere["id"]) if j["conclusion"] == "success"]
+    return [f"mise à jour par-dessus non essayée sur {a} : relancer le robot avec l'étiquette {tag}"
+            for a in ("Android 9", "Android 17") if not any(n.startswith(a + " ") for n in faits)]
 
 
 def defauts_apk(nom: str, texte: str, tag: str) -> list:
@@ -188,7 +193,8 @@ def verifier(r: dict, dossier: str, depot: str) -> list:
     if releases.fichier_version(tag) is None:
         print(f"::warning::ni docs/versions/{tag}.md ni celui de sa version sans numéro de build n'existent : les notes de la version finale ne décriraient que sa dernière fusion.")
     out += defauts_robots(pages(f"repos/{depot}/actions/runs?head_sha={sha}&event=push", "workflow_runs"))
-    out += defauts_mise_a_jour(pages(f"repos/{depot}/actions/workflows/mise-a-jour.yml/runs?created=%3E%3D{r['created_at'][:10]}", "workflow_runs"), sha, tag)
+    out += defauts_mise_a_jour(pages(f"repos/{depot}/actions/workflows/mise-a-jour.yml/runs?created=%3E%3D{r['created_at'][:10]}", "workflow_runs"), sha, tag,
+                               lambda i: pages(f"repos/{depot}/actions/runs/{i}/jobs?filter=latest", "jobs"))
     for a in r["assets"]:
         nom = a["name"]
         if not nom.endswith(".apk"):
