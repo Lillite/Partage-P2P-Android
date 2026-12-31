@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.importer
 
 import fr.lillite.partage.bittorrent.FilePriority
+import fr.lillite.partage.bittorrent.qbtapi.QbtJson
 import fr.lillite.partage.core.Bencoding
 import fr.lillite.partage.core.TorrentFiles
 import fr.lillite.partage.core.bList
@@ -65,7 +66,8 @@ object QbtBackup {
             inactiveSeedMinutes = minutes(m.bLong("qBt-inactiveSeedingTimeLimit")),
             firstLast = m.bLong("qBt-firstLastPiecePriority")?.let { it == 1L },
             sequential = m.bLong("sequential_download") == 1L,
-            filePriorities = m.bList("file_priority")?.map { FilePriority.of((it as? Long ?: 4L).toInt()) },
+            // qBittorrent's own scale: 1 is « normal » (libtorrent's lowest here); a value it does not know is normal too
+            filePriorities = m.bList("file_priority")?.map { QbtJson.priorityOf((it as? Long ?: 1L).toInt()) ?: FilePriority.NORMAL },
             downloadLimit = m.long0("download_rate_limit").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
             uploadLimit = m.long0("upload_rate_limit").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
             addedAt = m.long0("added_time"),

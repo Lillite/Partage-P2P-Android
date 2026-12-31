@@ -21,6 +21,7 @@ import sys
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
+import releases  # noqa: E402
 import verdict  # noqa: E402
 
 # Une candidate : X.Y.Z sans « -alpha » (gradle.properties), et le numéro de build sur 5 chiffres.
@@ -171,8 +172,8 @@ def verifier(r: dict, dossier: str, depot: str) -> list:
     arriere = defaut_ordre(tag, pages(f"repos/{depot}/releases"))
     if arriere:
         out.append(arriere)
-    if not os.path.exists(os.path.join(ICI, "..", "..", "docs", "versions", f"{tag}.md")):
-        print(f"::warning::docs/versions/{tag}.md n'existe pas : les notes de la version finale ne décriraient que sa dernière fusion.")
+    if releases.fichier_version(tag) is None:
+        print(f"::warning::ni docs/versions/{tag}.md ni celui de sa version sans numéro de build n'existent : les notes de la version finale ne décriraient que sa dernière fusion.")
     out += defauts_robots(pages(f"repos/{depot}/actions/runs?head_sha={sha}&event=push", "workflow_runs"))
     for a in r["assets"]:
         nom = a["name"]
