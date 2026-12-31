@@ -91,12 +91,17 @@ class PrivateFiles(private val file: File) {
     private val map = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
     init {
-        runCatching {
-            if (file.isFile) file.readLines().forEach { l ->
-                val p = l.split('\t')
-                if (p.size >= 2 && p[0].length == 32) map[p[0]] = p[1].split(',').filter { it.isNotBlank() }.toSet()
-            }
-        }
+        runCatching { if (file.isFile) map.putAll(parse(file.readText())) }
+    }
+
+    private fun parse(text: String): Map<String, Set<String>> = text.lines().map { it.split('\t') }
+        .filter { it.size >= 2 && it[0].length == 32 }
+        .associate { p -> p[0].lowercase() to p[1].split(',').filter { it.isNotBlank() }.toSet() }
+
+    /** The marks of a backup join those of now, which win. */
+    fun merge(text: String) {
+        parse(text).forEach { (md4, users) -> map.putIfAbsent(md4, users) }
+        save()
     }
 
     fun isPrivate(md4: String): Boolean = map.containsKey(md4.lowercase())
@@ -133,5 +138,8 @@ class PrivateFiles(private val file: File) {
         file.writeTextAtomically(map.entries.joinToString("") { "${it.key}\t${it.value.joinToString(",")}\n" })
     }
 
-    companion object { const val FRIENDS = "amis" }
+    companion object {
+        const val FRIENDS = "amis"
+        const val NAME = "fichiers-prives.tsv"
+    }
 }

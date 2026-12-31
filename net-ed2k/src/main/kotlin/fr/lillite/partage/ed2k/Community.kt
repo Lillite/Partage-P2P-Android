@@ -245,7 +245,7 @@ class Community(
     val blocked: StateFlow<Set<String>> = _blocked.asStateFlow()
 
     /** Files shared with some people only: attachments, files for friends (CF-25). */
-    val privateFiles = PrivateFiles(File(dataDir, "fichiers-prives.tsv"))
+    val privateFiles = PrivateFiles(File(dataDir, PrivateFiles.NAME))
 
     private val outbox = Outbox(File(dataDir, "envois.tsv"), now)
 

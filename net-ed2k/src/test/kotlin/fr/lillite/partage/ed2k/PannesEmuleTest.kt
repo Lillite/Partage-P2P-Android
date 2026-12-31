@@ -360,6 +360,26 @@ class PannesEmuleTest {
         assertEquals(1, dl.walkTopDown().count { it.isFile })
     }
 
+    /** An older backup put back: the files for some people only of both sides stay so, at once and after a restart. */
+    @Test fun aBackupNeverOpensAPrivateFile() {
+        val (old, recent) = "%032x".format(21) to "%032x".format(22)
+        val before = engine(File(root, "autre"))
+        before.community.privateFiles.allow(old, emptyList())
+        val backup = before.backupFiles()
+        val e = engine()
+        e.community.privateFiles.setFriendsOnly(recent, true)
+        e.restoreFiles(backup)
+        for (marks in listOf(e.community.privateFiles, PrivateFiles(File(data, PrivateFiles.NAME)))) {
+            assertTrue(marks.isPrivate(old))
+            assertEquals(setOf(PrivateFiles.FRIENDS), marks.allowed(recent))
+        }
+        // a message with an impossible attachment leaves no mark
+        e.start()
+        val odd = fr.lillite.partage.core.chat.Attachment("a.bin", 200L shl 40, "%032x".format(23), "")
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { e.downloadAttachment("127.0.0.1", 4662, odd) } }
+        assertFalse(e.community.privateFiles.isPrivate(odd.hash))
+    }
+
     /** A size no file has, from a link or a state saved by an earlier version: refused, never opened. */
     @Test fun anImpossibleSizeIsRefused() {
         val huge = 200L shl 40

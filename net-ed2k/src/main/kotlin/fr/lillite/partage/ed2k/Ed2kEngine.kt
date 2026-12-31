@@ -571,7 +571,7 @@ class Ed2kEngine(
     private val backupNames = listOf(
         "amis.txt", "clients.met", "known.met", "fakes.txt", "notes-clients.tsv", "notes-en-cours.tsv", "bans.tsv",
         "categories.properties", "history.tsv", "server.met", "stats.txt", "aich-trusted.tsv",
-        "fichiers-prives.tsv", // without it, files for some people only would come back open to all
+        PrivateFiles.NAME, // without it, files for some people only would come back open to all
     )
     private val GRAPH_POINTS = 360
     /** Enforce Ratio never holds the download below this (a start needs some data to share). */
@@ -1579,7 +1579,7 @@ class Ed2kEngine(
      */
     private suspend fun restoredSession(): Session {
         withTimeoutOrNull(RESTORE_WAIT_MS) { while (session != null && restored !== session) delay(50) }
-        return restored ?: error("eMule n'est pas démarré")
+        return restored?.takeIf { it === session } ?: error("eMule n'est pas démarré")
     }
 
     /** eMule's own limit: a larger size, from a link or a message, is not that of a file. */
@@ -2578,8 +2578,9 @@ class Ed2kEngine(
         val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 && host.isNotBlank()) host to port else null), null)
         // sent to us, not to everybody: never published nor served, unless it was already ours
         val md4 = link.hash.hex
-        if (shared.get(md4) == null && md4 !in ownDownloads()) community.privateFiles.allow(md4, emptyList())
-        return add(link, AddOptions())
+        val mark = shared.get(md4) == null && md4 !in ownDownloads() && !community.privateFiles.isPrivate(md4)
+        if (mark) community.privateFiles.allow(md4, emptyList())
+        return runCatching { add(link, AddOptions()) }.onFailure { if (mark) community.privateFiles.makePublic(md4) }.getOrThrow()
     }
 
     /** Shares [md4] with friends only (CF-25) or with everybody again. */
@@ -2715,6 +2716,9 @@ class Ed2kEngine(
         files.forEach { (name, bytes) ->
             when {
                 name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
+                // the marks set since that backup stay: a file for some people only never becomes open to all
+                name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
+
                 name in backupNames -> {
                     File(dataDir, name).writeBytesAtomically(bytes)
                     n++
