@@ -254,7 +254,8 @@ internal fun EnrichChoice(vm: MainViewModel) {
         }
     }
     val status by produceState<fr.lillite.partage.bittorrent.EnrichStatus?>(null, s.enrichPerDay) {
-        while (true) {
+        // off: nothing read at all
+        while (s.enrichPerDay > 0) {
             value = vm.enrichStatus()
             kotlinx.coroutines.delay(ENRICH_STATUS_MS)
         }

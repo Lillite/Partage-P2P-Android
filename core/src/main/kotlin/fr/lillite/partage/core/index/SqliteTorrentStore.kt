@@ -162,7 +162,15 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override fun fillEnrichment(limit: Int, now: Long): Int = synchronized(lock) { transaction { EnrichQueue.fill(db, limit, now) } }
 
-    override fun takeEnrichment(limit: Int, now: Long): List<Pair<String, Boolean>> = synchronized(lock) { transaction { EnrichQueue.take(db, limit, now) } }
+    override fun peekEnrichment(limit: Int, names: Boolean, sources: Boolean): List<Pair<String, Boolean>> =
+        synchronized(lock) { EnrichQueue.peek(db, limit, names, sources) }
+
+    override fun enrichmentAsked(hashes: Collection<String>, empty: Collection<String>, now: Long) = synchronized(lock) {
+        transaction {
+            EnrichQueue.asked(db, hashes, now)
+            EnrichQueue.empty(db, empty, now)
+        }
+    }
 
     override fun enrichmentCounts(): Pair<Int, Int> = synchronized(lock) { EnrichQueue.counts(db) }
 
@@ -483,7 +491,6 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             ListOrigins.schema(db)
             TorrentLinks.schema(db)
-            EnrichQueue.schema(db)
             // RS-99: brought by a list (a link in torrent_origins), never trimmed by the index itself; an
             // index made before knows its listed torrents by their links: the column and its filling
             // in one transaction (cut half-way, both are done again at the next opening)
@@ -500,6 +507,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_unlisted ON torrents(seen) WHERE listed = 0")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_listed ON torrents(listed) WHERE listed = 1")
+            // RS-104: after the column listed (its index names it)
+            EnrichQueue.schema(db)
             // RS-99: the two first passes of [trimTo] keep their own index, now on the torrents no list holds
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_dead_free ON torrents(seen) WHERE $DEAD_ROWS AND listed = 0")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty_free ON torrents(seen) WHERE $EMPTY_ROWS AND listed = 0")

@@ -104,7 +104,7 @@
     </plurals>
     <!-- RS-104 -->
     <string name="enrich_titre">Enrich the imported torrents</string>
-    <string name="enrich_aide">Every day, on Wi-Fi, the app asks for the metadata of the imported torrents known by their name only, then for their sources from public trackers, those with the most sources in their list first, then the most recent. Each torrent asked shows the phone\'s IP address as interested in it, to the trackers and peers asked: hence the cap. With a proxy, sources are not asked (they would go beside it) and the metadata goes through it; with a VPN, everything goes through it. A private torrent is never asked.</string>
+    <string name="enrich_aide">Every day, on Wi-Fi, the app asks for the metadata of the imported torrents known by their name only, then for their sources from public trackers, those with the most sources in their list first, then the most recent. Each torrent asked shows the phone\'s IP address as interested in it, to the trackers and peers asked: hence the cap. With a proxy or a chosen interface, nothing is asked (the DHT search of a torrent and the scrape would leave from the phone\'s address, beside it); with a VPN, everything goes through it, and nothing leaves while it is down. A tracker that refuses is never asked again. A private torrent is never asked.</string>
     <string name="enrich_jamais">Never</string>
     <string name="enrich_par_jour">%1$s a day</string>
     <string name="enrich_etat">Today: %1$s asked out of %2$s, %3$s waiting. Since the start: %4$s metadata asked, %5$s torrents with sources found.</string>

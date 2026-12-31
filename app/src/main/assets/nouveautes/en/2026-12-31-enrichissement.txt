@@ -1,3 +1,4 @@
 ## 2026-12-31
 # Imported torrents enriched
 - Every day on Wi-Fi, the app asks for the metadata and sources of the imported torrents, the most followed first, under an adjustable cap (20,000 a day by default).
+- Each torrent asked shows your IP address to the trackers and peers asked: Index page, "Enrich the imported torrents", to lower the cap or choose "Never". Nothing leaves with a proxy, nor with the VPN down.

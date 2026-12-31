@@ -2411,8 +2411,10 @@ class TorrentEngine(
     private val enrichment by lazy {
         Enrichment(
             dhtIndex, enrichBudget, trackers = ::searchTrackers,
-            // a UDP packet would leave beside a proxy or a chosen interface; never with the VPN down
-            udpAllowed = { countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN },
+            // nothing at all beside a proxy or a chosen interface (the DHT search of a name and the
+            // UDP scrape would leave from the phone's own address); never with the VPN down
+            route = { countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN && settings.dht },
+            namesOn = { settings.dhtIndexer },
             queueName = ::queueImportedName, isPrivate = { isPrivate(it) },
         )
     }
@@ -2432,12 +2434,18 @@ class TorrentEngine(
     }
 
     /** RS-104: an imported torrent known by its name only, into the metadata queue while it has room (never the crawler's tenth). */
-    internal fun queueImportedName(h: String): Boolean {
-        if (!settings.dhtIndexer || metaQueue.bump(h, ENRICH_SCORE)) return false
-        if (!queueHasRoom() || dhtIndex.known(h)) return false
-        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, ENRICH_SCORE)) return false
-        funnel.queued.incrementAndGet()
-        return true
+    internal fun queueImportedName(h: String): Enrichment.Queued = when {
+        !settings.dhtIndexer || dhtIndex.known(h) -> Enrichment.Queued.NO
+
+        metaQueue.bump(h, ENRICH_SCORE) -> Enrichment.Queued.YES
+
+        !queueHasRoom() -> Enrichment.Queued.FULL
+
+        triedHashes.testAndAdd(h) -> Enrichment.Queued.NO
+
+        !metaQueue.offer(h, ENRICH_SCORE) -> Enrichment.Queued.FULL
+
+        else -> Enrichment.Queued.YES.also { funnel.queued.incrementAndGet() }
     }
 
     private fun startScraper() {
@@ -8370,8 +8378,8 @@ internal const val ENRICH_STATE = "enrichissement.json"
 /** RS-104: a round every 5 minutes (20 000 a day: 27 rounds of 740). */
 private const val ENRICH_EVERY_MS = 5 * 60_000L
 
-/** RS-104: an imported name goes a little ahead of a torrent sampled once (0), behind the popular ones of the full scrape. */
-private const val ENRICH_SCORE = 1
+/** RS-104: an imported name waits with the torrents sampled once (0), behind the popular ones of the full scrape. */
+private const val ENRICH_SCORE = 0
 
 /** RS-104: what the enrichment of imported torrents did. */
 data class EnrichStatus(

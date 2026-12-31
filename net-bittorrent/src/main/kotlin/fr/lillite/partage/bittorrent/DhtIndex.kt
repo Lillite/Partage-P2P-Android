@@ -411,10 +411,13 @@ class DhtIndex(
     /** RS-101: the .torrent kept for each of [hashes]. */
     fun linksOf(hashes: Collection<String>): Map<String, String> = runCatching { store.linksOfAll(hashes) }.getOrDefault(emptyMap())
 
-    /** RS-104: the imported torrents to enrich (see [TorrentStore.fillEnrichment]). */
-    fun fillEnrichment(limit: Int, now: Long): Int = runCatching { store.fillEnrichment(limit, now) }.getOrDefault(0)
+    /** RS-104: the imported torrents to enrich (see [TorrentStore.fillEnrichment]); null when the fill failed (tried again at the next round, not the next day). */
+    fun fillEnrichment(limit: Int, now: Long): Int? = runCatching { store.fillEnrichment(limit, now) }.getOrNull()
 
-    fun takeEnrichment(limit: Int, now: Long): List<Pair<String, Boolean>> = runCatching { store.takeEnrichment(limit, now) }.getOrDefault(emptyList())
+    fun peekEnrichment(limit: Int, names: Boolean, sources: Boolean): List<Pair<String, Boolean>> =
+        runCatching { store.peekEnrichment(limit, names, sources) }.getOrDefault(emptyList())
+
+    fun enrichmentAsked(hashes: Collection<String>, empty: Collection<String>, now: Long) = runCatching { store.enrichmentAsked(hashes, empty, now) }.getOrDefault(Unit)
 
     fun enrichmentCounts(): Pair<Int, Int> = runCatching { store.enrichmentCounts() }.getOrDefault(0 to 0)
 
