@@ -1,0 +1,5 @@
+## 2026-12-31
+# Imported torrent lists: in the background
+- An import goes on when you leave the app, with its own notification showing where it is
+- The time left shows as soon as the pace is known
+- With the battery rule of the settings, an import pauses when the battery is low, then resumes by itself

@@ -5103,11 +5103,13 @@ class TorrentEngine(
         resumeKey: String? = null,
         /** RS-99: the room the import leaves free; by default 1 GB or 5 % of where the index lives. */
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** RS-99: the import waits while the user's battery rule says so. */
+        pause: ImportPause = ImportPause.NEVER,
     ): Int {
         // RS-99: only a list is watched by its room (a backup of the app is restored whole, as before)
         val watched = space?.takeIf { origin != null }
         val run = DataSetRun(scratch, watched)
-        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, watched, origin, onProgress)
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, watched, origin, onProgress, pause)
         try {
             var added = pass.part(run.rows(input))
             run.requireSomethingRead(added)
@@ -5130,8 +5132,9 @@ class TorrentEngine(
         origin: String? = null,
         resumeKey: String? = null,
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        pause: ImportPause = ImportPause.NEVER,
     ): Int {
-        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress)
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress, pause)
         val added = pass.base(base) ?: 0
         lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
         return added
@@ -5154,7 +5157,7 @@ class TorrentEngine(
      * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
      * arrives: nothing is stored but the index itself. Through the app's proxy; blocking.
      */
-    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}): Int {
+    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}, pause: ImportPause = ImportPause.NEVER): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
         val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
@@ -5168,7 +5171,7 @@ class TorrentEngine(
             val key = fr.lillite.partage.core.index.ImportResume.keyOf(
                 TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
             )
-            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key) }
+            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause) }
         } finally {
             c.disconnect()
         }
