@@ -67,12 +67,15 @@ class HighIdRetry {
      * Called every second. [server]: the main server, null when none is logged in; [portOpen]: Kad's
      * last word (null: unknown); [kad]: Kad can check at all.
      */
+    @Suppress("ReturnCount") // the steps of the wait, in order
     fun step(now: Long, server: String?, highId: Boolean, portOpen: Boolean?, kad: Boolean): Step {
         if (server == null) return Step.NONE // logging in: the count goes on
         if (highId || server != this.server) {
             this.server = server
             since = now
-            tries = 0; checks = 0; checkedAt = 0
+            tries = 0
+            checks = 0
+            checkedAt = 0
             return Step.NONE
         }
         if (!kad || tries >= MAX_TRIES) return Step.NONE
@@ -96,6 +99,7 @@ class HighIdRetry {
 
     companion object {
         val WAITS = longArrayOf(2 * 60_000L, 10 * 60_000L, 30 * 60_000L, 60 * 60_000L)
+
         /** Kad's check takes up to a minute. */
         const val CHECK_LEAD = 65_000L
         const val MAX_TRIES = 4

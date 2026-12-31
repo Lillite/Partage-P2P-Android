@@ -50,7 +50,10 @@ class RelaisKadTest {
 
     private fun waitFor(what: String, timeoutMs: Long = 30_000, ok: () -> Boolean) {
         val until = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < until) { if (ok()) return; Thread.sleep(100) }
+        while (System.currentTimeMillis() < until) {
+            if (ok()) return
+            Thread.sleep(100)
+        }
         throw AssertionError("$what : délai dépassé")
     }
 
@@ -63,7 +66,12 @@ class RelaisKadTest {
         for (host in listOf("127.0.0.4", "127.0.0.5")) {
             // accepts and says nothing
             val dead = ServerSocket(0, 5, InetAddress.getByName(host)).also { s -> closing += { s.close() } }
-            val offer = Kad2FindBuddyRes().apply { buddyId = KadId(Hash.random(false)); userId = KadId(Hash.random(false)); setTcpPort(dead.localPort); options = 0 }
+            val offer = Kad2FindBuddyRes().apply {
+                buddyId = KadId(Hash.random(false))
+                userId = KadId(Hash.random(false))
+                setTcpPort(dead.localPort)
+                options = 0
+            }
             a.buddy.onFindBuddyResponse(offer, InetSocketAddress(host, 4672))
         }
         assertEquals(2, a.buddy.state().offers)
@@ -111,7 +119,9 @@ class RelaisKadTest {
         val p = byteArrayOf(0x36, 0x12) + ByteArray(16) { 5 } + 0x83.toByte()
         fun from(n: Int) = InetSocketAddress(InetAddress.getByAddress(byteArrayOf(8, 8, (n shr 8).toByte(), n.toByte())), 4672)
         val r = d.read(p, from(1))!!
-        assertEquals(0x1236, r.tcpPort); assertEquals(0x83, r.options); assertEquals(5, r.userHash[0].toInt())
+        assertEquals(0x1236, r.tcpPort)
+        assertEquals(0x83, r.options)
+        assertEquals(5, r.userHash[0].toInt())
         assertNull("same address within a minute", d.read(p, from(1)))
         assertNull("too short", d.read(p.copyOf(18), from(2)))
         assertNull("home network", d.read(p, InetSocketAddress("192.168.1.9", 4672)))
@@ -126,7 +136,8 @@ class RelaisKadTest {
         for (ip in 1..10) f.request(ip)
         assertTrue(f.isUdpOpen)
         assertFalse("just started: nodes known before may still pass the box", f.isUdpProven)
-        f.portSeen(1, 5000); f.portSeen(2, 5000)
+        f.portSeen(1, 5000)
+        f.portSeen(2, 5000)
         assertEquals("two are not enough", 0, f.externalUdpPort())
         f.portSeen(3, 5000)
         assertEquals(5000, f.externalUdpPort())

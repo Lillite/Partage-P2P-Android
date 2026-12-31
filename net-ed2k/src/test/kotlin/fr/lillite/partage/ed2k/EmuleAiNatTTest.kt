@@ -43,6 +43,8 @@ class EmuleAiNatTTest {
         val opened = ConcurrentHashMap.newKeySet<String>()
         val udp = CopyOnWriteArrayList<Triple<InetSocketAddress, Byte, ByteArray>>()
         val buddyAt = InetSocketAddress(InetAddress.getByName("198.51.100.50"), 4672)
+
+
         /** OP_DIRECTCALLBACKREQ that got in. */
         @Volatile var onRequest: (ByteArray, InetSocketAddress) -> Unit = { _, _ -> }
 

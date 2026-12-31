@@ -416,6 +416,7 @@ class Ed2kAich(
 }
 
 /** Several client extensions in one (jed2k takes a single one). */
+@Suppress("TooManyFunctions") // forwards every callback of ClientExtension
 class ClientExtensions(private val all: List<ClientExtension>) : ClientExtension {
     override fun secureIdentLevel(): Int = all.maxOf { it.secureIdentLevel() }
     override fun aichVersion(): Int = all.maxOf { it.aichVersion() }

@@ -165,15 +165,7 @@ class Ed2kBuddy(
             val contacts = k?.let { runCatching { it.routingTableSize.left }.getOrDefault(0) } ?: 0
             if (buddy == null) {
                 dialNext(s, t)
-                val idle = synchronized(hunt) { offers.isEmpty() && dialling.isEmpty() }
-                if (k != null && contacts > 0 && idle && t - lastSearch > searchWait(searches, searchEvery)) {
-                    lastSearch = t
-                    // first those that were good before, then near our inverted ID, then elsewhere each time
-                    if (searches == 0) relays.toAsk(t).forEach { k.askBuddy(it) }
-                    k.findBuddy(searches > 0)
-                    searches++
-                    Journal.debug(TAG) { "Kad : recherche d'un buddy (n° $searches)" }
-                }
+                if (k != null && contacts > 0) searchWhenDue(k, t)
             }
             val cur = buddy
             if (cur != null && pingDue(lastPing, t)) {
@@ -188,6 +180,17 @@ class Ed2kBuddy(
         }
     }
 
+    private fun searchWhenDue(k: DhtTracker, t: Long) {
+        val idle = synchronized(hunt) { offers.isEmpty() && dialling.isEmpty() }
+        if (!idle || t - lastSearch <= searchWait(searches, searchEvery)) return
+        lastSearch = t
+        // first those that were good before, then near our inverted ID, then elsewhere each time
+        if (searches == 0) relays.toAsk(t).forEach { k.askBuddy(it) }
+        k.findBuddy(searches > 0)
+        searches++
+        Journal.debug(TAG) { "Kad : recherche d'un buddy (n° $searches)" }
+    }
+
     /**
      * TM-2: connects to the nodes that offered, up to [MAX_DIALS] at once and [DIAL_EVERY] apart: one
      * that never answers used to block the others for a minute. The first that greets us is the buddy.
@@ -197,7 +200,8 @@ class Ed2kBuddy(
             val dead = dialling.values.filter { it.until < t }
             dead.forEach { dialling.remove(it.ip); relays.aside(it.ip, t) }
             offers.removeAll { it.until < t }
-            if (offers.isEmpty() || dialling.size >= MAX_DIALS || dialling.isNotEmpty() && t - lastDial < DIAL_EVERY) return
+            val tooSoon = dialling.isNotEmpty() && t - lastDial < DIAL_EVERY
+            if (offers.isEmpty() || dialling.size >= MAX_DIALS || tooSoon) return
             val o = offers.removeFirst()
             dialling[o.ip] = Pending(o.userHash, o.ip, o.kadPort, t + CONNECT_WAIT)
             lastDial = t

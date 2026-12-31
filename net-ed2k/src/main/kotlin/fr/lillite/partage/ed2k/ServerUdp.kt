@@ -51,6 +51,7 @@ interface ServerUdpListener {
  * Plain (not obfuscated) packets, except the obfuscated status request ([cryptPing], TM-1): the
  * only one Lugdunum's servers answer with the key their NAT callback needs.
  */
+@Suppress("TooManyFunctions") // one function per request of the protocol
 class ServerUdp(
     port: Int,
     private val listener: ServerUdpListener,

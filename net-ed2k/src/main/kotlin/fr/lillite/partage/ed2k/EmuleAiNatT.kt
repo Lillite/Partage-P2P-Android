@@ -43,6 +43,7 @@ data class EmuleAiNatTState(
  *
  * eMuleAI's QUIC transport is not offered: it needs ngtcp2 and TLS for no gain once uTP works.
  */
+@Suppress("TooManyFunctions") // one protocol, both sides of each of its exchanges
 class EmuleAiNatT(
     /** Sends eMule client UDP (0xC5) from our client UDP (Kad) socket at once; false when Kad is off. */
     private val sendClientUdp: (opcode: Byte, payload: ByteArray, to: InetSocketAddress) -> Boolean,
@@ -292,7 +293,7 @@ class EmuleAiNatT(
     private fun await(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay, dialAfterMs: Long) {
         if (expects.size >= MAX_PENDING) return
         // our own dial to it runs already: a second stream would only compete with it
-        if (attempts[key]?.let { !it.done && it.until > clock() } == true) return
+        if (running(key)) return
         val e = Expect(key, user, peer.address, peer.port, null, 0, clock() + EXPECT_MS, way)
         expects[key] = e
         if (user != null && file != null) onAwaited(user, file)
@@ -326,12 +327,20 @@ class EmuleAiNatT(
     }
 
     fun direct(user: Hash, file: Hash, at: InetSocketAddress, cryptOptions: Int): Boolean {
-        if (!enabled || !firewalled() || blocked(at.address) || cryptOptions < 0) return false
-        if (cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP == 0 || cryptOptions and 0x04 != 0) return false
-        val body = directRequest() ?: return false
+        // it speaks uTP NAT traversal, and does not require the encryption this transport has not
+        val speaks = cryptOptions >= 0 && cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP != 0 && cryptOptions and 0x04 == 0
+        if (!enabled || !speaks || !firewalled()) return false
         val key = hex(user)
-        if (attempts[key]?.let { !it.done && it.until > clock() } == true) return true
-        if (attempts.size >= MAX_PENDING) return false
+        if (running(key)) return true
+        val body = if (blocked(at.address) || attempts.size >= MAX_PENDING) null else directRequest()
+        if (body == null) return false
+        ask(key, user, file, at, body)
+        return true
+    }
+
+    private fun running(key: String) = attempts[key]?.let { !it.done && it.until > clock() } == true
+
+    private fun ask(key: String, user: Hash, file: Hash, at: InetSocketAddress, body: ByteArray) {
         val a = Attempt(key, user, file, at.address, clock() + ATTEMPT_MS, way = JoinWay.DIRECT_UDP)
         attempts[key] = a
         requested++
@@ -341,7 +350,6 @@ class EmuleAiNatT(
         }
         train(at) { !a.done && attempts[key] === a }
         timer.schedule({ tryPort(a, at.port) }, 1_000, TimeUnit.MILLISECONDS)
-        return true
     }
 
     /** TM-10, the other side: a client nobody can connect to asks us for a meeting; it dials. */

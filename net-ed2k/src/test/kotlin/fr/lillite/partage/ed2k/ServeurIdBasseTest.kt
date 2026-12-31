@@ -55,7 +55,10 @@ class ServeurIdBasseTest {
 
     private fun waitFor(what: String, timeoutMs: Long, ok: () -> Boolean) {
         val until = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < until) { if (ok()) return; Thread.sleep(200) }
+        while (System.currentTimeMillis() < until) {
+            if (ok()) return
+            Thread.sleep(200)
+        }
         throw AssertionError("$what : délai dépassé")
     }
 
@@ -73,7 +76,8 @@ class ServeurIdBasseTest {
         val received = File(root, "recus-a").apply { mkdirs() }
         val b = engine("b", "127.0.0.3", server, shareDir)
         val a = engine("a", "127.0.0.2", server, received)
-        b.start(); a.start()
+        b.start()
+        a.start()
         waitFor("B partage son fichier", 60_000) { b.shared.files.value.isNotEmpty() }
         waitFor("les deux ont une ID basse", 60_000) { server.udpEndpoints.size == 2 }
         val known = b.shared.files.value.single().known

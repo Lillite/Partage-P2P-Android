@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 class SourceAsks(private val file: File?) {
     /** Server ("host:port") → first 8 bytes of the file's hash → when. */
     private val asked = HashMap<String, HashMap<Long, Long>>()
+
     /** Last packet to each server, and when it was last seen among our TCP servers (it has our files that way). */
     private val packetAt = HashMap<String, Long>()
     private val tcpAt = HashMap<String, Long>()
@@ -53,8 +54,16 @@ class SourceAsks(private val file: File?) {
             dirty = false
             val out = ByteArrayOutputStream()
             DataOutputStream(out).use { d ->
-                d.writeInt(MAGIC); d.writeInt(asked.size)
-                for ((id, m) in asked) { d.writeUTF(id); d.writeInt(m.size); for ((k, at) in m) { d.writeLong(k); d.writeLong(at) } }
+                d.writeInt(MAGIC)
+                d.writeInt(asked.size)
+                for ((id, m) in asked) {
+                    d.writeUTF(id)
+                    d.writeInt(m.size)
+                    for ((k, at) in m) {
+                        d.writeLong(k)
+                        d.writeLong(at)
+                    }
+                }
             }
             out.toByteArray()
         }
@@ -101,6 +110,7 @@ class SourceAsks(private val file: File?) {
         private const val MAGIC = 0x534B4131
         private const val MAX_BYTES = 4_000_000
         const val AGAIN = 14 * 60_000L
+
         /** First round: one packet to the same server in this time. */
         const val PACKET_GAP = 15_000L
     }
@@ -113,6 +123,7 @@ class SourceAsks(private val file: File?) {
  */
 class FirstRound(private val asks: SourceAsks) {
     private var active = emptySet<String>()
+
     /** Files of the round, by hash (hex), and since when. */
     private val fresh = LinkedHashMap<String, Long>()
     private var next = 0

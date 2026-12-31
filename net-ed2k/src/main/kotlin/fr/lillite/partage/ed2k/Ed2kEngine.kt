@@ -1296,7 +1296,7 @@ class Ed2kEngine(
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
-        buddy.onOtherClientUdp = { op, p, from -> if (op == EmuleAiNatT.OP_DIRECTCALLBACKREQ) onDirectCallback(p, from) else emuleAiNatT.onClientUdp(op, p, from) }
+        buddy.onOtherClientUdp = ::onClientUdp
         links.allowed = bind == null
         links.config = linksConfig()
         applyEmuleAiNatT()
@@ -3242,6 +3242,9 @@ class Ed2kEngine(
     private val directCallbacks = DirectCallbacks(allowed = { a -> !peerFilter.blocked(a) && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a) })
     /** Sources published with « ask me over UDP » live five hours in Kad: their readers are answered that long. */
     @Volatile private var directUntil = 0L
+
+    private fun onClientUdp(op: Byte, p: ByteArray, from: java.net.InetSocketAddress): Boolean =
+        if (op == EmuleAiNatT.OP_DIRECTCALLBACKREQ) onDirectCallback(p, from) else emuleAiNatT.onClientUdp(op, p, from)
 
     /** OP_DIRECTCALLBACKREQ: a downloader read our source entry (type 6) and asks us to connect to it. */
     private fun onDirectCallback(p: ByteArray, from: java.net.InetSocketAddress): Boolean {

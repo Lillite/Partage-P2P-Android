@@ -11,7 +11,7 @@ import java.nio.file.Files
 class PremierTourSourcesTest {
     private val servers = List(30) { ServerEntry("S$it", "192.0.2.${it + 1}", 4661) }
 
-    private fun files(n: Int, from: Int = 0) = (from until from + n).map { i -> FirstRound.File("f$i", ByteArray(16) { (i * 7 + it).toByte() }.also { b -> b[0] = i.toByte(); b[1] = (i shr 8).toByte() }, 1_000) }
+    private fun files(n: Int, from: Int = 0) = (from until from + n).map { i -> FirstRound.File("f$i", byteArrayOf(i.toByte(), (i shr 8).toByte()) + ByteArray(14) { (i * 7 + it).toByte() }, 1_000) }
 
     private class Run(val asks: SourceAsks = SourceAsks(null)) {
         val round = FirstRound(asks)

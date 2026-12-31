@@ -59,8 +59,10 @@ class NetworkReachTest {
     }
 
     @Test fun everyLineHasItsWords() {
-        for (o in listOf("eMule", "BitTorrent", "I2P")) for (v in ReachVerdict.entries) for (c in ReachCause.entries) {
-            val r = NetworkReach(o, v, c, ipv6Firewall = true, figures = null)
+        val all = listOf("eMule", "BitTorrent", "I2P").flatMap { o -> ReachVerdict.entries.map { o to it } }.flatMap { (o, v) ->
+            ReachCause.entries.map { NetworkReach(o, v, it, ipv6Firewall = true, figures = null) }
+        }
+        all.forEach { r ->
             (r.lines + r.title).forEach { assertFalse(it.text(), it.text().startsWith("reach.") || it.text().isBlank()) }
         }
         val r = one(ctx(v6 = false), port(tcp, refusals = low, owner = "eMule"))

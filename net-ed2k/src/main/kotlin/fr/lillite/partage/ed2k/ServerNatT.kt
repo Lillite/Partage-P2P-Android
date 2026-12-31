@@ -52,6 +52,7 @@ data class NatRendezvous(
  */
 data class ServerUdpAccess(val address: InetSocketAddress, val key: Int, val obfuscationPort: Int, val flags: Long) {
     val port: InetSocketAddress get() = InetSocketAddress(address.address, obfuscationPort)
+
     /** It introduces a client logged in elsewhere to one of its low IDs. */
     val foreign: Boolean get() = flags and UDP_FLAG_FOREIGN_CALLBACK != 0L
 
@@ -93,15 +94,21 @@ class ServerNatT(
     /** Sends a datagram from the client UDP socket (the Kad socket): protocol, opcode, payload. */
     @Volatile var udpSend: ((protocol: Byte, opcode: Byte, payload: ByteArray, to: InetSocketAddress) -> Unit)? = null
     @Volatile var transport: NatPunchTransport? = null
+
     /** Sends a datagram as it is (already obfuscated) from the same socket. */
     @Volatile var rawSend: ((datagram: ByteArray, to: InetSocketAddress) -> Unit)? = null
+
     /** A request waits for the key of this server (its address and TCP port): ask it for its status soon. */
     @Volatile var wantKey: (server: InetSocketAddress) -> Unit = {}
 
     /** What happened, for the diagnostic screen. */
     data class Stats(val requests: Int = 0, val answers: Int = 0, val failures: Int = 0, val wakes: Int = 0, val keepalives: Int = 0,
         /** Lugdunum callbacks and callbacks through other servers: asked, answered. */
-        val callbacks: Int = 0, val callbackAnswers: Int = 0, val foreign: Int = 0, val foreignAnswers: Int = 0)
+        val callbacks: Int = 0,
+        val callbackAnswers: Int = 0,
+        val foreign: Int = 0,
+        val foreignAnswers: Int = 0,
+    )
     @Volatile var stats = Stats(); private set
 
     private class Pending(val target: Int, val file: ByteArray?, val firstAt: Long, var sentAt: Long, var tries: Int, val callback: Boolean = false)
@@ -145,10 +152,20 @@ class ServerNatT(
         val pending = LinkedHashMap<Int, Pending>()
         val asked = LinkedHashMap<Int, Long>()
         val pacer = Pacer(CALLBACK_BURST, CALLBACK_EVERY_MS)
+
         /** Clients a 0x61 named, and when: their wake-up needs no other way. */
         val informed = LinkedHashMap<Int, Long>()
         val holePunch get() = flags and ServerConnection.SRV_TCPFLG_LOWID_HOLEPUNCH != 0
         val extension get() = flags and ServerConnection.SRVCAP_HOLEPUNCH_EXT != 0
+
+        /** It introduces low IDs to each other, one way or the other. */
+        val introduces get() = holePunch || lugdunum
+
+        /** Both server families give the clients that read a callback an odd low ID. */
+        fun callsBack(lowId: Int) = lugdunum && lowId and 1 == 1
+
+        fun isOther(lowId: Int) = lowId != clientId && lowId != 0
+
         /** Lugdunum's callback runs for this session: announced, and our 0x1000 was read (long answer). */
         val lugdunum get() = longAnswer && flags and ServerConnection.SRVCAP_NATTRAVERSAL != 0
     }
@@ -168,8 +185,10 @@ class ServerNatT(
     private val wantedAt = ConcurrentHashMap<String, Long>()
     private val foreign = LinkedHashMap<String, Foreign>()
     private val foreignPacers = HashMap<String, Pacer>()
+
     /** Targets asked per server lately ("ip:port" → low ID → when). */
     private val foreignAsked = HashMap<String, LinkedHashMap<Int, Long>>()
+
     /** Introductions we did not ask for: at most [ACTIONS_PER_MINUTE], and the same one once in 10 s. */
     private val actions = ArrayDeque<Long>()
     private val recent = LinkedHashMap<String, Long>()
@@ -242,21 +261,23 @@ class ServerNatT(
     internal fun tick(key: Any, now: Long) {
         val st = st(key) ?: return
         synchronized(servers) {
-            if (!active || !(st.holePunch || st.lugdunum) || !isLowId(st.clientId)) return
+            if (!active || !st.introduces || !isLowId(st.clientId)) return
             if (st.holePunch && now - st.lastKeepalive >= KEEPALIVE_MS) keepalive(st)
-            val it = st.pending.values.iterator()
-            while (it.hasNext()) {
-                val p = it.next()
-                when {
-                    now - p.firstAt > GIVE_UP_MS -> it.remove()
-                    p.callback -> if (p.tries < CALLBACK_TRIES && now - p.sentAt >= CALLBACK_RESEND_MS) callback(st, p, now)
-                    p.tries < REQUEST_TRIES && now - p.sentAt >= REQUEST_RESEND_MS -> {
-                        keepalive(st)
-                        request(st, p.target)
-                        p.sentAt = now; p.tries++
-                    }
-                }
-            }
+            st.pending.values.removeIf { now - it.firstAt > GIVE_UP_MS }
+            st.pending.values.forEach { again(st, it, now) }
+        }
+    }
+
+    /** The answer may be lost, or the server's key was not known yet: asked again, a few times. */
+    private fun again(st: ServerState, p: Pending, now: Long) {
+        val waited = now - p.sentAt
+        if (p.callback) {
+            if (p.tries < CALLBACK_TRIES && waited >= CALLBACK_RESEND_MS) callback(st, p, now)
+        } else if (p.tries < REQUEST_TRIES && waited >= REQUEST_RESEND_MS) {
+            keepalive(st)
+            request(st, p.target)
+            p.sentAt = now
+            p.tries++
         }
     }
 
@@ -269,15 +290,14 @@ class ServerNatT(
         if (!active) return false
         val st = st(key) ?: return false
         synchronized(servers) {
-            // both server families give the clients that read a callback an odd low ID
-            val byCallback = !st.holePunch && st.lugdunum && lowId and 1 == 1
-            if (!(st.holePunch || byCallback) || !isLowId(st.clientId) || lowId == st.clientId || lowId == 0) return false
+            val byCallback = !st.holePunch && st.callsBack(lowId)
+            if (!st.holePunch && !byCallback) return false
+            if (!isLowId(st.clientId) || !st.isOther(lowId)) return false
             if (st.pending.containsKey(lowId)) return true
             val t = now()
-            val last = st.asked[lowId]
-            if (last != null && t - last < ASK_AGAIN_MS) return false
+            if (t - (st.asked[lowId] ?: (Long.MIN_VALUE / 2)) < ASK_AGAIN_MS) return false
             st.asked[lowId] = t
-            if (st.asked.size > 4096) st.asked.entries.iterator().let { e -> e.next(); e.remove() }
+            if (st.asked.size > 4096) st.asked.remove(st.asked.keys.first())
             if (byCallback) {
                 val p = Pending(lowId, file?.value?.clone(), t, Long.MIN_VALUE / 2, 0, callback = true)
                 st.pending[lowId] = p
@@ -302,6 +322,7 @@ class ServerNatT(
         if (sendCallback(st, p.target, now, keep = 1)) { p.sentAt = now; p.tries++ }
     }
 
+    @Suppress("ReturnCount") // one guard after the other: nothing to send without each of them
     private fun sendCallback(st: ServerState, target: Int, now: Long, keep: Int): Boolean {
         val send = rawSend ?: return false
         val a = accessOf(st.sc.address ?: return false) ?: return false
@@ -319,8 +340,11 @@ class ServerNatT(
         runCatching { server.toInetSocketAddress() }.getOrNull()?.let { askForeign(it, lowId, file) } ?: false
 
     /** Asks [server] (address and TCP port) to introduce us to its client [lowId]. */
+    @Suppress("ReturnCount") // each limit refuses in turn
     fun askForeign(server: InetSocketAddress, lowId: Int, file: Hash?): Boolean {
-        if (!active || rawSend == null || userHash() == null || !isLowId(lowId) || lowId and 1 == 0) return false
+        // an even low ID belongs to a client that does not read callbacks
+        val reads = isLowId(lowId) && lowId and 1 == 1
+        if (!active || rawSend == null || !reads) return false
         val a = accessOf(server) ?: return false
         if (!a.foreign) return false
         val k = keyOf(server)
@@ -470,6 +494,10 @@ class ServerNatT(
     private fun onWake(st: ServerState, p: ByteArray) {
         val wake = parseWake(p) ?: return
         if (wake.requesterId != 0 && wake.requesterId == st.clientId) return // our own mapped port, reflected
+        onWake(st, wake)
+    }
+
+    private fun onWake(st: ServerState, wake: Wake) {
         if (!cryptCompatible(wake.crypt and 0x07)) return
         // the client we asked for asks for us in return: that is Lugdunum's answer, and we dial
         val mine = synchronized(servers) { st.pending[wake.requesterId]?.takeIf { it.callback }?.also { st.pending.remove(it.target) } }

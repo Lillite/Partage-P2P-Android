@@ -133,7 +133,7 @@ object NetworkReaches {
         val p = ip?.split('.')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 4 } ?: return null
         return when {
             p[0] == 100 && p[1] in 64..127 -> ReachCause.CGNAT
-            p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31 -> ReachCause.DOUBLE_NAT
+            p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31) -> ReachCause.DOUBLE_NAT
             else -> null
         }
     }

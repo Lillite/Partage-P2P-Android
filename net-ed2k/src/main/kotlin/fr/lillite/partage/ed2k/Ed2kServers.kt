@@ -726,7 +726,6 @@ internal class Ed2kServers(
         val e = list.get(id) ?: return
         lastUdpSources = t
         val due = files.filter { asks.due(e.id, it.hash, t) }
-        if (due.isEmpty()) return
         asks.mark(e.id, due.map { it.hash }, t)
         u.getSources(e, due.map { it.hash to it.size })
     }

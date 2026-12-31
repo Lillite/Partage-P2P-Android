@@ -33,7 +33,11 @@ class DirectCallbacks(private val allowed: (InetAddress) -> Boolean, private val
         val t = now()
         lastBy.values.removeIf { t - it >= EACH }
         while (recent.isNotEmpty() && t - recent.first() >= 60_000) recent.removeFirst()
-        if (port == 0 || !allowed(from.address) || from.address in lastBy || recent.size >= PER_MINUTE) { refused++; return null }
+        val tooMany = from.address in lastBy || recent.size >= PER_MINUTE
+        if (port == 0 || tooMany || !allowed(from.address)) {
+            refused++
+            return null
+        }
         lastBy[from.address] = t
         recent.addLast(t)
         accepted++
