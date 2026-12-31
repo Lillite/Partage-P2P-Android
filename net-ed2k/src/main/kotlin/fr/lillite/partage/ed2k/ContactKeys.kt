@@ -29,6 +29,8 @@ class ContactKeys(private val file: File) {
     /** Somebody else wrote first under this user hash. */
     fun differs(user: String, key: String?): Boolean = keys[user].let { it != null && it.key != key }
 
+    fun of(user: String): String? = keys[user]?.key
+
     fun confirm(user: String, key: String) = put(user, Known(key, heard = false))
 
     /** A message signed with [key] was accepted. The first writer keeps the place: a second one is not that person. */
@@ -60,7 +62,7 @@ class ContactKeys(private val file: File) {
     }
 
     @Synchronized private fun save() {
-        runCatching { file.writeTextAtomically(keys.entries.joinToString("\n") { listOf(it.key, it.value.key, if (it.value.heard) 1 else 0).joinToString("\t") }, sync = false) }
+        runCatching { file.writeTextAtomically(keys.entries.joinToString("\n") { listOf(it.key, it.value.key, if (it.value.heard) 1 else 0).joinToString("\t") }) }
             .onFailure { Journal.w("eMule sécurité", "Clés des contacts non enregistrées : ${it.message}") }
     }
 

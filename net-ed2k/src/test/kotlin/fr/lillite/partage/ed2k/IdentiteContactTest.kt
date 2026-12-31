@@ -37,10 +37,10 @@ class IdentiteContactTest {
         if (::root.isInitialized) root.deleteRecursively()
     }
 
-    private fun engine(name: String, address: String, identity: String? = null, signs: Boolean = true): Pair<Ed2kEngine, Int> {
+    private fun engine(name: String, address: String, identity: String? = null, signs: Boolean = true, away: String = ""): Pair<Ed2kEngine, Int> {
         val dir = File(root, name).apply { mkdirs() }
         val port = freeTcp(address)
-        val set = SecurityConfig(community = CommunityConfig(captcha = false), secureIdent = signs)
+        val set = SecurityConfig(community = CommunityConfig(captcha = false, away = away.isNotEmpty(), awayText = away), secureIdent = signs)
         val e = Ed2kEngine(
             dataDir = File(dir, "data").apply { mkdirs() },
             downloadDir = File(dir, "recus").apply { mkdirs() },
@@ -138,6 +138,44 @@ class IdentiteContactTest {
         a.community.members = { listOf(DirectoryEntry(hash, "B", C, portB2, fileCount = null, country = null, openList = false, firewalled = false)) }
         b2.community.send(A, portA, "A", "bonjour", emptyList())
         waitFor("B reçoit", 60_000) { got(b2, "premier message") }
+        assertFalse("l'annuaire ne confirme aucune clé", a.identity.keys!!.has(hash))
+        assertEquals("l'adresse choisie reste", B, a.community.conversations.value.single { it.key == hash }.host)
+    }
+
+    /** The answer the app sends by itself, and a message under the same user hash as another held one. */
+    @Test fun onlyTheUserMakesAContact() {
+        val (a, portA) = engine("a", A, away = "absent")
+        val (b, _) = engine("b", B)
+        val hash = hashOf(b)
+        b.community.send(A, portA, "A", "bonjour", emptyList())
+        waitFor("la réponse d'absence part") { got(b, "absent") }
+        assertFalse(a.identity.keys!!.has(hash))
+        val conv = a.community.conversations.value.single { it.key == hash }
+        assertFalse(conv.answered)
+        a.community.send(conv.host, conv.port, conv.name, "me voilà", emptyList(), conv.key)
+        val key = a.identity.keys!!.of(hash)
+        assertTrue(a.identity.keys!!.has(hash))
+
+        // marked as spam, then taken back: still the same person
+        a.community.markSpam(hash)
+        assertEquals(listOf(key), a.community.spam.value.map { it.writerKey }.distinct())
+        a.community.notSpam(hash)
+        assertTrue(a.identity.keys!!.has(hash))
+        assertEquals(key, a.identity.keys!!.of(hash))
+    }
+
+    /** Two people held in the Spam folder under one user hash: answering the first leaves the other there. */
+    @Test fun answeringOneOfTwoWriters() {
+        val hash = "0123456789abcdef0123456789abcdef"
+        val dir = File(root, "spam").apply { mkdirs() }
+        fun line(host: String, text: String, time: Long, key: String) = listOf(hash, "nom", host, 4662, text, time, "lien", key).joinToString("\t", postfix = "\n")
+        File(dir, "spam.tsv").writeText(line(B, "du premier", 1, "aa") + line(C, "du second", 2, "bb"))
+        val community = Community(dir, { emptyList() }, { null }, { 0 }, { 0 })
+        community.replyToSpam(hash, "merci", community.spam.value.single { it.writerKey == "aa" })
+        assertEquals("du second", community.spam.value.single().text)
+        val conversation = community.conversations.value.single()
+        assertEquals(B, conversation.host)
+        assertEquals(listOf("du premier", "merci"), conversation.messages.map { it.text })
     }
 
     /** Somebody took the user hash of B before we knew B: its key gives it nothing, and B is welcome. */

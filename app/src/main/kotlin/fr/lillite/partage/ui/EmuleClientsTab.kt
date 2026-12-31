@@ -123,7 +123,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             } else item {
                 TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.em_emuledownloads_tout_effacer)) }
             }
-            items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m.key) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
+            items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
         }
         item { SectionTitle(appText(R.string.em_emuleclientstab_amis)) }
         if (friends.isEmpty()) item {
@@ -202,7 +202,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         ChatDialog(
             m.name, heldMessages,
             onSend = {
-                vm.replyToSpam(m.key, it)
+                vm.replyToSpam(m, it)
                 spamReply = null
                 chatWith = m.key
             },

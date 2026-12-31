@@ -103,13 +103,20 @@ class Ed2kIdentity(
                 true
             }
 
-            KnownContacts.Place.DIRECTORY -> true
+            // good for a first meeting; the key counts for this contact until another is shown at its own address
+            KnownContacts.Place.DIRECTORY -> {
+                keys?.heard(u, key)
+                keys?.differs(u, key) != true
+            }
 
-            KnownContacts.Place.ELSEWHERE -> false
+            KnownContacts.Place.ELSEWHERE -> keys?.of(u) == key
 
             null -> keys?.differs(u, key) != true
         }
     }
+
+    /** Accepted on the word of the directory alone. */
+    fun unsure(c: PeerConnection): Boolean = provedKey(c) == null && atKnownAddress(c, user(c)) == KnownContacts.Place.DIRECTORY
 
     /** The key the client of [c] proved it owns, on this connection; null when it did not. */
     fun provedKey(c: PeerConnection): String? =

@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * file then rename). Captchas are not kept: they expire with the session.
  *
  * Lines: "C" key, name, host, port, unread, partage flag, room flag; then that conversation's
- * "M" lines: incoming, local time, id, state, sent at, attachments, sender, text.
+ * "M" lines: incoming, local time, id, state, sent at, attachments, sender, text, 1 when the app sent it by itself.
  */
 class ChatStore(private val file: File) {
     private val exec = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ed2k-messages").apply { isDaemon = true } }
@@ -45,7 +45,7 @@ class ChatStore(private val file: File) {
                     msgs += ChatMessage(
                         incoming = p[1] == "1", text = TextEscape.unesc(p[8]), time = time, id = p[3].toLongOrNull() ?: 0,
                         state = MessageState.of(p[4]), sentAt = p[5].toLongOrNull() ?: time, attachments = AttachmentText.decode(p[6]),
-                        from = TextEscape.unesc(p[7]),
+                        from = TextEscape.unesc(p[7]), auto = p.getOrNull(9) == "1",
                     )
                 }
             }
@@ -74,7 +74,7 @@ class ChatStore(private val file: File) {
                     c.messages.forEach { m ->
                         w.append("M\t").append(if (m.incoming) "1" else "0").append('\t').append(m.time.toString()).append('\t').append(m.id.toString())
                             .append('\t').append(m.state.name).append('\t').append(m.sentAt.toString()).append('\t').append(AttachmentText.encode(m.attachments))
-                            .append('\t').append(TextEscape.esc(m.from)).append('\t').append(TextEscape.esc(m.text)).append('\n')
+                            .append('\t').append(TextEscape.esc(m.from)).append('\t').append(TextEscape.esc(m.text)).append(if (m.auto) "\t1" else "").append('\n')
                     }
                 }
             }

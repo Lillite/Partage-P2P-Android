@@ -2314,8 +2314,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
     fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
     val spamMessages: kotlinx.coroutines.flow.StateFlow<List<fr.lillite.partage.ed2k.SpamMessage>> get() = engines.ed2k.community.spam
-    fun notSpam(key: String) = background { engines.ed2k.community.notSpam(key) }
-    fun replyToSpam(key: String, text: String) = background { engines.ed2k.community.replyToSpam(key, text) }
+    fun notSpam(m: fr.lillite.partage.ed2k.SpamMessage) = background { engines.ed2k.community.notSpam(m.key, m) }
+    fun replyToSpam(m: fr.lillite.partage.ed2k.SpamMessage, text: String) = background { engines.ed2k.community.replyToSpam(m.key, text, m) }
     fun deleteSpam(key: String, time: Long) = background { engines.ed2k.community.deleteSpam(key, time) }
     fun clearSpam() = background { engines.ed2k.community.clearSpam() }
     fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)

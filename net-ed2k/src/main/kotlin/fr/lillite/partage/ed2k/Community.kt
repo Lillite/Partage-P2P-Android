@@ -71,6 +71,8 @@ data class ChatMessage(
     val sentAt: Long = time,
     /** Who wrote it, in a room (several senders). */
     val from: String = "",
+    /** Sent by the app itself (away answer): it does not mean the user knows that person (ED-94). */
+    val auto: Boolean = false,
 )
 
 /**
@@ -106,7 +108,10 @@ data class Conversation(
     val partage: Boolean = false,
     /** A room of the directory ([key] = "salon:" + its name). */
     val room: Boolean = false,
-)
+) {
+    /** The user wrote to that person: an answer the app sent by itself does not count (ED-94). */
+    val answered: Boolean get() = messages.any { !it.incoming && !it.auto }
+}
 
 /** Files another client shows us (ED-66). */
 data class RemoteFiles(
@@ -255,6 +260,7 @@ class Community(
 
     private fun settled(c: PeerConnection, action: () -> Unit) = identity?.whenSettled(c, action) ?: action()
     private fun proven(c: PeerConnection): Boolean? = identity.let { if (it == null) true else it.proven(c) }
+    private fun certain(u: String): Boolean = identity.let { it == null || it.keys?.has(u) == true }
     private fun doubtful(c: PeerConnection): Boolean = identity?.doubtful(c) == true
 
     /** Who may get our files with a limited audience, for the uploads (ED-94). */
@@ -375,7 +381,10 @@ class Community(
     fun addFriend(name: String, host: String, port: Int, userHash: String? = null) {
         require(port in 1..65535) { "Port invalide" }
         // a friend made of the person who wrote to us keeps the key it wrote with
-        if (userHash != null && _chats.value.any { it.key == userHash && it.host == host }) identity?.keys?.answered(userHash)
+        if (userHash != null) {
+            val wrote = _chats.value.any { c -> c.key == userHash && c.host == host && c.messages.any { it.incoming } }
+            if (wrote) identity?.keys?.answered(userHash) else identity?.keys?.forget(userHash, all = false)
+        }
         changeFriends { l ->
             val known = l.any { (userHash != null && it.userHash == userHash) || (it.host == host && it.port == port) }
             if (known) l else l + Friend(name.ifBlank { "$host:$port" }.take(100), host.trim(), port, userHash, added = now())
@@ -424,12 +433,12 @@ class Community(
      */
     private fun deliverWaiting(c: PeerConnection, key: String) {
         val u = user(c)
-        seen(c)
         val proven = proven(c) == true
         val ids = pendingIds.remove(key).orEmpty() + if (proven) outbox.of(u).map { it.id } else emptyList()
         ids.forEach { id -> outbox.all().firstOrNull { it.id == id && mayDeliver(c, it) }?.let { deliver(c, it) } }
         // read receipts we owe it
         if (proven && partage(c)) (readsWaiting.remove(u).orEmpty() + owedReads(u)).distinct().takeLast(200).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
+        seen(c)
     }
 
     /** A message for a user goes to that user only; one written to an address, to who answers there. */
@@ -463,7 +472,7 @@ class Community(
         val u = user(c)
         val ip = ipOf(c)
         val port = c.remotePoint().port
-        friendOf(u, ip, port)?.let { f ->
+        friendOf(u, ip, port)?.takeUnless { identity?.unsure(c) == true }?.let { f ->
             val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: f.name
             val t = now()
             if (f.userHash != u || f.name != name || t - f.lastSeen > 60_000) {
@@ -480,6 +489,8 @@ class Community(
     /** [u] is now at this address: what waits for it, and its conversation, follow. */
     private fun moved(u: String, ip: String, port: Int) {
         outbox.readdress(u, ip, port)
+        // an address nobody confirmed (the directory's) is good for a try, never kept as the contact's own
+        if (!certain(u)) return
         if (_chats.value.none { it.key == u && (it.host != ip || it.port != port) }) return
         _chats.update { l -> l.map { if (it.key == u) it.copy(host = ip, port = port) else it } }
         saveChats()
@@ -535,7 +546,6 @@ class Community(
         val ip = ipOf(c) ?: "?"
         // somebody who only names a friend, or a person we answered, is a stranger (ED-94)
         val doubtful = doubtful(c)
-        writerKey = identity?.provedKey(c)
         val friend = friendOf(u, ip, c.remotePoint().port).takeUnless { doubtful }
         // A directory member may write to the other members: that is what the directory is for.
         val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
@@ -545,10 +555,10 @@ class Community(
         if (id != 0L && _chats.value.any { cv -> cv.key == u && cv.messages.any { it.id == id && it.incoming } }) return
         val shown = raw + attachmentNote(attachments)
         // Blocked comes first: even a trusted sender or a friend, since the user chose it.
-        if (u in _blocked.value || "$ip:$port" in _blocked.value) { hold(u, name, ip, port, shown, REASON_BLOCKED); return }
+        if (u in _blocked.value || "$ip:$port" in _blocked.value) { holdFrom(c, name, ip, port, shown, REASON_BLOCKED); return }
         val trust = u in trusted && !doubtful
-        if (!cfg.messages) { hold(u, name, ip, port, shown, "Messages coupés dans les réglages"); return }
-        if (cfg.friendsOnly && friend == null && !member && !trust) { hold(u, name, ip, port, shown, "Pas un ami (réglage « amis seulement »)"); return }
+        if (!cfg.messages) { holdFrom(c, name, ip, port, shown, "Messages coupés dans les réglages"); return }
+        if (cfg.friendsOnly && friend == null && !member && !trust) { holdFrom(c, name, ip, port, shown, "Pas un ami (réglage « amis seulement »)"); return }
         val known = _chats.value.firstOrNull { it.key == u }.takeUnless { doubtful }
         var text = raw
         var mid = id; var at = sentAt; var atts = attachments
@@ -561,7 +571,7 @@ class Community(
         if (stranger) {
             val reason = filterReason(u, name, text, known, cfg)
             if (reason != null) {
-                hold(u, name, ip, port, text + attachmentNote(atts), reason)
+                holdFrom(c, name, ip, port, text + attachmentNote(atts), reason)
                 Journal.i(TAG, "Message indésirable mis dans le dossier Spam : ${Journal.hidden(c.remoteName() ?: ip)}")
                 return
             }
@@ -573,13 +583,14 @@ class Community(
             // a link may give no address, or one we cannot dial: the last good one stays
             val dialled = '.' in ip
             val next = (old ?: Conversation(u, name, if (dialled) ip else "?", port)).let {
-                val moved = if ((doubtful || !dialled) && old != null) it else it.copy(name = name, port = port, host = if (dialled) ip else it.host)
+                val follow = !doubtful && dialled && (it.host == ip || certain(u) || !it.answered)
+                val moved = if (follow) it.copy(name = name, host = ip, port = port) else it
                 moved.copy(partage = it.partage || partage(c), messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1)
             }
             conv = next
             listOf(next) + l.filterNot { it.key == u }
         }
-        if (!doubtful) writerKey?.let { identity?.keys?.heard(u, it) }
+        if (!doubtful) identity?.provedKey(c)?.let { identity?.keys?.heard(u, it) }
         saveChats()
         conv?.let { cv ->
             onMessage(cv, text.ifEmpty { atts.joinToString { it.name } })
@@ -616,7 +627,7 @@ class Community(
         awayAnswered[c.key] = t
         if (awayAnswered.size > 1_000) awayAnswered.clear()
         Journal.debug(TAG) { "Réponse d'absence envoyée à ${Journal.hidden(c.name)} (${if (close) "proche" else "inconnu"})" }
-        sendMessage(c.host, c.port, c.name, cfg.awayText.trim(), c.key)
+        sendMessage(c.host, c.port, c.name, cfg.awayText.trim(), c.key, auto = true)
     }
 
     /**
@@ -638,23 +649,23 @@ class Community(
             }
             challenges.remove(u)
             c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(if (ch.tries < 3) 1 else 2)))
-            hold(u, name, ip, port, text, "Mauvaise réponse au captcha")
+            holdFrom(c, name, ip, port, text, "Mauvaise réponse au captcha")
             return null // its next message gets a new captcha, up to 3 in all (tries)
         }
         if (!c.remote().supportsCaptcha()) {
             if (noticed.add(u)) c.send(RawPacket(EDONKEY, OP_MESSAGE, message(CAPTCHA_NOTICE)))
-            hold(u, name, ip, port, text + attachmentNote(atts), "Son logiciel ne sait pas répondre au captcha")
+            holdFrom(c, name, ip, port, text + attachmentNote(atts), "Son logiciel ne sait pas répondre au captcha")
             return null
         }
         val n = tries[u] ?: 0
-        if (n >= 3) { hold(u, name, ip, port, text + attachmentNote(atts), "Trois captchas ratés"); return null }
+        if (n >= 3) { holdFrom(c, name, ip, port, text + attachmentNote(atts), "Trois captchas ratés"); return null }
         if (tries.size > 2_000) tries.clear()
         val t = Captcha.newText()
         challenges[u] = Challenge(t, text, n + 1, id, sentAt, atts)
         tries[u] = n + 1
         if (challenges.size > 500) challenges.remove(challenges.keys.first())
         c.send(RawPacket(EMULE, OP_CHATCAPTCHAREQ, byteArrayOf(0) + Captcha.image(t)))
-        hold(u, name, ip, port, text + attachmentNote(atts), REASON_CAPTCHA_WAIT)
+        holdFrom(c, name, ip, port, text + attachmentNote(atts), REASON_CAPTCHA_WAIT)
         Journal.debug(TAG) { "Captcha envoyé à ${Journal.hidden(c.remoteName() ?: u)}" }
         return null
     }
@@ -715,7 +726,7 @@ class Community(
     }
 
     /** Sends [text] to a client; connects to it first when needed. */
-    fun sendMessage(host: String, port: Int, name: String, text: String, to: String? = null) = send(host, port, name, text, emptyList(), to)
+    fun sendMessage(host: String, port: Int, name: String, text: String, to: String? = null, auto: Boolean = false) = send(host, port, name, text, emptyList(), to, auto)
 
     /**
      * Sends a message with its attachments (already hashed and shared with this contact by the
@@ -723,19 +734,17 @@ class Community(
      * is there (CF-4). [to]: the conversation, when known: two contacts may show the same address.
      * Returns the message id.
      */
-    fun send(host: String, port: Int, name: String, text: String, attachments: List<Attachment>, to: String? = null): Long {
+    fun send(host: String, port: Int, name: String, text: String, attachments: List<Attachment>, to: String? = null, auto: Boolean = false): Long {
         val body = text.trim().take(if (attachments.isEmpty()) MAX_MESSAGE else ChatCodec.MAX_TEXT_BYTES)
         if (body.isEmpty() && attachments.isEmpty()) return 0
         val key = to?.takeIf(::isUserHash) ?: userKey(host, port)
-        // answering the person who wrote; writing to that user elsewhere is another matter
-        val here = _chats.value.any { it.key == key && it.host == host && it.port == port }
-        if (here) identity?.keys?.answered(key) else identity?.keys?.forget(key, all = false)
+        if (!auto) answering(key, host, port)
         val id = MessageIds.next()
         val t = now()
         _chats.update { l ->
             val old = l.firstOrNull { it.key == key } ?: l.firstOrNull { !isUserHash(it.key) && it.host == host && it.port == port }
             val next = (old ?: Conversation(key, name, host, port)).let {
-                it.copy(host = host, port = port, messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments)).takeLast(MAX_HISTORY), unread = 0)
+                it.copy(host = host, port = port, messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments, auto = auto)).takeLast(MAX_HISTORY), unread = 0)
             }
             listOf(next) + l.filterNot { it === old }
         }
@@ -744,6 +753,13 @@ class Community(
         outbox.add(item)
         attempt(item)
         return id
+    }
+
+    /** The user answers the person who wrote; writing to that user elsewhere is another matter (ED-94). */
+    private fun answering(key: String, host: String, port: Int) {
+        val keys = identity?.keys ?: return
+        val here = _chats.value.firstOrNull { it.key == key && it.host == host && it.port == port }
+        if (here == null) keys.forget(key, all = false) else if (here.messages.any { it.incoming }) keys.answered(key)
     }
 
     /** Sends again a message that failed (CF-3). */
@@ -759,16 +775,20 @@ class Community(
     /** One try to deliver [i]: now if connected, else at its next connection. */
     private fun attempt(i: Outbox.Item) {
         val s = session() ?: return
-        val addr = runCatching { InetSocketAddress(i.host, i.port) }.getOrNull() ?: return
-        val ip = addr.address?.hostAddress ?: return
-        contacts.remember(i.host, addr.address)
+        val addr = runCatching { InetSocketAddress(i.host, i.port) }.getOrNull()?.takeIf { it.address is java.net.Inet4Address }
+        if (addr != null) contacts.remember(i.host, addr.address)
+        val hash = i.contact.takeIf(::isUserHash)?.let { runCatching { org.dkf.jed2k.protocol.Hash.fromString(it.uppercase()) }.getOrNull() }
         s.post {
-            val point = Endpoint.fromInet(addr)
-            val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
-            if (live != null) { settled(live) { if (!live.isClosed && mayDeliver(live, i)) deliver(live, i) }; return@post }
-            pendingIds.getOrPut("$ip:${i.port}") { HashSet() }.add(i.id)
-            if (pendingIds.size > 200) pendingIds.remove(pendingIds.keys.first())
-            s.connectForUpload(point)
+            val point = addr?.let { Endpoint.fromInet(it) }
+            val live = hash?.let { s.findLivePeer(null, it) }?.takeIf { proven(it) == true }
+                ?: point?.let { s.findPeerConnection(it) }?.takeIf { !it.isClosed && it.remote().handshake }
+            if (live != null) {
+                settled(live) { if (!live.isClosed && mayDeliver(live, i)) deliver(live, i) }
+            } else if (point != null) {
+                pendingIds.getOrPut("${addr.address.hostAddress}:${i.port}") { HashSet() }.add(i.id)
+                if (pendingIds.size > 200) pendingIds.remove(pendingIds.keys.first())
+                s.connectForUpload(point)
+            }
         }
     }
 
@@ -896,8 +916,9 @@ class Community(
      */
     fun markSpam(key: String) {
         val c = _chats.value.firstOrNull { it.key == key } ?: return
+        val writer = identity?.keys?.of(key).orEmpty()
         c.messages.filter { it.incoming }.forEach { m ->
-            hold(key, c.name, c.host, c.port, m.text + attachmentNote(m.attachments), REASON_MARKED, at = m.time)
+            hold(key, c.name, c.host, c.port, m.text + attachmentNote(m.attachments), REASON_MARKED, at = m.time, writer = writer)
             if (config.learning) learner.learn(m.text, true)
         }
         count(STAT_MARKED)
@@ -907,19 +928,18 @@ class Community(
 
     // ---- Spam folder ----
 
-    /** The key of the message being read (session thread only). */
-    private var writerKey: String? = null
-
-    /** The user vouches for whoever wrote the held messages: the one key they were all signed with, if any (ED-94). */
-    private fun vouch(key: String) {
-        val keys = identity?.keys ?: return
-        _spam.value.filter { it.key == key }.map { it.writerKey }.distinct().singleOrNull()?.takeIf { it.isNotEmpty() }?.let { keys.confirm(key, it) }
+    /** The user vouches for whoever wrote [m]: the key it was signed with, if any (ED-94). */
+    private fun vouch(m: SpamMessage) {
+        if (m.writerKey.isNotEmpty()) identity?.keys?.confirm(m.key, m.writerKey)
     }
 
-    private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now()) {
+    private fun holdFrom(c: PeerConnection, name: String, ip: String, port: Int, text: String, reason: String) =
+        hold(user(c), name, ip, port, text, reason, writer = identity?.provedKey(c).orEmpty())
+
+    private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now(), writer: String = "") {
         // The message is in the Spam folder, and on disk, before it is counted: whoever sees the
         // count (the screen, a test) finds the message there (#194).
-        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason, writerKey.orEmpty())) + l).take(MAX_SPAM) }
+        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason, writer)) + l).take(MAX_SPAM) }
         saveSpam()
         if (reason != REASON_CAPTCHA_WAIT) {
             blockedCount.incrementAndGet()
@@ -937,41 +957,48 @@ class Community(
         return "Plus de 3 messages en une minute"
     }
 
-    /** Moves the held messages of [key] into its conversation (oldest first). */
-    private fun release(key: String): SpamMessage? {
-        val held = _spam.value.filter { it.key == key }.sortedBy { it.time }
-        if (held.isEmpty()) return null
-        _spam.update { l -> l.filterNot { it.key == key } }
+    /** The held message meant: the one the user chose, else the newest of [key]. */
+    private fun heldOne(key: String, of: SpamMessage?): SpamMessage? = of ?: _spam.value.filter { it.key == key }.maxByOrNull { it.time }
+
+    /**
+     * Held messages of the person who wrote [m] join its conversation; somebody else may have written
+     * under the same user hash, and stays in the folder (ED-94).
+     */
+    private fun release(m: SpamMessage) {
+        fun same(o: SpamMessage) = o.key == m.key && if (m.writerKey.isEmpty()) o.writerKey.isEmpty() && o.host == m.host else o.writerKey == m.writerKey
+        val held = _spam.value.filter(::same).sortedBy { it.time }
+        if (held.isEmpty()) return
+        _spam.update { l -> l.filterNot(::same) }
         saveSpam()
-        val last = held.last()
         _chats.update { l ->
-            val old = l.firstOrNull { it.key == key }
+            val old = l.firstOrNull { it.key == m.key }
             val msgs = held.map { ChatMessage(true, it.text, it.time) }
-            val next = (old ?: Conversation(key, last.name, last.host, last.port)).let { it.copy(messages = (it.messages + msgs).sortedBy { m -> m.time }.takeLast(MAX_HISTORY)) }
-            listOf(next) + l.filterNot { it.key == key }
+            val next = (old ?: Conversation(m.key, m.name, if ('.' in m.host) m.host else "?", m.port)).let { it.copy(messages = (it.messages + msgs).sortedBy { x -> x.time }.takeLast(MAX_HISTORY)) }
+            listOf(next) + l.filterNot { it.key == m.key }
         }
         saveChats()
         if (config.learning) held.forEach { learner.learn(it.text, false) }
-        return last
     }
 
     /** "Not spam": the sender is trusted from now on and its messages join its conversation. */
-    fun notSpam(key: String) {
-        vouch(key)
+    fun notSpam(key: String, of: SpamMessage? = null) {
+        val m = heldOne(key, of)
+        if (m != null) vouch(m)
         trusted.add(key)
         passed.add(key)
         unblock(key)
         saveTrusted()
         count(STAT_NOT_SPAM)
-        release(key)
+        if (m != null) release(m)
     }
 
     /** Answers a held message: it joins the conversation, and our answer goes out. */
-    fun replyToSpam(key: String, text: String) {
-        vouch(key)
-        val m = release(key) ?: return
+    fun replyToSpam(key: String, text: String, of: SpamMessage? = null) {
+        val m = heldOne(key, of) ?: return
+        vouch(m)
+        release(m)
         count(STAT_NOT_SPAM)
-        sendMessage(m.host, m.port, m.name, text, key)
+        sendMessage(if ('.' in m.host) m.host else "?", m.port, m.name, text, key)
     }
 
     fun deleteSpam(key: String, time: Long) { _spam.update { l -> l.filterNot { it.key == key && it.time == time } }; saveSpam() }

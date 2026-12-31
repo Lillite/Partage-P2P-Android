@@ -44,16 +44,16 @@ class KnownContacts(
         return if (now.any { same(it, ip) }) Place.DIRECTORY else Place.ELSEWHERE
     }
 
-    private fun answered(user: String) = chats().filter { c -> c.key == user && c.messages.any { !it.incoming } }
+    private fun answered(user: String) = chats().filter { c -> c.key == user && c.answered }
 
     /** Those who already count as contacts: friends, people the user answered. */
     fun users(): Set<String> =
-        (friends().mapNotNull { it.userHash } + chats().filter { c -> !c.room && ':' !in c.key && c.messages.any { !it.incoming } }.map { it.key }).toSet()
+        (friends().mapNotNull { it.userHash } + chats().filter { c -> !c.room && ':' !in c.key && c.answered }.map { it.key }).toSet()
 
     /** Contacts known by their address alone, their user hash not learnt yet. */
     private fun byAddress(): List<String> =
         friends().filter { it.userHash == null }.map { it.host } +
-            chats().filter { c -> !c.room && ':' in c.key && c.messages.any { !it.incoming } }.map { it.host }
+            chats().filter { c -> !c.room && ':' in c.key && c.answered }.map { it.host }
 
     fun same(host: String, ip: String?): Boolean = ip != null && host.isNotEmpty() && (host == ip || resolved[host] == ip)
 }
