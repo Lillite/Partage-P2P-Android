@@ -96,6 +96,19 @@ def defauts_robots(runs: list) -> list:
     return out
 
 
+def defauts_mise_a_jour(executions: list, sha: str, tag: str) -> list:
+    """OUT-8 : la candidate posée par-dessus d'anciennes versions, essai réussi. Ce robot suit la compilation
+    (workflow_run) : il n'est pas rangé sous le commit, son titre porte le commit ou l'étiquette."""
+    siennes = [x for x in executions if {sha, tag} & set((x.get("display_title") or "").split())
+               and x["event"] in ("workflow_run", "workflow_dispatch") and x.get("conclusion") != "skipped"]
+    if not siennes:
+        return [f"mise à jour par-dessus jamais essayée : lancer « Mise à jour par-dessus » avec l'étiquette {tag}"]
+    derniere = max(siennes, key=lambda x: x["id"])
+    if derniere["status"] != "completed":
+        return ["mise à jour par-dessus encore en cours"]
+    return [] if derniere["conclusion"] == "success" else [f"mise à jour par-dessus en échec ({derniere['conclusion']}) : {derniere.get('html_url', '')}"]
+
+
 def defauts_apk(nom: str, texte: str, tag: str) -> list:
     """« aapt2 dump badging » d'un APK de l'appli : numéro, nom de version, non débogable."""
     version, build = lire_etiquette(tag)
@@ -175,6 +188,7 @@ def verifier(r: dict, dossier: str, depot: str) -> list:
     if releases.fichier_version(tag) is None:
         print(f"::warning::ni docs/versions/{tag}.md ni celui de sa version sans numéro de build n'existent : les notes de la version finale ne décriraient que sa dernière fusion.")
     out += defauts_robots(pages(f"repos/{depot}/actions/runs?head_sha={sha}&event=push", "workflow_runs"))
+    out += defauts_mise_a_jour(pages(f"repos/{depot}/actions/workflows/mise-a-jour.yml/runs?created=%3E%3D{r['created_at'][:10]}", "workflow_runs"), sha, tag)
     for a in r["assets"]:
         nom = a["name"]
         if not nom.endswith(".apk"):

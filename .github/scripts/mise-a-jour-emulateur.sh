@@ -31,12 +31,23 @@ installer() { # apk, options…
   return "$code"
 }
 
-ecran() { adb shell uiautomator dump /sdcard/ecran.xml < /dev/null >/dev/null 2>&1 && adb exec-out cat /sdcard/ecran.xml < /dev/null > "$sortie/ecran.xml"; }
+# Un relevé raté (écran qui bouge) laisse l'ancien fichier en place et rend parfois 0 : les deux copies
+# sont effacées d'abord, un écran d'avant la mise à jour ne passe jamais pour celui d'après.
+ecran() {
+  rm -f "$sortie/ecran.xml"
+  adb shell "rm -f /sdcard/ecran.xml; uiautomator dump /sdcard/ecran.xml" < /dev/null >/dev/null 2>&1
+  adb exec-out "cat /sdcard/ecran.xml 2>/dev/null" < /dev/null > "$sortie/ecran.xml"
+  grep -q '</hierarchy>' "$sortie/ecran.xml"
+}
 
-visible() { # texte contenu dans un élément de l'écran
-  ecran && python3 -I -c '
+visible() { # texte contenu dans un élément de l'écran, nombre d'essais
+  for _ in $(seq "${2:-8}"); do
+    ecran && python3 -I -c '
 import sys, xml.etree.ElementTree as ET
-sys.exit(0 if any(sys.argv[1] in (n.get("text") or "") for n in ET.parse(sys.argv[2]).iter("node")) else 1)' "$1" "$sortie/ecran.xml"
+sys.exit(0 if any(sys.argv[1] in (n.get("text") or "") for n in ET.parse(sys.argv[2]).iter("node")) else 1)' "$1" "$sortie/ecran.xml" && return 0
+    sleep 2
+  done
+  return 1
 }
 
 toucher() { # texte exact, nombre d'essais
@@ -62,6 +73,22 @@ for n in ET.parse(sys.argv[2]).iter("node"):
   return 1
 }
 
+# L'onglet Torrents, après avoir fermé ce qui s'ouvre par-dessus : « Quoi de neuf », la visite guidée,
+# « Android a arrêté l'appli » (Android 11 et plus, après un arrêt forcé).
+liste_des_torrents() {
+  for _ in $(seq 8); do
+    toucher Torrents 2 && return 0
+    toucher Compris 1 || toucher "Plus tard" 1 || toucher Passer 1 || true
+  done
+  return 1
+}
+
+reglages=/data/data/$pkg/shared_prefs/reglages.xml
+regle() { # nom, valeur
+  local contenu; contenu=$(adb shell cat "$reglages" < /dev/null)
+  [[ "$contenu" == *"&quot;$1&quot;:$2"[,}]* ]]
+}
+
 fiche() { adb shell dumpsys package "$pkg" < /dev/null | tr -d '\r' | grep -m1 -oE "$1=.*" | cut -d= -f2-; }
 code_version() { fiche versionCode | cut -d' ' -f1; }
 ouvrir() { adb shell am start -W -n "$pkg/.MainActivity" < /dev/null | grep -E '^(Status|TotalTime)'; sleep 8; }
@@ -81,7 +108,7 @@ vivante() { # étape
 # Ce que l'appli garde sur le disque : ses fichiers, et l'empreinte de ceux qui ne doivent jamais changer.
 releve() { # fichier de sortie
   adb shell "cd /data/data/$pkg/files && find bittorrent ed2k -type f | sort" < /dev/null | tr -d '\r' > "$1"
-  adb shell "cd /data/data/$pkg/files && sha256sum ed2k/cryptkey.* 2>/dev/null" < /dev/null | tr -d '\r' > "$1.identite"
+  adb shell "cd /data/data/$pkg/files && sha256sum ed2k/userhash ed2k/cryptkey.* 2>/dev/null" < /dev/null | tr -d '\r' > "$1.identite"
 }
 
 .github/scripts/attendre-android.sh || exit 1
@@ -107,12 +134,19 @@ essai() { # ancien APK
   sleep 4
   toucher Ajouter || { echec "Ajout du torrent d'essai impossible dans $titre"; return; }
   sleep 40  # les réseaux démarrent et écrivent leur identité
-  toucher Torrents 3; visible "$nom" || { echec "Le torrent d'essai n'est pas dans la liste de $titre"; return; }
+  # Un réglage qui n'est pas celui d'origine, écrit appli arrêtée puis relu par l'ancienne version.
+  adb shell am force-stop "$pkg" < /dev/null; sleep 2
+  adb shell "sed 's/&quot;swipeToPause&quot;:true/\&quot;swipeToPause\&quot;:false/' $reglages > /data/local/tmp/r.xml && cat /data/local/tmp/r.xml > $reglages" < /dev/null
+  regle swipeToPause false || { echec "Réglage d'essai impossible à poser dans $titre"; return; }
+  ouvrir; sleep 20
+  liste_des_torrents; visible "$nom" || { echec "Le torrent d'essai n'est pas dans la liste de $titre"; return; }
   vivante "$titre utilisée" || return
   local v1 pose1 v2 pose2
   v1=$(code_version); pose1=$(fiche firstInstallTime)
   releve "$sortie/avant"
-  [ -s "$sortie/avant" ] && [ -s "$sortie/avant.identite" ] || { echec "Aucun fichier relevé avant la mise à jour : l'essai ne prouverait rien"; return; }
+  if ! { [ -s "$sortie/avant" ] && grep -q ed2k/userhash "$sortie/avant.identite" && regle onboardingDone true && regle swipeToPause false; }; then
+    echec "Identité ou réglages non relevés avant la mise à jour : l'essai ne prouverait rien"; return
+  fi
 
   # L'appli tourne encore : c'est ainsi qu'Android la met à jour.
   installer "$apks/nouvelle.apk" -r || { echec "La nouvelle version ne s'installe pas par-dessus $titre"; return; }
@@ -122,20 +156,21 @@ essai() { # ancien APK
   [ "$pose1" = "$pose2" ] || echec "Android a réinstallé l'appli au lieu de la mettre à jour"
   ouvrir
   vivante "premier lancement après la mise à jour" || return
-  if visible Bienvenue && visible Passer && ! visible Accueil; then echec "L'assistant du premier lancement revient : les réglages sont perdus"; fi
-  toucher Compris 3 || true  # « Quoi de neuf »
-  toucher Passer 2 || true   # visite guidée, si elle est nouvelle
+  # Lu avant de toucher l'écran : fermer l'assistant effacerait la preuve.
+  regle onboardingDone true || echec "L'assistant du premier lancement revient après la mise à jour"
+  regle swipeToPause false || echec "Un réglage changé par l'utilisateur est perdu après la mise à jour"
   sleep 40
-  toucher Torrents 3 || echec "Onglet Torrents introuvable après la mise à jour"
+  liste_des_torrents || echec "Onglet Torrents introuvable après la mise à jour"
   visible "$nom" || echec "Le torrent d'essai a disparu après la mise à jour"
   releve "$sortie/apres"
-  local perdus; perdus=$(grep -E '/(meta\.json|cryptkey\.[a-z]+|known\.met|clients\.met|preferences\.[a-z]+)$|\.resume$' "$sortie/avant" | comm -23 - "$sortie/apres")
+  local perdus; perdus=$(grep -E '/(meta\.json|userhash|cryptkey\.[a-z]+|known\.met|clients\.met|preferences\.[a-z]+)$|\.resume$' "$sortie/avant" | comm -23 - "$sortie/apres")
   [ -z "$perdus" ] || echec "Fichiers disparus : $(echo "$perdus" | tr '\n' ' ')"
   cmp -s "$sortie/avant.identite" "$sortie/apres.identite" || echec "L'identité eMule a changé pendant la mise à jour"
   # Un second lancement à froid : ce que la nouvelle version a réécrit se relit.
   adb shell am force-stop "$pkg" < /dev/null; ouvrir; sleep 20
   vivante "second lancement après la mise à jour" || return
-  toucher Torrents 3; visible "$nom" || echec "Le torrent d'essai a disparu au second lancement"
+  liste_des_torrents; visible "$nom" || echec "Le torrent d'essai a disparu au second lancement"
+  regle swipeToPause false || echec "Un réglage changé par l'utilisateur est perdu au second lancement"
 }
 
 for a in "$apks"/anciennes/*.apk; do essai "$a"; done

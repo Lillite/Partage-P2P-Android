@@ -21,7 +21,7 @@ TAG = "v1.0.0-build.02400"
 
 
 def release(tag=TAG, **champs):
-    return {"id": 7, "tag_name": tag, "draft": False, "prerelease": True,
+    return {"id": 7, "tag_name": tag, "draft": False, "created_at": "2026-12-31T00:00:00Z", "prerelease": True,
             "assets": [{"name": n, "digest": "sha256:" + "a" * 64} for n in P.attendus(tag)], **champs}
 
 
@@ -30,7 +30,25 @@ def runs(**changes):
     return [{**x, **changes.get(x["name"], {})} for x in out]
 
 
+def essai(sujet="c" * 40, **champs):
+    return {"id": 1, "display_title": f"Mise à jour par-dessus {sujet}", "event": "workflow_run",
+            "status": "completed", "conclusion": "success", **champs}
+
+
 class Candidate(unittest.TestCase):
+    def test_OUT8_la_candidate_doit_avoir_ete_posee_par_dessus(self):
+        def defauts(*x):
+            return len(P.defauts_mise_a_jour(list(x), "c" * 40, TAG))
+        self.assertEqual(defauts(essai()), 0)
+        self.assertEqual(defauts(essai(TAG, event="workflow_dispatch")), 0)
+        for rate in ((), (essai("d" * 40),), (essai(event="pull_request"),), (essai(conclusion="skipped"),),
+                     (essai(conclusion="failure"),), (essai(status="in_progress", conclusion=None),),
+                     (essai(), essai(id=2, conclusion="failure"))):
+            self.assertEqual(defauts(*rate), 1, rate)
+        self.assertEqual(defauts(essai(conclusion="failure"), essai(TAG, id=2, event="workflow_dispatch")), 0)
+        flux = (RACINE / ".github/workflows/mise-a-jour.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_run.head_sha || inputs.etiquette", flux.split("\non:")[0])
+
     def test_RL32_version_a_un_seul_endroit(self):
         version = re.search(r"^partage\.version=(.+)$", (RACINE / "gradle.properties").read_text(encoding="utf-8"), re.M).group(1)
         self.assertRegex(version, r"^\d+\.\d+\.\d+(-alpha\d+)?$")
@@ -140,7 +158,11 @@ class Controles(unittest.TestCase):
                 return json.dumps({"sha": "c" * 40} if "/commits/" in chemin else comparaison)
 
             def pages(chemin, cle=None):
+                if "mise-a-jour.yml" in chemin:
+                    return essais
                 return robots if cle else publiees
+
+            essais = [essai()]
 
             def lancer(cmd, **_):
                 texte = f"package: name='x' versionCode='{code}' versionName='1.0.0+build.2400'\n"
@@ -164,7 +186,9 @@ class Controles(unittest.TestCase):
                 self.assertGreater(len(P.verifier(r, d, "x/y")), 0)
                 robots, publiees = runs(), [r, release("v1.0.1-build.02500", prerelease=False)]
                 self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
-                publiees = [r]
+                publiees, essais = [r], []
+                self.assertEqual(len(P.verifier(r, d, "x/y")), 1)
+                essais = [essai()]
                 self.assertEqual(P.verifier(r, d, "x/y"), [])
                 (pathlib.Path(d) / r["assets"][0]["name"]).write_bytes(b"autre")
                 self.assertEqual(len(P.verifier(r, d, "x/y")), 1)

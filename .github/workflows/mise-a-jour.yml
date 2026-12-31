@@ -3,10 +3,13 @@
 # utilisateur : même signature, numéro de version plus grand, torrent, réglages et identité eMule
 # gardés, aucun plantage. Les APK sont ceux des releases, optimisés et signés : rien n'est compilé.
 name: Mise à jour par-dessus
+# Le commit ou l'étiquette de la nouvelle version : publier_version.py y retrouve l'essai de la candidate.
+run-name: "Mise à jour par-dessus ${{ github.event.workflow_run.head_sha || inputs.etiquette || github.ref_name }}"
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] code de la branche par défaut seulement ; la release est cherchée par son commit dans NOS releases
     workflows: ['Compilation et tests']
     types: [completed]
+    branches: [main]  # jamais de machine prise pour la compilation d'une PR
   workflow_dispatch:
     inputs:
       etiquette:
@@ -45,8 +48,9 @@ jobs:
           ANCIENNE: ${{ inputs.ancienne }}
           EVENEMENT: ${{ github.event_name }}
           SHA: ${{ github.event.workflow_run.head_sha }}
-          # Compilation de main réussie, de ce dépôt : la seule qui publie.
-          PUBLIEE: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
+          # Compilation de main de ce dépôt, poussée ou lancée à la main : la seule qui publie. Même si un de
+          # ses derniers jobs a échoué, une version a pu sortir : c'est la release du commit qui décide.
+          PUBLIEE: ${{ contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository }}
         run: |
           if [ "$EVENEMENT" = workflow_run ] && [ "$PUBLIEE" != true ]; then echo "Cette compilation ne publie rien."; exit 0; fi
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
@@ -155,3 +159,21 @@ jobs:
           path: mise-a-jour/
           retention-days: 14
           if-no-files-found: ignore
+
+  signaler:
+    name: Ticket si la mise à jour échoue
+    needs: par-dessus
+    if: (failure() && github.event_name == 'workflow_run') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Mise à jour par-dessus : échec sur une version publiée" "La dernière version publiée ne se pose pas correctement par-dessus une ancienne (données perdues, plantage, ou émulateur en panne : le journal le dit). À régler avant toute version finale."
