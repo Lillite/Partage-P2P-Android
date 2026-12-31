@@ -566,6 +566,7 @@ public class Transfer {
 
     void resume() {
         pause = false;
+        diskFailed = false;
         needSaveResumeData = true;
         session.pushAlert(new TransferResumedAlert(hash));
     }
@@ -715,6 +716,9 @@ public class Transfer {
             needSaveResumeData = true;
         } else {
             picker.abortDownload(b, null);  // state of block must be writing!
+            DownloadingPiece dp = picker.getDownloadingPiece(b.pieceIndex);
+            if (dp != null) dp.blocks[b.pieceBlock].forgetSaved();
+            diskFailed = true;
             session.pushAlert(new TransferDiskIOErrorAlert(hash, ec));
             pause();
         }
@@ -727,6 +731,48 @@ public class Transfer {
             if (restoring.isEmpty()) setState(TransferStatus.TransferState.DOWNLOADING);
         }
         restoreNext();
+    }
+
+    /** The disk refused data: nothing more is saved until the user resumes. */
+    private boolean diskFailed = false;
+
+    /** The start of a block may be saved for later. */
+    boolean canSaveParts() { return !abort && !diskFailed; }
+
+    /** The file is only [length] bytes long (deleted or cut meanwhile): starts of blocks past it are gone. Session thread or lock. */
+    public void forgetSavedPast(long length) {
+        if (picker == null) return;
+        for (DownloadingPiece dp : picker.getDownloadingQueue()) {
+            for (int i = 0; i < dp.blocks.length; ++i) {
+                if (dp.blocks[i].saved() == 0) continue;
+                long begin = new PieceBlock(dp.pieceIndex, i).blocksOffset() * Constants.BLOCK_SIZE;
+                if (begin + dp.blocks[i].saved() > length) dp.blocks[i].forgetSaved();
+            }
+        }
+    }
+
+    /** Part of a block is in the file, or could not be written (VT-E22, VT-E5). */
+    public void onPartWritten(final PieceBlock b, final DownloadingPiece piece, final ByteBuffer buffer, final BaseErrorCode ec) {
+        session.getBufferPool().deallocate(buffer, Time.currentTime());
+        session.partWritten();
+        if (ec == ErrorCode.NO_ERROR || abort) return;
+        piece.blocks[b.pieceBlock].forgetSaved();
+        if (diskFailed) return;
+        diskFailed = true;
+        session.pushAlert(new TransferDiskIOErrorAlert(hash, ec));
+        pause();
+    }
+
+    /**
+     * The record of the source on [c] that we connect to. A source that came to us did so from a port of
+     * the moment: that record is never used again, and what is decided on it (when to come back) was lost (VT-E20).
+     */
+    Peer listedPeer(final PeerConnection c) {
+        Peer own = c.getPeer();
+        if (own != null && own.isConnectable()) return own;
+        org.dkf.jed2k.protocol.Endpoint at = c.remoteListenEndpoint();
+        Peer p = at == null ? null : policy.get(at);
+        return p != null ? p : own;
     }
 
     public void onPieceHashCompleted(final int pieceIndex, final Hash hash) {

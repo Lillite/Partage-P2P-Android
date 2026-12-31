@@ -14,6 +14,9 @@ public class BufferPool extends Pool<ByteBuffer> {
 
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(BufferPool.class);
 
+    /** Tests only: the memory runs out past this many buffers in use. */
+    public volatile int memoryForTests = Integer.MAX_VALUE;
+
     public BufferPool(int maxBuffers) {
         super(maxBuffers);
     }
@@ -28,6 +31,7 @@ public class BufferPool extends Pool<ByteBuffer> {
     @Override
     protected ByteBuffer createObject() throws JED2KException {
         try {
+            if (getAllocatedBuffersCount() >= memoryForTests) throw new OutOfMemoryError("test");
             return ByteBuffer.allocate(Constants.BLOCK_SIZE_INT);
         } catch(OutOfMemoryError e) {
             log.error("Buffer pool allocation {} raised out of memory error {}"

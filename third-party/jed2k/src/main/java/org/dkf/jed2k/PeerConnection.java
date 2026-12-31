@@ -4,6 +4,7 @@ import org.dkf.jed2k.data.PeerRequest;
 import org.dkf.jed2k.data.PieceBlock;
 import org.dkf.jed2k.data.Region;
 import org.dkf.jed2k.disk.AsyncWrite;
+import org.dkf.jed2k.disk.AsyncWritePart;
 import org.dkf.jed2k.exception.BaseErrorCode;
 import org.dkf.jed2k.exception.ErrorCode;
 import org.dkf.jed2k.exception.JED2KException;
@@ -100,19 +101,43 @@ public class PeerConnection extends Connection {
         long createTime;
         Region dataLeft;
         ByteBuffer buffer;
+        /** Offsets in the file: start of the block, first byte asked for, end of the block. */
+        final long blockBegin, begin, end;
+        /** Offset in the file of the first byte the buffer holds: those before are in the file (VT-E5, VT-E22). */
+        long from;
+        /** Its data comes compressed: useless before it is whole. */
+        boolean compressed = false;
+        int packedSize = 0;
 
         /**
          * class for handle downloading block data
          * @param b requested piece block
          * @param totalSize dataSize of transfer
+         * @param saved bytes at its start we already have
          */
-        public PendingBlock(PieceBlock b, long totalSize) {
+        public PendingBlock(PieceBlock b, long totalSize, int saved) {
             assert totalSize > 0;
             block = b;
             this.dataSize = b.size(totalSize);
             buffer = null;
             createTime = Time.currentTime();
-            dataLeft = new Region(b.range(totalSize));
+            org.dkf.jed2k.data.Range r = b.range(totalSize);
+            blockBegin = r.left;
+            end = r.right;
+            begin = blockBegin + saved;
+            from = begin;
+            dataLeft = new Region(range());
+        }
+
+        org.dkf.jed2k.data.Range range() { return org.dkf.jed2k.data.Range.make(begin, end); }
+
+        /** Place of its first byte in the buffer. */
+        int fromInBlock() { return (int) (from - blockBegin); }
+
+        /** Forgets compressed data that was not this block's. */
+        void startAgain() {
+            compressed = false;
+            dataLeft = new Region(range());
         }
 
         public boolean isCompleted() {
@@ -173,6 +198,11 @@ public class PeerConnection extends Connection {
      * special flag if current peer request is compressed
      */
     private boolean recvReqCompressed = false;
+
+    /**
+     * the current data goes nowhere, although its block is one we wait for
+     */
+    private boolean skipping = false;
 
     /**
      * offset in current peer request
@@ -271,6 +301,8 @@ public class PeerConnection extends Connection {
         // Download limit: wait for the bucket to refill (requests and hellos are tiny,
         // but they wait too so that nothing reads past the limit).
         if (session.downloadPaused()) {
+            // something came: the source is not silent, we are the ones who wait
+            stillWaiting();
             pauseReading();
             session.throttle(this);
             return;
@@ -1025,6 +1057,7 @@ public class PeerConnection extends Connection {
 
         // calculate statistics
         super.secondTick(tickIntervalMS);
+        if (!downloadQueue.isEmpty()) busyRate = statistics().downloadPayloadRate();
 
         // check timeout on connection; an upload in progress counts as activity, and a
         // queued client waits for our answer, so the upload handler's own timers rule then
@@ -1041,6 +1074,9 @@ public class PeerConnection extends Connection {
             } else {
                 close(ErrorCode.QUEUE_RANKING);
             }
+        } else if (idleSince != 0 && !transferringData) {
+            // silent because we ask nothing: not a failure of the source
+            requestBlocks();
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
         }
@@ -1346,8 +1382,10 @@ public class PeerConnection extends Connection {
         // put us back in its queue and tells our rank right after, on this connection. Counted as a
         // failure, a good source came after the others, then was dropped for good after ten turns.
         turnOver = true;
+        idleSince = 0;
+        servedSince = 0;
         abortAllRequests();
-        Peer peer = getPeer();
+        Peer peer = transfer.listedPeer(this);
         if (peer != null) {
             if (statistics().totalPayloadDownload() > 0) peer.setFailCount(0);
             // never asked again before eMule's own delay, even when it cannot be remembered as queued
@@ -1363,6 +1401,7 @@ public class PeerConnection extends Connection {
     public void onAcceptUpload(AcceptUpload value) throws JED2KException {
         log.debug("{} << accept upload", endpoint);
         turnOver = false;
+        servedSince = 0;
         queueRank = 0;
         keepAlive = false;
         lingerUntil = 0;
@@ -1500,6 +1539,11 @@ public class PeerConnection extends Connection {
     /** This source holds us in its queue, at [rank] (0: not told yet). */
     private void waitInQueue(int rank) {
         queueRank = rank;
+        // some clients give the rank without OP_OUTOFPARTREQS: our turn is over all the same
+        turnOver = true;
+        idleSince = 0;
+        servedSince = 0;
+        abortAllRequests();
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
         int queued = session.queued.onRanking(this, transfer, rank);
         if (queued == QueuedSources.KEPT) {
@@ -1560,10 +1604,22 @@ public class PeerConnection extends Connection {
         // we received compressed block - it will whole block delimited or not delimited to few requests
         // in first time correct pending block range to adopt it to compressed block parameters
         // operation will execute one time per block
-        if (pb != null && pb.buffer == null) {
-            pb.dataSize = compressedLength; // actual block size
+        if (pb != null && !pb.compressed && pb.from == pb.begin && pb.dataLeft.size() == 1 && pb.dataLeft.get(0).left == pb.begin) {
+            pb.compressed = true;
             pb.dataLeft.shrinkEnd(compressedLength);    // reduce block size here
+            pb.packedSize = (int) compressedLength;
             log.trace("block shrinked to {}", compressedLength);
+        }
+
+        // packed bytes for a block that comes uncompressed: they have no place in it
+        if (pb != null && !pb.compressed) {
+            transferringData = true;
+            recvReq = PeerRequest.mk_request(offset, offset + header.sizePacket() - payloadSize);
+            recvPos = 0;
+            recvReqCompressed = true;
+            skipping = true;
+            skipData();
+            return;
         }
 
         // when pending block exists simply calculate offset as begin of remaining range
@@ -1609,7 +1665,7 @@ public class PeerConnection extends Connection {
     /** The pending block's buffer, ready to receive the current request at its place. */
     private void placeBuffer(final PendingBlock pb) {
         pb.buffer.clear();
-        pb.buffer.position((int)recvReq.inBlockOffset());
+        pb.buffer.position((int)recvReq.inBlockOffset() + recvPos);
         pb.buffer.limit((int)(recvReq.inBlockOffset() + recvReq.length));
     }
 
@@ -1644,6 +1700,7 @@ public class PeerConnection extends Connection {
                 // we completed receive data of current peer request actually it is not mean block completed
                 // but turn off data transferring mode and try to request more blocks
                 transferringData = false;
+                skipping = false;
                 requestBlocks();
             }
         }
@@ -1670,6 +1727,11 @@ public class PeerConnection extends Connection {
         assert recvReq != null;
         // search for correspond pending block
         PendingBlock pb = getDownloading(PieceBlock.mkBlock(recvReq));
+
+        if (skipping) {
+            skipData();
+            return;
+        }
 
         /**
          * check we have received block in our downloading queue
@@ -1701,7 +1763,14 @@ public class PeerConnection extends Connection {
                 session.waitForBuffer(this);
                 return;
             }
-            pb.buffer = session.allocatePoolBuffer();
+            try {
+                pb.buffer = session.allocatePoolBuffer();
+            } catch (JED2KException e) {
+                // VT-E4: the memory ran out before the limit: it waits for a buffer to come back, as above
+                pauseReading();
+                session.waitForBuffer(this);
+                return;
+            }
             // read again before its turn (a write turns reading back on): it has its buffer, it waits no more
             if (session.noLongerWaiting(this)) resumeReading();
             placeBuffer(pb);
@@ -1714,6 +1783,7 @@ public class PeerConnection extends Connection {
 
             recvPos += n;
             if (n != 0) lastReceive = Time.currentTime();
+            if (servedSince == 0) servedSince = lastReceive;
             statistics().receiveBytes(0, n);
 
             if (pb.buffer.remaining() == 0) {
@@ -1736,7 +1806,17 @@ public class PeerConnection extends Connection {
                     //assert(pb.buffer.remaining() == pb.dataSize);
 
                     boolean wasFinished = transfer.getPicker().isPieceFinished(recvReq.piece);
-                    boolean wasDownloading = transfer.getPicker().markAsWriting(pb.block, getEndpoint());
+                    DownloadingPiece.Block kept = savedBlock(pb);
+                    // its start could not be written, or the piece was started again meanwhile
+                    boolean startLost = pb.from > pb.blockBegin && (kept == null || kept.saved() < pb.fromInBlock());
+                    boolean wasDownloading = false;
+                    if (startLost) {
+                        transfer.getPicker().abortDownload(pb.block, getPeer(), pb.piece);
+                    } else {
+                        // a block from several sources has no single sender to blame (AICH)
+                        Endpoint writer = pb.from == pb.blockBegin || getEndpoint().equals(kept.savedBy()) ? getEndpoint() : null;
+                        wasDownloading = transfer.getPicker().markAsWriting(pb.block, writer);
+                    }
                     downloadQueue.remove(pb);
 
                     // was downloading means block was in downdloading or none state
@@ -1744,7 +1824,7 @@ public class PeerConnection extends Connection {
                     // in that case no need to re-write block to disk and request getHash
                     if (wasDownloading) {
                         // add write task to executor and add future to transfer
-                        asyncWrite(pb.block, pb.buffer, transfer);
+                        asyncWrite(pb.block, pb.buffer, transfer, pb.fromInBlock());
 
                         // run async getHash calculation
                         if (transfer.getPicker().isPieceFinished(recvReq.piece) && !wasFinished) {
@@ -1788,35 +1868,35 @@ public class PeerConnection extends Connection {
         assert recvReq.length == recvPos;
         assert pb.buffer != null;
 
+        // What was left of a compressed block when our turn ended may come after the next turn began, and
+        // be taken for the start of the same block asked again: a start has the zlib header (VT-E20).
+        if (recvReqCompressed && pb.compressed && pb.dataLeft.get(0).left == pb.begin && !zlibHeader(pb.buffer, pb.fromInBlock(), recvPos)) {
+            log.debug("{} rest of a block of the turn before, skipped", getEndpoint());
+            pb.startAgain();
+            return false;
+        }
+
         pb.dataLeft.sub(recvReq.range());
 
         // when we receive compressed part inflate it to temporary buffer and put it into receive buffer again
         if (pb.isCompleted()) {
-            if (recvReqCompressed) {
-                log.debug("compressed block completed {}", pb.dataSize);
+            if (pb.compressed) {
                 byte[] temp = session.allocateTemporaryInflateBuffer();
-                byte[] zData = new byte[(int) pb.dataSize];
-                pb.buffer.clear();
-                pb.buffer.limit((int) pb.dataSize);
-                pb.buffer.get(zData);
-
-                Inflater decompresser = new Inflater();
-                decompresser.setInput(zData, 0, zData.length);
-                int resultLength = 0;
+                Inflater inflater = session.inflater();
+                inflater.setInput(pb.buffer.array(), pb.buffer.arrayOffset() + pb.fromInBlock(), pb.packedSize);
+                int resultLength;
                 try {
-                    resultLength = decompresser.inflate(temp);
-                    log.trace("Compressed data dataSize {} uncompressed data dataSize {}", zData.length, resultLength);
+                    resultLength = inflater.inflate(temp);
+                    log.trace("Compressed data dataSize {} uncompressed data dataSize {}", pb.packedSize, resultLength);
                 } catch (DataFormatException e) {
                     throw new JED2KException(ErrorCode.INFLATE_ERROR);
-                } finally {
-                    decompresser.end();
                 }
-
-                assert resultLength != 0;
+                // cut short: the end of the block would be what the buffer held before
+                if (resultLength != pb.end - pb.from) throw new JED2KException(ErrorCode.INFLATE_ERROR);
 
                 // write inflated data into receive buffer and prepare buffer for reading
                 pb.buffer.clear();
-                pb.buffer.limit(resultLength);
+                pb.buffer.position(pb.fromInBlock());
                 pb.buffer.put(temp, 0, resultLength);
                 pb.buffer.flip();
             }
@@ -1830,6 +1910,12 @@ public class PeerConnection extends Connection {
         }
 
         return false;
+    }
+
+    /** Two bytes: the method (8, deflate), and a pair that divides by 31 (RFC 1950). */
+    static boolean zlibHeader(ByteBuffer b, int at, int length) {
+        if ((b.get(at) & 0x0F) != 8) return false;
+        return length < 2 || (((b.get(at) & 0xFF) << 8) | (b.get(at + 1) & 0xFF)) % 31 == 0;
     }
 
     public PeerSpeed speed() {
@@ -1882,36 +1968,159 @@ public class PeerConnection extends Connection {
         return null;
     }
 
+    private final long openedAt = Time.currentTime();
+    /** Its rate while it had blocks to send: once idle, the measured one falls to nothing. */
+    private long busyRate = 0;
+
+    /** Bytes per second this source gives when it is asked for something. */
+    long usualRate() { return Math.max(busyRate, downloadQueue.isEmpty() ? 0 : statistics().downloadPayloadRate()); }
+
+    /** How long it has had nothing to send us (0: it is busy). */
+    long idleFor() { return idleSince == 0 ? 0 : Time.currentTime() - idleSince; }
+
+    /** When this source began to send in this turn (0: not yet). */
+    private long servedSince = 0;
+    /** Since when it has nothing to send us, while the file still lacks parts it has (0: it is busy). */
+    private long idleSince = 0;
+    /** VT-E21: how long it is kept then. The blocks others hold may come back, or need a faster source. */
+    static final long IDLE_KEPT = Time.seconds(30);
+
     /**
-     * Request new blocks from associated transfer's picker, up to three waiting at this source, as
-     * eMule and aMule do: a new one is asked for as each comes. Asked only once the three had
-     * come, the source sat idle for a round trip (and our own turn) every 570 KB.
+     * VT-E2: how many blocks wait at this source, by its speed. As eMule 0.70 (DownloadClient.cpp,
+     * CreateBlockRequests): 3, more for a fast one that would sit idle for a round trip, fewer for a
+     * slow one that would hold for minutes blocks others can send, and never more than 9. Unlike eMule,
+     * which goes from 3 to 9 between 75 and 150 KB/s, no more than one second of data ahead: measured with
+     * 40 sources of 256 KB/s, blocks asked too early made the end of the file last a second longer.
+     */
+    public static int requestDepth(long bytesPerSecond, boolean known) {
+        if (known && bytesPerSecond < 4 * 1024) return 1;
+        if (known && bytesPerSecond < 9 * 1024) return 2;
+        return (int) Math.max(Constants.REQUEST_QUEUE_SIZE, Math.min(MAX_DEPTH, bytesPerSecond / Constants.BLOCK_SIZE + 2));
+    }
+
+    static final int MAX_DEPTH = 9;
+
+    private int requestDepth() {
+        // the rate is a mean over 5 s: a source that starts looks slow
+        boolean known = servedSince != 0 && Time.currentTime() - servedSince > Time.seconds(10);
+        return requestDepth(statistics().downloadPayloadRate(), known);
+    }
+
+    /**
+     * Request new blocks from associated transfer's picker, up to {@link #requestDepth} waiting at this
+     * source: a new one is asked for as each comes. Asked only once all had come, the source sat
+     * idle for a round trip (and our own turn) every 570 KB.
      */
     void requestBlocks() {
-        if (transfer == null || !transfer.hasPicker() || transferringData || turnOver || downloadQueue.size() >= Constants.REQUEST_QUEUE_SIZE) return;
+        if (transfer == null || !transfer.hasPicker() || transferringData || turnOver) return;
+        final int depth = requestDepth();
+        if (downloadQueue.size() >= depth) return;
         LinkedList<PieceBlock> blocks = new LinkedList<PieceBlock>();
         PiecePicker picker = transfer.getPicker();
         picker.ics = session.settings.ics;
-        picker.pickPieces(blocks, Constants.REQUEST_QUEUE_SIZE - downloadQueue.size(), getPeer(), speed(), remotePieces);
-        RequestParts64 reqp = new RequestParts64(transfer.getHash());
+        picker.pickPieces(blocks, depth - downloadQueue.size(), getPeer(), speed(), remotePieces);
+        // every block is in the queue before anything is written: a write may fail, and close this
+        // connection at once, which gives back the blocks of the queue only
+        final Hash hash = transfer.getHash();
+        LinkedList<RequestParts64> requests = new LinkedList<RequestParts64>();
 
-        while(!blocks.isEmpty() && downloadQueue.size() < Constants.REQUEST_QUEUE_SIZE) {
+        while(!blocks.isEmpty()) {
             PieceBlock b = blocks.poll();
-            PendingBlock pending = new PendingBlock(b, transfer.size());
-            pending.piece = picker.getDownloadingPiece(b.pieceIndex);
+            DownloadingPiece piece = picker.getDownloadingPiece(b.pieceIndex);
+            PendingBlock pending = new PendingBlock(b, transfer.size(), piece.blocks[b.pieceBlock].saved());
+            pending.piece = piece;
             downloadQueue.add(pending);
-            assert !reqp.isFool();
-            reqp.append(b.range(transfer.size()));
-            // do not flush (write) structure to remote here like in libed2k since order always contain no more than 3 blocks
+            // three ranges at most in one packet
+            if (requests.isEmpty() || requests.getLast().isFool()) requests.add(new RequestParts64(hash));
+            requests.getLast().append(pending.range());
         }
 
         log.debug("request blocks completed, download queue dataSize {}", downloadQueue.size());
-        if (!reqp.isEmpty()) {
-            write(reqp);
+        if (!requests.isEmpty()) {
+            idleSince = 0;
+            // write() does nothing on a closed connection
+            for (RequestParts64 r : requests) write(r);
         }
         else if (downloadQueue.isEmpty()) {
+            long now = Time.currentTime();
+            if (idleSince == 0) idleSince = now;
+            boolean useless = !picker.hasNeededPieces(remotePieces);
+            if (!useless && now - idleSince < IDLE_KEPT) return;
+            // called again within ten seconds before, again and again: eMule bans for asking a file so often.
+            // It was asked when this connection opened. (Useless: the next file status decides, AICH may need it.)
+            Peer peer = useless ? null : transfer.listedPeer(this);
+            if (peer != null) peer.setNextConnection(Math.max(now, openedAt + QueuedSources.MIN_REQUEST));
             close(ErrorCode.NO_ERROR);
         }
+    }
+
+    /** The block of the picker [pb] was asked for, null when its piece was started again since (#152). */
+    private DownloadingPiece.Block savedBlock(final PendingBlock pb) {
+        DownloadingPiece dp = transfer.getPicker().getDownloadingPiece(pb.block.pieceIndex);
+        return dp != null && dp == pb.piece ? dp.blocks[pb.block.pieceBlock] : null;
+    }
+
+    /** End, in the file, of what came of [pb] without a hole. */
+    private long receivedUpTo(final PendingBlock pb) {
+        if (pb.dataLeft.empty()) return pb.end;
+        long upTo = pb.dataLeft.get(0).left;
+        if (transferringData && !skipping && recvReq != null && PieceBlock.mkBlock(recvReq).equals(pb.block)) {
+            long begin = recvReq.range().left;
+            if (begin <= upTo) upTo = Math.max(upTo, begin + recvPos);
+        }
+        return upTo;
+    }
+
+    /**
+     * Puts in the file what came of [pb], at least [min] bytes, and hands its buffer over with it. The
+     * bytes the file has already are not written again. False when there is nothing to keep.
+     */
+    private boolean savePart(final PendingBlock pb, int min) {
+        if (pb.buffer == null || pb.compressed || !transfer.canSaveParts()) return false;
+        long upTo = receivedUpTo(pb);
+        if (upTo - pb.from < min || upTo >= pb.end) return false;
+        DownloadingPiece.Block b = savedBlock(pb);
+        if (b == null || !b.isRequested() || b.saved() < pb.fromInBlock()) return false;
+        int to = (int) (upTo - pb.blockBegin);
+        if (to > b.saved()) {
+            pb.buffer.clear();
+            pb.buffer.position(pb.fromInBlock());
+            pb.buffer.limit(to);
+            b.save(pb.fromInBlock(), to, getEndpoint());
+            session.writePart(new AsyncWritePart(pb.block, pb.piece, pb.buffer, transfer));
+            pb.buffer = null;
+        } else {
+            releaseBuffer(pb);
+        }
+        pb.from = upTo;
+        return true;
+    }
+
+    /**
+     * VT-E5: others wait for a buffer. Nothing comes from this source right now: what it sent goes to
+     * the file, and it takes a buffer again, in turn, with its next bytes. Returns the buffers given.
+     */
+    int lendBuffers(long now) {
+        long quiet = now - lastReceive;
+        if (quiet < 100 || transfer == null || !transfer.hasPicker()) return 0;
+        int given = 0;
+        for (java.util.Iterator<PendingBlock> it = downloadQueue.iterator(); it.hasNext(); ) {
+            PendingBlock pb = it.next();
+            // another source sent it whole meanwhile, or its piece was started again: nothing to keep
+            DownloadingPiece.Block b = savedBlock(pb);
+            if (pb.buffer != null && (b == null || !b.isRequested())) {
+                // what may still come of it is skipped
+                releaseBuffer(pb);
+                it.remove();
+                given++;
+                continue;
+            }
+            // blocks received with a hole are left alone
+            if (pb.buffer == null || pb.dataLeft.size() != 1) continue;
+            if (transferringData && recvReq.range().left > pb.dataLeft.get(0).left && PieceBlock.mkBlock(recvReq).equals(pb.block)) continue;
+            if (savePart(pb, quiet > Time.seconds(3) ? 1 : 8 * 1024)) given++;
+        }
+        return given;
     }
 
     // rend le tampon du bloc au pool de la session
@@ -1928,6 +2137,8 @@ public class PeerConnection extends Connection {
             PiecePicker picker = transfer.getPicker();
             while(!downloadQueue.isEmpty()) {
                 PendingBlock pb = downloadQueue.poll();
+                // VT-E22: what came of it is kept, the next source asked sends only the rest
+                savePart(pb, 1024);
                 picker.abortDownload(pb.block, getPeer(), pb.piece);
                 if (pb.buffer != null) {
                     pb.buffer.clear();
@@ -1954,9 +2165,9 @@ public class PeerConnection extends Connection {
      * @param t actual transfer
      * @return future of result for async operation
      */
-    void asyncWrite(final PieceBlock b, final ByteBuffer buffer, final Transfer t) {
+    void asyncWrite(final PieceBlock b, final ByteBuffer buffer, final Transfer t, int from) {
         transfer.getPicker().markAsWriting(b);
-        session.submitDiskTask(new AsyncWrite(b, buffer, t));
+        session.submitDiskTask(new AsyncWrite(b, buffer, t, from));
     }
 
     /**

@@ -116,7 +116,6 @@ internal class DiagnosticSections(private val app: PartageApp) {
         runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
         // OPT-16, OPT-18: the box, the pace of the calls, and what holds each download back
         runCatching { if (e.torrent.status.value.running) e.torrent.speedReport().forEach(w) }
-        runCatching { e.torrent.outsideReport()?.let(w) } // TM-11; eMule's is in its own report
         runCatching { e.wifiAndMobile.report().forEach(w) } // VT-T15
         runCatching { writeActive(w) }
         runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
