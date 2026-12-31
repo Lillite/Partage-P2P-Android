@@ -70,9 +70,12 @@ class BoxGuard(memory: Memory = Memory()) {
     val pingsWanted: Int get() = when {
         doubtSince != 0L -> 12
         saturated -> 5
-        !canary || calling -> 8
+        !canary || calling || raiseDue -> 8
         else -> 0
     }
+
+    /** The ceiling has been used long enough to be tried a little higher, once the pings say that all is well. */
+    private var raiseDue = false
 
     /** Many peers were called these last seconds: the only time when the box needs watching. */
     private val calling: Boolean get() = calls.isNotEmpty() && calls.last().run {
@@ -95,6 +98,7 @@ class BoxGuard(memory: Memory = Memory()) {
             doubtSince = 0
             return Pace(if (wanted.hurry && load < BURST_LOAD) maxOf(wanted.perSecond, wanted.burst) else wanted.perSecond, wanted.unanswered, wanted.boost)
         }
+        ageCeiling(now)
         val answers = answerRate(now)
         when {
             saturated -> recover(now, answers)
@@ -146,20 +150,25 @@ class BoxGuard(memory: Memory = Memory()) {
         if (!canary || answers < normal * HEALTHY) return
         val held = if (memory.ceiling > 0) minOf(then, memory.ceiling) else then
         if (held > memory.proven) memory = memory.copy(proven = held)
-        raise(now, then)
+        raise(now)
     }
 
-    /** The ceiling was a guess: used up for [RAISE_MS] without a sign, it goes up a little. */
-    private fun raise(now: Long, then: Int) {
-        val ceiling = memory.ceiling
-        if (ceiling == 0 || then < ceiling * 0.7) {
+    /** The ceiling was a guess: used up for [RAISE_MS] without a sign, it may go up a little. */
+    private fun ageCeiling(now: Long) {
+        if (memory.ceiling == 0 || saturated || load < memory.ceiling * 0.7) {
             nearCeilingSince = 0
+            raiseDue = false
             return
         }
         if (nearCeilingSince == 0L) nearCeilingSince = now
-        if (now - nearCeilingSince < RAISE_MS) return
+        raiseDue = now - nearCeilingSince >= RAISE_MS
+    }
+
+    private fun raise(now: Long) {
+        if (!raiseDue) return
+        raiseDue = false
         nearCeilingSince = now
-        val next = ceiling * 6 / 5
+        val next = memory.ceiling * 6 / 5
         memory = memory.copy(ceiling = if (next >= MAX_CAP) 0 else next)
     }
 
@@ -187,14 +196,14 @@ class BoxGuard(memory: Memory = Memory()) {
     }
 
     private fun pace(w: Wanted): Pace {
-        if (saturated || doubtSince != 0L) return Pace(1, 0, 0)
+        if (saturated || doubtSince != 0L) return Pace(0, 0, 0)
         val cap = cap()
         val room = ((if (cap > 0) cap else maxOf(FIRST_CAP, memory.proven)) - load).coerceAtLeast(0) / ENTRIES_PER_CALL
         // the counters are up to two seconds old: what is given now must last that long
         val perSecond = room / 2
         val fast = if (w.hurry && load < BURST_LOAD) maxOf(w.perSecond, w.burst) else w.perSecond
         if (cap == 0) return Pace(maxOf(w.perSecond, minOf(fast, perSecond)), w.unanswered, w.boost)
-        return Pace(minOf(fast, perSecond).coerceAtLeast(1), minOf(w.unanswered, room), minOf(w.boost, room))
+        return Pace(minOf(fast, perSecond), minOf(w.unanswered, room), minOf(w.boost, room))
     }
 
     companion object {
