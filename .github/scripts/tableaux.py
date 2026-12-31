@@ -355,6 +355,14 @@ VITESSE = {
     "vt_bt_mobiles_moyenne_mio_s": ("BitTorrent, sources sur téléphone, fichier entier", "BitTorrent, seeders on phones, whole file", "Mio/s"),
     "vt_bt_utp_perte_moyenne_mio_s": ("BitTorrent en uTP avec pertes, fichier entier", "BitTorrent over uTP with losses, whole file", "Mio/s"),
     "vt_bt_chiffre_part_du_clair": ("BitTorrent chiffré, part du débit en clair", "BitTorrent encrypted, part of the plain speed", "% du clair"),
+    "vt_ed2k_lointaine_moyenne_mio_s": ("eMule, une source rapide mais lointaine", "eMule, one fast but far source", "Mio/s"),
+    "vt_ed2k_rapides_moyenne_mio_s": ("eMule, 20 sources sans limite", "eMule, 20 unlimited sources", "Mio/s"),
+    "vt_ed2k_petits_tampons_moyenne_mio_s": ("eMule, tampons de 4 Mio", "eMule, 4 MiB buffers", "Mio/s"),
+    "vt_ed2k_egales_moyenne_mio_s": ("eMule, 40 sources égales", "eMule, 40 equal sources", "Mio/s"),
+    "vt_ed2k_egales_en_double_pct": ("eMule, sources égales, blocs reçus en double", "eMule, equal sources, blocks received twice", "%"),
+    "vt_ed2k_melange_moyenne_mio_s": ("eMule, 50 sources lentes et rapides mêlées", "eMule, 50 slow and fast sources together", "Mio/s"),
+    "vt_ed2k_melange_en_double_pct": ("eMule, sources mêlées, blocs reçus en double", "eMule, mixed sources, blocks received twice", "%"),
+    "vt_ed2k_compresse_moyenne_mio_s": ("eMule, blocs compressés", "eMule, compressed blocks", "Mio/s"),
 }
 SEUIL = 0.25
 

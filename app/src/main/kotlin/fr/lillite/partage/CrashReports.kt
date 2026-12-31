@@ -6,6 +6,8 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
+import fr.lillite.partage.core.CrashStreak
+import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.File
@@ -29,6 +31,20 @@ class CrashReports(private val context: Context) {
      */
     @Volatile var abnormalExit = false
         private set
+
+    /** PN-20, PN-21: how this run starts, from the crashes in a row. */
+    @Volatile var startMode = StartMode.NORMAL
+        private set
+
+    /** When the last run ended, as Android noted it; 0 when it does not say. */
+    @Volatile var lastExitAt = 0L
+        private set
+
+    /** Runs of the app that ended by themselves in a crash or a freeze since the last start. */
+    private var failures = 0
+
+    /** The last exit counted in [failures]. */
+    private var countedUpTo = 0L
 
     /** The app's state, joined to every crash (JR-33); set once the engines exist. */
     @Volatile var appState: (() -> String)? = null
@@ -61,13 +77,42 @@ class CrashReports(private val context: Context) {
             runCatching {
                 val trace = e.stackTraceToString()
                 write("java", assemble(listOf({ "Fil : ${t.name}" }, { "\n\n$trace" }, { "\n\n" + signature(trace) }) + around()))
-                prefs.edit(commit = true) { putBoolean("aSignaler", true) }
+                prefs.edit(commit = true) { putBoolean("aSignaler", true).putLong(JAVA_CRASH, System.currentTimeMillis()) }
             }
             runCatching { fr.lillite.partage.core.Journal.e("Plantage", "Exception non gérée dans ${t.name}", e); fr.lillite.partage.core.Journal.flush() }
             previous?.uncaughtException(t, e)
         }
         runCatching { collectExitReasons() }
+        runCatching { chooseStart() }
     }
+
+    /** Android 9 and 10 keep no record of the exits: there, only the crashes seen by the app itself count. */
+    private fun chooseStart() {
+        val java = prefs.getLong(JAVA_CRASH, 0)
+        if (Build.VERSION.SDK_INT < 30 && java > 0) {
+            failures = 1
+            abnormalExit = true
+            lastExitAt = java
+        }
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        val before = CrashStreak(prefs.getInt(STREAK, 0), prefs.getLong(STREAK_AT, 0), prefs.getLong(STREAK_VERSION, version))
+        val asked = prefs.getString(STREAK_ASKED, null)?.let { runCatching { StartMode.valueOf(it) }.getOrNull() }
+        val (now, mode) = before.next(failures, System.currentTimeMillis(), version, asked)
+        startMode = mode
+        prefs.edit(commit = true) {
+            putInt(STREAK, now.count).putLong(STREAK_AT, now.at).putLong(STREAK_VERSION, now.version)
+            remove(STREAK_ASKED).remove(JAVA_CRASH)
+            // counted once, even when its report could not be written and comes back at the next start
+            if (countedUpTo > 0) putLong(COUNTED, countedUpTo)
+        }
+        if (now.count > 0) fr.lillite.partage.core.Journal.w("Appli", "Arrêts brutaux de suite : ${now.count} · démarrage ${mode.name.lowercase()}")
+    }
+
+    /** This run has lasted: the crashes before it are over. */
+    fun stable() = prefs.edit { putInt(STREAK, 0) }
+
+    /** Chosen on the rescue page, for the next start. */
+    fun startNext(mode: StartMode) = prefs.edit(commit = true) { putString(STREAK_ASKED, mode.name) }
 
     /** A non-fatal failure worth a report (a network that could not start, a frozen start…). */
     fun record(kind: String, e: Throwable) = runCatching { write(kind, e.stackTraceToString()) }
@@ -145,6 +190,12 @@ class CrashReports(private val context: Context) {
         }
         // The last run crashed (Java, native, a signal the app raised itself): the next start is a safe one.
         abnormalExit = infos.any { isCrash(it.reason, it.status) }
+        val own = infos.filter { it.processName == context.packageName }
+        val counted = prefs.getLong(COUNTED, last)
+        val now = System.currentTimeMillis()
+        failures = if (firstStart) 0 else own.count { isNew(it.timestamp, counted, now) && isFailure(it.reason, it.status, it.description) }
+        countedUpTo = maxOf(counted, own.maxOfOrNull { it.timestamp } ?: 0)
+        lastExitAt = own.maxOfOrNull { it.timestamp } ?: 0
         // CF-76: the app stopped from outside (forced stop, the phone's battery manager killing it).
         infos.maxByOrNull { it.timestamp }?.let { i ->
             if (isMemoryLimit(i.reason, i.description)) {
@@ -309,6 +360,21 @@ class CrashReports(private val context: Context) {
             else -> false
         }
 
+        /** A run that counts in the crashes in a row (PN-21): a crash, a freeze, or more memory than the phone allows. */
+        @RequiresApi(Build.VERSION_CODES.R)
+        fun isFailure(reason: Int, status: Int, description: String?): Boolean =
+            isCrash(reason, status) || reason == ApplicationExitInfo.REASON_ANR ||
+                reason == ApplicationExitInfo.REASON_INITIALIZATION_FAILURE || isMemoryLimit(reason, description)
+
+        /** An exit that still counts in the crashes in a row: not [counted] yet, and of the last day. */
+        internal fun isNew(at: Long, counted: Long, now: Long): Boolean = at > counted && now - at < CrashStreak.FORGOTTEN_MS
+
+        private const val COUNTED = "derniereComptee"
+        private const val JAVA_CRASH = "plantageJava"
+        private const val STREAK = "suite"
+        private const val STREAK_AT = "suiteLe"
+        private const val STREAK_VERSION = "suiteVersion"
+        private const val STREAK_ASKED = "suiteChoix"
         private const val SIGKILL = 9
         private const val SPARE = 1 shl 20
 

@@ -28,6 +28,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * I2P router with the I2P DHT and the I2P trackers, WebTorrent, and a Tribler node. A few public, legal torrents (the WebTorrent demo
  * films, Creative Commons) as bare magnets. Sampled every 30 s; the table gives the value at 1, 5,
  * 10, 20 and [minutes] minutes, then the peers of each torrent by where they came from.
+ *
+ * With MESURES_BANC=tableau, the dashboard of the single plan: the ten torrents and twenty searches of
+ * config/mesures-fixes.txt, the same before and after each step; people found, reached and found by one
+ * network only (BD-13), files found by Tribler, memory and processor.
  */
 class MesuresReseauxTest {
     data class Sample(
@@ -71,7 +75,7 @@ class MesuresReseauxTest {
             listOf(InetAddress.getByName("0.0.0.0")) + if (s.vuzeDhtIpv6) listOf(InetAddress.getByName("::")) else emptyList(),
             torrents = { e.vuzeTorrents() },
             ourValue = { e.listenPort().takeIf { it > 0 }?.let { VuzePeers.encode(it, it, vuzePort, false) } },
-            onPeers = { id, peers -> peers.forEach { p -> runCatching { e.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+            onPeers = { id, peers -> peers.forEach { p -> runCatching { e.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port, PeerOrigin.VUZE) } } },
             log = { line -> synchronized(notes) { if (notes.size < MAX_NOTES) notes += line } },
         )
         val tribler = TriblerNode(Ipv8PrivateKey.generate(), maxPeers = s.triblerMaxPeers)
@@ -272,7 +276,10 @@ class MesuresReseauxTest {
 
     @Test fun everyNetworkWithDefaults() {
         assumeTrue("banc sur le vrai réseau : seulement avec MESURES=1", System.getenv("MESURES") == "1")
-        assumeTrue("banc « reseaux » non demandé", System.getenv("MESURES_BANC") == "reseaux")
+        val dashboard = System.getenv("MESURES_BANC") == "tableau"
+        assumeTrue("banc « reseaux » ou « tableau » non demandé", dashboard || System.getenv("MESURES_BANC") == "reseaux")
+        val fixed = if (dashboard) MesuresFixes.torrents() else magnets
+        val board = StringBuilder()
         val minutes = (System.getenv("MESURES_MINUTES")?.toIntOrNull() ?: 20).coerceIn(2, 60)
         val root = Files.createTempDirectory("mesure-reseaux").toFile()
         val samples = ArrayList<Sample>()
@@ -287,30 +294,16 @@ class MesuresReseauxTest {
         try {
             // IP-6: the number of I2P tunnels can be set for a run (MESURES_I2P_TUNNELS); their length stays at its default
             val tunnels = System.getenv("MESURES_I2P_TUNNELS")?.toIntOrNull()?.coerceIn(1, 16)
-            val base = BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true)
+            // the ten fixed torrents all run at once: with five active at most, half of them would wait and count for zero
+            val active = maxOf(BtSettings().activeDownloads, fixed.size)
+            val base = BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true, activeDownloads = active)
             val settings = tunnels?.let { base.copy(i2pInboundQuantity = it, i2pOutboundQuantity = it) } ?: base
             Run(root, settings).use { r ->
                 i2pStart = r.i2pStart
-                val ids = r.start(magnets).toMutableMap()
-                val t0 = System.currentTimeMillis()
-                var searched = false
-                var i2pAdded = false
-                while (System.currentTimeMillis() < t0 + minutes * 60_000L) {
-                    Thread.sleep(30_000)
-                    val minute = (System.currentTimeMillis() - t0) / 60_000.0
-                    val x = r.sample(minute)
-                    samples += x
-                    if (!i2pAdded && (x.i2pReady || minute >= minutes / 2.0)) {
-                        i2pAdded = true
-                        r.addI2pSwarmsLater(ids)
-                    }
-                    if (!searched && minute >= minutes / 2.0) {
-                        searched = true
-                        // Tribler's remote search (Content Discovery), on a common word
-                        runCatching { r.tribler.discovery.search("ubuntu") { _, list -> hits.addAndGet(list.size) } }
-                    }
-                }
+                val ids = r.start(fixed).toMutableMap()
+                samples += watch(r, ids, minutes, hits)
                 vuzePlan = runCatching { r.probeVuzePlan() }.getOrElse { listOf("| sondage impossible | — | — | ${it.javaClass.simpleName} |") }
+                if (dashboard) board.append(dashboard(r, ids, fixed.keys, minutes))
                 synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
                 notes = synchronized(r.notes) { r.notes.toList() }
                 // at the end: i2pd's address book (which knows « postman.i2p ») has had time to fill
@@ -320,7 +313,7 @@ class MesuresReseauxTest {
         } finally {
             root.deleteRecursively()
         }
-        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + vuze(vuzePlan) + raw(samples, notes)
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + vuze(vuzePlan) + raw(samples, notes) + board
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
@@ -363,6 +356,62 @@ class MesuresReseauxTest {
         if (indexPages.isEmpty()) appendLine("| (pas lu : I2P pas prêt à temps) | — | — | — | — |")
         indexPages.forEach { appendLine(it) }
         appendLine()
+    }
+
+    /** Samples every 30 s for [minutes]; the I2P swarms once I2P is ready, a Tribler search at half time. */
+    private fun watch(r: Run, ids: MutableMap<String, String>, minutes: Int, hits: AtomicInteger): List<Sample> {
+        val samples = ArrayList<Sample>()
+        val t0 = System.currentTimeMillis()
+        var searched = false
+        var i2pAdded = false
+        while (System.currentTimeMillis() < t0 + minutes * 60_000L) {
+            Thread.sleep(30_000)
+            val minute = (System.currentTimeMillis() - t0) / 60_000.0
+            val x = r.sample(minute)
+            samples += x
+            if (!i2pAdded && (x.i2pReady || minute >= minutes / 2.0)) {
+                i2pAdded = true
+                r.addI2pSwarmsLater(ids)
+            }
+            if (!searched && minute >= minutes / 2.0) {
+                searched = true
+                // Tribler's remote search (Content Discovery), on a common word
+                runCatching { r.tribler.discovery.search("ubuntu") { _, list -> hits.addAndGet(list.size) } }
+            }
+        }
+        return samples
+    }
+
+    private fun dashboard(r: Run, ids: Map<String, String>, fixed: Set<String>, minutes: Int) = buildString {
+        val f = r.e.peerFinds
+        val memory = MesuresFixes.memoryMb()
+        val cpu = MesuresFixes.cpuSeconds()
+        val found = MesuresFixes.searches().associateWith { q ->
+            val files = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            runCatching { r.tribler.discovery.search(q) { _, list -> list.forEach { files += it.infohash.joinToString("") { b -> "%02x".format(b) } } } }
+            Thread.sleep(10_000)
+            files.size
+        }
+        appendLine()
+        appendLine("### Tableau de bord BitTorrent (${fixed.size} torrents fixes, $minutes min)")
+        appendLine()
+        appendLine("| Torrent | Pairs trouvés | Joints |")
+        appendLine("| --- | --- | --- |")
+        val sums = fixed.associateWith { f.peers(ids.getValue(it)) }
+        sums.forEach { (name, p) -> appendLine("| $name | ${p.first} | ${p.second} |") }
+        appendLine()
+        appendLine("| Réseau | Trouvés | Joints | Trouvés par lui seul | Joints par lui seul |")
+        appendLine("| --- | --- | --- | --- | --- |")
+        val byOrigin = fixed.flatMap { f.of(ids.getValue(it)) }.groupBy { it.origin }
+        byOrigin.forEach { (o, l) -> appendLine("| ${o.label} | ${l.sumOf { it.found }} | ${if (o.reachKnown) l.sumOf { it.reached } else "?"} | ${l.sumOf { it.alone }} | ${l.sumOf { it.aloneReached }} |") }
+        appendLine()
+        appendLine("Tribler, ${found.size} recherches : ${found.values.sum()} résultats (" + found.entries.joinToString { "${it.key} ${it.value}" } + ")")
+        appendLine("Mémoire : $memory Mo ; processeur : $cpu s en $minutes min")
+        MesuresFixes.note(
+            "bt_pairs_trouves" to sums.values.sumOf { it.first }, "bt_pairs_joints" to sums.values.sumOf { it.second },
+            "bt_tribler_resultats" to found.values.sum(), "bt_memoire_mo" to memory, "bt_processeur_s" to cpu,
+            *byOrigin.map { (o, l) -> "bt_seul_${o.name.lowercase()}" to l.sumOf { it.alone } }.toTypedArray(),
+        )
     }
 
     /** What explains a zero: i2pd's certificates, the raw counters of the last sample, the Vuze DHT's lines. */

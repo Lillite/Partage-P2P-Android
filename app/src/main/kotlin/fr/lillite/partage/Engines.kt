@@ -56,9 +56,13 @@ private const val KILL_NOTIFY_ID = 7950
 /** Notification « connexion à l'interface web » (CF-84). */
 private const val WEB_LOGIN_NOTIFY_ID = 7951
 
-/** Owns every network engine. One instance for the whole process. */
-class Engines(private val context: Context, val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))
+/**
+ * Owns every network engine. One instance for the whole process.
+ *
+ * [rescue] (PN-21): opened by the rescue page only to save what they hold: no background work, nothing starts.
+ */
+class Engines(private val context: Context, val prefs: Prefs, private val rescue: Boolean = false) {
+    private val scope = engineScope(rescue)
 
     /** When this process started (app/processInfo of the qBittorrent API, LE-15). */
     private val appStartedAt = System.currentTimeMillis()
@@ -336,7 +340,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
     }
 
-    val ed2k = Ed2kEngine(
+    private fun markDownloaded(files: List<Pair<String, Long>>) = ed2k.keepAsDownloaded(files)
+
+    private fun movedByRule(name: String): Boolean = ed2k.movedByRule(name)
+
+    val ed2k: Ed2kEngine = Ed2kEngine(
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
@@ -346,7 +354,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
-        extraShares = { prefs.settings.value.emule.let { e -> safShares.list(e.shareFolders, e.shareSubfolders, shareExclude()) } },
+        extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders(::movedByRule) { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
+        ownShares = { files, downloaded ->
+            // what BitTorrent downloaded into the same folder is no document put there by hand either; a torrent
+            // made on this phone from the user's own files downloaded nothing: its files count as theirs
+            val torrents = torrent.torrents.value.filter { it.downloadedTotal > 0 }.map { File(it.savePath, it.name).absolutePath }
+            val saved = files.filter { f -> torrents.any { f.path == it || f.path.startsWith(it + File.separator) } }
+            markDownloaded(saved.map { it.name to it.size }) // still known once the torrent leaves the list
+            shareGuard.downloads(files, downloaded)
+        },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
         uploadConfig = ::uploadConfig,
@@ -730,6 +746,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
     fun killSwitchReason(): String? = when {
+        rescue -> appText(R.string.prot_secours_titre) // no request leaves either
+
         prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
         // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
         automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"
@@ -1007,7 +1025,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The passage ended; true when the networks ran before it, or were asked for since. */
     @Synchronized fun releaseAfterPassage(): Boolean = (passage ?: false).also { passage = null }
 
+    /** PN-29: told each time the networks start or stop as asked. */
+    @Volatile var onRunning: (Boolean) -> Unit = {}
+
     @Synchronized fun start() {
+        if (rescue) return
         startCpuLoop()
         if (started || waitsForPassage()) return
         startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
@@ -1058,6 +1080,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     BackgroundErrors.guarded("eMule", "filtre IP et pays") { if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } } }
             }
             started = true
+            onRunning(true)
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
             // the call made before the engines started found started = false and did nothing:
@@ -1550,6 +1573,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         Journal.i("Réseaux", "Arrêt de tous les réseaux")
         started = false
+        onRunning(false)
         autoPortJob?.cancel()
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
@@ -1895,7 +1919,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 val cryptoOnly = btSettings().encryption == fr.lillite.partage.bittorrent.Encryption.REQUIRED
                 if (tcp > 0) fr.lillite.partage.bittorrent.vuze.VuzePeers.encode(tcp, tcp, port, cryptoOnly) else null
             },
-            onPeers = { id, peers -> peers.forEach { p -> runCatching { torrent.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+            onPeers = { id, peers -> peers.forEach { p -> runCatching { torrent.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port, fr.lillite.partage.bittorrent.PeerOrigin.VUZE) } } },
             prepare = ::bindToChosenNetwork,
             log = { Journal.i("BitTorrent", it) },
         )
@@ -3942,7 +3966,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Server use for the current network, from the eMule settings. */
     val safShares = SafShares(context)
 
-    private fun shareExclude(): List<String> =
+    /** CM-3: holds the personal documents of the shared folders back, and says what is shared or held. */
+    val shareGuard = fr.lillite.partage.files.ShareGuard { place ->
+        val e = prefs.settings.value.emule
+        fr.lillite.partage.files.ShareGuard.choiceOf(place, e.shareHeld, e.shareWhole)
+    }
+
+    internal fun shareExclude(): List<String> =
         fr.lillite.partage.ed2k.ShareScan.DEFAULT_EXCLUDE + prefs.settings.value.emule.shareExclude
 
     /** Upload settings for the current link: limits and upload itself differ on mobile data. */
@@ -4266,3 +4296,7 @@ private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ig
 
 /** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
 private val NOT_TORZNAB = setOf("rss", "peertube", "page")
+
+/** Where the engines' background work runs; ended from the start in [rescue] (PN-21): whatever is launched there does nothing. */
+internal fun engineScope(rescue: Boolean): CoroutineScope =
+    CoroutineScope(SupervisorJob().also { if (rescue) it.cancel() } + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))

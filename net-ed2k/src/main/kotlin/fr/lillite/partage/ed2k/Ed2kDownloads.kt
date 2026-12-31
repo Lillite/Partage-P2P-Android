@@ -322,6 +322,9 @@ internal class DownloadStore(private val dir: File) {
             java.io.FileOutputStream(historyFile, true).use { it.write((start + historyLine(e)).toByteArray()); it.fd.sync() }
         }.onFailure { Journal.w("eMule", "Enregistrement dans l'historique impossible", it) }.isSuccess
 
+    /** CM-3: see [DownloadMarks]. */
+    val marks = DownloadMarks(dir)
+
     fun rewriteHistory(list: List<HistoryEntry>) {
         runCatching { historyFile.writeTextAtomically(list.joinToString("") { historyLine(it) }) }
             .onFailure { Journal.w("eMule", "Enregistrement de l'historique impossible", it) }

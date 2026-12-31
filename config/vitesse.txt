@@ -27,3 +27,14 @@ vt_bt_mobiles_mio_s            | 19.5 | + | 15
 vt_bt_mobiles_moyenne_mio_s    | 8.1  | + | 15
 vt_bt_utp_perte_moyenne_mio_s  | 1.5  | + | 35
 vt_bt_chiffre_part_du_clair    | 50   | + | 30
+
+# eMule (BancVitesseEmuleTest) : débit du premier bloc demandé au dernier reçu ; « _en_double_pct » :
+# blocs envoyés plus d'une fois.
+vt_ed2k_lointaine_moyenne_mio_s      | 5    | + | 20
+vt_ed2k_rapides_moyenne_mio_s        | 35   | + | 25
+vt_ed2k_petits_tampons_moyenne_mio_s | 2.7  | + | 25
+vt_ed2k_egales_moyenne_mio_s         | 8.9  | + | 15
+vt_ed2k_egales_en_double_pct         | 1    | - | 100
+vt_ed2k_melange_moyenne_mio_s        | 9.3  | + | 15
+vt_ed2k_melange_en_double_pct        | 4.5  | - | 100
+vt_ed2k_compresse_moyenne_mio_s      | 8.3  | + | 15

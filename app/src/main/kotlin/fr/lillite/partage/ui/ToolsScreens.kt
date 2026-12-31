@@ -230,6 +230,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             }
         }
 
+        CreatePrivacyWarning(remember(kept) { kept.map { it.first } }) { excluded = excluded + it }
         Text(appText(R.string.outils_ecran_version), style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TorrentVersion.entries.forEach { v -> FilterChip(v == version, { version = v }, { Text(v.label.substringBefore(" (")) }) }

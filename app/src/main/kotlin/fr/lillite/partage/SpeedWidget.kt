@@ -17,7 +17,7 @@ class SpeedWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_TOGGLE) {
+        if (intent.action == ACTION_TOGGLE && !Rescue.active(context)) {
             val e = (context.applicationContext as PartageApp).engines
             if (!e.started) TransferService.start(context)
             val app = context.applicationContext as PartageApp
@@ -58,7 +58,7 @@ class SpeedWidget : AppWidgetProvider() {
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SpeedWidget::class.java))
-            if (ids.isEmpty()) return
+            if (ids.isEmpty() || Rescue.active(context)) return
             val e = (context.applicationContext as PartageApp).engines
             val list = e.torrent.torrents.value
             val mule = if (e.started) e.ed2k.transfers.value else emptyList()
