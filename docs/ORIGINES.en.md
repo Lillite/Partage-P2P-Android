@@ -60,6 +60,8 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 
 | Family | Source requirements document or inventory |
 |---|---|
+| AE | "Improving eMule further", AE-1 and AE-6 |
+| BD | Networks dashboard, BD-8 and BD-13 |
 | ED | Original eMule requirements document (eD2k + Kad), ED-01 to ED-78 and non-functional requirements |
 | MOD | Inventory of eMule mods (MOD numbering created for ORIGINES.md, in inventory order) |
 | SE | eMule / eD2k / Kad sources (servers, nodes.dat, filters) |
@@ -84,7 +86,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | PR | Features shipped by a pull request without a numbered requirements document |
 | VF | "View a user's files and the Partage P2P directory", VF-1 to VF-27 |
 | VP | "VPN and general cut-off", VP-1 to VP-8 |
-| VT | "Download speed at its best", VT-M1 to VT-M4 |
+| VT | "Download speed at its best", VT-M1 to VT-M5 |
 
 The counts per family (done, in progress, planned, other) and the total are never written by hand: the `verifier-origines` check computes them from the Status column on every pull request and every merge, and shows them in the summary of its run ([latest runs on main](https://github.com/Lillite/Partage-P2P-Android/actions/workflows/origines.yml?query=branch%3Amain)). Locally: `python3 .github/scripts/verifier-origines.py --resume`. A hand-written total caused a conflict between every pull request that added a feature.
 

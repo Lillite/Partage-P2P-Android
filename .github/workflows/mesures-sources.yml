@@ -21,6 +21,9 @@ name: Mesures des sources (banc RS)
 # sans les trackers WSS du catalogue (A) puis avec (B), téléchargement tenu à 32 Kio/s par torrent.
 # Seulement à la main (banc rs28) ou sur sa PR, jamais dans « tout » : une heure de plus dépasserait
 # les 300 min du job dht.
+# Tableau de bord du plan (banc tableau, à la main) : les 10 torrents, les fichiers eMule et les 20 recherches de
+# config/mesures-fixes.txt, toujours les mêmes, relevés avant et après chaque étape : personnes trouvées et
+# jointes, apport propre de chaque réseau, mémoire et processeur.
 # Charge minimale : un seul nœud DHT à la fois, rythme normal d'un client. Chaque semaine et à la main.
 on:
   schedule:
@@ -40,7 +43,7 @@ on:
         required: false
         default: 'tout'
         type: choice
-        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92, reseaux]
+        options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92, reseaux, tableau]
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -116,7 +119,7 @@ jobs:
     # À la main : « tout », « lot3 » ou « lot15 » ; sur une PR : seulement celles des lots 3 et 15 (jusqu'à deux heures).
     if: >-
       ((github.event_name == 'schedule') ||
-      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot3' || github.event.inputs.banc == 'lot15')) ||
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.banc == 'tout' || github.event.inputs.banc == 'lot3' || github.event.inputs.banc == 'lot15' || github.event.inputs.banc == 'tableau')) ||
       (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot15') || startsWith(github.head_ref, 'claude/rs-lot3-'))))
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
@@ -133,7 +136,7 @@ jobs:
         with:
           cache-read-only: true
       - name: Banc Flux eMule (RS-73 à RS-83)
-        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot3')) }}
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot15')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot3' && github.event.inputs.banc != 'tableau')) }}
         env:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
@@ -147,12 +150,21 @@ jobs:
         if: always()
         run: cat net-ed2k/build/mesures/rs-emule.md net-ed2k/build/mesures/rs-emule.json 2>/dev/null || echo "aucun résultat"
       - name: Banc recherches eMule (RS-1 à RS-7, RS-34)
-        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot3-')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot15')) }}
+        if: ${{ !cancelled() && ((github.event_name == 'pull_request' && startsWith(github.head_ref, 'claude/rs-lot3-')) || (github.event_name != 'pull_request' && github.event.inputs.banc != 'lot15' && github.event.inputs.banc != 'tableau')) }}
         env:
           MESURES: '1'
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           MESURES_BANC: lot3
         run: ./gradlew :net-ed2k:testDebugUnitTest --tests '*MesuresRechercheEmuleTest*' --rerun --no-build-cache
+      - name: Tableau de bord eMule
+        if: ${{ !cancelled() && github.event.inputs.banc == 'tableau' }}
+        env:
+          MESURES: '1'
+          MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
+          MESURES_BANC: tableau
+        run: |
+          ./gradlew :net-ed2k:testDebugUnitTest --tests '*MesuresTableauEmuleTest*' --rerun --no-build-cache
+          cat net-ed2k/build/mesures/tableau-emule.md
       - name: Tableau du banc des recherches
         if: always()
         run: cat net-ed2k/build/mesures/rs-recherche-emule.md net-ed2k/build/mesures/rs-recherche-emule.json 2>/dev/null || echo "aucun résultat"
