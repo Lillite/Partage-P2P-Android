@@ -170,7 +170,7 @@ class MesuresReseauxTest {
         }
 
         /**
-         * Plan Vuze (BD-1 to BD-3): why the Vuze DHT stays at 0 contacts. BiglyBT's seeds asked on the
+         * Plan Vuze: why the Vuze DHT stays at 0 contacts. BiglyBT's seeds asked on the
          * Vuze network (0) and on BiglyBT's own (4), at our version (54) and BiglyBT's (55), then the
          * BiglyBT and Vuze peers of the swarms pinged on their port, as BiglyBT itself fills its table.
          * Only pings: one each, nothing announced. Lines for the report.
@@ -327,7 +327,7 @@ class MesuresReseauxTest {
     }
 
     private fun vuze(lines: List<String>) = buildString {
-        appendLine("### Plan Vuze (BD-1 à BD-3) : qui répond")
+        appendLine("### Plan Vuze : qui répond")
         appendLine()
         appendLine("| Contact | Réseau | Version | Résultat |")
         appendLine("| --- | --- | --- | --- |")

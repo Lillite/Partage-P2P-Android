@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * - IP-3: info-hashes heard on the I2P DHT (announced to us, or asked of us) join the same queue.
  * - Their metadata is read from their I2P swarms (a magnet with the I2P trackers, which makes it an
  *   I2P torrent for libtorrent), and kept in an index of its own ([index]), so a search shows what
- *   I2P alone brought (BD-12).
+ *   I2P alone brought.
  * - IP-4: each such read connects to I2P peers, whose « port » message gives the I2P DHT its
  *   first nodes, as i2psnark's announce to its backup tracker does.
  *
@@ -271,7 +271,7 @@ class I2pCatalogue(
 
 /**
  * IP-1: the I2P catalogue as a search source of its own (« Catalogue I2P »), so a search shows what
- * I2P alone brings (BD-12). Each result's magnet carries the I2P trackers: it downloads over I2P.
+ * I2P alone brings. Each result's magnet carries the I2P trackers: it downloads over I2P.
  */
 class I2pCatalogueSource(private val catalogue: I2pCatalogue) : fr.lillite.partage.core.PagedSearchSource {
     override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.LOCAL_MS
