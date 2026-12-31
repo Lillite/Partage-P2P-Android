@@ -553,8 +553,10 @@ public class Session extends Thread {
             while(!aborted && !interrupted()) {
                 int channelCount = selector.select(throttled.isEmpty() && waitingBuffer.isEmpty() ? 1000 : 50);
                 Time.updateCachedTime();
-                refillDownload();
                 try {
+                    // before anything is read: the buffers just written to disk are free again
+                    completeDiskTasks();
+                    refillDownload();
                     on_tick(ErrorCode.NO_ERROR, channelCount);
                 } catch(RuntimeException e) {
                     // une erreur inattendue ne doit pas arrêter le thread Session
@@ -1643,7 +1645,17 @@ public class Session extends Thread {
      */
     public void submitDiskTask(TransferCallable<AsyncOperationResult> task) {
         assert task.getTransfer() != null;
-        aioFutures.add(diskIOService.submit(task));
+        // VT-E1: the session wakes up as soon as the task is done. Its result (and its buffer) used to
+        // wait for the next second, which held all of eMule to one pool of buffers per second.
+        FutureTask<AsyncOperationResult> f = new FutureTask<AsyncOperationResult>(task) {
+            @Override
+            protected void done() {
+                Selector s = selector;
+                if (s != null) s.wakeup();
+            }
+        };
+        diskIOService.execute(f);
+        aioFutures.add(f);
         aioOrigins.add(task.getTransfer());
         assert aioFutures.size() == aioOrigins.size();
     }
@@ -1663,6 +1675,10 @@ public class Session extends Thread {
                 fItr.remove();
             }
         }
+    }
+
+    private synchronized void completeDiskTasks() {
+        if (!aioFutures.isEmpty()) processDiskTasks();
     }
 
     private void processDiskTasks() {
