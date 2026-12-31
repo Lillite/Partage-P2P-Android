@@ -19,8 +19,14 @@ class Ed2kCatalogSource(private val catalog: () -> Ed2kCatalog?) : fr.lillite.pa
     override val network = NetworkId.KAD
 
     override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
-        val c = catalog()
-        if (c == null || Ed2kEngine.hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
+        val c = catalog() ?: return fr.lillite.partage.core.SearchPager { false }
+        // a search by hash or by link: the file itself, if the catalogue has it
+        Ed2kEngine.hashTarget(query.text)?.let { target ->
+            return fr.lillite.partage.core.SearchPager { emit ->
+                kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { c.byMd4(target.md4) }.getOrNull() }?.let { emit(hitOf(it)) }
+                false
+            }
+        }
         return fr.lillite.partage.core.NumberedPager { page ->
             kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { c.search(query.plainText, PAGE, page * PAGE) }.getOrDefault(emptyList()) }.map(::hitOf)
         }
@@ -35,7 +41,8 @@ class Ed2kCatalogSource(private val catalog: () -> Ed2kCatalog?) : fr.lillite.pa
             val name = Links.safeName(e.name)
             return SearchHit(
                 title = name, size = e.size, link = Links.ed2kLink(name, e.size, e.md4, e.aich, emptyList(), e.sources),
-                network = NetworkId.KAD, origin = NAME, id = ContentId.Ed2kHash(e.md4), sources = e.sources.size,
+                // the sources a list names are old addresses, never checked: not counted as sources
+                network = NetworkId.KAD, origin = NAME, id = ContentId.Ed2kHash(e.md4),
             )
         }
     }

@@ -121,8 +121,14 @@
     <string name="catalogue_emule_aide">Import an eMule collection (.emulecollection) or a list of ed2k links (a text file, a saved page): its files can then be searched from the eMule tab, even offline, and downloaded in one gesture, with the sources the list gives. A file from several lists shows once. Known fakes keep their badge.</string>
     <string name="catalogue_emule_importer">Import a collection or a list</string>
     <string name="catalogue_emule_illisible">The eMule catalogue cannot be opened on this phone</string>
-    <string name="catalogue_emule_fini">%1$d files added to the eMule catalogue, %2$d already known completed, %3$d unreadable lines left aside</string>
-    <string name="catalogue_emule_retirer_texte">The files only this list gave leave the eMule catalogue; those another list gives stay. Nothing is removed from the downloads.</string>
+    <string name="catalogue_emule_fini">eMule catalogue: new files %1$d, already there and completed %2$d, unreadable links left aside %3$d.</string>
+    <string name="catalogue_emule_cours">eMule catalogue: links read %1$d</string>
+    <string name="catalogue_emule_illisible_fichier">This file cannot be opened</string>
+    <string name="catalogue_emule_retirer_texte">The files only this list gave leave the eMule catalogue; those another list gives stay, with the name, AICH and sources already gathered. Nothing is removed from the downloads. The catalogue is not in the app\'s backup: keep your collections and lists to import them again.</string>
+    <plurals name="catalogue_emule_retire">
+        <item quantity="one">List “%1$s” removed: %2$d file taken out of the eMule catalogue</item>
+        <item quantity="other">List “%1$s” removed: %2$d files taken out of the eMule catalogue</item>
+    </plurals>
     <plurals name="catalogue_emule_fichiers">
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>

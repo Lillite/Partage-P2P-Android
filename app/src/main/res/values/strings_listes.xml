@@ -126,8 +126,15 @@
     <string name="catalogue_emule_aide">Importez une collection eMule (.emulecollection) ou une liste de liens ed2k (un fichier texte, une page enregistrée) : ses fichiers se cherchent ensuite dans l\'onglet eMule, même hors ligne, et se téléchargent en un geste, avec les sources que donne la liste. Un même fichier de plusieurs listes n\'apparaît qu\'une fois. Les faux connus gardent leur pastille.</string>
     <string name="catalogue_emule_importer">Importer une collection ou une liste</string>
     <string name="catalogue_emule_illisible">Le catalogue eMule ne s\'ouvre pas sur ce téléphone</string>
-    <string name="catalogue_emule_fini">%1$d fichiers ajoutés au catalogue eMule, %2$d déjà connus complétés, %3$d lignes illisibles laissées de côté</string>
-    <string name="catalogue_emule_retirer_texte">Les fichiers que seule cette liste donnait sortent du catalogue eMule ; ceux qu\'une autre liste donne restent. Rien n\'est retiré des téléchargements.</string>
+    <string name="catalogue_emule_fini">Catalogue eMule : nouveaux fichiers %1$d, déjà présents et complétés %2$d, liens illisibles laissés de côté %3$d.</string>
+    <string name="catalogue_emule_cours">Catalogue eMule : liens lus %1$d</string>
+    <string name="catalogue_emule_illisible_fichier">Ce fichier ne s\'ouvre pas</string>
+    <string name="catalogue_emule_retirer_texte">Les fichiers que seule cette liste donnait sortent du catalogue eMule ; ceux qu\'une autre liste donne restent, avec le nom, l\'AICH et les sources déjà réunis. Rien n\'est retiré des téléchargements. Le catalogue n\'entre pas dans la sauvegarde de l\'appli : gardez vos collections et listes pour l\'importer de nouveau.</string>
+    <plurals name="catalogue_emule_retire">
+        <item quantity="one">Liste « %1$s » retirée : %2$d fichier enlevé du catalogue eMule</item>
+        <item quantity="many">Liste « %1$s » retirée : %2$d fichiers enlevés du catalogue eMule</item>
+        <item quantity="other">Liste « %1$s » retirée : %2$d fichiers enlevés du catalogue eMule</item>
+    </plurals>
     <plurals name="catalogue_emule_fichiers">
         <item quantity="one">%1$d fichier</item>
         <item quantity="many">%1$d fichiers</item>

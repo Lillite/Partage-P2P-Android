@@ -2779,7 +2779,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
-        if (query != null && Ed2kEngine.hashTarget(text) != null) return if (s.ed2k && s.kad) listOf(ed2k.hashSearch) else emptyList()
+        // RS-105: the catalogue answers a search by hash too, offline
+        if (query != null && Ed2kEngine.hashTarget(text) != null) {
+            return (if (s.ed2k && s.kad) listOf(ed2k.hashSearch) else emptyList()) + listOfNotNull(ed2kCatalogSearch.takeIf { emule })
+        }
         if (query != null && Ed2kEngine.isRelated(text)) {
             return if (!s.ed2k) emptyList() else listOfNotNull(ed2k.serverSearch, ed2k.globalSearch.takeIf { s.emule.globalSearch || mode == "global" })
         }
@@ -2792,7 +2795,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             if ((mode == "all" || mode == "kad") && s.emule.localIndex) list += ed2k.localIndexSearch
         }
         // RS-105: the catalogue answers offline too, whatever network is on
-        if (emule && (mode == "all" || mode == "kad")) list += ed2kCatalogSearch
+        if (emule) list += ed2kCatalogSearch
         if (bittorrent || i2p) {
             val web = mutableListOf<Pair<SearchSource, Boolean>>()
             searchWebSources(s, bittorrent, web)

@@ -109,4 +109,13 @@ class Ed2kCatalogTest {
         catalog = Ed2kCatalog.open(File(dir, "c.db"))!!
         assertEquals(1, catalog.search("toujours", 10).size)
     }
+
+    @Test fun rs105AFileIsFoundByItsHashAndAListOfBadLinesMakesNoEmptyList() {
+        catalog.importAll("Bonne", sequenceOf(Ed2kCatalogEntry(md4(4), "Par empreinte.avi", 10)))
+        assertEquals("Par empreinte.avi", catalog.byMd4(md4(4).uppercase())?.name)
+        assertNull(catalog.byMd4(md4(5)))
+        val r = catalog.importAll("Mauvaise", sequenceOf(Ed2kCatalogEntry("x", "y", 1)))
+        assertEquals(1, r.unreadable)
+        assertEquals(listOf("Bonne"), catalog.origins().map { it.name })
+    }
 }

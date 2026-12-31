@@ -47,7 +47,8 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
             synchronized(lock) {
                 db.execSQL("BEGIN")
                 try {
-                    val list = CatalogSql.originId(db, origin, now)
+                    // the list is made at its first valid file (a file of nothing but bad lines makes no empty list)
+                    var list: Long? = null
                     for (e in chunk) {
                         read++
                         val clean = valid(e)
@@ -55,7 +56,8 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
                             bad++
                             continue
                         }
-                        if (put(clean, list, now)) added++ else merged++
+                        val id = list ?: CatalogSql.originId(db, origin, now).also { list = it }
+                        if (put(clean, id, now)) added++ else merged++
                     }
                     db.execSQL("COMMIT")
                 } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
@@ -89,6 +91,18 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
         }
     }
 
+    /** The file [md4] if the catalogue has it (a search by hash or by link, offline too). */
+    fun byMd4(md4: String): Ed2kCatalogEntry? = synchronized(lock) {
+        db.prepare("SELECT md4, name, size, aich, sources FROM files WHERE md4 = ?").use { st ->
+            st.bindText(1, md4.lowercase())
+            if (!st.step()) return@synchronized null
+            Ed2kCatalogEntry(
+                st.getText(0), st.getText(1), st.getLong(2), if (st.isNull(3)) null else st.getText(3),
+                if (st.isNull(4)) emptyList() else st.getText(4).split(',').filter { it.isNotEmpty() },
+            )
+        }
+    }
+
     /** The lists imported, by name. */
     fun origins(): List<Origin> = synchronized(lock) {
         db.prepare("SELECT o.name, (SELECT count(*) FROM file_origins x WHERE x.origin = o.id), o.last FROM origins o ORDER BY o.name").use { st ->
@@ -108,7 +122,11 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
         }
     }
 
-    /** The list [name] removed, and every file no other list gives; how many files went. */
+    /**
+     * The list [name] removed, and every file no other list gives; how many files went. One
+     * transaction under the lock: a search waits meanwhile (on its own thread, never the screen's).
+     * A file another list gives keeps the name, AICH and sources merged in, whichever list gave them.
+     */
     fun removeOrigin(name: String): Int = synchronized(lock) {
         val id = db.prepare("SELECT id FROM origins WHERE name = ?").use { st ->
             st.bindText(1, name)

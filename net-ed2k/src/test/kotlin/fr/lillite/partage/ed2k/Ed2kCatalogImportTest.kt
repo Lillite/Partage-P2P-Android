@@ -46,6 +46,26 @@ class Ed2kCatalogImportTest {
         assertEquals(2, tally.unreadable)
     }
 
+    @Test fun rs105TheAppsOwnFullLinksKeepTheirSourcesAndACutLinkTakesNothingNext() {
+        val p = "${md4(10)}:${md4(11)}"
+        val full = Links.ed2kLink("Complet.mkv", 20_000_000, md4(12), null, listOf(md4(10), md4(11)), listOf("1.2.3.4:4662"), listOf("[2001:db8::1]:4662"))
+        // a link cut short (no « |/ ») before a good one on the same line
+        val text = "ed2k://|file|Coupé.avi|1000|${md4(13)} puis $full\nfin p=$p"
+        val tally = Ed2kCatalogImport.Tally()
+        val rows = Ed2kCatalogImport.rows(text.byteInputStream(), tally).toList()
+        assertEquals(listOf(md4(12)), rows.map { it.md4 })
+        assertEquals(listOf("1.2.3.4:4662"), rows[0].sources)
+    }
+
+    @Test fun rs105APageOnOneHugeLineIsReadInPiecesWithoutLosingALink() {
+        val n = 40_000
+        val text = (1..n).joinToString(" ") { "<a href=\"ed2k://|file|Episode $it.mkv|${1_000 + it}|${md4(it)}|/\">x</a>" }
+        // more than 1 MB on one line: every link read once
+        val rows = Ed2kCatalogImport.rows(text.byteInputStream()).toList()
+        assertEquals(n, rows.size)
+        assertEquals(n, rows.map { it.md4 }.toSet().size)
+    }
+
     @Test fun rs105AVeryLongListIsReadLineByLine() {
         val n = 60_000
         val text = (1..n).joinToString("\n") { "ed2k://|file|Episode $it.mkv|${1_000 + it}|${md4(it)}|/" }
@@ -60,5 +80,7 @@ class Ed2kCatalogImportTest {
         assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", back.aichRoot)
         assertEquals(listOf("1.2.3.4" to 4662), back.sources)
         assertEquals(Ed2kCatalogSource.NAME, hit.origin)
+        // old addresses, never checked: not shown as sources
+        assertEquals(0, hit.sources)
     }
 }
