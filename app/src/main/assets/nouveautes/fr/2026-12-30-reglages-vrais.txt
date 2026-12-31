@@ -1,0 +1,5 @@
+## 2026-12-30
+# Réglages appliqués tels qu'affichés
+- BitTorrent : les limites de débit acceptent plus de 9,5 Mio/s, jusqu'à 2 Gio/s, et les seuils de lenteur jusqu'à 100 000 Kio/s
+- BitTorrent : « Pairs contactés au démarrage » et « File d'écriture » s'arrêtent à ce que le moteur peut appliquer
+- eMule : « Nouvelles connexions » et « Connexions semi-ouvertes » s'appliquent jusqu'au maximum affiché

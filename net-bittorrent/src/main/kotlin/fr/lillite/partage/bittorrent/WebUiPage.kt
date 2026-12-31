@@ -138,9 +138,7 @@ internal object WebUiPage {
             is SettingItem.Number -> {
                 val v = requireNotNull(value.trim().toIntOrNull()) { "Nombre attendu" }
                 // the bounds are in stored units, the form in shown ones (Kio/s for a rate)
-                val stored = v.toLong() * item.scale
-                require(stored in item.min.toLong()..item.max.toLong()) { "Valeur de ${item.min / item.scale} à ${item.max / item.scale}" }
-                item.set(s, stored.toInt())
+                item.set(s, requireNotNull(item.stored(v.toLong())) { "Valeur de ${item.min / item.scale} à ${item.max / item.scale}" })
             }
 
             is SettingItem.Choice -> item.set(s, requireNotNull(value.toIntOrNull()?.takeIf { it in item.options.indices }) { "Choix inconnu" })

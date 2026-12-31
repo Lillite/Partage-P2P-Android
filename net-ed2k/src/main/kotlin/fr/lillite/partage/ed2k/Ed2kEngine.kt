@@ -155,6 +155,12 @@ data class Ed2kOptions(
 ) {
     /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
     val udpPort: Int get() = tcpPort + 4
+
+    companion object {
+        /** ED-83: the highest values the engine takes; the settings screens offer no more. */
+        const val MAX_CONNECTIONS_PER_SECOND = 200
+        const val MAX_HALF_OPEN = 1_000
+    }
 }
 
 /**
@@ -480,8 +486,8 @@ class Ed2kEngine(
         val o = options
         s.configure {
             it.sessionConnectionsLimit = conns.coerceAtLeast(5)
-            it.maxConnectionsPerSecond = o.connectionsPerSecond.coerceIn(1, 100)
-            it.maxHalfOpen = o.halfOpen.coerceIn(1, 500)
+            it.maxConnectionsPerSecond = o.connectionsPerSecond.coerceIn(1, Ed2kOptions.MAX_CONNECTIONS_PER_SECOND)
+            it.maxHalfOpen = o.halfOpen.coerceIn(1, Ed2kOptions.MAX_HALF_OPEN)
             it.connectTimeout = o.connectTimeout.coerceIn(5, 120)
             it.peerConnectionTimeout = o.idleTimeout.coerceIn(10, 600)
             it.serverSourcesMinutes = o.serverSourcesMinutes

@@ -94,7 +94,7 @@ class EverySettingActsTest {
 
     private fun changed(item: SettingItem, base: BtSettings): BtSettings = when (item) {
         is SettingItem.Bool -> item.set(base, !item.get(base))
-        is SettingItem.Number -> item.set(base, if (item.get(base) == item.max) item.min else (item.get(base) + item.max) / 2)
+        is SettingItem.Number -> item.set(base, if (item.get(base) == item.max) item.min else ((item.get(base).toLong() + item.max) / 2).toInt())
         is SettingItem.Choice -> item.set(base, (item.get(base) + 1) % item.options.size)
         is SettingItem.Text -> item.set(base, "10.1.2.3:4567")
     }
