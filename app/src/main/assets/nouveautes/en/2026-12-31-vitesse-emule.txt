@@ -1,0 +1,6 @@
+## 2026-12-31
+# eMule: much faster downloads
+- eMule downloads are no longer held to about 35 MiB/s: the app now keeps up with the line and the sources
+- A fast but distant source gives more than twice as much
+- A block cut off on its way resumes where it stopped, and the end of a file no longer waits for a silent source
+- Far less data received twice on large files

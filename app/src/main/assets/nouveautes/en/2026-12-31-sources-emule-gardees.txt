@@ -1,0 +1,3 @@
+## 2026-12-31
+# eMule: sources are really found again after a restart
+- A source that had answered during the session was never saved: after a restart, the app started from nothing. It is now kept for 7 days and contacted again as soon as the app opens

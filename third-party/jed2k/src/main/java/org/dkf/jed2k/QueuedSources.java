@@ -118,17 +118,27 @@ public class QueuedSources {
         e.tries = 0;
         e.waiting = false;
         e.nextReask = now + reaskAfter();
-        e.peer = c.getPeer();
+        e.peer = t.listedPeer(c);
         // no new TCP connection before the next reask
-        if (e.peer != null) {
-            e.peer.setNextConnection(now + REASK + Time.minutes(1));
-            e.peer.queueRank = rank;
-            e.peer.queueFull = false;
+        noConnectionYet(e);
+        for (Peer p : new Peer[]{e.peer, c.getPeer()}) {
+            if (p == null) continue;
+            p.queueRank = rank;
+            p.queueFull = false;
         }
         boolean keep = !session.isReachable() && (e.kept == c || keptCount() < MAX_KEPT);
         e.kept = keep ? c : null;
         log.debug("[queue] {} rank {} for {}{}", e.endpoint, rank, t.getHash(), keep ? " (connection kept)" : "");
         return keep ? KEPT : QUEUED;
+    }
+
+    /**
+     * The source just told us where we stand: no TCP connection before the next reask. An answer over UDP
+     * left the date of the last one, so the source was asked again over TCP within a minute (VT-E20).
+     * Not before every UDP try either: {@link #tick} allows it as soon as they all failed.
+     */
+    private static void noConnectionYet(Entry e) {
+        if (e.peer != null) e.peer.setNextConnection(e.nextReask + UDP_TRIES * UDP_WAIT + Time.minutes(1));
     }
 
     private int keptCount() {
@@ -248,17 +258,19 @@ public class QueuedSources {
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
+                noConnectionYet(e);
                 e.lastAck = now;
                 e.acks++;
-                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
+                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.answers(); }
                 log.debug("[queue] {} reask ack, rank {}", from, e.rank);
                 return true;
             }
             case OP_QUEUEFULL:
-                if (e.peer != null) e.peer.queueFull = true;
+                if (e.peer != null) { e.peer.queueFull = true; e.peer.answers(); }
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
+                noConnectionYet(e);
                 return true;
             case OP_FILENOTFOUND:
                 entries.remove(e.userHash);

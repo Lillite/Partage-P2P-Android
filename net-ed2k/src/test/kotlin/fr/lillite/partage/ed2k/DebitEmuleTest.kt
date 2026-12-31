@@ -114,6 +114,26 @@ class DebitEmuleTest {
         assertEquals("0", counted)
     }
 
+    /** ED-90: a source that answered is known again after a restart, with the date of its answer. */
+    @Test fun aSourceThatAnsweredIsKeptForTheNextRun() {
+        val f = ContenuFactice(6 * BLOCK)
+        val s = source(f, 1, blocks = 1)
+        val before = System.currentTimeMillis()
+        val e = engine(32)
+        add(e, f, listOf(s))
+        waitFor("bloc demandé", 20_000) { s.asked.isNotEmpty() }
+        e.close()
+        engines.clear()
+        s.close()
+        val again = engine(32)
+        waitFor("source retrouvée", 20_000) { again.sources(f.hex).isNotEmpty() }
+        val known = again.sources(f.hex).single()
+        assertEquals(s.port, known.port)
+        assertEquals(listOf(SourceOrigin.SAVED), known.origins)
+        assertEquals("rien répondu depuis le redémarrage", false, known.reached)
+        assertTrue("dernière réponse : ${known.lastSeen}", known.lastSeen in before - 2_000..System.currentTimeMillis())
+    }
+
     @Test fun aFarSourceIsNotLeftIdle() {
         val f = ContenuFactice(32 * BLOCK)
         val s = source(f, 1, delayMs = 300, rate = 1 shl 20)

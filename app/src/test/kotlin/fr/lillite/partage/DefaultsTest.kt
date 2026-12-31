@@ -127,11 +127,15 @@ class SavedSettingsOfBuild296Test {
         val mobile = migrate(saved).bt!!.withProfile(BtProfile.MOBILE_DATA)
         assertEquals(BtSettings.MOBILE_CONNECTIONS, mobile.connectionsLimit)
         assertEquals(BtSettings.MOBILE_CONNECTIONS_PER_TORRENT, mobile.connectionsPerTorrent)
+        // OPT-17: peers called and still silent take a carrier port too, so no burst and none on top.
+        assertEquals(mobile.connectionsPerSecond, mobile.connectBurstPerSecond)
+        assertEquals(0, mobile.unansweredPerTorrent)
         assertEquals(
             max.copy(profile = BtProfile.MOBILE_DATA),
             BtSettings.preset(BtProfile.MOBILE_DATA).copy(
                 connectionsLimit = max.connectionsLimit, connectionsPerTorrent = max.connectionsPerTorrent,
                 torrentConnectBoost = max.torrentConnectBoost,
+                connectBurstPerSecond = max.connectBurstPerSecond, unansweredPerTorrent = max.unansweredPerTorrent,
             ),
         )
         assertEquals(max.uploadSlots, mobile.uploadSlots)

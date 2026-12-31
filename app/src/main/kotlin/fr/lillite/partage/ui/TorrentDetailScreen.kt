@@ -290,6 +290,7 @@ private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = 
             Line(appText(R.string.bt_torrentdetailscreen_taille_voulue), appText(R.string.bt_torrentdetailscreen_total, Format.size(t.wantedDone), Format.size(t.totalWanted), Format.size(t.totalSize)))
             Line(appText(R.string.bt_btstatstab_debits), "↓ ${Format.rate(t.downRate)} · ↑ ${Format.rate(t.upRate)}")
             Line(appText(R.string.bt_torrentdetailscreen_temps_restant), if (t.progress >= 1f) appText(R.string.bt_torrentdetailscreen_termine) else Format.eta(t.etaSeconds))
+            d.brake?.let { Line(appText(R.string.bt_torrentdetailscreen_ce_qui_freine), it.text) }
             Line(appText(R.string.bt_btstatstab_pairs_connectes), appText(R.string.bt_torrentdetailscreen_dont_complets, t.peers, t.seeds))
             // RS-28: how many of them came from browsers (WebRTC)
             WebTorrentShare.of(d.peers.map { it.connection }).let { w ->

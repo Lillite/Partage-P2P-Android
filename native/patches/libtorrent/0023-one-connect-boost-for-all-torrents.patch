@@ -1,0 +1,50 @@
+diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
+index 32def10..52c9d40 100644
+--- a/include/libtorrent/aux_/session_impl.hpp
++++ b/include/libtorrent/aux_/session_impl.hpp
+@@ -839,6 +839,8 @@ namespace aux {
+ 				m_stats_counters.inc_stats_counter(counters::boost_connection_attempts);
+ 			}
+ 
++			int boost_connections() const override { return m_boost_connections; }
++
+ 			bool may_ping_peer_for_dht() override;
+ 
+ 			// the settings for the client
+diff --git a/include/libtorrent/aux_/session_interface.hpp b/include/libtorrent/aux_/session_interface.hpp
+index 1bebece..0b6dfc3 100644
+--- a/include/libtorrent/aux_/session_interface.hpp
++++ b/include/libtorrent/aux_/session_interface.hpp
+@@ -256,6 +256,8 @@ namespace libtorrent::aux {
+ 		virtual void prioritize_lsd(std::weak_ptr<torrent> t) = 0;
+ 		virtual libtorrent::aux::utp_socket_manager* utp_socket_manager() = 0;
+ 		virtual void inc_boost_connections() = 0;
++		// connections made by boosts and not yet deducted from the pace
++		virtual int boost_connections() const = 0;
+ 		// whether one more peer may be asked now if it is a DHT node
+ 		virtual bool may_ping_peer_for_dht() = 0;
+ 		virtual std::vector<block_info>& block_info_storage() = 0;
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 13598d5..0ea769d 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -4146,7 +4146,18 @@ aux::vector<download_priority_t, piece_index_t> file_to_piece_prio(
+ 		int conns = std::min(int(m_connect_boost_counter)
+ 			, settings().get_int(settings_pack::connections_limit) - m_ses.num_connections());
+ 
+-		if (conns == 0) return;
++		// All torrents together: those that start at the same time (when the
++		// session starts for instance) share one boost, and get what is left of
++		// theirs from later tracker responses. Added up, their boosts called
++		// thousands of peers within a second, which a home router does not take.
++		conns = std::min(conns, std::max(0, settings().get_int(settings_pack::torrent_connect_boost)
++			- m_ses.boost_connections()));
++
++		if (conns <= 0)
++		{
++			if (want_peers()) m_ses.prioritize_connections(shared_from_this());
++			return;
++		}
+ 
+ 		// if we don't know of any peers
+ 		if (!m_peer_list) return;

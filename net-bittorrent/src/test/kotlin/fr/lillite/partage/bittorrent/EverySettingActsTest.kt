@@ -19,6 +19,8 @@ class EverySettingActsTest {
         "limitLanPeers" to "TorrentEngine.applyPeerClasses : filtre des classes de pairs",
         "firstLastPiecesFirst" to "TorrentEngine.applyFirstLast : priorité des morceaux",
         "randomPortOnStart" to "TorrentEngine.start : port tiré au hasard",
+        "connectBurstPerSecond" to "TorrentEngine.boxStep : rythme du départ (DemarrageRapideTest)",
+        "protectBox" to "TorrentEngine.boxStep : BoxGuard (BoxGuardTest)",
         "showNatErrors" to "notifications de l'appli",
         "connectionsPerTorrent" to "TorrentEngine.addParamsRaw / applyPerTorrent",
         "uploadSlotsPerTorrent" to "TorrentEngine.addParamsRaw / applyPerTorrent",

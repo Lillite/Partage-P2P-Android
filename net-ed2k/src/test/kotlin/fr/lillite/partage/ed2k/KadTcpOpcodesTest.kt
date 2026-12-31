@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EDONKEY
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EMULE
+import org.dkf.jed2k.DhtInitialData
 import org.dkf.jed2k.crypt.UdpObfuscation
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.protocol.Endpoint
@@ -162,6 +163,13 @@ class KadTcpOpcodesTest {
         assertEquals("port TCP ouvert", false, r.kad.tcpFirewalled)
     }
 
+    /** The secret as it lies in the file: right after the contacts, before what ED-86 adds (ports and versions). */
+    private fun savedSecret(state: ByteArray): Int {
+        val read = DhtInitialData().apply { get(ByteBuffer.wrap(state).order(ByteOrder.LITTLE_ENDIAN)) }
+        val at = read.target.bytesCount() + read.entries.bytesCount()
+        return ByteBuffer.wrap(state, at, 4).order(ByteOrder.LITTLE_ENDIAN).int
+    }
+
     /** eMule's KadUDPKey lives in preferences.ini: ours in kad.state, so each IP keeps its key across restarts. */
     @Test fun verifySecretSurvivesRestart() {
         val tcp = freeTcp()
@@ -174,7 +182,7 @@ class KadTcpOpcodesTest {
         first.engine.close()
         engines.remove(first.engine)
         val state = File(root, "persistant/data/kad.state").readBytes()
-        assertEquals("le secret en fin de kad.state (LE)", secret, ByteBuffer.wrap(state, state.size - 4, 4).order(ByteOrder.LITTLE_ENDIAN).int)
+        assertEquals("le secret après les contacts dans kad.state (LE)", secret, savedSecret(state))
         val second = engine("persistant", tcpPort = tcp, kadPort = kad)
         assertEquals(secret, second.kad.udpKeySecret)
         assertEquals(key, second.kad.ourVerifyKey(ip))
@@ -214,7 +222,7 @@ class KadTcpOpcodesTest {
         val bytes = state.readBytes()
         val secret = t.udpKeySecret
         assertNotEquals(0, secret)
-        assertEquals("le secret tiré est déjà écrit", secret, ByteBuffer.wrap(bytes, bytes.size - 4, 4).order(ByteOrder.LITTLE_ENDIAN).int)
+        assertEquals("le secret tiré est déjà écrit", secret, savedSecret(bytes))
     }
 
     /** The 0x05 fallback ignores OP_KAD_FWTCPCHECK_ACK (0xA8), even from a node we asked. */

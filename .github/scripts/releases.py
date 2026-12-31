@@ -348,10 +348,21 @@ def _nouveautes_a(ref: str, anglais: bool) -> str:
 
 # ---------------------------------------------------------------- textes écrits à la main (docs/versions)
 
+def fichier_version(tag: str, dossier: Path = DOSSIER_VERSIONS) -> Path | None:
+    """Le texte écrit à la main d'une version. RL-37 : le numéro de build d'une version finale n'est connu
+    qu'après la fusion de ses notes ; « v1.0.0-build.02600 » lit donc aussi « v1.0.0.md ». Une
+    pré-version (« -alpha1 », « -rc1 »…) n'en profite jamais."""
+    noms = [etiquette_triable(tag)]
+    finale = re.fullmatch(r"(v\d+\.\d+\.\d+)-build\.\d+", tag)
+    if finale:
+        noms.append(finale[1])
+    return next((f for f in (dossier / f"{n}.md" for n in noms) if f.is_file()), None)
+
+
 def lire_texte_version(tag: str, dossier: Path = DOSSIER_VERSIONS) -> tuple[str | None, str | None]:
     """RL-19 : (sous-titre, texte) de docs/versions/<étiquette triable>.md, s'il existe."""
-    f = dossier / f"{etiquette_triable(tag)}.md"
-    if not f.is_file():
+    f = fichier_version(tag, dossier)
+    if f is None:
         return None, None
     texte = f.read_text(encoding="utf-8")
     titre = None
