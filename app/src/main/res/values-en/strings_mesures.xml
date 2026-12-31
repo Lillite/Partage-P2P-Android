@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mesure_titre">Measure the speed</string>
+    <string name="mesure_resume">The storage, the connection and BitTorrent, compared</string>
+    <string name="mesure_stockage">Storage speed</string>
+    <string name="mesure_stockage_note">Writes a file of %1$s in the chosen folder, reads enough to check it, then deletes that file. A memory card or an almost full phone is often fast at first, then slows down.</string>
+    <string name="mesure_dossier">Folder to measure</string>
+    <string name="mesure_lancer_stockage">Measure the storage</string>
+    <string name="mesure_arreter">Stop</string>
+    <string name="mesure_ecriture">Writing: %1$d%%</string>
+    <string name="mesure_verification">Checking: %1$d%%</string>
+    <string name="mesure_ecrit">Writing: %1$s on average, %2$s at its slowest</string>
+    <string name="mesure_verifie">Checking of the pieces: %1$s</string>
+    <string name="mesure_verifie_memoire">Checking of the pieces: %1$s, read from the phone\'s memory (no large older file in this folder): this only tells the speed of the processor</string>
+    <string name="mesure_date">Measured on %1$s</string>
+    <string name="mesure_stockage_suit">The storage keeps up: it writes faster than the measured connection (%1$s).</string>
+    <string name="mesure_stockage_freine">The storage is slower than the measured connection (%1$s): it is what limits your downloads. Choose the internal storage or a faster card.</string>
+    <string name="mesure_essai">Trial with a free torrent</string>
+    <string name="mesure_essai_note">Downloads for one minute the current version of Ubuntu, a free and widely shared system, with your BitTorrent settings, after measuring the connection on Ubuntu\'s site. Everything is deleted at the end. At most %1$s received.</string>
+    <string name="mesure_autres">Other downloads are running: they take a share of the connection and of the storage, the result will be lower.</string>
+    <string name="mesure_lancer_essai">Start the trial</string>
+    <string name="mesure_cherche">Looking for the Ubuntu image…</string>
+    <string name="mesure_connexion">Measuring the connection: %1$s</string>
+    <string name="mesure_telecharge">Downloading over BitTorrent: %1$s</string>
+    <string name="mesure_range">Deleting the trial…</string>
+    <string name="mesure_res_connexion">Connection: at least %1$s (Ubuntu\'s site may be slower than it)</string>
+    <string name="mesure_res_torrent">BitTorrent: %1$s at best, %2$s on average, start included</string>
+    <string name="mesure_res_depart">Full speed reached in %1$d s, %2$d peers connected</string>
+    <string name="mesure_res_pairs">%1$d peers connected</string>
+    <string name="mesure_verdict_bon">BitTorrent uses almost all of the connection: the app does not hold it back.</string>
+    <string name="mesure_verdict_part">BitTorrent reaches %1$d%% of the measured connection. What held it back: %2$s</string>
+    <string name="mesure_verdict_part_seul">BitTorrent reaches %1$d%% of the measured connection.</string>
+    <string name="mesure_mobile_titre">Mobile data or metered connection</string>
+    <string name="mesure_mobile_texte">This trial can receive up to %1$s on your data plan, and send a little to others.</string>
+    <string name="mesure_mobile_oui">Start anyway</string>
+    <string name="mesure_annuler">Cancel</string>
+    <string name="mesure_pas_de_place">Not enough free room in this folder for a fair measure.</string>
+    <string name="mesure_bt_arrete">BitTorrent is stopped: turn it on, then start the trial again.</string>
+    <string name="mesure_deja">This torrent is already in your list: see its speed and the “What holds it back” line on its page.</string>
+    <string name="mesure_echec">The measure did not succeed: %1$s</string>
+    <string name="mesure_arrete">Measure stopped, nothing is kept.</string>
+    <string name="mesure_fiche_mesuree">Storage measured: %1$s at its slowest</string>
+</resources>

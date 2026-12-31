@@ -17,6 +17,7 @@ import org.junit.Test
 import org.libtorrent4j.TorrentBuilder
 import java.io.File
 import java.nio.file.Files
+import kotlin.concurrent.thread
 import kotlin.random.Random
 
 /** OPT-20: a trial with the real engine measures, names what held it back, and leaves nothing. */
@@ -45,18 +46,32 @@ class SpeedTrialTest {
 
     /** The seed knows where the trial listens and calls it: a .torrent names no peer. */
     private fun seedTo(me: TorrentEngine, data: ByteArray, limit: Int = 1 shl 20): TorrentEngine {
-        val seed = engine("semeur", quiet.copy(uploadLimit = limit))
+        val seed = engine("semeur", quiet.copy(uploadLimit = limit, autoUploadLimit = false))
         val id = runBlocking { seed.addTorrentBytes(data) }
         waitFor("semeur prêt") { seed.transfers.value.any { it.id == id && it.progress >= 1f } }
-        seed.connectPeer(id, "127.0.0.1", TestPorts.listening(me))
+        // called too early, it would refuse a torrent it does not have yet, and the next call comes much later
+        thread(isDaemon = true) {
+            while (me.receivedBy(id) == null) Thread.sleep(50)
+            seed.connectPeer(id, "127.0.0.1", TestPorts.listening(me))
+        }
         return seed
+    }
+
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < end) {
+            if (condition()) return
+            Thread.sleep(100)
+        }
+        error("$what ; vu : ${engines.lastOrNull()?.let { e -> e.torrents.value.map { it.state to e.brake(it.id) } }}")
     }
 
     @Test fun measuresThenRemovesEverything() {
         val data = torrent()
         val me = engine("moi", quiet.copy(preallocate = true))
         seedTo(me, data)
-        val r = runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(12_000, Long.MAX_VALUE)) }
+        // a lone seed only accepts us at its next round, up to 15 s later
+        val r = runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(30_000, Long.MAX_VALUE)) }
         assertTrue("reçu ${r.curve.bytes}", r.curve.bytes > 2 shl 20)
         assertTrue("au plus le débit du semeur : ${r.curve.best()}", r.curve.best() in 1L..(3L shl 20) / 2)
         assertEquals(Cause.SOURCES, r.brake?.cause)
@@ -116,6 +131,14 @@ class SpeedTrialTest {
         assertTrue(again.torrents.value.isEmpty())
         assertNull(again.receivedBy(id))
         assertTrue(again.history.entries.value.isEmpty())
+    }
+
+    @Test fun theVolumeFollowsTheLinkAndTheRoom() {
+        val mib = 1L shl 20
+        assertEquals(1024 * mib, SpeedTrial.plan(metered = false, free = 100_000 * mib, keepFree = 512 * mib)?.maxBytes)
+        assertEquals(200 * mib, SpeedTrial.plan(metered = true, free = 100_000 * mib, keepFree = 512 * mib)?.maxBytes)
+        assertEquals(150 * mib, SpeedTrial.plan(metered = false, free = 1_112 * mib, keepFree = 512 * mib)?.maxBytes)
+        assertNull(SpeedTrial.plan(metered = false, free = 900 * mib, keepFree = 512 * mib))
     }
 
     @Test fun whatIsSaidMostOftenOnceStarted() {

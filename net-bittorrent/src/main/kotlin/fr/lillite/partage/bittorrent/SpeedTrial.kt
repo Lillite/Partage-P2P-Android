@@ -31,8 +31,8 @@ class SpeedTrial(private val engine: TorrentEngine) {
         val added = engine.addTorrentBytesEx(
             torrent,
             AddOptions(
-                savePath = folder.absolutePath, topOfQueue = true, keepPlace = true, trial = true, anonymousHops = 0,
-                stopCondition = StopCondition.NONE, endAction = EndAction.NOTHING, category = "",
+                savePath = folder.absolutePath, topOfQueue = true, keepPlace = true, trial = true,
+                stopCondition = StopCondition.NONE, endAction = EndAction.NOTHING,
             ),
         )
         if (added.duplicate) throw AlreadyThere()
@@ -77,6 +77,18 @@ class SpeedTrial(private val engine: TorrentEngine) {
     companion object {
         private const val LOOK_MS = 500L
         private const val REMOVE_LOOKS = 20
+
+        private const val MIB = 1L shl 20
+        private const val GIB = 1L shl 30
+
+        /** Under this, a fast line would be over before it is at full speed. */
+        private const val LEAST = 128 * MIB
+        private const val METERED = 200 * MIB
+        private const val MILLIS = 60_000L
+
+        /** Room taken: a quarter at most of what is above [keepFree], less on a [metered] link; null when there is too little. */
+        fun plan(metered: Boolean, free: Long, keepFree: Long): Plan? =
+            minOf(if (metered) METERED else GIB, (free - keepFree) / 4).takeIf { it >= LEAST }?.let { Plan(MILLIS, it) }
 
         /** What was said most often, the start left out; at its last wording (the numbers change). */
         internal fun mostOften(brakes: List<SpeedBrake>): SpeedBrake? {

@@ -180,7 +180,7 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else KeptPages(tab) { shown ->
             when (shown) {
-                0 -> InfoTab(t, d) { InfoExtras(vm, t, d, adv) }
+                0 -> InfoTab(t, d, { vm.openSettings("mesures") }) { InfoExtras(vm, t, d, adv) }
                 1 -> FilesTreeTab(vm, id, t, d, tree) { FilesTab(vm, id, d) }
                 2 -> PeersTab(vm, id, d, peerView)
                 3 -> TrackersTab(vm, id, d)
@@ -282,7 +282,7 @@ private fun duration(s: Long): String = when {
 }
 
 @Composable
-private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = {}) {
+private fun InfoTab(t: BtTorrent, d: BtDetail, measure: () -> Unit, extras: @Composable () -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
             Text(appText(R.string.bt_pourcent, (t.progress * 100).toInt()) + " · " + torrentStateLabel(t.state), fontWeight = FontWeight.SemiBold)
@@ -291,6 +291,7 @@ private fun InfoTab(t: BtTorrent, d: BtDetail, extras: @Composable () -> Unit = 
             Line(appText(R.string.bt_btstatstab_debits), "↓ ${Format.rate(t.downRate)} · ↑ ${Format.rate(t.upRate)}")
             Line(appText(R.string.bt_torrentdetailscreen_temps_restant), if (t.progress >= 1f) appText(R.string.bt_torrentdetailscreen_termine) else Format.eta(t.etaSeconds))
             d.brake?.let { Line(appText(R.string.bt_torrentdetailscreen_ce_qui_freine), it.text) }
+            StorageBrakeNote(d.brake, t.savePath, measure)
             Line(appText(R.string.bt_btstatstab_pairs_connectes), appText(R.string.bt_torrentdetailscreen_dont_complets, t.peers, t.seeds))
             // RS-28: how many of them came from browsers (WebRTC)
             WebTorrentShare.of(d.peers.map { it.connection }).let { w ->

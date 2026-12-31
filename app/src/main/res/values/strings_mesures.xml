@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mesure_titre">Mesurer la vitesse</string>
+    <string name="mesure_resume">Le stockage, la connexion et BitTorrent, comparés</string>
+    <string name="mesure_stockage">Vitesse du stockage</string>
+    <string name="mesure_stockage_note">Écrit un fichier de %1$s dans le dossier choisi, relit de quoi le vérifier, puis supprime ce fichier. Une carte mémoire ou un téléphone presque plein est souvent rapide au début, puis ralentit.</string>
+    <string name="mesure_dossier">Dossier à mesurer</string>
+    <string name="mesure_lancer_stockage">Mesurer le stockage</string>
+    <string name="mesure_arreter">Arrêter</string>
+    <string name="mesure_ecriture">Écriture : %1$d %%</string>
+    <string name="mesure_verification">Vérification : %1$d %%</string>
+    <string name="mesure_ecrit">Écriture : %1$s en moyenne, %2$s au plus lent</string>
+    <string name="mesure_verifie">Vérification des morceaux : %1$s</string>
+    <string name="mesure_verifie_memoire">Vérification des morceaux : %1$s, lus dans la mémoire du téléphone (aucun gros fichier ancien dans ce dossier) : ce chiffre ne dit que la vitesse du processeur</string>
+    <string name="mesure_date">Mesuré le %1$s</string>
+    <string name="mesure_stockage_suit">Le stockage suit : il écrit plus vite que la connexion mesurée (%1$s).</string>
+    <string name="mesure_stockage_freine">Le stockage est plus lent que la connexion mesurée (%1$s) : c\'est lui qui limite tes téléchargements. Choisis la mémoire interne ou une carte plus rapide.</string>
+    <string name="mesure_essai">Essai avec un torrent libre</string>
+    <string name="mesure_essai_note">Télécharge pendant une minute la version actuelle d\'Ubuntu, un système libre et très partagé, avec tes réglages BitTorrent, après avoir mesuré la connexion sur le site d\'Ubuntu. Tout est supprimé à la fin. Au plus %1$s reçus.</string>
+    <string name="mesure_autres">D\'autres téléchargements sont en cours : ils prennent une part de la connexion et du stockage, le résultat sera plus bas.</string>
+    <string name="mesure_lancer_essai">Lancer l\'essai</string>
+    <string name="mesure_cherche">Recherche de l\'image d\'Ubuntu…</string>
+    <string name="mesure_connexion">Mesure de la connexion : %1$s</string>
+    <string name="mesure_telecharge">Téléchargement par BitTorrent : %1$s</string>
+    <string name="mesure_range">Suppression de l\'essai…</string>
+    <string name="mesure_res_connexion">Connexion : au moins %1$s (le site d\'Ubuntu peut être plus lent qu\'elle)</string>
+    <string name="mesure_res_torrent">BitTorrent : %1$s au mieux, %2$s en moyenne, départ compris</string>
+    <string name="mesure_res_depart">Pleine vitesse atteinte en %1$d s, %2$d pairs connectés</string>
+    <string name="mesure_res_pairs">%1$d pairs connectés</string>
+    <string name="mesure_verdict_bon">BitTorrent utilise presque toute la connexion : l\'appli ne la freine pas.</string>
+    <string name="mesure_verdict_part">BitTorrent atteint %1$d %% de la connexion mesurée. Ce qui freinait : %2$s</string>
+    <string name="mesure_verdict_part_seul">BitTorrent atteint %1$d %% de la connexion mesurée.</string>
+    <string name="mesure_mobile_titre">Données mobiles ou connexion limitée</string>
+    <string name="mesure_mobile_texte">Cet essai peut recevoir jusqu\'à %1$s sur ton forfait, et envoyer un peu aux autres.</string>
+    <string name="mesure_mobile_oui">Lancer quand même</string>
+    <string name="mesure_annuler">Annuler</string>
+    <string name="mesure_pas_de_place">Pas assez de place libre dans ce dossier pour une mesure juste.</string>
+    <string name="mesure_bt_arrete">BitTorrent est arrêté : allume-le, puis relance l\'essai.</string>
+    <string name="mesure_deja">Ce torrent est déjà dans ta liste : regarde sa vitesse et la ligne « Ce qui freine » dans sa fiche.</string>
+    <string name="mesure_echec">La mesure n\'a pas abouti : %1$s</string>
+    <string name="mesure_arrete">Mesure arrêtée, rien n\'est gardé.</string>
+    <string name="mesure_fiche_mesuree">Stockage mesuré : %1$s au plus lent</string>
+</resources>

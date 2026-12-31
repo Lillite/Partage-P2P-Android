@@ -1,0 +1,5 @@
+## 2026-12-31
+# Measure the speed, from the app
+- Health center › Measure the speed: the writing and checking of the chosen folder, its slowest included
+- A one-minute trial with a free torrent compares BitTorrent with your connection, says what holds it back, then deletes everything
+- The page of a torrent held back by its storage leads to this measure
