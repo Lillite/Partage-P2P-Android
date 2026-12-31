@@ -3011,21 +3011,25 @@ class Ed2kEngine(
             advertisedTcp = port
             s.setAdvertisedPort(if (port == options.tcpPort) 0 else port)
             kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), port)
-            val now = outside?.port != null
-            // what Kad proved of the other port says nothing of this one: tried now, not in an hour
-            if (now || advertisedOutside) kad?.tcpPortChanged()
+            val from = portChangedAt()
             if (!first || port != options.tcpPort) {
-                // lost: it may come back within minutes, the server is told only if it does not (anti-ban)
-                advertisedChangedAt = serverClock() + if (advertisedOutside && !now) LOST_PORT_WAIT else 0
+                advertisedChangedAt = from
                 Journal.i(TAG, "Port public TCP $port" + (if (port != options.tcpPort) " (port local ${options.tcpPort})" else "") + " annoncé aux serveurs, aux pairs et à Kad")
             }
         }
-        advertisedOutside = outside?.port != null
-        val p = srv.primary?.takeIf { relog } ?: return
-        if (serverClock() < advertisedChangedAt) return
+        val p = srv.primary?.takeIf { relog && serverClock() >= advertisedChangedAt } ?: return
         if (advertisedChangedAt == 0L || !p.loggedIn || p.since >= advertisedChangedAt) return
         // a reconnection for a high ID (CX-8) or by the user since: nothing more; else at most one per 2 min
         if (srv.reconnectPrimary() == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
+    }
+
+    /** From when the server must know of the port that just changed; Kad tries the new one now, not in an hour. */
+    private fun portChangedAt(): Long {
+        val was = advertisedOutside
+        advertisedOutside = outside?.port != null
+        if (was || advertisedOutside) kad?.tcpPortChanged()
+        // TM-11: lost, it may come back within minutes: the server is told only if it does not (anti-ban)
+        return serverClock() + if (was && !advertisedOutside) LOST_PORT_WAIT else 0
     }
 
     /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
@@ -4046,9 +4050,9 @@ class Ed2kEngine(
     }
 
     companion object {
-        /** AE-1: a source entry lives five hours in Kad. */
         /** TM-11: a port lost for this long is given up, and the server told. */
         private const val LOST_PORT_WAIT = 600_000L
+        /** AE-1: a source entry lives five hours in Kad. */
         private const val DIRECT_LIFE = 5 * 3_600_000L
         /** Folders that may hold downloads of ours, one a line. */
         const val FOLDERS_FILE = "dossiers-precedents.txt"

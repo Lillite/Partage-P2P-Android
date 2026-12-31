@@ -282,7 +282,7 @@ class OutsidePortTest {
                     http.accept().use { c ->
                         from += c.inetAddress
                         c.getInputStream().bufferedReader().readLine()
-                        c.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"198.51.100.7\",\"reachable\":true}".toByteArray())
+                        c.getOutputStream().write(("HTTP/1.1 200 OK\r\n\r\n" + """{"ip":"198.51.100.7","reachable":true}""").toByteArray())
                     }
                 }
             }
