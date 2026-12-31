@@ -97,7 +97,8 @@ class I2pCatalogueTest {
         assertEquals(0, c.scrapeRound(listOf("http://abc.b32.i2p/a")))
         assertEquals(1, asked.size) // not asked again the same day
         assertEquals(1, c.status().trackers)
-        assertEquals(mapOf("abc.b32.i2p" to "OK (HTTP 200)"), c.status().answers)
+        assertEquals(setOf("abc.b32.i2p"), c.status().answers.keys)
+        assertTrue(c.status().answers.getValue("abc.b32.i2p").startsWith("OK (HTTP 200, « d5:filesd20:"))
     }
 
     @Test fun aShortScrapePathThatIsNotFoundIsAskedByItsLongName() {
@@ -132,6 +133,23 @@ class I2pCatalogueTest {
         val scrape = FullScrape(File(d, "scrape")) { FullScrape.Reply(code, ByteArrayInputStream(fullScrape(Triple(9, 1, 0)))) }
         val later = System.currentTimeMillis() + 25 * 3_600_000L
         assertEquals(FullScrape.Outcome.OK, scrape.run("http://abc.b32.i2p/scrape", keep = 10, maxBytes = 1 shl 20, now = later) { })
+    }
+
+    @Test fun aPageInsteadOfBencodeIsAFailureAndOnlyTheTrackerCanRefuse() {
+        val d = dir()
+        val page = "<html><body>Address helper</body></html>".toByteArray()
+        val c = catalogue(d) { FullScrape.Reply(200, ByteArrayInputStream(page)) }
+        c.scrapeRound(listOf("http://abc.b32.i2p/a"))
+        val seen = c.status().answers.getValue("abc.b32.i2p")
+        assertTrue(seen, seen.startsWith("FAILED (HTTP 503, « <html><body>Address helper"))
+        // asked again the next day: not refused for good
+        val scrape = FullScrape(File(d, "scrape")) { FullScrape.Reply(200, ByteArrayInputStream(fullScrape(Triple(9, 1, 0)))) }
+        val later = System.currentTimeMillis() + 25 * 3_600_000L
+        assertEquals(FullScrape.Outcome.OK, scrape.run("http://abc.b32.i2p/s", keep = 10, maxBytes = 1 shl 20, now = later) { })
+        // the tracker's own bencoded refusal is kept, with its words
+        val refusing = catalogue { FullScrape.Reply(200, ByteArrayInputStream("d14:failure reason9:no scrapee".toByteArray())) }
+        refusing.scrapeRound(listOf("http://def.b32.i2p/a"))
+        assertEquals("REFUSED (HTTP 200, « d14:failure reason9:no scrapee »)", refusing.status().answers.getValue("def.b32.i2p"))
     }
 
     @Test fun aRoundStopsWhenToldTo() {

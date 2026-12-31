@@ -9,6 +9,7 @@ import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.trackers.TrackerSources
 import java.io.File
+import java.io.PushbackInputStream
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,10 +36,11 @@ class I2pCatalogue(
 ) {
     private val scrape = FullScrape(File(dir, "scrape").apply { mkdirs() }) { url ->
         val host = FullScrape.keyOf(url)
-        runCatching { openShortOrLong(open, url) }
-            .onSuccess { answers[host] = "HTTP ${it.code}" }
+        runCatching { peeked(openShortOrLong(open, url)) }
+            .onSuccess { (r, start) -> answers[host] = "HTTP ${r.code}" + if (start.isEmpty()) "" else ", « $start »" }
             .onFailure { answers[host] = it.javaClass.simpleName }
             .getOrThrow()
+            .first
     }
 
     /** What each I2P tracker last answered to its full scrape (for the bench and the diagnostics). */
@@ -236,6 +238,29 @@ class I2pCatalogue(
          */
         private fun lenient(r: FullScrape.Reply): FullScrape.Reply =
             if (r.code == OK || r.code == NOT_FOUND) r else FullScrape.Reply(PROXY_FAILURE, r.body)
+
+        /**
+         * The first bytes of a 200 answer, kept for the diagnostics. A body that is not bencoded (a
+         * page of the router's proxy, such as an address helper) is a failure, tried again the next
+         * day: only the tracker's own bencoded answer may refuse it for good.
+         */
+        internal fun peeked(r: FullScrape.Reply): Pair<FullScrape.Reply, String> {
+            val body = r.body ?: return r to ""
+            val p = PushbackInputStream(body, PEEK_BYTES)
+            val buf = ByteArray(PEEK_BYTES)
+            var n = 0
+            while (n < PEEK_BYTES) {
+                val k = p.read(buf, n, PEEK_BYTES - n)
+                if (k < 0) break
+                n += k
+            }
+            if (n > 0) p.unread(buf, 0, n)
+            val start = String(buf, 0, n, Charsets.ISO_8859_1).map { if (it in ' '..'~') it else '.' }.joinToString("")
+            val code = if (r.code == OK && (n == 0 || buf[0] != 'd'.code.toByte())) PROXY_FAILURE else r.code
+            return FullScrape.Reply(code, p) to start
+        }
+
+        private const val PEEK_BYTES = 48
 
         private const val OK = 200
         private const val PROXY_FAILURE = 503
