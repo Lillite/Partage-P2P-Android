@@ -40,7 +40,9 @@ class SpeedTrialTest {
         }
 
     private fun torrent(): ByteArray {
-        val f = File(root, "semeur/dl/image.iso").apply { parentFile!!.mkdirs(); writeBytes(Random(3).nextBytes(32 shl 20)) }
+        val f = File(root, "semeur/dl/image.iso")
+        f.parentFile!!.mkdirs()
+        f.writeBytes(Random(3).nextBytes(32 shl 20))
         return TorrentBuilder().path(f).generate().entry().bencode()
     }
 

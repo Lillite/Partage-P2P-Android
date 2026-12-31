@@ -247,6 +247,9 @@ internal fun settingsTitle(p: String): String =
         else -> shownPageTitle(p)
     }
 
+/** The pages of the Centre de santé, « Diagnostic » part. */
+private val HEALTH_TITLES = mapOf("keepalive" to "Garder l'appli active", "mesures" to "Mesurer la vitesse")
+
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
     "emule-outils" -> "Outils eMule"
@@ -257,8 +260,7 @@ internal fun pageTitle(p: String) = when (p) {
     "emule-connexion-avancee" -> "Connexion avancée eMule"
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
-    "keepalive" -> "Garder l'appli active"
-    "mesures" -> "Mesurer la vitesse"
+    in HEALTH_TITLES -> HEALTH_TITLES.getValue(p)
     "sante" -> "Centre de santé"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"

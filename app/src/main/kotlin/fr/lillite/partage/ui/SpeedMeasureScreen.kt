@@ -79,11 +79,15 @@ private fun TrialPart(m: SpeedMeasureModel, step: Step?, trial: SpeedMeasureMode
     }
     trial?.let { TrialResult(it) }
     if (asking) {
+        val start = {
+            asking = false
+            m.tryTorrent()
+        }
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text(appText(R.string.mesure_mobile_titre)) },
             text = { Text(appText(R.string.mesure_mobile_texte, Format.size(m.volume(true)))) },
-            confirmButton = { TextButton({ asking = false; m.tryTorrent() }) { Text(appText(R.string.mesure_mobile_oui)) } },
+            confirmButton = { TextButton(start) { Text(appText(R.string.mesure_mobile_oui)) } },
             dismissButton = { TextButton({ asking = false }) { Text(appText(R.string.mesure_annuler)) } },
         )
     }

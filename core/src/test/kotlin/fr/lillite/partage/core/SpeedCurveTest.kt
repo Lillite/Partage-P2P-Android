@@ -33,7 +33,7 @@ class SpeedCurveTest {
     }
 
     @Test fun aTotalThatGoesDownIsLeftOut() {
-        val c = SpeedCurve().apply { add(0, 0); add(1000, 500); add(2000, 100); add(2500, 700) }
+        val c = SpeedCurve().apply { listOf(0L to 0L, 1000L to 500L, 2000L to 100L, 2500L to 700L).forEach { (ms, b) -> add(ms, b) } }
         assertEquals(700, c.bytes)
     }
 }

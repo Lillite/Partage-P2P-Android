@@ -56,11 +56,10 @@ class StorageBenchTest {
     }
 
     @Test fun theSlowestStepIsTheOneThatLasts() {
-        var t = 0L
         var calls = 0
         // 2 clock reads a step: the first step lasts 1 s, the second 4 s, then the check 1 s
         val lasts = listOf(0L, 1L, 0L, 4L, 0L, 1L)
-        val r = StorageBench.measure(tmp.root, StorageBench.STEP * 2, now = { t += lasts[calls++] * 1_000_000_000L; t })!!
+        val r = StorageBench.measure(tmp.root, StorageBench.STEP * 2, now = { lasts.take(++calls).sum() * 1_000_000_000L })!!
         assertEquals(StorageBench.STEP * 2 / 5, r.writeRate)
         assertEquals(StorageBench.STEP / 4, r.slowestRate)
     }

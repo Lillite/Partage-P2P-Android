@@ -2666,9 +2666,9 @@ class TorrentEngine(
             .getOrThrow()
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
-            if (!r.duplicate && !opts.trial) {
+            if (!r.duplicate) {
                 roomFor(atp, opts)
-                copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
+                copyTorrentTo(settings.organize.copyTorrentOnAdd.takeUnless { opts.trial }.orEmpty(), r.id, torrentBytes)
             }
             noteAdd(r.id, atp, opts, entry, torrentBytes)
         }
@@ -5297,7 +5297,7 @@ class TorrentEngine(
     val noRoom: SharedFlow<NoRoom> = _noRoom.asSharedFlow()
 
     private fun roomFor(atp: add_torrent_params, opts: AddOptions) {
-        if (opts.inPlace || opts.skipHashCheck) return
+        if (opts.inPlace || opts.skipHashCheck || opts.trial) return
         atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities) } }
     }
 
