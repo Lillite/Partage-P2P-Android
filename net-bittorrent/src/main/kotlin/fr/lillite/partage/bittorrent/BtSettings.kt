@@ -122,8 +122,6 @@ data class BtSettings(
      * the dead ones do not keep the live ones out; 0 = they all count (libtorrent's own way).
      */
     val unansweredPerTorrent: Int = 200,
-    /** [withStartResolved] was applied; never saved. */
-    @kotlinx.serialization.Transient val startResolved: Boolean = false,
     /** OPT-16: fewer calls as soon as the box stops answering ([BoxGuard]). */
     val protectBox: Boolean = true,
     /**
@@ -637,7 +635,6 @@ data class BtSettings(
      * is not faster than it as long as the start's own value was left alone.
      */
     val effectiveBurst: Int get() {
-        if (startResolved) return connectBurstPerSecond
         val base = presetBeforeRs92(profile)
         return if (connectBurstPerSecond == base.connectBurstPerSecond && connectionsPerSecond < base.connectionsPerSecond) connectionsPerSecond else connectBurstPerSecond
     }
@@ -647,7 +644,6 @@ data class BtSettings(
      * torrent never fills [connectionsLimit] with silent peers, which would leave the others none.
      */
     val effectiveUnanswered: Int get() {
-        if (startResolved) return unansweredPerTorrent
         val base = presetBeforeRs92(profile)
         val share = minOf(1.0, connectionsPerTorrent.toDouble() / base.connectionsPerTorrent, connectionsLimit.toDouble() / base.connectionsLimit)
         val wanted = when {
@@ -658,8 +654,18 @@ data class BtSettings(
         return wanted.coerceAtMost((connectionsLimit - connectionsPerTorrent).coerceAtLeast(0))
     }
 
-    /** The two values above worked out for good, before others are scaled for a moment (processor limiter). */
-    fun withStartResolved(): BtSettings = copy(connectBurstPerSecond = effectiveBurst, unansweredPerTorrent = effectiveUnanswered, startResolved = true)
+    /**
+     * The two values above worked out for good, before others are scaled for a moment (processor limiter):
+     * one that would read as left alone is moved by one, so that it no longer follows them.
+     */
+    fun withStartResolved(): BtSettings {
+        val base = presetBeforeRs92(profile)
+        fun settled(v: Int, untouched: Int) = if (v == untouched && v > 0) v - 1 else v
+        return copy(
+            connectBurstPerSecond = settled(effectiveBurst, base.connectBurstPerSecond),
+            unansweredPerTorrent = settled(effectiveUnanswered, base.unansweredPerTorrent),
+        )
+    }
 
     private fun withShorterDelays(): BtSettings {
         if (profile == BtProfile.POOR_LINK) return this

@@ -15,9 +15,9 @@ vt_bt_lointaine_moyenne_mio_s  | 15.8 | + | 15
 vt_bt_essaim_mio_s             | 37   | + | 15
 vt_bt_essaim_moyenne_mio_s     | 26.9 | + | 15
 vt_bt_essaim_montee_s          | 15.5 | - | 25
-vt_bt_muets_mio_s              | 27.5 | + | 15
-vt_bt_muets_moyenne_mio_s      | 17   | + | 15
-vt_bt_muets_montee_s           | 28.5 | - | 25
+vt_bt_muets_mio_s              | 33   | + | 15
+vt_bt_muets_moyenne_mio_s      | 24   | + | 15
+vt_bt_muets_montee_s           | 19.5 | - | 25
 vt_bt_melange_mio_s            | 31.5 | + | 15
 vt_bt_melange_moyenne_mio_s    | 26.8 | + | 15
 vt_bt_melange_en_trop_pct      | 3.7  | - | 100
