@@ -44,6 +44,10 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | measured: 60 torrents and 4 WebTorrent trackers, 4,808 sockets at once → 776; `OffresWebRtcTest` |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
+| libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
+| libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
+| libtorrent 0022-unanswered-connections-apart | +34 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds` (OPT-17) |
+| libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -462,6 +466,47 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   an address marked local (`l`) is not taken.
 - **Check.** `AdressesAnnonceesTest`: the offers a local tracker receives carry the address that was
   set (to be run on a machine with two addresses).
+- **Upstream.** Not proposed.
+
+### 0020-retry-over-tcp-after-utp
+
+- **Problem.** A peer that does not accept µTP was meant to be called again over TCP at once. The code
+  was there, but read the peer's record after closing the connection, which had just cleared it: the
+  second call never happened, and the peer waited for the ordinary delay between two tries.
+- **Patch.** The record is read before closing, and the peer is called over TCP right away if it still
+  can be (the torrent's places and the general limit are respected).
+- **Check.** `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce`: first data from a peer without
+  µTP in about 2 s.
+- **Upstream.** Not proposed.
+
+### 0021-pace-dht-pings-to-peers
+
+- **Problem.** Every peer a tracker names is also asked whether it is a DHT node. With 1,400 peers, 1,400
+  packets left within a tenth of a second, each taking an entry in the router's connection table.
+- **Patch.** Fifty at once, then ten per second, all torrents together.
+- **Check.** `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle`: 50 peers out of 300 asked within
+  the first second.
+- **Upstream.** Not proposed.
+
+### 0022-unanswered-connections-apart
+
+- **Problem.** A peer that was called and has not answered yet takes a place in the torrent's maximum
+  number of connections. Most known peers are gone: they kept the others from being called.
+- **Patch.** The `half_open_limit` setting is the number of peers waiting for an answer, per torrent, that
+  do not count in that maximum. 0, the engine's value, keeps the original behaviour. The maximum still
+  holds for connected peers, and the general limit still counts everything.
+- **Check.** `DemarrageRapideTest`: `silentPeersNoLongerHoldEveryPlace` (150 silent peers for 40 places,
+  first data in about 1 s) and `theMaximumPerTorrentStillHolds`.
+- **Upstream.** Not proposed.
+
+### 0023-one-connect-boost-for-all-torrents
+
+- **Problem.** Every torrent that starts calls up to 255 peers at once. Twenty torrents resumed together
+  called more than 5,000 within the same second.
+- **Patch.** Torrents that start together share a single burst. Each keeps what is left of its own for the
+  next tracker answers.
+- **Check.** `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst`: 8 torrents and 1,200 known peers,
+  200 called at once.
 - **Upstream.** Not proposed.
 
 ## i2pd
