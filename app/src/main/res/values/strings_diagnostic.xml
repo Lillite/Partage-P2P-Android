@@ -210,7 +210,7 @@
     <string name="diag_anomalie_secret_illisible">secret illisible</string>
     <string name="diag_anomalie_secret_non_scelle">secret non scellé</string>
     <string name="diag_periode_titre">Période</string>
-    <string name="diag_periode_aide">Le journal, les plantages et les anomalies se limitent à cette période. L\'état des réseaux, les transferts et les réglages restent ceux de maintenant.</string>
+    <string name="diag_periode_aide">Le journal, les plantages et les anomalies se limitent à cette période. L\'état des réseaux, les transferts et les réglages restent ceux de maintenant. « Envoyer » et « Ticket GitHub » gardent les dernières lignes, quelle que soit la période.</string>
     <string name="diag_periode_debut">Début :</string>
     <string name="diag_periode_fin">Fin :</string>
     <string name="diag_periode_maintenant">maintenant</string>
@@ -231,4 +231,5 @@
         <item quantity="many">%1$d fichiers enregistrés : %2$s</item>
         <item quantity="other">%1$d fichiers enregistrés : %2$s</item>
     </plurals>
+    <string name="diag_periode_fichier_en_cours">Un fichier est en préparation : attends qu\'il soit prêt, puis recommence.</string>
 </resources>

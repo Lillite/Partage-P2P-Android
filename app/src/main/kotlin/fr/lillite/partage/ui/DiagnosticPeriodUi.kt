@@ -69,7 +69,7 @@ internal fun PeriodRow(span: Span, enabled: Boolean, choose: (Span) -> Unit) {
         if (span.kind == Kind.PRECISE) {
             Moment(appText(R.string.diag_periode_debut), span.from, end = false, enabled) { choose(span.copy(from = it)) }
             Moment(appText(R.string.diag_periode_fin), span.to, end = true, enabled) { choose(span.copy(to = it)) }
-            if (!span.valid) Text(appText(R.string.diag_periode_fin_avant_debut), color = MaterialTheme.colorScheme.error)
+            if (!span.valid()) Text(appText(R.string.diag_periode_fin_avant_debut), color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -84,8 +84,8 @@ private fun Moment(label: String, at: Long, end: Boolean, enabled: Boolean, set:
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
         Text(label, Modifier.align(Alignment.CenterVertically))
         if (at == 0L) Text(appText(R.string.diag_periode_maintenant), Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton({ pickDay = true }, enabled = enabled) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(shown))) }
-        OutlinedButton({ pickTime = true }, enabled = enabled) { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(shown))) }
+        OutlinedButton({ pickDay = true }, Modifier.testTag(if (end) "jour-fin" else "jour-debut"), enabled = enabled) { Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(shown))) }
+        OutlinedButton({ pickTime = true }, Modifier.testTag(if (end) "heure-fin" else "heure-debut"), enabled = enabled) { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(shown))) }
         if (end && at != 0L) TextButton({ set(0) }, enabled = enabled) { Text(appText(R.string.diag_periode_jusqua_maintenant)) }
     }
     if (pickDay) {

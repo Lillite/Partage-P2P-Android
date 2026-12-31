@@ -44,6 +44,9 @@ data class DiagnosticPeriod(val kind: Kind, val from: Long = Long.MIN_VALUE, val
      */
     fun mayHold(modified: Long): Boolean = whole || modified >= from - CLOCK_MARGIN || from < Long.MIN_VALUE + CLOCK_MARGIN
 
+    /** How the lines of [session] start. */
+    internal val runMark: String? = session?.let { """{"s":""" + Journal.Json.q(it) + "," }
+
     /** The line of the file's header (JD-36). */
     fun describe(now: Long, zone: TimeZone = TimeZone.getDefault()): String {
         if (whole) return kind.label
@@ -107,7 +110,7 @@ data class DiagnosticPeriod(val kind: Kind, val from: Long = Long.MIN_VALUE, val
  */
 class PeriodLines(private val period: DiagnosticPeriod) {
     private var last = true
-    private val run = period.session?.let { "{\"s\":" + Journal.Json.q(it) + "," }
+    private val run = period.runMark
 
     fun keep(line: String): Boolean {
         if (period.whole) return true

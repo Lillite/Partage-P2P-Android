@@ -210,7 +210,7 @@
     <string name="diag_anomalie_secret_illisible">unreadable secret</string>
     <string name="diag_anomalie_secret_non_scelle">unsealed secret</string>
     <string name="diag_periode_titre">Period</string>
-    <string name="diag_periode_aide">The log, the crashes and the anomalies keep to this period. The state of the networks, the transfers and the settings stay those of now.</string>
+    <string name="diag_periode_aide">The log, the crashes and the anomalies keep to this period. The state of the networks, the transfers and the settings stay those of now. “Send” and “GitHub ticket” keep the latest lines, whatever the period.</string>
     <string name="diag_periode_debut">Start:</string>
     <string name="diag_periode_fin">End:</string>
     <string name="diag_periode_maintenant">now</string>
@@ -230,4 +230,5 @@
         <item quantity="one">%1$d file saved: %2$s</item>
         <item quantity="other">%1$d files saved: %2$s</item>
     </plurals>
+    <string name="diag_periode_fichier_en_cours">A file is being prepared: wait until it is ready, then try again.</string>
 </resources>

@@ -3,6 +3,7 @@ package fr.lillite.partage
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.diag.DiagnosticExport.Span
+import fr.lillite.partage.diag.nothingIn
 import fr.lillite.partage.ui.ComposerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -202,7 +203,7 @@ class DiagnosticPageTest {
         val moment = u.substringAfter("private fun Moment(").substringBefore("\n}")
         assertTrue(moment.contains("DatePicker(state)") && moment.contains("TimePicker(state)"))
         assertFalse("rien à taper", u.contains("TextField("))
-        assertTrue("fin avant le début refusée", row.contains("if (!span.valid)") && hub.contains("s.parts.isNotEmpty() && s.span.valid"))
+        assertTrue("fin avant le début refusée", row.contains("if (!span.valid())") && hub.contains("s.parts.isNotEmpty() && s.span.valid()"))
         val c = hub.substringAfter("fun DiagnosticComposer(")
         assertTrue("sous les cases, avant le nettoyage", c.indexOf("Part.entries.forEach") < c.indexOf("PeriodRow(s.span") && c.indexOf("PeriodRow(s.span") < c.indexOf("toggleable(s.clean"))
     }
@@ -210,8 +211,9 @@ class DiagnosticPageTest {
     /** JD-35 : la période précise ; « maintenant » reste vrai jusqu'à la création, une fin avant le début n'est pas valable. */
     @Test fun preciseSpan() {
         val precise = DiagnosticPeriod.Kind.PRECISE
-        assertTrue(Span().valid && Span(precise, 10, 10).valid && Span(precise, 10).valid)
-        assertFalse(Span(precise, 10, 9).valid)
+        assertTrue(Span().valid(50) && Span(precise, 10, 10).valid(50) && Span(precise, 10).valid(50))
+        assertFalse("début dans le futur", Span(precise, 60).valid(50))
+        assertFalse(Span(precise, 10, 9).valid(50))
         val p = Span(precise, 10).period(50)
         assertTrue(10L in p && 60L in p && 9L !in p)
         assertTrue(11L !in Span(precise, 5, 10).period(50))
@@ -223,16 +225,30 @@ class DiagnosticPageTest {
         assertTrue(d.contains("crash?.let { listOf(it) } ?: app.crashes.list().filter { it.lastModified() in period }"))
         assertTrue(d.contains("Journal.anomalies.value.filter { it.last in period }"))
         assertTrue(d.contains("Journal.ring().filter { it.wall in period || it.session == period.session }"))
+        assertTrue("valeurs privées hors période apprises", d.contains("Journal.ring().forEach(cleaner::learn)"))
         assertTrue(d.contains("(aucune ligne de journal dans cette période)"))
         assertTrue(src("diag/DiagnosticExport.kt").contains("Période : \" + period.describe(now)"))
         val vide = hub.substringAfter("if (r.empty) EmptyPeriod {").substringBefore("}")
         assertTrue(vide.contains("choose(span = DiagnosticExport.Span())") && vide.contains("prepare()"))
     }
 
+    /** JD-40 : la ligne qui note la demande ne suffit pas à dire que la période a du journal. */
+    @Test fun emptyPeriodIsTold() {
+        fun c(vararg p: DiagnosticFile.Part) = fr.lillite.partage.diag.DiagnosticExport.Choice(p.toSet(), clean = true, gzip = false)
+        val heure = DiagnosticPeriod.of(DiagnosticPeriod.Kind.HOUR, 9_000_000, 0)
+        val passee = DiagnosticPeriod.precise(1, 2)!!
+        val journal = DiagnosticFile.Part.JOURNAL
+        val vide = ::nothingIn
+        assertTrue(vide(c(journal), heure, 9_000_000, 1, true) && vide(c(journal, DiagnosticFile.Part.RECENT), heure, 9_000_000, 2, true))
+        assertFalse(vide(c(journal), heure, 9_000_000, 2, true) || vide(c(journal), heure, 9_000_000, 1, false) || vide(c(journal), passee, 9_000_000, 1, true))
+        assertTrue(vide(c(journal), passee, 9_000_000, 0, true))
+        assertFalse("journal pas demandé, ou en entier", vide(c(DiagnosticFile.Part.APP), heure, 9_000_000, 0, true) || vide(c(journal), DiagnosticPeriod.ALL, 9_000_000, 0, true))
+    }
+
     /** JD-41 : période retenue comme les cases, sauf la précise ; Rapport de bug = 24 heures, Tout = intégralité. */
     @Test fun periodRemembered() {
         assertTrue(hub.contains("diagnosticPeriod = Kind.remembered(span.kind.id).id, diagnosticSplit = split"))
-        assertTrue(hub.contains("Kind.remembered(settings.diagnosticPeriod)") && hub.contains("split = settings.diagnosticSplit"))
+        assertTrue(hub.contains("Kind.remembered(settings.diagnosticPeriod)") && hub.contains("split = DiagnosticFile.splitOf(settings.diagnosticSplit)"))
         assertEquals("tout", UserSettings().diagnosticPeriod)
         assertEquals(29_000_000L, UserSettings().diagnosticSplit)
         val s = ComposerState(emptySet(), clean = true, gzip = false, span = Span(DiagnosticPeriod.Kind.HOUR))

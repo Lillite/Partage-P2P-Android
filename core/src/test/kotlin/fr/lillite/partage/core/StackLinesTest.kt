@@ -16,6 +16,11 @@ class StackLinesTest {
         assertEquals(emptyList<String>(), StackLines.group(emptySequence()).toList())
     }
 
+    @Test fun suppressedTracesStayInTheirEvent() {
+        val pile = listOf("java.lang.Error: x", "\tat a.b(C.kt:1)", "\tSuppressed: java.lang.Error: y", "\t\tat d.e(F.kt:2)", "\t\t... 3 more", "\tCaused by: z", "\t\tat g.h(I.kt:3)").map { t + it }
+        assertEquals(listOf(pile.joinToString("\n"), t + "at home"), StackLines.group((pile + (t + "at home")).asSequence()).toList())
+    }
+
     @Test fun aTraceCutAtTheStartIsKept() {
         val lignes = listOf("$t\tat a.b(C.kt:1)", "$t\tat d.e(F.kt:2)")
         assertEquals(listOf(lignes.joinToString("\n")), StackLines.group(lignes.asSequence()).toList())

@@ -2,6 +2,7 @@ package fr.lillite.partage.core
 
 import java.io.File
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
@@ -22,10 +23,12 @@ class JournalExport(
 ) {
     /**
      * Gives [emit] each event of [files] in the period, whole (a stack trace never leaves its event,
-     * JD-44), and returns how many there were. A file last written before the period is not opened.
+     * JD-44), and returns how many there were. A file last written before the period is not opened. A
+     * damaged file says so where it stops, and the next ones are read.
      */
     fun write(files: List<File>, emit: (String) -> Unit): Long {
-        val kept = files.filter { period.mayHold(it.lastModified()) }
+        val moved = clockMoved(files)
+        val kept = files.filter { moved || period.mayHold(it.lastModified()) }
         val total = kept.sumOf { it.length() }
         var before = 0L
         var events = 0L
@@ -35,13 +38,12 @@ class JournalExport(
             val title = filter("--- ${f.name}")
             var titled = period.whole
             if (titled) emit(title)
-            val counted = CountingInput(f.inputStream())
-            val input = if (f.name.endsWith(".gz")) GZIPInputStream(counted, BUFFER) else counted
-            input.bufferedReader(Charsets.UTF_8).use { r ->
+            val source = Source(f)
+            source.use {
                 var read = 0
                 val lines = PeriodLines(period)
-                val inPeriod = r.lineSequence().filter { line ->
-                    if (++read % PROGRESS_LINES == 0) progress(before + counted.count, total)
+                val inPeriod = source.lines().filter { line ->
+                    if (++read % PROGRESS_LINES == 0) progress(before + source.count, total)
                     // only a line with a private field (« "!name": ») is read twice; one outside the
                     // period still teaches its private values to those that follow
                     if (cleaner != null && line.contains("\"!")) Journal.Event.parse(line)?.let(cleaner::learn)
@@ -59,6 +61,11 @@ class JournalExport(
                     threads = threads,
                 )
             }
+            source.error?.let { e ->
+                if (!titled) emit(title)
+                emit("(${f.name} illisible à partir d'ici : ${e.javaClass.simpleName})")
+                events++
+            }
             before += f.length()
             progress(before, total)
         }
@@ -71,6 +78,44 @@ class JournalExport(
         // already cleaned as a whole event: the filter only masks
         val text = if (cleaner != null) cleaner.scrub(ev).lineSequence().map { CLEANED + it } else ev.text().lineSequence()
         return text.joinToString("\n") { filter(it) }
+    }
+
+    /**
+     * A run that starts one of the files before the period's own start had its clock changed meanwhile:
+     * the dates of the files say nothing any more, all are read (JD-39).
+     */
+    private fun clockMoved(files: List<File>): Boolean {
+        val run = period.runMark ?: return false
+        return files.any { f ->
+            Source(f).use { it.lines().firstOrNull() }?.let { line ->
+                line.startsWith(run) && (!period.mayHold(f.lastModified()) || Journal.Event.parse(line)?.let { it.wall !in period } == true)
+            } == true
+        }
+    }
+
+    /** The lines of a journal file, up to the first one that cannot be read ([error]: file cut, damaged or gone). */
+    private class Source(f: File) : AutoCloseable {
+        var error: IOException? = null
+            private set
+        private var counted: CountingInput? = null
+        val count get() = counted?.count ?: 0L
+        private val reader = reading {
+            val c = CountingInput(f.inputStream()).also { counted = it }
+            (if (f.name.endsWith(".gz")) GZIPInputStream(c, BUFFER) else c).bufferedReader(Charsets.UTF_8)
+        }
+
+        fun lines(): Sequence<String> = generateSequence { reader?.let { r -> reading { r.readLine() } } }
+
+        private fun <T> reading(read: () -> T?): T? = try {
+            read()
+        } catch (e: IOException) {
+            error = e
+            null
+        }
+
+        override fun close() {
+            reader?.close() ?: counted?.close()
+        }
     }
 
     /** Bytes read from a journal file, for the progress (a compressed file counts its compressed bytes). */

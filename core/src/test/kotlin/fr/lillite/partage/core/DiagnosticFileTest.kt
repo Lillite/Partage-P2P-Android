@@ -210,10 +210,32 @@ class DiagnosticFileTest {
             val g = Morceaux(60_000, gzip = false, journal(listOf("avant", gros) + suite))
             assertEquals(1, g.resultat.oversized)
             val seul = g.textes.single { it.contains(gros) }
-            assertTrue(seul.contains("Morceau plus gros que la limite"))
+            assertTrue(seul.contains("Un seul événement remplit ce morceau"))
             assertFalse(seul.contains("avant") || seul.contains("apres"))
             assertEquals(2 + suite.size, g.resultat.pieces)
         }
+    }
+
+    /** Un titre ne reste jamais seul en fin de morceau, et une partie qui commence sur une coupure n'est pas « suite ». */
+    @Test fun titlesGoWithTheirFirstLines() {
+        val parties = DiagnosticFile.Part.entries.take(8)
+        for (longueur in 1..60) {
+            val m = Morceaux(3_000, gzip = false, parties.map { p -> DiagnosticFile.Section(p) { w -> repeat(longueur) { w("${p.id} ligne $it") } } })
+            val texte = m.textes.joinToString("")
+            parties.forEach { p ->
+                val titre = "= ${p.title} ="
+                assertEquals(1, texte.split(titre).size - 1)
+                assertTrue(texte.substringAfter(titre).substringAfter("\n").startsWith("${p.id} ligne 0\n"))
+                assertTrue("suite avant le début", texte.indexOf("= ${p.title} (suite) =").let { it < 0 || it > texte.indexOf(titre) })
+            }
+        }
+    }
+
+    /** Une taille absurde dans des réglages restaurés ne fait pas des milliers de fichiers. */
+    @Test fun splitSizeIsChecked() {
+        assertEquals(DiagnosticFile.SPLIT_DEFAULT, DiagnosticFile.splitOf(12))
+        assertEquals(DiagnosticFile.SPLIT_DEFAULT, DiagnosticFile.splitOf(-1))
+        DiagnosticFile.SPLIT_CHOICES.forEach { assertEquals(it, DiagnosticFile.splitOf(it)) }
     }
 
     /** JD-45 : chaque morceau est complet (en-tête, titre de la partie, gzip valide, fin) et le même nettoyeur sert à tous. */

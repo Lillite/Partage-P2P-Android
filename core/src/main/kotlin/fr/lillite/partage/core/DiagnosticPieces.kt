@@ -27,7 +27,10 @@ internal class DiagnosticPieces(
         private set
 
     /** Pieces over the limit: one event bigger than it, alone in its piece (JD-44). */
-    var oversized = 0
+    val oversized get() = if (limit > 0) sizes.count { it > limit } else 0
+
+    /** Where the text of the part under way starts, its title left out. */
+    var start = 0L
         private set
 
     /** What each finished piece takes on disk. */
@@ -56,7 +59,10 @@ internal class DiagnosticPieces(
 
     private var piece: Piece? = null
     private var before = 0L
-    private var title: String? = null
+    private var title = ""
+
+    /** The title of the part under way is written: from now on a new piece goes on with it. */
+    private var titled = true
 
     /** Bytes of text written so far, all pieces together. */
     fun text(): Long {
@@ -68,16 +74,19 @@ internal class DiagnosticPieces(
     /** Starts the part [name]: its title goes with its first lines, never alone at the end of a piece. */
     fun section(name: String) {
         title = name
-        val p = piece ?: begin()
-        room(p, titleSize(name) + SMALL)
-        writeTitle(piece!!, name, goesOn = false)
+        titled = false
     }
 
     /** Writes [lines], which belong together, in one piece (JD-44). */
     fun block(lines: List<String>) {
         val size = lines.sumOf { worst(it.length) }
-        room(piece ?: begin(), size)
+        room(piece ?: begin(), size + if (titled) 0 else titleSize(title))
         val p = piece!!
+        if (!titled) {
+            writeTitle(p, title, goesOn = false)
+            titled = true
+            start = text()
+        }
         val tight = limit > 0 && !fits(p, size)
         lines.forEach {
             p.writer.write(it)
@@ -92,10 +101,7 @@ internal class DiagnosticPieces(
     private fun measure(p: Piece) {
         p.count()
         p.full = p.disk.count + RESERVE > limit
-        if (p.disk.count + NOTE > limit) {
-            oversized++
-            p.writer.write("\nMorceau plus gros que la limite : un seul événement, jamais coupé.\n")
-        }
+        if (p.disk.count + NOTE > limit) p.writer.write("\nUn seul événement remplit ce morceau : il n'est jamais coupé.\n")
     }
 
     /** Closes the last piece. */
@@ -121,8 +127,8 @@ internal class DiagnosticPieces(
     }
 
     private fun begin(): Piece {
+        val p = Piece(open(pieces + 1), gzip, sync = limit > 0)
         pieces++
-        val p = Piece(open(pieces), gzip, sync = limit > 0)
         header(pieces).lineSequence().forEach {
             val line = filter(it)
             p.writer.write(line)
@@ -139,7 +145,8 @@ internal class DiagnosticPieces(
         p.count()
         if (!p.full && (fits(p, size) || !p.used)) return
         end(p)
-        title?.let { writeTitle(begin(), it, goesOn = true) }
+        val next = begin()
+        if (titled) writeTitle(next, title, goesOn = true)
     }
 
     private fun fits(p: Piece, size: Long) = p.disk.count + p.waiting + size + RESERVE <= limit
@@ -168,7 +175,6 @@ internal class DiagnosticPieces(
 
         /** The most the last lines of a piece take out of [RESERVE]. */
         const val NOTE = 512L
-        const val SMALL = 2_048L
     }
 }
 

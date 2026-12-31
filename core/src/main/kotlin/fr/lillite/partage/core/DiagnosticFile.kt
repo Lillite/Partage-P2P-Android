@@ -101,6 +101,12 @@ object DiagnosticFile {
     /** Under the 30 MB a chat accepts, with a margin. */
     const val SPLIT_DEFAULT = 29_000_000L
 
+    /** Under this, a big journal would become thousands of files. */
+    private const val SPLIT_MIN = 100_000L
+
+    /** The size kept in the settings, or the default when it makes no sense (settings restored or edited by hand). */
+    fun splitOf(kept: Long): Long = if (kept == 0L || kept >= SPLIT_MIN) kept else SPLIT_DEFAULT
+
     const val HEAD_CHARS = 20_000
 
     /** File name (JD-20): the moment only, never anything of the user. */
@@ -146,7 +152,6 @@ object DiagnosticFile {
         val done = ArrayList<Written>()
         for (s in sections.filter { it.part in chosen }.sortedBy { it.part.ordinal }) {
             out.section(s.part.title)
-            val start = out.text()
             val head = StringBuilder()
             var lines = 0
             val error = runCatching {
@@ -166,7 +171,7 @@ object DiagnosticFile {
                 m
             }
             if (lines == 0 && error == null) { out.block(listOf("(aucun)")); head.append("(aucun)") }
-            done += Written(s.part, out.text() - start, lines, head.toString().trimEnd(), error)
+            done += Written(s.part, out.text() - out.start, lines, head.toString().trimEnd(), error)
         }
         out.finish()
         return Result(out.text(), done, out.pieces, out.oversized, out.sizes)

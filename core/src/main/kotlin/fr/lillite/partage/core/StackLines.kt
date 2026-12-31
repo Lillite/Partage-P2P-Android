@@ -5,7 +5,8 @@ package fr.lillite.partage.core
  * event, which a piece of the diagnostic file never cuts (JD-44).
  */
 object StackLines {
-    private val GOES_ON = listOf("\tat ", "\t... ", "Caused by: ", "\tSuppressed: ")
+    private const val CAUSE = "Caused by: "
+    private val GOES_ON = listOf("at ", "... ", CAUSE, "Suppressed: ")
 
     /** The same lines, in the same order, a trace joined to the line that announces it. */
     fun group(lines: Sequence<String>): Sequence<String> = sequence {
@@ -25,6 +26,13 @@ object StackLines {
     /** « 12-31 08:00:00.000  123  456 E Tag     : \tat fr.lillite… »: what follows the first « : ». */
     private fun goesOn(line: String): Boolean {
         val start = line.indexOf(": ").let { if (it < 0) 0 else it + 2 }
-        return GOES_ON.any { line.startsWith(it, start) || line.startsWith(it) }
+        return trace(line, start) || trace(line, 0)
+    }
+
+    /** Only the tabs tell « at … » of a trace from a message that starts with « at »; a suppressed trace has two or more. */
+    private fun trace(line: String, start: Int): Boolean {
+        var i = start
+        while (i < line.length && line[i] == '\t') i++
+        return if (i == start) line.startsWith(CAUSE, i) else GOES_ON.any { line.startsWith(it, i) }
     }
 }

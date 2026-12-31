@@ -45,6 +45,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
     ): List<DiagnosticFile.Section> {
         /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
         fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { JournalExport.CLEANED + it } ?: ev.text()
+        // a value seen outside the period is hidden in it too, whatever the parts asked
+        if (cleaner != null) Journal.ring().forEach(cleaner::learn)
         return listOf(
             DiagnosticFile.Section(Part.DESCRIPTION) { w -> c.description.trim().takeIf { it.isNotEmpty() }?.let(w) },
             DiagnosticFile.Section(Part.APP, ::writeApp),
@@ -85,8 +87,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
         // a report picked by hand is there whatever its date
         val files = crash?.let { listOf(it) } ?: app.crashes.list().filter { it.lastModified() in period }.take(10)
         files.filter { it.isFile }.forEach { f ->
-            w("--- ${f.name}")
-            w(f.readText().take(200_000))
+            w("--- ${f.name}\n" + f.readText().take(200_000)) // one event: the report never leaves its name
         }
     }
 

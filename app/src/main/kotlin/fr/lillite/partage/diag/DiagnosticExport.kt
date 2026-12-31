@@ -50,13 +50,13 @@ class DiagnosticExport(private val app: PartageApp) {
      * whenever the file is made.
      */
     data class Span(val kind: DiagnosticPeriod.Kind = DiagnosticPeriod.Kind.ALL, val from: Long = 0, val to: Long = 0) {
-        /** False when it ends before it starts. */
-        val valid get() = kind != DiagnosticPeriod.Kind.PRECISE || precise() != null
+        /** False when it ends before it starts, or starts later than [now]. */
+        fun valid(now: Long = System.currentTimeMillis()) = kind != DiagnosticPeriod.Kind.PRECISE || precise(now) != null
 
-        private fun precise() = DiagnosticPeriod.precise(from, if (to == 0L) Long.MAX_VALUE else to)
+        private fun precise(now: Long) = if (to == 0L && from > now) null else DiagnosticPeriod.precise(from, if (to == 0L) Long.MAX_VALUE else to)
 
         fun period(now: Long): DiagnosticPeriod =
-            if (kind == DiagnosticPeriod.Kind.PRECISE) requireNotNull(precise()) { "la fin est avant le début" }
+            if (kind == DiagnosticPeriod.Kind.PRECISE) requireNotNull(precise(now)) { "la fin est avant le début" }
             else DiagnosticPeriod.of(kind, now, launchedAt(now), Journal.session)
     }
 
@@ -143,7 +143,7 @@ class DiagnosticExport(private val app: PartageApp) {
             if (files.size < partials.size) files.forEach { it.delete() }
         }
         Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio (${files.size} morceau(x)) prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
-        return Ready(files, c.gzip, result, c.clean, empty = lines == 0L && journalAsked(c, period))
+        return Ready(files, c.gzip, result, c.clean, empty = nothingIn(c, period, now, lines, ownLine = Journal.level <= Journal.Level.INFO))
     }
 
     /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
@@ -252,8 +252,14 @@ class DiagnosticExport(private val app: PartageApp) {
 
 private fun replaced() = java.util.concurrent.CancellationException("remplacé par une autre demande")
 
-/** The journal was asked for a period only: having no line of it is worth telling (JD-40). */
-private fun journalAsked(c: DiagnosticExport.Choice, period: DiagnosticPeriod) = !period.whole && (Part.JOURNAL in c.parts || Part.RECENT in c.parts)
+/**
+ * The journal was asked for a period that has none of its lines: worth telling (JD-40). The line that
+ * notes this very request ([ownLine]) does not count, once in each part it is in.
+ */
+internal fun nothingIn(c: DiagnosticExport.Choice, period: DiagnosticPeriod, now: Long, lines: Long, ownLine: Boolean): Boolean {
+    val parts = listOf(Part.JOURNAL, Part.RECENT).count { it in c.parts }
+    return !period.whole && parts > 0 && lines <= if (ownLine && now in period) parts else 0
+}
 
 /** What piece [k] starts with (JD-36, JD-45). */
 private fun headerOf(c: DiagnosticExport.Choice, period: DiagnosticPeriod, now: Long, k: Int): String = buildList {

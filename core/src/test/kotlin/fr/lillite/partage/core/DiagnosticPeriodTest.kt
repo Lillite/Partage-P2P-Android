@@ -57,6 +57,34 @@ class DiagnosticPeriodTest {
         assertEquals(lignes.drop(1), gardees(p, lignes))
     }
 
+    /** JD-39 : horloge fausse au démarrage puis corrigée : les fichiers de ce lancement sont lus malgré leur date. */
+    @Test fun sinceTheLaunchOpensItsFilesWhateverTheirDate() {
+        val p = DiagnosticPeriod.of(Kind.LAUNCH, maintenant, maintenant - 2 * h, "5e5510")
+        val an = 365 * 24 * h
+        val f = listOf(
+            fichier("ancien.log", listOf(ligne(maintenant - 9 * h, "lancement d'avant")), maintenant - 9 * h),
+            fichier("mixte.log", listOf(ligne(maintenant - 8 * h, "encore avant"), ligne(maintenant - an, "début", session = "5e5510")), maintenant - an),
+            fichier("tourné.log", listOf(ligne(maintenant - an + 1, "suite", session = "5e5510")), maintenant - an + 1),
+            fichier("courant.log", listOf(ligne(maintenant, "fin", session = "5e5510"))),
+        )
+        val (n, texte) = exporte(p, f)
+        assertEquals(3L, n)
+        assertEquals(listOf("début", "suite", "fin"), texte.filterNot { it.startsWith("---") }.map { it.substringAfterLast(": ") })
+    }
+
+    /** Un fichier abîmé le dit, compte (la période n'est pas « vide »), et les suivants sont lus. */
+    @Test fun aDamagedFileDoesNotStopTheOthers() {
+        val gz = dossier.newFile("coupé.log.gz")
+        java.util.zip.GZIPOutputStream(gz.outputStream()).use { o -> repeat(5_000) { o.write((ligne(maintenant, "x$it ${it * 7919L}") + "\n").toByteArray()) } }
+        gz.writeBytes(gz.readBytes().let { it.copyOf(it.size / 2) })
+        gz.setLastModified(maintenant)
+        val parti = File(dossier.root, "parti.log")
+        val (n, texte) = exporte(DiagnosticPeriod.ALL, listOf(gz, parti, fichier("bon.log", listOf(ligne(maintenant, "bon")))))
+        assertTrue("ce qui se lit est gardé : $n", n > 1_000)
+        assertEquals(2, texte.count { it.contains("illisible à partir d'ici") })
+        assertTrue(texte.last().endsWith(": bon"))
+    }
+
     /** JD-35 : début et fin choisis sur l'heure du téléphone, convertis en UTC, minute de fin comprise. */
     @Test fun preciseIsReadOnThePhoneClock() {
         val jour = 1_797_206_400_000L // 14 décembre 2026, minuit UTC, comme le donne le sélecteur

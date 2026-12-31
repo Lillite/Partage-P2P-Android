@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -118,6 +119,15 @@ class DiagnosticCapturesTest {
         capturer("diagnostic-periode-clair")
         app.prefs.update { it.copy(theme = "dark") }
         capturer("diagnostic-periode-sombre")
+        // les sélecteurs : une fenêtre à part, capturée seule
+        for ((bouton, nom) in listOf("jour-debut" to "date", "heure-debut" to "heure")) {
+            compose.onNodeWithTag(bouton).performScrollTo().performClick()
+            compose.onNodeWithText("Choisir").assertExists()
+            val fenetre = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            TestStorage().openOutputFile("captures/diagnostic-periode-$nom.png").use { fenetre.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            compose.onNodeWithText("Choisir").performClick()
+            compose.waitForIdle()
+        }
 
         // un fichier de plusieurs morceaux, enregistrés tous à la fois
         compose.onNodeWithText("Préparer le fichier").performScrollTo().performClick()
