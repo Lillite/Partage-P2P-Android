@@ -141,6 +141,7 @@ enum class OutsideFailure {
  *
  * One daemon thread while it is on; nothing is done on the caller's thread.
  */
+@Suppress("TooManyFunctions") // one thread's work, step by step
 class OutsidePort(
     private val owner: String,
     private val how: How,
@@ -224,7 +225,10 @@ class OutsidePort(
     @Synchronized
     fun start() {
         if (worker != null) return
-        worker = Thread({ work(Thread.currentThread()) }, "port-exterieur-$owner").apply { isDaemon = true; start() }
+        worker = Thread({ work(Thread.currentThread()) }, "port-exterieur-$owner").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     /** Closes the connections (an interrupted channel closes by itself); the listening port is announced again. */
@@ -277,7 +281,8 @@ class OutsidePort(
     /** One look at the port, and the opening when it is closed; returns the wait before the next one. */
     private fun round(me: Thread): Long {
         val local = how.localPort()
-        if (local == null || NetGuard.why() != null || (!openedHere && how.reachable() != false)) return times.lookMs
+        if (local == null || NetGuard.why() != null) return times.lookMs
+        if (!openedHere && how.reachable() != false) return times.lookMs
         val held = ArrayList<StunLink>()
         val why = try {
             become(me, OutsideState.Trying)
@@ -299,9 +304,13 @@ class OutsidePort(
         val seen = ArrayList<InetSocketAddress>()
         for (s in servers) {
             if (seen.size == 2) break
-            val l = connect(s, local) ?: continue
-            held += l
-            runCatching { l.ask() }.onSuccess { seen += it }.onFailure { held -= l; l.close() }
+            connect(s, local)?.let { l ->
+                held += l
+                runCatching { l.ask() }.onSuccess { seen += it }.onFailure {
+                    held -= l
+                    l.close()
+                }
+            }
         }
         if (seen.size < 2) return OutsideFailure.NO_SERVER
         val public = seen[0]
@@ -327,7 +336,10 @@ class OutsidePort(
     /** The test may wait its turn for minutes: it runs beside, and the connections are kept alive meanwhile. */
     private fun testBeside(public: InetSocketAddress, held: MutableList<StunLink>): Boolean? {
         val t = java.util.concurrent.FutureTask { how.test(public.port) }
-        val runner = Thread(t, "port-exterieur-test").apply { isDaemon = true; start() }
+        val runner = Thread(t, "port-exterieur-test").apply {
+            isDaemon = true
+            start()
+        }
         try {
             keep(public, held, TEST_MAX_MS) { t.isDone }
             return if (t.isDone) runCatching { t.get() }.getOrNull() else null
@@ -341,9 +353,10 @@ class OutsidePort(
         var next = System.nanoTime() + times.keepMs * 1_000_000
         while (!done() && System.nanoTime() < until) {
             Thread.sleep(minOf(times.keepMs, STEP_MS))
-            if (System.nanoTime() < next) continue
-            next += times.keepMs * 1_000_000
-            if (!pulse(public, held) || held.isEmpty()) throw IOException("STUN")
+            if (System.nanoTime() >= next) {
+                next += times.keepMs * 1_000_000
+                if (!pulse(public, held) || held.isEmpty()) throw IOException("STUN")
+            }
         }
     }
 
@@ -352,11 +365,15 @@ class OutsidePort(
         var same = true
         for (l in held.toList()) {
             val now = runCatching { l.ask() }.getOrNull()
-            if (now == null) { held -= l; l.close() } else if (now != public) same = false
+            if (now == null) {
+                held -= l
+                l.close()
+            } else if (now != public) same = false
         }
         return same
     }
 
+    @Suppress("ReturnCount") // each reason to give the port up
     private fun hold(me: Thread, local: Int, public: InetSocketAddress, servers: List<InetSocketAddress>, held: MutableList<StunLink>): OutsideFailure {
         if (!become(me, OutsideState.Open(public.port, System.currentTimeMillis()))) return OutsideFailure.LOST
         log("$owner : port public ${public.port} ouvert sans la box (port local $local)")

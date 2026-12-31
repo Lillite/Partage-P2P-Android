@@ -18,6 +18,7 @@ object Stun {
         len >= 20 && (p[0].toInt() and 0xC0) == 0 && ByteBuffer.wrap(p, 4, 4).int == MAGIC
 
     /** XOR-MAPPED-ADDRESS (or MAPPED-ADDRESS) of a binding success for [txId]; null otherwise. */
+    @Suppress("ReturnCount", "ComplexCondition") // each field checked in the order of the message
     fun parse(p: ByteArray, len: Int, txId: ByteArray): InetSocketAddress? {
         if (!isStun(p, len)) return null
         val b = ByteBuffer.wrap(p, 0, len)

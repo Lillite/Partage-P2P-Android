@@ -1293,8 +1293,7 @@ class Ed2kEngine(
         uploads.sessionRef = s
         s.uploadHandler = uploads
         steps.mark("bannis, crédits et file d'attente")
-        s.onListening = java.util.function.Consumer { l -> SharedPort.allow(l); listener = l }
-        s.onIncoming = java.util.function.Consumer { a -> if (outside?.port != null && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a)) outsideIncoming.incrementAndGet() }
+        followListening(s)
         s.start()
         applyOutside()
         startPortsAndKad(s)
@@ -1365,12 +1364,7 @@ class Ed2kEngine(
         if (pendingResume.isNotEmpty()) Journal.w(TAG, "Reprise non sauvegardée pour ${pendingResume.size} fichier(s)")
         pendingResume.clear()
         kadPublisher.save()
-        kad?.let { t ->
-            runCatching { saveKad(t) }
-            t.abort()
-            runCatching { t.join(2_000) }
-        }
-        kad = null
+        endKad()
         mappingJob?.cancel()
         mappingGen.incrementAndGet() // a mapping still running must not store its results
         unmapPorts()
@@ -1395,12 +1389,20 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
-        listener = null
         lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
         _state.value = Ed2kState(ports = ports())
+    }
+
+    private fun endKad() {
+        kad?.let { t ->
+            runCatching { saveKad(t) }
+            t.abort()
+            runCatching { t.join(2_000) }
+        }
+        kad = null
     }
 
     fun close() { stop(); emuleAiNatT.close(); scope.cancel() }
@@ -2968,6 +2970,14 @@ class Ed2kEngine(
             },
             { Journal.i(TAG, it) }, w.times,
         )
+    }
+
+    private fun followListening(s: Session) {
+        s.onListening = java.util.function.Consumer { l ->
+            SharedPort.allow(l)
+            listener = l
+        }
+        s.onIncoming = java.util.function.Consumer { a -> if (outside?.port != null && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a)) outsideIncoming.incrementAndGet() }
     }
 
     /** TM-11: on or off as the setting says, while eMule runs. */

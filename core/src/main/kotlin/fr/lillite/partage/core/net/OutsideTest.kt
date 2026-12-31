@@ -44,7 +44,8 @@ class OutsideTest(
             plain.soTimeout = timeoutMs
             plain.connect(InetSocketAddress(address, port), timeoutMs)
             val s = if (tls) secured(plain, u.host, port) else plain
-            s.getOutputStream().write("GET ${u.path} HTTP/1.0\r\nHost: ${u.host}\r\nAccept: application/json\r\nUser-Agent: PartageP2P\r\nConnection: close\r\n\r\n".toByteArray())
+            val request = listOf("GET ${u.path} HTTP/1.0", "Host: ${u.host}", "Accept: application/json", "User-Agent: PartageP2P", "Connection: close", "", "")
+            s.getOutputStream().write(request.joinToString("\r\n").toByteArray())
             return String(s.getInputStream().readNBytesUpTo(MAX_ANSWER), Charsets.UTF_8)
         }
     }
@@ -59,8 +60,8 @@ class OutsideTest(
 
     private companion object {
         const val MAX_ANSWER = 16_384
-        val STATUS = Regex("^HTTP/1\\.\\d 200 ")
-        val REACHABLE = Regex("\"reachable\"\\s*:\\s*(true|false)")
+        val STATUS = Regex("""^HTTP/1\.\d 200 """)
+        val REACHABLE = Regex(""""reachable"\s*:\s*(true|false)""")
 
         fun answer(http: String): Boolean? = if (STATUS.containsMatchIn(http)) REACHABLE.find(http)?.groupValues?.get(1)?.toBoolean() else null
 

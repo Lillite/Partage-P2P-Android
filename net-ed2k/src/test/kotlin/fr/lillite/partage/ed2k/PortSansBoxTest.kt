@@ -34,6 +34,11 @@ class PortSansBoxTest {
         root.deleteRecursively()
     }
 
+    private fun daemon(run: () -> Unit) = Thread { runCatching(run) }.apply {
+        isDaemon = true
+        start()
+    }
+
     /** A STUN server over TCP that sees everyone at 198.51.100.7:[seen]; [from] holds the ports of its clients. */
     private inner class StunServer(@Volatile var seen: Int = PUBLIC) {
         val from = CopyOnWriteArrayList<Int>()
@@ -42,7 +47,12 @@ class PortSansBoxTest {
 
         init {
             closers += socket
-            Thread { runCatching { while (true) { val c = socket.accept(); Thread { runCatching { serve(c) } }.apply { isDaemon = true; start() } } } }.apply { isDaemon = true; start() }
+            daemon {
+                while (true) {
+                    val c = socket.accept()
+                    daemon { serve(c) }
+                }
+            }
         }
 
         private fun serve(c: Socket) = c.use {
@@ -77,7 +87,10 @@ class PortSansBoxTest {
 
     private fun waitFor(what: String, ok: () -> Boolean) {
         val until = System.nanoTime() + 30_000_000_000
-        while (!ok()) { if (System.nanoTime() > until) throw AssertionError("$what : délai dépassé"); Thread.sleep(50) }
+        while (!ok()) {
+            if (System.nanoTime() > until) throw AssertionError("$what : délai dépassé")
+            Thread.sleep(50)
+        }
     }
 
     private fun lowIdServer() = FakeEd2kServer("faux", bind = InetAddress.getByName("127.0.0.1"), lowIdFor = { 11 }).also { closers += it }

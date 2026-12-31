@@ -33,14 +33,23 @@ class OutsidePortTest {
 
         init {
             toClose += AutoCloseable { stop() }
-            Thread { runCatching { while (true) serve(socket.accept()) } }.apply { isDaemon = true; start() }
+            Thread { runCatching { while (true) serve(socket.accept()) } }.apply {
+                isDaemon = true
+                start()
+            }
         }
 
         val address get() = "127.0.0.1:${socket.localPort}"
 
-        fun stop() { socket.close(); hangUp() }
+        fun stop() {
+            socket.close()
+            hangUp()
+        }
 
-        fun hangUp() { clients.forEach { it.close() }; clients.clear() }
+        fun hangUp() {
+            clients.forEach { it.close() }
+            clients.clear()
+        }
 
         private fun serve(c: Socket) {
             clients += c
@@ -54,7 +63,10 @@ class OutsidePortTest {
                         c.getOutputStream().write(answer(q.copyOfRange(8, 20), seen))
                     }
                 }
-            }.apply { isDaemon = true; start() }
+            }.apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -69,8 +81,11 @@ class OutsidePortTest {
 
     private inner class Net(val list: List<Server>) : OutsidePort.How {
         @Volatile var reachable: Boolean? = false
+
         @Volatile var open: Boolean? = true
+
         @Volatile var mine: Set<InetAddress> = emptySet()
+
         @Volatile var port: Int? = local
         val tested = CopyOnWriteArrayList<Int>()
         override fun localPort() = port
@@ -78,18 +93,27 @@ class OutsidePortTest {
         override fun reachable() = reachable
         override fun servers() = list.map { it.address }
         override fun ours() = mine
-        override fun test(port: Int): Boolean? { tested += port; return open }
+        override fun test(port: Int): Boolean? {
+            tested += port
+            return open
+        }
     }
 
     private val quick = OutsidePort.Times(
         connectMs = 2_000, keepMs = 100, reconnectMs = 50, lostMs = 400, testAgainMs = 100, retryMs = 60_000, againMs = 100, lookMs = 50, recheckMs = 60_000,
     )
 
-    private fun start(net: Net, times: OutsidePort.Times = quick) = OutsidePort("eMule", net, times = times).also { p -> toClose += AutoCloseable { p.stop() }; p.start() }
+    private fun start(net: Net, times: OutsidePort.Times = quick) = OutsidePort("eMule", net, times = times).also { p ->
+        toClose += AutoCloseable { p.stop() }
+        p.start()
+    }
 
     private fun until(what: String, test: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
-        while (!test()) { assertTrue(what, System.nanoTime() < end); Thread.sleep(10) }
+        while (!test()) {
+            assertTrue(what, System.nanoTime() < end)
+            Thread.sleep(10)
+        }
     }
 
     @Before fun listen() {
@@ -98,7 +122,10 @@ class OutsidePortTest {
         assertTrue(SharedPort.allow(listener))
     }
 
-    @After fun close() { toClose.forEach { runCatching { it.close() } }; listener.close() }
+    @After fun close() {
+        toClose.forEach { runCatching { it.close() } }
+        listener.close()
+    }
 
     @Test fun bothServersAreAskedFromTheListeningPortAndThePublicPortIsKept() {
         val a = Server(public)
@@ -221,21 +248,28 @@ class OutsidePortTest {
 
     @Test fun theTestServiceIsAskedOverIpv4AndNotTooOften() {
         val asked = CopyOnWriteArrayList<Pair<Long, String>>()
-        val answers = ArrayDeque(listOf("200 OK" to "{\"reachable\":true}", "200 OK" to "{\"ip\":\"198.51.100.7\",\"reachable\": false}", "429 Too Many Requests" to "{}"))
+        val answers = ArrayDeque(listOf("200 OK" to """{"reachable":true}""", "200 OK" to """{"ip":"198.51.100.7","reachable": false}""", "429 Too Many Requests" to "{}"))
         val http = ServerSocket(0, 50, loop).also { toClose += it }
         Thread {
             runCatching {
-                while (true) http.accept().use { c ->
-                    asked += System.nanoTime() to c.getInputStream().bufferedReader().readLine()
-                    val (status, body) = answers.removeFirst()
-                    c.getOutputStream().write("HTTP/1.1 $status\r\n\r\n$body".toByteArray())
+                while (true) {
+                    http.accept().use { c ->
+                        asked += System.nanoTime() to c.getInputStream().bufferedReader().readLine()
+                        val (status, body) = answers.removeFirst()
+                        c.getOutputStream().write("HTTP/1.1 $status\r\n\r\n$body".toByteArray())
+                    }
                 }
             }
-        }.apply { isDaemon = true; start() }
+        }.apply {
+            isDaemon = true
+            start()
+        }
         val t = OutsideTest("http://localhost:${http.localPort}/port/", gapMs = 300)
         assertEquals(listOf(true, false, null), List(3) { t.reached(4_000 + it) })
         assertEquals("GET /port/4000 HTTP/1.0", asked[0].second)
-        for (i in 1..2) assertTrue(asked[i].first - asked[i - 1].first >= 290_000_000)
+        for (i in 1..2) {
+            assertTrue(asked[i].first - asked[i - 1].first >= 290_000_000)
+        }
         assertFalse(asked.any { "HTTP/1.1" in it.second })
     }
 }

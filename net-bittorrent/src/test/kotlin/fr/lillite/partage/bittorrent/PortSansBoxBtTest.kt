@@ -38,7 +38,10 @@ class PortSansBoxBtTest {
         root.deleteRecursively()
     }
 
-    private fun daemon(run: () -> Unit) = Thread { runCatching(run) }.apply { isDaemon = true; start() }
+    private fun daemon(run: () -> Unit) = Thread { runCatching(run) }.apply {
+        isDaemon = true
+        start()
+    }
 
     /** A STUN server over TCP that sees everyone at 198.51.100.7:[seen]; [from] holds the ports of its clients. */
     private inner class StunServer(@Volatile var seen: Int = PUBLIC) {
@@ -46,7 +49,14 @@ class PortSansBoxBtTest {
         private val socket = ServerSocket(0, 50, here).also { closers += it }
         val address = "127.0.0.1:${socket.localPort}"
 
-        init { daemon { while (true) { val c = socket.accept(); daemon { serve(c) } } } }
+        init {
+            daemon {
+                while (true) {
+                    val c = socket.accept()
+                    daemon { serve(c) }
+                }
+            }
+        }
 
         private fun serve(c: Socket) = c.use {
             from += c.port
@@ -112,9 +122,15 @@ class PortSansBoxBtTest {
         ).change()
         val ways = OutsideWays(
             stun.map { it.address }, OutsidePort.Times(keepMs = 200, reconnectMs = 100, lostMs = 1_000, lookMs = 100, againMs = 60_000), settleMs = 0,
-        ) { p -> tested += p; open(p) }
+        ) { p ->
+            tested += p
+            open(p)
+        }
         return TorrentEngine(File(root, "data"), File(root, "dl").apply { mkdirs() }, settings, outsideWays = ways)
-            .also { it.openWithoutBox = { true }; closers += AutoCloseable { it.close() } }
+            .also {
+                it.openWithoutBox = { true }
+                closers += AutoCloseable { it.close() }
+            }
     }
 
     private fun torrent(tracker: String?): ByteArray {
@@ -124,7 +140,10 @@ class PortSansBoxBtTest {
 
     private fun waitFor(what: String, ok: () -> Boolean) {
         val end = System.nanoTime() + 40_000_000_000
-        while (!ok()) { if (System.nanoTime() > end) throw AssertionError("délai dépassé : $what"); Thread.sleep(50) }
+        while (!ok()) {
+            if (System.nanoTime() > end) throw AssertionError("délai dépassé : $what")
+            Thread.sleep(50)
+        }
     }
 
     @Test fun theTrackerGetsThePublicPortThenTheOldOneAgain() {

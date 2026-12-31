@@ -149,7 +149,10 @@ class KadTableTest {
         assertEquals(t.bucketsCount, seen.size)
         // from now on: at most one lookup every 45 s, each full zone once an hour
         var lookups = 0
-        repeat(3600) { forward(1_000); if (t.needRefresh() != null) lookups++ }
+        repeat(3600) {
+            forward(1_000)
+            if (t.needRefresh() != null) lookups++
+        }
         val sparse = (0 until t.bucketsCount).count { t.getBucket(it).liveNodes.size < 5 }
         assertTrue("$lookups lookups an hour", lookups in 4..(t.bucketsCount + 4 + 4 * sparse) && lookups <= 84)
     }
@@ -157,7 +160,10 @@ class KadTableTest {
     /** A tracker that never opens a socket: it notes what the node sends. */
     private inner class Sent : DhtTracker(4665, self, null) {
         val packets = ArrayList<Pair<Serializable, InetSocketAddress>>()
-        override fun write(packet: Serializable, ep: InetSocketAddress): Boolean { packets += packet to ep; return true }
+        override fun write(packet: Serializable, ep: InetSocketAddress): Boolean {
+            packets += packet to ep
+            return true
+        }
         fun hellos() = packets.count { it.first is Kad2HelloReq }
     }
 
@@ -174,7 +180,10 @@ class KadTableTest {
         sent.packets.clear()
         n.tick()
         assertEquals(NodeImpl.CHECKS_PER_ROUND, sent.hellos())
-        repeat(30) { forward(1_000); n.tick() }
+        repeat(30) {
+            forward(1_000)
+            n.tick()
+        }
         assertEquals("the next ones a minute later", NodeImpl.CHECKS_PER_ROUND, sent.hellos())
         val asked = sent.packets.filter { it.first is Kad2HelloReq }.map { it.second }
         assertEquals("never the same one twice in ten minutes", asked.size, asked.toSet().size)
@@ -231,7 +240,12 @@ class KadTableTest {
         n.initialBootstrapRequired = false
         repeat(120) { n.greet(NodeEntry(id(), ep(it), false, 4662, 9)) }
         n.greet(NodeEntry(id(), ep(3), false, 4662, 9))
-        val each = List(4) { sent.packets.clear(); n.tick(); forward(1_000); sent.hellos() }
+        val each = List(4) {
+            sent.packets.clear()
+            n.tick()
+            forward(1_000)
+            sent.hellos()
+        }
         assertEquals(listOf(50, 50, 20, 0), each)
         assertTrue(sent.packets.none { it.first is Kad2Req })
     }

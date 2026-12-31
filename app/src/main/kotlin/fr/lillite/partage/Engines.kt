@@ -1194,7 +1194,10 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
             ),
             // libtorrent's answers on this box (forgotten at each network change and box restart)
-            opened = { d -> (torrent.outsideState as? fr.lillite.partage.core.net.OutsideState.Open)?.port?.takeIf { d.protocol == tcp } ?: torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort },
+            opened = { d ->
+                val outside = (torrent.outsideState as? fr.lillite.partage.core.net.OutsideState.Open)?.port
+                outside?.takeIf { d.protocol == tcp } ?: torrent.insights.mappings.value.values.firstOrNull { it.ok && it.protocol.equals(d.protocol.name, ignoreCase = true) }?.externalPort
+            },
             onBoxRestart = { torrent.remapPorts() },
         )
         declareEmulePorts(s)

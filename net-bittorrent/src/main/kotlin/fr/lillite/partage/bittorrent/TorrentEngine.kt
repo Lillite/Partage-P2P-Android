@@ -619,7 +619,8 @@ class TorrentEngine(
     /** Where BitTorrent listens and whether nothing but the box stands in the way; null: no try. */
     private fun outsideTarget(): BtOutside.Target? {
         val s = settings
-        if (!session.isRunning || silent || !s.tcpIncoming || s.proxyType != ProxyType.NONE) return null
+        val direct = s.tcpIncoming && s.proxyType == ProxyType.NONE
+        if (!session.isRunning || silent || !direct) return null
         val vpn = runCatching { vpnAddresses() }.getOrNull()
         val chosen = s.networkInterface.trim()
         return BtOutside.Target(
