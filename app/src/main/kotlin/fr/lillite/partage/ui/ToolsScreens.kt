@@ -408,7 +408,7 @@ private fun Invalid(title: String, lines: List<String>) {
 @Composable
 fun CreateTorrentHost(vm: MainViewModel) {
     val launch by vm.createWindow.open.collectAsState()
-    val l = launch ?: return
+    val l = fr.lillite.partage.security.heldWhileLocked(launch) ?: return
     androidx.compose.ui.window.Dialog(
         onDismissRequest = vm::closeCreateTorrent,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -471,12 +471,12 @@ fun IpFilterScreen(vm: MainViewModel) {
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.switchRow(bt.ipFilterEnabled) { v -> vm.updateBt { it.copy(ipFilterEnabled = v) } }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.outils_ecran_filtre_actif), style = MaterialTheme.typography.titleMedium)
                 Text(appText(R.string.outils_ecran_plages_liste, size), style = MaterialTheme.typography.bodySmall)
             }
-            Switch(bt.ipFilterEnabled, { v -> vm.updateBt { it.copy(ipFilterEnabled = v) } })
+            Switch(bt.ipFilterEnabled, null, RowControl)
         }
         Text(appText(R.string.outils_ecran_formats_acceptes_emule), style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_adresse_https_liste)) })
@@ -508,18 +508,18 @@ fun SchedulerScreen(vm: MainViewModel) {
     val sch = bt.schedule
     fun set(s: RateSchedule) = vm.updateBt { it.copy(schedule = s) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.switchRow(bt.altSpeed) { v -> vm.updateBt { it.copy(altSpeed = v) } }, verticalAlignment = Alignment.CenterVertically) {
             Text(appText(R.string.outils_ecran_vitesse_reduite_maintenant), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(bt.altSpeed, { v -> vm.updateBt { it.copy(altSpeed = v) } })
+            Switch(bt.altSpeed, null, RowControl)
         }
         Text(
             appText(R.string.outils_ecran_limites_reduites, rateLabel(bt.altDownloadLimit), rateLabel(bt.altUploadLimit)),
             style = MaterialTheme.typography.bodySmall,
         )
         HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.switchRow(sch.enabled) { set(sch.copy(enabled = it)) }, verticalAlignment = Alignment.CenterVertically) {
             Text(appText(R.string.outils_ecran_planifier_vitesse_reduite), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(sch.enabled, { set(sch.copy(enabled = it)) })
+            Switch(sch.enabled, null, RowControl)
         }
         TimeRow(appText(R.string.outils_ecran_de), sch.fromMinute) { set(sch.copy(fromMinute = it)) }
         TimeRow(appText(R.string.outils_ecran_a), sch.toMinute) { set(sch.copy(toMinute = it)) }

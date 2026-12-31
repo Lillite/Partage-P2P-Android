@@ -895,7 +895,7 @@ private fun SavedDialog(vm: MainViewModel, close: () -> Unit) {
                                 color = if (s.fresh.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(s.alert, { vm.setSavedAlert(s.id, it) })
+                        Switch(s.alert, { vm.setSavedAlert(s.id, it) }, Modifier.named(tabLabel(s.text)))
                         IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Close, appText(R.string.rq_searchscreen_supprimer)) }
                     }
                 }
@@ -941,14 +941,14 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                 if (sourcesFirst) SearchSourcesSection(vm)
                 OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.rq_searchscreen_mots_interdits_separes)) })
                 Text(appText(R.string.rq_searchscreen_resultat_dont_nom), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.switchRow(settings.hideFakes) { vm.setHideFakes(it) }.padding(top = 8.dp)) {
                     Text(appText(R.string.rq_searchscreen_masquer_faux_suspects), Modifier.weight(1f))
-                    Switch(settings.hideFakes, { vm.setHideFakes(it) })
+                    Switch(settings.hideFakes, null, RowControl)
                 }
                 Text(appText(R.string.rq_searchscreen_sinon_ils_restent), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.switchRow(settings.showOrigins) { vm.setShowOrigins(it) }.padding(top = 8.dp)) {
                     Text(appText(R.string.rq_searchscreen_afficher_sites_origine), Modifier.weight(1f))
-                    Switch(settings.showOrigins, { vm.setShowOrigins(it) })
+                    Switch(settings.showOrigins, null, RowControl)
                 }
                 Text(appText(R.string.rq_searchscreen_sous_chaque_resultat), style = MaterialTheme.typography.bodySmall)
                 var forgot by remember { mutableStateOf(false) }
@@ -957,19 +957,19 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                     TextButton({ vm.clearDownloadLog(); forgot = true }, enabled = !forgot) { Text(if (forgot) appText(R.string.rq_searchscreen_oublies) else appText(R.string.rq_searchscreen_oublier)) }
                 }
                 Text(appText(R.string.rq_searchscreen_ils_portent_marque), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.switchRow(settings.countSearchSources) { vm.setCountSearchSources(it) }.padding(top = 8.dp)) {
                     Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources), Modifier.weight(1f))
-                    Switch(settings.countSearchSources, { vm.setCountSearchSources(it) })
+                    Switch(settings.countSearchSources, null, RowControl)
                 }
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_aide), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.switchRow(settings.countSearchSourcesDht, enabled = settings.countSearchSources) { vm.setCountSearchSourcesDht(it) }.padding(top = 8.dp)) {
                     Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht), Modifier.weight(1f))
-                    Switch(settings.countSearchSourcesDht, { vm.setCountSearchSourcesDht(it) }, enabled = settings.countSearchSources)
+                    Switch(settings.countSearchSourcesDht, null, RowControl, enabled = settings.countSearchSources)
                 }
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_compter_sources_dht_aide), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.switchRow(settings.liveSearch) { vm.setLiveSearch(it) }.padding(top = 8.dp)) {
                     Text(appText(R.string.rq_searchscreen_recherche_direct), Modifier.weight(1f))
-                    Switch(settings.liveSearch, { vm.setLiveSearch(it) })
+                    Switch(settings.liveSearch, null, RowControl)
                 }
                 Text(
                     appText(R.string.rq_searchscreen_tant_ecran_recherche),

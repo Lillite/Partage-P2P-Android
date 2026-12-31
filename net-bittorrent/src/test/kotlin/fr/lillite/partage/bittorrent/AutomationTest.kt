@@ -363,4 +363,18 @@ class AutomationTest {
         val refused = java.nio.ByteBuffer.allocate(16).put(0).put(130.toByte()).putShort(3).array()
         assertTrue(NatPmp.parse(refused).isFailure)
     }
+
+    /** AL-9: a range set without the small cells, over midnight too, and the day written out. */
+    @Test fun gridRangesAndRuns() {
+        val g = WeekGrid().range(listOf(1, 2), 8, 18, GridAction.PAUSE)
+        assertEquals(listOf(WeekGrid.Run(0, 8, GridAction.FULL), WeekGrid.Run(8, 18, GridAction.PAUSE), WeekGrid.Run(18, 24, GridAction.FULL)), g.runs(1))
+        assertEquals(g.runs(1), g.runs(2))
+        assertEquals(listOf(WeekGrid.Run(0, 24, GridAction.FULL)), g.runs(3))
+        // Sunday 22 h to 6 h ends on Monday
+        val night = WeekGrid().range(listOf(7), 22, 6, GridAction.REDUCED)
+        assertEquals(listOf(WeekGrid.Run(0, 22, GridAction.FULL), WeekGrid.Run(22, 24, GridAction.REDUCED)), night.runs(7))
+        assertEquals(listOf(WeekGrid.Run(0, 6, GridAction.REDUCED), WeekGrid.Run(6, 24, GridAction.FULL)), night.runs(1))
+        // to 24 h: the whole evening, nothing on the next day
+        assertEquals(listOf(WeekGrid.Run(0, 24, GridAction.FULL)), WeekGrid().range(listOf(1), 20, 24, GridAction.PAUSE).runs(2))
+    }
 }

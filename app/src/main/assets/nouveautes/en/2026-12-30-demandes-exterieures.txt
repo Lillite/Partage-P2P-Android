@@ -1,0 +1,5 @@
+## 2026-12-30
+# Requests from other apps and reports: stronger checks
+- Sending a file to a friend from another app: the window now shows the name of each file before you choose the friend
+- App lock: a link or a file received while locked waits, and its window opens after unlocking
+- « Default display » works as before from the icon; asked in another way, it first asks you

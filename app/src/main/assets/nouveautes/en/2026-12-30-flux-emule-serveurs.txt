@@ -1,0 +1,5 @@
+## 2026-12-30
+# The live Flux gets the files of the eMule servers again
+- Flux: if Kad was already on « Live », the eD2k servers come on too, once; they bring most eMule files and had never been offered since they were added
+- A later choice stays: servers turned off by hand never come back on
+- Diagnostic: an origin turned off in the Flux is named as such, instead of « nothing holds it »

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -550,13 +551,17 @@ private fun PiecesTab(d: BtDetail, extras: @Composable () -> Unit = {}) {
         item {
             Text(appText(R.string.bt_torrentdetailscreen_pieces_recues, d.piecesHave, d.pieces), fontWeight = FontWeight.SemiBold)
             Text(appText(R.string.bt_torrentdetailscreen_pieces_recues_chaque), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
-            Canvas(Modifier.fillMaxWidth().height(48.dp).padding(vertical = 4.dp)) {
+            // AL-11: each map in one sentence
+            val map = appText(R.string.al_carte_pieces, d.piecesHave, d.pieces)
+            Canvas(Modifier.fillMaxWidth().height(48.dp).padding(vertical = 4.dp).semantics { contentDescription = map }) {
                 val n = d.pieceMap.size.coerceAtLeast(1)
                 val w = size.width / n
                 d.pieceMap.forEachIndexed { i, v -> drawRect(lerp(empty, done, v), Offset(i * w, 0f), Size(w + 0.5f, size.height)) }
             }
             Text(appText(R.string.bt_torrentdetailscreen_disponibilite_chez_pairs), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
-            Canvas(Modifier.fillMaxWidth().height(48.dp).padding(vertical = 4.dp)) {
+            val missing = d.availabilityMap.count { it == 0 }
+            val spread = appText(R.string.al_carte_disponibilite, d.availabilityMap.size, missing, "%.2f".format(d.distributedCopies))
+            Canvas(Modifier.fillMaxWidth().height(48.dp).padding(vertical = 4.dp).semantics { contentDescription = spread }) {
                 val n = d.availabilityMap.size.coerceAtLeast(1)
                 val w = size.width / n
                 val max = (d.availabilityMap.maxOrNull() ?: 1).coerceAtLeast(1)

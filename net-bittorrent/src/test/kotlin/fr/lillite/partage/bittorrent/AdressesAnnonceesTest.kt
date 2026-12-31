@@ -17,7 +17,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /** VP-1, VP-3, VP-4: the addresses the engine listens on and announces, and its silent stop. */
@@ -88,6 +87,22 @@ class AdressesAnnonceesTest {
         }
     }
 
+    private fun assertOffered(address: String, t: FermetureWebRtcTest.TrackerWebTorrent) {
+        waitFor("offres", 60) { t.offresRecues > 0 }
+        assertEquals("offres sans adresse", 0, t.offresSansAdresse)
+        assertEquals(setOf(address), t.adressesOffertes.toSet())
+    }
+
+    /** The requests received, once none has come for a second: a torrent may announce more than once for the same event. */
+    private fun settled(t: HttpTracker): Int {
+        var n = -1
+        while (n != t.queries.size) {
+            n = t.queries.size
+            Thread.sleep(1_000)
+        }
+        return n
+    }
+
     /** An address of this machine; the tests that need one are skipped without it. They tell most with two (CI: Docker's too). */
     private fun myAddress(): InetAddress {
         val a = VpnListen.phoneAddresses().firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
@@ -98,8 +113,7 @@ class AdressesAnnonceesTest {
     /** Patch 0019: the VPN's address not known yet: the loopback, never the home network's address. */
     @Test fun vp1WebRtcOffersWaitForTheVpnsAddress() = FermetureWebRtcTest.TrackerWebTorrent().use { t ->
         withEngine(options(), t.url, before = { it.vpnAddresses = { emptyList() } }) { _, _ ->
-            waitFor("offres", 60) { t.offresRecues > 0 }
-            assertEquals(setOf("127.0.0.1"), t.adressesOffertes.toSet())
+            assertOffered("127.0.0.1", t)
         }
     }
 
@@ -121,23 +135,21 @@ class AdressesAnnonceesTest {
         withEngine(options(), t.url) { e, _ ->
             waitFor("annonce") { "started" in t.events() }
             e.stop()
-            val before = t.queries.size
-            val asked = AtomicInteger()
-            NetGuard.blocked = { if (asked.incrementAndGet() > 1) "en attente" else null } // free at the first question only
+            val before = settled(t)
+            NetGuard.blocked = { if (e.isRunning) "en attente" else null } // held as soon as the session is open
             e.start()
             assertTrue(e.isSilent)
             Thread.sleep(1_500)
             e.stop()
             assertFalse(e.isSilent)
-            assertEquals("${t.events()}", before, t.queries.size)
+            assertEquals("${t.events()}", before, settled(t))
         }
     }
 
     /** Patch 0019: the WebRTC offers name the chosen interface's address, and no other. */
     @Test fun vp1WebRtcOffersFollowTheChosenInterface() = FermetureWebRtcTest.TrackerWebTorrent().use { t ->
         withEngine(options(iface = "127.0.0.1"), t.url) { _, _ ->
-            waitFor("offres", 60) { t.offresRecues > 0 }
-            assertEquals(setOf("127.0.0.1"), t.adressesOffertes.toSet())
+            assertOffered("127.0.0.1", t)
         }
     }
 
@@ -145,8 +157,7 @@ class AdressesAnnonceesTest {
     @Test fun vp1WebRtcOffersFollowTheVpn() = FermetureWebRtcTest.TrackerWebTorrent().use { t ->
         val mine = myAddress()
         withEngine(options(), t.url, before = { it.vpnAddresses = { listOf(mine) } }) { _, _ ->
-            waitFor("offres", 60) { t.offresRecues > 0 }
-            assertEquals(setOf(mine.hostAddress), t.adressesOffertes.toSet())
+            assertOffered(mine.hostAddress, t)
         }
     }
 
@@ -167,7 +178,7 @@ class AdressesAnnonceesTest {
         withEngine(options(), t.url) { e, _ ->
             waitFor("annonce") { "started" in t.events() }
             e.stop()
-            assertTrue("${t.events()}", "stopped" in t.events())
+            waitFor("fin annoncée") { "stopped" in t.events() }
         }
     }
 
@@ -176,7 +187,7 @@ class AdressesAnnonceesTest {
         withEngine(options(), t.url) { e, id ->
             waitFor("annonce") { "started" in t.events() }
             waitFor("complet") { e.torrents.value.any { it.id == id && it.progress >= 1f } }
-            val before = t.queries.size
+            val before = settled(t)
             e.silence()
             // nothing the app does meanwhile gives it its voice back
             e.resumeAll()
@@ -184,7 +195,7 @@ class AdressesAnnonceesTest {
             e.followVpn()
             Thread.sleep(1_500)
             e.stop()
-            assertEquals("${t.events()}", before, t.queries.size)
+            assertEquals("${t.events()}", before, settled(t))
             assertFalse(e.isRunning)
             e.start()
             waitFor("reprise") { e.torrents.value.any { it.id == id && it.progress >= 1f } }

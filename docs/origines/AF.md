@@ -28,7 +28,7 @@ Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026, re
 | AF-22 |« Garder cet affichage ? » avec retour automatique en 15 s | Windows et Android (changement de résolution à confirmer) | — | — | — | — | app (Display.kt, MainViewModel.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |
 | AF-23 |Annuler les changements de la visite | Conception Partage P2P | — | — | — | — | app (Display.kt, ui/DisplayTheme.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |
 | AF-24 |Réinitialiser l'affichage | Conception Partage P2P | — | — | — | — | app (Display.kt, ui/DisplayTheme.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |
-| AF-25 |Raccourci de secours « Affichage par défaut » sur l'icône | Conception Partage P2P | — | — | — | — | app (Display.kt, Shortcuts.kt, MainActivity.kt, PartageApp.kt) | — | Réimplémentation | Fait (PR 66) |
+| AF-25 |Raccourci de secours « Affichage par défaut » sur l'icône | Conception Partage P2P | — | — | — | — | app (Display.kt, Shortcuts.kt, BtShortcutActivity.kt, MainActivity.kt, PartageApp.kt) | — | Réimplémentation | Fait (PR 66) |
 | AF-26 |Accessibilité (TalkBack, zones tactiles) | Material 3 (accessibilité) | — | — | Material 3 | — | app (Display.kt, ui/DisplayTheme.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |
 | AF-27 |Compatibilité des anciens réglages, bornes | Conception Partage P2P | — | — | — | — | app (Display.kt, ui/DisplayTheme.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |
 | AF-28 |Défaut identique à l'affichage d'avant | Conception Partage P2P | — | — | — | — | app (Display.kt, ui/DisplayTheme.kt, ui/AppearanceScreen.kt) | — | Réimplémentation | Fait (PR 66) |

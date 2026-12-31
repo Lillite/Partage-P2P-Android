@@ -543,7 +543,11 @@ fun AutoRulesScreen(vm: MainViewModel) {
                     (r.name.ifBlank { "" }.let { if (it.isEmpty()) "" else "$it : " }) + AutoRules.describe(r) { id -> s.profiles.firstOrNull { it.id == id }?.name ?: id },
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 )
-                Switch(r.enabled, { v -> vm.update { it.copy(autoRules = it.autoRules.map { x -> if (x.id == r.id) x.copy(enabled = v) else x }) } })
+                Switch(
+                    r.enabled,
+                    { v -> vm.update { it.copy(autoRules = it.autoRules.map { x -> if (x.id == r.id) x.copy(enabled = v) else x }) } },
+                    Modifier.named(r.name.ifBlank { AutoRules.describe(r) { id -> s.profiles.firstOrNull { it.id == id }?.name ?: id } }),
+                )
                 TextButton({ vm.update { it.copy(autoRules = it.autoRules.filterNot { x -> x.id == r.id }) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
             }
         }
@@ -712,22 +716,22 @@ fun ExternalCommandScreen(vm: MainViewModel) {
     var code by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().switchRow(s.externalCommands) { v ->
+            scope.launch {
+                // turned on only once its code is written: without one every command is refused
+                vm.saving {
+                    if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
+                    ExternalCommands.setEnabled(ctx, v)
+                    vm.update { it.copy(externalCommands = v) }
+                }
+                code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) }
+            }
+        }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.auto_ecran_accepter_commandes_tasker), style = MaterialTheme.typography.bodyLarge)
                 Text(appText(R.string.auto_ecran_coupe_defaut_chaque), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(s.externalCommands, { v ->
-                scope.launch {
-                    // turned on only once its code is written: without one every command is refused
-                    vm.saving {
-                        if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
-                        ExternalCommands.setEnabled(ctx, v)
-                        vm.update { it.copy(externalCommands = v) }
-                    }
-                    code = withContext(Dispatchers.IO) { ExternalCommands.code(ctx) }
-                }
-            })
+            Switch(s.externalCommands, null, RowControl)
         }
         if (s.externalCommands) {
             ATitle(appText(R.string.auto_ecran_code_secret))

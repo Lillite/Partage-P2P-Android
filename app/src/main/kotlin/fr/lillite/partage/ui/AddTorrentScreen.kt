@@ -239,7 +239,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     ) { _, f ->
                         val p = priorities.getOrElse(f.index) { FilePriority.NORMAL }
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(p != FilePriority.SKIP, { on -> priorities[f.index] = if (on) FilePriority.NORMAL else FilePriority.SKIP })
+                            Checkbox(p != FilePriority.SKIP, { on -> priorities[f.index] = if (on) FilePriority.NORMAL else FilePriority.SKIP }, Modifier.named(f.path.substringAfterLast('/')))
                             Column(Modifier.weight(1f)) {
                                 Text(f.path.substringAfterLast('/'), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(

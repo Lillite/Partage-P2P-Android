@@ -508,8 +508,8 @@ private fun MultiChoice(title: String, options: List<Pair<String, String>>, chos
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (options.isEmpty()) Text(appText(R.string.flux_ecran_aucun_instant))
                 options.forEach { (id, label) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(id in set, { set = if (it) set + id else set - id })
+                    Row(Modifier.fillMaxWidth().checkRow(id in set) { set = if (it) set + id else set - id }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(id in set, null, RowControl)
                         Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -702,7 +702,7 @@ private fun FeedAlertsTab(vm: MainViewModel, model: FeedModel, showList: () -> U
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-                Switch(a.enabled, { model.setAlert(a.id, it) })
+                Switch(a.enabled, { model.setAlert(a.id, it) }, Modifier.named(a.name))
                 IconButton({ model.removeAlert(a.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
             }
         }
@@ -715,7 +715,7 @@ private fun FeedAlertsTab(vm: MainViewModel, model: FeedModel, showList: () -> U
             Row(Modifier.fillMaxWidth().combinedClickableCompat { vm.openSaved(s.id); vm.goTo(Tabs.SEARCH) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 BadgedBox(badge = { if (s.fresh.isNotEmpty()) Badge { Text(s.fresh.size.toString()) } }) { Icon(Icons.Default.Search, null) }
                 Text(s.text, Modifier.weight(1f).padding(start = 12.dp))
-                Switch(s.alert, { vm.setSavedAlert(s.id, it) })
+                Switch(s.alert, { vm.setSavedAlert(s.id, it) }, Modifier.named(s.text))
                 IconButton({ vm.removeSavedSearch(s.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_rss_supprimer)) }
             }
         }
@@ -901,7 +901,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                                 }
                             }
                         }
-                        Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) })
+                        Switch(o.name in settings.liveOrigins, { model.setLive(o.name, it) }, Modifier.named(o.label))
                     }
                 }
                 // DG-31: how the sites are read (a setting: continuous by default)
@@ -940,17 +940,17 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     )
                 }
                 val appSettings by vm.settings.collectAsState()
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(appSettings.fluxEnrich) { v -> vm.update { it.copy(fluxEnrich = v) } }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.flux_enrichi_reglage), Modifier.weight(1f))
-                    Switch(appSettings.fluxEnrich, { v -> vm.update { it.copy(fluxEnrich = v) } })
+                    Switch(appSettings.fluxEnrich, null, RowControl)
                 }
                 Text(appText(R.string.flux_enrichi_reglage_aide), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton({ dialog = "retention" }) {
                     Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_pour_toujours) else appText(R.string.flux_ecran_n_jours, settings.retentionDays))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(settings.badge) { v -> model.updateSettings { it.copy(badge = v) } }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.flux_ecran_pastille_non_lus), Modifier.weight(1f))
-                    Switch(settings.badge, { v -> model.updateSettings { it.copy(badge = v) } })
+                    Switch(settings.badge, null, RowControl)
                 }
                 TextButton({ dialog = "clear" }) { Text(appText(R.string.flux_ecran_effacer_historique_flux), color = MaterialTheme.colorScheme.error) }
             }
@@ -1061,8 +1061,8 @@ private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (Str
                     appText(R.string.flux_ecran_cette_adresse_contient),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
                 )
-                if (!mutable) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(account || keyed, { account = it }, enabled = !keyed)
+                if (!mutable) Row(Modifier.checkRow(account || keyed, enabled = !keyed) { account = it }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(account || keyed, null, RowControl, enabled = !keyed)
                     Text(appText(R.string.flux_ecran_site_compte_tracker), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!mutable) OutlinedButton({

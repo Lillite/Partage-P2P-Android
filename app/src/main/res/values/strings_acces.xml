@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AL: first launch and accessibility -->
+<resources>
+    <string name="al_etape">Étape %1$d sur %2$d</string>
+    <string name="al_dossier_bittorrent">BitTorrent : %1$s</string>
+    <string name="al_dossier_emule">eMule : %1$s</string>
+    <string name="al_refusee">Refusée : Android ne montre plus sa demande. Tu peux l\'accorder dans les réglages d\'Android, à la ligne Autorisations.</string>
+    <string name="al_ouvrir_reglages">Ouvrir les réglages</string>
+    <string name="al_afficher_commandes">Afficher les commandes</string>
+    <string name="al_masquer_commandes">Masquer les commandes</string>
+    <string name="al_couleur_gris">Gris</string>
+    <string name="al_couleur_bleu">Bleu</string>
+    <string name="al_couleur_vert">Vert</string>
+    <string name="al_couleur_rouge">Rouge</string>
+    <string name="al_couleur_violet">Violet</string>
+    <string name="al_couleur_orange">Orange</string>
+    <string name="al_couleur_turquoise">Turquoise</string>
+    <string name="al_couleur_marron">Marron</string>
+    <string name="al_graphique_sources">Dernière heure. Sources maintenant : %1$d, au maximum : %2$d. Vitesse : %3$s maintenant, %4$s au maximum</string>
+    <string name="al_carte_pieces">Carte des pièces. Reçues : %1$d. Total : %2$d</string>
+    <string name="al_carte_disponibilite">Carte de disponibilité. Zones : %1$d. Zones sans aucune source : %2$d. Copies en tout : %3$s</string>
+    <string name="al_grille_plage">Régler une plage d\'heures</string>
+    <string name="al_grille_de">De (heure)</string>
+    <string name="al_grille_a">À (heure)</string>
+    <string name="al_grille_lendemain">La plage se termine le lendemain.</string>
+    <string name="al_grille_poser">Appliquer : %1$s</string>
+    <string name="al_grille_heures">%1$d h à %2$d h, %3$s</string>
+    <string name="al_stockage">Stockage</string>
+    <string name="al_stockage_pourquoi">Pour enregistrer dans le dossier Téléchargements du téléphone. Sans elle, les fichiers restent dans le dossier de l\'appli.</string>
+</resources>

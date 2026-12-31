@@ -261,8 +261,8 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                 Text(step.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 Text(if (step.ready != null) appText(R.string.bt_seedboxui_fichier_torrent_envoye) else appText(R.string.bt_seedboxui_lien_magnet_envoye), style = MaterialTheme.typography.bodySmall)
                 list.forEach { c ->
-                    Row(Modifier.fillMaxWidth().clickable { picked = if (c.id in ticked) ticked - c.id else ticked + c.id }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(c.id in ticked, { on -> picked = if (on) ticked + c.id else ticked - c.id })
+                    Row(Modifier.fillMaxWidth().checkRow(c.id in ticked) { on -> picked = if (on) ticked + c.id else ticked - c.id }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(c.id in ticked, null, RowControl)
                         Column(Modifier.weight(1f)) {
                             Text(c.name)
                             Text(c.kind.label, style = MaterialTheme.typography.bodySmall)
@@ -297,10 +297,14 @@ fun SeedboxSendDialog(files: TorrentFilesModel, step: TorrentFilesModel.Step.See
                     } else {
                         OutlinedTextField(label, { label = it }, label = { Text(appText(R.string.bt_seedboxui_categorie_etiquette_facultatif)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_ajouter_pause), Modifier.weight(1f)); Switch(paused, { paused = it }) }
+                    Row(Modifier.switchRow(paused) { paused = it }, verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_ajouter_pause), Modifier.weight(1f))
+                        Switch(paused, null, RowControl) }
                     // Only the clients that have a sequential mode get the switch.
                     if (first?.kind in setOf(SeedboxKind.QBITTORRENT, SeedboxKind.DELUGE, SeedboxKind.FLOOD)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { Text(appText(R.string.bt_seedboxui_telechargement_sequentiel), Modifier.weight(1f)); Switch(sequential, { sequential = it }) }
+                        Row(Modifier.switchRow(sequential) { sequential = it }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(appText(R.string.bt_seedboxui_telechargement_sequentiel), Modifier.weight(1f))
+                            Switch(sequential, null, RowControl)
+                        }
                     }
                 }
             }

@@ -62,8 +62,8 @@ internal fun RemoteDialogs(model: RemoteModel, current: SeedboxConfig?, v: Remot
                     Modifier.testTag("distant-certificat"),
                 )
                 if (u.changed) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(renewed, { renewed = it })
+                    Row(Modifier.checkRow(renewed) { renewed = it }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(renewed, null, RowControl)
                         Text(stringResource(R.string.distants_cert_renouvele))
                     }
                 }
@@ -107,8 +107,8 @@ internal fun AddDialog(model: RemoteModel, client: String, onClose: () -> Unit) 
         text = {
             Column {
                 OutlinedTextField(magnet, { magnet = it }, label = { Text(stringResource(R.string.distants_aimant)) }, minLines = 2)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(paused, { paused = it })
+                Row(Modifier.checkRow(paused) { paused = it }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(paused, null, RowControl)
                     Text(stringResource(R.string.distants_ajouter_en_pause))
                 }
                 TextButton({ pick.launch(arrayOf("application/x-bittorrent", "application/octet-stream")) }) { Text(stringResource(R.string.distants_ajouter_fichier)) }
@@ -158,8 +158,8 @@ internal fun RemoveDialog(model: RemoteModel, t: RemoteTorrent, onClose: () -> U
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.distants_supprimer_titre, t.name)) },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(files, { files = it })
+            Row(Modifier.checkRow(files) { files = it }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(files, null, RowControl)
                 Text(stringResource(R.string.distants_supprimer_fichiers))
             }
         },

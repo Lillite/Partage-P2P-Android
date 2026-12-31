@@ -140,12 +140,12 @@ private fun ClientHeader(model: RemoteModel, c: SeedboxConfig, v: RemoteModel.Vi
 
         else -> StatusLines(model, st)
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.switchRow(c.notifyFinished, onChange = model::setNotify), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.distants_notifier))
             Text(stringResource(R.string.distants_notifier_resume), style = MaterialTheme.typography.bodySmall)
         }
-        Switch(c.notifyFinished, model::setNotify)
+        Switch(c.notifyFinished, null, RowControl)
     }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         TextButton({ adding = true }) { Text(stringResource(R.string.distants_ajouter_aimant)) }
@@ -164,9 +164,9 @@ private fun StatusLines(model: RemoteModel, st: RemoteStatus) {
         style = MaterialTheme.typography.bodySmall,
     )
     st.freeSpace?.let { Text(stringResource(R.string.distants_libre, Format.size(it)), style = MaterialTheme.typography.bodySmall) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.switchRow(st.altSpeed) { on -> model.act { setAltSpeed(on) } }.testTag("distant-tortue"), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.distants_tortue), Modifier.weight(1f))
-        Switch(st.altSpeed, { on -> model.act { setAltSpeed(on) } }, Modifier.testTag("distant-tortue"))
+        Switch(st.altSpeed, null, RowControl)
     }
 }
 

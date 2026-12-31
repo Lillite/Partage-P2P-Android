@@ -74,13 +74,9 @@ internal fun TorrentDirectoryScreen(vm: MainViewModel) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.lf_annuaire_intro), style = MaterialTheme.typography.bodyMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(settings.torrentDirectory) { on -> vm.updateBt { it.copy(torrentDirectory = on) } }.testTag("annuaire-publier"), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.lf_annuaire_publier), Modifier.weight(1f))
-                    Switch(
-                        checked = settings.torrentDirectory,
-                        onCheckedChange = { on -> vm.updateBt { it.copy(torrentDirectory = on) } },
-                        modifier = Modifier.testTag("annuaire-publier"),
-                    )
+                    Switch(settings.torrentDirectory, null, RowControl)
                 }
                 // LF-14, PP-02: said before it is turned on, the list is then tied to the directory nickname
                 Text(stringResource(R.string.lf_annuaire_lie_pseudo), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("annuaire-lie-pseudo"))

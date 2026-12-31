@@ -84,10 +84,16 @@ internal fun <T> OrgChoice(label: String, values: List<T>, value: T, name: (T) -
 
 /** A whole number in [range]; a value out of range or not a number is not kept. */
 @Composable
-internal fun OrgNumber(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+internal fun OrgNumber(label: String, value: Int, range: IntRange, onValid: (Boolean) -> Unit = {}, onChange: (Int) -> Unit) {
     var text by remember(value) { mutableStateOf(value.toString()) }
     OutlinedTextField(
-        text, { t -> text = t.filter { it.isDigit() }.take(6); text.toIntOrNull()?.takeIf { it in range }?.let(onChange) },
+        text,
+        { t ->
+            text = t.filter { it.isDigit() }.take(6)
+            val typed = text.toIntOrNull()?.takeIf { it in range }
+            onValid(typed != null)
+            typed?.let(onChange)
+        },
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), singleLine = true, label = { Text(label) },
         supportingText = { Text(appText(R.string.rq_organizeparts_de_a, range.first, range.last)) },
         isError = text.toIntOrNull()?.let { it !in range } ?: true,

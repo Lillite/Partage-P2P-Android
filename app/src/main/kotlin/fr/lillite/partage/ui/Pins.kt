@@ -75,9 +75,12 @@ fun PinsBlock(vm: MainViewModel, scope: String?, recents: Boolean, open: ((FindE
                 recent.forEach { e -> FoundLine(e, "recent") { go(e) } }
             }
             // the switch shows with something to keep, or to turn back on
-            if (recent.isNotEmpty() || settings.openedPagesOff) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (recent.isNotEmpty() || settings.openedPagesOff) Row(
+                Modifier.fillMaxWidth().switchRow(!settings.openedPagesOff) { vm.setOpenedPagesOff(!it) }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("recents-garder"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(stringResource(R.string.oa_recents_garder), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                Switch(!settings.openedPagesOff, { vm.setOpenedPagesOff(!it) }, Modifier.testTag("recents-garder"))
+                Switch(!settings.openedPagesOff, null, RowControl)
             }
         }
         if (pins.isNotEmpty() || (recents && recent.isNotEmpty())) HorizontalDivider()

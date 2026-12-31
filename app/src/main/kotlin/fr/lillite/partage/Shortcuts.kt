@@ -18,9 +18,17 @@ object Shortcuts {
 
     /**
      * AF-25: the « Affichage par défaut » shortcut puts the display settings back to their defaults.
-     * Any app may send it to MainActivity (exported): harmless, it only resets the look, never data.
+     * It goes through [BtShortcutActivity], which only the app's own shortcuts start. Sent straight to
+     * MainActivity (by another app, or by a shortcut made before), the request is confirmed first.
      */
     const val EXTRA_DEFAULT_DISPLAY = "affichage-par-defaut"
+
+    private val displayAsked = java.util.concurrent.atomic.AtomicBoolean()
+
+    fun displayAsked() = displayAsked.set(true)
+
+    /** Whether the icon's own shortcut asked for it, once. */
+    fun takeDisplayAsked(): Boolean = displayAsked.getAndSet(false)
 
     /** OA-36: opens « Rechercher partout ». */
     const val EXTRA_FIND = "rechercher-partout"
@@ -61,7 +69,7 @@ object Shortcuts {
                         .setShortLabel(appText(R.string.raccourci_affichage))
                         .setLongLabel(appText(R.string.raccourci_affichage_long))
                         .setIcon(IconCompat.createWithResource(context, android.R.drawable.ic_menu_revert))
-                        .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_DEFAULT_DISPLAY, true))
+                        .setIntent(Intent(context, BtShortcutActivity::class.java).setAction(BtShortcutActivity.ACTION_DISPLAY))
                         .build(),
                 )
             }

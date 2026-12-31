@@ -35,7 +35,7 @@ class NewsAndTourTest {
         AppTour.STEPS.forEach { assertTrue(it, NewsLinks.valid(it)) }
         val vm = src("MainViewModel.kt")
         // a new installation has nothing to discover: the tour is marked seen with the assistant
-        assertTrue(vm.substringAfter("fun finishOnboarding()").substringBefore("\n").contains("tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID"))
+        assertTrue(vm.substringAfter("fun finishOnboarding()").substringBefore("\n    }\n").contains("tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID"))
         // shown after « Quoi de neuf », until seen or skipped
         val root = src("MainActivity.kt")
         assertTrue(root.contains("val touring = !newsPending && fr.lillite.partage.nav.AppTour.ID !in prefs.tourSeen"))

@@ -12,4 +12,7 @@
     <string name="raccourci_bt_pause">Tout mettre en pause</string>
     <string name="raccourci_bt_reprendre">Tout reprendre</string>
     <string name="raccourci_creer_torrent">Créer un torrent</string>
+    <string name="affichage_defaut_question">Une autre appli, ou un ancien raccourci, demande de remettre la taille, l\'échelle et les couleurs par défaut. Le reste de tes réglages est gardé.</string>
+    <string name="affichage_defaut_remettre">Remettre</string>
+    <string name="partage_fichier_interne">Un fichier interne de Partage P2P ne peut pas être envoyé</string>
 </resources>
