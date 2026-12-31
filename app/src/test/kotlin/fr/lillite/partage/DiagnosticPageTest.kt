@@ -1,9 +1,14 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.bittorrent.OriginCount
+import fr.lillite.partage.bittorrent.PeerOrigin
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.diag.DiagnosticExport.Span
 import fr.lillite.partage.diag.nothingIn
+import fr.lillite.partage.ed2k.SourceAge
+import fr.lillite.partage.ed2k.SourceOrigin
+import fr.lillite.partage.ed2k.SourceTally
 import fr.lillite.partage.ui.ComposerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -270,6 +275,26 @@ class DiagnosticPageTest {
         assertTrue(share.contains("Intent.ACTION_SEND_MULTIPLE") && share.contains("if (uris.size == 1) Intent(Intent.ACTION_SEND)") && share.contains("clipData"))
         val list = src("ui/DiagnosticPeriodUi.kt").substringAfter("internal fun PiecesList(")
         assertTrue(list.contains("r.files.forEachIndexed") && list.contains("DiagnosticExport.open(") && list.contains("share(f)") && list.contains("size("))
+    }
+
+    /** BD-13, AE-6 : l'origine des personnes dans le détail d'un torrent, d'un téléchargement eMule et dans le diagnostic. */
+    @Test fun whoFoundThePeople() {
+        val torrent = src("ui/TorrentDetailExtras.kt")
+        assertTrue(torrent.contains("vm.bt.peerFinds.of(t.id)") && torrent.contains("finds.filter { it.origin.peersOnly }"))
+        assertTrue(src("ui/EmuleDownloads.kt").contains("SourceTally.of(sources).forEach { o ->"))
+        assertTrue(src("diag/DiagnosticSections.kt").contains("runCatching { writeOrigins(e, w) }"))
+        val written = fr.lillite.partage.diag.originLines(
+            listOf(OriginCount(PeerOrigin.TRACKER, 9, 4, 3, 1), OriginCount(PeerOrigin.I2P_DHT, 5, 0, 5, 0)),
+            listOf(SourceTally(SourceOrigin.KAD, 7, 2, 6, 1)),
+            listOf(SourceAge(1, 10, 6, minimum = false), SourceAge(7, 8, 1, minimum = true), SourceAge(30, 0, 0, minimum = true)),
+        )
+        assertEquals(6, written.size)
+        assertTrue(written[1].endsWith("9 trouvés, 4 joints ; elle seule : 3 trouvés, 1 joints"))
+        assertTrue("I2P : on ne sait pas qui a répondu", written[2].endsWith("5 trouvés, ? joints ; elle seule : 5 trouvés, ? joints"))
+        assertTrue(written.last(), written.last().contains("1 j : 6 sur 10 · 7 j : 1 sur 8 (minimum)."))
+        assertTrue("rien quand rien n'est compté", fr.lillite.partage.diag.originLines(emptyList(), emptyList(), emptyList()).isEmpty())
+        // each network the app asks itself says it is the one that found the peer
+        assertTrue(src("Engines.kt").contains("p.address.port, fr.lillite.partage.bittorrent.PeerOrigin.VUZE)"))
     }
 
     private enum class HubPart { CREATE, CRASHES, HEALTH, JOURNAL }

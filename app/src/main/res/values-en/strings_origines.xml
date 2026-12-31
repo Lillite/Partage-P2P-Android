@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BD-13: who found the people, in English. -->
+<resources>
+    <string name="origine_personnes">%1$s · found: %2$d · reached: %3$d · by this origin only: %4$d</string>
+    <string name="origine_personnes_ligne">found: %1$d · reached: %2$d · by this network only: %3$d</string>
+    <string name="origine_personnes_ligne_i2p">found: %1$d · reached: cannot be measured on I2P · by this network only: %2$d</string>
+    <string name="origine_personnes_aide">Counted since the app was opened. A peer found several ways counts for each of them. Several people calling us from behind one address count as one.</string>
+    <string name="origine_pairs_seulement">%1$s: finds peers for a torrent already known, but cannot be searched for torrents.</string>
+</resources>

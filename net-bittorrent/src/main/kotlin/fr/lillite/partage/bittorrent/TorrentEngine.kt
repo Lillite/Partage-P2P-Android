@@ -441,7 +441,10 @@ class TorrentEngine(
         val v1 = infohash.joinToString("") { "%02x".format(it) }
         synchronized(sessionLock) {
             val h = anonymous.all().firstOrNull { runCatching { it.swig().info_hashes().let { x -> x.has_v1() && x.getV1().to_hex() == v1 } }.getOrDefault(false) } ?: return
-            runCatching { h.swig().connect_peer(org.libtorrent4j.TcpEndpoint(ip, port).swig()) }
+            runCatching {
+                peerFinds.found(idOf(h), PeerFinds.address(ip, port), PeerOrigin.TRIBLER)
+                h.swig().connect_peer(org.libtorrent4j.TcpEndpoint(ip, port).swig())
+            }
         }
     }
 
@@ -1735,7 +1738,7 @@ class TorrentEngine(
         val t = _torrents.value.firstOrNull { it.id == h } ?: return false
         if (!heardPeers.take(h, ip, port, t.isPrivate)) return false
         scope.launch(Dispatchers.IO) {
-            runCatching { if (!isPrivate(h)) connectPeer(h, ip, port) }
+            runCatching { if (!isPrivate(h)) connectPeer(h, ip, port, PeerOrigin.DHT) }
         }
         funnel.heardPeersGiven.incrementAndGet()
         return true
@@ -3013,6 +3016,7 @@ class TorrentEngine(
         val id = idOf(h)
         idsBeforeMetadata(h).filter { it != id }.forEach { old ->
             meta.rename(old, id)
+            peerFinds.rename(old, id)
             // LH-14: the list of anonymous torrents follows, or a restart would add it in the clear
             anonymous.rename(old, id)
             if (sawIncomplete.remove(old)) sawIncomplete += id
@@ -3217,6 +3221,7 @@ class TorrentEngine(
         } else emptyList()
         val peers = runCatching { h.peerInfo() }.getOrDefault(emptyList()).map { p ->
             val src = p.source().toInt() and 0xff
+            noteFind(idOf(h), p)
             PeerRow(
                 address = p.ip(),
                 client = p.client().ifBlank { "?" },
@@ -3382,12 +3387,52 @@ class TorrentEngine(
         return true
     }
 
-    /** Connects to a peer given by hand (address and port). */
-    fun connectPeer(id: String, host: String, port: Int) {
+    /** Who found each peer (BD-13). */
+    val peerFinds = PeerFinds()
+
+    /** Connects to a peer given by hand (address and port), or by a network the app asked itself ([origin]). */
+    fun connectPeer(id: String, host: String, port: Int, origin: PeerOrigin = PeerOrigin.MANUAL) {
         val ec = org.libtorrent4j.swig.error_code()
         val a = org.libtorrent4j.swig.address.from_string(host, ec)
         require(ec.value() == 0) { "Adresse invalide : $host" }
-        withHandle(id) { it.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port)) }
+        withHandle(id) {
+            peerFinds.found(idOf(it), PeerFinds.address(a.to_string(), port), origin)
+            it.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port))
+        }
+    }
+
+    private val findsTurn = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * BD-13: notes who found the peers libtorrent is connected or connecting to, [FINDS_TORRENTS]
+     * torrents with peers at a time, each in turn.
+     */
+    private fun watchPeerFinds() {
+        peerFinds.keepOnly(_torrents.value.map { it.id }.toSet())
+        val ids = _torrents.value.filter { it.peers > 0 }.map { it.id }
+        if (ids.isEmpty()) return
+        val from = findsTurn.getAndAdd(FINDS_TORRENTS)
+        val turn = if (ids.size <= FINDS_TORRENTS) ids else List(FINDS_TORRENTS) { ids[Math.floorMod(from + it, ids.size)] }
+        for (id in turn) lookAtPeers(id)
+    }
+
+    /** Reads the peers of torrent [id] now, for [peerFinds]. */
+    fun lookAtPeers(id: String) {
+        // not withHandle: a look is not a change asked by the user, nothing to save for it
+        synchronized(sessionLock) {
+            handle(id)?.let { h -> idOf(h).let { now -> h.peerInfo().forEach { noteFind(now, it) } } }
+        }
+    }
+
+    private fun noteFind(id: String, p: org.libtorrent4j.PeerInfo) {
+        val flags = p.flags()
+        // libtorrent does not tell the destination of an I2P peer: only those the app gave are counted
+        if (flags and PeerFlags.I2P != 0) return
+        val open = flags and (PeerFlags.CONNECTING or PeerFlags.HANDSHAKE) == 0
+        // by the direction of the connection: libtorrent marks « incoming » only a peer it did not know
+        val calling = flags and (PeerFlags.OUTGOING or PeerFlags.RTC) == 0
+        val port = p.ip().substringAfterLast(':').toIntOrNull() ?: return
+        peerFinds.seen(id, PeerFinds.address(p.ip().substringAfter("://").substringBeforeLast(':'), port), PeerOrigin.of(p.source().toInt() and 0xff, flags), open, calling)
     }
 
     fun recheck(id: String) {
@@ -3732,6 +3777,7 @@ class TorrentEngine(
 
     /** What the engine kept about a torrent that has left the list. */
     private fun forgetTorrent(id: String) {
+        peerFinds.forget(id)
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
@@ -4283,6 +4329,7 @@ class TorrentEngine(
                     // a session started or stopped: the global rates are shared again
                     if (anonymous.runningCount() != anonymousSessionsSeen) runCatching { synchronized(sessionLock) { session.applySettings(effectivePack()) } }
                     if (n % 10 == 4) runCatching { syncSwarms() }
+                    if (n % 10 == 8) runCatching { watchPeerFinds() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
@@ -5659,7 +5706,11 @@ class TorrentEngine(
         }
 
         override fun addTrackerPeer(id: String, destinationHash: ByteArray) {
-            synchronized(sessionLock) { handle(id)?.let { libtorrent.add_i2p_tracker_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+            synchronized(sessionLock) {
+                val h = handle(id) ?: return
+                peerFinds.found(id, i2pName(destinationHash), PeerOrigin.I2P_TRACKER)
+                libtorrent.add_i2p_tracker_peer_ex(h.swig(), Vectors.bytes2byte_vector(destinationHash))
+            }
         }
         override fun localDestination(): String = libtorrent.i2p_local_destination_ex()
         override fun popNodes(): ByteArray = Vectors.byte_vector2bytes(libtorrent.pop_i2p_dht_nodes_ex())
@@ -5683,8 +5734,14 @@ class TorrentEngine(
         }
 
         override fun addPeer(id: String, destinationHash: ByteArray) {
-            synchronized(sessionLock) { handle(id)?.takeUnless { isPrivate(it) }?.let { libtorrent.add_i2p_dht_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+            synchronized(sessionLock) {
+                val h = handle(id)?.takeUnless { isPrivate(it) } ?: return
+                peerFinds.found(id, i2pName(destinationHash), PeerOrigin.I2P_DHT)
+                libtorrent.add_i2p_dht_peer_ex(h.swig(), Vectors.bytes2byte_vector(destinationHash))
+            }
         }
+
+        private fun i2pName(destinationHash: ByteArray) = destinationHash.joinToString("") { "%02x".format(it) }
     }
     internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
 
@@ -7983,6 +8040,9 @@ private val WANTING = setOf(
     fr.lillite.partage.core.TransferState.DOWNLOADING, fr.lillite.partage.core.TransferState.STALLED,
     fr.lillite.partage.core.TransferState.QUEUED, fr.lillite.partage.core.TransferState.METADATA,
 )
+
+/** BD-13: torrents whose peers are looked at in one pass (every 10 s). */
+private const val FINDS_TORRENTS = 30
 
 /** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
 private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
