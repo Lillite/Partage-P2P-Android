@@ -175,7 +175,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "netprofiles" -> NetworkProfilesScreen(vm)
         "rules" -> AutoRulesScreen(vm)
         "traffic" -> TrafficScreen(vm)
+
         "wifi-et-mobile" -> WifiAndMobileScreen(vm)
+
         "commands" -> ExternalCommandScreen(vm)
         "remote" -> RemoteDevicesScreen(vm)
 

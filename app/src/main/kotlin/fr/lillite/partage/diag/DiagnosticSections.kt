@@ -120,6 +120,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
         runCatching { e.wifiAndMobile.report().forEach(w) } // VT-T15
         runCatching { writeActive(w) }
         runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
+        runCatching { e.torrent.outsideReport()?.let(w) } // TM-11; eMule's is in its own report
         // CX-64: what each way in brings (no « direct » peer: the box or the VPN lets nobody in)
         runCatching {
             if (e.torrent.status.value.running) {
