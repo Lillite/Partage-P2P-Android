@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -10,6 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import java.io.File
 
 /** Where a file of the live feed was seen. */
 enum class FeedOrigin(private val labelKey: String, private val detailKey: String) {
@@ -59,7 +64,7 @@ interface RecentSource {
  * nodes come across, and what the sites list as just published. No network shows everything
  * that is added in the world: only what reaches this phone.
  */
-class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
+class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
     private val keys = HashSet<String>()
 
     /** RS-79: keys of the items shown by their name alone, the only ones a later copy may complete. */
@@ -159,7 +164,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
      * background reading of the Flux), so that opening the screen never asks a site again sooner
      * than its rhythm, and an error or a « slow down » holds both.
      */
-    val pace = FeedPace()
+    val pace = FeedPace(paces)
 
     /**
      * Asks each source for its latest files while [active] is above 0 (the feed is on screen, or
@@ -181,7 +186,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
                 val every = maxOf(source.recentEveryMillis, everyMillis(source)) * factor
                 val wait = pace.wait(source.name, every)
                 if (wait > 0) delay(minOf(wait, 15_000L))
-                else if (pace.claim(source.name, every)) ask(source, every, timeoutMillis)
+                else if (pace.claim(source.name, every, keep = source.feedOrigin == FeedOrigin.ACCOUNTS)) ask(source, every, timeoutMillis)
             }
         }
     }
@@ -210,26 +215,42 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX) {
  * down (HTTP 429, 503) is left alone for [SLOW_DOWN_MS] at least. Shared by every reader, and safe
  * to call from several coroutines.
  */
-class FeedPace(private val clock: () -> Long = System::currentTimeMillis) {
-    private class State(var last: Long = 0, var failures: Int = 0, var until: Long = 0)
-    private val states = HashMap<String, State>()
+class FeedPace(private val file: File? = null, private val clock: () -> Long = { Elapsed.source() }) {
+    /** Times by [clock], which no change of date moves (PN-10). */
+    private class State(var last: Long? = null, var failures: Int = 0, var until: Long = Long.MIN_VALUE)
+
+    private val states: HashMap<String, State> by lazy { load() }
+
+    /** When the sites with an account were asked, kept in [file]: a restart of the app does not ask them again sooner. */
+    private val kept = HashMap<String, Moment>()
+
+    private fun load(): HashMap<String, State> {
+        val out = HashMap<String, State>()
+        runCatching { file?.takeIf { it.isFile }?.let { JSON.decodeFromString(MOMENTS, it.readText()) } }.getOrNull()?.let(kept::putAll)
+        val at = Moment.now()
+        for ((name, m) in kept) out[name] = State(last = clock() - (m.age(at.clock, at.elapsed) ?: 0L))
+        return out
+    }
 
     /** Milliseconds left before [name] may be asked (0: now), for a rhythm of [every]. */
     @Synchronized fun wait(name: String, every: Long): Long {
         val st = states[name] ?: return 0
-        val now = clock()
-        val next = maxOf(if (st.last > 0) st.last + every else 0, st.until)
-        return (next - now).coerceAtLeast(0)
+        val next = maxOf(st.last?.let { it + every } ?: Long.MIN_VALUE, st.until)
+        return if (next == Long.MIN_VALUE) 0 else (next - clock()).coerceAtLeast(0)
     }
 
-    /** Takes the turn of [name]: false if another reader took it in the meantime. */
-    @Synchronized fun claim(name: String, every: Long): Boolean {
+    /** Takes the turn of [name]: false if another reader took it in the meantime. [keep]: also after a restart. */
+    @Synchronized fun claim(name: String, every: Long, keep: Boolean = false): Boolean {
         if (wait(name, every) > 0) return false
         states.getOrPut(name) { State() }.last = clock()
+        if (keep) {
+            kept[name] = Moment.now()
+            runCatching { file?.writeTextAtomically(JSON.encodeToString(MOMENTS, kept), sync = false) }
+        }
         return true
     }
 
-    @Synchronized fun ok(name: String) { states[name]?.let { it.failures = 0; it.until = 0 } }
+    @Synchronized fun ok(name: String) { states[name]?.let { it.failures = 0; it.until = Long.MIN_VALUE } }
 
     /** Records an error; returns the pause before the next request. */
     @Synchronized fun failed(name: String, every: Long, message: String?): Long {
@@ -247,6 +268,9 @@ class FeedPace(private val clock: () -> Long = System::currentTimeMillis) {
     companion object {
         const val SLOW_DOWN_MS = 60 * 60_000L
         const val MAX_BACKOFF_MS = 6 * 60 * 60_000L
+        private val JSON = Json { ignoreUnknownKeys = true }
+        private val MOMENTS = MapSerializer(String.serializer(), Moment.serializer())
+
         fun slowDown(message: String?): Boolean = message != null && (message.startsWith("HTTP 429") || message.startsWith("HTTP 503"))
     }
 }

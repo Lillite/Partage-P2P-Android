@@ -1,11 +1,18 @@
 package fr.lillite.partage
 
 import android.app.ApplicationExitInfo
+import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.decodeKeepingTheRest
+import fr.lillite.partage.core.media.ResumeBook
+import fr.lillite.partage.diag.SourcesDuDepot
+import fr.lillite.partage.files.FailedCopies
+import fr.lillite.partage.files.FolderChoice
 import fr.lillite.partage.files.Trash
 import fr.lillite.partage.files.UnfinishedWork
+import fr.lillite.partage.player.ResumeStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -186,5 +193,104 @@ class PannesAppliTest {
         fr.lillite.partage.update.deleteOldPackages(cache)
         assertEquals(listOf(false, false, true), listOf(apk, extension, other).map { it.exists() })
         cache.deleteRecursively()
+    }
+
+    /** PN-8 : les positions du lecteur illisibles sont gardées à côté, pas écrasées par une liste vide. */
+    @Test fun aDamagedResumeBookIsKeptAside() {
+        val file = File(dir, "lecteur-reprise.json").apply { writeText("{\"entries\":[{coupé") }
+        val s = ResumeStore(file)
+        s.put(ResumeBook.Entry(ResumeBook.fileKey("/a.mkv"), "a", 60_000, 600_000, 1))
+        assertEquals("{\"entries\":[{coupé", dir.listFiles().orEmpty().single { ".illisible-" in it.name }.readText())
+        assertEquals(listOf("lecteur-reprise.json"), DamagedFiles.recent(dir))
+        assertNotNull(ResumeStore(file).get(ResumeBook.fileKey("/a.mkv")))
+    }
+
+    /** PN-13 : une copie ratée reste dite, même après un redémarrage, jusqu'à ce qu'elle soit faite ou le fichier supprimé. */
+    @Test fun aFailedCopyIsSaidUntilItIsDone() {
+        val store = File(dir, "copies.json")
+        val a = File(dir, "a.mkv").apply { writeText("a") }
+        val b = File(dir, "b.mkv").apply { writeText("b") }
+        FailedCopies(store).apply {
+            failed(FailedCopies.One(a.path, "Films", "dossier absent"))
+            failed(FailedCopies.One(b.path))
+        }
+        val again = FailedCopies(store)
+        assertEquals("dossier absent", again.list.value[a.path]?.reason)
+        assertEquals("Films", again.list.value[a.path]?.folder)
+        again.done(a.path)
+        b.delete()
+        assertTrue(FailedCopies(store).list.value.isEmpty())
+    }
+
+    /** PN-14 : un dossier devenu inaccessible est dit une fois, le dossier de l'appli sert en attendant, puis il revient seul. */
+    @Test fun aFolderOutOfReachIsToldOnceAndComesBack() {
+        val memory = object : FolderChoice.Memory {
+            override var good = emptySet<String>()
+            override var told = emptySet<String>()
+        }
+        val told = ArrayList<FolderChoice.Problem>()
+        val back = ArrayList<String>()
+        var clock = 0L
+        fun start() = FolderChoice(memory, { told += it }, { back += it }) { clock }
+        val card = File(dir, "carte")
+        val own = File(dir, "appli")
+        // premier démarrage, l'autorisation n'est pas encore donnée : dit dans le Centre de santé, sans notification
+        card.writeText("pas un dossier")
+        val choice = start()
+        assertEquals(own, choice.pick("eMule", card, own))
+        clock += FolderChoice.PATIENCE_MS
+        assertEquals(own, choice.pick("eMule", card, own))
+        assertEquals(setOf("eMule"), choice.problems.value.keys)
+        assertTrue(told.isEmpty())
+        card.delete()
+        assertEquals(card, choice.pick("eMule", card, own))
+        assertTrue(choice.problems.value.isEmpty())
+        // la carte est retirée : dit si cela dure, une seule fois, même après un redémarrage
+        card.deleteRecursively()
+        card.writeText("pas un dossier")
+        assertEquals(own, choice.pick("eMule", card, own))
+        assertTrue("la carte est peut-être en cours de lecture", told.isEmpty())
+        clock += FolderChoice.PATIENCE_MS
+        repeat(3) { choice.pick("eMule", card, own) }
+        val again = start()
+        again.pick("eMule", card, own)
+        clock += FolderChoice.PATIENCE_MS
+        again.pick("eMule", card, own)
+        assertEquals(card.path, told.single().wanted)
+        assertTrue(back.isEmpty())
+        card.delete()
+        assertEquals(card, again.pick("eMule", card, own))
+        assertEquals("la notification s'en va", listOf("eMule"), back)
+    }
+
+    /** PN-13 : la carte retirée ne fait pas oublier une copie ratée ; un fichier n'est copié qu'une fois à la fois. */
+    @Test fun aFailedCopyOnARemovedCardIsNotForgotten() {
+        val card = File(dir, "carte").apply { mkdirs() }
+        val f = File(card, "a.mkv").apply { writeText("a") }
+        val store = File(dir, "copies.json")
+        FailedCopies(store).failed(FailedCopies.One(f.path))
+        card.deleteRecursively()
+        val copies = FailedCopies(store)
+        assertEquals(setOf(f.path), copies.list.value.keys)
+        assertTrue(copies.begin(f.path))
+        assertFalse(copies.begin(f.path))
+        copies.end(f.path)
+        assertTrue(copies.begin(f.path))
+    }
+
+    /** PN-6, PN-8 : ce qui a été mis de côté ne part pas dans une sauvegarde. */
+    @Test fun whatWasPutAsideIsNotSaved() {
+        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "stats.json.illisible-12")) {
+            assertTrue(n, Backups.DAMAGED.containsMatchIn(n))
+        }
+        assertFalse(Backups.DAMAGED.containsMatchIn("stats.json"))
+    }
+
+    /** PN-10 : la boucle du service compte le temps depuis l'allumage : un changement de date ne l'arrête plus. */
+    @Test fun theServiceLoopIgnoresTheDate() {
+        val loop = SourcesDuDepot.fichiers().first { it.name == "TransferService.kt" }.readText()
+            .substringAfter("var lastRetry").substringBefore("override fun onStartCommand")
+        assertTrue("elapsedRealtime" in loop)
+        assertFalse("currentTimeMillis" in loop)
     }
 }

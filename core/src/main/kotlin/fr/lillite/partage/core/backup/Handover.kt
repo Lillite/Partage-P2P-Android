@@ -134,11 +134,12 @@ object Handover {
     private fun int(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 
     /**
-     * The old phone's side. [items] and [open] give what is offered; [receive] (sync only) takes
+     * The old phone's side. The items are asked with « apart » when the other phone takes the big parts
+     * of the backup as files of their own (PN-15). [items] and [open] give what is offered; [receive] (sync only) takes
      * what the other device sends back. A request without the proof that the code was read is refused.
      */
     class Server(
-        private val items: () -> List<Item>,
+        private val items: (apart: Boolean) -> List<Item>,
         private val open: (String) -> InputStream?,
         private val receive: ((String, ByteArray) -> Unit)? = null,
         bind: InetAddress? = null,
@@ -227,6 +228,13 @@ object Handover {
             }
         }
 
+        @Volatile private var apart = false
+
+        private fun listed(apart: Boolean): String {
+            this.apart = apart
+            return items(apart).joinToString("\n") { "${it.size}\t${it.name}" }
+        }
+
         /** The item asked for (empty: none), or null for a request to refuse. */
         private fun asked(method: String, route: String, q: Map<String, String>, from: InetAddress): String? {
             val sealed = q["a"]
@@ -280,13 +288,13 @@ object Handover {
             }
             when {
                 method == "GET" && route == "/liste" -> {
-                    val list = items().joinToString("\n") { "${it.size}\t${it.name}" }
+                    val list = listed(name == APART)
                     header(out)
                     sendEncrypted(key, "liste", list.toByteArray().inputStream(), out)
                 }
 
                 method == "GET" && route == "/f" -> {
-                    val all = items()
+                    val all = items(apart)
                     val i = all.indexOfFirst { it.name == name }
                     if (i < 0) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); return }
                     val src = open(name) ?: return
@@ -333,6 +341,8 @@ object Handover {
         override fun close() { finish() }
     }
 
+    /** Asked with the list by a version that takes the big parts of the backup apart; an earlier one ignores it. */
+    private const val APART = "a-part"
     private const val MAX_CONNECTIONS = 64
     private const val MAX_PER_ADDRESS = 8
     private const val HEAD_MS = 10_000
@@ -374,7 +384,7 @@ object Handover {
         }
 
         fun list(): List<Item> {
-            val (s, inp) = request("GET", "/liste")
+            val (s, inp) = request("GET", "/liste", if (offer.version > 1) APART else "")
             s.use {
                 val bo = java.io.ByteArrayOutputStream()
                 receiveEncrypted(offer.key, "liste", inp, bo, 16L * 1024 * 1024)

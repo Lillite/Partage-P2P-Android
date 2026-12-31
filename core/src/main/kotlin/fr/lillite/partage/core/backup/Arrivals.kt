@@ -123,6 +123,11 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
         /** Room always left on the phone. */
         const val MARGIN = 256L * 1024 * 1024
 
+        /** [done], by a start that comes after the end of the app. */
+        fun keepPlaced(marker: File) {
+            if (marker.isFile) marker.writeTextAtomically(marker.readLines().filter { File(it).name.startsWith(FOLDER) }.joinToString("") { it + "\n" })
+        }
+
         /** Deletes what a passage left behind, here or before the app was killed. */
         @Synchronized fun clean(marker: File) {
             if (!marker.isFile) return

@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
@@ -87,7 +88,7 @@ class MutableFolders(private val file: File, private val clock: () -> Long = Sys
     /** The folders whose last look is older than [FOLDER_PACE_MS]. */
     fun due(): List<MutableFolder> {
         val now = clock()
-        return state.value.filter { now - it.checkedAt >= FOLDER_PACE_MS }
+        return state.value.filter { Due.passed(it.checkedAt, FOLDER_PACE_MS, now) }
     }
 
     /** One pass over [f]: what to do, the pass noted. */

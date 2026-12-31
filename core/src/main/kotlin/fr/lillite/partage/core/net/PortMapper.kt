@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.UpnpSoap.portArgs
 import fr.lillite.partage.core.net.UpnpSoap.services
@@ -139,11 +140,8 @@ interface MethodMemory {
             val client = key.startsWith(CLIENTS)
             while (map.keys.count { it.startsWith(CLIENTS) == client } > max) map.remove(map.keys.first { it.startsWith(CLIENTS) == client })
             runCatching {
-                file.parentFile?.mkdirs()
-                val tmp = java.io.File(file.path + ".tmp")
                 val lines = map.entries.map { it.key.replace('\n', ' ').replace('\t', ' ') + "\t" + it.value }
-                tmp.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
-                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                file.writeTextAtomically(lines.joinToString(separator = "\n", postfix = "\n"))
             }
         }
 

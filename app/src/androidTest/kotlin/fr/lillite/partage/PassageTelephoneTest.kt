@@ -83,5 +83,6 @@ class PassageTelephoneTest {
         })
         assertFalse(told)
         assertEquals("panne", Handovers.progress.value?.error)
+        assertFalse("a file of no download is left", mine.exists() || received.exists())
     }
 }

@@ -165,7 +165,7 @@ class TabsTest {
         val chosen = Tabs.organize(UserSettings(tabOrder = mine, barVersion = 2, barSize = 4))
         assertEquals(mine, Tabs.bar(chosen.tabOrder, chosen.barSize))
         val src = { n: String -> java.io.File("src/main/kotlin/fr/lillite/partage/automation/$n").readText() }
-        assertTrue(src("Backups.kt").contains("fr.lillite.partage.migrate(prefs.fromJson("))
+        assertTrue(src("Restores.kt").contains("fr.lillite.partage.migrate(prefs.fromJson("))
         val sync = src("Handovers.kt")
         assertTrue(sync.contains("common[\"barSize\"] == null"))
         assertTrue(sync.contains("Tabs.organize(s.copy(tabOrder = fr.lillite.partage.Tabs.migrate(s.tabOrder)))"))

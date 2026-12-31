@@ -49,4 +49,22 @@ class EcrituresAtomiquesTest {
         assertEquals(false, ecrit.containsMatchIn("file.writeTextAtomically(json)"))
         assertEquals(true, ecrit.containsMatchIn("a.writeTextAtomically(x); b.writeText(y)"))
     }
+
+    /**
+     * PN-9 : un fichier temporaire renommé à la main n'est pas vidé sur le disque : une coupure de
+     * courant laisse un fichier vide. Exceptions, chacune justifiée : l'écriture sûre elle-même ; la
+     * reprise des deux moteurs, qui vide le fichier avant de renommer ; la base du Flux, écrite par
+     * SQLite ; quatre grandes listes téléchargées, prises de nouveau si elles manquent.
+     */
+    private val renommes = setOf(
+        "AtomicWrite.kt", "ResumeWriter.kt", "Ed2kEngine.kt", "FeedDb.kt",
+        "IpFilter.kt", "GeoIp.kt", "MediaOffline.kt", "ImdbDataset.kt",
+    )
+
+    @Test fun aucunRenommageALaMain() {
+        val renomme = Regex("""\b(tmp|temp)\w*\.renameTo\(""", RegexOption.IGNORE_CASE)
+        val trouves = SourcesDuDepot.fichiers().filter { it.extension == "kt" && it.name !in renommes }
+            .flatMap { f -> f.readLines().filter { renomme.containsMatchIn(it) }.map { "${f.name}:${it.trim()}" } }
+        assertEquals("écris par writeTextAtomically, writeBytesAtomically ou writeAtomically", emptyList<String>(), trouves)
+    }
 }

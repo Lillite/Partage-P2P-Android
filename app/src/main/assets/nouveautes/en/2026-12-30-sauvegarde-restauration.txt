@@ -1,0 +1,8 @@
+## 2026-12-30
+# Safer backup and restore
+- A restore is complete or changes nothing: if it fails, the app stays as it was, and if it is cut off, it finishes at the next start
+- Whatever could not be put back is shown
+- An automatic backup that fails tells you, and stays shown in the Health centre until one succeeds
+- An interrupted automatic backup no longer takes the place of a good one
+- Very large backups no longer fill the app's memory
+- Restoring an old backup no longer sets back the downloads already on the phone

@@ -1,5 +1,6 @@
 package fr.lillite.partage.notify
 
+import fr.lillite.partage.core.files.writeAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -51,20 +52,10 @@ class NotifySecrets(dir: File, private val seal: (ByteArray) -> ByteArray, priva
     @Synchronized fun save(telegramToken: String? = null, smtpPassword: String? = null) {
         val base = if (readable) _state.value else checkNotNull(readOrNull()) { "notify-secrets.bin : $UNREADABLE" }.also { readable = true }
         val next = base.copy(telegramToken = telegramToken ?: base.telegramToken, smtpPassword = smtpPassword ?: base.smtpPassword)
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        var done = false
-        try {
-            tmp.writeBytes(seal(json.encodeToString(State.serializer(), next).encodeToByteArray()))
-            check(json.decodeFromString(State.serializer(), open(tmp.readBytes()).decodeToString()) == next) { "notify-secrets.bin : $UNREADABLE" }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                check(tmp.renameTo(file)) { "notify-secrets.bin : $UNREADABLE" }
-            }
-            done = true
-        } finally {
-            if (!done) tmp.delete()
-        }
+        val sealed = seal(json.encodeToString(State.serializer(), next).encodeToByteArray())
+        file.writeAtomically(
+            verify = { new -> check(json.decodeFromString(State.serializer(), open(new.readBytes()).decodeToString()) == next) { "notify-secrets.bin : $UNREADABLE" } },
+        ) { it.write(sealed) }
         _state.value = next
     }
 

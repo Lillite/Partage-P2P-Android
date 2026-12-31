@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.writeAtomically
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -222,9 +223,10 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
     }
 
     /** Forgets every item (from the settings, after a confirmation). */
-    @Synchronized override fun clear() {
+    @Synchronized override fun clear(): Boolean {
         items.clear()
         compact()
+        return true
     }
 
     /** RS-79: forgets one item for good (a torrent whose metadata showed it private or banned), favourite or not. */
@@ -304,18 +306,14 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
             }
             i.attrs.keys.forEach { shared(it) }
         }
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
         runCatching {
-            tmp.bufferedWriter().use { w ->
+            file.writeAtomically { out ->
+                val w = out.bufferedWriter()
                 items.values.forEach {
                     w.write(json.encodeToString(FeedItem.serializer(), it))
                     w.write("\n")
                 }
-            }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
+                w.flush()
             }
             logLines = items.size
         }

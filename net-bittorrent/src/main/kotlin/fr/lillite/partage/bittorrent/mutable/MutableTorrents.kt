@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
@@ -140,7 +141,7 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
     /** Every link whose last reading is older than [minutes]. */
     suspend fun checkDue(minutes: Int) {
         val now = clock()
-        state.value.filter { now - it.checkedAt >= minutes * 60_000L }.forEach { check(it.key) }
+        state.value.filter { Due.passed(it.checkedAt, minutes * 60_000L, now) }.forEach { check(it.key) }
     }
 
     /** Reads one link now and applies what it says. */

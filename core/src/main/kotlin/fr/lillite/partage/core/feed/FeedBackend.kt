@@ -24,7 +24,9 @@ internal interface FeedBackend {
     fun unread(muted: Set<String>): Int
     fun categories(): List<String>
     fun purge(retentionDays: Int): Int
-    fun clear()
+
+    /** False when the base is too damaged for it now: done at the next start (PN-6). */
+    fun clear(): Boolean
     fun remove(key: String): Boolean
     fun forgetSource(sourceId: String)
 

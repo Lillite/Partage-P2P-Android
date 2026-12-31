@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.serialization.Serializable
 
@@ -27,7 +28,7 @@ data class FeedMutableLink(
     val problem: String = "",
 ) {
     /** Never read yet, or [minutes] passed since the last reading. */
-    fun due(now: Long, minutes: Int): Boolean = checkedAt <= 0 || now - checkedAt >= minutes * 60_000L
+    fun due(now: Long, minutes: Int): Boolean = checkedAt <= 0 || Due.passed(checkedAt, minutes * 60_000L, now)
 
     /**
      * What one reading gave ([infoHash] null: the DHT gave nothing valid in time). Only a higher

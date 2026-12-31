@@ -432,4 +432,27 @@ class PannesEmuleTest {
         assertEquals("à moi", File(here, "x.bin").readText())
         assertArrayEquals(byteArrayOf(1, 2), MovedDownloads.attach(byteArrayOf(1, 2), emptyMap()) { it })
     }
+
+    /** PN-16: an old backup put back over a download finished since would download it all again. */
+    @Test fun anOldBackupDoesNotTakeBackADownloadFinishedSince() {
+        val bytes = content((2 * PART).toInt())
+        val e = engine().also { it.start() }
+        val id = import(e, "film.bin", bytes, 1)
+        waitFor("reprise écrite") { File(data, "resume/$id.atp").isFile }
+        e.stop()
+        val old = listOf("resume/$id.atp", "downloads/$id.properties").associateWith { File(data, it).readBytes() }
+        // the same download, finished since
+        data.deleteRecursively()
+        dl.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        val later = engine().also { it.start() }
+        assertEquals(id, import(later, "film.bin", bytes, 2))
+        waitFor("fini", 60_000, { later.downloads.value }) { later.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertTrue(id in later.ownDownloads())
+        later.stop()
+        // what the restore did before: nothing says any more that it is here
+        old.forEach { (n, b) -> File(data, n).writeBytes(b) }
+        val again = engine().also { it.start() }
+        waitFor("reprise de l'ancienne sauvegarde") { again.dl(id) != null }
+        assertEquals("the old state is what makes it download again", 0L, again.dl(id)!!.finishedAt)
+    }
 }

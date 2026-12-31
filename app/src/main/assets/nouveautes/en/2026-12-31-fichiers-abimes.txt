@@ -1,0 +1,8 @@
+## 2026-12-31
+# Damaged files, clock and folders
+- A Feed or search index damaged by a sudden power cut repairs itself: what can still be read is taken back
+- An app file that can no longer be read is kept aside instead of being replaced by an empty one, and the Health centre says so
+- If the phone's clock goes back, feeds, saved searches and wishes go on normally
+- Sites with an account keep their delay between two requests, even if the phone's clock changes or the app restarts
+- A finished file that could not be copied to your folder says so on its line, with "Try the copy again"
+- A download folder out of reach (card removed, permission lost) is reported, and used again as soon as it is back

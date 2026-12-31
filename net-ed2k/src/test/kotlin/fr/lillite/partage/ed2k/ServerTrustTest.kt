@@ -27,6 +27,8 @@ class ServerTrustTest {
         assertTrue(ServerTrust.isMainList("https://telemacore.github.io/ed2k-server-list/servers.json"))
         assertTrue(ServerTrust.isMainList("http://www.gruk.org/server.met"))
         assertFalse(ServerTrust.isMainList("https://emuling.gitlab.io/server.met"))
+        // Added 31 Dec. 2026: a server operator's own list, so its servers wait in quarantine.
+        assertFalse(ServerTrust.isMainList("https://ed2k.sharing-devils.to/server.met"))
         assertFalse(ServerTrust.isMainList("https://upd.emule-security.org.evil.example/server.met"))
     }
 

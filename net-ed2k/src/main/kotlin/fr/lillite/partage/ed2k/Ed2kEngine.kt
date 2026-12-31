@@ -2564,10 +2564,7 @@ class Ed2kEngine(
             when {
                 name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
                 name in BACKUP_FILES -> {
-                    val f = File(dataDir, name)
-                    val tmp = File(dataDir, "$name.restore")
-                    tmp.writeBytes(bytes)
-                    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                    File(dataDir, name).writeBytesAtomically(bytes)
                     n++
                 }
             }
@@ -3719,6 +3716,14 @@ class Ed2kEngine(
     private fun savedFile(id: String): File? = runCatching { File(readParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }
         .getOrNull()?.takeIf(::inOurFolders)
 
+    /**
+     * The downloads this phone knows, finished ones whose file is still there included (PN-16): what an
+     * older backup says of them is out of date, and would download again what is already here.
+     */
+    fun ownDownloads(): Set<String> =
+        resumeDir.list().orEmpty().filter { it.endsWith(".atp") }.map { it.removeSuffix(".atp") }.toSet() +
+            store.all().map { it.id } + store.history().filter { File(it.path).isFile }.map { it.md4.lowercase() }
+
     /** Files of the downloads in progress, from their saved state: eMule may be stopped (PN-5, moving to another phone). */
     fun savedUnfinishedFiles(): Set<File> = resumeDir.listFiles { f -> f.name.endsWith(".atp") }.orEmpty()
         .map { it.name.removeSuffix(".atp") }.filter { (metas[it]?.finishedAt ?: 0L) == 0L }
@@ -3913,12 +3918,15 @@ class Ed2kEngine(
         /**
          * Where Kad finds contacts when it has none (eMule sources report, 9 Dec. 2026):
          * eMule Security (updated almost daily, aMule's default), then Emule-Mods.it (by hand,
-         * older, but a few live contacts are enough to join Kad).
+         * older, but a few live contacts are enough to join Kad), then the emule_helper project's
+         * copy on GitHub (May 2023: 8 of its 175 contacts still answered a Kad ping on
+         * 31 Dec. 2026; last resort, always reachable).
          */
         val DEFAULT_NODES_URLS = listOf(
             NODES_URL,
             "http://upd.emule-security.org/nodes.dat",
             "https://emulemods.altervista.org/download/nodes.dat",
+            "https://raw.githubusercontent.com/chenjia404/emule_helper/master/config/nodes.dat",
         )
 
         /**

@@ -7,6 +7,7 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
+import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.Handover
 import fr.lillite.partage.core.backup.OfferNames
 import fr.lillite.partage.i18n.appText
@@ -39,6 +40,9 @@ object Handovers {
     private val networks = Any()
 
     @Volatile private var server: Handover.Server? = null
+
+    /** The big parts of the backup, copied for an offer. */
+    @Volatile private var sent: File? = null
 
     /** A code is shown and can still be used. */
     val offering: Boolean get() = server?.closed == false
@@ -98,6 +102,7 @@ object Handovers {
                 if (link == null) {
                     server?.close()
                     server = null
+                    clearSent()
                     current.value = null
                 }
                 if (link == null || !stops) startAgain(engines)
@@ -108,31 +113,29 @@ object Handovers {
 
     private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, address: java.net.InetAddress): String {
         val transfers = if (withTransfers) transferFiles(engines) else emptyMap()
-        val backup by lazy {
-            BackupArchive.zip(
-                if (mode == "sync") {
-                    Syncs.collect(engines, prefs)
-                } else {
-                    // where each file was here: the new phone may put it elsewhere (PN-2)
-                    Backups.collect(context, engines, prefs) + (PATHS_PART to Json.encodeToString(PATHS, transfers.mapValues { it.value.path }).toByteArray())
-                },
-            )
+        sent = sentFolder(context)
+        clearSent()
+        val offered = Offered(transfers, mode == "sync") {
+            if (mode == "sync") BackupContent(Syncs.collect(engines, prefs)) else Backups.collect(context, engines, prefs, sentFolder(context))
         }
         val s = Handover.Server(
-            items = { listOf(Handover.Item("sauvegarde", backup.size.toLong())) + transfers.map { (n, f) -> Handover.Item(n, f.length()) } },
-            open = { n -> if (n == "sauvegarde") backup.inputStream() else transfers[n]?.inputStream() },
+            items = offered::items,
+            open = offered::open,
             receive = if (mode == "sync") { name, bytes -> if (name == "fusion") runCatching { Syncs.apply(engines, prefs, BackupArchive.unzip(bytes)) }.onFailure { Journal.w(TAG, "Synchronisation reçue illisible", it) } } else null,
             bind = address,
         )
         server = s
-        val count = 1 + transfers.size
-        s.onSent = { n, _ -> current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong()) }
+        s.onSent = { n, _ ->
+            val count = 1 + offered.files.size
+            current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong())
+        }
         s.onFinished = {
             current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
             // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
                 if (server === s) {
                     server = null
+                    clearSent()
                     engines.releaseAfterPassage()
                 }
             }
@@ -145,6 +148,31 @@ object Handovers {
         current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
+    }
+
+    /** What an offer gives: the backup, and beside it the transfers and its big parts (PN-15). */
+    private class Offered(private val transfers: Map<String, File>, private val sync: Boolean, collect: () -> BackupContent) {
+        private val content by lazy(collect)
+
+        /** The other phone takes the big parts apart; an earlier version finds them in the backup. */
+        @Volatile private var apart = true
+        private val small by lazy { zip(emptyMap()) }
+        private val whole by lazy { zip(content.files.mapValues { it.value.readBytes() }) }
+        private val backup get() = if (apart) small else whole
+        val files: Map<String, File> get() = if (apart) content.files.mapKeys { BIG + it.key } + transfers else transfers
+
+        private fun zip(big: Map<String, ByteArray>): ByteArray {
+            // where each file was here: the new phone may put it elsewhere (PN-2)
+            val paths = if (sync) emptyMap() else mapOf(PATHS_PART to Json.encodeToString(PATHS, transfers.mapValues { it.value.path }).toByteArray())
+            return BackupArchive.zip(content.parts + paths + big)
+        }
+
+        fun items(apart: Boolean): List<Handover.Item> {
+            this.apart = apart
+            return listOf(Handover.Item(BACKUP, backup.size.toLong())) + files.map { (n, f) -> Handover.Item(n, f.length()) }
+        }
+
+        fun open(name: String): java.io.InputStream? = if (name == BACKUP) backup.inputStream() else files[name]?.inputStream()
     }
 
     /** The user closes the offer; when nothing passed, this phone's networks start again (PN-5). */
@@ -162,10 +190,20 @@ object Handovers {
                 // a new offer may have been opened since
                 if (server !== ended) return@launch
                 server = null
+                clearSent()
                 if (ended.finished) engines.releaseAfterPassage() else startAgain(engines)
             }
         }
     }
+
+    private fun sentFolder(context: Context) = File(context.filesDir, "passage/envoi")
+
+    private fun clearSent() {
+        sent?.deleteRecursively()
+    }
+
+    /** Deletes the copies made for an offer that the end of the app cut. */
+    fun cleanLeftovers(context: Context) = synchronized(networks) { if (server == null) sentFolder(context).deleteRecursively() }
 
     /** Under [networks]. */
     private fun startAgain(engines: Engines) {
@@ -173,6 +211,11 @@ object Handovers {
         Journal.i(TAG, "Passage non terminé : les réseaux de ce téléphone repartent")
         runCatching { engines.start() }.onFailure { Journal.e(TAG, "Redémarrage des réseaux", it) }
     }
+
+    private const val BACKUP = "sauvegarde"
+
+    /** Before the name of a big part of the backup, sent beside it. */
+    internal const val BIG = "volumineux/"
 
     /** In the backup of a passage: where each transfer file was on the old phone, by its name in the offer. */
     internal const val PATHS_PART = "passage/chemins.json"

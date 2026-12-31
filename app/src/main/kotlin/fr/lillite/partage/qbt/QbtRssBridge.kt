@@ -3,6 +3,7 @@ package fr.lillite.partage.qbt
 import fr.lillite.partage.bittorrent.qbtapi.QbtRss
 import fr.lillite.partage.bittorrent.qbtapi.QbtRssRules
 import fr.lillite.partage.bittorrent.web.HttpError
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.search.RssAutomation
 import fr.lillite.partage.search.RssFeed
 import kotlinx.serialization.json.JsonObject
@@ -121,15 +122,7 @@ class QbtRssBridge(
 internal class LineSet(private val f: File) {
     @Synchronized fun get(): Set<String> = if (f.isFile) f.readLines().filter { it.isNotBlank() }.toSet() else emptySet()
 
-    @Synchronized fun put(set: Set<String>) {
-        f.parentFile?.mkdirs()
-        val tmp = File(f.path + ".tmp")
-        tmp.writeText(set.sorted().joinToString("\n"))
-        if (!tmp.renameTo(f)) {
-            f.delete()
-            tmp.renameTo(f)
-        }
-    }
+    @Synchronized fun put(set: Set<String>) = f.writeTextAtomically(set.sorted().joinToString("\n"))
 }
 
 internal fun conflict(message: String): Nothing = throw HttpError(409, message)

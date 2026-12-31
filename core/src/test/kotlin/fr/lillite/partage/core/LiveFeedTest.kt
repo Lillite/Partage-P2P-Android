@@ -83,4 +83,26 @@ class LiveFeedTest {
         assertEquals(0, feed.addAll(FeedOrigin.DHT, (20_001..20_500).map { hit(it) }))
         assertTrue(before === feed.items.value)
     }
+
+    /** PN-10 : ni un changement de date ni un redémarrage de l'appli ne font redemander un site à compte trop tôt. */
+    @Test fun aSiteWithAnAccountKeepsItsDelayAfterARestart() {
+        val file = java.io.File(java.nio.file.Files.createTempDirectory("direct").toFile(), "direct.json")
+        val every = 30 * 60_000L
+        FeedPace(file).apply {
+            assertTrue(claim("compte", every, keep = true))
+            assertTrue(claim("public", every))
+        }
+        // la date avance d'un an, puis Android arrête l'appli
+        val saved = file.readText()
+        val year = 365L * 24 * 3_600_000
+        file.writeText(saved.replace(Regex(""""clock":(\d+)""")) { "\"clock\":" + (it.groupValues[1].toLong() - year) })
+        val again = FeedPace(file)
+        assertFalse(again.claim("compte", every, keep = true))
+        assertTrue(again.wait("compte", every) in every - 60_000..every)
+        assertTrue(again.claim("public", every))
+        // un autre démarrage du téléphone, avec une date encore à venir : un délai entier, pas un an
+        file.writeText(saved.replace(Regex(""""clock":(\d+)""")) { "\"clock\":" + (it.groupValues[1].toLong() + year) }.replace(Elapsed.boot, "autre"))
+        assertTrue(FeedPace(file).wait("compte", every) in every - 60_000..every)
+        file.delete()
+    }
 }

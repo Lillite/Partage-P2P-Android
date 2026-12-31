@@ -531,4 +531,24 @@ class PannesBitTorrentTest {
         val names = MovedTorrents.names(MovedTorrents.attach(resumeOf(id).readBytes(), emptyMap(), ::free))
         assertEquals(setOf("pack/a (1).bin", "pack/a (2).bin"), names.toSet())
     }
+
+    /** PN-16: an older backup changes nothing of what this phone says of its own torrents. */
+    @Test fun anOldBackupKeepsWhatThisPhoneSaysOfItsTorrents() {
+        val mine = File.createTempFile("meta", null)
+        mine.writeText("""{"a":{"completedAt":5},"gone":{"category":"x"}}""")
+        val saved = """{"a":{"completedAt":0},"b":{"category":"films"}}""".toByteArray()
+        assertEquals("""{"b":{"category":"films"},"a":{"completedAt":5}}""", String(MovedTorrents.keepOwn("meta.json", saved, mine, setOf("a"))))
+        mine.writeText("a")
+        assertEquals("b\na", String(MovedTorrents.keepOwn("suspendus-espace.txt", "b\nc".toByteArray(), mine, setOf("a", "c"))))
+        assertEquals("illisible", String(MovedTorrents.keepOwn("meta.json", "illisible".toByteArray(), mine, setOf("a"))))
+        mine.delete()
+    }
+
+    /** PN-8 : les totaux abîmés sont gardés à côté avant que la session n'écrive les siens. */
+    @Test fun damagedTotalsAreKeptAside() {
+        data.mkdirs()
+        File(data, "stats.json").writeText("{\"allTimeDownload\":12")
+        start()
+        assertEquals("{\"allTimeDownload\":12", data.listFiles().orEmpty().single { it.name.startsWith("stats.json.illisible-") }.readText())
+    }
 }

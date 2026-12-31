@@ -76,6 +76,7 @@ object TrackerSources {
     private const val ADYSEC = "https://github.com/adysec/tracker"
     private const val HEZHIJIE = "https://github.com/hezhijie0327/Trackerslist"
     private const val DESIRE = "https://github.com/DeSireFire/animeTrackerList"
+    private const val LIGHTING = "https://github.com/lighting9999/tracker-project"
 
     val all: List<Source> = listOf(
         // ngosang: daily, checked by a bot. Every file, including the IP-address spellings.
@@ -144,6 +145,18 @@ object TrackerSources {
             "itzmx", "itzmx", Kind.RAW, Format.LINES,
             listOf("https://raw.githubusercontent.com/1265578519/OpenTracker/master/tracker.txt"),
             home = "https://github.com/1265578519/OpenTracker",
+        ),
+        // lighting9999 (added 31 Dec. 2026): daily, its own checker (UDP connect, HTTP announce)
+        // over about 40 other GitHub lists; 15 of its live trackers were unknown to our catalogue.
+        Source(
+            "lighting9999-best", "lighting9999 · vérifiés", Kind.RAW, Format.LINES,
+            listOf("https://raw.githubusercontent.com/lighting9999/tracker-project/master/public/trackers_best.txt"),
+            home = LIGHTING,
+        ),
+        Source(
+            "lighting9999-all", "lighting9999 · tous (non vérifiés)", Kind.RAW, Format.LINES,
+            listOf("https://raw.githubusercontent.com/lighting9999/tracker-project/master/public/tracker_all.txt"),
+            robotOnly = true, home = LIGHTING,
         ),
         // i2psnark's built-in list (no download: written in [i2psnark]).
         Source("i2psnark", "i2psnark (client I2P officiel)", Kind.RAW, Format.LINES, emptyList(), home = "https://github.com/i2p/i2p.i2p/blob/master/apps/i2psnark/java/src/org/klomp/snark/SnarkManager.java"),
