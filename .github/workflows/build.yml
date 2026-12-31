@@ -94,11 +94,12 @@ jobs:
       # Python), installée ici dans un environnement à part, jamais dans l'APK (LE-26).
       - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
         run: net-bittorrent/interop/qbittorrent-api.sh
-      # Normalement ~45 min ; passé 60 min, les piles Java et natives des tests sont écrites
-      # dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la fermeture de
-      # libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
+      # Normalement 62 à 68 min ; passé 85 min, les piles Java et natives des tests sont écrites
+      # dans le journal (test figé). Le relevé fige les tests une dizaine de secondes : il doit
+      # rester au-dessus de la durée normale, sinon il coupe un test sain. Il n'arrête rien,
+      # sauf le blocage connu à la fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
-        run: .github/scripts/veille-tests.sh 60 ./gradlew test
+        run: .github/scripts/veille-tests.sh 85 ./gradlew test
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)

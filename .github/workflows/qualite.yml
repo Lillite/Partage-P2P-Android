@@ -132,11 +132,11 @@ jobs:
       # L'API compatible qBittorrent pilotée par la vraie bibliothèque qbittorrent-api (LE-26).
       - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
         run: net-bittorrent/interop/qbittorrent-api.sh
-      # Passé 45 min (1,5 fois la durée normale du job), les piles Java et natives des tests
+      # Passé 85 min (au-dessus de la durée normale, environ 65 min), les piles Java et natives des tests
       # sont écrites dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la
       # fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (docs/ROBOTS.md).
       - name: Tests avec mesure de la couverture
-        run: .github/scripts/veille-tests.sh 45 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
+        run: .github/scripts/veille-tests.sh 85 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
       # Plantage natif de la JVM des tests (#110, vu seulement ici, sous Kover) : rapport hs_err et
       # adresses du moteur traduites avec ses symboles, au lieu d'un simple « SIGSEGV ».
       - name: Diagnostic d'un plantage natif (hs_err)

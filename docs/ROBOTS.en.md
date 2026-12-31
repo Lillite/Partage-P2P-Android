@@ -297,8 +297,9 @@ waiting computation reads the state when it starts and sets the right verdict. R
 ### Stuck test: stacks and the known libtorrent hang
 
 The unit tests of `build.yml` and `qualite.yml` run through `.github/scripts/veille-tests.sh`.
-After 60 min (45 min for coverage), then every 10 min, it writes the Java (`jstack`) and native
-(`gdb`) stacks of every test process to the log. Native stacks are readable (libtorrent functions
+After 85 min, then every 10 min, it writes the Java (`jstack`) and native (`gdb`) stacks of every
+test process to the log. This freezes the tests for about ten seconds, so the delay must stay
+above the normal duration (62 to 68 min) and be raised if that grows. Native stacks are readable (libtorrent functions
 and lines) thanks to the symbols of the native engine's `symboles-linux-x86_64` artifact, found
 by their build ID.
 
