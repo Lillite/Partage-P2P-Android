@@ -440,7 +440,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `uploadSlotsPerTorrent` | `Int` | `8` | Envois simultanés max. par torrent | — |
 | `connectionsPerSecond` | `Int` | `30` | Nouvelles connexions par seconde | Vitesse à laquelle on contacte de nouveaux pairs. |
 | `peerConnectTimeout` | `Int` | `CONNECT_SECONDS` | Délai de connexion | Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. 6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement. |
-| `torrentConnectBoost` | `Int` | `200` | Pairs contactés au démarrage | Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent. |
+| `torrentConnectBoost` | `Int` | `200` | Pairs contactés au démarrage | Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent, sans dépasser 255, la limite du moteur. |
 | `peerTimeout` | `Int` | `120` | Délai d'inactivité d'un pair | — |
 | `requestTimeout` | `Int` | `30` | Délai d'une requête de pièce | — |
 | `multipleConnectionsPerIp` | `Boolean` | `false` | Plusieurs connexions par IP | Autorise plusieurs pairs derrière une même adresse (même box). |
