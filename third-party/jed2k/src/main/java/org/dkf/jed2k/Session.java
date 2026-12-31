@@ -89,7 +89,7 @@ public class Session extends Thread {
         }
         if (!waitingBuffer.isEmpty()) {
             // first come, first served: as many as there are buffers
-            int free = bufferPool.getMaxBuffersCount() - bufferPool.getAllocatedBuffersCount();
+            int free = bufferPool.availableCount(now);
             for (Iterator<PeerConnection> it = waitingBuffer.iterator(); it.hasNext() && free > 0; free--) {
                 PeerConnection c = it.next();
                 it.remove();
@@ -97,8 +97,29 @@ public class Session extends Thread {
                 if (downloadPaused()) throttle(c); else c.resumeReading();
             }
             for (PeerConnection c : waitingBuffer) c.stillWaiting();
+            if (!waitingBuffer.isEmpty() && now >= nextLending) {
+                nextLending = now + 50;
+                int wanted = waitingBuffer.size() - partsBeingWritten;
+                for (int i = 0; i < connections.size() && wanted > 0; i++) wanted -= connections.get(i).lendBuffers(now);
+            }
         }
     }
+
+    /**
+     * VT-E5: sources wait for a buffer while slow ones hold theirs for half a minute per block. What the
+     * slow ones received goes to the file and their buffers to those who wait, in turn.
+     */
+    private long nextLending = 0;
+    private int partsBeingWritten = 0;
+
+    /** Writes part of a block to the file; its buffer comes back after that. */
+    void writePart(org.dkf.jed2k.disk.AsyncWritePart task) {
+        partsBeingWritten++;
+        submitDiskTask(task);
+    }
+
+    void partWritten() { partsBeingWritten--; }
+
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
     /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
     final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
@@ -354,9 +375,11 @@ public class Session extends Thread {
     public Session(final Settings st) {
         // TODO - validate settings before usage
         settings = st;
-        bufferPool = new BufferPool(st.bufferPoolSize);
+        // VT-E6: whatever the settings ask for, half of the memory stays for the rest of the application
+        int buffers = (int) Math.max(Pool.MIN_BUFFERS, Math.min(st.bufferPoolSize, Runtime.getRuntime().maxMemory() / 2 / Constants.BLOCK_SIZE));
+        bufferPool = new BufferPool(buffers);
         // the other half always stays for the blocks being received
-        heldBlocks = new org.dkf.jed2k.disk.HeldBlocks(st.bufferPoolSize / 2);
+        heldBlocks = new org.dkf.jed2k.disk.HeldBlocks(buffers / 2);
     }
 
     void closeListenSocket() {
@@ -530,6 +553,8 @@ public class Session extends Thread {
         }
 
         processDiskTasks();
+        bufferPool.secondTick(currentSessionTime);
+        heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
 
         // execute user's commands
         Runnable r = commands.poll();
@@ -1603,12 +1628,31 @@ public class Session extends Thread {
      * @return byte buffer from common session buffer pool
      */
     public ByteBuffer allocatePoolBuffer() throws JED2KException {
-        return bufferPool.allocate();
+        try {
+            return bufferPool.allocate();
+        } catch (JED2KException e) {
+            if (e.getErrorCode() == ErrorCode.NO_MEMORY && bufferPool.getAllocatedBuffersCount() < bufferPool.getMaxBuffersCount()) memoryIsShort();
+            throw e;
+        }
     }
+
+    /** VT-E4: no memory for one more buffer, though the settings allow it: go on with those we have. */
+    private void memoryIsShort() {
+        bufferPool.outOfMemory(Time.currentTime());
+        log.warn("memory is short: {}", bufferPool);
+        heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
+        // blocks kept out of order could hold every buffer left, waiting for one that has none to come in
+        if (heldBlocks.tooMany()) {
+            for (Transfer t : transfers.values()) if (!t.isFinished() && !t.isAborted()) submitDiskTask(new org.dkf.jed2k.disk.AsyncGiveBack(t));
+        }
+    }
+
+    /** The buffers and their state (tests and diagnostic). */
+    public BufferPool buffers() { return bufferPool; }
 
     /** A buffer is free for one more block. */
     boolean hasPoolBuffer() {
-        return bufferPool.getAllocatedBuffersCount() < bufferPool.getMaxBuffersCount();
+        return bufferPool.available(Time.currentTime());
     }
 
     /**
@@ -1636,6 +1680,15 @@ public class Session extends Thread {
         zBufferLastAllocatedTime = Time.currentTime();
         if (zBuffer == null) zBuffer = new byte[Constants.BLOCK_SIZE_INT];
         return zBuffer;
+    }
+
+    private java.util.zip.Inflater inflater = null;
+
+    /** The same one for every compressed block (session thread): its native memory is not taken again each time. */
+    java.util.zip.Inflater inflater() {
+        if (inflater == null) inflater = new java.util.zip.Inflater();
+        inflater.reset();
+        return inflater;
     }
 
     /**

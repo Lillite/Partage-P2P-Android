@@ -16,9 +16,13 @@ import java.util.LinkedList;
 public class AsyncWrite extends TransferCallable<AsyncOperationResult> {
     final PieceBlock block;
     final ByteBuffer buffer;
+    /** Bytes of the block already in the file, not in the buffer. */
+    final int from;
 
     // TODO - check parameters here, most likely no need peer request, use piece block here
-    public AsyncWrite(final PieceBlock block, final ByteBuffer b, final Transfer t) {
+    public AsyncWrite(final PieceBlock block, final ByteBuffer b, final Transfer t) { this(block, b, t, 0); }
+
+    public AsyncWrite(final PieceBlock block, final ByteBuffer b, final Transfer t, final int from) {
         super(t);
         assert b != null;
         assert block != null;
@@ -27,13 +31,14 @@ public class AsyncWrite extends TransferCallable<AsyncOperationResult> {
         assert hasRemaining;
         this.block = block;
         buffer = b;
+        this.from = from;
     }
 
     @Override
     public AsyncOperationResult call() throws Exception {
         try {
             return new AsyncWriteResult(block
-                    , getTransfer().getPieceManager().writeBlock(block, buffer)
+                    , getTransfer().getPieceManager().writeBlock(block, buffer, from)
                     , getTransfer(), ErrorCode.NO_ERROR);
         } catch(JED2KException e) {
             return new AsyncWriteResult(block

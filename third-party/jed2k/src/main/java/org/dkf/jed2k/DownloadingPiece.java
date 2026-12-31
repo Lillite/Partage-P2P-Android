@@ -19,6 +19,10 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
         }
     }
 
+    /** A source that sent nothing for that long may be replaced for the blocks it holds. */
+    public static final long SILENT = Time.seconds(8);
+    private static final long JUST_ASKED = Time.seconds(1);
+
     public class Block {
         private BlockState   state  = BlockState.STATE_NONE;
         private short downloadersCount = 0;
@@ -28,6 +32,48 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
         /** Who sent the data written for this block (for AICH: ban the sender of corrupt data). */
         public org.dkf.jed2k.protocol.Endpoint writer = null;
         private PeerConnection.PeerSpeed speed = PeerConnection.PeerSpeed.SLOW;
+        /** When it was last asked of a source. */
+        private long askedAt = 0;
+        /** VT-E22: bytes at its start already in the file, received before a source left; only the rest is asked again. */
+        private int saved = 0;
+        /** Who sent those bytes; null: several sources, or unknown. */
+        private org.dkf.jed2k.protocol.Endpoint savedBy = null;
+
+        public int saved() { return saved; }
+        public org.dkf.jed2k.protocol.Endpoint savedBy() { return savedBy; }
+
+        /** Its bytes [from] to [to] are in the file, after the ones already there. */
+        void save(int from, int to, org.dkf.jed2k.protocol.Endpoint by) {
+            assert from <= saved && to > saved;
+            savedBy = from == 0 || (by != null && by.equals(savedBy)) ? by : null;
+            saved = to;
+        }
+
+        /** Those bytes could not be written: the block is asked whole again. */
+        void forgetSaved() {
+            saved = 0;
+            savedBy = null;
+        }
+
+        /** The connection it was asked on, while only one source has it; null when not known. */
+        private PeerConnection holder() {
+            Peer p = lastDownloader != null ? lastDownloader : otherDownloader;
+            return p == null ? null : p.getConnection();
+        }
+
+        /**
+         * VT-E3, VT-E21: may a source of speed [other] be asked for it too, at the end of the file?
+         * Yes when it is faster than the one that has it (its speed now, not the one it had when asked,
+         * always slow for a source that starts), or when that one is silent.
+         */
+        boolean worthAskingAgain(PeerConnection.PeerSpeed other) {
+            PeerConnection c = holder();
+            if (c == null) return speed.compareTo(other) < 0;
+            long since = Time.currentTime() - askedAt;
+            if (since > SILENT && c.getMillisecondSinceLastReceive() > SILENT) return true;
+            // asked just now: its speed says nothing yet
+            return since >= JUST_ASKED && c.speed().compareTo(other) < 0;
+        }
 
         public final boolean isRequested() {    return state == BlockState.STATE_REQUESTED; }
         public final boolean isFinished() { return state == BlockState.STATE_FINISHED; }
@@ -44,6 +90,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             lastDownloader = p;
             state = BlockState.STATE_REQUESTED;
             this.speed = speed;
+            askedAt = Time.currentTime();
         }
 
         public void write() {
@@ -214,7 +261,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             }
 
             if (endGame && blocks[i].isRequested()) {
-                if (blocks[i].getDownloadersCount() < 2 && blocks[i].getDownloadingSpeed().compareTo(speed) < 0 && !blocks[i].isAskedTo(peer)) {
+                if (blocks[i].getDownloadersCount() < 2 && !blocks[i].isAskedTo(peer) && blocks[i].worthAskingAgain(speed)) {
                     blocks[i].request(peer, speed);
                     rq.add(new PieceBlock(pieceIndex, i));
                     ++res;
