@@ -56,13 +56,13 @@ class IrcAnnounces(
         val filter = feed.filter()
         val c = client(feed, parser, { a ->
             when {
-                !filter.accepts(a) -> log(feed, say(Kind.FILTERED, a.torrentName), a.torrentName)
+                !filter.accepts(a) -> log(feed, say(Kind.FILTERED, a.torrentName))
 
-                !feed.autoAdd -> log(feed, say(Kind.NOT_AUTO, a.torrentName), a.torrentName)
+                !feed.autoAdd -> log(feed, say(Kind.NOT_AUTO, a.torrentName))
 
                 else -> runCatching { add(feed, a) }
-                    .onSuccess { log(feed, say(Kind.ADDED, a.torrentName), a.torrentName) }
-                    .onFailure { log(feed, say(Kind.FAILED, "${a.torrentName} : ${it.message ?: it.javaClass.simpleName}"), a.torrentName) }
+                    .onSuccess { log(feed, say(Kind.ADDED, a.torrentName)) }
+                    .onFailure { log(feed, say(Kind.FAILED, "${a.torrentName} : ${it.message ?: it.javaClass.simpleName}")) }
             }
         }) { log(feed, it) }
         running[feed.id] = Running(feed, c)
@@ -76,13 +76,14 @@ class IrcAnnounces(
 
     @Synchronized fun state(id: String): IrcAnnounceClient.State? = (running[id]?.client as? IrcAnnounceClient)?.state
 
-    @Synchronized private fun log(feed: IrcFeed, text: String, name: String = "") {
+    @Synchronized private fun log(feed: IrcFeed, text: String) {
         val clean = scrub(feed, text)
         logs.getOrPut(feed.id) { ArrayDeque() }.apply {
             addLast(Entry(clock(), clean))
             while (size > LOG_LINES) removeFirst()
         }
-        journal("${Journal.hidden(feed.title())} : " + if (name.isBlank()) clean else clean.replace(name, Journal.hidden(name)))
+        // the channel, the host and the announces say which site it is
+        journal("${Journal.hidden(feed.title())} : ${Journal.hidden(clean)}")
     }
 
     @Synchronized override fun close() {

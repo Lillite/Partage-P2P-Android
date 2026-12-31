@@ -6,22 +6,49 @@ package fr.lillite.partage.core
  * them, is hidden. Today's lines write a name with [Journal.hidden] and are left as they are.
  */
 internal object EarlierLines {
-    fun replace(text: String, hide: (String) -> String): String {
-        var s = NAME_LAST.replace(text) { m -> m.groupValues[1] + hide(m.groupValues[2]) }
-        s = NAME_FIRST.replace(s) { m -> m.groupValues[1] + hide(m.groupValues[2]) }
-        if (s.contains("IRC: ")) s = IRC.replace(s) { m -> m.groupValues[1] + hide(m.groupValues[2]) }
-        return if (s.contains("BitTorrent")) ALERT.replace(s) { m -> m.groupValues[1] + hide(m.groupValues[2]) } else s
+    fun replace(text: String, hide: (String) -> String): String =
+        if ('\n' !in text) line(text, hide) else text.split('\n').joinToString("\n") { line(it, hide) }
+
+    /** One line: its category, « : », its message; or a message alone. */
+    private fun line(l: String, hide: (String) -> String): String {
+        val start = l.indexOf(": ").let { if (it < 0) l.length else it + 2 }
+        val head = l.substring(0, start)
+        val setting = head.endsWith("Réglages: ")
+        val rest = if (setting) SETTING_VALUE.replace(l.substring(start)) { m -> m.groupValues[1] + "[modifié]" } else l.substring(start)
+        return message(head, rest, hide)?.let { head + it } ?: message("", head + rest, hide) ?: (head + rest)
     }
 
-    /** The changed settings, with what the user typed. */
-    fun settings(text: String): String =
-        if (!text.contains("Réglages")) text else SETTING_VALUE.replace(text) { m -> m.groupValues[1] + "[modifié]" }
+    /** [m] without its name, null when none of the words below is there. */
+    private fun message(head: String, m: String, hide: (String) -> String): String? {
+        val lead = LEAD.matchAt(m, 0)?.value?.length ?: LIMIT.findIn(m) ?: 0
+        val from = if (lead == 0 && !isAllName(head, m)) -1 else lead
+        // a name written as one today
+        if (from >= 0) return if (from >= m.length || m.startsWith("« ", from)) m else m.substring(0, from) + hide(m.substring(from))
+        val end = TAILS.firstNotNullOfOrNull { t -> t.findIn(m) } ?: return null
+        val name = m.substring(0, end)
+        return if (head.isEmpty() || name.startsWith("« ")) null else hide(name) + m.substring(end)
+    }
+
+    /** IRC announces, and what libtorrent says of a torrent: they start with a title or a name. */
+    private fun isAllName(head: String, m: String): Boolean =
+        ALL_NAME.any(head::endsWith) || (head.endsWith("BitTorrent DHT: ") && m.contains("received DHT peers"))
+
+    private val ALL_NAME = listOf(" IRC: ", "BitTorrent trackers: ", "BitTorrent pairs: ", "BitTorrent disque: ")
 
     // a text may have been cut before its closing quote: it ends where the next setting starts
     private val SETTING_VALUE = Regex("""(\b\w[\w.]*=)(?:"[^\n]*?(?:"(?=, \w[\w.]*=)|(?=\n|\z))|[\[{][^\n]*|(?<=telegramChat=)-?\d+(?:→-?\d+)?)""")
 
-    /** The start of a message: of the line, or after its category. */
-    private const val START = """(?:(?<=: )|(?<=\n)|(?<![\s\S]))"""
+    /** Words found by a plain search: where the name after them starts, or the name before them ends. */
+    private class Words(private val text: String, private val after: Boolean) {
+        fun findIn(m: String): Int? = m.indexOf(text).takeIf { it > 0 || (it == 0 && after) }?.let { if (after) it + text.length else it }
+    }
+
+    private val LIMIT = Words("libtorrent signale une limite atteinte : ", after = true)
+
+    private val TAILS = listOf(
+        " ressemble à un leecher", " démarrera ", " a changé depuis son hachage", " présente une autre clé que", " s'est déconnecté pendant son slot", " coupé en plein téléchargement",
+        ": performance warning", " checked", " paused", " resumed", " moved storage", " url seed",
+    ).map { Words(it, after = false) }
 
     private val leads = listOf(
         "Dossier surveillé : ", "Copié dans le dossier choisi : ", "Copie de ", "Ouverture de ", "(?:Copié|Déplacé) et partagé : ", "Nom nettoyé : ", "(?:Torrent rangé|Rangé) dans ",
@@ -33,22 +60,9 @@ internal object EarlierLines {
         "Empreintes de parties du lien incorrectes pour ", "Pas assez de place pour ", "Démarrage du suivant dans la file : ", "Vérification de ", "Copie coupée par un arrêt effacée : ",
         "Déplacement impossible de ", """Import de (?=[^\n]* : \d+ partie)""", "Reprise (?:abîmée|perdue|impossible)(?: pour| :) ", "Identification (?:sécurisée )?de ", "Lecture impossible de ",
         "Haché : ", "Hachage impossible de ", "Nouvel essai d'écriture pour ", """Fin de (?=[^\n]* non enregistrée)""", "Dossier hors d'atteinte pour ", "Fichier partiel effacé ou coupé pour ",
-        "Stockage revenu : ", """Souhait « [^»\n]* » trouvé : """, """« [^»\n]* » \S+ trouvé : """, "Commande Telegram ignorée : conversation ", """Chat BiglyBT : message signalé dans « [^»\n]* », auteur """,
-        "Slot (?:lent de|de|pour|d'envoi pour) ", "Fin du slot de ", "Envoi à ", "Rappel de ", "Demande de ", "Réponse d'absence envoyée à ",
-        "libtorrent signale une limite atteinte : ",
-        """(?:TORRENT|METADATA|FILE|STORAGE|PIECE|BLOCK|PEER|SAVE_RESUME)_\w+ · """, "(?:STATE_CHANGED|ADD_TORRENT|READ_PIECE) · ",
+        "Stockage revenu : (?![0-9a-f]{8,} repris)", """Souhait « [^»\n]* » trouvé : """, """« [^»\n]* » \S+ trouvé : """, "Commande Telegram ignorée : conversation ", """Chat BiglyBT : message signalé dans « [^»\n]* », auteur """,
+        "Slot (?:lent de|de|pour|d'envoi pour) ", "Fin du slot de ", "Envoi à ", "Rappel de ", "Demande de (?!perçage)", "Réponse d'absence envoyée à ",
+        "(?!DHT_(?!REPLY)|LISTEN|PORTMAP|SESSION|UDP|LSD|ALERTS|LOG|PICKER|EXTERNAL|I2P|SOCKS5|INCOMING)[A-Z][A-Z_]+ · ",
     )
-    private val NAME_LAST = Regex(START + leads.joinToString("|", "((?>", "))") + """(?!«)([^\n]+)""")
-
-    /** The announces of an IRC channel had their title first. */
-    private val IRC = Regex("""(\bIRC: )(?!«)([^\n]+)""")
-
-    private val NAME_FIRST = Regex(
-        """((?<=: ))(?!«)([^\n]+?)(?= (?:ressemble à un leecher|démarrera |a changé depuis son hachage|présente une autre clé que|s'est déconnecté pendant son slot|coupé en plein téléchargement))""",
-    )
-
-    /** What libtorrent says starts with the torrent's name. */
-    private val ALERT = Regex(
-        """(\bBitTorrent(?: trackers| pairs| disque)?: )(?!«)([^\n]+?)(?= \((?:https?|udp|wss?)://| peer \[| hash for piece|: (?:performance|fast resume)| (?:checked|paused|resumed|torrent deletion failed|moved storage)\b| storage move| file \d)""",
-    )
+    private val LEAD = Regex(leads.joinToString("|", "(?>", ")"))
 }

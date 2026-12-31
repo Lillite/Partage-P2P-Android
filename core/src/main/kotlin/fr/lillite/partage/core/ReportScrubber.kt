@@ -79,7 +79,6 @@ class ReportScrubber(
         // JD-31: each pattern is tried only when the text holds what it needs (same result, a
         // journal line rarely holds more than one or two of them)
         if (s.contains("0x")) s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
-        s = EarlierLines.settings(s)
         s = EarlierLines.replace(s) { "« " + token("texte", it) + " »" }
         s = phrases.replace(s) { token("privé", it) }
         s = shortNames.replace(s, ::standsAlone) { token("privé", it) }
@@ -89,13 +88,20 @@ class ReportScrubber(
         return s
     }
 
-    /** What is written between « », another pair inside included; a pair cut before its end hides the rest of the line. */
-    private fun quotedNames(text: String): String {
-        val whole = GUILLEMETS.replace(text) { m ->
-            val v = m.groupValues[1].trim()
-            if (v.isEmpty() || isPublic(v)) m.value else "« " + token("texte", v) + " »"
+    /** What is written between « », another pair inside included. */
+    private fun quotedNames(text: String): String = text.split('\n').joinToString("\n") { l ->
+        val first = l.indexOf('«')
+        if (first < 0) return@joinToString l
+        if (l.count { it == '«' } == l.count { it == '»' }) {
+            GUILLEMETS.replace(l) { m ->
+                val v = m.groupValues[1].trim()
+                if (v.isEmpty() || isPublic(v)) m.value else "« " + token("texte", v) + " »"
+            }
+        } else {
+            // a name cut before its end, or that holds one of the two marks: all there may be of it
+            val last = l.lastIndexOf('»').takeIf { it > first } ?: l.length
+            l.substring(0, first) + "« " + token("texte", l.substring(first + 1, last).trim()) + " »" + l.substring(minOf(last + 1, l.length))
         }
-        return UNCLOSED.replace(whole) { m -> "« " + token("texte", m.groupValues[1].trim()) }
     }
 
     /** Links, addresses, e-mail addresses and personal paths. */
@@ -233,7 +239,6 @@ class ReportScrubber(
         private val B32_HASH = Regex("(?<![A-Z2-7])[A-Z2-7]{32,}(?![A-Z2-7])")
         private val CLIENT_ID = Regex("(?i)\\b((?:client\\s?)?id(?:\\s(?:haute|basse|high|low))?\\s*[=:]?\\s*)(\\d{5,10})\\b")
         private val GUILLEMETS = Regex("""«((?:[^«»\n]++|«[^«»\n]*+»)*+)»""")
-        private val UNCLOSED = Regex("""«([^«»\n]*[^«»\s][^«»\n]*+)(?=\n|\z)""")
         private val QUOTED = Regex("\"([^\"\\n]{1,500})\"")
     }
 }

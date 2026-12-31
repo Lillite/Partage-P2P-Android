@@ -130,6 +130,10 @@ class ReportScrubberTest {
             "X présente une autre clé que celle connue", "Lecture impossible de X : a", "Hachage impossible de X : a", "Souhait « a » trouvé : X", "« a » S01E02 trouvé : X",
             "Fin de X non enregistrée : nouvel essai", "Slot de X : X → X", "Fin du slot de X : session finie", "libtorrent signale une limite atteinte : X: performance warning: a",
         ).map { "12-30 10:00:00.000 I [main] eMule: $it" } + listOf(
+            "12-30 10:00:00.000 W [lt] BitTorrent disque: X file_open (/a) error: No space", "12-30 10:00:00.000 W [lt] BitTorrent disque: X fast resume rejected. a",
+            "12-30 10:00:00.000 D [lt] BitTorrent DHT: X ()[] received DHT peers: 12", "12-30 10:00:00.000 D [lt] libtorrent: HASH_FAILED · X hash for piece 3 failed",
+            "12-30 10:00:00.000 D [lt] BitTorrent: X checked", "12-30 10:00:00.000 I [main] Transferts: BitTorrent « Les « X » : nouveau",
+            "12-30 10:00:00.000 I [main] eMule: Fichier ajouté : «Tuche» X", "12-30 10:00:00.000 I [main] Transferts: « Tuche » X » : fini",
             "12-30 10:00:00.000 I [main] IRC: Annonces : X", "12-30 10:00:00.000 W [lt] BitTorrent trackers: X (https://t.example/a)[1.2.3.4] refused",
             """12-30 10:00:00.000 D [lt] libtorrent: FILE_RENAMED · X: file 3 renamed from "a" to "X"""",
         )
@@ -139,7 +143,8 @@ class ReportScrubberTest {
             assertTrue(out, out.startsWith("12-30 10:00:00.000 "))
         }
         val s = ReportScrubber()
-        listOf("Transferts: 3 en cours", "eMule: Démarrage en 12 ms", "Kad: 12 contacts").forEach { assertEquals(it, s.scrub(it)) }
+        listOf("Transferts: 3 en cours", "eMule: Démarrage en 12 ms", "Kad: 12 contacts", "libtorrent: DHT_STATS · 12 nodes", "eMule: Demande de perçage vers le serveur", "BitTorrent: Stockage revenu : 0123456789ab repris",
+            "BitTorrent DHT: 12 nœuds").forEach { assertEquals(it, s.scrub(it)) }
     }
 
     /** A name may hold any mark, even one that looks like a secret. */
@@ -159,8 +164,10 @@ class ReportScrubberTest {
     @Test
     fun longValuesAreMasked() {
         assertEquals("password=\"***\"", Journal.redact("password=\"" + "a\\\"b".repeat(50_000) + "\""))
-        val long = "« " + "x ".repeat(100_000)
-        assertFalse(ReportScrubber().scrub(long).contains("x x"))
+        val start = System.nanoTime()
+        assertFalse(ReportScrubber().scrub("« " + "x ".repeat(100_000) + "« b »").contains("x x"))
+        ReportScrubber().scrub("x: ".repeat(50_000))
+        assertTrue("cleaning a long line takes a time that grows with its square", System.nanoTime() - start < 20_000_000_000)
     }
 
     /** A folder or a file may hold spaces and apostrophes: nothing of it stays. */
