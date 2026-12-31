@@ -200,7 +200,13 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         // Its held messages are shown; answering moves them into a normal conversation.
         val heldMessages = spam.filter { it.key == m.key }.sortedBy { it.time }.map { fr.lillite.partage.ed2k.ChatMessage(true, it.text, it.time) }
         ChatDialog(
-            m.name, heldMessages, onSend = { vm.replyToSpam(m.key, it); spamReply = null; chatWith = m.key }, onForget = null,
+            m.name, heldMessages,
+            onSend = {
+                vm.replyToSpam(m.key, it)
+                spamReply = null
+                chatWith = m.key
+            },
+            onForget = null,
         ) { spamReply = null }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
