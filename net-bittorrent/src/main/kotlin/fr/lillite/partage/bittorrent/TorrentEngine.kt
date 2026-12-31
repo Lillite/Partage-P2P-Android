@@ -705,7 +705,10 @@ class TorrentEngine(
         var n = 0
         forEachHandle { h ->
             if (isTemporary(h) || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
-            h.forceReannounce(); h.forceDHTAnnounce(); h.forceLSDAnnounce(); n++
+            h.forceReannounce()
+            h.forceDHTAnnounce()
+            h.forceLSDAnnounce()
+            n++
         }
         return n
     }

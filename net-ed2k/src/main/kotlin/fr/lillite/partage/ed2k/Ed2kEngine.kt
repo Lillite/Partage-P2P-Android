@@ -4138,6 +4138,7 @@ class Ed2kEngine(
     companion object {
         /** TM-11: a port lost for this long is given up, and the server told. */
         private const val LOST_PORT_WAIT = 600_000L
+
         /** AE-1: a source entry lives five hours in Kad. */
         private const val DIRECT_LIFE = 5 * 3_600_000L
         /** Folders that may hold downloads of ours, one a line. */
