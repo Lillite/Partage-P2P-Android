@@ -327,10 +327,13 @@ data class EmuleSettings(
     val serverHarvest: Boolean = true,
     /** RS-74, RS-76: the harvest goes on on mobile data too (full power by default, RS-55). */
     val harvestMobile: Boolean = true,
-    /** RS-139: harvest words also from the DHT index, the Flux and the works searched, the productive ones sooner. */
-    val harvestVariedWords: Boolean = true,
-    /** RS-140: the UDP harvest asks each server its own word (each server still gets one search every 3 min at most). */
-    val harvestServerRound: Boolean = true,
+    /**
+     * RS-139: harvest words also from the DHT index, the Flux and the works searched, the productive ones sooner.
+     * Off by default: the lot19b bench of 31 Dec. measured 3 % more files with RS-139 and RS-140, under the 10 % the cahier asks.
+     */
+    val harvestVariedWords: Boolean = false,
+    /** RS-140: the UDP harvest asks each server its own word (each server still gets one search every 3 min at most); off by default, as above. */
+    val harvestServerRound: Boolean = false,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
     val harvestServers: List<String> = emptyList(),
     /** Default nodes.dat addresses already offered to this install (see [withSources]). */
