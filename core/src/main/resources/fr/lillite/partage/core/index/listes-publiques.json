@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "about": "RS-100, RS-108 : listes de torrents proposées en un bouton (page Index et BitTorrent › Statistiques). Vérifiées chaque semaine par le robot .github/workflows/listes-publiques.yml.",
+  "lists": [
+    {
+      "id": "torrents-csv",
+      "name": "torrents-csv",
+      "section": "public",
+      "get": "http",
+      "url": "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv",
+      "format": "CSV",
+      "torrents": 1300000,
+      "updated": "mise à jour environ chaque mois",
+      "about": "Moisson de la DHT et des trackers publics, avec le nombre de sources",
+      "aboutEn": "Harvest of the DHT and of public trackers, with the number of sources"
+    },
+    {
+      "id": "academic-torrents",
+      "name": "Academic Torrents",
+      "section": "public",
+      "get": "http",
+      "url": "https://academictorrents.com/database.xml",
+      "format": "RSS",
+      "updated": "refait chaque nuit",
+      "about": "Tout le catalogue du site : jeux de données, cours et articles, légaux et bien ensemencés",
+      "aboutEn": "The whole catalogue of the site: data sets, courses and papers, legal and well seeded"
+    },
+    {
+      "id": "magnetico-kescher",
+      "name": "Sauvegarde magnetico (kescher.at)",
+      "section": "public",
+      "get": "magnet",
+      "url": "magnet:?xt=urn:btih:04bfa406332f777711c364fc7ea24b88523a1493&dn=Magneticod%20bootstrap%202021-05-19T02%3a35%3a00",
+      "page": "https://kescher.at/magneticod-db",
+      "format": "SQLite magnetico compressé en zstd",
+      "date": "2021-05-19",
+      "about": "Ce qu'une instance publique de magnetico a vu dans la DHT, avec les listes de fichiers ; sans tracker, par la DHT seule",
+      "aboutEn": "What a public magnetico instance saw in the DHT, with the file lists; no tracker, DHT only"
+    },
+    {
+      "id": "rarbg",
+      "name": "Sauvegarde RARBG",
+      "section": "closed",
+      "get": "magnet",
+      "url": "magnet:?xt=urn:btih:a2ca83e177df5cb1966dfc1d262bc751e4987405&dn=rarbg_db.zip",
+      "page": "https://academictorrents.com/details/a2ca83e177df5cb1966dfc1d262bc751e4987405",
+      "format": "SQLite (table items) dans un zip",
+      "bytes": 412886000,
+      "date": "2023",
+      "about": "Catalogue du site fermé en 2023, surtout films et séries ; copie non officielle",
+      "aboutEn": "Catalogue of the site closed in 2023, mostly films and series; unofficial copy"
+    },
+    {
+      "id": "the-pirate-bay",
+      "name": "Sauvegarde The Pirate Bay",
+      "section": "closed",
+      "get": "torrent",
+      "url": "https://raw.githubusercontent.com/bittorrent-archive/the-pirate-bay/main/The%20Pirate%20Bay%20Full%20Dump%2077.torrent",
+      "page": "https://github.com/bittorrent-archive/the-pirate-bay",
+      "format": "réponses JSON d'apibay",
+      "about": "Catalogue du site jusqu'à l'identifiant 77 000 000 ; copie non officielle, remplacée par un nouveau numéro de temps en temps",
+      "aboutEn": "Catalogue of the site up to id 77,000,000; unofficial copy, replaced by a new number now and then"
+    }
+  ]
+}

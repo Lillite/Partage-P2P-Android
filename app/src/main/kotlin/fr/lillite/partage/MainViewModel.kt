@@ -1932,6 +1932,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** RS-100, RS-108: the lists the app offers in one button (built into the app, checked each week in the repository). */
+    val publicLists: fr.lillite.partage.core.index.ListCatalog by lazy { fr.lillite.partage.core.index.ListCatalog.bundled() }
+
+    /**
+     * RS-100, RS-108: gets the list [e] of the catalogue. A list read as it arrives is imported at
+     * once (Wi-Fi, through the proxy, like torrents-csv); one sent by BitTorrent (magnet or
+     * .torrent) is added to the downloads, then imported from the file once it is there.
+     */
+    fun getPublicList(e: fr.lillite.partage.core.index.ListCatalog.Entry) {
+        when (e.get) {
+            fr.lillite.partage.core.index.ListCatalog.HTTP -> runIndexImport(done = ::importDone, inForeground = true) { progress ->
+                toldInHistory(e.name) { engines.torrent.importListUrl(e.url, e.name, java.io.File(app.cacheDir, "import-index.db"), progress, space = importSpace()) }
+            }
+            fr.lillite.partage.core.index.ListCatalog.MAGNET -> download(e.url, appText(R.string.listes_publiques_par_bittorrent, e.name))
+            else -> app.io.launch {
+                runCatching { engines.torrent.fetchTorrentFile(e.url) }
+                    .onSuccess { addTorrentFile(it) }
+                    .onFailure { _message.value = appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
+            }
+        }
+    }
+
     /** RS-111: a failed import of the list [origin] is told in the history, whatever stopped it (a cancel is not a failure). */
     private inline fun toldInHistory(origin: String, block: () -> Int): Int {
         val at = System.currentTimeMillis()

@@ -642,6 +642,8 @@ private fun DataSetImport(vm: MainViewModel) {
         OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text(appText(R.string.outils_ecran_choisir_fichier)) }
         OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text(appText(R.string.outils_ecran_telecharger_torrents_csv)) }
     }
+    // RS-100, RS-108: the other lists of the catalogue, here too
+    PublicListsSection(vm, running)
 }
 
 /** RS-49: the causes of a failed metadata read, in words. */

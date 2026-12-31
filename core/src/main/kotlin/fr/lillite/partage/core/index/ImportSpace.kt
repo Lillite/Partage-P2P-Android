@@ -129,5 +129,5 @@ object ImportBase {
         } finally {
             db.close()
         }
-    }.getOrNull()
+    }.getOrNull() ?: RarbgBase.count(file)
 }
