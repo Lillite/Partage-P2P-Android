@@ -41,4 +41,13 @@
     <string name="listes_publiques_place">about %1$s in the index</string>
     <string name="listes_publiques_par_bittorrent">the list « %1$s » (to import once downloaded)</string>
     <string name="listes_publiques_langue" translatable="false">en</string>
+    <string name="listes_historique_inchangee">list unchanged since the last import: nothing read again</string>
+    <string name="listes_maj_titre">Updates of the lists</string>
+    <string name="listes_maj_jamais">Never</string>
+    <string name="listes_maj_aide">The public lists read live that you imported are read again at this pace, on Wi-Fi and charging only. A list that has not changed is not read again: nothing is written.</string>
+    <string name="listes_maj_en_cours">An update of a list is under way: try again in a moment.</string>
+    <plurals name="listes_maj_jours">
+        <item quantity="one">Every %1$d day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
 </resources>

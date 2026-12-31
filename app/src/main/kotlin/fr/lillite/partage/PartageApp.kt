@@ -77,11 +77,13 @@ class PartageApp : Application() {
         android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
 
-    /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b). */
+    /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b), updates of the lists (RS-103). */
     private fun startBtWatchers() {
         btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
         btOrganizer = BtOrganizer(this, engines).also { it.start() }
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
+        // RS-103: the lists imported once are looked at again at the pace set
+        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays) }
     }
 
     /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */

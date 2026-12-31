@@ -21,6 +21,8 @@ class ImportHistory(private val file: File) {
         val unknownFiles: Int = 0,
         val stoppedForSpace: Boolean = false,
         val resumedAt: Long = 0,
+        /** RS-103: an update that found the list unchanged (nothing read). */
+        val unchanged: Boolean = false,
         /** Why it failed (null when it ended). */
         val error: String? = null,
     )

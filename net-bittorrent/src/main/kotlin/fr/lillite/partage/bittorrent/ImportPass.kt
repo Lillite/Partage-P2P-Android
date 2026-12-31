@@ -124,6 +124,8 @@ data class DataSetReport(
     val unknownFiles: Int,
     val stoppedForSpace: Boolean = false,
     val resumedAt: Long = 0,
+    /** RS-103: the list had not changed since it was last imported whole: nothing was read. */
+    val unchanged: Boolean = false,
 )
 
 /**

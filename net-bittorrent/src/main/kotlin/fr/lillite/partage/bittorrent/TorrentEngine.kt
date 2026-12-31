@@ -5214,25 +5214,26 @@ class TorrentEngine(
         onProgress: (Int) -> Unit = {},
         pause: ImportPause = ImportPause.NEVER,
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** RS-103: an update asks the server « only if it changed »: an unchanged list is not read again (0, [DataSetReport.unchanged]). */
+        onlyIfChanged: Boolean = false,
     ): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : $origin pèse souvent plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
-        val c = NetGuard.open(java.net.URI(url).toURL(), proxy)
-        c.connectTimeout = 30_000
-        c.readTimeout = 60_000
-        c.setRequestProperty("Accept-Encoding", "gzip")
-        try {
-            if (c.responseCode != HttpURLConnection.HTTP_OK) error("$origin a répondu ${c.responseCode}")
-            val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
-            // RS-99: the same edition downloaded again after a cut resumes at its line
-            val key = fr.lillite.partage.core.index.ImportResume.keyOf(
-                url, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
-            )
-            return body.use { importDataSet(it, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space) }
-        } finally {
-            c.disconnect()
+        val got = ListDownload(listUpdates) { NetGuard.open(it, proxy) }.fetch(url, origin, onlyIfChanged) { body, key ->
+            importDataSet(body, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space)
         }
+        if (got.unchanged) {
+            lastImport = DataSetReport(0, 0, 0, 0, 0, unchanged = true)
+            importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(System.currentTimeMillis(), origin, unchanged = true))
+            return 0
+        }
+        // RS-103: kept only for an edition read to its end (one stopped short is read again next time)
+        if (lastImport?.stoppedForSpace == false) got.edition?.let { listUpdates.put(url, it) }
+        return got.value ?: 0
     }
+
+    /** RS-103: what is known of each list read by its address (ETag, date, last look). */
+    val listUpdates by lazy { fr.lillite.partage.core.index.ListUpdates(File(dataDir, LIST_UPDATES)) }
 
     /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
     fun fetchTorrentFile(url: String): ByteArray {
@@ -8227,6 +8228,9 @@ internal const val IMPORT_RESUME = "import-reprise.txt"
 
 /** RS-111: the history of the imports of lists (in the engine's data folder). */
 internal const val IMPORT_HISTORY = "import-historique.jsonl"
+
+/** RS-103: what is known of the lists read by their address (in the engine's data folder). */
+internal const val LIST_UPDATES = "listes-editions.json"
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20

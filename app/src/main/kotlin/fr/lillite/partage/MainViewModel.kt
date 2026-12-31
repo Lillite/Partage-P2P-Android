@@ -1919,6 +1919,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         done = { app.resources.getQuantityString(R.plurals.listes_retire, it, name, it) },
     ) { _ -> engines.torrent.dhtIndex.removeOriginOrFail(name) }
 
+    /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
+    fun setListUpdateDays(days: Int) {
+        update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX))
+    }
+
     /** RS-111: the room left by an import of a list, set by the user. */
     fun setImportRoom(minFreeGb: Int, percent: Int) {
         update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }
@@ -2015,6 +2021,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         block: ((Int) -> Unit) -> Int,
     ) {
         if (_indexImport.value != null) return
+        // RS-103: never beside an update of a list under way
+        if (!ImportGate.enter()) {
+            _message.value = appText(R.string.listes_maj_en_cours)
+            return
+        }
         _indexImport.value = running
         // RS-99: its own foreground service (nothing else started), its notification following its state
         val shown = if (!inForeground) null else {
@@ -2025,18 +2036,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         importAnyway = false
         _importPaused.value = false
         app.io.launch {
-            val result = try {
-                runCatching {
-                    done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
-                }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            try {
+                val result = try {
+                    runCatching {
+                        done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+                    }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+                } finally {
+                    if (shown != null) ImportService.stop(app)
+                }
+                _message.value = result
+                _importPaused.value = false
+                shown?.cancelAndJoin()
+                if (shown != null) ImportNotification.done(app, result)
+                _indexImport.value = null
             } finally {
-                if (shown != null) ImportService.stop(app)
+                ImportGate.leave()
             }
-            _message.value = result
-            _importPaused.value = false
-            shown?.cancelAndJoin()
-            if (shown != null) ImportNotification.done(app, result)
-            _indexImport.value = null
         }
     }
 
@@ -3043,3 +3058,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 /** RS-111: the most the user may keep free after an import of a list (GB, and % of the storage). */
 internal const val IMPORT_MIN_FREE_GB_MAX = 50
 internal const val IMPORT_PERCENT_MAX = 50
+
+/** RS-103: the longest pace of the updates of the lists (days). */
+internal const val LIST_UPDATE_DAYS_MAX = 365
