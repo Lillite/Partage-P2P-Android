@@ -45,6 +45,12 @@ public class AsyncWrite extends TransferCallable<AsyncOperationResult> {
                     , new LinkedList<ByteBuffer>(){{addLast(buffer);}}
                     , getTransfer()
                     , e.getErrorCode());
+        } catch(Throwable e) {
+            // out of memory included: the buffer must come back
+            return new AsyncWriteResult(block
+                    , new LinkedList<ByteBuffer>(){{addLast(buffer);}}
+                    , getTransfer()
+                    , ErrorCode.INTERNAL_ERROR);
         }
     }
 }

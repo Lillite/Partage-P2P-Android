@@ -739,6 +739,18 @@ public class Transfer {
     /** The start of a block may be saved for later. */
     boolean canSaveParts() { return !abort && !diskFailed; }
 
+    /** The file is only [length] bytes long (deleted or cut meanwhile): starts of blocks past it are gone. Session thread or lock. */
+    public void forgetSavedPast(long length) {
+        if (picker == null) return;
+        for (DownloadingPiece dp : picker.getDownloadingQueue()) {
+            for (int i = 0; i < dp.blocks.length; ++i) {
+                if (dp.blocks[i].saved() == 0) continue;
+                long begin = new PieceBlock(dp.pieceIndex, i).blocksOffset() * Constants.BLOCK_SIZE;
+                if (begin + dp.blocks[i].saved() > length) dp.blocks[i].forgetSaved();
+            }
+        }
+    }
+
     /** Part of a block is in the file, or could not be written (VT-E22, VT-E5). */
     public void onPartWritten(final PieceBlock b, final DownloadingPiece piece, final ByteBuffer buffer, final BaseErrorCode ec) {
         session.getBufferPool().deallocate(buffer, Time.currentTime());

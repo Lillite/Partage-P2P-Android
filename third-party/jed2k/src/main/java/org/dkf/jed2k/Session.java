@@ -76,7 +76,8 @@ public class Session extends Thread {
     /** True when [c] was waiting for a buffer. */
     boolean noLongerWaiting(PeerConnection c) { return waitingBuffer.remove(c); }
 
-    private void refillDownload() {
+    /** Under the session lock: lending buffers changes what pause and close change too. */
+    private synchronized void refillDownload() {
         long now = Time.currentTime();
         long limit = downloadRateLimit;
         long elapsed = Math.max(0, now - lastRefill);
@@ -118,7 +119,13 @@ public class Session extends Thread {
         submitDiskTask(task);
     }
 
-    void partWritten() { partsBeingWritten--; }
+    void partWritten() {
+        partsBeingWritten--;
+        partsWritten++;
+    }
+
+    /** Starts of blocks written before their end came (tests and diagnostic). */
+    public volatile long partsWritten = 0;
 
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
     /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */

@@ -32,6 +32,9 @@ public class AsyncWritePart extends TransferCallable<AsyncOperationResult> {
             getTransfer().getPieceManager().writePart(block, buffer);
         } catch (JED2KException e) {
             ec = e.getErrorCode();
+        } catch (Throwable e) {
+            // out of memory included: the buffer must come back
+            ec = ErrorCode.INTERNAL_ERROR;
         }
         final BaseErrorCode code = ec;
         return new AsyncOperationResult() {

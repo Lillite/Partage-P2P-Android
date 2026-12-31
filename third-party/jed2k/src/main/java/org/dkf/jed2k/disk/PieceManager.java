@@ -147,7 +147,7 @@ public class PieceManager extends BlocksEnumerator {
         } catch (JED2KException e) {
             lostStarts.add(b);
             throw e;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             lostStarts.add(b);
             handler.closeChannels();
             throw new JED2KException(ErrorCode.INTERNAL_ERROR);

@@ -200,6 +200,11 @@ public class PeerConnection extends Connection {
     private boolean recvReqCompressed = false;
 
     /**
+     * the current data goes nowhere, although its block is one we wait for
+     */
+    private boolean skipping = false;
+
+    /**
      * offset in current peer request
      */
     private int recvPos = 0;
@@ -1068,10 +1073,11 @@ public class PeerConnection extends Connection {
             } else {
                 close(ErrorCode.QUEUE_RANKING);
             }
+        } else if (idleSince != 0) {
+            // silent because we ask nothing: not a failure of the source
+            requestBlocks();
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
             close(ErrorCode.CONNECTION_TIMEOUT);
-        } else if (idleSince != 0) {
-            requestBlocks();
         }
     }
 
@@ -1532,6 +1538,11 @@ public class PeerConnection extends Connection {
     /** This source holds us in its queue, at [rank] (0: not told yet). */
     private void waitInQueue(int rank) {
         queueRank = rank;
+        // some clients give the rank without OP_OUTOFPARTREQS: our turn is over all the same
+        turnOver = true;
+        idleSince = 0;
+        servedSince = 0;
+        abortAllRequests();
         // eMule waits in the queue (DS_ONQUEUE) instead of dropping the source
         int queued = session.queued.onRanking(this, transfer, rank);
         if (queued == QueuedSources.KEPT) {
@@ -1597,6 +1608,17 @@ public class PeerConnection extends Connection {
             pb.dataLeft.shrinkEnd(compressedLength);    // reduce block size here
             pb.packedSize = (int) compressedLength;
             log.trace("block shrinked to {}", compressedLength);
+        }
+
+        // packed bytes for a block that comes uncompressed: they have no place in it
+        if (pb != null && !pb.compressed) {
+            transferringData = true;
+            recvReq = PeerRequest.mk_request(offset, offset + header.sizePacket() - payloadSize);
+            recvPos = 0;
+            recvReqCompressed = true;
+            skipping = true;
+            skipData();
+            return;
         }
 
         // when pending block exists simply calculate offset as begin of remaining range
@@ -1677,6 +1699,7 @@ public class PeerConnection extends Connection {
                 // we completed receive data of current peer request actually it is not mean block completed
                 // but turn off data transferring mode and try to request more blocks
                 transferringData = false;
+                skipping = false;
                 requestBlocks();
             }
         }
@@ -1703,6 +1726,11 @@ public class PeerConnection extends Connection {
         assert recvReq != null;
         // search for correspond pending block
         PendingBlock pb = getDownloading(PieceBlock.mkBlock(recvReq));
+
+        if (skipping) {
+            skipData();
+            return;
+        }
 
         /**
          * check we have received block in our downloading queue
@@ -1944,7 +1972,7 @@ public class PeerConnection extends Connection {
     /** Since when it has nothing to send us, while the file still lacks parts it has (0: it is busy). */
     private long idleSince = 0;
     /** VT-E21: how long it is kept then. The blocks others hold may come back, or need a faster source. */
-    static final long IDLE_KEPT = Time.seconds(15);
+    static final long IDLE_KEPT = Time.seconds(30);
 
     /**
      * VT-E2: how many blocks wait at this source, by its speed. As eMule 0.70 (DownloadClient.cpp,
@@ -1980,7 +2008,10 @@ public class PeerConnection extends Connection {
         PiecePicker picker = transfer.getPicker();
         picker.ics = session.settings.ics;
         picker.pickPieces(blocks, depth - downloadQueue.size(), getPeer(), speed(), remotePieces);
-        RequestParts64 reqp = new RequestParts64(transfer.getHash());
+        // every block is in the queue before anything is written: a write may fail, and close this
+        // connection at once, which gives back the blocks of the queue only
+        final Hash hash = transfer.getHash();
+        LinkedList<RequestParts64> requests = new LinkedList<RequestParts64>();
 
         while(!blocks.isEmpty()) {
             PieceBlock b = blocks.poll();
@@ -1989,22 +2020,28 @@ public class PeerConnection extends Connection {
             pending.piece = piece;
             downloadQueue.add(pending);
             // three ranges at most in one packet
-            if (reqp.isFool()) {
-                write(reqp);
-                reqp = new RequestParts64(transfer.getHash());
-            }
-            reqp.append(pending.range());
+            if (requests.isEmpty() || requests.getLast().isFool()) requests.add(new RequestParts64(hash));
+            requests.getLast().append(pending.range());
         }
 
         log.debug("request blocks completed, download queue dataSize {}", downloadQueue.size());
-        if (!reqp.isEmpty()) {
+        if (!requests.isEmpty()) {
             idleSince = 0;
-            write(reqp);
+            // write() does nothing on a closed connection
+            for (RequestParts64 r : requests) write(r);
         }
         else if (downloadQueue.isEmpty()) {
             long now = Time.currentTime();
             if (idleSince == 0) idleSince = now;
-            if (!picker.hasNeededPieces(remotePieces) || now - idleSince >= IDLE_KEPT) close(ErrorCode.NO_ERROR);
+            boolean useless = !picker.hasNeededPieces(remotePieces);
+            if (!useless && now - idleSince < IDLE_KEPT) return;
+            // called again within ten seconds before, again and again: eMule bans for asking a file so often
+            Peer peer = transfer.listedPeer(this);
+            if (peer != null) {
+                if (useless && peer.noNeededSince == 0) peer.noNeededSince = now;
+                peer.setNextConnection(now + (useless ? QueuedSources.reaskAfter() : QueuedSources.MIN_REQUEST));
+            }
+            close(ErrorCode.NO_ERROR);
         }
     }
 
@@ -2058,7 +2095,17 @@ public class PeerConnection extends Connection {
         long quiet = now - lastReceive;
         if (quiet < 100 || transfer == null || !transfer.hasPicker()) return 0;
         int given = 0;
-        for (PendingBlock pb : downloadQueue) {
+        for (java.util.Iterator<PendingBlock> it = downloadQueue.iterator(); it.hasNext(); ) {
+            PendingBlock pb = it.next();
+            // another source sent it whole meanwhile, or its piece was started again: nothing to keep
+            DownloadingPiece.Block b = savedBlock(pb);
+            if (pb.buffer != null && (b == null || !b.isRequested())) {
+                // what may still come of it is skipped
+                releaseBuffer(pb);
+                it.remove();
+                given++;
+                continue;
+            }
             // blocks received with a hole are left alone
             if (pb.buffer == null || pb.dataLeft.size() != 1) continue;
             if (transferringData && recvReq.range().left > pb.dataLeft.get(0).left && PieceBlock.mkBlock(recvReq).equals(pb.block)) continue;

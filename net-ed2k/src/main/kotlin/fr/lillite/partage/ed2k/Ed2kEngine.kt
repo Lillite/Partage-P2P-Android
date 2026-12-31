@@ -1873,6 +1873,7 @@ class Ed2kEngine(
         val length = f.length()
         val piece = org.dkf.jed2k.Constants.PIECE_SIZE
         t.partStates().forEachIndexed { i, state -> if (state == 2.toByte() && minOf(size, (i + 1) * piece) > length) t.forgetPiece(i) }
+        t.forgetSavedPast(length)
     }
 
     /** What the user reads on the download's line when it does not go on. */

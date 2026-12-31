@@ -68,7 +68,8 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
          */
         boolean worthAskingAgain(PeerConnection.PeerSpeed other) {
             PeerConnection c = holder();
-            if (c == null) return speed.compareTo(other) < 0;
+            // it left without giving the block back: nobody else is going to
+            if (c == null) return true;
             long since = Time.currentTime() - askedAt;
             if (since > SILENT && c.getMillisecondSinceLastReceive() > SILENT) return true;
             // asked just now: its speed says nothing yet

@@ -120,7 +120,7 @@ public class QueuedSources {
         e.nextReask = now + reaskAfter();
         e.peer = t.listedPeer(c);
         // no new TCP connection before the next reask
-        noConnectionYet(e.peer, now);
+        noConnectionYet(e);
         for (Peer p : new Peer[]{e.peer, c.getPeer()}) {
             if (p == null) continue;
             p.queueRank = rank;
@@ -135,9 +135,10 @@ public class QueuedSources {
     /**
      * The source just told us where we stand: no TCP connection before the next reask. An answer over UDP
      * left the date of the last one, so the source was asked again over TCP within a minute (VT-E20).
+     * Not before every UDP try either: {@link #tick} allows it as soon as they all failed.
      */
-    private static void noConnectionYet(Peer p, long now) {
-        if (p != null) p.setNextConnection(now + REASK + Time.minutes(1));
+    private static void noConnectionYet(Entry e) {
+        if (e.peer != null) e.peer.setNextConnection(e.nextReask + UDP_TRIES * UDP_WAIT + Time.minutes(1));
     }
 
     private int keptCount() {
@@ -257,7 +258,7 @@ public class QueuedSources {
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
-                noConnectionYet(e.peer, now);
+                noConnectionYet(e);
                 e.lastAck = now;
                 e.acks++;
                 if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
@@ -266,10 +267,10 @@ public class QueuedSources {
             }
             case OP_QUEUEFULL:
                 if (e.peer != null) e.peer.queueFull = true;
-                noConnectionYet(e.peer, now);
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
+                noConnectionYet(e);
                 return true;
             case OP_FILENOTFOUND:
                 entries.remove(e.userHash);

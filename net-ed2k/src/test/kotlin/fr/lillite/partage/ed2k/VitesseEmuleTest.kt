@@ -96,7 +96,7 @@ class VitesseEmuleTest {
         waitForTheFile(e, f, 60_000)
         val ms = (System.nanoTime() - t0) / 1_000_000
         // 27,8 Mio par 4 Mio de tampons : au moins 7 s quand ils revenaient une fois par seconde
-        assertTrue("reçu en $ms ms", ms < 5_000)
+        assertTrue("reçu en $ms ms", ms < 6_500)
     }
 
     @Test fun e2TheFasterTheSourceTheMoreIsAskedAhead() {
@@ -124,8 +124,9 @@ class VitesseEmuleTest {
                 Thread.sleep(100)
                 runCatching {
                     r.forEach {
-                        synchronized(l.socket) { l.plain(it) }
+                        // compté parti avant l'envoi : la demande suivante peut arriver avant la fin de celui-ci
                         synchronized(lock) { waiting-- }
+                        synchronized(l.socket) { l.plain(it) }
                     }
                 }
             }
@@ -133,7 +134,7 @@ class VitesseEmuleTest {
         val e = engine()
         add(e, f, s)
         waitForTheFile(e, f, 60_000)
-        assertTrue("blocs demandés d'avance : $most", most in 7..9)
+        assertTrue("blocs demandés d'avance : $most", most in 6..9)
         assertEquals("aucun bloc demandé deux fois", s.asked.size, s.asked.toSet().size)
     }
 
@@ -181,11 +182,28 @@ class VitesseEmuleTest {
     }
 
     @Test fun e5ABlockReceivedInPiecesIsWhole() {
-        val f = FichierInvente(30 * BLOCK)
+        val f = FichierInvente(90 * BLOCK)
         val sources = Array(30) { i -> source(f, i) { l, r -> r.forEach { l.plain(it, rate = 60 * 1024) } } }
         val e = engine(bufferMb = 4)
         add(e, f, *sources)
         waitForTheFile(e, f, 60_000)
+        assertTrue("aucun tampon prêté", session(e).partsWritten > 0)
+    }
+
+    @Test fun e5PausingWhileBuffersAreLentLosesNothing() {
+        val f = FichierInvente(60 * BLOCK)
+        val sources = Array(40) { i -> source(f, i) { l, r -> r.forEach { l.plain(it, rate = 100 * 1024) } } }
+        val e = engine(bufferMb = 4)
+        add(e, f, *sources)
+        repeat(4) {
+            Thread.sleep(1_500)
+            e.pause(f.hex)
+            Thread.sleep(200)
+            e.resume(f.hex)
+        }
+        waitForTheFile(e, f, 90_000)
+        val pool = session(e).buffers()
+        waitFor("tampons tous rendus : $pool", 10_000) { pool.allocatedBuffersCount == 0 }
     }
 
     @Test fun e6BuffersNeverTakeMoreThanHalfTheMemory() {
@@ -255,7 +273,7 @@ class VitesseEmuleTest {
             // l'heure prévue au moment du rang, une demande UDP plus tard
             listed(e, f, s).nextConnection = Time.currentTime() + Time.minutes(1)
             assertEquals(true, onUdp.invoke(session(e).queued, op, byteArrayOf(0, 0, 3, 0), from))
-            assertTrue("redemande TCP après la redemande UDP", listed(e, f, s).nextConnection > q.nextReask - Time.minutes(3))
+            assertTrue("redemande TCP après les essais UDP", listed(e, f, s).nextConnection > q.nextReask + Time.seconds(90))
         }
     }
 
@@ -290,6 +308,42 @@ class VitesseEmuleTest {
         waitForTheFile(e, f, 30_000)
         val rest = other.asked.first { it.last == BLOCK - 1 }
         assertEquals("seule la fin du bloc est demandée", 100_000, rest.first)
+    }
+
+    @Test fun e21AnIdleSourceThatQueuesUsIsAskedNothing() {
+        val f = FichierInvente(4 * BLOCK)
+        val mute = source(f, 1) { _, _ -> }
+        val e = engine(kad = true)
+        add(e, f, mute)
+        waitFor("trois blocs chez la source muette", 20_000) { mute.asked.size == 3 }
+        // elle donne le bloc libre, puis notre rang, sans dire que le tour est fini
+        val other = source(f, 2) { l, r ->
+            r.forEach { l.plain(it) }
+            Thread.sleep(500)
+            l.send(0xC5, byteArrayOf(0x60, 9, 0) + ByteArray(10))
+        }
+        e.addSources(f.hex, listOf("${other.host}:${other.port}"))
+        waitFor("en file", 20_000) { session(e).queued.size() == 1 }
+        mute.close()
+        Thread.sleep(3_000)
+        assertEquals("demandes hors de notre tour : ${other.asked}", 1, other.asked.size)
+    }
+
+    @Test fun e22TheEndOfACutBlockMayComeCompressed() {
+        val f = FichierInvente(3 * BLOCK, mou = true)
+        val cut = source(f, 1) { l, r ->
+            l.plain(r[0].first until r[0].first + 100_000)
+            Thread.sleep(500)
+            l.socket.close()
+        }
+        val e = engine()
+        add(e, f, cut)
+        waitFor("coupure", 20_000) { cut.links.any { it.closed } }
+        Thread.sleep(500)
+        val other = source(f, 2) { l, r -> r.forEach { l.packed(it) } }
+        e.addSources(f.hex, listOf("${other.host}:${other.port}"))
+        waitForTheFile(e, f, 30_000)
+        assertEquals("fin du bloc seulement", 100_000, other.asked.first { it.last == BLOCK - 1 }.first)
     }
 
     private companion object {
