@@ -88,6 +88,17 @@ class ServerSourcesTest {
         assertEquals(ServerList.DEFAULT_URLS.size + 1, withOwn.size)
     }
 
+    @Test fun addressesOf31DecReachSavedLists() {
+        // A list saved before 31 Dec. 2026 (offered = the defaults of then) gets the new addresses once, last.
+        val before = ServerList.DEFAULT_URLS - "https://ed2k.sharing-devils.to/server.met"
+        val up = ServerList.withNewDefaults(before, offered = before)
+        assertEquals("https://ed2k.sharing-devils.to/server.met", up.last())
+        assertEquals(ServerList.DEFAULT_URLS, up)
+        val nodesBefore = Ed2kEngine.DEFAULT_NODES_URLS - "https://raw.githubusercontent.com/chenjia404/emule_helper/master/config/nodes.dat"
+        val nodesUp = Ed2kEngine.withNewNodesDefaults(nodesBefore, offered = nodesBefore)
+        assertEquals("https://raw.githubusercontent.com/chenjia404/emule_helper/master/config/nodes.dat", nodesUp.last())
+    }
+
     @Test fun nodesDefaultsDropTheRetiredAddress() {
         val old = listOf(Ed2kEngine.NODES_URL, "http://upd.emule-security.org/nodes.dat", "http://www.nodes-dat.com/dl.php?load=nodes")
         val up = Ed2kEngine.withNewNodesDefaults(old, offered = emptyList())

@@ -180,5 +180,8 @@ class CatalogTest {
         assertEquals(ids.size, ids.toSet().size)
         TrackerSources.all.flatMap { it.mirrors }.forEach { assertTrue(it, it.startsWith("https://")) }
         assertTrue(TrackerSources.forPhones.none { it.id.startsWith("evilbit") })
+        // 31 Dec. 2026: lighting9999's checked list is read by phones too, its big unchecked one only by the robot.
+        assertNotNull(TrackerSources.forPhones.firstOrNull { it.id == "lighting9999-best" })
+        assertTrue(TrackerSources.forPhones.none { it.id == "lighting9999-all" })
     }
 }
