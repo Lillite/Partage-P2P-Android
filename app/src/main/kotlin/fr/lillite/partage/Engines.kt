@@ -206,8 +206,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** CX-60: the ports the VPN gave last (TCP, UDP), null when none. */
     @Volatile private var vpnRaw: Pair<Int, Int>? = null
 
-    /** TM-11: one outside test for both networks, so that the service is never asked twice within a minute. */
-    private val outsideWays = fr.lillite.partage.core.net.OutsideTest().let { t -> fr.lillite.partage.core.net.OutsideWays { port -> t.reached(port) } }
+    /** TM-11: one outside test for both networks: the service is asked at most once a minute. */
+    private val outsideWays = fr.lillite.partage.core.net.OutsideTest().let { t -> fr.lillite.partage.core.net.OutsideWays(test = t::reached) }
 
     val torrent = TorrentEngine(
         dataDir = File(context.filesDir, "bittorrent"),

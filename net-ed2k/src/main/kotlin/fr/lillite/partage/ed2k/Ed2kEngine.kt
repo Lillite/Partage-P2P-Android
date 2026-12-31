@@ -2966,7 +2966,7 @@ class Ed2kEngine(
                 }
                 override fun servers() = w.servers
                 override fun ours() = OutsidePort.ownAddresses()
-                override fun test(port: Int) = w.test(port)
+                override fun test(public: java.net.InetSocketAddress) = w.test(public.port, bind(), public.address)
             },
             { Journal.i(TAG, it) }, w.times,
         )
@@ -2992,6 +2992,9 @@ class Ed2kEngine(
     /** Public TCP port last given to jed2k and Kad; 0 before the first. */
     @Volatile private var advertisedTcp = 0
 
+    /** TM-11: the port last announced was the one opened without the box. */
+    @Volatile private var advertisedOutside = false
+
     /** When it last changed (ms): a server login older than that lists us with the old port. */
     @Volatile private var advertisedChangedAt = 0L
 
@@ -3008,13 +3011,18 @@ class Ed2kEngine(
             advertisedTcp = port
             s.setAdvertisedPort(if (port == options.tcpPort) 0 else port)
             kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), port)
-            if (outside?.port != null) kad?.checkFirewall() // Kad tries the new port now, not in an hour
+            val now = outside?.port != null
+            // what Kad proved of the other port says nothing of this one: tried now, not in an hour
+            if (now || advertisedOutside) kad?.tcpPortChanged()
             if (!first || port != options.tcpPort) {
-                advertisedChangedAt = serverClock()
+                // lost: it may come back within minutes, the server is told only if it does not (anti-ban)
+                advertisedChangedAt = serverClock() + if (advertisedOutside && !now) LOST_PORT_WAIT else 0
                 Journal.i(TAG, "Port public TCP $port" + (if (port != options.tcpPort) " (port local ${options.tcpPort})" else "") + " annoncé aux serveurs, aux pairs et à Kad")
             }
         }
+        advertisedOutside = outside?.port != null
         val p = srv.primary?.takeIf { relog } ?: return
+        if (serverClock() < advertisedChangedAt) return
         if (advertisedChangedAt == 0L || !p.loggedIn || p.since >= advertisedChangedAt) return
         // a reconnection for a high ID (CX-8) or by the user since: nothing more; else at most one per 2 min
         if (srv.reconnectPrimary() == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
@@ -3154,6 +3162,7 @@ class Ed2kEngine(
     @Synchronized
     fun networkChanged() {
         val s = session ?: return
+        outside?.networkChanged()
         val live = runCatching { liveAddresses() }.getOrDefault(emptySet())
         // No address known (no network yet, or the list failed): nothing can be judged stale.
         if (live.isEmpty()) { Journal.i(TAG, "Réseau changé : aucune adresse connue, rien n'est coupé"); return }
@@ -3182,7 +3191,6 @@ class Ed2kEngine(
         lanCast.networkChanged()
         followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
-        outside?.networkChanged()
         serverNatT.networkChanged()
         buddy.networkChanged()
         srv.networkChanged()
@@ -4039,6 +4047,8 @@ class Ed2kEngine(
 
     companion object {
         /** AE-1: a source entry lives five hours in Kad. */
+        /** TM-11: a port lost for this long is given up, and the server told. */
+        private const val LOST_PORT_WAIT = 600_000L
         private const val DIRECT_LIFE = 5 * 3_600_000L
         /** Folders that may hold downloads of ours, one a line. */
         const val FOLDERS_FILE = "dossiers-precedents.txt"

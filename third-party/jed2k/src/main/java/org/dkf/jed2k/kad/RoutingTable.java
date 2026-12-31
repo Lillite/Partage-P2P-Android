@@ -323,7 +323,7 @@ public class RoutingTable {
         final List<NodeEntry> due = new ArrayList<>();
         for (final RoutingTableBucket b : buckets) {
             for (final NodeEntry e : b.getLiveNodes()) {
-                if (now - e.getLastAsked() < CHECK_AGAIN) continue;
+                if (e.getLastAsked() != 0 && now - e.getLastAsked() < CHECK_AGAIN) continue;
                 if (!e.isConfirmed() || now - e.getLastSeen() >= CHECK_AFTER) due.add(e);
             }
         }
@@ -415,7 +415,10 @@ public class RoutingTable {
                 log.debug("[table] node {} the same, just update it", e);
                 existing.left.answered(e);
                 // it waited in the reserve of a full zone that may split now that it is proven (ED-84)
-                if (canSplit(existing.right) && existing.right.getReplacements().remove(existing.left)) return insert(existing.left, ret);
+                if (canSplit(existing.right) && existing.right.getReplacements().remove(existing.left)) {
+                    ips.remove(existing.left.getEndpoint().getIP()); // counted again by insert
+                    return insert(existing.left, ret);
+                }
                 return ret;
             }
             else if (existing != null) {

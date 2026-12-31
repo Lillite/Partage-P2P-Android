@@ -81,7 +81,7 @@ class PortSansBoxTest {
             ),
             linksConfig = { LinksConfig(ipv6 = false, natTraversal = false, stunServers = emptyList()) },
             bindAddress = { phone }, serverClock = { System.currentTimeMillis() + ahead.get() },
-            outsideWays = OutsideWays(stun.map { it.address }, OutsidePort.Times(keepMs = 200, reconnectMs = 100, lostMs = 1_000, lookMs = 100, againMs = 60_000)) { open },
+            outsideWays = OutsideWays(stun.map { it.address }, OutsidePort.Times(keepMs = 200, reconnectMs = 100, lostMs = 1_000, lookMs = 100, againMs = 60_000), test = { _, _, _ -> open }),
         ).also { closers += AutoCloseable { it.close() } }
     }
 
@@ -117,6 +117,25 @@ class PortSansBoxTest {
         e.reconfigure(e.currentOptions.copy(openWithoutBox = false))
         waitFor("port d'origine") { e.advertisedTcpPort() == e.runningTcpPort }
         waitFor("état") { e.state.value.outside == OutsideState.Idle }
+    }
+
+    @Test fun aLostPortIsToldToTheServerOnlyIfItStaysLost() {
+        val server = lowIdServer()
+        val stun = listOf(StunServer(), StunServer())
+        val e = engine(server, stun)
+        e.start()
+        waitFor("port ouvert") { e.state.value.externalTcpPort == PUBLIC }
+        ahead.addAndGet(200_000)
+        waitFor("nouvelle connexion au serveur") { server.loginPorts.size == 2 }
+        stun.forEach { it.seen = PUBLIC + 1 }
+        waitFor("perdu") { e.state.value.outside == OutsideState.Failed(OutsideFailure.LOST) }
+        assertEquals("port d'origine annoncé", e.runningTcpPort, e.advertisedTcpPort())
+        ahead.addAndGet(300_000)
+        Thread.sleep(2_500)
+        assertEquals("pas encore", 2, server.loginPorts.size)
+        ahead.addAndGet(400_000)
+        waitFor("dit au serveur") { server.loginPorts.size == 3 }
+        assertEquals(e.runningTcpPort, server.loginPorts[2])
     }
 
     @Test fun aHighIdNeedsNothing() {

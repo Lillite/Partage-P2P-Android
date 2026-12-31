@@ -122,7 +122,7 @@ class PortSansBoxBtTest {
         ).change()
         val ways = OutsideWays(
             stun.map { it.address }, OutsidePort.Times(keepMs = 200, reconnectMs = 100, lostMs = 1_000, lookMs = 100, againMs = 60_000), settleMs = 0,
-        ) { p ->
+        ) { p, _, _ ->
             tested += p
             open(p)
         }
@@ -192,6 +192,25 @@ class PortSansBoxBtTest {
         waitFor("échec") { e.outsideState == OutsideState.Failed(OutsideFailure.FILTERED) }
         waitFor("annonce") { tracker.ports.isNotEmpty() }
         assertEquals(setOf(e.listenPort()), tracker.ports.toSet())
+    }
+
+    @Test fun anotherNetworkTriesAgainEvenWithTheUploadLimited() {
+        val tracker = Tracker()
+        var way = false
+        val e = engine(listOf(StunServer(), StunServer()), { way && it == PUBLIC })
+        e.start()
+        runBlocking { e.addTorrentBytes(torrent(tracker.url)) }
+        waitFor("échec sur le premier réseau") { e.outsideState is OutsideState.Failed }
+        way = true
+        e.autoUploadApplied = 50_000 // the automatic limit of the first network
+        e.networkChanged()
+        waitFor("ouvert sur le second") { PUBLIC in tracker.ports }
+        val seen = tracker.ports.size
+        way = false
+        e.autoUploadApplied = 50_000
+        e.networkChanged()
+        waitFor("réannoncé") { tracker.ports.size > seen }
+        assertEquals("jamais l'ancien port public sur le nouveau réseau", setOf(e.listenPort()), tracker.ports.drop(seen).toSet())
     }
 
     @Test fun nothingIsTriedThroughAProxy() {

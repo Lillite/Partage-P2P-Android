@@ -93,8 +93,8 @@ class OutsidePortTest {
         override fun reachable() = reachable
         override fun servers() = list.map { it.address }
         override fun ours() = mine
-        override fun test(port: Int): Boolean? {
-            tested += port
+        override fun test(public: InetSocketAddress): Boolean? {
+            tested += public.port
             return open
         }
     }
@@ -264,12 +264,62 @@ class OutsidePortTest {
             isDaemon = true
             start()
         }
-        val t = OutsideTest("http://localhost:${http.localPort}/port/", gapMs = 300)
+        val t = OutsideTest("http://localhost:${http.localPort}/port/", OutsideTurn(300))
         assertEquals(listOf(true, false, null), List(3) { t.reached(4_000 + it) })
         assertEquals("GET /port/4000 HTTP/1.0", asked[0].second)
         for (i in 1..2) {
             assertTrue(asked[i].first - asked[i - 1].first >= 290_000_000)
         }
         assertFalse(asked.any { "HTTP/1.1" in it.second })
+    }
+
+    @Test fun aTestOfSomeoneElsesAddressSaysNothing() {
+        val http = ServerSocket(0, 50, loop).also { toClose += it }
+        val from = CopyOnWriteArrayList<InetAddress>()
+        Thread {
+            runCatching {
+                while (true) {
+                    http.accept().use { c ->
+                        from += c.inetAddress
+                        c.getInputStream().bufferedReader().readLine()
+                        c.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n{\"ip\":\"198.51.100.7\",\"reachable\":true}".toByteArray())
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        val t = OutsideTest("http://localhost:${http.localPort}/port/", OutsideTurn(0))
+        val vpn = InetAddress.getByName("127.0.0.9")
+        assertEquals(true, t.reached(4_000, vpn, InetAddress.getByName("198.51.100.7")))
+        assertEquals("asked from the address the network is bound to", vpn, from.single())
+        assertNull(t.reached(4_000, vpn, InetAddress.getByName("198.51.100.8")))
+    }
+
+    @Test fun theUsersOwnTestWaitsOnlyForTheOpening() {
+        fun ms(run: () -> Unit) = System.nanoTime().let { t0 ->
+            run()
+            (System.nanoTime() - t0) / 1_000_000
+        }
+        val turn = OutsideTurn(400)
+        assertTrue(ms { repeat(3) { turn.user() } } < 200)
+        assertTrue(ms { turn.opening() } >= 350)
+        assertTrue(ms { turn.user() } >= 350)
+        assertTrue(ms { turn.user() } < 200)
+    }
+
+    @Test fun theCutClosesATestUnderWay() {
+        val http = ServerSocket(0, 50, loop).also { toClose += it }
+        val done = java.util.concurrent.FutureTask { OutsideTest("http://localhost:${http.localPort}/port/", OutsideTurn(0)).reached(4_000) }
+        Thread(done).apply {
+            isDaemon = true
+            start()
+        }
+        http.accept().use {
+            Thread.sleep(200)
+            NetGuard.cut()
+            assertNull(done.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
     }
 }

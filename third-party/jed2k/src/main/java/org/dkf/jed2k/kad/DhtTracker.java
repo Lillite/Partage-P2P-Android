@@ -967,6 +967,14 @@ public class DhtTracker extends Thread {
         commands.add(node::startFirewallCheck);
     }
 
+    /** TM-11: others reach us by another TCP port: what was proved of the old one is forgotten, and checked again now. */
+    public void tcpPortChanged() {
+        commands.add(() -> {
+            node.getFirewall().tcpPortChanged();
+            node.startFirewallCheck();
+        });
+    }
+
     /** CX-56: new network: Kad's reachability is unknown again, and checked again now. */
     public void networkChanged() {
         commands.add(() -> {
@@ -1062,6 +1070,8 @@ public class DhtTracker extends Thread {
     public synchronized Container<UInt32, NodeEntry> getTrackerState() {
         DhtState stateCollector = new DhtState();
         node.getTable().forEach(stateCollector);
+        // stopped before every saved contact was greeted: they are kept for the next start
+        node.addWaiting(stateCollector.getEntries());
         return stateCollector.getEntries();
     }
 

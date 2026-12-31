@@ -169,6 +169,13 @@ public class NodeImpl implements ReqDispatcher {
         if (greetings.size() < MAX_GREETINGS && guard.acceptContact(e.getEndpoint())) greetings.putIfAbsent(e.getEndpoint().getIP(), e);
     }
 
+    /** Adds to [all] the contacts still to greet. */
+    void addWaiting(final java.util.Collection<NodeEntry> all) {
+        final java.util.Set<Integer> known = new java.util.HashSet<>();
+        for (final NodeEntry e : all) known.add(e.getEndpoint().getIP());
+        for (final NodeEntry e : greetings.values()) if (known.add(e.getEndpoint().getIP())) all.add(e);
+    }
+
     /** Contacts still to greet. */
     public int greetingsCount() { return greetings.size(); }
 
@@ -1007,6 +1014,8 @@ public class NodeImpl implements ReqDispatcher {
             private int counter = 20;
             @Override
             public boolean allow(NodeEntry nodeEntry) {
+                // ED-88: what nobody proved to us is not handed on
+                if (!nodeEntry.isConfirmed()) return false;
                 --counter;
                 return counter >= 0;
             }

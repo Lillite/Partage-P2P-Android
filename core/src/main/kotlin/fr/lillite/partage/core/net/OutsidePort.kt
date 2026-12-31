@@ -99,14 +99,15 @@ sealed interface OutsideState {
 
 /**
  * What the opening of a port without the box goes through, the same for every network of the app:
- * the STUN servers over TCP, and [test], the outside test of a port (null when it has no answer).
+ * the STUN servers over TCP, and [test], the outside test (null when it has no answer) of a port,
+ * asked from an address of ours (null: any), at the public address expected (null: whichever it is).
  */
 class OutsideWays(
     val servers: List<String> = OutsidePort.STUN_TCP,
     val times: OutsidePort.Times = OutsidePort.Times(),
     /** Left to the box to open the port by itself, before a network that hears nothing of it has it tested. */
     val settleMs: Long = 45_000,
-    val test: (Int) -> Boolean?,
+    val test: (Int, InetAddress?, InetAddress?) -> Boolean?,
 )
 
 enum class OutsideFailure {
@@ -165,8 +166,8 @@ class OutsidePort(
         /** The addresses of the phone. */
         fun ours(): Set<InetAddress> = emptySet()
 
-        /** Whether [port] of our public IPv4 address is reached from the outside; null without an answer. */
-        fun test(port: Int): Boolean?
+        /** Whether [public] is reached from the outside; null without an answer. */
+        fun test(public: InetSocketAddress): Boolean?
     }
 
     class Times(
@@ -282,6 +283,10 @@ class OutsidePort(
     private fun round(me: Thread): Long {
         val local = how.localPort()
         if (local == null || NetGuard.why() != null) return times.lookMs
+        if (!SharedPort.supported) {
+            become(me, OutsideState.Failed(OutsideFailure.NOT_SUPPORTED))
+            return times.retryMs
+        }
         if (!openedHere && how.reachable() != false) return times.lookMs
         val held = ArrayList<StunLink>()
         val why = try {
@@ -299,7 +304,6 @@ class OutsidePort(
 
     /** Returns only when it failed or the port was lost; [held] are the connections to close then. */
     private fun open(me: Thread, local: Int, held: MutableList<StunLink>): OutsideFailure {
-        if (!SharedPort.supported) return OutsideFailure.NOT_SUPPORTED
         val servers = resolve()
         val seen = ArrayList<InetSocketAddress>()
         for (s in servers) {
@@ -335,7 +339,7 @@ class OutsidePort(
 
     /** The test may wait its turn for minutes: it runs beside, and the connections are kept alive meanwhile. */
     private fun testBeside(public: InetSocketAddress, held: MutableList<StunLink>): Boolean? {
-        val t = java.util.concurrent.FutureTask { how.test(public.port) }
+        val t = java.util.concurrent.FutureTask { how.test(public) }
         val runner = Thread(t, "port-exterieur-test").apply {
             isDaemon = true
             start()
@@ -429,6 +433,6 @@ class OutsidePort(
         private const val TESTS = 3
         private const val TEST_MAX_MS = 300_000L
         private const val STEP_MS = 250L
-        private const val LOST_TRIES = 5
+        private const val LOST_TRIES = 2
     }
 }

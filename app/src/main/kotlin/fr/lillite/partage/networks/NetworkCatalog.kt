@@ -309,7 +309,7 @@ private val connectionItems = listOf(
     NetItem(
         "link.openWithoutBox", Family.CONNECTION, "Ouvrir le port sans la box",
         "En données mobiles ou derrière deux box, eMule et BitTorrent demandent leur port public à deux serveurs STUN, le font tester depuis Internet, " +
-            "puis l'annoncent s'il est ouvert. Certains opérateurs ne le permettent pas : rien ne change alors.",
+            "puis l'annoncent s'il est ouvert. Demande Android 13 ou plus récent. Certains opérateurs ne le permettent pas : rien ne change alors.",
         listOf("openWithoutBox"),
         app({ it.openWithoutBox }, { s, v -> s.copy(openWithoutBox = v) }), anyParent = listOf("bt", "ed2k"),),
     NetItem(

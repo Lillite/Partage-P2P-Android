@@ -624,7 +624,9 @@ class TorrentEngine(
         val vpn = runCatching { vpnAddresses() }.getOrNull()
         val chosen = s.networkInterface.trim()
         return BtOutside.Target(
-            port = listenPort().takeIf { it > 0 } ?: return null,
+            // libtorrent answers with the box's port when it opened one: not the one we listen on
+            port = sessionPort,
+            outer = listenPort().takeIf { it > 0 } ?: return null,
             bind = if (chosen.isNotEmpty()) BtOutside.addressOf(chosen) ?: return null else vpn?.firstOrNull { it is java.net.Inet4Address },
             // no box on mobile data: the operator lets nobody in, no need to ask the test service
             surelyClosed = onMetered() && vpn == null && chosen.isEmpty(),
@@ -975,7 +977,8 @@ class TorrentEngine(
         networkChanges++
         followVpn()
         // the automatic upload limit measured on the old network is lifted at once, not left as it was
-        val hadLimit = autoUploadApplied != 0 || outside?.networkChanged() == true
+        val hadOutside = outside?.networkChanged() == true
+        val hadLimit = autoUploadApplied != 0 || hadOutside
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly

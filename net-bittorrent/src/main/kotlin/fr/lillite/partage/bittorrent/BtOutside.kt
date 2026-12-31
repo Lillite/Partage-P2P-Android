@@ -4,6 +4,7 @@ import fr.lillite.partage.core.net.OutsidePort
 import fr.lillite.partage.core.net.OutsideWays
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 
 /**
@@ -11,7 +12,8 @@ import java.net.NetworkInterface
  * open, as eMule's do: the outside test service is asked, once per network and port.
  */
 internal class BtOutside(private val ways: OutsideWays, private val target: () -> Target?, private val network: () -> Int, log: (String) -> Unit) {
-    class Target(val port: Int, val bind: InetAddress?, val surelyClosed: Boolean)
+    /** [port] is listened on; [outer] is the one others would use, another when the box moved it. */
+    class Target(val port: Int, val outer: Int, val bind: InetAddress?, val surelyClosed: Boolean)
 
     private data class Place(val network: Int, val port: Int)
 
@@ -40,7 +42,7 @@ internal class BtOutside(private val ways: OutsideWays, private val target: () -
             override fun reachable() = target()?.let(::tested)
             override fun servers() = ways.servers
             override fun ours() = OutsidePort.ownAddresses()
-            override fun test(port: Int) = ways.test(port)
+            override fun test(public: InetSocketAddress) = ways.test(public.port, bind(), public.address)
         },
         log, ways.times,
     )
@@ -48,13 +50,13 @@ internal class BtOutside(private val ways: OutsideWays, private val target: () -
     /** Only on the opening's own thread. */
     private fun tested(t: Target): Boolean? {
         if (t.surelyClosed) return false
-        val place = Place(network(), t.port)
+        val place = Place(network(), t.outer)
         val now = System.nanoTime() / 1_000_000
         val s = seen?.takeIf { it.place == place } ?: Seen(place, now).also { seen = it }
         val due = now - s.since >= ways.settleMs && (s.askedAt == 0L || now - s.askedAt >= ASK_AGAIN_MS)
         if (s.open == null && due) {
             s.askedAt = now
-            s.open = ways.test(t.port)
+            s.open = ways.test(t.outer, t.bind, null)
         }
         return s.open
     }

@@ -5,6 +5,7 @@ import org.dkf.jed2k.Time
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.Serializable
+import org.dkf.jed2k.protocol.kad.Kad2BootstrapReq
 import org.dkf.jed2k.protocol.kad.Kad2BootstrapRes
 import org.dkf.jed2k.protocol.kad.Kad2HelloReq
 import org.dkf.jed2k.protocol.kad.Kad2Req
@@ -204,6 +205,47 @@ class KadTableTest {
         n.tick()
         val greeted = sent.packets.filter { it.first is Kad2HelloReq }.map { it.second }
         assertTrue("all twenty: ${greeted.size}", greeted.size >= 20)
+    }
+
+    @Test fun aBootstrapAnswerHoldsProvenContactsOnly() {
+        val sent = Sent()
+        val n = NodeImpl(sent, self, 4665, null)
+        repeat(8) { n.table.heardAbout(id(), ep(it), 4662, 9) }
+        n.process(Kad2BootstrapReq(), ep(100).toInetSocketAddress())
+        assertTrue(sent.packets.none { it.first is Kad2BootstrapRes })
+        val proven = List(3) { id().also { i -> n.table.nodeSeen(i, ep(20 + it), 4662, 9) } }
+        n.process(Kad2BootstrapReq(), ep(100).toInetSocketAddress())
+        val answer = sent.packets.map { it.first }.filterIsInstance<Kad2BootstrapRes>().single()
+        assertEquals(proven.toSet(), answer.contacts.map { it.kid }.toSet())
+    }
+
+    @Test fun contactsNotGreetedYetAreSavedToo() {
+        val n = NodeImpl(Sent(), self, 4665, null)
+        val waiting = saved(200).entries.toList()
+        waiting.forEach(n::greet)
+        n.table.nodeSeen(waiting[0].id, waiting[0].endpoint, 4662, 9)
+        val all = ArrayList(live(n.table))
+        n.addWaiting(all)
+        assertEquals("none lost, none twice", waiting.map { it.id }.toSet(), all.map { it.id }.toSet())
+        assertEquals(200, all.size)
+    }
+
+    @Test fun contactsAreCheckedRightAfterThePhoneStarts() {
+        Time.currentCachedTime.set(60_000) // the clock counts from the phone's start
+        val t = RoutingTable(self, 10)
+        repeat(5) { t.heardAbout(id(), ep(it), 4662, 9) }
+        assertEquals(5, t.toCheck(10).size)
+        assertTrue("then not again at once", t.toCheck(10).isEmpty())
+    }
+
+    @Test fun anotherTcpPortIsJudgedAfresh() {
+        val f = FirewallCheck()
+        f.force(false)
+        f.force(null)
+        assertEquals(false, f.tcpFirewalled)
+        f.tcpPortChanged()
+        assertNull(f.tcpFirewalled)
+        assertTrue(f.due())
     }
 
     @Test fun oneSilenceDoesNotGiveThePlaceToAnUnprovenContact() {
