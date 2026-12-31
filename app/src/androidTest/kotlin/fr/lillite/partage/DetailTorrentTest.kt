@@ -84,7 +84,8 @@ class DetailTorrentTest {
 
     /** A small torrent with folders, created from files on the device and seeded at once. */
     private fun torrentLocal(): String {
-        val racine = File(compose.activity.cacheDir, "lot1b/Série de test").apply { deleteTree(); mkdirs() }
+        val racine = File(compose.activity.cacheDir, "lot1b/Série de test").apply { deleteTree()
+            mkdirs() }
         listOf("Saison 1/Épisode 01.mkv", "Saison 1/Épisode 02.mkv", "Saison 2/Épisode 01.mkv", "Sous-titres/fr.srt", "Lisez-moi.txt")
             .forEach { p -> File(racine, p).apply { parentFile?.mkdirs(); writeBytes(ByteArray(300_000) { (it * 31 + p.length).toByte() }) } }
         val octets = runBlocking {

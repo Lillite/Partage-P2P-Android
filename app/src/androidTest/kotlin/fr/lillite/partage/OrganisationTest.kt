@@ -162,7 +162,8 @@ class OrganisationTest {
 
     @Test
     fun lc16Lc19TexteNfoEtOrdreDesFichiers() {
-        val racine = File(compose.activity.cacheDir, "lot3a/Paquet").apply { deleteTree(); mkdirs() }
+        val racine = File(compose.activity.cacheDir, "lot3a/Paquet").apply { deleteTree()
+            mkdirs() }
         File(racine, "a.bin").writeBytes(ByteArray(200_000) { it.toByte() })
         File(racine, "b.bin").writeBytes(ByteArray(200_000) { (it * 7).toByte() })
         val nfo = File(racine, "infos.nfo").apply { writeText("Version de test\nLot 3a") }

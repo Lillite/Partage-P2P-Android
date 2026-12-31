@@ -52,7 +52,9 @@ class RestartTest {
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(swarm.payload, File(leechDl, "video.bin").readBytes())
         } finally {
-            seeder.close(); leecher.close(); root.deleteTree()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 
@@ -91,7 +93,9 @@ class RestartTest {
             assertTrue(saved > 0.3f)
             assertArrayEquals(swarm.payload, File(leechDl, "video.bin").readBytes())
         } finally {
-            seeder.close(); leecher.close(); root.deleteTree()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 

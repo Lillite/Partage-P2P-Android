@@ -20,7 +20,8 @@ class ReglagesAvantEcouteTest {
     private val root: File = Files.createTempDirectory("reglages-ecoute").toFile()
     private var engine: Ed2kEngine? = null
 
-    @After fun tearDown() { runCatching { engine?.close() }; root.deleteTree() }
+    @After fun tearDown() { runCatching { engine?.close() }
+        root.deleteTree() }
 
     private fun listening(port: Int) = runCatching {
         Socket().use { it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 200) }

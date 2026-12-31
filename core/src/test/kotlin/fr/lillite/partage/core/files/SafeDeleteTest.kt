@@ -80,7 +80,8 @@ class SafeDeleteTest {
 
     @Test fun aPlainTreeAndASingleFileAreErasedLikeBefore() {
         val tree = File(top, "simple").apply { mkdirs() }
-        repeat(3) { i -> File(tree, "d$i/e").mkdirs(); File(tree, "d$i/e/f.txt").writeText("$i") }
+        repeat(3) { i -> File(tree, "d$i/e").mkdirs()
+            File(tree, "d$i/e/f.txt").writeText("$i") }
         assertTrue(tree.deleteTree())
         assertFalse(tree.exists())
         val single = File(top, "seul.txt").apply { writeText("x") }

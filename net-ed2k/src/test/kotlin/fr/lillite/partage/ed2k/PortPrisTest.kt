@@ -21,7 +21,8 @@ class PortPrisTest {
     private val root: File = Files.createTempDirectory("port-pris").toFile()
     private var engine: Ed2kEngine? = null
 
-    @After fun tearDown() { runCatching { engine?.close() }; root.deleteTree() }
+    @After fun tearDown() { runCatching { engine?.close() }
+        root.deleteTree() }
 
     @Test fun aPortAlreadyTakenIsLogged() {
         val loopback = InetAddress.getLoopbackAddress()

@@ -221,13 +221,17 @@ object Extractor {
                 Kind.XZ -> single(unxz(archive), archive.name.replace(Regex("(?i)\\.xz$"), ""), out)
                 Kind.RAR -> error("non atteint")
             }
-            if (out.files == 0) { work.deleteTree(); return Result.Failed(Texts.get("files.extract.empty")) }
-            if (!work.renameTo(dest)) { work.deleteTree(); return Result.Failed(Texts.get("files.extract.rename")) }
+            if (out.files == 0) { work.deleteTree()
+                return Result.Failed(Texts.get("files.extract.empty")) }
+            if (!work.renameTo(dest)) { work.deleteTree()
+                return Result.Failed(Texts.get("files.extract.rename")) }
             Result.Done(dest, out.files, out.bytes)
         } catch (e: PasswordRequiredException) {
-            work.deleteTree(); Result.NeedsPassword
+            work.deleteTree()
+            Result.NeedsPassword
         } catch (e: Stop) {
-            work.deleteTree(); Result.Failed(e.message ?: "arrêté")
+            work.deleteTree()
+            Result.Failed(e.message ?: "arrêté")
         } catch (e: Throwable) {
             work.deleteTree()
             // 7z with a wrong password fails while decoding: say so rather than « données corrompues ».
@@ -249,17 +253,25 @@ object Extractor {
             when (val o = reader.extract(volumes, password, sink, cancelled, progress)) {
                 ExternalOutcome.Ok -> {
                     sink.finish()
-                    if (out.files == 0) { work.deleteTree(); return Result.Failed(Texts.get("files.extract.empty")) }
-                    if (!work.renameTo(dest)) { work.deleteTree(); return Result.Failed(Texts.get("files.extract.rename")) }
+                    if (out.files == 0) { work.deleteTree()
+                        return Result.Failed(Texts.get("files.extract.empty")) }
+                    if (!work.renameTo(dest)) { work.deleteTree()
+                        return Result.Failed(Texts.get("files.extract.rename")) }
                     Result.Done(dest, out.files, out.bytes)
                 }
-                ExternalOutcome.NeedsPassword -> { work.deleteTree(); Result.NeedsPassword }
-                is ExternalOutcome.Failed -> { work.deleteTree(); Result.Failed(o.reason) }
+
+                ExternalOutcome.NeedsPassword -> { work.deleteTree()
+                    Result.NeedsPassword }
+
+                is ExternalOutcome.Failed -> { work.deleteTree()
+                    Result.Failed(o.reason) }
             }
         } catch (e: Stop) {
-            work.deleteTree(); Result.Failed(e.message ?: "arrêté")
+            work.deleteTree()
+            Result.Failed(e.message ?: "arrêté")
         } catch (e: Throwable) {
-            work.deleteTree(); Result.Failed(e.message ?: e.javaClass.simpleName)
+            work.deleteTree()
+            Result.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
 

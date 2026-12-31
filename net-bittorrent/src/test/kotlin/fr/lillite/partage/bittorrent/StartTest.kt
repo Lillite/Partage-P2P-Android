@@ -61,7 +61,11 @@ class StartTest {
             waitFor(120, state) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
             (System.nanoTime() - t0) / 1_000_000
         } finally {
-            seeder.close(); leecher.close(); fillers.forEach { it.close() }; hole.close(); root.deleteTree()
+            seeder.close()
+            leecher.close()
+            fillers.forEach { it.close() }
+            hole.close()
+            root.deleteTree()
         }
     }
 

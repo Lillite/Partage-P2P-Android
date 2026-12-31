@@ -44,7 +44,9 @@ class AutoUploadEngineTest {
             // A free line: no limit set.
             assertEquals(0, a.autoUploadApplied)
         } finally {
-            engines.forEach { it.close() }; r.close(); root.deleteTree()
+            engines.forEach { it.close() }
+            r.close()
+            root.deleteTree()
         }
     }
 }

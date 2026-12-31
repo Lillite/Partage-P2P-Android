@@ -1,3 +1,4 @@
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
 plugins {
@@ -234,7 +235,7 @@ abstract class DocsOrigines : DefaultTask() {
     abstract val outputDir: DirectoryProperty
 
     // Erased without following any symbolic link (rule checked by verifier-suppressions.py).
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
+    @OptIn(ExperimentalPathApi::class)
     @TaskAction
     fun run() {
         val dir = outputDir.get().asFile.resolve("documentation")

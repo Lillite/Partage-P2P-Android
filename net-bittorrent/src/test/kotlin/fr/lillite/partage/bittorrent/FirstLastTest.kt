@@ -65,7 +65,9 @@ class FirstLastTest {
             }
             head to tail
         } finally {
-            seeder.close(); leecher.close(); root.deleteTree()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 

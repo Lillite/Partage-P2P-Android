@@ -31,6 +31,9 @@ class IdentityExportTest {
             val amule = javaClass.getResource("/amule-cryptkey.dat")!!.readText()
             eb.importIdentity("userhash=0123456789abcdef0123456789abcdef\ncryptkey=" + amule.lines().joinToString("") { it.trim() })
             assertEquals("0123456789abcdef0123456789abcdef", eb.userHashHex)
-        } finally { ea.close(); eb.close(); a.deleteTree(); b.deleteTree() }
+        } finally { ea.close()
+            eb.close()
+            a.deleteTree()
+            b.deleteTree() }
     }
 }

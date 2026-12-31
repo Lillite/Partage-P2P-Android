@@ -83,7 +83,8 @@ class EmuleAiInteropTest {
         if (!::root.isInitialized) return
         // eMuleAI's logs, for diagnosis (CI uploads the folder on failure)
         runCatching {
-            val keep = File(System.getenv("EMULEAI_LOGS") ?: File(System.getProperty("java.io.tmpdir"), "emuleai-last").path).apply { deleteTree(); mkdirs() }
+            val keep = File(System.getenv("EMULEAI_LOGS") ?: File(System.getProperty("java.io.tmpdir"), "emuleai-last").path).apply { deleteTree()
+                mkdirs() }
             File(root, "eai/logs").listFiles()?.forEach { it.copyTo(File(keep, it.name), true) }
             File(keep, "docker.log").writeText(docker("logs", CONTAINER, check = false))
         }

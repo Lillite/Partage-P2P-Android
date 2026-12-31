@@ -92,6 +92,7 @@ class FluxRecommandesTest {
         var asked: String? = null
         rss.refresh(siteRecent = { id -> asked = id; emptyList() })
         assertEquals("linuxtracker", asked)
-        dir.deleteTree(); Unit
+        dir.deleteTree()
+        Unit
     }
 }

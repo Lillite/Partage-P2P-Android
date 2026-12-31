@@ -89,7 +89,9 @@ class PerformanceTest {
             waitFor(600) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             total * 8 / 1e6 / ((System.nanoTime() - t) / 1e9)
         } finally {
-            seeder.close(); leecher.close(); root.deleteTree()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 

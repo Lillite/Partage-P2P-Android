@@ -19,7 +19,8 @@ class IndexExchangeTest {
     private val root: File = Files.createTempDirectory("index").toFile()
     private val engines = mutableListOf<Ed2kEngine>()
 
-    @After fun tearDown() { engines.forEach { runCatching { it.close() } }; root.deleteTree() }
+    @After fun tearDown() { engines.forEach { runCatching { it.close() } }
+        root.deleteTree() }
 
     private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }
 

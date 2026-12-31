@@ -39,7 +39,8 @@ class MesuresDhtTest {
             Thread.sleep(minutes * 60_000L)
             val c = e.crawl.value
             Row(if (b) "B (lot RS)" else "A (avant)", minutes, e.dhtIndex.size, c.sampled, c.passive, c.fetched, c.sampledV6, e.liveNodesSeen.get(), first)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     /** Which bench runs: lot1, lot2, lot11 or tout (MESURES_BANC; all by default). */
@@ -111,7 +112,8 @@ class MesuresDhtTest {
                 (e.dhtScrape(h)?.total ?: 0) to e.dhtPeerCount(h)
             }
             Row2(variant.toString(), minutes, e.dhtIndex.size, e.metaTried.get(), c.fetched, c.sampled, first, scrapes)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     @Test fun scrapeAndQueueOrder() {
@@ -185,7 +187,8 @@ class MesuresDhtTest {
             Thread.sleep(minutes * 60_000L)
             val c = e.crawl.value
             Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     @Test fun fullPowerIndex() {
@@ -274,7 +277,8 @@ class MesuresDhtTest {
             Thread.sleep(minutes * 60_000L)
             val c = e.crawl.value
             Row11(variant.toString(), minutes, e.dhtIndex.size, c.sampled, c.funnel, c.workers, c.rate)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     /** Lot 13: the full scrape's state and answers, kept for the whole job. */

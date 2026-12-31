@@ -91,7 +91,8 @@ class VpnForwardTest {
             File(root, "data"), File(root, "dl"), ServerList(File(root, "data/server.met"), { emptyList() }), { null },
             options = Ed2kOptions(tcpPort = free(), kadPort = DatagramSocket(0).use { it.localPort }, kad = true, portMapping = false),
         )
-        closers += AutoCloseable { e.close(); root.deleteTree() }
+        closers += AutoCloseable { e.close()
+            root.deleteTree() }
         e.start()
         val tcp = free()
         val udp = DatagramSocket(0).use { it.localPort }

@@ -134,7 +134,8 @@ class FtpSeedsTest {
             val retr = ftp.commands.count { it.startsWith("RETR") }
             assertTrue("$retr RETR", retr <= 8)
         } finally {
-            engine.close(); root.deleteTree()
+            engine.close()
+            root.deleteTree()
         }
     }
 }

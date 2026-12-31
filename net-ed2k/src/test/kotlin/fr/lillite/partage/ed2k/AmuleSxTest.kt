@@ -3,6 +3,13 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.deleteTree
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -11,13 +18,6 @@ import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
-import org.junit.Test
 
 /**
  * Source exchange with a real aMule, both ways. B shares a 3-part file slowly; aMule downloads it
@@ -52,7 +52,8 @@ class AmuleSxTest {
         }
         if (::root.isInitialized) {
             runCatching {
-                val keep = File(System.getProperty("java.io.tmpdir"), "amule-sx-last").apply { deleteTree(); mkdirs() }
+                val keep = File(System.getProperty("java.io.tmpdir"), "amule-sx-last").apply { deleteTree()
+                    mkdirs() }
                 File(root, "amule/logfile").copyTo(File(keep, "logfile"), true)
             }
             root.deleteTree()

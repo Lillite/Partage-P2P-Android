@@ -159,7 +159,10 @@ class DemarrageAChaudBtTest {
             val kept = File(root, "data/port-ecoute").readText().toInt()
             assertEquals(e.listenPort, kept)
             assertNotEquals(busy, kept)
-        } finally { e.close(); tcp.close(); udp.close(); root.deleteTree() }
+        } finally { e.close()
+            tcp.close()
+            udp.close()
+            root.deleteTree() }
     }
 
     /** A peer that knew our port before the restart finds us again, with no new announce. */
@@ -186,7 +189,9 @@ class DemarrageAChaudBtTest {
             leecher.apply(options(port = leecher.listenPort))
             waitFor(180, "téléchargement fini par le même pair") { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(payload, File(leechDl, "film.bin").readBytes())
-        } finally { seeder.close(); leecher.close(); root.deleteTree() }
+        } finally { seeder.close()
+            leecher.close()
+            root.deleteTree() }
     }
 
     // ---- CX-16 ----
@@ -217,7 +222,8 @@ class DemarrageAChaudBtTest {
             println("Mesure CX-16 : ordre de reprise ${e.lastRestoreOrder.map { if (it in actives) "TÉLÉCHARGEMENT" else "partage" }}")
             assertEquals("les 3 téléchargements actifs passent avant les 6 partages", actives.toSet(), e.lastRestoreOrder.take(3).toSet())
             assertEquals(9, e.lastRestoreOrder.size)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-17 ----
@@ -235,7 +241,8 @@ class DemarrageAChaudBtTest {
             assertTrue(ms < 15_000)
             Thread.sleep(3_000)
             assertEquals("une seule fois par démarrage", 1, e.dhtEarlySaves)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-5 ----
@@ -250,7 +257,8 @@ class DemarrageAChaudBtTest {
             e.networkChanged()
             assertEquals(1, e.reopenedWithMapping)
             assertEquals(port, e.listenPort)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-39 ----
@@ -271,6 +279,7 @@ class DemarrageAChaudBtTest {
             assertEquals(1, e.remappedAfterRestart)
             assertEquals(port, e.listenPort)
             assertEquals("pas compté comme un changement de réseau", 0, e.reopenedWithMapping)
-        } finally { e.close(); root.deleteTree() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 }

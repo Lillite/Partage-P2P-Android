@@ -3,6 +3,13 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.deleteTree
+import org.dkf.jed2k.QueuedSources
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -11,13 +18,6 @@ import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import org.dkf.jed2k.QueuedSources
-import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
-import org.junit.Test
 
 /**
  * Waiting in a real aMule's queue: aMule has two upload slots (40 Ko/s, 20 Ko/s a slot); B and
