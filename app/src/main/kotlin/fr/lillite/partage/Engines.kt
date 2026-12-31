@@ -747,6 +747,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
     fun killSwitchReason(): String? = when {
         rescue -> appText(R.string.prot_secours_titre) // no request leaves either
+
         prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
         // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
         automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"

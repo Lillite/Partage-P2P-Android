@@ -106,6 +106,7 @@ class SharedFiles(
     private val queuedPaths = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var running = false
     @Volatile private var dirty = false
+
     /** Paths the last scan allowed: a file taken out while it waits or is being hashed is never shared (CM-3). */
     private var allowed: Set<String> = emptySet()
     private val liveLock = Any()

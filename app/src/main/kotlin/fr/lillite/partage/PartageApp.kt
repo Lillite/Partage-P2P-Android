@@ -6,20 +6,20 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.core.content.edit
-import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.StartMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class Link { NONE, WIFI, MOBILE }
 

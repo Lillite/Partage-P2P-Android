@@ -36,27 +36,28 @@ class TransferService : LifecycleService() {
     /** PN-21: started again by Android after a third crash in a row: it stops at once. */
     private val rescue by lazy { Rescue.active(this) }
 
-    private fun showThenStop() {
-        // Android asks every service started this way to show its notification, even one that stops
-        // (refused when Android itself starts it again from the background: nothing was asked then)
-        runCatching {
-            ServiceCompat.startForeground(this, ID, build(appText(R.string.prot_secours_titre)),
-                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
-        }
-        stopSelf()
+    /** Android refused the notification of a service it started again by itself from the background: it stops. */
+    private var refused = false
+
+    /** Nothing of the service runs: neither its loop nor its locks. */
+    private val asleep get() = rescue || refused
+
+    private fun showForeground(text: String): Boolean = allowed {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, ID, build(text), type)
     }
 
     override fun onCreate() {
         super.onCreate()
         val app = application as PartageApp
         channel()
-        if (rescue) {
-            showThenStop()
+        // Android asks every service started this way to show its notification, even one that stops
+        refused = !showForeground(if (rescue) appText(R.string.prot_secours_titre) else "Démarrage des réseaux…")
+        if (asleep) {
+            stopSelf()
             return
         }
         running = true
-        ServiceCompat.startForeground(this, ID, build("Démarrage des réseaux…"),
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partage:transferts")
         @Suppress("DEPRECATION")
         wifi = getSystemService(WifiManager::class.java).createWifiLock(
@@ -114,7 +115,7 @@ class TransferService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        if (rescue) return START_NOT_STICKY
+        if (asleep) return START_NOT_STICKY
         if (intent?.action == ACTION_ALT_RATES) {
             val app = application as PartageApp
             app.prefs.update { it.copy(emule = it.emule.copy(altRates = !it.emule.altRates)) }
@@ -141,7 +142,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        if (rescue) return super.onDestroy()
+        if (asleep) return super.onDestroy()
         running = false
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         runCatching { TransferNotifications.cancelAll(this) }
@@ -365,7 +366,19 @@ class TransferService : LifecycleService() {
 
         fun start(context: Context) {
             if (Rescue.active(context)) return
-            ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
+            allowed { ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java)) }
+        }
+
+        /**
+         * Android refuses some starts from the background (after an update, on a phone that restricts the
+         * app): said in the log, never a crash. The networks start when the app is opened.
+         */
+        internal fun allowed(start: () -> Unit): Boolean = try {
+            start()
+            true
+        } catch (e: IllegalStateException) {
+            fr.lillite.partage.core.Journal.w("Service", "Démarrage en arrière-plan refusé par Android : les réseaux démarreront à l'ouverture de l'appli", e)
+            false
         }
 
         /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini, LC-10 « quitter l'appli »). */

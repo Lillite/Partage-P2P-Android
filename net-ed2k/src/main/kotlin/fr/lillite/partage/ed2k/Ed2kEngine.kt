@@ -761,6 +761,7 @@ class Ed2kEngine(
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
     private val pendingResume = ConcurrentHashMap.newKeySet<String>()
+
     /** The same for [saveNow], which may run while the engine stops. */
     private val pendingSave = ConcurrentHashMap.newKeySet<String>()
 

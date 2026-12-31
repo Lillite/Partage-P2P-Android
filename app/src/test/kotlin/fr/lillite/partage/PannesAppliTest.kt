@@ -351,4 +351,16 @@ class PannesAppliTest {
             .forEach { assertFalse(CrashReports.isFailure(it, 0, null)) }
         assertFalse(CrashReports.isFailure(ApplicationExitInfo.REASON_SIGNALED, 9, null))
     }
+
+    /** Android refusing a start from the background (after an update) is no crash, which would count for the rescue page. */
+    @Test fun aStartRefusedInTheBackgroundIsNoCrash() {
+        assertFalse(TransferService.allowed { throw IllegalStateException("startForegroundService() not allowed") })
+        assertTrue(TransferService.allowed { })
+        val source = SourcesDuDepot.fichiers().first { it.name == "TransferService.kt" }.readText()
+        // every start of the service goes through it, but « Tout arrêter », asked from the screen
+        Regex("startForeground(Service)?\\(").findAll(source).forEach { m ->
+            val before = source.substring(maxOf(0, m.range.first - 260), m.range.first)
+            assertTrue(before.takeLast(80), "allowed {" in before || "fun stopAll" in before)
+        }
+    }
 }
