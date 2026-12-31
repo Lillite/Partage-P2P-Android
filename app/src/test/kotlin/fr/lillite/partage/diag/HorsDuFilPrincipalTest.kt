@@ -58,7 +58,12 @@ class HorsDuFilPrincipalTest {
     @Test fun strictModeAvantLesMoteurs() {
         val app = source("src/main/kotlin/fr/lillite/partage/PartageApp.kt")
         val pose = app.indexOf("AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)")
-        assertTrue(pose >= 0 && pose < app.indexOf("Engines(this, prefs)"))
+        // PN-21 : les moteurs sont construits à leur première lecture, faite après la pose
+        assertTrue("Engines(this, prefs)" in app.substringAfter("val builtEngines = lazy {").substringBefore("val engines"))
+        val premiere = app.indexOf("trace(sections.MOTEURS) { engines.hashCode() }")
+        assertTrue(pose >= 0 && pose < premiere)
+        val avant = app.substringAfter("    private fun start() {").substringBefore("trace(sections.MOTEURS)")
+        assertTrue("moteurs lus avant la pose", !Regex("""\bengines\.""").containsMatchIn(avant))
         assertTrue("AppWatch.strictModeFor(this, it)" in app)
     }
 

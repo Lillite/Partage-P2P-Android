@@ -112,7 +112,7 @@ class RescueActivity : ComponentActivity() {
         busy.value = true
         app.crashes.startNext(mode)
         Journal.i("Appli", "Page de secours : redémarrage ${mode.name.lowercase()}")
-        app.io.launch { Backups.restart(app) }
+        app.io.launch(Dispatchers.IO) { Backups.restart(app) }
     }
 }
 

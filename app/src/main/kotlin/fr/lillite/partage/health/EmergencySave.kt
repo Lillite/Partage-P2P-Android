@@ -55,6 +55,7 @@ class EmergencySave(private val app: PartageApp) : BroadcastReceiver() {
         val started = System.nanoTime()
         app.prefs.flush(maxMs = 1_000)
         val e = app.engines
+        // own thread: only called from the background scope of the app, never the main thread
         val whole = runBlocking {
             listOf({ e.torrent.saveNow(WAIT_MS) }, { e.ed2k.saveNow(WAIT_MS) }).map { f ->
                 async(kotlinx.coroutines.Dispatchers.IO) { runCatching(f).onFailure { Journal.w("Appli", "Enregistrement de secours", it) }.getOrDefault(false) }
