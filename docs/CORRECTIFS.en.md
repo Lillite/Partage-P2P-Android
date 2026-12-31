@@ -44,6 +44,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | measured: 60 torrents and 4 WebTorrent trackers, 4,808 sockets at once → 776; `OffresWebRtcTest` |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
+| libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -462,6 +463,18 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   an address marked local (`l`) is not taken.
 - **Check.** `AdressesAnnonceesTest`: the offers a local tracker receives carry the address that was
   set (to be run on a machine with two addresses).
+- **Upstream.** Not proposed.
+
+### 0024-shared-listen-port-and-announce-port
+
+- **Goal.** TM-11: open the TCP port without the router (mobile data, two routers), then announce that public port.
+- **Patch.** (1) The TCP listen port is marked `SO_REUSEPORT` once taken: the app keeps STUN connections
+  from that very port; a port already in use is still refused. (2) `announce_port` is only given over
+  IPv4 and plain text: not to I2P trackers, over IPv6, nor for the SSL port. (3) Peers get it too in the
+  extended handshake ("p"), except on the local network. (4) IPv4 DHT nodes also get the `implied_port`
+  announce, in the same lookup, so that the uTP port stays known; IPv6 ones keep the listen port. With `announce_port` at 0, only (1) changes anything.
+- **Check.** `PortSansBoxBtTest`: STUN connections leaving from the listen port, public port received by a
+  local tracker and DHT node, uTP announce still there, original port announced again afterwards.
 - **Upstream.** Not proposed.
 
 ## i2pd

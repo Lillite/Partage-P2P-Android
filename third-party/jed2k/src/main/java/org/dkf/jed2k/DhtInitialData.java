@@ -28,17 +28,33 @@ public class DhtInitialData implements Serializable {
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
         entries.get(target.get(src));
         udpKeySecret = src.remaining() >= 4 ? src.order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt() : 0;
+        readKnown(src);
         return src;
     }
 
     @Override
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
-        return entries.put(target.put(dst)).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(udpKeySecret);
+        entries.put(target.put(dst)).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(udpKeySecret).putInt(KNOWN_MARK);
+        for (final NodeEntry e : entries) dst.putShort((short) e.getPortTcp()).put(e.getVersion());
+        return dst;
+    }
+
+    /**
+     * ED-86: after the secret, a mark then the TCP port and Kad version of each contact, in the same
+     * order. A file from before has none, and a version from before ignores them.
+     */
+    private static final int KNOWN_MARK = 0x4b414432;
+    private static final int KNOWN_SIZE = 3;
+
+    private void readKnown(final ByteBuffer src) {
+        if (src.remaining() < 4 + entries.size() * KNOWN_SIZE || src.getInt(src.position()) != KNOWN_MARK) return;
+        src.getInt();
+        for (final NodeEntry e : entries) e.setKnown(src.getShort() & 0xFFFF, src.get());
     }
 
     @Override
     public int bytesCount() {
-        return target.bytesCount() + entries.bytesCount() + 4;
+        return target.bytesCount() + entries.bytesCount() + 8 + entries.size() * KNOWN_SIZE;
     }
 
     public int getUdpKeySecret() {

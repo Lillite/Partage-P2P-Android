@@ -376,6 +376,12 @@ public class Session extends Thread {
         return serverConection;
     }
 
+    /** TM-11: told of each listening socket once it is bound. Set before the session starts. */
+    public volatile java.util.function.Consumer<ServerSocketChannel> onListening = null;
+
+    /** TM-11: told of the address of each client that connects to us. */
+    public volatile java.util.function.Consumer<java.net.InetAddress> onIncoming = null;
+
     /**
      * start listening server socket
      */
@@ -400,6 +406,9 @@ public class Session extends Thread {
                 ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);
                 ssc.register(selector, SelectionKey.OP_ACCEPT);
+                // TM-11: the app may start connections from this very port
+                java.util.function.Consumer<ServerSocketChannel> l = onListening;
+                if (l != null) l.accept(ssc);
                 pushAlert(new ListenAlert("", settings.listenPort));
             } else {
                 log.info("no listen mode, listen port is {}", settings.listenPort);
@@ -712,6 +721,8 @@ public class Session extends Thread {
             }
             PeerConnection p = PeerConnection.make(sc, this);
             connections.add(p);
+            java.util.function.Consumer<java.net.InetAddress> in = onIncoming;
+            if (in != null && sc.getRemoteAddress() instanceof java.net.InetSocketAddress) in.accept(((java.net.InetSocketAddress) sc.getRemoteAddress()).getAddress());
             if (log.isDebugEnabled()) {
                 try { log.debug("[session] incoming connection from {} on {}", sc.getRemoteAddress(), sc.getLocalAddress()); } catch (IOException ignored) { }
             }

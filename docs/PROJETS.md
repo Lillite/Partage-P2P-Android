@@ -333,6 +333,7 @@ dans [ORIGINES.md](ORIGINES.md).
 | eMuleAI | [github.com/eMuleAI/eMuleAI](https://github.com/eMuleAI/eMuleAI) | GPL-2.0 | NAT-T (format exact reproduit, P-7), QUIC/uTP, panneau de protection, VPN Guard, notes privées |
 | aMule | [github.com/amule-project/amule](https://github.com/amule-project/amule) | GPL-2.0 | recherche paginée (Indexed.cpp), liaison à une interface, comportements réels sous test |
 | MLDonkey | [github.com/ygrek/mldonkey](https://github.com/ygrek/mldonkey) | GPL-2.0 | connexions serveur multiples |
+| openMule | [github.com/muttlabs/openmule](https://github.com/muttlabs/openmule) | GPL-3.0 | port public trouvé par STUN sur TCP depuis le port d'écoute (TM-11) |
 | Mods eMule (MorphXT, MorphCA, Xtreme, ScarAngel, StulleMule, NeoMule, iONiX, Mephisto, eMule Plus, Sivka, ZZUL, eMule BB, TK4, Magic Angel, Spike2, X-Ray, SharkX, Beba, NetF, Tombstone, DreaMule, Peace, S.W.A.T., Fine CS) | pas de dépôt officiel unique vérifié ; sources historiques diffusées avec chaque mod | GPL-2.0 (dérivés d'eMule) | voir le tableau « Mods et clients eMule recensés » d'ORIGINES.md |
 
 ### Réseau BitTorrent

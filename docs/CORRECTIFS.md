@@ -42,6 +42,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
+| libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
@@ -473,6 +474,19 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   la boucle locale ; une adresse marquée locale (`l`) n'est pas prise.
 - **Vérification.** `AdressesAnnonceesTest` : les offres reçues par un tracker local portent l'adresse
   réglée (à lancer sur une machine à deux adresses).
+- **Amont.** Non proposé.
+
+### 0024-shared-listen-port-and-announce-port
+
+- **But.** TM-11 : ouvrir le port TCP sans la box (données mobiles, deux box), puis annoncer ce port public.
+- **Correctif.** (1) Le port d'écoute TCP est marqué `SO_REUSEPORT` une fois pris : l'appli garde des
+  connexions STUN depuis ce même port ; un port déjà pris est toujours refusé. (2) `announce_port` n'est
+  donné qu'en IPv4 et en clair : ni aux trackers I2P, ni en IPv6, ni pour le port SSL. (3) Il est aussi
+  donné aux pairs dans la poignée de main étendue (« p »), sauf sur le réseau local. (4) Les nœuds DHT
+  IPv4 reçoivent en plus l'annonce `implied_port`, dans la même recherche, pour que le port uTP reste
+  connu ; ceux d'IPv6 gardent le port d'écoute. Avec `announce_port` à 0, seul (1) change.
+- **Vérification.** `PortSansBoxBtTest` : connexions STUN parties du port d'écoute, port public reçu par un
+  tracker et par un nœud DHT locaux, annonce uTP toujours présente, port d'origine annoncé à nouveau ensuite.
 - **Amont.** Non proposé.
 
 ## i2pd

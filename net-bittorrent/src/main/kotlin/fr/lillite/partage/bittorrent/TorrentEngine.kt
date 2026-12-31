@@ -34,6 +34,8 @@ import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.NetGuard
+import fr.lillite.partage.core.net.OutsideState
+import fr.lillite.partage.core.net.OutsideWays
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -98,6 +100,8 @@ class TorrentEngine(
     settings: BtSettings = BtSettings(),
     /** DG-39: who may sign the certificate of an HTTPS tracker or web seed; changed only by tests. */
     private val authorities: () -> List<java.security.cert.X509Certificate> = CaCertificates::system,
+    /** TM-11: STUN servers and outside test, null: the port is never opened without the box. */
+    outsideWays: OutsideWays? = null,
 ) : TransferEngine {
     /** Default folder of new torrents; torrents already added keep theirs. */
     @Volatile var downloadDir: File = downloadDir
@@ -605,6 +609,54 @@ class TorrentEngine(
         }
     }
 
+    /** TM-11: the setting; read every second. */
+    @Volatile var openWithoutBox: () -> Boolean = { false }
+
+    private val outside = outsideWays?.let { BtOutside(it, ::outsideTarget, { networkChanges }, { Journal.i(TAG, it) }) }
+
+    /** TM-11: the TCP port opened without the box: its state, and the lines of the diagnostic. */
+    val outsideState: OutsideState get() = outside?.port?.state ?: OutsideState.Idle
+
+    fun outsideReport(): String? = outside?.takeIf { openWithoutBox() }?.let { "BitTorrent " + it.port.report(it.incoming) }
+
+    /** Where BitTorrent listens and whether nothing but the box stands in the way; null: no try. */
+    private fun outsideTarget(): BtOutside.Target? {
+        val s = settings
+        val direct = s.tcpIncoming && s.proxyType == ProxyType.NONE
+        if (!session.isRunning || silent || !direct) return null
+        val vpn = runCatching { vpnAddresses() }.getOrNull()
+        val chosen = s.networkInterface.trim()
+        return BtOutside.Target(
+            // libtorrent answers with the box's port when it opened one: not the one we listen on
+            port = sessionPort,
+            outer = listenPort().takeIf { it > 0 } ?: return null,
+            bind = if (chosen.isNotEmpty()) BtOutside.addressOf(chosen) ?: return null else vpn?.firstOrNull { it is java.net.Inet4Address },
+            // no box on mobile data: the operator lets nobody in, no need to ask the test service
+            surelyClosed = onMetered() && vpn == null && chosen.isEmpty(),
+        )
+    }
+
+    /** Every second: on or off as the setting says, and the public port announced as soon as it changes. */
+    private fun outsideStep() {
+        val o = outside ?: return
+        if (!o.step(openWithoutBox() && !silent, incomingTotal.get())) return
+        session.applySettings(effectivePack())
+        val n = announceAgain()
+        Journal.i(TAG, "Port annoncé : ${if (o.announced > 0) "${o.announced}, public" else "$sessionPort, celui d'écoute"} ; $n torrents réannoncés")
+    }
+
+    private fun announceAgain(): Int {
+        var n = 0
+        forEachHandle { h ->
+            if (isTemporary(h) || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+            h.forceReannounce()
+            h.forceDHTAnnounce()
+            h.forceLSDAnnounce()
+            n++
+        }
+        return n
+    }
+
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
         NetGuard.check() // VP-8: whoever asks for the start
@@ -706,6 +758,7 @@ class TorrentEngine(
     fun silence(): Unit = synchronized(sessionLock) {
         if (!session.isRunning || silent) return
         silent = true
+        outside?.stop()
         session.applySettings(SettingsPack().setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0))
         // the DHT's nodes go with its sockets: saved before; a session just started has none yet, the file keeps its own
         val nodes = runCatching { session.stats().dhtNodes() }.getOrDefault(0L)
@@ -727,6 +780,7 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        outside?.stop()
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
         ticker?.cancel()
@@ -864,6 +918,7 @@ class TorrentEngine(
 
     private fun effectivePack(): SettingsPack {
         val p = settingsPackNow()
+        if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
         return p
@@ -928,7 +983,8 @@ class TorrentEngine(
         networkChanges++
         followVpn()
         // the automatic upload limit measured on the old network is lifted at once, not left as it was
-        val hadLimit = autoUploadApplied != 0
+        val hadOutside = outside?.networkChanged() == true
+        val hadLimit = autoUploadApplied != 0 || hadOutside
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
@@ -936,11 +992,7 @@ class TorrentEngine(
         insights.forgetMappings() // the old box's answers say nothing of the new one
         session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
         reopenedWithMapping++
-        var n = 0
-        forEachHandle { h ->
-            if (isTemporary(h) || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
-            h.forceReannounce(); h.forceDHTAnnounce(); h.forceLSDAnnounce(); n++
-        }
+        val n = announceAgain()
         Journal.i(TAG, "Réseau changé : sockets rouvertes, $n torrents réannoncés")
     }
 
@@ -1091,7 +1143,7 @@ class TorrentEngine(
     }
     /** Limit set by [AutoUpload] and applied now, in bytes/s; 0 = none. */
     @Volatile var autoUploadApplied = 0
-        private set
+        internal set
     private val pingSent = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     private val pingTimes = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, Int>>()
     private var pingSeq = 1L
@@ -4328,6 +4380,7 @@ class TorrentEngine(
                     runCatching { anonymous.refresh(settings, anonymousTunnels).forEach { Journal.i(TAG, "Torrent anonyme $it ajouté : ses tunnels sont prêts") } }
                     // a session started or stopped: the global rates are shared again
                     if (anonymous.runningCount() != anonymousSessionsSeen) runCatching { synchronized(sessionLock) { session.applySettings(effectivePack()) } }
+                    runCatching { outsideStep() }.onFailure { Journal.w(TAG, "Port public sans la box", it) }
                     if (n % 10 == 4) runCatching { syncSwarms() }
                     if (n % 10 == 8) runCatching { watchPeerFinds() }
                     if (n % 60 == 50) runCatching { putBackRested() }
