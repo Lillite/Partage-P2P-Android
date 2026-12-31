@@ -1,0 +1,5 @@
+## 2026-12-31
+# eMule: incomplete sources are really used at last
+- The app misread which parts a source still downloading has: it asked for the wrong ones, or for none. These sources, often the only ones for a rare file, now give what they have
+- The list of sources of a file over 70 MB no longer stays empty because of an incomplete source
+- Resuming some files now reads back every part already received
