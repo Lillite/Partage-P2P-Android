@@ -41,11 +41,11 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
-| libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
 | libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
 | libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
+| libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
@@ -469,16 +469,6 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   descripteurs deux fois sur trois.
 - **Amont.** Non proposé.
 
-### 0019-webrtc-follows-listen-interfaces
-
-- **But.** Un seul réglage d'interface, `listen_interfaces`, pour TCP, uTP et WebRTC.
-- **Correctif.** Quand `listen_interfaces` nomme des adresses ou des interfaces, les sockets WebRTC
-  s'attachent à la première. Avec `0.0.0.0` ou `::`, rien ne change. Une interface sans adresse donne
-  la boucle locale ; une adresse marquée locale (`l`) n'est pas prise.
-- **Vérification.** `AdressesAnnonceesTest` : les offres reçues par un tracker local portent l'adresse
-  réglée (à lancer sur une machine à deux adresses).
-- **Amont.** Non proposé.
-
 ### 0020-retry-over-tcp-after-utp
 
 - **Problème.** Un pair qui n'accepte pas µTP devait être rappelé aussitôt en TCP. Le code le prévoyait,
@@ -521,6 +511,16 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   de la sienne pour les réponses suivantes des trackers.
 - **Vérification.** `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` : 8 torrents et 1 200 pairs
   connus, 200 appelés d'un coup.
+- **Amont.** Non proposé.
+
+### 0019-webrtc-follows-listen-interfaces
+
+- **But.** Un seul réglage d'interface, `listen_interfaces`, pour TCP, uTP et WebRTC.
+- **Correctif.** Quand `listen_interfaces` nomme des adresses ou des interfaces, les sockets WebRTC
+  s'attachent à la première. Avec `0.0.0.0` ou `::`, rien ne change. Une interface sans adresse donne
+  la boucle locale ; une adresse marquée locale (`l`) n'est pas prise.
+- **Vérification.** `AdressesAnnonceesTest` : les offres reçues par un tracker local portent l'adresse
+  réglée (à lancer sur une machine à deux adresses).
 - **Amont.** Non proposé.
 
 ## i2pd
