@@ -169,8 +169,6 @@ class MesuresReseauxTest {
             }
         }
 
-        @Volatile var indexes: List<String> = emptyList()
-
         /**
          * Plan Vuze (BD-1 to BD-3): why the Vuze DHT stays at 0 contacts. BiglyBT's seeds asked on the
          * Vuze network (0) and on BiglyBT's own (4), at our version (54) and BiglyBT's (55), then the
@@ -219,7 +217,6 @@ class MesuresReseauxTest {
         fun addI2pSwarmsLater(ids: MutableMap<String, String>) {
             Thread({
                 runCatching { addI2pSwarms(5) }.onSuccess { synchronized(ids) { ids += it } }
-                indexes = runCatching { probeI2pIndexes() }.getOrDefault(emptyList())
             }, "mesure-i2p").apply {
                 isDaemon = true
                 start()
@@ -316,7 +313,8 @@ class MesuresReseauxTest {
                 vuzePlan = runCatching { r.probeVuzePlan() }.getOrElse { listOf("| sondage impossible | — | — | ${it.javaClass.simpleName} |") }
                 synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
                 notes = synchronized(r.notes) { r.notes.toList() }
-                indexPages = r.indexes
+                // at the end: i2pd's address book (which knows « postman.i2p ») has had time to fill
+                indexPages = runCatching { r.probeI2pIndexes() }.getOrDefault(emptyList())
                 catalogueHits = CATALOGUE_WORDS.associateWith { w -> runCatching { r.e.i2pCatalogue.index.search(fr.lillite.partage.core.index.IndexQuery.of(fr.lillite.partage.core.SearchQuery(w))).size }.getOrDefault(-1) }
             }
         } finally {
@@ -355,6 +353,10 @@ class MesuresReseauxTest {
         }
         appendLine()
         appendLine("Réponses du catalogue : " + hits.entries.joinToString(" · ") { "« ${it.key} » ${it.value}" })
+        appendLine()
+        appendLine("| Tracker I2P (scrape complet) | Résultat |")
+        appendLine("| --- | --- |")
+        samples.lastOrNull()?.catalogue?.answers?.forEach { (h, r) -> appendLine("| ${h.take(60)} | $r |") }
         appendLine()
         appendLine("| Index de torrents I2P (IP-2) | Code | Octets | Liens de torrents | Durée |")
         appendLine("| --- | --- | --- | --- | --- |")

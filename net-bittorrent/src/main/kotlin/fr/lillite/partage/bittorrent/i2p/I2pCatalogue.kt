@@ -33,7 +33,17 @@ class I2pCatalogue(
     open: (String) -> FullScrape.Reply,
     val index: DhtIndex = DhtIndex(File(dir.apply { mkdirs() }, "i2p-index.jsonl"), maxEntries = MAX_ENTRIES),
 ) {
-    private val scrape = FullScrape(File(dir, "scrape").apply { mkdirs() }) { url -> openShortOrLong(open, url) }
+    private val scrape = FullScrape(File(dir, "scrape").apply { mkdirs() }) { url ->
+        val host = FullScrape.keyOf(url)
+        runCatching { openShortOrLong(open, url) }
+            .onSuccess { answers[host] = "HTTP ${it.code}" }
+            .onFailure { answers[host] = it.javaClass.simpleName }
+            .getOrThrow()
+    }
+
+    /** What each I2P tracker last answered to its full scrape (for the bench and the diagnostics). */
+    private val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val outcomes = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Hashes waiting for their metadata: hash -> score (complete sources, or 1 when heard). */
     private val queue = LinkedHashMap<String, Int>()
@@ -63,11 +73,13 @@ class I2pCatalogue(
         /** Trackers that gave a full scrape, and the torrents of their last one. */
         val trackers: Int,
         val trackerTorrents: Int,
+        /** Each tracker asked since start: its outcome and what it (or the I2P proxy) answered. */
+        val answers: Map<String, String> = emptyMap(),
     )
 
     fun status(): Status {
         val (t, n) = scrape.summary()
-        return Status(index.size, synchronized(queue) { queue.size }, scraped.get(), heard.get(), asked.get(), got.get(), added.get(), t, n)
+        return Status(index.size, synchronized(queue) { queue.size }, scraped.get(), heard.get(), asked.get(), got.get(), added.get(), t, n, outcomes.toSortedMap())
     }
 
     /**
@@ -83,7 +95,11 @@ class I2pCatalogue(
                 list.forEach { t -> if (offer(t.hash, t.seeds.coerceAtLeast(1) + 1)) offered++ }
                 scraped.addAndGet(list.size)
             }
-            if (outcome != FullScrape.Outcome.NOT_DUE) Journal.i(TAG, "Catalogue I2P : scrape complet ${URI(url).host.take(16)}… : $outcome")
+            if (outcome != FullScrape.Outcome.NOT_DUE) {
+                val host = FullScrape.keyOf(url)
+                outcomes[host] = "$outcome (${answers[host] ?: "pas de réponse"})"
+                Journal.i(TAG, "Catalogue I2P : scrape complet ${host.take(16)}… : ${outcomes[host]}")
+            }
         }
         return offered
     }

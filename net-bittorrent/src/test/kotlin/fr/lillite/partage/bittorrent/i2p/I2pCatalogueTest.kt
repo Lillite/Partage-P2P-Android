@@ -97,6 +97,7 @@ class I2pCatalogueTest {
         assertEquals(0, c.scrapeRound(listOf("http://abc.b32.i2p/a")))
         assertEquals(1, asked.size) // not asked again the same day
         assertEquals(1, c.status().trackers)
+        assertEquals(mapOf("abc.b32.i2p" to "OK (HTTP 200)"), c.status().answers)
     }
 
     @Test fun aShortScrapePathThatIsNotFoundIsAskedByItsLongName() {
