@@ -6,8 +6,10 @@ import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.PortChecks
 import fr.lillite.partage.core.net.PortDecl
 import fr.lillite.partage.core.net.Proof
+import fr.lillite.partage.core.net.ReachCause
 import fr.lillite.partage.core.net.Refusal
 import fr.lillite.partage.ed2k.Ed2kState
+import fr.lillite.partage.ed2k.PortBlock
 import fr.lillite.partage.i2p.I2pStatus
 
 /**
@@ -55,6 +57,15 @@ object PortSignals {
             refusals = if (st.statusV4 == I2pStatus.FIREWALLED) setOf(Refusal.I2P_FIREWALLED) else emptySet(),
             ipv6Proofs = if (st.statusV6 == I2pStatus.OK) setOf(Proof.I2P_OK) else emptySet(),
         )
+    }
+
+    /** BD-8: the cause the port test found, in the words of the networks' summary. */
+    fun cause(b: PortBlock): ReachCause = when (b) {
+        PortBlock.VPN -> ReachCause.VPN
+        PortBlock.CGNAT -> ReachCause.CGNAT
+        PortBlock.DOUBLE_NAT, PortBlock.NOT_OUR_ADDRESS -> ReachCause.DOUBLE_NAT
+        PortBlock.PORT_CHANGED -> ReachCause.UNKNOWN
+        PortBlock.BOX_FILTERS -> ReachCause.BOX_FILTERS
     }
 
     /** BitTorrent: what came in is kept in [log] until the network changes (a peer that left proved it all the same). */

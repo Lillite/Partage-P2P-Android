@@ -350,7 +350,9 @@ class ServerList(
          * - Telemacore: every server probed by UDP every 6 h, open source; its JSON also gives
          *   users, files and version, and leaves out the servers it found dead;
          * - gruk.org: frozen since 4 Sept. 2026, kept as a fallback;
-         * - emuling.gitlab.io: anonymous, a secondary list whose servers wait in quarantine.
+         * - emuling.gitlab.io: anonymous, a secondary list whose servers wait in quarantine;
+         * - Sharing-Devils (added 31 Dec. 2026): the list of a server operator, one of eMule Qt's two
+         *   defaults (20 servers that day); a secondary list too, its servers wait in quarantine.
          * A list is only a list of addresses: each server is checked again by UDP.
          */
         val DEFAULT_URLS = listOf(
@@ -360,6 +362,8 @@ class ServerList(
             "http://www.gruk.org/server.met",
             // Anonymous, unknown pace: its servers wait in quarantine (ServerTrust).
             "https://emuling.gitlab.io/server.met",
+            // Server operator's own list, eMule Qt's default (31 Dec. 2026): quarantined too.
+            "https://ed2k.sharing-devils.to/server.met",
         )
 
         /**

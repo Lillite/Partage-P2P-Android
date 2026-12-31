@@ -5,20 +5,17 @@ import fr.lillite.partage.UserSettings
 import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
+import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.OrderedLines
+import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.ReportScrubber
+import fr.lillite.partage.core.StackLines
 
 /**
  * The lines of each part of the diagnostic file (cahier JD-6), in the words of the old
  * diagnostic and bug report. Called off the main thread by [DiagnosticExport.prepare].
  */
 internal class DiagnosticSections(private val app: PartageApp) {
-    private companion object {
-        /** Lines read between two progress reports. */
-        const val PROGRESS_LINES = 2_000
-    }
-
     /** PF-D4: built once per diagnostic, not per section. */
     private val settingsJson = kotlinx.serialization.json.Json {
         prettyPrint = true
@@ -33,17 +30,23 @@ internal class DiagnosticSections(private val app: PartageApp) {
     /**
      * Every part's lines, in the words of the old diagnostic (Diagnostic.build) and bug report
      * (BugReport.build). [filter] is the file's filter: the journal part applies it itself, on
-     * several threads (JD-32); [stop] ends the journal part early (a new file was asked).
+     * several threads (JD-32); [stop] ends the journal part early (a new file was asked). Only what is
+     * dated follows [period] (JD-36); [logged] is told how many journal lines each part kept.
      */
+    @Suppress("LongParameterList")
     fun sections(
         c: DiagnosticExport.Choice,
+        period: DiagnosticPeriod,
         cleaner: ReportScrubber?,
         filter: (String) -> String,
         progress: Progress = Progress { _, _ -> },
         stop: () -> Boolean = { false },
+        logged: (Long) -> Unit = {},
     ): List<DiagnosticFile.Section> {
         /** An event, cleaned with its private fields when cleaning (marked so the filter does not clean it twice). */
-        fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { DiagnosticExport.CLEANED + it } ?: ev.text()
+        fun event(ev: Journal.Event): String = cleaner?.scrub(ev)?.lineSequence()?.joinToString("\n") { JournalExport.CLEANED + it } ?: ev.text()
+        // a value seen outside the period is hidden in it too, whatever the parts asked
+        if (cleaner != null) Journal.ring().forEach(cleaner::learn)
         return listOf(
             DiagnosticFile.Section(Part.DESCRIPTION) { w -> c.description.trim().takeIf { it.isNotEmpty() }?.let(w) },
             DiagnosticFile.Section(Part.APP, ::writeApp),
@@ -51,15 +54,21 @@ internal class DiagnosticSections(private val app: PartageApp) {
             DiagnosticFile.Section(Part.TRANSFERS) { w -> writeTransfers(w, cleaner) },
             DiagnosticFile.Section(Part.FLUX, ::writeFlux),
             DiagnosticFile.Section(Part.SETTINGS, ::writeSettings),
-            DiagnosticFile.Section(Part.CRASHES) { w ->
-                val files = c.crash?.let { listOf(it) } ?: app.crashes.list().take(10)
-                files.filter { it.isFile }.forEach { f -> w("--- ${f.name}"); w(f.readText().take(200_000)) }
+            DiagnosticFile.Section(Part.CRASHES) { w -> writeCrashes(w, c.crash, period) },
+            DiagnosticFile.Section(Part.JOURNAL, filtered = true) { w ->
+                val n = JournalExport(period, cleaner, filter, progress::at, stop).write(Journal.files(), w)
+                logged(n)
+                if (n == 0L && !period.whole) w(NO_LINE)
             },
-            DiagnosticFile.Section(Part.JOURNAL, filtered = true) { w -> writeJournal(w, Journaling(cleaner, filter, progress, stop)) },
-            DiagnosticFile.Section(Part.RECENT) { w -> Journal.ring().takeLast(1_500).forEach { ev -> w(event(ev)) } },
+            DiagnosticFile.Section(Part.RECENT) { w ->
+                val events = recent(period)
+                events.forEach { ev -> w(event(ev)) }
+                logged(events.size.toLong())
+                if (events.isEmpty() && !period.whole) w(NO_LINE)
+            },
             DiagnosticFile.Section(Part.CONTEXT) { w -> w(ReportContext.build(app)) },
             DiagnosticFile.Section(Part.ANOMALIES) { w ->
-                Journal.anomalies.value.forEach { a -> w("${a.kind} · ${a.key} · ${a.count} fois · ${a.detail}") }
+                Journal.anomalies.value.filter { it.last in period }.forEach { a -> w("${a.kind} · ${a.key} · ${a.count} fois · ${a.detail}") }
             },
             DiagnosticFile.Section(Part.DURATIONS) { w ->
                 Journal.spans().forEach { s -> w("${s.name} : ${s.count} fois, moyenne ${if (s.count > 0) s.totalMs / s.count else 0} ms, max ${s.maxMs} ms, ${s.slow} lentes") }
@@ -69,13 +78,26 @@ internal class DiagnosticSections(private val app: PartageApp) {
         )
     }
 
+    private companion object {
+        /** JD-40: said in the file, so that an empty journal is never taken for a failure. */
+        const val NO_LINE = "(aucune ligne de journal dans cette période)"
+    }
+
+    private fun writeCrashes(w: (String) -> Unit, crash: java.io.File?, period: DiagnosticPeriod) {
+        // a report picked by hand is there whatever its date
+        val files = crash?.let { listOf(it) } ?: app.crashes.list().filter { it.lastModified() in period }.take(10)
+        files.filter { it.isFile }.forEach { f ->
+            w("--- ${f.name}\n" + f.readText().take(200_000)) // one event: the report never leaves its name
+        }
+    }
+
     private fun writeApp(w: (String) -> Unit) {
         w(app.crashes.describeApp())
         val rt = Runtime.getRuntime()
         w("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio")
-        runCatching { w("Stockage libre : ${android.os.StatFs(app.engines.btDownloadDir.absolutePath).availableBytes / 1048576} Mio") }
+        runCatching { w("Stockage libre : ${android.os.StatFs((if (app.rescue) app.filesDir else app.engines.btDownloadDir).absolutePath).availableBytes / 1048576} Mio") }
         // PF-I9: heat, the app's load and the processor limit's step, read now
-        runCatching {
+        if (!app.rescue) runCatching {
             val cpu = app.engines.cpu
             // the last reading (every 5 s, at most 5 s old); never read again here: a second headroom
             // read within a second gives NaN, and a new sample would move the regulator
@@ -107,8 +129,11 @@ internal class DiagnosticSections(private val app: PartageApp) {
                 val l = e.ed2k.linksState()
                 val b = e.ed2k.buddy.state()
                 w("eMule entrées sans port ouvert : ${b.callbacksReceived} rappels par buddy Kad, ${l.punched} passages NAT-T (${l.punchFailed} échoués), ${l.ipv6In} entrées IPv6")
+                e.ed2k.reachReport().forEach(w)
             }
         }
+        runCatching { e.reachability().forEach { r -> w("Joignable : " + (listOf(r.title) + r.lines).joinToString(" · ") { it.text() }) } }
+        runCatching { writeOrigins(e, w) }
         runCatching { e.currentPortReport()?.let { w("Type de NAT au dernier test des ports : ${it.nat}") } }
     }
 
@@ -178,76 +203,14 @@ internal class DiagnosticSections(private val app: PartageApp) {
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }
 
-    /** What the journal part needs besides the lines: the cleaner, the file's filter, where to tell its progress, when to stop. */
-    private class Journaling(val cleaner: ReportScrubber?, val filter: (String) -> String, val progress: Progress, val stop: () -> Boolean) {
-        /** One line of a journal file as the file holds it: an event read back, cleaned when asked, then filtered. */
-        fun turn(line: String): List<String> {
-            val ev = Journal.Event.parse(line)
-            val text = when {
-                ev == null -> return listOf(filter(line))
-
-                // already cleaned as a whole event: the filter only masks (DiagnosticExport.filter)
-                cleaner != null -> cleaner.scrub(ev).lineSequence().map { DiagnosticExport.CLEANED + it }
-
-                else -> ev.text().lineSequence()
-            }
-            return text.map(filter).toList()
-        }
-    }
-
-    /**
-     * The journal of several days (JD-32, JD-33): readable lines, or each event cleaned with its
-     * private fields, then the file's filter. The reading thread learns the private fields of each
-     * line in order (a value is hidden on its line and every line after), other threads clean the
-     * lines below the screen's priority, and the lines are written back in their order. The bytes
-     * read are told as they go.
-     */
-    private fun writeJournal(w: (String) -> Unit, j: Journaling) {
-        val files = Journal.files()
-        val total = files.sumOf { it.length() }
-        var before = 0L
-        val cleaner = j.cleaner
-        j.progress.at(0, total)
-        for (f in files) {
-            if (j.stop()) return
-            w(j.filter("--- ${f.name}"))
-            val counted = CountingInput(f.inputStream())
-            val input = if (f.name.endsWith(".gz")) java.util.zip.GZIPInputStream(counted, 64 * 1024) else counted
-            input.bufferedReader(Charsets.UTF_8).use { r ->
-                var read = 0
-                OrderedLines.map(
-                    r.lineSequence().iterator(),
-                    turn = j::turn,
-                    emit = w,
-                    first = { line ->
-                        // only a line with a private field (« "!name": ») is read twice
-                        if (cleaner != null && line.contains("\"!")) Journal.Event.parse(line)?.let(cleaner::learn)
-                        if (++read % PROGRESS_LINES == 0) j.progress.at(before + counted.count, total)
-                    },
-                    stop = j.stop,
-                )
-            }
-            before += f.length()
-            j.progress.at(before, total)
-        }
-    }
-
-    /** Bytes read from a journal file, for the progress (a compressed file counts its compressed bytes). */
-    private class CountingInput(input: java.io.InputStream) : java.io.FilterInputStream(input) {
-        @Volatile var count = 0L
-
-        override fun read(): Int = super.read().also { if (it >= 0) count++ }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count += it }
-
-        override fun skip(n: Long): Long = super.skip(n).also { count += it }
-    }
-
     private fun writeAndroidLog(w: (String) -> Unit) {
         // the system's own logcat, by its full path (never one found in PATH)
         val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "5000", "--pid=${android.os.Process.myPid()}")
             .redirectErrorStream(true).start()
-        p.inputStream.bufferedReader().use { r -> r.lineSequence().forEach { w(Journal.redact(it)) } }
+        p.inputStream.bufferedReader().use { r -> StackLines.group(r.lineSequence().map(Journal::redact)).forEach(w) }
         p.waitFor()
     }
 }
+
+/** The last lines, from memory, of the period (JD-36). */
+private fun recent(period: DiagnosticPeriod) = Journal.ring().filter { it.wall in period || it.session == period.session }.takeLast(1_500)

@@ -47,7 +47,7 @@ class BugReport(private val app: PartageApp) {
     data class Answer(val url: String = "", val number: Int = 0, val duplicate: Boolean = false, val error: String = "")
 
     /** Everything private the app knows of, to be replaced wherever it appears. */
-    fun privateValues(): List<String> = buildList {
+    fun privateValues(): List<String> = if (app.rescue) rescueValues() else buildList {
         val e = app.engines
         runCatching { e.transfers.value.forEach { add(it.name) } }
         runCatching { e.ed2k.shared.files.value.forEach { add(it.known.name) } }
@@ -69,6 +69,17 @@ class BugReport(private val app: PartageApp) {
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
     }.filter { it.isNotBlank() && it != "Partage P2P" }
+
+    /** PN-21: the same without opening the engines: the files of the download folders, the settings and the sites. */
+    private fun rescueValues(): List<String> = buildList {
+        val s = app.prefs.settings.value
+        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        (listOf(s.btFolder, s.emuleFolder).filter { it.isNotBlank() }.map { java.io.File(it) } + downloads).distinct().forEach { d ->
+            runCatching { d.walkTopDown().maxDepth(2).drop(1).take(MAX_NAMES).forEach { add(it.name) } }
+        }
+        add(s.emule.nickname)
+        addAll(DiagnosticExport(app).trackerValues())
+    }.filter { it.length > 3 && it != "Partage P2P" && it != "eMule" }
 
     /**
      * The report, already cleaned. [crash] is the crash report file the user wants to send (the
@@ -179,6 +190,7 @@ class BugReport(private val app: PartageApp) {
     fun fixedIn(notes: String): List<Int> = tickets().filter { n -> Regex("#$n\\b").containsMatchIn(notes) }
 
     companion object {
+        private const val MAX_NAMES = 2_000
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

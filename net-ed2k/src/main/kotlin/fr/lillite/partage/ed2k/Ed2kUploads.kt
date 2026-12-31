@@ -663,6 +663,13 @@ class Ed2kUploads(
         if (missed.size > queue.size + slots.size) missed.keys.retainAll { it in queue || it in slots }
         // Slots: session over (one part or an hour), unused grants, idle uploads.
         for (slot in slots.values.toList()) {
+            if (slot.file.entry != null && shared.get(slot.file.hex) == null) {
+                Journal.debug(TAG) { "Fin du slot de ${slot.name} : ${slot.file.name} n'est plus partagé" }
+                slots.remove(slot.user)
+                slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
+                endSlot(slot, requeue = false)
+                continue
+            }
             val idle = now - slot.lastData
             // eMule's rule: a session ends after one part or an hour, but only if someone waits.
             val over = (slot.sent >= SESSION_BYTES || now - slot.granted > SESSION_TIME) && queue.values.any { it.retryAt <= now }
@@ -860,7 +867,8 @@ class Ed2kUploads(
         // Without one, its real address may still answer (LAN, Kad-only client with an open
         // port): try it, then the links between Partage P2P apps (IPv6, NAT traversal, step 9).
         val direct = conn == null && !highId && !serverCallback && w.ip != 0 && w.point.port != 0 && !Ed2kState.isHighId(w.point.ip)
-        val linkTry = { reachLowId(w.user, key) }
+        // TM-1: last, the server it is logged on introduces the two of us (hole punch).
+        val linkTry = { reachLowId(w.user, key) || s.requestUploadPunch(w.server, w.point.ip) }
         val linked = conn == null && !highId && !serverCallback && !direct && linkTry()
         val callback = serverCallback || direct || linked
         if (conn == null && !highId && !callback) return false

@@ -94,11 +94,12 @@ jobs:
       # Python), installée ici dans un environnement à part, jamais dans l'APK (LE-26).
       - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
         run: net-bittorrent/interop/qbittorrent-api.sh
-      # Normalement ~45 min ; passé 60 min, les piles Java et natives des tests sont écrites
-      # dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la fermeture de
-      # libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
+      # Normalement 62 à 68 min ; passé 85 min, les piles Java et natives des tests sont écrites
+      # dans le journal (test figé). Le relevé fige les tests une dizaine de secondes : il doit
+      # rester au-dessus de la durée normale, sinon il coupe un test sain. Il n'arrête rien,
+      # sauf le blocage connu à la fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
-        run: .github/scripts/veille-tests.sh 60 ./gradlew test
+        run: .github/scripts/veille-tests.sh 85 ./gradlew test
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
@@ -115,22 +116,17 @@ jobs:
           find . -name 'hs_err_pid*.log' -not -path './.gradle/*' -exec sh -c 'echo "== $1"; head -120 "$1"' _ {} \;
           .github/scripts/plantage-natif.sh .
           find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts -exec grep -l '<failure' {} + | xargs -r -d '\n' head -60
-      # Clé de signature fixe (secrets créés une fois par cle-signature.yml) : sans elle, chaque
-      # exécution signerait avec une clé de débogage neuve et Android refuserait la mise à jour.
-      - name: Clé de signature de l'appli
-        env:
-          KEYSTORE_B64: ${{ secrets.PARTAGE_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.PARTAGE_KEYSTORE_PASSWORD }}
+      # Clé jetable, neuve à chaque passage : la même pour l'APK de débogage et la version optimisée,
+      # comparées plus bas. La vraie clé n'entre jamais ici : le job « signature » l'applique après.
+      - name: Clé jetable de la compilation
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::warning::Secrets PARTAGE_KEYSTORE_B64 / PARTAGE_KEYSTORE_PASSWORD absents : APK signé avec une clé de débogage jetable (ne s'installera pas par-dessus les Releases)."
-            exit 0
-          fi
-          ks="$RUNNER_TEMP/partage.p12"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+          ks="$RUNNER_TEMP/jetable.p12"
+          passe=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          keytool -genkeypair -keystore "$ks" -storetype PKCS12 -storepass "$passe" -alias partage \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Android Debug,O=Android,C=US"
           {
             echo "PARTAGE_KEYSTORE=$ks"
-            echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "PARTAGE_KEYSTORE_PASSWORD=$passe"
             echo "PARTAGE_KEY_ALIAS=partage"
           } >> "$GITHUB_ENV"
       # Catalogue des trackers publics figé dans l'APK (secours hors ligne) : le dernier publié par
@@ -233,9 +229,6 @@ jobs:
           name: reproduction
           path: ${{ runner.temp }}/reproduction/
           retention-days: 14
-      - name: Effacer la clé du disque
-        if: always()
-        run: rm -f "$RUNNER_TEMP/partage.p12"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk-debug
@@ -329,23 +322,6 @@ jobs:
         uses: ./.github/actions/ndk
       - name: Tests des scripts de la version optimisée et des mesures
         run: .github/scripts/sans-commandes.sh python3 -m unittest discover -s .github/scripts/tests -v
-      # Même clé que build : la version optimisée doit porter exactement le même certificat.
-      - name: Clé de signature de l'appli
-        env:
-          KEYSTORE_B64: ${{ secrets.PARTAGE_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.PARTAGE_KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "Pas de clé (PR) : les deux versions sont signées avec la clé de débogage de la machine."
-            exit 0
-          fi
-          ks="$RUNNER_TEMP/partage.p12"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
-          {
-            echo "PARTAGE_KEYSTORE=$ks"
-            echo "PARTAGE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "PARTAGE_KEY_ALIAS=partage"
-          } >> "$GITHUB_ENV"
       - name: APK de débogage (référence de comparaison)
         env:
           PARTAGE_RELAIS_URL: ${{ vars.PARTAGE_RELAIS_URL }}
@@ -380,9 +356,6 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Relecture d'une pile de plantage de la version optimisée
         run: .github/scripts/verifier-retrace.sh
-      - name: Effacer la clé du disque
-        if: always()
-        run: rm -f "$RUNNER_TEMP/partage.p12"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk-optimise
@@ -424,34 +397,60 @@ jobs:
           path: optimisee-main
           key: optimisee-main-${{ github.run_id }}
 
-  # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main. La version
-  # finale est l'une d'elles, choisie par le mainteneur (publier-version.yml).
-  release:
-    # PF-A15 : l'APK publié est la version optimisée compilée par build dans l'environnement figé ;
-    # si elle manque (R8 en échec), la release part avec l'APK de débogage sous les noms habituels.
+  # Signature avec la clé de l'appli, à part : ce job n'exécute que nos deux scripts, Python et l'outil
+  # apksigner de Google. Ni Gradle, ni plugin, ni bibliothèque ne tourne là où la clé est lisible.
+  signature:
     needs: build
-    # Seulement main : une étiquette, même lancée à la main, ne republie jamais d'APK.
     if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      # Attestations : preuve signée (Sigstore) que chaque APK sort de cette CI, depuis ce commit.
-      id-token: write
-      attestations: write
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk-debug
-          path: apk
+          path: a-signer/apk
       - name: Version optimisée (PF-A15), absente si R8 a échoué sur ce passage
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: apk-publie-optimise
-          path: apk-optimise
+          path: a-signer/apk-optimise
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-rar
+          path: a-signer/extension
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-python
+          path: a-signer/extension-python-apk
+      - name: Signer et contrôler
+        env:
+          KEYSTORE_B64: ${{ secrets.PARTAGE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PARTAGE_KEYSTORE_PASSWORD }}
+        run: .github/scripts/signer-apk.sh a-signer signes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-signes
+          path: signes/
+          retention-days: 14
+          if-no-files-found: error
+
+  # Liste des composants (SBOM), à part elle aussi : son plugin ne tourne pas à côté des droits de publication.
+  # Il n'est pas dans la liste des empreintes de Gradle (rien de ce job n'entre dans l'APK) : simple avertissement.
+  sbom:
+    needs: build
+    if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -483,17 +482,46 @@ jobs:
               }
           }
           GRADLE
-          ./gradlew --init-script "$RUNNER_TEMP/sbom.init.gradle.kts" :app:cyclonedxDirectBom
+          ./gradlew --dependency-verification lenient --init-script "$RUNNER_TEMP/sbom.init.gradle.kts" :app:cyclonedxDirectBom
           cp app/build/reports/cyclonedx-direct/bom.json sbom.cdx.json
           echo "Composants dans le SBOM : $(python3 -c 'import json;print(len(json.load(open("sbom.cdx.json")).get("components",[])))')"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: hashFiles('sbom.cdx.json') != ''
         with:
-          name: extension-rar
-          path: extension
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 14
+
+  # Publie l'APK dans les Releases GitHub : une pré-version à chaque fusion sur main. La version
+  # finale est l'une d'elles, choisie par le mainteneur (publier-version.yml).
+  release:
+    # PF-A15 : l'APK publié est la version optimisée compilée par build dans l'environnement figé ;
+    # si elle manque (R8 en échec), la release part avec l'APK de débogage sous les noms habituels.
+    # Le SBOM en échec n'empêche pas la publication ; la signature, si.
+    needs: [build, signature, sbom]
+    # Seulement main : une étiquette, même lancée à la main, ne republie jamais d'APK.
+    if: needs.build.result == 'success' && needs.signature.result == 'success' && !cancelled() && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      # Attestations : preuve signée (Sigstore) que chaque APK sort de cette CI, depuis ce commit.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: extension-python
-          path: extension-python-apk
+          persist-credentials: false
+      - name: APK signés (appli de débogage et optimisée, extensions)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-signes
+          path: .
+      - name: Liste des composants (SBOM), facultative
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: .
       - name: Préparer les fichiers
         run: |
           version=$(sed -n 's/^partage\.version=//p' gradle.properties)

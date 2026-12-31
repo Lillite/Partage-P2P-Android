@@ -11,7 +11,7 @@ import java.io.File
  *
  * Thread-safe; nothing here touches the network: the search (FX-2) runs on what was received.
  */
-class FeedStore(file: File, clock: () -> Long = System::currentTimeMillis) {
+class FeedStore(private val file: File, clock: () -> Long = System::currentTimeMillis) {
     private val backend: FeedBackend = FeedDb.open(file, clock)
         // the base is there but does not open now: what comes meanwhile goes to a log of its own,
         // merged into the base at the next start (the log of an earlier version is never written again)
@@ -77,8 +77,11 @@ class FeedStore(file: File, clock: () -> Long = System::currentTimeMillis) {
      */
     fun purge(retentionDays: Int): Int = backend.purge(retentionDays)
 
-    /** Forgets every item (from the settings, after a confirmation). */
-    fun clear() = backend.clear()
+    /** Forgets every item (from the settings, after a confirmation). False when a damaged base is only emptied at the next start. */
+    fun clear(): Boolean = backend.clear().also {
+        // the log of an earlier version still beside the base would bring them back if the base had to be made again
+        if (onDisk) file.delete()
+    }
 
     /** RS-79: forgets one item for good (a torrent whose metadata showed it private or banned), favourite or not. */
     fun remove(key: String): Boolean = backend.remove(key)

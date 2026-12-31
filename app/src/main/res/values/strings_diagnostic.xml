@@ -209,4 +209,27 @@
     <string name="diag_anomalie_reglages_non_enregistres">réglages non enregistrés</string>
     <string name="diag_anomalie_secret_illisible">secret illisible</string>
     <string name="diag_anomalie_secret_non_scelle">secret non scellé</string>
+    <string name="diag_periode_titre">Période</string>
+    <string name="diag_periode_aide">Le journal, les plantages et les anomalies se limitent à cette période. L\'état des réseaux, les transferts et les réglages restent ceux de maintenant. « Envoyer » et « Ticket GitHub » gardent les dernières lignes, quelle que soit la période.</string>
+    <string name="diag_periode_debut">Début :</string>
+    <string name="diag_periode_fin">Fin :</string>
+    <string name="diag_periode_maintenant">maintenant</string>
+    <string name="diag_periode_jusqua_maintenant">Jusqu\'à maintenant</string>
+    <string name="diag_periode_choisir">Choisir</string>
+    <string name="diag_periode_fin_avant_debut">La fin est avant le début : change l\'une des deux pour préparer le fichier.</string>
+    <string name="diag_periode_vide">Aucune ligne de journal dans cette période. Le fichier contient seulement le reste.</string>
+    <string name="diag_periode_elargir">Élargir à l\'intégralité</string>
+    <string name="diag_morceaux_titre">Taille maximale d\'un fichier</string>
+    <string name="diag_morceaux_aide">Au-delà, le journal est découpé en plusieurs fichiers, chacun lisible seul. 29 Mo passent dans une discussion limitée à 30 Mo.</string>
+    <string name="diag_morceaux_jamais">Ne pas découper</string>
+    <string name="diag_morceaux_taille">%1$s Mo</string>
+    <string name="diag_morceaux_liste">Découpé en %1$s fichiers :</string>
+    <string name="diag_morceaux_trop_gros">Un événement dépasse à lui seul la taille choisie : il a son propre fichier, plus gros que les autres.</string>
+    <string name="diag_morceaux_partager_tous">Partager ces fichiers</string>
+    <plurals name="diag_morceaux_enregistres">
+        <item quantity="one">%1$d fichier enregistré : %2$s</item>
+        <item quantity="many">%1$d fichiers enregistrés : %2$s</item>
+        <item quantity="other">%1$d fichiers enregistrés : %2$s</item>
+    </plurals>
+    <string name="diag_periode_fichier_en_cours">Un fichier est en préparation : attends qu\'il soit prêt, puis recommence.</string>
 </resources>

@@ -55,13 +55,15 @@ class VolumeBook(private val days: Int = 90, private val months: Int = 24, priva
     @Synchronized
     fun toJson(): String = json.encodeToString(Saved.serializer(), Saved(byDay.toMap(), byMonth.toMap()))
 
+    /** Restores what [toJson] wrote; false when it cannot be read: nothing is changed then. */
     @Synchronized
-    fun load(text: String) {
-        val s = runCatching { json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return
+    fun load(text: String): Boolean {
+        val s = runCatching { json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return false
         byDay.clear(); byDay.putAll(s.days)
         byMonth.clear(); byMonth.putAll(s.months)
         while (byDay.size > days) byDay.pollFirstEntry()
         while (byMonth.size > months) byMonth.pollFirstEntry()
+        return true
     }
 
     private companion object {

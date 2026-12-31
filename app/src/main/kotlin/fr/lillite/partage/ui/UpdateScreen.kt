@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -91,7 +92,7 @@ fun UpdateScreen(vm: MainViewModel) {
                         Text(appText(R.string.ui_updatescreen_mo_sur, st.done / 1_048_576, st.total / 1_048_576), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
-                        Text(appText(R.string.ui_updatescreen_telechargee_verifiee, st.release.name ?: st.release.tag), style = MaterialTheme.typography.titleMedium)
+                        ReadyTitle(st)
                         Notes(st.release.body)
                         if (!canInstall) {
                             Text(
@@ -102,7 +103,7 @@ fun UpdateScreen(vm: MainViewModel) {
                                 runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri())) }
                             }, Modifier.padding(top = 4.dp)) { Text(appText(R.string.ui_updatescreen_autoriser_installation)) }
                         }
-                        Button({ vm.installUpdate(st.file) }, Modifier.padding(top = 8.dp), enabled = canInstall) { Text(appText(R.string.ui_updatescreen_installer)) }
+                        InstallReady(st, canInstall, Modifier.padding(top = 8.dp)) { vm.installUpdate(st.file) }
                         Text(
                             appText(R.string.ui_updatescreen_transferts_arretent_temps),
                             Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
@@ -123,6 +124,32 @@ fun UpdateScreen(vm: MainViewModel) {
         Line(appText(R.string.ui_updatescreen_verifier_chaque_jour), appText(R.string.ui_updatescreen_seule_requete_publique), s.autoUpdateCheck) { v -> vm.update { it.copy(autoUpdateCheck = v) } }
         Line(appText(R.string.ui_updatescreen_versions_test), appText(R.string.ui_updatescreen_proposer_aussi_pre), s.preReleases || s.testVersionsUntilStable) { v -> vm.update { it.copy(preReleases = v, testVersionsUntilStable = false) } }
         Line(appText(R.string.ui_updatescreen_telecharger_seule), appText(R.string.ui_updatescreen_nouvelle_version_prete), s.autoDownloadUpdate) { v -> vm.update { it.copy(autoDownloadUpdate = v) } }
+    }
+}
+
+/** The file's SHA-256 is not published: what that means, before « Installer quand même ». */
+@Composable
+internal fun UncheckedWarning() {
+    Text(
+        appText(R.string.maj_sans_empreinte),
+        Modifier.padding(top = 8.dp).testTag("maj-non-verifiee"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+    )
+}
+
+/** « Téléchargée et vérifiée » only when the SHA-256 was published and is the same; the warning otherwise. */
+@Composable
+internal fun ReadyTitle(ready: Updater.State.Ready) {
+    val title = if (ready.checked) R.string.ui_updatescreen_telechargee_verifiee else R.string.maj_telechargee
+    Column {
+        Text(appText(title, ready.release.name ?: ready.release.tag), style = MaterialTheme.typography.titleMedium)
+        if (!ready.checked) UncheckedWarning()
+    }
+}
+
+@Composable
+internal fun InstallReady(ready: Updater.State.Ready, enabled: Boolean, modifier: Modifier = Modifier, install: () -> Unit) {
+    Button(install, modifier, enabled = enabled) {
+        Text(appText(if (ready.checked) R.string.ui_updatescreen_installer else R.string.maj_installer_quand_meme))
     }
 }
 
@@ -203,7 +230,7 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
                         Text(appText(R.string.ui_updatescreen_peux_masquer_cette), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     is Updater.State.Ready -> {
-                        Text(appText(R.string.ui_updatescreen_telechargee_verifiee, st.release.name ?: st.release.tag))
+                        ReadyTitle(st)
                         if (!canInstall) {
                             Text(
                                 appText(R.string.ui_updatescreen_android_doit_abord2),
@@ -227,7 +254,7 @@ fun UpdateDialog(vm: MainViewModel, blocked: Boolean) {
         confirmButton = {
             when (val st = state) {
                 is Updater.State.Available -> Button({ vm.downloadAndInstallUpdate(st.release, st.asset) }) { Text(appText(R.string.ui_updatescreen_telecharger_installer)) }
-                is Updater.State.Ready -> Button({ vm.installUpdate(st.file) }, enabled = canInstall) { Text(appText(R.string.ui_updatescreen_installer)) }
+                is Updater.State.Ready -> InstallReady(st, canInstall) { vm.installUpdate(st.file) }
                 is Updater.State.Failed -> offer?.let { o -> Button({ vm.downloadAndInstallUpdate(o.release, o.asset) }) { Text(appText(R.string.ui_updatescreen_reessayer)) } }
                 else -> Unit
             }

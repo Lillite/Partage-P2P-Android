@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.UnifiedSearch
@@ -93,7 +94,7 @@ class SavedSearches(private val context: Context, private val file: File) {
 
     suspend fun check(force: Boolean, hours: Int, search: (SearchQuery, Boolean, Boolean) -> UnifiedSearch): Int {
         val now = System.currentTimeMillis()
-        val due = _list.value.filter { it.alert && (force || now - it.lastCheck >= hours.coerceIn(1, 168) * 3_600_000L) }
+        val due = _list.value.filter { it.alert && (force || Due.passed(it.lastCheck, hours.coerceIn(1, 168) * 3_600_000L, now)) }
         var total = 0
         for (s in due) {
             val q = runCatching { s.query() }.getOrNull() ?: continue

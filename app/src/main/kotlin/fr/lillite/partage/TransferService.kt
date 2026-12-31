@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -32,13 +33,31 @@ class TransferService : LifecycleService() {
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
+    /** PN-21: started again by Android after a third crash in a row: it stops at once. */
+    private val rescue by lazy { Rescue.active(this) }
+
+    /** Android refused the notification of a service it started again by itself from the background: it stops. */
+    private var refused = false
+
+    /** Nothing of the service runs: neither its loop nor its locks. */
+    private val asleep get() = rescue || refused
+
+    private fun showForeground(text: String): Boolean = allowed {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, ID, build(text), type)
+    }
+
     override fun onCreate() {
-        running = true
         super.onCreate()
         val app = application as PartageApp
         channel()
-        ServiceCompat.startForeground(this, ID, build("Démarrage des réseaux…"),
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        // Android asks every service started this way to show its notification, even one that stops
+        refused = !showForeground(if (rescue) appText(R.string.prot_secours_titre) else "Démarrage des réseaux…")
+        if (asleep) {
+            stopSelf()
+            return
+        }
+        running = true
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partage:transferts")
         @Suppress("DEPRECATION")
         wifi = getSystemService(WifiManager::class.java).createWifiLock(
@@ -61,16 +80,18 @@ class TransferService : LifecycleService() {
                 .onFailure { fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux", it) }
             // Every 2 s while something moves or the screen is on; once a minute when idle with
             // the screen off (NF-06: no wake-up more than once a minute). Periodic jobs go by time.
-            var lastRetry = 0L
-            var lastRss = 0L
-            var lastSaved = System.currentTimeMillis() - 30_000
-            var lastWidget = 0L
+            // PN-10: the time since the phone started, which no change of date moves
+            var lastRetry = -60_000L
+            var lastRss = -60_000L
+            var lastSaved = android.os.SystemClock.elapsedRealtime() - 30_000
+            var lastWidget = -60_000L
             var wasOn = false
             var updates = 0
             while (isActive) {
-                val t = System.currentTimeMillis()
+                val t = android.os.SystemClock.elapsedRealtime()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
+                runCatching { app.resumeNotice.look() }
                 TURNS.incrementAndGet()
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
@@ -94,6 +115,7 @@ class TransferService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (asleep) return START_NOT_STICKY
         if (intent?.action == ACTION_ALT_RATES) {
             val app = application as PartageApp
             app.prefs.update { it.copy(emule = it.emule.copy(altRates = !it.emule.altRates)) }
@@ -120,6 +142,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (asleep) return super.onDestroy()
         running = false
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         runCatching { TransferNotifications.cancelAll(this) }
@@ -214,6 +237,7 @@ class TransferService : LifecycleService() {
         val up = list.sumOf { it.upRate }
         val plain = when {
             wifiOnlyBlocked -> "En pause : $blockedBy"
+            app.internet.state.value != null -> appText(R.string.prot_sans_internet)
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
@@ -340,13 +364,28 @@ class TransferService : LifecycleService() {
         private const val ACTION_ALT_RATES = "debits-alternatifs"
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
 
-        fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
+        /** False when it did not start: rescue page, or Android refused. */
+        fun start(context: Context): Boolean = !Rescue.active(context) &&
+            allowed { ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java)) }
+
+        /**
+         * Android refuses some starts from the background (after an update, on a phone that restricts the
+         * app): said in the log, never a crash. The networks start when the app is opened.
+         */
+        internal fun allowed(start: () -> Unit): Boolean = try {
+            start()
+            true
+        } catch (e: IllegalStateException) {
+            fr.lillite.partage.core.Journal.w("Service", "Demande au service refusée par Android en arrière-plan", e)
+            false
         }
 
         /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini, LC-10 « quitter l'appli »). */
         fun stopAll(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP))
+            if (allowed { ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP)) }) return
+            // refused by Android: the engines stop all the same
+            val app = context.applicationContext as PartageApp
+            app.io.launch { runCatching { app.engines.stop() } }
         }
     }
 }

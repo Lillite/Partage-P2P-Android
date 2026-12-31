@@ -117,6 +117,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `diagnosticParts` | `Set<String>` | `fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS` | Parts ticked in the diagnostic file, by id (JD-9); every part by default. |
 | `diagnosticClean` | `Boolean` | `true` | The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). |
 | `diagnosticGzip` | `Boolean` | `false` | The diagnostic file is saved and shared compressed, .txt.gz (JD-12). |
+| `diagnosticPeriod` | `String` | `"tout"` | Period of the diagnostic file, by id (JD-34, JD-41): « tout », « heure », « jour » or « lancement »; a precise period is not kept. |
+| `diagnosticSplit` | `Long` | `fr.lillite.partage.core.DiagnosticFile.SPLIT_DEFAULT` | The diagnostic file is split in pieces of at most this many bytes (JD-42); 0 = never split. |
 | **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
@@ -230,6 +232,8 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
 | `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
+| `shareHeld` | `List<String>` | `emptyList()` | personnel | Documents personnels gardés privés | Dossiers partagés dont les documents personnels (papiers, mots de passe, photos…) ne sont pas partagés. Se choisit en ajoutant un dossier. |
+| `shareWhole` | `List<String>` | `emptyList()` | personnel | Dossiers partagés en entier | Dossiers dont tu as choisi de partager aussi les documents personnels. |
 | `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
 | `shareIncomplete` | `Boolean` | `true` | personnel | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
 | `hashOnlyCharging` | `Boolean` | `false` | personnel | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |

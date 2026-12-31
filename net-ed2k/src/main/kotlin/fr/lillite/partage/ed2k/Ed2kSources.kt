@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import java.io.File
 import org.dkf.jed2k.PeerInfo
@@ -90,6 +91,8 @@ data class SourceInfo(
     val country: String? = null,
     val failures: Int,
     val lastSeen: Long,
+    /** It answered since eMule started (BD-13). */
+    val reached: Boolean = false,
 )
 
 /**
@@ -110,9 +113,7 @@ internal class SourceSaver(private val dir: File) {
                 val hash = r.userHash?.joinToString("") { "%02x".format(it) } ?: "-"
                 "$ip ${r.endpoint.port} $hash ${r.cryptOptions} ${r.lastSeen} ${r.knownSpeed.coerceAtLeast(0)} ${r.knownRank.coerceAtLeast(0)}"
             }
-            val tmp = File(dir, "$id.src.tmp")
-            tmp.writeText(text)
-            tmp.renameTo(file(id))
+            file(id).writeTextAtomically(text, sync = false)
         }.onFailure { Journal.w("eMule", "Sauvegarde des sources impossible pour $id", it) }
     }
 

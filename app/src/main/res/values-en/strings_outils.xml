@@ -456,7 +456,7 @@
     <string name="outils_ecran_refus">refused</string>
     <string name="outils_ecran_protocole">protocol</string>
     <string name="fichiers_ecran_expression_entre_parentheses">" (expression)"</string>
-    <string name="auto_ecran_restaurer_explication">%1$s.\n\nThe networks stop, the data of this phone is replaced by the backup\'s, then the app restarts.</string>
+    <string name="auto_ecran_restaurer_explication">%1$s.\n\nThe networks stop, the data of this phone is replaced by the backup\'s (downloads already here keep their progress), then the app restarts.</string>
     <string name="auto_ecran_wifi_nomme">Wi-Fi « %1$s »</string>
     <string name="auto_ecran_si">If…</string>
     <string name="outils_ecran_automatique_minuscule">automatic</string>

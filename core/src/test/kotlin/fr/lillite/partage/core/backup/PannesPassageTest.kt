@@ -359,4 +359,30 @@ class PannesPassageTest {
         assertNull(HandoverRequest.open(Handover.newKey(), "GET", "/f", sealed))
         assertNull(HandoverRequest.open(key, "GET", "/f", "xx"))
     }
+
+    /** PN-15: the big parts of the backup go apart only to a version that asks for them so. */
+    @Test fun theOtherVersionIsKnownFromWhatItAsks() {
+        val asked = ArrayList<Boolean>()
+        Handover.Server({ apart ->
+            asked += apart
+            emptyList()
+        }, { null }, bind = home).use { s ->
+            val offer = s.offer("127.0.0.1", "move")
+            Handover.Client(offer).list()
+            Handover.Client(offer.copy(version = 1)).list()
+        }
+        assertEquals(listOf(true, false), asked)
+    }
+
+    /** PN-3: the app ended once the restore was ready: the files received are those of its downloads. */
+    @Test fun theFilesOfAReadyRestoreAreNotLeftovers() {
+        val base = File(dir, "pret").apply { mkdirs() }
+        val marker = File(dir, "recus-pret.txt")
+        val a = Arrivals(marker)
+        a.waiting("x", File(base, "x.bin"), base).writeText("x")
+        a.settle()
+        Arrivals.keepPlaced(marker)
+        Arrivals.clean(marker)
+        assertEquals(listOf("x.bin"), base.list()!!.toList())
+    }
 }

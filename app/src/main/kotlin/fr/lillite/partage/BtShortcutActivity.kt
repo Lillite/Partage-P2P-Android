@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -22,6 +23,11 @@ class BtShortcutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as PartageApp
+        if (app.rescue) {
+            startActivity(android.content.Intent(this, RescueActivity::class.java))
+            finish()
+            return
+        }
         when (intent?.action) {
             ACTION_MAGNET -> {
                 BtRequests.paste.value = true
@@ -45,7 +51,7 @@ class BtShortcutActivity : Activity() {
                     pause && !e.started -> "BitTorrent n'est pas démarré : rien à mettre en pause"
 
                     // resuming a stopped app starts it; its torrents start as usual
-                    !pause && !e.started -> { TransferService.start(this); "Démarrage de BitTorrent" }
+                    !pause && !e.started -> if (TransferService.start(this)) "Démarrage de BitTorrent" else appText(R.string.zf_mvm_impossible_demarrer_reseaux) + appText(R.string.zf_mvm_erreur)
 
                     else -> { app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }; if (pause) "BitTorrent mis en pause" else "BitTorrent repris" }
                 }

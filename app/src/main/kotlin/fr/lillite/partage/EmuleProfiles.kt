@@ -85,7 +85,7 @@ enum class EmuleProfile(val label: String, val help: String) {
 
         /** What is never exported: tied to this phone (folders, ports, dates, counters). */
         private val LOCAL = setOf(
-            "shareFolders", "finishedFolder", "tcpPort", "udpPort", "lastListUpdate", "ipFilterLastUpdate",
+            "shareFolders", "shareHeld", "shareWhole", "finishedFolder", "tcpPort", "udpPort", "lastListUpdate", "ipFilterLastUpdate",
             "vpnInterface", "powerShare", "proxyPassword",
         )
 

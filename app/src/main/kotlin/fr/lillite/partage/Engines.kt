@@ -15,12 +15,14 @@ import fr.lillite.partage.bittorrent.vuzeDhtBinds
 import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import fr.lillite.partage.bittorrent.withMeasuredActive
 import fr.lillite.partage.core.BackgroundErrors
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.receivedLastHour
 import fr.lillite.partage.ed2k.Ed2kEngine
@@ -54,9 +56,13 @@ private const val KILL_NOTIFY_ID = 7950
 /** Notification « connexion à l'interface web » (CF-84). */
 private const val WEB_LOGIN_NOTIFY_ID = 7951
 
-/** Owns every network engine. One instance for the whole process. */
-class Engines(private val context: Context, val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))
+/**
+ * Owns every network engine. One instance for the whole process.
+ *
+ * [rescue] (PN-21): opened by the rescue page only to save what they hold: no background work, nothing starts.
+ */
+class Engines(private val context: Context, val prefs: Prefs, private val rescue: Boolean = false) {
+    private val scope = engineScope(rescue)
 
     /** When this process started (app/processInfo of the qBittorrent API, LE-15). */
     private val appStartedAt = System.currentTimeMillis()
@@ -156,6 +162,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     val downloadRoot: File =
         (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir, "telechargements")).apply { mkdirs() }
 
+    private val folderChoice = fr.lillite.partage.files.FolderNotices.choice(context)
+
     /** BitTorrent: the folder chosen in the settings, by default the phone's Download folder. */
     fun btFolder(): File = usable(prefs.settings.value.btFolder, Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BitTorrent")
 
@@ -168,18 +176,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "eMule"), "eMule",
     )
 
-    private fun usable(chosen: String, default: File, fallbackName: String): File {
-        val d = chosen.takeIf { it.isNotBlank() }?.let(::File) ?: default
-        if (writable(d)) return d
-        fr.lillite.partage.core.Journal.w("Dossiers", "Écriture impossible dans ${d.path} : dossier de l'application utilisé")
-        return File(downloadRoot, fallbackName).apply { mkdirs() }
-    }
+    private fun usable(chosen: String, default: File, name: String): File =
+        folderChoice.pick(name, chosen.takeIf { it.isNotBlank() }?.let(::File) ?: default, File(downloadRoot, name))
 
-    private fun writable(dir: File): Boolean = runCatching {
-        dir.mkdirs()
-        val probe = File(dir, ".partage-p2p-${System.nanoTime()}")
-        probe.createNewFile().also { probe.delete() }
-    }.getOrDefault(false)
+    /** PN-14: the folders that cannot be written to now, by network. */
+    val folderProblems get() = folderChoice.problems
 
     /** After a folder setting changed or a storage permission was granted: new downloads go there. */
     @Synchronized
@@ -339,7 +340,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
     }
 
-    val ed2k = Ed2kEngine(
+    private fun markDownloaded(files: List<Pair<String, Long>>) = ed2k.keepAsDownloaded(files)
+
+    private fun movedByRule(name: String): Boolean = ed2k.movedByRule(name)
+
+    val ed2k: Ed2kEngine = Ed2kEngine(
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
@@ -349,7 +354,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
-        extraShares = { prefs.settings.value.emule.let { e -> safShares.list(e.shareFolders, e.shareSubfolders, shareExclude()) } },
+        extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders(::movedByRule) { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
+        ownShares = { files, downloaded ->
+            // what BitTorrent downloaded into the same folder is no document put there by hand either; a torrent
+            // made on this phone from the user's own files downloaded nothing: its files count as theirs
+            val torrents = torrent.torrents.value.filter { it.downloadedTotal > 0 }.map { File(it.savePath, it.name).absolutePath }
+            val saved = files.filter { f -> torrents.any { f.path == it || f.path.startsWith(it + File.separator) } }
+            markDownloaded(saved.map { it.name to it.size }) // still known once the torrent leaves the list
+            shareGuard.downloads(files, downloaded)
+        },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
         uploadConfig = ::uploadConfig,
@@ -499,7 +512,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (link != Link.WIFI || (e.lineUpKb > 0 && e.lineDownKb > 0)) return
         if (e.uploadLimitWifi != AUTO_LIMIT && e.speedSense == 0) return
         val (_, at) = ed2k.stats.line()
-        if (now - at < 30 * 24 * 3_600_000L || now - lineTriedAt < 6 * 3_600_000L) return
+        if (!Due.passed(at, 30 * 24 * 3_600_000L, now) || !Due.passed(lineTriedAt, 6 * 3_600_000L, now)) return
         // Let eMule settle first: the test pauses its transfers for about 12 s.
         if (now - ed2kRunningSince < 120_000) return
         measureLine()
@@ -733,6 +746,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
     fun killSwitchReason(): String? = when {
+        rescue -> appText(R.string.prot_secours_titre) // no request leaves either
+
         prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
         // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
         automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"
@@ -1010,7 +1025,11 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The passage ended; true when the networks ran before it, or were asked for since. */
     @Synchronized fun releaseAfterPassage(): Boolean = (passage ?: false).also { passage = null }
 
+    /** PN-29: told each time the networks start or stop as asked. */
+    @Volatile var onRunning: (Boolean) -> Unit = {}
+
     @Synchronized fun start() {
+        if (rescue) return
         startCpuLoop()
         if (started || waitsForPassage()) return
         startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
@@ -1061,6 +1080,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     BackgroundErrors.guarded("eMule", "filtre IP et pays") { if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } } }
             }
             started = true
+            onRunning(true)
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
             // the call made before the engines started found started = false and did nothing:
@@ -1368,17 +1388,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val nat = natKind()
             Journal.i("Réseaux", "Type de NAT : $nat")
             val emule = ed2k.state.value
-            val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
-            val i2p = i2pRouterState()?.status
-            val i2pFresh = android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS
             var block: fr.lillite.partage.ed2k.PortBlock? = null
-            fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, { d ->
-                when (d.owner) {
-                    "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
-                    "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(d, i2p, i2pFresh)
-                    else -> fr.lillite.partage.core.net.PortChecks.Signals()
-                }
-            }) { port ->
+            fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, ::portSignals) { port ->
                 val (ip, open, detail) = fr.lillite.partage.ed2k.PortTest.tcp(port)
                 // CX-55: the cause of a closed port of eMule (CGNAT, VPN, double NAT…), read once
                 if (open == false && block == null && port == (emule.externalTcpPort ?: emule.ports.tcp)) {
@@ -1389,6 +1400,44 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) }
                 if (gen == inboundGen) _portReport.value = PortReport(r, block, System.currentTimeMillis(), gen, nat)
             }
+        }
+    }
+
+    /** What each network says of one of its ports right now. */
+    private fun portSignals(d: fr.lillite.partage.core.net.PortDecl): fr.lillite.partage.core.net.PortChecks.Signals = when (d.owner) {
+        "eMule" -> {
+            val emule = ed2k.state.value
+            val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
+            fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
+        }
+        "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(
+            d, i2pRouterState()?.status, android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS,
+        )
+        else -> fr.lillite.partage.core.net.PortChecks.Signals()
+    }
+
+    /**
+     * BD-8, VT-R1: each network reachable or not and why, from what is known now and the last port
+     * test on this network. Asks nobody: neither the box nor the test service.
+     */
+    fun reachability(): List<fr.lillite.partage.core.net.NetworkReach> {
+        if (!started) return emptyList()
+        val report = currentPortReport()
+        val live = fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, ::portSignals) { null }
+        val s = prefs.settings.value
+        val v6Wanted = s.ipv6Firewall && onBoxNetwork && defaultNetworkAddresses().any { it is java.net.Inet6Address && !it.isLinkLocalAddress && !it.isSiteLocalAddress }
+        val context = fr.lillite.partage.core.net.NetworkReaches.Context(
+            vpn = vpnUp(), mobile = link == Link.MOBILE, boxAddress = ed2k.state.value.externalAddress,
+            ipv6Opened = !v6Wanted || ipv6Firewall.openPorts.isNotEmpty(), tested = report?.block?.let(fr.lillite.partage.networks.PortSignals::cause),
+            // eMule asks the box itself: the port list does not know what it answered
+            opens = { it != "eMule" || s.emule.portMapping },
+            refused = { it == "eMule" && ed2k.state.value.portStatus == fr.lillite.partage.ed2k.PortStatus.CLOSED },
+        )
+        return fr.lillite.partage.core.net.NetworkReaches.of(live, report?.checks.orEmpty(), context) { owner ->
+            if (owner != "eMule") return@of null
+            val j = ed2k.joins().values
+            val tried = j.sumOf { it.asked + it.received }
+            if (tried == 0) null else fr.lillite.partage.core.i18n.Msg("reach.figures.emule", j.sumOf { it.joined }, tried)
         }
     }
 
@@ -1479,6 +1528,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Retries the networks that failed to start (called every minute by the service). */
     @Synchronized fun retryFailed() {
         if (!started) return
+        // PN-14: the card is back, or the permission: the chosen folder is used again without opening the app
+        if (folderProblems.value.isNotEmpty()) refreshFolders()
         val failed = startErrors.value.keys
         if (fr.lillite.partage.core.NetworkId.BITTORRENT in failed && prefs.settings.value.bittorrent) startOne(fr.lillite.partage.core.NetworkId.BITTORRENT, "BitTorrent") { torrent.start() }
         if (fr.lillite.partage.core.NetworkId.ED2K in failed && ed2kAllowed()) startOne(fr.lillite.partage.core.NetworkId.ED2K, "eMule") { startEd2k() }
@@ -1522,6 +1573,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         Journal.i("Réseaux", "Arrêt de tous les réseaux")
         started = false
+        onRunning(false)
         autoPortJob?.cancel()
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
@@ -1867,7 +1919,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 val cryptoOnly = btSettings().encryption == fr.lillite.partage.bittorrent.Encryption.REQUIRED
                 if (tcp > 0) fr.lillite.partage.bittorrent.vuze.VuzePeers.encode(tcp, tcp, port, cryptoOnly) else null
             },
-            onPeers = { id, peers -> peers.forEach { p -> runCatching { torrent.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port) } } },
+            onPeers = { id, peers -> peers.forEach { p -> runCatching { torrent.connectPeer(id, p.address.address.hostAddress.substringBefore('%'), p.address.port, fr.lillite.partage.bittorrent.PeerOrigin.VUZE) } } },
             prepare = ::bindToChosenNetwork,
             log = { Journal.i("BitTorrent", it) },
         )
@@ -2419,8 +2471,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val s = prefs.settings.value
         migrateWebUiPasswords(s)
         watchWebUiKeys.start()
+        val p = webUiPasswordsNow(s)
         val secrets = webUiSecrets.state.value
-        val p = WebUiPasswords.of(secrets, s)
         val want = s.webUi && started && p.ready
         val cur = webUi
         val totp = if (s.webUiTotp) webUiTotpSecret() else null
@@ -2446,6 +2498,37 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
         if (want && webUi == null) startWebUi(s, p, totp)
     }
+
+    /**
+     * PN-7: false when the sealed passwords do not open (Keystore busy, or its key lost): what they ask
+     * is not known, so the interface stays closed; said on the page, and tried again later.
+     */
+    private fun webUiSecretsOpen(s: UserSettings): Boolean {
+        if (webUiSecrets.reopen()) {
+            if (webUiProblem == fr.lillite.partage.webui.WebUiProblem.SECRETS) webUiProblem = null
+            return true
+        }
+        if (!s.webUi || !started) return false
+        if (webUiProblem != fr.lillite.partage.webui.WebUiProblem.SECRETS) Journal.w("Interface web", "Mots de passe scellés illisibles pour l'instant : interface web fermée")
+        webUiProblem = fr.lillite.partage.webui.WebUiProblem.SECRETS
+        webUiSecretsRetry?.cancel()
+        webUiSecretsRetry = scope.launch(Dispatchers.IO) {
+            var wait = 60_000L
+            while (!webUiSecrets.reopen()) {
+                kotlinx.coroutines.delay(wait)
+                wait = (wait * 2).coerceAtMost(15 * 60_000L)
+            }
+            webUiProblem = null
+            BackgroundErrors.guarded("Interface web", "réouverture") { applyWebUi() }
+        }
+        return false
+    }
+
+    /** The passwords the interface asks; none (it stays closed) while the sealed file does not open. */
+    private fun webUiPasswordsNow(s: UserSettings): WebUiPasswords =
+        if (webUiSecretsOpen(s)) WebUiPasswords.of(webUiSecrets.state.value, s) else WebUiPasswords("", "", null, null)
+
+    private var webUiSecretsRetry: kotlinx.coroutines.Job? = null
 
     /**
      * LE-5: a key made, removed or rotated (app/rotateAPIKey, app/deleteAPIKey) counts at once on the
@@ -2564,9 +2647,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** A new secret (the old one stops working): returned to be shown once, as text and QR code. */
     fun newWebUiTotpSecret(): String {
         val secret = fr.lillite.partage.core.security.Totp.newSecret()
-        val tmp = File(context.filesDir, "webui-totp.bin.tmp")
-        tmp.writeBytes(totpSealer.seal(secret.toByteArray(Charsets.US_ASCII)))
-        if (!tmp.renameTo(totpFile)) { totpFile.delete(); if (!tmp.renameTo(totpFile)) throw java.io.IOException(totpFile.name) }
+        val sealed = totpSealer.seal(secret.toByteArray(Charsets.US_ASCII))
+        totpFile.writeAtomically(verify = { new -> check(String(totpSealer.open(new.readBytes()), Charsets.US_ASCII) == secret) { totpFile.name } }) { it.write(sealed) }
         // the new key is written: it is shown whatever the server does next
         runCatching { applyWebUi() }.onFailure { Journal.w("Interface web", "Nouvelle clé non prise en compte tout de suite", it) }
         return secret
@@ -2664,7 +2746,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
      * New files seen on every network the phone is on (the live feed): torrents our DHT crawler
      * adds, files other eMule clients publish at our Kad node, and the sites' latest uploads.
      */
-    val feed = fr.lillite.partage.core.LiveFeed()
+    val feed = fr.lillite.partage.core.LiveFeed(paces = File(context.filesDir, "direct-comptes.json"))
 
     init {
         scope.launch { feed.pump() }
@@ -3055,7 +3137,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val sp = context.getSharedPreferences("messagerie", android.content.Context.MODE_PRIVATE)
         val last = sp.getLong("resume-spam", 0)
         val now = System.currentTimeMillis()
-        if (now - last < 24 * 3600_000L) return
+        if (!Due.passed(last, 24 * 3600_000L, now)) return
         val n = ed2k.community.spam.value.count { it.time > last && it.reason != fr.lillite.partage.ed2k.Community.REASON_CAPTCHA_WAIT }
         sp.edit { putLong("resume-spam", now) }
         if (last == 0L || n == 0) return
@@ -3638,14 +3720,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     init {
         // Private trackers' personal feeds hold the passkey in their address: sealed by the Keystore.
         scope.launch(Dispatchers.IO) {
+            // Pauses asked by the sites (429, 503) survive a restart of the app: read before anything is asked.
+            fr.lillite.partage.search.SitePolicy.persistTo(File(context.filesDir, "pauses-sites.tsv"))
             runCatching { KeystoreSealer("partage-flux-prives") }.getOrNull()?.let { k -> rss.initSecrets(k::seal, k::open) }
             // A tracker's own feed shares its turn and its pauses with the search of that tracker.
             rss.siteIdForHost = { host ->
                 val h = host.removePrefix("www.")
                 sites.sites().firstOrNull { s -> s.links.any { it.substringAfter("://").substringBefore('/').removePrefix("www.") == h } }?.id
             }
-            // Pauses asked by the sites (429, 503) survive a restart of the app.
-            fr.lillite.partage.search.SitePolicy.persistTo(File(context.filesDir, "pauses-sites.tsv"))
         }
     }
 
@@ -3879,7 +3961,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Server use for the current network, from the eMule settings. */
     val safShares = SafShares(context)
 
-    private fun shareExclude(): List<String> =
+    /** CM-3: holds the personal documents of the shared folders back, and says what is shared or held. */
+    val shareGuard = fr.lillite.partage.files.ShareGuard { place ->
+        val e = prefs.settings.value.emule
+        fr.lillite.partage.files.ShareGuard.choiceOf(place, e.shareHeld, e.shareWhole)
+    }
+
+    internal fun shareExclude(): List<String> =
         fr.lillite.partage.ed2k.ShareScan.DEFAULT_EXCLUDE + prefs.settings.value.emule.shareExclude
 
     /** Upload settings for the current link: limits and upload itself differ on mobile data. */
@@ -4045,7 +4133,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (countries.isEmpty()) { guardCountry = null; return }
         if (killSwitchReason() != null) return // everything is held already: nothing to ask
         val now = System.currentTimeMillis()
-        if (now - guardChecked < 120_000 && guardNetwork == link) return
+        if (!Due.passed(guardChecked, 120_000, now) && guardNetwork == link) return
         guardChecked = now
         guardNetwork = link
         val before = guardCountry
@@ -4060,7 +4148,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     private fun updateAntiLeechList(force: Boolean = false) {
         val e = prefs.settings.value.emule
         if (e.antiLeechListUrl.isBlank()) return
-        if (!force && System.currentTimeMillis() - e.antiLeechListUpdated < 7 * 86_400_000L) return
+        if (!force && !Due.passed(e.antiLeechListUpdated, 7 * 86_400_000L)) return
         runCatching {
             val names = String(fr.lillite.partage.ed2k.ServerList.download(e.antiLeechListUrl.trim(), 1_048_576))
                 .lineSequence().map { it.substringBefore('#').trim() }.filter { it.length >= 2 }.distinct().take(5_000).toList()
@@ -4108,7 +4196,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun updateIpFilterIfDue(force: Boolean = false) {
         val e = prefs.settings.value.emule
         if (!force && (!e.ipFilter || !e.ipFilterAutoUpdate)) return
-        val due = force || System.currentTimeMillis() - e.ipFilterLastUpdate > 7 * 24 * 3_600_000L || ed2k.ipFilter.size == 0
+        val due = force || Due.passed(e.ipFilterLastUpdate, 7 * 24 * 3_600_000L) || ed2k.ipFilter.size == 0
         if (!due) return
         scope.launch(Dispatchers.IO) {
             runCatching { ed2k.updateIpFilter(e.ipFilterUrl) }
@@ -4127,14 +4215,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     fun updateGeoIpIfDue(force: Boolean = false, done: (Result<Int>) -> Unit = {}) {
         val e = prefs.settings.value.emule
         if (!force && (!e.flags || link != Link.WIFI)) return
-        val age = System.currentTimeMillis() - ed2k.geoIp.updated
-        if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && age < 35 * 24 * 3_600_000L) return
+        if (!force && geoIpFresh()) return
         // A second tap while it downloads: one download is enough.
         if (!geoUpdating.compareAndSet(false, true)) { done(Result.failure(IllegalStateException("téléchargement déjà en cours"))); return }
         scope.launch(Dispatchers.IO) {
           try {
             if (ed2k.geoIp.size == 0) runCatching { ed2k.geoIp.load() }
-            if (!force && ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && System.currentTimeMillis() - ed2k.geoIp.updated < 35 * 24 * 3_600_000L) return@launch
+            if (!force && geoIpFresh()) return@launch
             val r = runCatching { ed2k.geoIp.update() }
             r.onSuccess { Journal.i("eMule", "Base des pays à jour : $it plages") }
                 .onFailure { Journal.w("eMule", "Base des pays : ${it.message}") }
@@ -4143,12 +4230,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
         }
     }
 
+    private fun geoIpFresh() = ed2k.geoIp.size > 0 && ed2k.geoIp.hasV6 && !Due.passed(ed2k.geoIp.updated, 35 * 24 * 3_600_000L)
+
     private val geoUpdating = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Updates the server list from the directories (at most every 6 h), off the caller's thread. */
     fun updateServerList(force: Boolean = false, done: (String) -> Unit = {}) {
         val e = prefs.settings.value.emule
-        if (!force && (!e.updateListOnStart || System.currentTimeMillis() - e.lastListUpdate < 6 * 3600_000L)) return
+        if (!force && (!e.updateListOnStart || !Due.passed(e.lastListUpdate, 6 * 3600_000L))) return
         scope.launch(Dispatchers.IO) {
             var added = 0
             val failures = mutableListOf<String>()
@@ -4202,3 +4291,7 @@ private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ig
 
 /** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
 private val NOT_TORZNAB = setOf("rss", "peertube", "page")
+
+/** Where the engines' background work runs; ended from the start in [rescue] (PN-21): whatever is launched there does nothing. */
+internal fun engineScope(rescue: Boolean): CoroutineScope =
+    CoroutineScope(SupervisorJob().also { if (rescue) it.cancel() } + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))

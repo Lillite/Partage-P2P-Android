@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.FeedOrigin
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.LocalHosts
@@ -120,7 +121,7 @@ object FeedEnrich {
     }
 
     private fun countDue(i: FeedItem, shown: Set<String>, now: Long, metaFirst: Boolean) =
-        !i.hidden && (i.seeders < 0 || i.countedAt > 0) && (i.countedAt == 0L || now - i.countedAt >= RECOUNT_MS) &&
+        !i.hidden && (i.seeders < 0 || i.countedAt > 0) && (i.countedAt == 0L || Due.passed(i.countedAt, RECOUNT_MS, now)) &&
             !(metaFirst && magnetOnly(i) && i.metaTriedAt == 0L) && wanted(i, shown, now, COUNT_RECENT_MS)
 
     /**
@@ -152,7 +153,7 @@ object FeedEnrich {
     }
 
     private fun fetchDue(i: FeedItem, shown: Set<String>, now: Long) =
-        !i.hidden && magnetOnly(i) && (i.metaTriedAt == 0L || now - i.metaTriedAt >= META_RETRY_MS) && wanted(i, shown, now, META_RECENT_MS)
+        !i.hidden && magnetOnly(i) && (i.metaTriedAt == 0L || Due.passed(i.metaTriedAt, META_RETRY_MS, now)) && wanted(i, shown, now, META_RECENT_MS)
 
     /** A magnet only, its files unknown: its metadata can come from peers only. */
     private fun magnetOnly(i: FeedItem) = i.files < 0 && i.magnet != null && i.torrentUrl == null

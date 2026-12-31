@@ -78,8 +78,11 @@ class ResumeBook(entries: List<Entry> = emptyList()) {
         }
 
         /** A book read from [bytes]; an unreadable file gives an empty book (never an error at opening). */
-        fun decode(bytes: ByteArray): ResumeBook =
-            runCatching { ResumeBook(JSON.decodeFromString(Book.serializer(), bytes.decodeToString()).entries) }.getOrElse { ResumeBook() }
+        fun decode(bytes: ByteArray): ResumeBook = decodeOrNull(bytes) ?: ResumeBook()
+
+        /** [decode], null when [bytes] cannot be read. */
+        fun decodeOrNull(bytes: ByteArray): ResumeBook? =
+            runCatching { ResumeBook(JSON.decodeFromString(Book.serializer(), bytes.decodeToString()).entries) }.getOrNull()
 
         /** The key of a torrent file: info-hash and index (stable through renames and moves). */
         fun torrentKey(infoHash: String, index: Int): String = "bt:${infoHash.lowercase()}:$index"

@@ -80,12 +80,13 @@ class MetricHistory(val names: List<String>) {
     @Synchronized
     fun toJson(): String = json.encodeToString(Saved.serializer(), Saved(names, tracks.mapKeys { it.key.name }))
 
-    /** Restores what [toJson] wrote; a file for other names (or unreadable) starts empty. */
+    /** Restores what [toJson] wrote; a file for other names starts empty. False when it cannot be read: nothing is changed then. */
     @Synchronized
-    fun load(text: String) {
-        val s = runCatching { json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return
-        if (s.names != names) return
+    fun load(text: String): Boolean {
+        val s = runCatching { json.decodeFromString(Saved.serializer(), text) }.getOrNull() ?: return false
+        if (s.names != names) return true
         for (p in Period.entries) s.tracks[p.name]?.let { tr -> if (tr.sums.size == names.size || tr.count == 0) tracks[p] = tr }
+        return true
     }
 
     private companion object {

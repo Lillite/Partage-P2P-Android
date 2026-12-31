@@ -4,26 +4,50 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.provider.Settings
+import androidx.core.content.edit
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.StartMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class Link { NONE, WIFI, MOBILE }
 
 class PartageApp : Application() {
     lateinit var prefs: Prefs
         private set
-    lateinit var engines: Engines
+
+    /** PN-21: three crashes in a row: the app waits on its rescue page, and nothing of it starts. */
+    val rescue: Boolean get() = crashes.startMode == StartMode.RESCUE
+
+    /** Built by [start]; on the rescue page only when something asks for it (a backup), and never twice if that crashed the app. */
+    private val builtEngines = lazy {
+        val mark = getSharedPreferences("secours", MODE_PRIVATE)
+        if (rescue) {
+            check(!mark.getBoolean("moteurs", false)) { "moteurs laissés de côté : leur ouverture a fait planter l'appli" }
+            mark.edit(commit = true) { putBoolean("moteurs", true) }
+            TransferService.readHeld(filesDir)
+        }
+        Engines(this, prefs, rescue)
+    }
+
+    val engines: Engines get() = builtEngines.value
+
+    /** PN-23. */
+    val internet by lazy { fr.lillite.partage.networks.InternetWatch(io) { engines.transfers.value.any { it.downRate > 0 || it.upRate > 0 } } }
+
+    /** PN-29. */
+    lateinit var resumeNotice: fr.lillite.partage.health.ResumeNotice
         private set
 
     /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
@@ -59,7 +83,7 @@ class PartageApp : Application() {
         // CF-62 (lot L3): the screens read their texts in the language of the app, from anywhere.
         fr.lillite.partage.i18n.AppText.install(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
-        if (processName().endsWith(":i2p")) return
+        if (Application.getProcessName().let { it.endsWith(":i2p") || it.endsWith(RestartActivity.PROCESS) }) return
         // PF-E4: Android 9 keeps the last screen in its accessibility pool after a rotation
         fr.lillite.partage.diag.ViewLocationHolderFix.install(this)
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }
@@ -83,9 +107,18 @@ class PartageApp : Application() {
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
     }
 
+    /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */
+    private fun countElapsedTime() {
+        fr.lillite.partage.core.Elapsed.source = android.os.SystemClock::elapsedRealtime
+        // with the installation: a backup put back on another phone never passes for the same start
+        runCatching { "${Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)}-${packageManager.getPackageInfo(packageName, 0).firstInstallTime}" }
+            .onSuccess { fr.lillite.partage.core.Elapsed.boot = it }
+    }
+
     /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
     private fun start() {
         val sections = fr.lillite.partage.diag.Sections
+        countElapsedTime()
         sections.trace(sections.JOURNAL) {
             // UsableSpace: the log only needs the space really free now, not clearable caches.
             @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
@@ -96,18 +129,21 @@ class PartageApp : Application() {
         // RS-92: the presets follow this phone's memory and descriptors, known before any setting is read
         fr.lillite.partage.bittorrent.ActiveLimits.phone = fr.lillite.partage.bittorrent.ActiveLimits.Phone(totalRam(), fr.lillite.partage.bittorrent.ActiveLimits.fdLimit())
         prefs = sections.trace(sections.REGLAGES) { Prefs(this) }
-        // CF-80: private data sealed with a key of the Android Keystore, before any store reads its file.
-        runCatching {
-            val k = KeystoreSealer("partage-donnees-privees")
-            fr.lillite.partage.core.security.PrivateStore.sealer = object : fr.lillite.partage.core.security.PrivateStore.Sealer {
-                override fun seal(plain: ByteArray) = k.seal(plain)
-                override fun open(sealed: ByteArray) = k.open(sealed)
-            }
-        }.onFailure { Journal.w("Appli", "Coffre Android indisponible : données privées écrites en clair (${it.message})") }
+        openVault()
         fr.lillite.partage.core.security.PrivateStore.sealWrites = prefs.settings.value.encryptPrivate
         CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->
             prefs.settings.map { it.encryptPrivate }.distinctUntilChanged().onEach { fr.lillite.partage.core.security.PrivateStore.sealWrites = it }.launchIn(scope)
         }
+        if (rescue) {
+            Journal.level = Journal.Level.DEBUG
+            Journal.w("Appli", "Page de secours · ${crashes.describeApp()}")
+            Rescue.tell(this)
+            return
+        }
+        getSharedPreferences("secours", MODE_PRIVATE).edit { remove("moteurs") }
+        // PN-3: a restore asked for before this start, put in place before any store reads its file
+        runCatching { fr.lillite.partage.automation.Restores.putFilesBack(this, prefs) }.onFailure { Journal.e("Sauvegarde", "Restauration", it) }
+        fr.lillite.partage.core.security.PrivateStore.sealWrites = prefs.settings.value.encryptPrivate
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
         // PF-D1: before the engines are built, so their own disk reads on the main thread are noted too.
         fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
@@ -115,15 +151,27 @@ class PartageApp : Application() {
         followDetailedLog()
         TransferService.readHeld(filesDir)
         io.launch { listOf(TransferService.autoPaused, TransferService.pausedByWidget, TransferService.pausedByRule).forEach { it.warm() } }
-        engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
-        engines.torrent.startPaused = crashes.abnormalExit
+        sections.trace(sections.MOTEURS) { engines.hashCode() }
+        resumeNotice = fr.lillite.partage.health.ResumeNotice(this)
+        engines.onRunning = resumeNotice::running
+        runCatching { fr.lillite.partage.automation.Restores.putRestBack(this, engines) }.onFailure { Journal.e("Sauvegarde", "Restauration", it) }
+        followCrashes(this)
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         startBtWatchers()
         crashes.appState = { fr.lillite.partage.diag.ReportContext.build(this) }
         fr.lillite.partage.diag.AppWatch.install(this)
+        startAroundEngines()
+    }
+
+    /** What lives beside the engines: updates, clean-ups, watchers, the network. */
+    private fun startAroundEngines() {
         updater = fr.lillite.partage.update.Updater(this).also { u -> io.launch { runCatching { u.deleteOldPackages() } } }
         // PN-12: what a passage from another phone left when the app was killed
-        io.launch { fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp) }
+        io.launch {
+            fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp)
+            fr.lillite.partage.automation.Handovers.cleanLeftovers(this@PartageApp)
+            fr.lillite.partage.automation.Backups.cleanScratch(this@PartageApp)
+        }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
@@ -147,6 +195,7 @@ class PartageApp : Application() {
         // LE-46..LE-51: notifications by Telegram and e-mail, and the bot (nothing until set up)
         fr.lillite.partage.notify.RemoteNotify.install(this)
         watchNetwork()
+        fr.lillite.partage.health.EmergencySave(this).install()
         // Lot A: settings history, network profiles, rules, stop when done, traffic, scheduled backups.
         io.launch { runCatching { engines.automation.start() }.onFailure { Journal.w("Automatisation", "Démarrage impossible", it) } }
     }
@@ -184,10 +233,6 @@ class PartageApp : Application() {
         }
     }
 
-    private fun processName(): String =
-        if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
-        else runCatching { java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000') }.getOrDefault("")
-
     /** Adapts the engines to the active link: full speed on Wi-Fi, lighter on mobile data. */
     @Volatile private var lastVpn: Boolean? = null
 
@@ -206,6 +251,7 @@ class PartageApp : Application() {
                 }
                 // a network is there (validated or not): the I2P router is told after a loss
                 engines.onNetworkUp()
+                internet.changed(caps)
                 // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
@@ -247,6 +293,7 @@ class PartageApp : Application() {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
                 engines.onNetworkLost()
+                internet.lost()
                 runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
             }
         })

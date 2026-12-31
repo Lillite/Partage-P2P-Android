@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent.mutable
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
@@ -73,7 +74,7 @@ class MutablePublications(private val file: File, private val clock: () -> Long 
     fun due(everyMs: Long): List<MutablePublication> {
         val now = clock()
         return state.value.filter {
-            !it.gone && if (it.publishedAt == 0L || it.problem.isNotEmpty()) (it.triedAt == 0L || now - it.triedAt >= RETRY_MS) else now - it.publishedAt >= everyMs
+            !it.gone && if (it.publishedAt == 0L || it.problem.isNotEmpty()) (it.triedAt == 0L || Due.passed(it.triedAt, RETRY_MS, now)) else Due.passed(it.publishedAt, everyMs, now)
         }
     }
 

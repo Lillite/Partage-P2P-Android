@@ -44,4 +44,7 @@
     <string name="uy_btautomationwatch_automatisation_bittorrent">Automatisation BitTorrent</string>
     <string name="uy_updater_erreur_seule">erreur</string>
     <string name="uy_updater_installation_impossible_detail">Installation impossible : %1$s</string>
+    <string name="maj_telechargee">%1$s est téléchargée</string>
+    <string name="maj_sans_empreinte">GitHub n\'a pas publié l\'empreinte de ce fichier : l\'appli n\'a pas pu vérifier qu\'il est exactement celui de la publication. Il est bien signé avec la clé de l\'appli. Le plus sûr est d\'attendre et de réessayer plus tard.</string>
+    <string name="maj_installer_quand_meme">Installer quand même</string>
 </resources>

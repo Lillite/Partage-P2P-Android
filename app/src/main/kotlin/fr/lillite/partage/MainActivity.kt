@@ -91,6 +91,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
+        if (Rescue.active(this)) {
+            // PN-21: finished here, this activity never reaches onStart nor the view model
+            startActivity(Intent(this, RescueActivity::class.java))
+            finish()
+            return
+        }
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
     }
 
@@ -176,6 +182,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.automation.BackupNotices.EXTRA_BACKUP, false) == true) { vm.openSettings("fullbackup"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.files.FolderNotices.EXTRA_FOLDERS, false) == true) { vm.openSettings("app"); return }
         if (intent?.getBooleanExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, false) == true) { vm.openHomePage("fichiers"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return
@@ -360,6 +368,8 @@ internal fun Root(vm: MainViewModel) {
     if (started) openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
     val shareTo by vm.shareToFriend.collectAsState()
     if (started) heldWhileLocked(shareTo.ifEmpty { null })?.let { fr.lillite.partage.ui.ShareToFriendDialog(vm, it) }
+    val shareAsk by vm.shareQuestions.ask.collectAsState()
+    if (started) heldWhileLocked(shareAsk) { it.places }?.let { fr.lillite.partage.ui.SharePrivacyDialog(it, vm.shareQuestions::answer, vm.shareQuestions::cancel) }
     val displayAsked by vm.defaultDisplayAsked.collectAsState()
     if (started && heldWhileLocked(displayAsked.takeIf { it }) != null) fr.lillite.partage.ui.DefaultDisplayDialog(vm)
     val webLink by vm.webLink.collectAsState()

@@ -377,7 +377,11 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearHistory() = work { hub.store.clear() }
+    fun clearHistory() = work {
+        if (!hub.store.clear()) viewModelScope.launch {
+            android.widget.Toast.makeText(app, appText(R.string.panne_flux_vider), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     // DG-18 à DG-21 : les flux prêts à l'emploi
     private val _recommended = MutableStateFlow<List<fr.lillite.partage.search.FluxRecommandes.Entry>>(emptyList())

@@ -3,6 +3,8 @@ package fr.lillite.partage.core.index
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.sql.BaseRepair
 import java.io.File
 
 /** RS-64: the reading side of [SqliteTorrentStore] (lookups and search), under the same lock as its writes. */
@@ -114,6 +116,12 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
         }
         return added
+    }
+
+    /** PN-6: a part of the damaged index [from], unless the user emptied the index meanwhile ([clear], same lock). */
+    private fun putBack(from: File, part: List<IndexedTorrent>): Int = synchronized(lock) {
+        check(from.exists()) { "index vidé" }
+        putAll(part.asSequence())
     }
 
     override fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long): Boolean = synchronized(lock) {
@@ -277,12 +285,14 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     }
 
     override fun clear() = synchronized(lock) {
-        transaction {
-            db.execSQL("DELETE FROM fts")
-            db.execSQL("DELETE FROM tri")
-            db.execSQL("DELETE FROM torrents")
+        val done = BaseRepair.empty(file) {
+            transaction {
+                db.execSQL("DELETE FROM fts")
+                db.execSQL("DELETE FROM tri")
+                db.execSQL("DELETE FROM torrents")
+            }
         }
-        count = 0
+        if (done) count = 0 else Journal.w("Index", "Index abîmé : vidé au prochain démarrage")
     }
 
     /**
@@ -320,10 +330,12 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
          */
         fun open(file: File): SqliteTorrentStore? = runCatching {
             file.parentFile?.mkdirs()
-            val db = BundledSQLiteDriver().open(file.path)
-            // A schema that cannot be made (damaged file): the connection is closed, not leaked.
-            runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
-        }.getOrNull()
+            BaseRepair.open(file) {
+                val db = BaseRepair.watched(file, BundledSQLiteDriver().open(file.path))
+                // A schema that cannot be made (damaged file): the connection is closed, not leaked.
+                runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
+            }.also { store -> IndexRescue.start(file, store::putBack) }
+        }.onFailure { Journal.w("Index", "Index local non ouvert : ${it.message}") }.getOrNull()
 
         /** RS-61, RS-63, RS-69: columns of the `torrents` table added after RS-64, with their type. */
         private val ADDED_COLUMNS = listOf(

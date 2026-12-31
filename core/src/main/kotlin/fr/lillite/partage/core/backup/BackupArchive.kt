@@ -4,6 +4,8 @@ import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.security.SecureRandom
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -22,7 +24,7 @@ import javax.crypto.spec.SecretKeySpec
  * File: « PPSAV1\n », salt (16), rounds (4, big-endian), IV (12), then the encrypted zip.
  */
 object BackupArchive {
-    private val MAGIC = "PPSAV1\n".toByteArray(Charsets.US_ASCII)
+    internal val MAGIC = "PPSAV1\n".toByteArray(Charsets.US_ASCII)
     const val ROUNDS = 310_000
 
     /** Refuses archives bigger than this (a backup holds settings and lists, not downloads). */
@@ -31,6 +33,7 @@ object BackupArchive {
 
     /** Magic, salt, rounds, nonce and tag: a file not longer than this holds nothing. */
     const val HEADER_BYTES = 7 + 16 + 4 + 12 + 16
+    internal const val SALT_BYTES = 16
 
     class WrongPassword(cause: Throwable? = null) : Exception(Texts.get("backup.wrongPassword"), cause)
     class NotABackup : Exception(Texts.get("backup.notBackup"))
@@ -39,27 +42,41 @@ object BackupArchive {
         ZipOutputStream(bo).use { z -> parts.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } }
     }.toByteArray()
 
-    fun unzip(bytes: ByteArray): Map<String, ByteArray> {
-        val out = LinkedHashMap<String, ByteArray>()
+    fun unzip(bytes: ByteArray): Map<String, ByteArray> = unzip(ByteArrayInputStream(bytes)).parts
+
+    /** The parts of a zip; those [big] accepts go to files made by [spool] instead of the memory. */
+    fun unzip(input: InputStream, big: (String) -> Boolean = { false }, spool: () -> File = { error("spool") }): BackupContent {
+        val parts = LinkedHashMap<String, ByteArray>()
+        val files = LinkedHashMap<String, File>()
+        val z = ZipInputStream(input)
         var total = 0L
-        ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+
+        // Names are keys, never paths: nothing in a backup can write outside its place.
+        fun next() = generateSequence { z.nextEntry }.firstOrNull { !it.isDirectory && !it.name.contains("..") && !it.name.startsWith("/") }?.name
+        try {
             while (true) {
-                val e = z.nextEntry ?: break
-                // Names are keys, never paths: nothing in a backup can write outside its place.
-                if (e.isDirectory || e.name.contains("..") || e.name.startsWith("/")) continue
-                // Counted while reading: a small archive can never inflate past the limit in memory.
-                val bo = ByteArrayOutputStream()
-                val buf = ByteArray(65536)
-                while (true) {
-                    val r = z.read(buf); if (r < 0) break
-                    total += r
-                    require(total <= MAX_BYTES) { Texts.get("backup.tooBig") }
-                    bo.write(buf, 0, r)
-                }
-                out[e.name] = bo.toByteArray()
+                val name = next() ?: break
+                if (big(name)) (files[name] ?: spool().also { files[name] = it }).outputStream().use { total = copy(z, it, total) }
+                else parts[name] = ByteArrayOutputStream().also { total = copy(z, it, total) }.toByteArray()
             }
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            files.values.forEach { it.delete() }
+            throw e
         }
-        return out
+        return BackupContent(parts, files)
+    }
+
+    /** Counted while reading: a small archive can never inflate past the limit. Returns the new total. */
+    private fun copy(z: InputStream, out: OutputStream, before: Long): Long {
+        var total = before
+        val buf = ByteArray(65536)
+        while (true) {
+            val r = z.read(buf)
+            if (r < 0) return total
+            total += r
+            require(total <= MAX_BYTES) { Texts.get("backup.tooBig") }
+            out.write(buf, 0, r)
+        }
     }
 
     fun encrypt(plain: ByteArray, password: CharArray, random: SecureRandom = SecureRandom(), rounds: Int = ROUNDS): ByteArray {
@@ -88,18 +105,14 @@ object BackupArchive {
     fun isBackup(file: ByteArray): Boolean =
         file.size > MAGIC.size + 16 + 4 + 12 + 16 && file.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)
 
-    fun write(parts: Map<String, ByteArray>, password: CharArray): ByteArray = encrypt(zip(parts), password)
-
-    fun read(file: ByteArray, password: CharArray): Map<String, ByteArray> = unzip(decrypt(file, password))
-
-    private fun key(password: CharArray, salt: ByteArray, rounds: Int): SecretKeySpec {
+    internal fun key(password: CharArray, salt: ByteArray, rounds: Int): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, rounds, 256)
         try {
             return SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
         } finally { spec.clearPassword() }
     }
 
-    private fun int(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
+    internal fun int(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 }
 
 /**

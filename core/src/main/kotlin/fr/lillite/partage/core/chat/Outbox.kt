@@ -1,6 +1,8 @@
 package fr.lillite.partage.core.chat
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.DamagedFiles
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
 /**
@@ -74,7 +76,9 @@ class Outbox(private val file: File, private val now: () -> Long = System::curre
     private fun load() {
         runCatching {
             if (!file.isFile) return
-            file.readLines().forEach { l ->
+            var read = 0
+            val lines = file.readLines().filter { it.isNotBlank() }
+            lines.forEach { l ->
                 val p = l.split('\t')
                 if (p.size < 9) return@forEach
                 val i = Item(
@@ -83,18 +87,17 @@ class Outbox(private val file: File, private val now: () -> Long = System::curre
                     created = p[7].toLongOrNull() ?: 0, tries = p[8].toIntOrNull() ?: 0, nextAt = 0,
                 )
                 items[i.id] = i
+                read++
             }
+            if (read < lines.size) DamagedFiles.copy(file)
         }.onFailure { Journal.w(TAG, "${file.name} illisible : ${it.message}") }
     }
 
     private fun save() {
         runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(items.values.joinToString("") {
+            file.writeTextAtomically(items.values.joinToString("") {
                 listOf(it.id, it.contact, it.host, it.port, TextEscape.esc(it.text), AttachmentText.encode(it.attachments), TextEscape.esc(it.room), it.created, it.tries).joinToString("\t") + "\n"
             })
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
         }.onFailure { Journal.w(TAG, "${file.name} non enregistré : ${it.message}") }
     }
 

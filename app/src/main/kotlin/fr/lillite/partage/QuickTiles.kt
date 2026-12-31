@@ -21,6 +21,7 @@ abstract class SettingTile : TileService() {
     override fun onStartListening() = render()
 
     override fun onClick() {
+        if (Rescue.active(this)) return
         app.prefs.update(::toggle)
         fr.lillite.partage.core.Journal.action("tuile $name")
         app.io.launch {

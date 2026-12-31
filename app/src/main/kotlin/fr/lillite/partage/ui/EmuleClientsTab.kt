@@ -75,6 +75,8 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     var editFriend by remember { mutableStateOf<Friend?>(null) }
     var friendFilter by rememberSaveable { mutableStateOf("") }
     val prefs by vm.settings.collectAsState()
+    // CF-78: the messages of this page wait behind their lock; the friends and the clients stay
+    val held = fr.lillite.partage.security.messagesHeld()
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -93,25 +95,26 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             }
         }
         item { SectionTitle(appText(R.string.em_emuleclientstab_messages)) }
-        if (chats.isEmpty()) item {
+        if (held) item { fr.lillite.partage.security.MessagesHeldCard() }
+        if (chats.isEmpty() && !held) item {
             Text(
                 appText(R.string.em_emuleclientstab_aucune_conversation_messages),
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
-        items(chats, key = { "c" + it.key }) { c ->
+        items(if (held) emptyList() else chats, key = { "c" + it.key }) { c ->
             Column(Modifier.fillMaxWidth().clickable { chatWith = c.key }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(c.name + if (c.unread > 0) appText(R.string.em_emuleclientstab_non, c.unread) else "", fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal)
                 c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else appText(R.string.em_emuleclientstab_toi)) + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
             }
             HorizontalDivider()
         }
-        item {
+        if (!held) item {
             Row(Modifier.fillMaxWidth().clickable { spamOpen = !spamOpen }, verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(appText(R.string.em_emuleclientstab_spam, spam.size) + if (spamOpen) "" else " ▸")
             }
         }
-        if (spamOpen) {
+        if (spamOpen && !held) {
             if (spam.isEmpty()) item {
                 Text(
                     appText(R.string.em_emuleclientstab_rien_ici_messages),
@@ -142,7 +145,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             FriendRow(vm, f, onChat = { newChat = f }, onEdit = { editFriend = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage(appText(R.string.em_emuledownloads_lien_ami_copie)) }
         }
         item { SectionTitle(appText(R.string.em_emuleclientstab_annuaire_partage)) }
-        item { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
+        item(key = "annuaire") { DirectoryCard(vm) { m -> newChat = Friend(m.pseudo, m.host, m.port, userHash = m.userHash) } }
         item {
             Row(Modifier.fillMaxWidth().clickable { metOpen = !metOpen }, verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(appText(R.string.em_emuleclientstab_clients_rencontres_connectes, met.size, met.count { it.connected }) + if (metOpen) "" else " ▸")
@@ -178,7 +181,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
 
     if (adding) AddFriendDialog(vm) { adding = false }
     chats.firstOrNull { it.key == chatWith }?.let { c ->
-        LaunchedEffect(c.key, c.messages.size) { vm.markRead(c.key) }
+        LaunchedEffect(c.key, c.messages.size, held) { if (!held) vm.markRead(c.key) }
         ChatDialog(
             c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
             conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
@@ -195,9 +198,15 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     }
     spamReply?.let { m ->
         // Its held messages are shown; answering moves them into a normal conversation.
-        val held = spam.filter { it.key == m.key }.sortedBy { it.time }.map { fr.lillite.partage.ed2k.ChatMessage(true, it.text, it.time) }
+        val heldMessages = spam.filter { it.key == m.key }.sortedBy { it.time }.map { fr.lillite.partage.ed2k.ChatMessage(true, it.text, it.time) }
         ChatDialog(
-            m.name, held, onSend = { vm.replyToSpam(m.key, it); spamReply = null; chatWith = m.key }, onForget = null,
+            m.name, heldMessages,
+            onSend = {
+                vm.replyToSpam(m.key, it)
+                spamReply = null
+                chatWith = m.key
+            },
+            onForget = null,
         ) { spamReply = null }
     }
     browse?.let { b -> RemoteFilesDialog(vm, b) { vm.clearRemoteFiles() } }
@@ -424,6 +433,9 @@ internal fun ChatDialog(
     conversation: fr.lillite.partage.ed2k.Conversation? = null, onCaptcha: ((String) -> Unit)? = null,
     onExpand: (() -> Unit)? = null, close: () -> Unit,
 ) {
+    // above the lock: what was typed comes back once unlocked
+    var text by rememberSaveable { mutableStateOf("") }
+    var answer by rememberSaveable { mutableStateOf("") }
     // CF-78: the small conversation window of the eMule tab waits behind the lock too
     val lockMode = fr.lillite.partage.security.LocalLockMode.current
     val lockedNow by fr.lillite.partage.security.LockState.locked.collectAsState()
@@ -431,8 +443,6 @@ internal fun ChatDialog(
         fr.lillite.partage.security.MessagesLockedDialog(close)
         return
     }
-    var text by rememberSaveable { mutableStateOf("") }
-    var answer by rememberSaveable { mutableStateOf("") }
     val captcha = conversation?.captcha
     val picture = remember(captcha) {
         captcha?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }

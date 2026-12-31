@@ -115,6 +115,12 @@ internal suspend fun readHealth(vm: MainViewModel, ctx: android.content.Context,
                 notificationsAllowed = runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() }.getOrNull(),
                 unseenCrashes = runCatching { vm.crashes.unseenStops() }.getOrDefault(0),
                 unseenErrors = runCatching { vm.crashes.unseen() - vm.crashes.unseenStops() }.getOrDefault(0),
+                backupOn = s.backupEveryDays > 0,
+                backup = fr.lillite.partage.automation.BackupNotices.state(ctx).value,
+                damaged = runCatching { fr.lillite.partage.core.files.DamagedFiles.recent(ctx.filesDir) }.getOrDefault(emptyList()),
+                folders = vm.engines.folderProblems.value.values.toList(),
+                internet = vm.internet.state.value,
+                exposed = fr.lillite.partage.files.ShareGuard.exposed(vm.engines.shareGuard.places.value).values.sumOf { it.found.count },
             ),
         )
     }

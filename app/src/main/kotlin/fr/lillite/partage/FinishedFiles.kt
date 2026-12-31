@@ -8,6 +8,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import android.provider.DocumentsContract
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.files.FailedCopies
 import java.io.File
 
 /** What happens to a finished file, and how a file is handed to another app. */
@@ -17,7 +18,36 @@ object FinishedFiles {
     /** Media scan, then a copy to the folder the user picked (Réglages › eMule › Téléchargements). */
     fun onFinished(context: Context, file: File, folderUri: String, categoryFolder: String?) {
         runCatching { MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null) }
-        if (folderUri.isBlank()) return
+        if (folderUri.isNotBlank()) copy(context, file, folderUri, categoryFolder)
+    }
+
+    @Volatile private var one: FailedCopies? = null
+
+    /** PN-13: the copies that failed, said on their files' lines. */
+    fun failedCopies(context: Context): FailedCopies =
+        one ?: synchronized(this) { one ?: FailedCopies(File(context.applicationContext.filesDir, "copies-a-refaire.json")).also { one = it } }
+
+    /** « Réessayer »: the copy again, to the folder chosen now; true when it is done (or no longer asked for). */
+    fun retryCopy(context: Context, path: String, folderUri: String): Boolean {
+        val failed = failedCopies(context).list.value[path] ?: return true
+        if (folderUri.isBlank() || failedCopies(context).deleted(File(path))) {
+            failedCopies(context).done(path)
+            return true
+        }
+        return copy(context, File(path), folderUri, failed.folder)
+    }
+
+    private fun copy(context: Context, file: File, folderUri: String, categoryFolder: String?): Boolean {
+        val copies = failedCopies(context)
+        if (!copies.begin(file.path)) return false
+        return try {
+            copyNow(context, file, folderUri, categoryFolder)
+        } finally {
+            copies.end(file.path)
+        }
+    }
+
+    private fun copyNow(context: Context, file: File, folderUri: String, categoryFolder: String?): Boolean =
         runCatching {
             val tree = Uri.parse(folderUri)
             var dirId = DocumentsContract.getTreeDocumentId(tree)
@@ -39,8 +69,11 @@ object FinishedFiles {
                 old = { name -> child(context, tree, dirId, name, folder = false)?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) } },
             )
             Journal.i(TAG, "Copié dans le dossier choisi : ${file.name}")
-        }.onFailure { Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}") }
-    }
+            failedCopies(context).done(file.path)
+        }.onFailure {
+            Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}")
+            failedCopies(context).failed(FailedCopies.One(file.path, categoryFolder, it.message.orEmpty()))
+        }.isSuccess
 
     /**
      * The copy gets its final name only once whole: a full storage or a killed app never leaves a

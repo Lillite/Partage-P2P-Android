@@ -139,6 +139,10 @@ private fun ExtensionCard(model: QbtPluginsModel) {
                 }
             }
             InstallProgress(install)
+            if (install is Updater.ExtensionState.Unchecked) {
+                UncheckedWarning()
+                TextButton(model::installUnchecked) { Text(stringResource(R.string.maj_installer_quand_meme)) }
+            }
         }
     }
 }
@@ -149,6 +153,7 @@ private fun InstallProgress(install: Updater.ExtensionState) {
         Updater.ExtensionState.Idle -> null
         Updater.ExtensionState.Searching -> stringResource(R.string.qbt_installation_recherche)
         is Updater.ExtensionState.Downloading -> stringResource(R.string.qbt_installation_telechargement, percent(install.done, install.total))
+        is Updater.ExtensionState.Unchecked -> null
         Updater.ExtensionState.Installing -> stringResource(R.string.qbt_installation_android)
         Updater.ExtensionState.Installed -> stringResource(R.string.qbt_installation_faite)
         is Updater.ExtensionState.Failed -> install.message

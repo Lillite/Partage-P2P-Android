@@ -230,6 +230,84 @@ public final class UdpObfuscation {
         b[off + 3] = (byte) (v >>> 24);
     }
 
+    /** eMule's server UDP obfuscation (EncryptedDatagramSocket): sync magic, and the key's direction byte. */
+    public static final int MAGIC_SYNC_SERVER = 0x13EF24D5;
+    private static final byte MAGIC_TO_SERVER = 0x6B;
+    private static final byte MAGIC_FROM_SERVER = (byte) 0xA5;
+
+    private static byte[] serverKey(int udpKey, byte direction, byte r1, byte r2) {
+        byte[] key = new byte[7];
+        putLe(key, 0, udpKey);
+        key[4] = direction;
+        key[5] = r1;
+        key[6] = r2;
+        return key;
+    }
+
+    /** Encrypts [plain] for a server that gave us [udpKey] (its status answer). Null without a key. */
+    public static byte[] encryptToServer(byte[] plain, int udpKey, java.util.Random rnd) {
+        return encryptServerWay(plain, udpKey, MAGIC_TO_SERVER, rnd);
+    }
+
+    /** What a server sends ([encryptToServer]'s other direction): for tests and simulated servers. */
+    public static byte[] encryptFromServer(byte[] plain, int udpKey, java.util.Random rnd) {
+        return encryptServerWay(plain, udpKey, MAGIC_FROM_SERVER, rnd);
+    }
+
+    private static byte[] encryptServerWay(byte[] plain, int udpKey, byte direction, java.util.Random rnd) {
+        if (udpKey == 0) return null;
+        try {
+            byte r1 = (byte) rnd.nextInt(256), r2 = (byte) rnd.nextInt(256);
+            Rc4 rc4 = Rc4.md5Keyed(serverKey(udpKey, direction, r1, r2));
+            byte[] out = new byte[HEADER + plain.length];
+            byte marker;
+            do {
+                marker = (byte) rnd.nextInt(256);
+            } while (marker == (byte) 0xE3 || !maybeEncrypted(marker));
+            out[0] = marker;
+            out[1] = r1;
+            out[2] = r2;
+            putLe(out, 3, MAGIC_SYNC_SERVER);
+            out[7] = 0; // no padding
+            System.arraycopy(plain, 0, out, HEADER, plain.length);
+            rc4.crypt(out, 3, out.length - 3);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Decrypts what a server sent us, keyed with [udpKey] (or the challenge of an obfuscated ping); null when it does not fit. */
+    public static byte[] decryptFromServer(byte[] in, int len, int udpKey) {
+        return decryptServerWay(in, len, udpKey, MAGIC_FROM_SERVER);
+    }
+
+    /** The server's side of [encryptToServer], for simulated servers. */
+    public static byte[] decryptToServer(byte[] in, int len, int udpKey) {
+        return decryptServerWay(in, len, udpKey, MAGIC_TO_SERVER);
+    }
+
+    private static byte[] decryptServerWay(byte[] in, int len, int udpKey, byte direction) {
+        if (udpKey == 0 || len <= HEADER || in[0] == (byte) 0xE3) return null;
+        try {
+            Rc4 rc4 = Rc4.md5Keyed(serverKey(udpKey, direction, in[1], in[2]));
+            byte[] head = new byte[5];
+            System.arraycopy(in, 3, head, 0, 5);
+            rc4.crypt(head, 0, 5);
+            if (getLe(head, 0) != MAGIC_SYNC_SERVER) return null;
+            int pad = head[4] & 0x0F;
+            int rest = len - HEADER;
+            if (rest <= pad) return null;
+            rc4.skip(pad);
+            byte[] out = new byte[rest - pad];
+            System.arraycopy(in, HEADER + pad, out, 0, out.length);
+            rc4.crypt(out, 0, out.length);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** Encrypts [plain] for a client whose user hash is [theirHash]; [ourIp] as they see us. */
     public static byte[] encryptClient(byte[] plain, byte[] theirHash, byte[] ourIp, java.util.Random rnd) {
         try {

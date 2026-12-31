@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.i18n.Texts
 
 /**
@@ -215,7 +216,7 @@ class PortRegistry(
         // the box is watched only when a port of ours, or one a network opens first, may need it
         // (eMule watches its box itself)
         val watch = mine.isNotEmpty() || owners.values.any { o -> o.decls.any { it.ipv4 && it.opener == Opener.OWNER_THEN_REGISTRY } }
-        val checkDue = watch && now - lastCheck >= checkEveryMs
+        val checkDue = watch && Due.passed(lastCheck, checkEveryMs, now)
         if (boxRestarted || (checkDue && check(now))) restarted(wanted)
         for ((k, d) in wanted) if (due(mine[k], openedAt[k], failed[k]?.second, now)) open(k, d, mine[k], now)
     }

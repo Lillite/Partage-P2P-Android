@@ -78,7 +78,12 @@ object PrivateStore {
      * Puts [f], which could not be opened, aside under a name of its own (« .illisible-<time> »): what is
      * written next never replaces it, and a second failure never overwrites the first.
      */
-    fun keepUnreadable(f: File): Boolean = !f.isFile || f.renameTo(asideOf(f))
+    fun keepUnreadable(f: File): Boolean {
+        if (!f.isFile) return true
+        val aside = asideOf(f)
+        // dated of today: the user is told of it for a while (DamagedFiles)
+        return f.renameTo(aside).also { if (it) aside.setLastModified(System.currentTimeMillis()) }
+    }
 
     /** One lock per file: two writers never share the temporary file nor publish half a file. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
@@ -102,7 +107,8 @@ object PrivateStore {
         }
     }
 
-    private fun sealed(plain: ByteArray): ByteArray = sealer?.takeIf { sealWrites }?.let { MAGIC + it.seal(plain) } ?: plain
+    /** [plain] as it is written on disk. */
+    fun sealed(plain: ByteArray): ByteArray = sealer?.takeIf { sealWrites }?.let { MAGIC + it.seal(plain) } ?: plain
 
     /** Written aside, flushed to the disk, then swapped: neither a kill nor a power cut leaves half a file. */
     fun writeBytes(f: File, plain: ByteArray) {

@@ -261,7 +261,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                                         },
                                         appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
                                     ),
-                            ) { DownloadRow(d, categories) }
+                            ) { DownloadRow(d, categories, vm) }
                         }
                         HorizontalDivider()
                     }
@@ -294,7 +294,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
 }
 
 @Composable
-private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
+private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>, vm: MainViewModel) {
     Column(Modifier.fillMaxWidth().rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             categories.firstOrNull { it.id == d.category && it.id != 0 }?.let { c ->
@@ -306,6 +306,7 @@ private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
         if (!d.finished && d.parts.isNotEmpty()) PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(8.dp).padding(top = 4.dp))
         Text(rowLine(d), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         d.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (d.finished) d.path?.let { FailedCopyLine(vm, it) }
     }
 }
 
@@ -796,6 +797,10 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
                 Text(appText(R.string.em_emuledownloads_sources_connectees_envoient, sources.size, sources.count { it.connected }, sources.count { it.downRate > 0 }), fontWeight = FontWeight.SemiBold)
                 val byOrigin = fr.lillite.partage.ed2k.SourceOrigin.entries.map { o -> o to sources.count { o in it.origins } }.filter { it.second > 0 }
                 if (byOrigin.isNotEmpty()) Text(appText(R.string.em_emuledownloads_origine) + byOrigin.joinToString(" · ") { "${it.first.label} ${it.second}" }, style = MaterialTheme.typography.bodySmall)
+                // BD-13: what each origin brings, and what only it brought
+                fr.lillite.partage.ed2k.SourceTally.of(sources).forEach { o ->
+                    Text(appText(R.string.origine_personnes, o.origin.label, o.found, o.reached, o.alone), style = MaterialTheme.typography.bodySmall)
+                }
                 sx?.let { s ->
                     Text(
                         appText(R.string.em_emuledownloads_echange_sources_toute, s.requestsSent, s.sourcesReceived, s.requestsReceived, s.sourcesSent),

@@ -54,9 +54,11 @@ import androidx.core.net.toUri
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.RemoteDevice
+import fr.lillite.partage.automation.BackupNotices
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.automation.ExternalCommands
 import fr.lillite.partage.automation.Handovers
+import fr.lillite.partage.automation.Restores
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.automation.AutoRule
@@ -67,6 +69,7 @@ import fr.lillite.partage.core.backup.BackupRotation
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -158,10 +161,12 @@ fun FullBackupScreen(vm: MainViewModel) {
     var note by remember { mutableStateOf<String?>(null) }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
     var restorePass by remember { mutableStateOf("") }
-    var readParts by remember { mutableStateOf<Map<String, ByteArray>?>(null) }
+    var readParts by remember { mutableStateOf<fr.lillite.partage.core.backup.BackupContent?>(null) }
     var schedPass by remember { mutableStateOf("") }
     var hasSchedPass by remember { mutableStateOf(Backups.hasSchedulePassword(ctx)) }
-    val lastError by Backups.lastError.collectAsState()
+    val state by BackupNotices.state(ctx).collectAsState()
+    // the opened backup holds files: gone with the page
+    DisposableEffect(Unit) { onDispose { readParts?.close() } }
 
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -170,7 +175,9 @@ fun FullBackupScreen(vm: MainViewModel) {
         scope.launch {
             note = withContext(Dispatchers.IO) {
                 runCatching { Backups.exportTo(ctx, vm.engines, vm.settingsStore, uri, pw) }
-                    .fold({ appText(R.string.auto_ecran_sauvegarde_ecrite_garde) }, { appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) })
+                    .fold({ missing ->
+                        if (missing.isEmpty()) appText(R.string.auto_ecran_sauvegarde_ecrite_garde) else appText(R.string.prot_secours_sauvegarde_partielle, Backups.lacks(missing))
+                    }, { appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) })
             }
             pw.fill(' '); busy = false
         }
@@ -197,6 +204,10 @@ fun FullBackupScreen(vm: MainViewModel) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
+        if (state.missing.isNotEmpty()) {
+            ASmall(appText(R.string.panne_restauration_partielle) + "\n" + BackupNotices.missingText(state.missing))
+            TextButton({ scope.launch(Dispatchers.IO) { BackupNotices.missingSeen(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.panne_restauration_vu)) }
+        }
 
         HorizontalDivider(Modifier.padding(top = 8.dp))
         ATitle(appText(R.string.auto_ecran_sauvegarde_automatique))
@@ -238,14 +249,14 @@ fun FullBackupScreen(vm: MainViewModel) {
                 busy = true
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { Backups.runIfDue(ctx, vm.engines, vm.settingsStore, force = true) }
-                    note = if (ok) appText(R.string.auto_ecran_sauvegarde_ecrite_dossier) else appText(R.string.auto_ecran_echec) + (Backups.lastError.value ?: appText(R.string.auto_ecran_erreur))
+                    note = if (ok) appText(R.string.auto_ecran_sauvegarde_ecrite_dossier) else appText(R.string.auto_ecran_echec) + (BackupNotices.state(ctx).value.error ?: appText(R.string.auto_ecran_erreur))
                     busy = false
                 }
             }, enabled = !busy && hasSchedPass && s.backupFolder.isNotBlank()) { Text(appText(R.string.auto_ecran_sauvegarder_maintenant)) }
         }
         ASmall(
             (if (s.lastBackupAt > 0) appText(R.string.auto_ecran_derniere_sauvegarde) + dateTime(s.lastBackupAt) else appText(R.string.auto_ecran_aucune_sauvegarde_automatique)) +
-                (lastError?.let { appText(R.string.auto_ecran_derniere_erreur, it) } ?: ""),
+                (state.error?.let { appText(R.string.auto_ecran_derniere_erreur, it) } ?: ""),
         )
     }
 
@@ -259,8 +270,9 @@ fun FullBackupScreen(vm: MainViewModel) {
                     val pw = restorePass.toCharArray()
                     restoreUri = null; busy = true
                     scope.launch {
-                        withContext(Dispatchers.IO) { runCatching { Backups.readFrom(ctx, uri, pw) } }
-                            .onSuccess { readParts = it }.onFailure { note = appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) }
+                        // the page left meanwhile: its files go at once
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { Backups.readFrom(ctx, uri, pw) } }
+                            .onSuccess { if (scope.isActive) readParts = it else it.close() }.onFailure { note = appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) }
                         pw.fill(' '); busy = false
                     }
                 }, enabled = restorePass.isNotEmpty()) { Text(appText(R.string.outils_ecran_ouvrir)) }
@@ -270,20 +282,26 @@ fun FullBackupScreen(vm: MainViewModel) {
     }
     readParts?.let { parts ->
         AlertDialog(
-            onDismissRequest = { readParts = null },
+            onDismissRequest = { parts.close(); readParts = null },
             title = { Text(appText(R.string.auto_ecran_restaurer_cette_sauvegarde)) },
             text = { Text(appText(R.string.auto_ecran_restaurer_explication, Backups.summary(parts))) },
             confirmButton = {
                 TextButton({
-                    readParts = null; busy = true
+                    readParts = null
+                    busy = true
                     scope.launch {
-                        // Restarted even after a partial failure: the networks are stopped and this run's stores are frozen.
-                        withContext(Dispatchers.IO) { runCatching { Backups.restore(ctx, vm.engines, vm.settingsStore, parts) } }
-                        withContext(Dispatchers.IO) { Backups.restart(ctx) }
+                        // PN-3: a failure leaves everything as it was, and the app goes on;
+                        // once begun it goes to its end, the page left or not
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                            runCatching { parts.use { Restores.prepare(ctx, vm.engines, vm.settingsStore, it) } }
+                                .onSuccess { withContext(Dispatchers.IO) { Backups.restart(ctx) } }
+                                .onFailure { note = appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) }
+                        }
+                        busy = false
                     }
                 }) { Text(appText(R.string.fichiers_ecran_restaurer)) }
             },
-            dismissButton = { TextButton({ readParts = null }) { Text(appText(R.string.outils_ecran_annuler)) } },
+            dismissButton = { TextButton({ parts.close(); readParts = null }) { Text(appText(R.string.outils_ecran_annuler)) } },
         )
     }
 }
@@ -720,7 +738,7 @@ fun ExternalCommandScreen(vm: MainViewModel) {
             scope.launch {
                 // turned on only once its code is written: without one every command is refused
                 vm.saving {
-                    if (v && ExternalCommands.code(ctx) == null) ExternalCommands.newCode(ctx)
+                    if (v && !ExternalCommands.hasCode(ctx)) ExternalCommands.newCode(ctx)
                     ExternalCommands.setEnabled(ctx, v)
                     vm.update { it.copy(externalCommands = v) }
                 }

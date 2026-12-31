@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Category
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
@@ -110,10 +111,10 @@ class Wishes(private val context: Context, dir: File) {
         val now = System.currentTimeMillis()
         val every = hours.coerceIn(1, 168) * 3_600_000L
         val taken = ArrayList<String>()
-        while (recent.isNotEmpty() && now - recent.first() > 3_600_000L) recent.removeFirst()
+        while (recent.isNotEmpty() && Due.passed(recent.first(), 3_600_000L, now)) recent.removeFirst()
         fun spend(): Boolean = (recent.size < perHour).also { if (it) recent.addLast(System.currentTimeMillis()) }
 
-        for (w in _wishes.value.filter { it.enabled && !it.done && (force || now - it.lastCheck >= every) }.sortedBy { it.lastCheck }) {
+        for (w in _wishes.value.filter { it.enabled && !it.done && (force || Due.passed(it.lastCheck, every, now)) }.sortedBy { it.lastCheck }) {
             if (!spend()) return taken
             val q = SearchQuery(w.text, runCatching { Category.valueOf(w.category) }.getOrDefault(Category.ALL))
             // an error never stops the others, and the wish waits its usual time before the next try
@@ -132,7 +133,7 @@ class Wishes(private val context: Context, dir: File) {
 
         for (s in _shows.value.filter { it.enabled }) {
             var show = s
-            if (force || now - show.lastCalendar >= CALENDAR_MS) {
+            if (force || Due.passed(show.lastCalendar, CALENDAR_MS, now)) {
                 runCatching { episodes(show.tvmaze) }.onSuccess { eps ->
                     show = show.copy(lastCalendar = now, episodes = eps.map { FollowedShow.Ep(it.season, it.number, it.name, it.airedAt) })
                     val snapshot = show
@@ -146,7 +147,7 @@ class Wishes(private val context: Context, dir: File) {
                     changeShows { l -> l.map { e -> if (e.tvmaze == s.tvmaze) e.copy(lastCalendar = retry) else e } }
                 }
             }
-            if (!force && now - show.lastCheck < every) continue
+            if (!force && !Due.passed(show.lastCheck, every, now)) continue
             // The least recently searched first: an episode never found does not hold back the next ones.
             val due = show.due(now, AIR_DELAY_MS).sortedBy { show.tried[Series.code(it.season, it.number)] ?: 0L }
             var complete = true

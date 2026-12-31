@@ -284,7 +284,19 @@ class PannesBitTorrentTest {
         assertEquals("pause lost", TransferState.PAUSED, row(stopped)?.state)
     }
 
-    /** After a crash everything comes back paused, a torrent whose card comes later too. */
+    /** PN-22: written while the session goes on; the next start after a cut finds the torrent as it was. */
+    @Test fun everythingIsWrittenWhileTheSessionGoesOn() {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor { row(id)?.state == TransferState.SEEDING })
+        assertTrue(engine!!.saveNow(5_000))
+        assertTrue("session stopped", engine!!.status.value.running)
+        engine!!.abandonLikeACrash()
+        start()
+        assertTrue("not there", waitFor { row(id)?.state == TransferState.SEEDING })
+    }
+
+    /** After a second close crash everything comes back paused, a torrent whose card comes later too. */
     @Test fun aSafeStartHoldsTheTorrentsOfAMissingCardToo() {
         val card = Card()
         start()
@@ -530,5 +542,25 @@ class PannesBitTorrentTest {
             .map { n -> if (n == 0) f else File(f.parentFile, f.nameWithoutExtension + " ($n)." + f.extension) }.first { !it.exists() && !taken(it) }
         val names = MovedTorrents.names(MovedTorrents.attach(resumeOf(id).readBytes(), emptyMap(), ::free))
         assertEquals(setOf("pack/a (1).bin", "pack/a (2).bin"), names.toSet())
+    }
+
+    /** PN-16: an older backup changes nothing of what this phone says of its own torrents. */
+    @Test fun anOldBackupKeepsWhatThisPhoneSaysOfItsTorrents() {
+        val mine = File.createTempFile("meta", null)
+        mine.writeText("""{"a":{"completedAt":5},"gone":{"category":"x"}}""")
+        val saved = """{"a":{"completedAt":0},"b":{"category":"films"}}""".toByteArray()
+        assertEquals("""{"b":{"category":"films"},"a":{"completedAt":5}}""", String(MovedTorrents.keepOwn("meta.json", saved, mine, setOf("a"))))
+        mine.writeText("a")
+        assertEquals("b\na", String(MovedTorrents.keepOwn("suspendus-espace.txt", "b\nc".toByteArray(), mine, setOf("a", "c"))))
+        assertEquals("illisible", String(MovedTorrents.keepOwn("meta.json", "illisible".toByteArray(), mine, setOf("a"))))
+        mine.delete()
+    }
+
+    /** PN-8 : les totaux abîmés sont gardés à côté avant que la session n'écrive les siens. */
+    @Test fun damagedTotalsAreKeptAside() {
+        data.mkdirs()
+        File(data, "stats.json").writeText("{\"allTimeDownload\":12")
+        start()
+        assertEquals("{\"allTimeDownload\":12", data.listFiles().orEmpty().single { it.name.startsWith("stats.json.illisible-") }.readText())
     }
 }

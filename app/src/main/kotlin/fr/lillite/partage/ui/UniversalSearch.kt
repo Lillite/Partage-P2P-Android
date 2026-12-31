@@ -156,12 +156,18 @@ fun UniversalSearch(
         foundElsewhere = if (limited != null && found.isEmpty()) merged(quickFind(index, typed, groups, PER_GROUP), slow) else emptyList()
         searching = false
     }
-    val shown by produceState(emptyList<Shown>(), found, settings, net, messagesLocked) {
+    val shownNow by produceState(emptyList<Shown>(), found, settings, net, messagesLocked) {
         value = withContext(Dispatchers.Default) { withValues(vm, found, settings, net, messagesLocked) }
     }
-    val elsewhere by produceState(emptyList<Shown>(), foundElsewhere, settings, net, messagesLocked) {
+    val elsewhereNow by produceState(emptyList<Shown>(), foundElsewhere, settings, net, messagesLocked) {
         value = withContext(Dispatchers.Default) { withValues(vm, foundElsewhere, settings, net, messagesLocked) }
     }
+
+    // just locked: the lines already there lose their messages at once, before the new search ends
+    fun withoutMessages(lines: List<Shown>) =
+        lines.filterNot { it.entry.id.startsWith("msg:") }.map { if (it.entry.id.startsWith("conv:")) it.copy(now = null) else it }
+    val shown = if (messagesLocked) withoutMessages(shownNow) else shownNow
+    val elsewhere = if (messagesLocked) withoutMessages(elsewhereNow) else elsewhereNow
 
     fun go(e: FindEntry) {
         vm.addFindRecent(typed)
