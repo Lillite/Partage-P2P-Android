@@ -1057,6 +1057,7 @@ public class PeerConnection extends Connection {
 
         // calculate statistics
         super.secondTick(tickIntervalMS);
+        if (!downloadQueue.isEmpty()) busyRate = statistics().downloadPayloadRate();
 
         // check timeout on connection; an upload in progress counts as activity, and a
         // queued client waits for our answer, so the upload handler's own timers rule then
@@ -1073,7 +1074,7 @@ public class PeerConnection extends Connection {
             } else {
                 close(ErrorCode.QUEUE_RANKING);
             }
-        } else if (idleSince != 0) {
+        } else if (idleSince != 0 && !transferringData) {
             // silent because we ask nothing: not a failure of the source
             requestBlocks();
         } else if (!keepAlive && closeAt == 0 && Time.currentTime() - lastActivity > session.settings.peerConnectionTimeout*1000) {
@@ -1967,6 +1968,16 @@ public class PeerConnection extends Connection {
         return null;
     }
 
+    private final long openedAt = Time.currentTime();
+    /** Its rate while it had blocks to send: once idle, the measured one falls to nothing. */
+    private long busyRate = 0;
+
+    /** Bytes per second this source gives when it is asked for something. */
+    long usualRate() { return Math.max(busyRate, downloadQueue.isEmpty() ? 0 : statistics().downloadPayloadRate()); }
+
+    /** How long it has had nothing to send us (0: it is busy). */
+    long idleFor() { return idleSince == 0 ? 0 : Time.currentTime() - idleSince; }
+
     /** When this source began to send in this turn (0: not yet). */
     private long servedSince = 0;
     /** Since when it has nothing to send us, while the file still lacks parts it has (0: it is busy). */
@@ -2035,12 +2046,10 @@ public class PeerConnection extends Connection {
             if (idleSince == 0) idleSince = now;
             boolean useless = !picker.hasNeededPieces(remotePieces);
             if (!useless && now - idleSince < IDLE_KEPT) return;
-            // called again within ten seconds before, again and again: eMule bans for asking a file so often
-            Peer peer = transfer.listedPeer(this);
-            if (peer != null) {
-                if (useless && peer.noNeededSince == 0) peer.noNeededSince = now;
-                peer.setNextConnection(now + (useless ? QueuedSources.reaskAfter() : QueuedSources.MIN_REQUEST));
-            }
+            // called again within ten seconds before, again and again: eMule bans for asking a file so often.
+            // It was asked when this connection opened. (Useless: the next file status decides, AICH may need it.)
+            Peer peer = useless ? null : transfer.listedPeer(this);
+            if (peer != null) peer.setNextConnection(Math.max(now, openedAt + QueuedSources.MIN_REQUEST));
             close(ErrorCode.NO_ERROR);
         }
     }
@@ -2055,7 +2064,7 @@ public class PeerConnection extends Connection {
     private long receivedUpTo(final PendingBlock pb) {
         if (pb.dataLeft.empty()) return pb.end;
         long upTo = pb.dataLeft.get(0).left;
-        if (transferringData && recvReq != null && PieceBlock.mkBlock(recvReq).equals(pb.block)) {
+        if (transferringData && !skipping && recvReq != null && PieceBlock.mkBlock(recvReq).equals(pb.block)) {
             long begin = recvReq.range().left;
             if (begin <= upTo) upTo = Math.max(upTo, begin + recvPos);
         }

@@ -310,6 +310,19 @@ class VitesseEmuleTest {
         assertEquals("seule la fin du bloc est demandée", 100_000, rest.first)
     }
 
+    @Test fun e21AnIdleSourceTakesOverFromAMuchSlowerOne() {
+        val f = FichierInvente(8 * BLOCK)
+        // 10 Kio/s : une minute pour ses trois blocs, sans jamais se taire
+        val slow = source(f, 1) { l, r -> r.forEach { l.plain(it, rate = 10 * 1024) } }
+        val e = engine()
+        add(e, f, slow)
+        waitFor("trois blocs chez la source lente", 20_000) { slow.asked.size == 3 }
+        val better = source(f, 2) { l, r -> r.forEach { l.plain(it, rate = 200 * 1024) } }
+        e.addSources(f.hex, listOf("${better.host}:${better.port}"))
+        waitForTheFile(e, f, 30_000)
+        assertEquals("gardée jusqu'au bout", 1, better.connections)
+    }
+
     @Test fun e21AnIdleSourceThatQueuesUsIsAskedNothing() {
         val f = FichierInvente(4 * BLOCK)
         val mute = source(f, 1) { _, _ -> }

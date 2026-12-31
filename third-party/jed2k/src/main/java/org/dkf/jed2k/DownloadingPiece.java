@@ -22,6 +22,8 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
     /** A source that sent nothing for that long may be replaced for the blocks it holds. */
     public static final long SILENT = Time.seconds(8);
     private static final long JUST_ASKED = Time.seconds(1);
+    /** A source idle for that long takes over from one half as fast: no faster one came for those blocks. */
+    private static final long LEFT_IDLE = Time.seconds(5);
 
     public class Block {
         private BlockState   state  = BlockState.STATE_NONE;
@@ -63,17 +65,22 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
 
         /**
          * VT-E3, VT-E21: may a source of speed [other] be asked for it too, at the end of the file?
-         * Yes when it is faster than the one that has it (its speed now, not the one it had when asked,
-         * always slow for a source that starts), or when that one is silent.
+         * Yes when it is of a faster class than the one that has it (its speed now, not the one noted when
+         * asked, always slow for a source that starts), or when that one is silent. A block has two sources
+         * at most: given at once to any source twice as fast, it was closed to the really fast ones, and
+         * 50 mixed sources fell from 9.1 to 5.5 MiB/s. Such a source takes over once it has waited a little.
          */
-        boolean worthAskingAgain(PeerConnection.PeerSpeed other) {
+        boolean worthAskingAgain(Peer by, PeerConnection.PeerSpeed other) {
             PeerConnection c = holder();
             // it left without giving the block back: nobody else is going to
             if (c == null) return true;
             long since = Time.currentTime() - askedAt;
             if (since > SILENT && c.getMillisecondSinceLastReceive() > SILENT) return true;
             // asked just now: its speed says nothing yet
-            return since >= JUST_ASKED && c.speed().compareTo(other) < 0;
+            if (since < JUST_ASKED) return false;
+            if (c.speed().compareTo(other) < 0) return true;
+            PeerConnection asker = by.getConnection();
+            return asker != null && since >= LEFT_IDLE && asker.idleFor() >= LEFT_IDLE && asker.usualRate() > 2 * c.usualRate();
         }
 
         public final boolean isRequested() {    return state == BlockState.STATE_REQUESTED; }
@@ -262,7 +269,7 @@ public class DownloadingPiece implements Iterable<DownloadingPiece.Block> {
             }
 
             if (endGame && blocks[i].isRequested()) {
-                if (blocks[i].getDownloadersCount() < 2 && !blocks[i].isAskedTo(peer) && blocks[i].worthAskingAgain(speed)) {
+                if (blocks[i].getDownloadersCount() < 2 && !blocks[i].isAskedTo(peer) && blocks[i].worthAskingAgain(peer, speed)) {
                     blocks[i].request(peer, speed);
                     rq.add(new PieceBlock(pieceIndex, i));
                     ++res;
