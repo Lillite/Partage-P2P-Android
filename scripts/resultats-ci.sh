@@ -26,7 +26,7 @@ gh api "repos/$depot/commits/$sha/check-runs?per_page=100" \
                 --jq '.[] | "    [\(.annotation_level)] \(.path):\(.start_line) \(.title // "") : \(.message | split("\n")[0])"' || true
         fi
         if [[ "$conclusion" == "failure" ]]; then
-            gh api "repos/$depot/actions/jobs/$id/logs" 2>/dev/null |
+            "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/../.github/scripts/journal-job.sh" "$depot" "$id" 2>/dev/null |
                 grep -E '##\[error\]|FAILED|What went wrong|Exception|AssertionError|^e: ' | sed 's/^[^ ]* /    /' | head -25 || true
         fi
     done

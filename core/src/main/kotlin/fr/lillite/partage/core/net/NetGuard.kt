@@ -3,6 +3,7 @@ package fr.lillite.partage.core.net
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import java.util.Collections
 import java.util.WeakHashMap
@@ -24,6 +25,20 @@ object NetGuard {
 
     /** The last ones, kept for sure: whoever reads an answer may keep its stream only. */
     private val recent = ArrayDeque<HttpURLConnection>()
+
+    /** Plain sockets under way, closed by [cut] too. */
+    private val sockets: MutableSet<Socket> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+
+    /** Runs [use] with [s], which [cut] closes; refused while everything is held. */
+    fun <T> through(s: Socket, use: () -> T): T {
+        sockets += s
+        try {
+            check() // asked once cut() knows it
+            return use()
+        } finally {
+            sockets -= s
+        }
+    }
 
     fun why(): String? = blocked?.invoke()
 
@@ -52,6 +67,7 @@ object NetGuard {
             recent.clear()
             live.toList().also { live.clear() }
         }
+        synchronized(sockets) { sockets.toList() }.forEach { s -> runCatching { s.close() } }
         now.forEach { c -> Thread({ end(c) }, "coupure").apply { isDaemon = true }.start() }
         return now.size
     }

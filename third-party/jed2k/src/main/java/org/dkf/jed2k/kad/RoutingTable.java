@@ -16,9 +16,17 @@ import java.util.*;
  */
 public class RoutingTable {
 
-    private static final boolean RESTRICT_ROUTING_IPS = false;
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(RoutingTable.class);
     private static int MAX_FAIL_COUNT = 20;
+    /** ED-84: eMule's KBASE and KK (kademlia/Defines.h). */
+    static final int FULL_LEVELS = 4;
+    static final int CLOSE_ZONES = 5;
+    /** ED-87: between two lookups that explore new zones, and between two that refresh known ones. */
+    static final long EXPLORE_GAP = Time.seconds(10);
+    static final long REFRESH_GAP = Time.seconds(45);
+    /** ED-88: a contact silent this long is greeted; the same one again after CHECK_AGAIN at the earliest. */
+    static final long CHECK_AFTER = Time.minutes(90);
+    static final long CHECK_AGAIN = Time.minutes(10);
 
     public static class RoutingTableBucket {
 
@@ -31,7 +39,32 @@ public class RoutingTable {
         @SerializedName("LastActive")
         private long lastActive = Time.currentTime();
 
+        /** ED-84: this zone holds the contacts whose distance to us starts with the [level] bits of [zone]. */
+        @SerializedName("Level")
+        private final int level;
+
+        @SerializedName("Zone")
+        private final long zone;
+
+        /** ED-87: a lookup was already made in this zone. */
+        @SerializedName("Explored")
+        private boolean explored = false;
+
         public RoutingTableBucket() {
+            this(0, 0);
+        }
+
+        RoutingTableBucket(int level, long zone) {
+            this.level = level;
+            this.zone = zone;
+        }
+
+        public int getLevel() {
+            return this.level;
+        }
+
+        public long getZone() {
+            return this.zone;
         }
 
         void removeEntry(final NodeEntry e) {
@@ -174,40 +207,77 @@ public class RoutingTable {
         return Pair.make(nodes, replacements);
     }
 
-    public int numGlobalNodes() {
-        int deepestBucket = 0;
-        int deepestSize = 0;
-        for (final RoutingTableBucket node: buckets) {
-            deepestSize = node.getLiveNodes().size(); // + i->replacements.size();
-            if (deepestSize < bucketSize) break;
-            // this bucket is full
-            ++deepestBucket;
-        }
-
-        if (deepestBucket == 0) return 1 + deepestSize;
-
-        if (deepestSize < bucketSize / 2) return (1 << deepestBucket) * bucketSize;
-        else return (2 << deepestBucket) * deepestSize;
+    /** Nodes in the whole network, estimated from how full the zone closest to us is. */
+    public long numGlobalNodes() {
+        if (buckets.isEmpty()) return 1;
+        final RoutingTableBucket closest = buckets.get(buckets.size() - 1);
+        return Math.max(1, closest.getLiveNodes().size()) * (1L << Math.min(closest.getLevel(), 40));
     }
 
     public void touchBucket(final KadId target) {
         buckets.get(findBucket(target)).setLastActive(Time.currentTime());
     }
 
+    /**
+     * The zone of [id]. Zones are kept from the farthest to the closest to us, and always cover the
+     * whole space without overlap.
+     */
     public int findBucket(final KadId id) {
-
-        int numBuckets = buckets.size();
-        if (numBuckets == 0) {
-            buckets.add(new RoutingTableBucket());
-            // add 160 seconds to prioritize higher buckets (i.e. buckets closer to us)
-            buckets.get(buckets.size() - 1).setLastActive(Time.currentTime() + Time.seconds(160));
-            ++numBuckets;
+        if (buckets.isEmpty()) buckets.add(new RoutingTableBucket());
+        final KadId distance = KadId.distance(self, id);
+        for (int i = 0; i < buckets.size(); ++i) {
+            final RoutingTableBucket b = buckets.get(i);
+            if (topBits(distance, b.level) == b.zone) return i;
         }
+        throw new IllegalStateException("no zone for " + id);
+    }
 
-        int bucketIndex = Math.min(KadId.TOTAL_BITS - 1 - KadId.distanceExp(self, id), numBuckets - 1);
-        assert (bucketIndex < buckets.size());
-        assert (bucketIndex >= 0);
-        return bucketIndex;
+    /** The first [bits] bits of [distance]; Long.MAX_VALUE when they do not fit (never a zone's number). */
+    static long topBits(final KadId distance, int bits) {
+        long v = 0;
+        for (int i = 0; i < bits; ++i) {
+            if (v >= 1L << 61) return Long.MAX_VALUE;
+            v = (v << 1) | ((distance.at(i / 8) >> (7 - i % 8)) & 1);
+        }
+        return v;
+    }
+
+    /** ED-84, eMule's CRoutingZone::CanSplit: every zone down to level 4, then the five closest to us at each level. */
+    private boolean canSplit(final RoutingTableBucket b) {
+        return b.level < KadId.TOTAL_BITS - 1 && (b.level < FULL_LEVELS || b.zone < CLOSE_ZONES);
+    }
+
+    /** Cuts a full zone in two: the half away from us takes its place, the half closer to us follows it. */
+    private void split(int index) {
+        final RoutingTableBucket old = buckets.get(index);
+        final RoutingTableBucket far = new RoutingTableBucket(old.level + 1, old.zone * 2 + 1);
+        final RoutingTableBucket near = new RoutingTableBucket(old.level + 1, old.zone * 2);
+        far.setLastActive(old.getLastActive());
+        near.setLastActive(old.getLastActive());
+        for (final NodeEntry e : old.getLiveNodes()) half(e, far, near).getLiveNodes().add(e);
+        for (final NodeEntry e : old.getReplacements()) {
+            final RoutingTableBucket b = half(e, far, near);
+            // a zone that is no longer full takes its reserve in
+            if (b.getLiveNodes().size() < bucketSize) b.getLiveNodes().add(e); else b.getReplacements().add(e);
+        }
+        buckets.set(index, far);
+        buckets.add(index + 1, near);
+    }
+
+    private RoutingTableBucket half(final NodeEntry e, final RoutingTableBucket far, final RoutingTableBucket near) {
+        return topBits(KadId.distance(self, e.getId()), far.level) == far.zone ? far : near;
+    }
+
+    /** A random ID in the zone [b]. */
+    KadId randomIn(final RoutingTableBucket b) {
+        final KadId d = new KadId(KadId.random(false));
+        for (int i = 0; i < b.level; ++i) {
+            final int mask = 0x80 >> (i % 8);
+            final int shift = b.level - 1 - i;
+            final boolean one = shift < 63 && ((b.zone >> shift) & 1) != 0;
+            d.set(i / 8, (byte) (one ? d.at(i / 8) | mask : d.at(i / 8) & ~mask));
+        }
+        return KadId.distance(self, d);
     }
 
     KadId needRefresh() {
@@ -220,41 +290,47 @@ public class RoutingTable {
             return self;
         }
 
-        if (buckets.isEmpty()) return null;
-
-        RoutingTableBucket bucket = Collections.min(buckets, new Comparator<RoutingTableBucket>() {
-            @Override
-            public int compare(RoutingTableBucket lhs, RoutingTableBucket rhs) {
-                // add the number of nodes to prioritize buckets with few nodes in them
-                long diff = lhs.getLastActive() + Time.seconds(lhs.getLiveNodes().size() * 5) -
-                        (rhs.getLastActive() + Time.seconds(rhs.getLiveNodes().size() * 5));
-                if (diff < 0) return -1;
-                if (diff > 0) return 1;
-                return 0;
+        // ED-87, eMule's CRoutingZone timers: a zone never explored first (the closest to us before the
+        // others), 10 s after the last lookup; then each zone an hour after it was last looked up.
+        final long idle = now - lastRefresh;
+        if (idle < EXPLORE_GAP) return null;
+        RoutingTableBucket due = null;
+        for (int i = buckets.size() - 1; i >= 0 && due == null; --i) {
+            if (!buckets.get(i).explored && !buckets.get(i).getLiveNodes().isEmpty()) due = buckets.get(i);
+        }
+        if (due == null && idle >= REFRESH_GAP) {
+            for (final RoutingTableBucket b : buckets) {
+                // a zone half empty is looked up again sooner, as before
+                final long wait = b.getLiveNodes().size() * 2 < bucketSize ? Time.minutes(15) : Time.hours(1);
+                if (now - b.getLastActive() >= wait && (due == null || b.getLastActive() < due.getLastActive())) due = b;
             }
-        });
-
-        assert bucket != null;
-
-        int i = buckets.indexOf(bucket);
-
-        assert i >= 0;
-        assert i < buckets.size();
-
-        if (now - bucket.getLastActive() < Time.minutes(15)) {
-            log.trace("[table] bucket {} has too recent last active is {}", i, now - bucket.getLastActive());
-            return null;
         }
-
-        if (now - lastRefresh < Time.seconds(45)) {
-            log.trace("[table] bucket {} has last refresh too recently {}", i, now - lastRefresh);
-            return null;
-        }
-
-        KadId target = KadId.generateRandomWithinBucket(i, self);
-        log.debug("[table] need_refresh [ bucket: {} target: {} ]", i, target);
+        if (due == null) return null;
+        due.explored = true;
+        due.setLastActive(now);
         lastRefresh = now;
+        final KadId target = randomIn(due);
+        log.debug("[table] need_refresh [ level: {} zone: {} target: {} ]", due.level, due.zone, target);
         return target;
+    }
+
+    /**
+     * ED-88: the live contacts to greet now, at most [count], never two times within [CHECK_AGAIN]:
+     * first those that never answered us, then the ones silent for the longest, [CHECK_AFTER] at least.
+     */
+    List<NodeEntry> toCheck(int count) {
+        final long now = Time.currentTime();
+        final List<NodeEntry> due = new ArrayList<>();
+        for (final RoutingTableBucket b : buckets) {
+            for (final NodeEntry e : b.getLiveNodes()) {
+                if (e.getLastAsked() != 0 && now - e.getLastAsked() < CHECK_AGAIN) continue;
+                if (!e.isConfirmed() || now - e.getLastSeen() >= CHECK_AFTER) due.add(e);
+            }
+        }
+        Collections.sort(due, Comparator.comparing(NodeEntry::isPinged).thenComparing(NodeEntry::getLastSeen));
+        final List<NodeEntry> out = new ArrayList<>(due.subList(0, Math.min(count, due.size())));
+        for (final NodeEntry e : out) e.setLastAsked(now);
+        return out;
     }
 
     Pair<NodeEntry, RoutingTableBucket> findNode(final Endpoint ep) {
@@ -270,6 +346,14 @@ public class RoutingTable {
             }
         }
 
+        return null;
+    }
+
+    private Pair<NodeEntry, RoutingTableBucket> findIp(int ip) {
+        for (final RoutingTableBucket b : buckets) {
+            for (final NodeEntry n : b.getLiveNodes()) if (n.getEndpoint().getIP() == ip) return Pair.make(n, b);
+            for (final NodeEntry n : b.getReplacements()) if (n.getEndpoint().getIP() == ip) return Pair.make(n, b);
+        }
         return null;
     }
 
@@ -309,22 +393,32 @@ public class RoutingTable {
             // be the result of a poisoned routing table
 
             Pair<NodeEntry, RoutingTableBucket> existing = findNode(e.getEndpoint());
-            if (!e.isPinged() || existing == null) {
-                // the new node is not pinged, or it's not an existing node
-                // we should ignore it, unless we allow duplicate IPs in our
-                // routing table
-                if (RESTRICT_ROUTING_IPS) {
-                    log.debug("[table] ignoring node (duplicate IP): {}", e);
-                    return ret;
+            if (existing == null) {
+                // another port of an address we hold: one contact per address, as eMule (the home
+                // network aside); the newcomer takes the place only when it answered and the old one no longer does
+                if (!KadGuard.isLan(e.getEndpoint().getIP())) {
+                    final Pair<NodeEntry, RoutingTableBucket> old = findIp(e.getEndpoint().getIP());
+                    if (old != null) {
+                        if (!e.isPinged() || old.left.isConfirmed()) return ret;
+                        old.right.removeEntry(old.left);
+                        ips.remove(old.left.getEndpoint().getIP());
+                    }
                 }
+            }
+            else if (!e.isPinged()) {
+                // hearing of it again from another node proves nothing (ED-88)
+                return ret;
             }
             else if (existing != null && existing.left.getId().equals(e.getId())) {
                 // if the node ID is the same, just update the failcount
                 // and be done with it
                 log.debug("[table] node {} the same, just update it", e);
-                existing.left.setTimeoutCount(0);
-                existing.left.setPortTcp(e.getPortTcp());
-                existing.left.setVersion(e.getVersion());
+                existing.left.answered(e);
+                // it waited in the reserve of a full zone that may split now that it is proven (ED-84)
+                if (canSplit(existing.right) && existing.right.getReplacements().remove(existing.left)) {
+                    ips.remove(existing.left.getEndpoint().getIP()); // counted again by insert
+                    return insert(existing.left, ret);
+                }
                 return ret;
             }
             else if (existing != null) {
@@ -338,8 +432,13 @@ public class RoutingTable {
             }
         }
 
-        int bucketIndex = findBucket(e.getId());
-        RoutingTableBucket bucket = buckets.get(bucketIndex);
+        return insert(e, ret);
+    }
+
+    /** Puts [e], whose IP is not in the table, in its zone. */
+    private boolean insert(final NodeEntry e, final boolean ret) {
+        final int bucketIndex = findBucket(e.getId());
+        final RoutingTableBucket bucket = buckets.get(bucketIndex);
 
         int j = Utils.indexOf(bucket.getLiveNodes(), new FindByKadId(e.getId()));
 
@@ -354,41 +453,12 @@ public class RoutingTable {
             // the last node we had any contact with
             // in this bucket
             assert n.getId().equals(e.getId()) && n.getEndpoint().equals(e.getEndpoint());
-            n.setTimeoutCount(0);
+            if (e.isPinged()) n.answered(e);
             log.debug("[table] updating node: {}", n);
             return ret;
         }
 
         if (Utils.indexOf(bucket.getReplacements(), new FindByKadId(e.getId())) != -1) return ret;
-
-        /*if (RESTRICT_ROUTING_IPS) {
-            // don't allow multiple entries from IPs very close to each other
-            j = std::find_if(b->begin(), b->end(), boost::bind(&compare_ip_cidr, _1, e));
-            if (j != b->end())
-            {
-                // we already have a node in this bucket with an IP very
-                // close to this one. We know that it's not the same, because
-                // it claims a different node-ID. Ignore this to avoid attacks
-                #ifdef LIBED2K_DHT_VERBOSE_LOGGING
-                LIBED2K_LOG(table) << "ignoring node: " << e.id << " " << e.addr
-                        << " existing node: "
-                        << j->id << " " << j->addr;
-                #endif
-                return ret;
-            }
-
-            j = std::find_if(rb->begin(), rb->end(), boost::bind(&compare_ip_cidr, _1, e));
-            if (j != rb->end())
-            {
-                // same thing bug for the replacement bucket
-                #ifdef LIBED2K_DHT_VERBOSE_LOGGING
-                LIBED2K_LOG(table) << "ignoring (replacement) node: " << e.id << " " << e.addr
-                        << " existing node: "
-                        << j->id << " " << j->addr;
-                #endif
-                return ret;
-            }
-        }*/
 
         if (guard != null && !subnetAllowed(bucket, e.getEndpoint().getIP())) {
             log.debug("[table] ignoring node (too many in its /24): {}", e);
@@ -415,10 +485,8 @@ public class RoutingTable {
         boolean canSplit = false;
 
         if (e.isPinged() && e.failCount() == 0) {
-            // only nodes that are pinged and haven't failed
-            // can split the bucket, and we can only split
-            // the last bucket
-            canSplit = (bucketIndex == buckets.size() - 1) && (buckets.size() < KadId.TOTAL_BITS);
+            // only nodes that are pinged and haven't failed can split the bucket
+            canSplit = canSplit(bucket);
             log.trace("[table] can split {} bucket index {} buckets size {}", canSplit?"true":"false", bucketIndex, buckets.size());
 
             // if the node we're trying to insert is considered pinged,
@@ -513,88 +581,9 @@ public class RoutingTable {
 
         log.debug("[table] can split = true");
         log.debug("[table] bucket before split {}", bucket);
-        // this is the last bucket, and it's full already. Split
-        // it by adding another bucket
-        RoutingTableBucket newBucket = new RoutingTableBucket();
-        buckets.add(newBucket);
-        // the extra seconds added to the end is to prioritize
-        // buckets closer to us when refreshing
-        newBucket.setLastActive(Time.currentTime() + Time.seconds(KadId.TOTAL_BITS - buckets.size()));
-
-        // move any node whose (kad_id::kad_total_bits - distane_exp(m_id, id)) >= (i - m_buckets.begin())
-        // to the new bucket
-        Iterator<NodeEntry> itr = bucket.getLiveNodes().iterator();
-        while(itr.hasNext()) {
-            NodeEntry entry = itr.next();
-            if (KadId.distanceExp(self, entry.getId()) < KadId.TOTAL_BITS - 1 - bucketIndex) {
-                newBucket.getLiveNodes().add(entry);
-                itr.remove();
-            }
-        }
-
-        // split the replacement bucket as well. If the live bucket
-        // is not full anymore, also move the replacement entries
-        // into the main bucket
-        itr = bucket.getReplacements().iterator();
-        while(itr.hasNext()) {
-            NodeEntry entry = itr.next();
-            if (KadId.distanceExp(self, entry.getId()) >= KadId.TOTAL_BITS - 1 - bucketIndex) {
-                if (bucket.getLiveNodes().size() >= bucketSize) {
-                    continue;
-                }
-
-                bucket.getLiveNodes().add(entry);
-            } else {
-                if (newBucket.getLiveNodes().size() < bucketSize) {
-                    newBucket.getLiveNodes().add(entry);
-                } else {
-                    newBucket.getReplacements().add(entry);
-                }
-            }
-
-            itr.remove();
-        }
-
-        log.debug("[table] old bucket {}", bucket);
-        log.debug("[table] new bucket {}", newBucket);
-
-        boolean added = false;
-
-        // now insert the new node in the appropriate bucket
-        if (KadId.distanceExp(self, e.getId()) >= KadId.TOTAL_BITS - 1 - bucketIndex) {
-            if (bucket.getLiveNodes().size() < bucketSize) {
-                bucket.getLiveNodes().add(e);
-                added = true;
-                log.debug("[table] inserting node {} into live bucket", e);
-            }
-            else if (bucket.getReplacements().size() < bucketSize) {
-                bucket.getReplacements().add(e);
-                added = true;
-                log.debug("[table] inserting node {} into replacement bucket", e);
-            }
-            else {
-                log.debug("[table] no space in buckets for {}", e);
-            }
-        }
-        else
-        {
-            if (newBucket.getLiveNodes().size() < bucketSize) {
-                newBucket.getLiveNodes().add(e);
-                added = true;
-                log.debug("[table] inserting node {} into new live bucket", e);
-            }
-            else if (newBucket.getReplacements().size() < bucketSize) {
-                newBucket.getReplacements().add(e);
-                added = true;
-                log.debug("[table] inserting node {} into new replacement bucket", e);
-            }
-            else {
-                log.debug("[table] no space in new bucket for {}", e);
-            }
-        }
-
-        if (added) ips.add(e.getEndpoint().getIP());
-        return ret;
+        split(bucketIndex);
+        // its half may be full too: split again, down to where it has room or may split no more
+        return insert(e, ret);
     }
 
     public void nodeFailed(final KadId id, final Endpoint ep) {
@@ -620,7 +609,15 @@ public class RoutingTable {
             return;
         }
 
-        if (bucket.getReplacements().isEmpty()) {
+        // only a proven contact takes its place at the first silence (a lost packet is not a dead node)
+        j = Utils.indexOf(bucket.getReplacements(), new Checker<NodeEntry>() {
+            @Override
+            public boolean check(NodeEntry nodeEntry) {
+                return nodeEntry.isPinged();
+            }
+        });
+
+        if (j == -1) {
             failedNode.timedOut();
             log.debug("[table] NODE FAILED {} uptime {}"
                     , failedNode
@@ -630,23 +627,15 @@ public class RoutingTable {
             // has never responded at all, remove it
             if (failedNode.failCount() >= MAX_FAIL_COUNT || !failedNode.isPinged()) {
                 ips.remove(failedNode.getEndpoint().getIP());
-                bucket.getLiveNodes().remove(j);
+                bucket.getLiveNodes().remove(failedNode);
+                if (!bucket.getReplacements().isEmpty()) bucket.getLiveNodes().add(bucket.getReplacements().remove(0));
             }
 
             return;
         }
 
         ips.remove(failedNode.getEndpoint().getIP());
-        bucket.getLiveNodes().remove(j);
-
-        j = Utils.indexOf(bucket.getReplacements(), new Checker<NodeEntry>() {
-            @Override
-            public boolean check(NodeEntry nodeEntry) {
-                return nodeEntry.isPinged();
-            }
-        });
-
-        if (j == -1) j = 0;
+        bucket.getLiveNodes().remove(failedNode);
         bucket.getLiveNodes().add(bucket.getReplacements().get(j));
         bucket.getReplacements().remove(j);
     }
@@ -686,8 +675,9 @@ public class RoutingTable {
     }
 
     // was spoofed or not (i.e. pinged == false)
-    public void heardAbout(final KadId id, final Endpoint ep) {
-        addNode(new NodeEntry(id, ep, false, 0, (byte)0));
+    /** ED-86: with the TCP port and version the answer gave (0 when unknown). */
+    public void heardAbout(final KadId id, final Endpoint ep, int portTcp, byte version) {
+        addNode(new NodeEntry(id, ep, false, portTcp, version));
     }
 
     // this function is called every time the node sees
@@ -706,69 +696,17 @@ public class RoutingTable {
         return addNode(new NodeEntry(id, ep, true, tcpPort, version));
     }
 
-    private void copy(int bucketIndex, List<NodeEntry> res, boolean includeFailed, int count) {
-        assert bucketIndex >= 0;
-        assert bucketIndex < buckets.size();
-        RoutingTableBucket bucket = buckets.get(bucketIndex);
-        assert bucket != null;
-        for(NodeEntry e: bucket.getLiveNodes()) {
-            if (res.size() == count) break;
-            if (includeFailed || e.isConfirmed()) {
-                res.add(e);
-            }
-        }
-    }
-
+    /**
+     * ED-85: the [count] live contacts (0: a zone's worth) closest to [target] in the whole table,
+     * the closest first (eMule's CRoutingZone::GetClosestTo).
+     */
     public List<NodeEntry> findNode(final KadId target, boolean includeFailed, int count) {
-        List<NodeEntry> res = findNodeImpl(target, includeFailed, count);
-        Collections.sort(res, new Comparator<NodeEntry>() {
-            @Override
-            public int compare(NodeEntry o1, NodeEntry o2) {
-                return KadId.compareRef(o1.getId(), o2.getId(), target);
-            }
-        });
-
-        return res;
-    }
-
-    // fills the vector with the k nodes from our buckets that
-    // are nearest to the given id.
-    private List<NodeEntry> findNodeImpl(final KadId target, boolean includeFailed, int count) {
-        List<NodeEntry> res = new LinkedList<>();
-        if (count == 0) count = bucketSize;
-
-        int i = findBucket(target);
-        copy(i, res, includeFailed, count);
-
-        assert res.size() <= count;
-
-        if (res.size() >= count) return res;
-
-        // if we didn't have enough nodes in that bucket
-        // we have to reply with nodes from buckets closer
-        // to us.
-        int j = i;
-        ++j;
-
-        for (; j < buckets.size() && res.size() < count; ++j) {
-            copy(j, res, includeFailed, count);
-            assert res.size() <= count;
-            if (res.size() >= count) return res;
+        final List<NodeEntry> all = new ArrayList<>();
+        for (final RoutingTableBucket b : buckets) {
+            for (final NodeEntry e : b.getLiveNodes()) if (includeFailed || e.isConfirmed()) all.add(e);
         }
-
-        // if we still don't have enough nodes, copy nodes
-        // further away from us
-        if (i == 0) return res;
-        j = i;
-
-        do {
-            --j;
-            assert j >= 0;
-            copy(j, res, includeFailed, count);
-            if (res.size() >= count) return res;
-        }
-        while (j > 0 && res.size() < count);
-        return res;
+        Collections.sort(all, (a, b) -> KadId.compareRef(a.getId(), b.getId(), target));
+        return new ArrayList<>(all.subList(0, Math.min(count == 0 ? bucketSize : count, all.size())));
     }
 
     public List<NodeEntry> forEach(final Filter<NodeEntry> liveFilter, final Filter<NodeEntry> replacementFilter) {
