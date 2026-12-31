@@ -44,7 +44,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
 | libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
-| libtorrent 0022-unanswered-connections-apart | +41 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
+| libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |

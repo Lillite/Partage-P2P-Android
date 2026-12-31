@@ -85,6 +85,10 @@ class DelaisConnexionTest {
         assertEquals(listOf(90, 50), max.copy(connectionsPerSecond = 20, connectBurstPerSecond = 90, unansweredPerTorrent = 50).let { listOf(it.effectiveBurst, it.effectiveUnanswered) })
         val balanced = BtSettings.preset(BtProfile.BALANCED)
         assertTrue("les autres torrents gardent de la place", balanced.connectionsPerTorrent + balanced.effectiveUnanswered < balanced.connectionsLimit)
+        // the processor limiter scales the pace for a moment: that is not the user's hand
+        val scaled = max.withStartResolved().copy(connectionsPerSecond = 25, connectBurstPerSecond = 125)
+        assertEquals(listOf(125, 1000), listOf(scaled.effectiveBurst, scaled.effectiveUnanswered))
+        assertEquals(20, max.copy(connectionsPerSecond = 20).withStartResolved().effectiveBurst)
         assertEquals("un torrent seul ne prend pas tout", 0, max.copy(connectionsLimit = 500).effectiveUnanswered)
     }
 }

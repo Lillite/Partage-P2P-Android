@@ -148,7 +148,8 @@ class DemarrageRapideTest {
         }
         assertTrue("des pairs muets attendus en même temps : $pending", pending > 20)
         // one may still be closing while the one that takes its place is let in
-        assertTrue("au-dessus de 3 pairs $over fois sur 40", over < 20)
+        println("OPT-17 : maximum de 3 pairs dépassé $over fois sur 40, $pending pairs muets en attente")
+        assertTrue("au-dessus de 3 pairs $over fois sur 40", over <= 4)
     }
 
     /** Patch 0023: torrents that start together share one burst of calls. */

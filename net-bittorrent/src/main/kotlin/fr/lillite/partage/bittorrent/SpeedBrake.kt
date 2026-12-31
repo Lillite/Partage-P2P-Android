@@ -52,7 +52,7 @@ data class SpeedBrake(val cause: Cause, val args: List<String> = emptyList()) {
         const val AT_LIMIT = 0.85
 
         /** Limits shared by every torrent: they hold back only one that receives something (1 byte/s: nothing comes in at all). */
-        private val SESSION = setOf(Cause.ALT_LIMIT, Cause.AUTOMATION_LIMIT, Cause.GENERAL_LIMIT, Cause.PROCESSOR)
+        private val SESSION = setOf(Cause.UTP_LIMIT, Cause.ALT_LIMIT, Cause.AUTOMATION_LIMIT, Cause.GENERAL_LIMIT, Cause.PROCESSOR)
 
         /** Under this, a torrent is only starting: nothing can be said yet. */
         const val STARTING_SECONDS = 15

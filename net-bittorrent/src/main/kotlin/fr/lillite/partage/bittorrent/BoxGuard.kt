@@ -35,8 +35,8 @@ class BoxGuard(memory: Memory = Memory()) {
     @Serializable
     data class Memory(val proven: Int = 0, val ceiling: Int = 0, val at: Long = 0, val top: Int = MAX_CAP)
 
-    /** What the settings ask for. [hurry]: peers are wanted now for a download and the line has room for more. */
-    data class Wanted(val perSecond: Int, val burst: Int, val boost: Int, val hurry: Boolean, val protect: Boolean = true)
+    /** What the settings ask for. [hurry]: peers are wanted now for a download and the line has room for more; [dht]: its nodes can be asked. */
+    data class Wanted(val perSecond: Int, val burst: Int, val boost: Int, val hurry: Boolean, val protect: Boolean = true, val dht: Boolean = true)
 
     /** What the engine may do until the next step. */
     data class Pace(val perSecond: Int, val boost: Int)
@@ -51,8 +51,12 @@ class BoxGuard(memory: Memory = Memory()) {
     val nodes = BoxAnswers()
     private val table = BoxLoad()
 
-    /** Load that went well for the whole of a window; [Memory.proven] runs a few seconds ahead of it. */
-    private var sure = 0
+    /** Loads that went well in this session, and when: the last seconds before a silence were already too much. */
+    private val wentWell = ArrayDeque<Pair<Long, Int>>()
+
+    /** Time spent wanting answers with nobody left to ask. */
+    private var deafMs = 0L
+    private var steppedAt = 0L
     private var before = memory
     private var saturatedAt = 0L
     private var doubtSince = 0L
@@ -101,6 +105,11 @@ class BoxGuard(memory: Memory = Memory()) {
         ageLimit(now)
         // in doubt, only what was sent since: the calls are stopped, a few pings lost by chance do not come twice
         val answers = nodes.fresh.count(now, doubtSince)
+        if (answers != null) deafMs = 0 else if (pingsWanted > 0 && steppedAt != 0L) deafMs += now - steppedAt
+        steppedAt = now
+        // nobody to ask: what was usual says nothing any more, the ordinary pace is back
+        if (!wanted.dht || deafMs > DEAF_MS) nodes.forgetUsual()
+        if (!wanted.dht) endDoubt()
         when {
             saturated -> recover(now, answers)
             doubtSince != 0L -> settle(now, answers)
@@ -120,7 +129,8 @@ class BoxGuard(memory: Memory = Memory()) {
         nodes.learn(answers.share, loaded = then >= MIN_LOAD)
         if (!canary || answers.share < nodes.usual * HEALTHY) return
         val held = if (memory.ceiling > 0) minOf(then, memory.ceiling) else then
-        sure = maxOf(sure, table.at(now - WINDOW_FROM_MS))
+        wentWell.addLast(now to then)
+        while (wentWell.size > 1 && now - wentWell[1].first >= WINDOW_MS) wentWell.removeFirst()
         if (held > memory.proven) memory = memory.copy(proven = held)
         raise(now)
     }
@@ -129,12 +139,15 @@ class BoxGuard(memory: Memory = Memory()) {
     private fun settle(now: Long, answers: BoxPings.Count?) {
         val known = nodes.known.count(now, doubtSince, MIN_WITNESSES)
         when {
+            answers != null && answers.all >= SURE_PINGS && !nodes.silent(answers) -> endDoubt()
+
             // no node left to ask (DHT turned off, network lost): nothing can be told, the calls go on
-            answers == null || known == null || answers.all < SURE_PINGS -> if (now - doubtSince > DOUBT_MS) endDoubt()
+            known == null -> if (now - doubtSince > DOUBT_MS) endDoubt()
 
-            !nodes.silent(answers) -> endDoubt()
-
-            known.share >= WITNESSES -> full(now)
+            known.share >= WITNESSES -> when {
+                answers != null && answers.all >= SURE_PINGS -> full(now)
+                now - doubtSince > DOUBT_MS -> endDoubt()
+            }
 
             // cut for good: the usual number of answers is learnt again when the line is back
             now - doubtFrom > GIVE_UP_MS -> {
@@ -155,14 +168,15 @@ class BoxGuard(memory: Memory = Memory()) {
     private fun full(now: Long) {
         before = memory
         saturatedAt = now
-        endDoubt()
-        // the load may have doubled within the window: the last one that went well is closer to what broke it
-        val broke = if (sure > 0) minOf(doubtLoad, sure) else doubtLoad
+        // the load may have doubled within the window: the last one that went well for sure is closer to what broke it
+        val sure = wentWell.lastOrNull { doubtFrom - it.first >= WINDOW_MS } ?: wentWell.firstOrNull()
+        val broke = if (sure != null) minOf(doubtLoad, sure.second) else doubtLoad
         // a box that gives way again never gets more room than after the first time
         val found = minOf((broke * KEEP).toInt(), if (memory.ceiling > 0) memory.ceiling else Int.MAX_VALUE)
         memory = Memory(proven = 0, ceiling = found.coerceAtLeast(MIN_CEILING), at = memory.at)
         nearLimitSince = 0
-        sure = 0
+        wentWell.clear()
+        endDoubt()
     }
 
     /** The limit in force, its ceiling or the most tried so far, was a guess: used up for [RAISE_MS] without a sign, it may go up a little. */
@@ -250,6 +264,7 @@ class BoxGuard(memory: Memory = Memory()) {
         /** Pings looked at: sent between these two moments ago. A node that answers later than this is lost. */
         const val WINDOW_FROM_MS = 9_000L
         const val WINDOW_TO_MS = 2_500L
+        const val WINDOW_MS = WINDOW_FROM_MS - WINDOW_TO_MS
         const val MIN_PINGS = 12
 
         const val FIRST_WINDOWS = 5
@@ -263,6 +278,9 @@ class BoxGuard(memory: Memory = Memory()) {
 
         /** A doubt that nothing can settle ends here. */
         const val DOUBT_MS = 30_000L
+
+        /** Time without anybody to ask after which the pings no longer count. */
+        const val DEAF_MS = 60_000L
 
         /** Pings after which a line where nobody answers is left alone for a while. */
         const val BLIND_PINGS = 120

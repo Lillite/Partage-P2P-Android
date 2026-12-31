@@ -10,13 +10,16 @@ class BoxGuardTest {
     private val wanted = BoxGuard.Wanted(perSecond = 100, burst = 500, boost = 255, hurry = true)
 
     /** A box of [size] entries; unanswered calls stay two minutes; [answering] of the nodes answer on a calm line. */
-    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, var dht: Boolean = true, seed: Long = 7) {
+    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, var dht: Boolean = true, seed: Long = 7, var stock: Int = Int.MAX_VALUE) {
         var now = 1_000_000L
         var called = 0L
         var peak = 0
         var fullSeconds = 0
         var pings = 0
         var down = false
+
+        /** The setting, when [dht] only tells whether nodes are there to be asked. */
+        var setting = true
         var pace = BoxGuard.Pace(100, 0)
         private val entries = ArrayDeque<Pair<Long, Int>>()
         private var seq = 0L
@@ -38,7 +41,8 @@ class BoxGuardTest {
                 entries.removeLast()
                 entries.addLast(now to maxOf(0, calls * 2 - (used - size)))
             }
-            if (dht) repeat((guard.pingsWanted + 1) / 2) {
+            if (dht) repeat(minOf(stock, (guard.pingsWanted + 1) / 2)) {
+                stock--
                 pings++
                 guard.nodes.asked(++seq, now)
                 if (!full && !down && random.nextDouble() < answering) {
@@ -48,7 +52,7 @@ class BoxGuardTest {
                 }
             }
             // their entries are already in the table: a full one does not silence them, a cut line does
-            known.take((guard.witnessesWanted + 1) / 2, now).forEach {
+            if (dht) known.take((guard.witnessesWanted + 1) / 2, now).forEach {
                 guard.nodes.askedAgain(++seq, now)
                 known.asked(seq, it)
                 if (!down && random.nextDouble() < 0.95) {
@@ -56,7 +60,7 @@ class BoxGuardTest {
                     known.answered(seq, now)
                 }
             }
-            pace = guard.step(now, called, 0, wanted)
+            pace = guard.step(now, called, 0, wanted.copy(dht = setting))
         }
     }
 
@@ -72,6 +76,50 @@ class BoxGuardTest {
         repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
         repeat(300) { again.second(wanted) }
         assertEquals(0, again.fullSeconds)
+    }
+
+    /** The limit kept is worth the box: neither too much for the house, nor far under what it holds. */
+    @Test fun theLimitKeptFitsTheBox() {
+        for (size in listOf(1_000, 2_000, 3_000, 4_000, 6_000, 8_000)) {
+            val guard = BoxGuard()
+            val house = House(size, guard)
+            repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+            repeat(400) { house.second(wanted) }
+            println("OPT-16 : box de $size, plafond retenu ${guard.memory.ceiling}")
+            assertTrue("box de $size : ${guard.memory.ceiling}", guard.memory.ceiling in size / 4..size * 3 / 4)
+        }
+    }
+
+    /** A long cut uses up the nodes never asked: the calls must not start again into a dead line. */
+    @Test fun aLongCutWithoutNewNodesStaysQuiet() {
+        val guard = BoxGuard()
+        val house = House(100_000, guard)
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(30) { house.second(wanted) }
+        house.down = true
+        house.stock = 60
+        repeat(20) { house.second(wanted) }
+        repeat(120) {
+            house.second(wanted)
+            assertEquals(0, house.pace.perSecond)
+        }
+        house.down = false
+        house.stock = Int.MAX_VALUE
+        repeat(130) { house.second(wanted) }
+        assertEquals(0, guard.memory.ceiling)
+        assertTrue(house.pace.perSecond > 0 || house.guard.load > 5_000)
+    }
+
+    /** The DHT turned off later on: the ordinary pace comes back, as without it from the start. */
+    @Test fun theDhtTurnedOffGivesTheOrdinaryPaceBack() {
+        for (setting in listOf(false, true)) {
+            val house = House(100_000, BoxGuard())
+            repeat(8) { house.second(wanted) }
+            house.dht = false
+            house.setting = setting
+            repeat(if (setting) 900 else 300) { house.second(wanted) }
+            assertEquals("réglage $setting", 100, house.pace.perSecond)
+        }
     }
 
     @Test fun withoutTheGuardTheSameBoxStaysFull() {

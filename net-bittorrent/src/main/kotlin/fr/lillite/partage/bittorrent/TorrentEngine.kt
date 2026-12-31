@@ -1178,7 +1178,7 @@ class TorrentEngine(
         val wasSaturated = boxGuard.saturated
         val next = boxGuard.step(
             now, called, (c["peer.num_peers_connected"] ?: 0).toInt(),
-            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox),
+            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox, s.dht),
         )
         if (boxGuard.saturated != wasSaturated) {
             Journal.i(TAG, if (wasSaturated) "Box : elle répond de nouveau, les appels reprennent" else "Box saturée (environ ${boxGuard.load} connexions) : appels de pairs suspendus, plafond ${boxGuard.memory.ceiling}")
@@ -3471,7 +3471,7 @@ class TorrentEngine(
                 downRate = st.downloadPayloadRate().toLong(),
                 activeSeconds = st.activeDuration(),
                 queued = st.flags().let { it.and_(TorrentFlags.PAUSED).non_zero() && it.and_(TorrentFlags.AUTO_MANAGED).non_zero() },
-                limits = downloadLimitsOn(id, h, st.downloadRate().toLong(), peers.filter { it.flags() and UTP_PEER != 0 }.sumOf { it.downSpeed().toLong() }),
+                limits = downloadLimitsOn(id, h, st.downloadRate().toLong(), utpRate(peers)),
                 // the box, the storage counters and the peers of the anonymous sessions are not these
                 tunnels = tunnels,
                 boxSaturated = boxSaturated && !tunnels,
@@ -3487,6 +3487,8 @@ class TorrentEngine(
         )
     }
 
+    private fun utpRate(peers: List<org.libtorrent4j.PeerInfo>): Long = peers.filter { it.flags() and UTP_PEER != 0 }.sumOf { it.downSpeed().toLong() }
+
     /** Every download limit that applies to a torrent, with the setting it comes from. */
     private fun downloadLimitsOn(id: String, h: TorrentHandle, rate: Long, utpRate: Long): List<SpeedBrake.Limit> = buildList {
         val own = ownLimits[id]?.first ?: h.downloadLimit
@@ -3496,7 +3498,12 @@ class TorrentEngine(
         val sessions = anonymousSessionsSeen + 1
         val all = if (anonymous.isAnonymous(id)) anonymous.rates().first / maxOf(1, anonymousSessionsSeen) else session.downloadRate()
         val utp = settings.automation.utpDownloadLimit.toLong()
-        if (utpRate * 2 >= rate) add(SpeedBrake.Limit(SpeedBrake.Cause.UTP_LIMIT, utp, utpRate))
+        // one limit for the µTP peers of every torrent: read from all of them, and only when it is set
+        if (utp > 0 && utpRate * 2 >= rate) {
+            var together = 0L
+            forEachHandle { together += utpRate(it.peerInfo()) }
+            add(SpeedBrake.Limit(SpeedBrake.Cause.UTP_LIMIT, utp, together))
+        }
         val alt = altNow()
         val general = (if (alt) settings.altDownloadLimit else settings.downloadLimit).toLong()
         val cause = when {
