@@ -58,7 +58,7 @@ android.testOptions.unitTests.all {
     val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
     if (jsig.isFile) it.environment("LD_PRELOAD", jsig.absolutePath)
     // Speed benches (VT-M1): never taken as « up to date », a speed not measured says nothing
-    if (System.getenv("BANCS_VITESSE") == "1") it.outputs.upToDateWhen { false }
+    if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") it.outputs.upToDateWhen { false }
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }
 }
 
@@ -98,5 +98,7 @@ tasks.withType<Test>().configureEach {
         maxRetries.set(2)
         maxFailures.set(5)
         failOnPassedAfterRetry.set(true)
+        // la comparaison du lundi (VT-M5) dure plusieurs minutes et ne refuse rien
+        filter { excludeClasses.add("fr.lillite.partage.bittorrent.Comparaison*") }
     }
 }

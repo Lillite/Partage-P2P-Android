@@ -398,6 +398,9 @@ class Ed2kEngine(
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
+
+    @Volatile private var startedAt = 0L
+    private val survival by lazy { SourceSurvival(File(dataDir, "sources-suivi")) }
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     private val kadFile = File(dataDir, "kad.state")
     /** Last nodes.dat the user imported (file or nodeslist link). */
@@ -1245,6 +1248,7 @@ class Ed2kEngine(
         val s = Session(st)
         val bind = bindAddress()
         boundTo = bind?.hostAddress // before the session is seen open: the app compares it with the VPN's address
+        startedAt = t0
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
@@ -1504,6 +1508,7 @@ class Ed2kEngine(
         diskPaused.remove(id)
         handle(id)?.with { t -> t.stopAndForgetSources() }
         sourceSaver.delete(id)
+        survival.forget(id)
         session?.saveResumeData()
     }
 
@@ -1533,6 +1538,7 @@ class Ed2kEngine(
         s?.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
         forgetResume(id)
         sourceSaver.delete(id)
+        survival.forget(id)
         aich.forget(id)
         errors.remove(id)
         writeErrors.remove(id)
@@ -1964,6 +1970,7 @@ class Ed2kEngine(
         s.removeTransfer(Hash.fromString(id.uppercase()), false)
         forgetResume(id)
         sourceSaver.delete(id)
+        survival.forget(id)
         errors.remove(id)
         writeErrors.remove(id)
         lastFinishedCategory = m.category
@@ -2157,6 +2164,7 @@ class Ed2kEngine(
     private fun saveSources(s: Session) {
         val c = sourceConfig()
         if (!c.saveSources) return
+        watchSurvival(s)
         val now = System.currentTimeMillis()
         runCatching {
             s.transfers.filter { it.isValid && !it.isFinished }.forEach { h ->
@@ -2166,11 +2174,39 @@ class Ed2kEngine(
         }.onFailure { Journal.w(TAG, "Sauvegarde des sources", it) }
     }
 
+    /** Kad keeps its contacts while the phone is cut off: they do not tell that there is a network. */
+    private fun onANetwork(): Boolean = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().asSequence().any { n -> n.isUp && !n.isLoopback && n.inetAddresses.asSequence().any { !it.isLinkLocalAddress } }
+    }.getOrDefault(true)
+
+    /** AE-6: which sources answered since the last look; nothing is asked nor kept for it. */
+    private fun watchSurvival(s: Session) {
+        val now = System.currentTimeMillis()
+        val running = org.dkf.jed2k.Time.currentTimeHiRes()
+        val online = status.value.running && onANetwork() && (s.clientId != 0 || runCatching { kad?.routingTableSize?.left ?: 0 }.getOrDefault(0) > 0)
+        runCatching {
+            survival.keepOnly(metas.filterValues { it.finishedAt == 0L }.keys.toSet())
+            s.transfers.filter { it.isValid && !it.isFinished }.forEach { h ->
+                val id = h.hash.toString().lowercase()
+                val list = h.with { t -> t.sources() } ?: return@forEach
+                val seen = list.filter { !it.lowId }.associate { "${Utils.int2Address(it.endpoint.ip).hostAddress}:${it.endpoint.port}" to SourceSurvival.Sighting(it.lastSeen, it.connected) }
+                survival.look(id, seen, now, running, active = online && !h.isPaused)
+                // removed while it was looked at
+                if (handle(id) == null) survival.forget(id)
+            }
+        }.onFailure { Journal.w(TAG, "Suivi des sources", it) }
+    }
+
+    /** AE-6: eMule sources that answered again after a silence, by its length. */
+    fun sourceAges(): List<SourceAge> = survival.ages()
+
     /** Every known source of a download, with its state (Détails › Sources). */
     fun sources(id: String): List<SourceInfo> {
         val h = handle(id) ?: return emptyList()
         return h.with { t ->
             val total = t.numPieces()
+            val now = System.currentTimeMillis()
+            val running = org.dkf.jed2k.Time.currentTimeHiRes()
             t.sources().map { r ->
                 val ip = Utils.int2Address(r.endpoint.ip).hostAddress
                 SourceInfo(
@@ -2194,6 +2230,7 @@ class Ed2kEngine(
                     a4af = r.a4af,
                     failures = r.failCount,
                     lastSeen = r.lastSeen,
+                    reached = answeredAt(r.lastSeen, now, running) >= startedAt,
                 )
             }
         }.orEmpty()

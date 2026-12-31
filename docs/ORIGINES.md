@@ -41,11 +41,11 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 
 | Famille | Source |
 |---|---|
-| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 (accepté le 31 déc. 2026) |
+| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 et AE-6 (accepté le 31 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |
-| [BD](#bd) | Tableau de bord des réseaux, BD-8 (accepté le 31 déc. 2026) |
+| [BD](#bd) | Tableau de bord des réseaux, BD-8 et BD-13 (accepté le 31 déc. 2026) |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
@@ -87,7 +87,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [TM](#tm) | Cahier « Trouver et joindre plus de monde », TM-1, TM-2, TM-7, TM-8 et TM-10 (accepté le 31 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [VP](#vp) | Cahier « VPN et coupure générale », VP-1 à VP-8 |
-| [VT](#vt) | Cahier « Vitesse de téléchargement au maximum », VT-M1 à VT-M4 (accepté le 31 déc. 2026) |
+| [VT](#vt) | Cahier « Vitesse de téléchargement au maximum », VT-M1 à VT-M5 (accepté le 31 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 

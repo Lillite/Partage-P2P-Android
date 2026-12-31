@@ -375,6 +375,7 @@ public class Policy extends AbstractCollection<Peer> {
         }
 
         assert(p != null);
+        p.cameToUs = true;
         p.setConnection(c);
         c.setPeer(p);
     }

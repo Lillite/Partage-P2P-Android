@@ -135,6 +135,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             }
         }
         runCatching { e.reachability().forEach { r -> w("Joignable : " + (listOf(r.title) + r.lines).joinToString(" · ") { it.text() }) } }
+        runCatching { writeOrigins(e, w) }
         runCatching { e.currentPortReport()?.let { w("Type de NAT au dernier test des ports : ${it.nat}") } }
     }
 

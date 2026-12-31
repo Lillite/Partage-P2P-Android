@@ -20,6 +20,8 @@ public class Peer implements Comparable<Peer> {
     public int cryptOptions = 0;
     /** When the source last answered (ms, 0: never), for the source saver. */
     public long lastSeen = 0;
+    /** It called us (BD-13). Kept apart from the source flags, which decide who is asked first. */
+    public boolean cameToUs;
     /** Since when the source has no part we need (ms, 0: it has some). */
     public long noNeededSince = 0;
     /** The source said its upload queue is full. */

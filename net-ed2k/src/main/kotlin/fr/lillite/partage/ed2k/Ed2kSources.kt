@@ -91,6 +91,8 @@ data class SourceInfo(
     val country: String? = null,
     val failures: Int,
     val lastSeen: Long,
+    /** It answered since eMule started (BD-13). */
+    val reached: Boolean = false,
 )
 
 /**

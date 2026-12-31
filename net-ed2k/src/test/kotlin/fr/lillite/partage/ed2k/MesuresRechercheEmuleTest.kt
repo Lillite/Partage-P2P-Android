@@ -136,11 +136,7 @@ class MesuresRechercheEmuleTest {
 
     companion object {
         /** Legal content only: free software, public domain works, free licences. */
-        val QUERIES = listOf(
-            "ubuntu", "debian", "linux iso", "libreoffice", "gimp", "blender", "big buck bunny", "sintel",
-            "elephants dream", "tears of steel", "librivox", "gutenberg", "creative commons", "domaine public",
-            "musique libre", "été", "noël", "opéra", "nasa", "wikipedia",
-        )
+        val QUERIES = MesuresFixes.searches()
         private const val GAP_MS = 15_000L
     }
 }
