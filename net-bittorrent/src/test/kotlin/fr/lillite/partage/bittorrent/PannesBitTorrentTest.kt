@@ -480,7 +480,8 @@ class PannesBitTorrentTest {
     @Test fun aMovedTorrentGoesOnWithItsOwnFilesAndLeavesTheOthers() {
         val (id, state) = halfDone()
         val sent = engine!!.savedUnfinishedFiles()
-        assertEquals(listOf("pack/a.bin", "pack/b.bin"), sent.map { it.path })
+        // the torrent lists its files in the order the storage gives them, not the same on every machine
+        assertEquals(setOf("pack/a.bin", "pack/b.bin"), sent.map { it.path }.toSet())
         val done = row(id)!!.wantedDone
         engine!!.close()
 
@@ -498,7 +499,7 @@ class PannesBitTorrentTest {
         engine!!.close()
         listOf("a.bin", "b.bin", "c.bin").forEach { assertEquals("à moi", File(here, "pack/$it").readText()) }
         val names = MovedTorrents.names(resumeOf(id).readBytes())
-        assertEquals("a name free for the file not begun", listOf("pack/a (1).bin", "pack/b (1).bin", "pack/c (1).bin"), names)
+        assertEquals("a name free for the file not begun", MovedTorrents.names(state).map { it.replace(".bin", " (1).bin") }, names)
     }
 
     /** PN-2: copied to the new phone by the user, the files of a complete torrent are found where they are. */
@@ -511,7 +512,8 @@ class PannesBitTorrentTest {
         assertEquals(emptyList<Any>(), engine!!.savedUnfinishedFiles())
         val state = resumeOf(id).readBytes()
         val moved = MovedTorrents.attach(state, emptyMap()) { f, _ -> File(f.path + "x") }
-        assertEquals(listOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), MovedTorrents.names(moved))
+        assertEquals(setOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), MovedTorrents.names(moved).toSet())
+        assertEquals(MovedTorrents.names(state), MovedTorrents.names(moved))
         assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { f, _ -> f }.contentEquals(byteArrayOf(1, 2)))
     }
 
