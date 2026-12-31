@@ -6147,7 +6147,7 @@ class TorrentEngine(
         val read = good + bad.mapNotNull { rebuildOrSetAside(it) }
         val ordered = withoutStaleCopies(read).sortedBy { (_, atp, _) -> if (isActiveDownload(atp)) 0 else 1 }
         lastRestoreOrder = ordered.map { it.second.info_hashes.get_best().to_hex() }
-        ordered.forEach { r -> silenceIfHeld(); if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${r.first.name}", it) }.getOrDefault(false)) held++ }
+        ordered.forEach { r -> silenceIfHeld(); if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${Journal.hidden(r.first.name)}", it) }.getOrDefault(false)) held++ }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
     }

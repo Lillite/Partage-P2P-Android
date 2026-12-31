@@ -51,20 +51,42 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
         val kind = kinds[name] ?: return
         harmless(name, alert)?.let { (level, why) ->
             if (Journal.enabled(level, kind.tag)) {
-                Journal.log(level, kind.tag, runCatching { alert.message() }.getOrDefault(name) + " · sans effet : $why", null, mapOf("alerte" to name.lowercase()))
+                Journal.log(level, kind.tag, said(alert, name) + " · sans effet : $why", null, mapOf("alerte" to name.lowercase()))
             }
             return
         }
         if (!Journal.enabled(kind.level, kind.tag)) { watch(name, alert); return }
-        val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() }
+        val id = idOf(alert)
         // every answer one by one only when the category is in full detail (TRACE)
         if (alert is DhtReplyAlert && !Journal.enabled(Journal.Level.TRACE, kind.tag) && !dhtReplies.add(id ?: "session", alert.numPeers())) return
         val fields = buildMap<String, Any?> {
             put("alerte", name.lowercase())
             id?.let { put("torrent", it) }
         }
-        Journal.log(kind.level, kind.tag, runCatching { alert.message() }.getOrDefault(name), null, fields)
+        Journal.log(kind.level, kind.tag, said(alert, name, id), null, fields)
         watch(name, alert)
+    }
+
+    /** The names of the torrents met, by short hash: asked to the session once, or once more after a new name. */
+    private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun idOf(alert: Alert<*>): String? =
+        (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(ID_LENGTH) }.getOrNull() }
+
+    /**
+     * What the alert says, the name of its torrent (it starts with it) written as a name: a cleaned
+     * report hides it even once the torrent is gone.
+     */
+    private fun said(alert: Alert<*>, type: String, id: String? = idOf(alert)): String {
+        val message = runCatching { alert.message() }.getOrDefault(type)
+        // a magnet whose name is not known yet: libtorrent says its hash
+        if (id == null || message.startsWith(id)) return message
+        val known = names[id]?.takeIf { message.startsWith(it) }
+        val name = known ?: runCatching { (alert as TorrentAlert<*>).handle().name }.getOrNull().orEmpty().also {
+            if (names.size >= MOST_NAMES) names.clear()
+            if (it.isNotBlank()) names[id] = it
+        }
+        return if (name.isNotBlank() && message.startsWith(name)) Journal.hidden(name) + message.substring(name.length) else message
     }
 
     /** The errors that are none, with the level they are worth and why; null for every other alert. */
@@ -105,7 +127,7 @@ internal class AlertJournal(private val active: () -> Boolean) : AlertListener {
 
     /** Anomalies from alerts: corrupted parts in a row, failing trackers, libtorrent's own warnings. */
     private fun watch(name: String, alert: Alert<*>) {
-        val id = (alert as? TorrentAlert<*>)?.let { a -> runCatching { a.handle().swig().info_hashes().get_best().to_hex().take(8) }.getOrNull() } ?: "session"
+        val id = idOf(alert) ?: "session"
         when (name) {
             "HASH_FAILED" -> Journal.tooOften("parties corrompues", id, "Parties corrompues en série sur le torrent $id : disque défaillant ou source empoisonnée", 5, 3_600_000)
             "PERFORMANCE" -> Journal.anomaly("libtorrent performance", runCatching { alert.message().substringAfterLast(':').trim() }.getOrDefault(""),
@@ -177,6 +199,11 @@ private enum class Kind(val tag: String, val level: Journal.Level) {
     NET("BitTorrent réseau", Journal.Level.INFO), PEER("BitTorrent pairs", Journal.Level.DEBUG),
     PERF("BitTorrent", Journal.Level.WARN), TORRENT("BitTorrent", Journal.Level.DEBUG),
 }
+
+private const val ID_LENGTH = 8
+
+/** As many names kept as a very long list of torrents. */
+private const val MOST_NAMES = 5_000
 
 private val kinds: Map<String, Kind> = buildMap {
     listOf("TRACKER_ERROR", "TRACKER_WARNING", "SCRAPE_FAILED").forEach { put(it, Kind.TRACKER_ERR) }

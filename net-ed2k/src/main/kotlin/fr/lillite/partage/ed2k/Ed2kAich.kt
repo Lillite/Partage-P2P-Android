@@ -151,13 +151,13 @@ class Ed2kAich(
             // No AICH source connected right now: wait a little for one rather than download
             // the whole part (up to 9.28 MB) again.
             pending[key] = Pending(t, pieceIndex, writers, master, null, now() + WAIT_SOURCE_MS, mutableSetOf(), now())
-            Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : en attente d'une source AICH")
+            Journal.i(TAG, "Partie $pieceIndex de ${Journal.hidden(t.file?.name)} corrompue : en attente d'une source AICH")
             return true
         }
         val p = Pending(t, pieceIndex, writers, master, conn, now() + TIMEOUT_MS, mutableSetOf(conn), now())
         pending[key] = p
         ask(p)
-        Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : données de récupération AICH demandées")
+        Journal.i(TAG, "Partie $pieceIndex de ${Journal.hidden(t.file?.name)} corrompue : données de récupération AICH demandées")
         return true
     }
 
@@ -216,9 +216,9 @@ class Ed2kAich(
                     (0 until Aich.partCount(size)).flatMap { Aich.hashPart(ch, size, it) }
                 }
                 if (e.known.aich?.let { Aich.root(size, blocks).contentEquals(it) } == true) shared.aichStore.save(md4, blocks)
-                else Journal.w(TAG, "${e.known.name} a changé depuis son hachage : AICH non disponible")
+                else Journal.w(TAG, "${Journal.hidden(e.known.name)} a changé depuis son hachage : AICH non disponible")
             } catch (x: Exception) {
-                Journal.w(TAG, "Hachages AICH de ${e.known.name} impossibles : ${x.message}")
+                Journal.w(TAG, "Hachages AICH de ${Journal.hidden(e.known.name)} impossibles : ${x.message}")
             } finally { computing.remove(md4) }
         }
         return null

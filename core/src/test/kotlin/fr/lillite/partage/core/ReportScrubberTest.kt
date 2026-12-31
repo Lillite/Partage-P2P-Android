@@ -83,6 +83,53 @@ class ReportScrubberTest {
         assertTrue(out, out.contains("id=t4"))
     }
 
+    /** A name the app no longer knows (file deleted, person gone) is hidden where it is written as a name. */
+    @Test
+    fun namesTheAppForgotAreHidden() {
+        val s = ReportScrubber()
+        val long = "x".repeat(600) + " fin privée"
+        for (name in listOf("Vacances d'été 2024.mkv", "L'ami « discret »", "a", long)) {
+            val out = s.scrub("I [main] Fichiers: Mis à la corbeille : ${Journal.hidden(name)} (3 octets)")
+            assertFalse(out, out.contains("été") || out.contains("discret") || out.contains("« a »") || out.contains("privée"))
+            assertTrue(out, out.endsWith("» (3 octets)"))
+        }
+    }
+
+    /** The lines an earlier version wrote, still on the phone for some days. */
+    @Test
+    fun linesOfEarlierVersionsAreCleaned() {
+        val s = ReportScrubber()
+        val lines = listOf(
+            "Fichier ajouté : Vacances privées.mkv (12 octets)", "Haché : Vacances privées.mkv (3 Mo, 4 ms)", "Mis à la corbeille : Vacances privées.mkv",
+            "Client banni : Privées (leecher)", "Rangé dans /storage/emulated/0/Privées : Vacances privées.mkv", "Démarrage du suivant dans la file : Vacances privées",
+            """Réglages: ircNick="Privées", proxyUser="moi, \"privées\" & lui", networkRules=[{"match":"wifi:Privées"}]""", "Réglages: telegramChat=-100123, port=3",
+        )
+        lines.forEach { l ->
+            val out = s.scrub(l)
+            assertFalse(out, out.contains("privées", ignoreCase = true) || out.contains("100123") || out.contains("moi"))
+        }
+        assertEquals("Réglages: telegramChat=[modifié], port=3", s.scrub(lines.last()))
+        // what the app writes now stays as it is
+        assertEquals("Réglages: ircNick=modifié, encryption=PREFERRED, port=3", s.scrub("Réglages: ircNick=modifié, encryption=PREFERRED, port=3"))
+    }
+
+    /** A folder or a file may hold spaces and apostrophes: nothing of it stays. */
+    @Test
+    fun wholePathsAreHidden() {
+        val s = ReportScrubber()
+        val lines = listOf(
+            "/storage/emulated/0/L'album privé/Mes photos.zip", "/storage/emulated/0/Dossier privé d'été", "/storage/emulated/0/v1.2 privé/suite privée",
+            "/Download/L'album privé.zip", "/data/user/0/app/files/a privé (1).bin",
+        )
+        for (p in lines) {
+            for (l in listOf("Écrit $p", "$p: open failed: ENOENT (No such file)", "« $p » vu", "\"$p\" vu", "$p → $p", "$p · fini")) {
+                val out = s.scrub(l)
+                assertFalse("$l → $out", out.contains("priv", ignoreCase = true) || out.contains("été") || out.contains("album"))
+            }
+        }
+        assertTrue(s.scrub("${lines[0]}: open failed: ENOENT").endsWith(".zip: open failed: ENOENT"))
+    }
+
     /** Random lines built around secrets: none may come out (JR-50 fuzzing). */
     @Test
     fun randomLinesNeverLeak() {

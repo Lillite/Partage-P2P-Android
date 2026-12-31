@@ -91,7 +91,7 @@ class Ed2kIdentity(
                 OP_PUBLICKEY -> onPublicKey(c, payload)
                 OP_SIGNATURE -> onSignature(c, payload)
             }
-        }.onFailure { Journal.d(TAG, "Identification de ${c.remoteName() ?: "?"} : ${it.message}") }
+        }.onFailure { Journal.d(TAG, "Identification de ${Journal.hidden(c.remoteName() ?: "?")} : ${it.message}") }
     }
 
     private fun onState(c: PeerConnection, p: ByteArray) {
@@ -113,7 +113,7 @@ class Ed2kIdentity(
         val u = user(c)
         if (!credits.setKey(u, k)) {
             states[u] = IdentState.BAD_GUY
-            Journal.i(TAG, "${c.remoteName() ?: u} présente une autre clé que celle connue pour son identifiant : crédits refusés")
+            Journal.i(TAG, "${Journal.hidden(c.remoteName() ?: u)} présente une autre clé que celle connue pour son identifiant : crédits refusés")
             return
         }
         if (tag(c).wantSignature) signSoon(c)
@@ -143,7 +143,7 @@ class Ed2kIdentity(
         val ok = RsaKey.verify(theirKey, msg, sig)
         if (states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
         t.verified = ok
-        Journal.d(TAG, "Identification sécurisée de ${c.remoteName() ?: u} : ${if (ok) "vérifiée" else "échec"}")
+        Journal.d(TAG, "Identification sécurisée de ${Journal.hidden(c.remoteName() ?: u)} : ${if (ok) "vérifiée" else "échec"}")
     }
 
     private fun sendPublicKey(c: PeerConnection) {

@@ -68,7 +68,7 @@ internal fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, 
             if (!rows.isNullOrEmpty()) Row {
                 TextButton({
                     scope.launch {
-                        val text = withContext(Dispatchers.IO) { rows.joinToString(CRASH_SEPARATOR) { export.crashText(it.file) } }
+                        val text = withContext(Dispatchers.IO) { rows.joinToString(CRASH_SEPARATOR) { export.crashText(it.file, clean = true) } }
                         runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, text, "rapports-plantage.txt", appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage)) }
                     }
                 }) { Text(appText(R.string.diag_diagnosticcrashes_tout_partager)) }
@@ -92,14 +92,14 @@ internal fun LazyListScope.crashItems(vm: MainViewModel, rows: List<CrashRow>?, 
 private fun CrashRowItem(vm: MainViewModel, row: CrashRow, report: (CrashRow) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // JD-11: what is shown, shared or saved has its secrets and private trackers masked
+    // JD-11: what is shown has its secrets and private trackers masked; what is shared or saved is cleaned like a report
     val export = remember { vm.diagnosticExport() }
     var text by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
             message = runCatching {
-                withContext(Dispatchers.IO) { val masked = export.crashText(row.file); export.openForWriting(uri).use { o -> o.write(masked.toByteArray()) } }
+                withContext(Dispatchers.IO) { val masked = export.crashText(row.file, clean = true); export.openForWriting(uri).use { o -> o.write(masked.toByteArray()) } }
             }.fold({ Journal.action("rapport de plantage enregistré"); "Rapport enregistré." }, { "Enregistrement impossible : ${it.message}" })
         }
     }
@@ -115,7 +115,14 @@ private fun CrashRowItem(vm: MainViewModel, row: CrashRow, report: (CrashRow) ->
             text = { SelectionContainer { Text(t.take(20_000), Modifier.verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } },
             confirmButton = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ runCatching { fr.lillite.partage.Diagnostic.shareText(ctx, t, row.file.name, appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage)) } }) { Text(appText(R.string.diag_diagnostichub_partager)) }
+                    TextButton({
+                        scope.launch {
+                            runCatching {
+                                val cleaned = withContext(Dispatchers.IO) { export.crashText(row.file, clean = true) }
+                                fr.lillite.partage.Diagnostic.shareText(ctx, cleaned, row.file.name, appText(R.string.diag_diagnosticcrashes_rapport_plantage_partage))
+                            }
+                        }
+                    }) { Text(appText(R.string.diag_diagnostichub_partager)) }
                     TextButton({ text = null; runCatching { save.launch(row.file.name) } }) { Text(appText(R.string.diag_diagnosticcrashes_enregistrer)) }
                     TextButton({ text = null; report(row) }) { Text(appText(R.string.diag_diagnosticcrashes_signaler_plantage)) }
                     TextButton({ text = null }) { Text(appText(R.string.diag_diagnostichub_fermer)) }

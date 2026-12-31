@@ -1319,7 +1319,7 @@ class Ed2kEngine(
         applySecurity()
         if (geoIp.size == 0) geoIp.load()
         steps.mark("serveurs et pays")
-        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
+        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${Journal.hidden(a.name)} : ${it.message}") } } }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
@@ -1480,16 +1480,16 @@ class Ed2kEngine(
         if (cfg.reserveSpace) {
             val free = freeSpaceOf(downloadDir)
             if ((free > 0 || downloadDir.isDirectory) && free < f.size + cfg.minFreeBytes) error("Espace insuffisant : ${f.size / 1_048_576} Mo à réserver, ${free / 1_048_576} Mo libres")
-            if (!reserve(file, f.size)) Journal.w(TAG, "Réservation de l'espace impossible pour ${f.name}")
+            if (!reserve(file, f.size)) Journal.w(TAG, "Réservation de l'espace impossible pour ${Journal.hidden(f.name)}")
         }
         removedIds.remove(f.hash.hex.lowercase())
         val h = s.addTransfer(hash, f.size, file)
         newMeta(f.hash.hex, f.name, f.size, opts, h)
-        Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
+        Journal.i(TAG, "Fichier ajouté : ${Journal.hidden(f.name)} (${f.size} octets)")
         tellIfNoRoom(f.name, f.size, cfg)
         if (f.partHashes.isNotEmpty()) {
             val ok = h.with { t -> t.setPartHashes(f.partHashes.map { Hash.fromString(it.uppercase()) }) } == true
-            if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
+            if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${Journal.hidden(f.name)} : ignorées")
         }
         addLinkSources(s, hash, f.sources)
         // s6= (eMule Qt): IPv6 sources, dialled directly whatever our IPv4 ID
@@ -1505,7 +1505,7 @@ class Ed2kEngine(
     private fun tellIfNoRoom(name: String, size: Long, cfg: DownloadConfig) {
         val room = freeSpaceOf(downloadDir)
         if (!downloadDir.isDirectory || size <= room - cfg.minFreeBytes) return
-        Journal.w(TAG, "Pas assez de place pour $name : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
+        Journal.w(TAG, "Pas assez de place pour ${Journal.hidden(name)} : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
         _events.tryEmit(Ed2kEvent.NoRoom(name, size, room))
     }
 
@@ -1943,7 +1943,7 @@ class Ed2kEngine(
         )
         for (m in order) {
             if (free-- <= 0) break
-            Journal.i(TAG, "Démarrage du suivant dans la file : ${m.name}")
+            Journal.i(TAG, "Démarrage du suivant dans la file : ${Journal.hidden(m.name)}")
             resume(m.id)
         }
     }
@@ -1985,7 +1985,7 @@ class Ed2kEngine(
         }
         afterMove?.invoke(dest)
         val problems = runCatching { FileCheck.check(dest, h.size) }.getOrElse { emptyList() }
-        if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${dest.name} : " + problems.joinToString(" ; ") { it.label })
+        if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${Journal.hidden(dest.name)} : " + problems.joinToString(" ; ") { it.label })
         // The end is recorded before the resume data goes: the download is never in neither of them.
         if (!recordEnd(m, dest, h.size, problems)) return
         s.removeTransfer(Hash.fromString(id.uppercase()), false)
@@ -1995,7 +1995,7 @@ class Ed2kEngine(
         errors.remove(id)
         writeErrors.remove(id)
         lastFinishedCategory = m.category
-        Journal.i(TAG, "Téléchargement terminé : ${dest.path}")
+        Journal.i(TAG, "Téléchargement terminé : ${Journal.hidden(dest.path)}")
         stats.fileFinished()
         _events.tryEmit(Ed2kEvent.Finished(dest.name, problems.map { it.label }))
         runCatching { onFinishedDownload?.invoke(id, dest, cat) ?: onFinished(dest, cat) }
@@ -2074,7 +2074,7 @@ class Ed2kEngine(
         val folders = downloadFolders().flatMap { root -> listOf(root) + (_categories.value.map { it.folder } + metas.values.mapNotNull { it.folder }).filter { it.isNotEmpty() }.map { File(root, DownloadStore.safeFolder(it)) } }
         (folders + dataDir).distinct().flatMap { d -> d.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) }.orEmpty().toList() }
             .filter { it.lastModified() < createdAt } // never one being written now
-            .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${it.name}") }
+            .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${Journal.hidden(it.name)}") }
     }
     private val createdAt = System.currentTimeMillis()
 
@@ -2095,7 +2095,7 @@ class Ed2kEngine(
             src.delete()
             dest
         }.getOrElse {
-            Journal.w(TAG, "Déplacement impossible de ${src.name} vers ${dest.parent}", it)
+            Journal.w(TAG, "Déplacement impossible de ${Journal.hidden(src.name)} vers ${Journal.hidden(dest.parent)}", it)
             src
         }
     }
@@ -2130,7 +2130,7 @@ class Ed2kEngine(
         val h = s.addTransfer(atp)
         newMeta(id, pm.name ?: target.name, pm.size, opts.copy(paused = opts.paused ?: pm.paused), h)
         if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis()) // jed2k only tells it for a last part received
-        Journal.i(TAG, "Import de ${pm.name} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
+        Journal.i(TAG, "Import de ${Journal.hidden(pm.name)} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
         id
     }
 
@@ -4072,11 +4072,11 @@ class Ed2kEngine(
     /** The saved state, else its spare copy, else the download from its beginning rather than nothing. */
     private fun savedParams(f: File, id: String): AddTransferParams =
         runCatching { readParams(f, id) }.recoverCatching {
-            Journal.w(TAG, "Reprise abîmée pour ${f.name} : copie de secours utilisée")
+            Journal.w(TAG, "Reprise abîmée pour ${Journal.hidden(f.name)} : copie de secours utilisée")
             readParams(File(resumeDir, "$id.bak"), id)
         }.getOrElse { e ->
             val m = metas[id]?.takeIf { it.size > 0 } ?: throw e
-            Journal.w(TAG, "Reprise perdue pour ${m.name} : le téléchargement repart du début", e)
+            Journal.w(TAG, "Reprise perdue pour ${Journal.hidden(m.name)} : le téléchargement repart du début", e)
             f.copyTo(File(f.path + ".bad"), overwrite = true)
             AddTransferParams(Hash.fromString(id.uppercase()), m.added, m.size, uniqueFile(m.name), m.status != DownloadStatus.ACTIVE)
         }

@@ -46,7 +46,7 @@ object AppWatch {
         strictModeFor(app, app.prefs.settings.value.detailedLog)
         Watchdog.start()
         system(app)
-        scope.launch { BackgroundErrors.guarded("Appli", "relevé de la mémoire") { memory() } }
+        scope.launch { BackgroundErrors.guarded("Appli", "relevé de la mémoire") { memory(app) } }
         scope.launch { delay(60_000); Health(app).run() }
         // PF-B13: whether the startup profile is applied, once ProfileInstaller has had its turn.
         scope.launch {
@@ -194,13 +194,24 @@ object AppWatch {
 
     // ---- Memory trend (JR-31) ----
 
-    private suspend fun memory() {
+    /** What is left in the battery, finely enough to compare two hours at rest (VE-33). */
+    private fun power(app: PartageApp) {
+        if (!Journal.enabled(Journal.Level.DEBUG, "Batterie")) return
+        val b = app.getSystemService(BatteryManager::class.java)
+        // unknown to some phones: 0 or the smallest number
+        val charge = runCatching { b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }.getOrDefault(0)
+        Journal.event(Journal.Level.DEBUG, "Batterie", "Relevé", "niveau" to battery(app), "chargeMicroAh" to charge.takeIf { it > 0 },
+            "branche" to b.isCharging, "ecran" to app.getSystemService(PowerManager::class.java).isInteractive)
+    }
+
+    private suspend fun memory(app: PartageApp) {
         val samples = ArrayDeque<Long>()
         while (scope.isActive) {
             val rt = Runtime.getRuntime()
             val heap = rt.totalMemory() - rt.freeMemory()
             val native = Debug.getNativeHeapAllocatedSize()
             Journal.event(Journal.Level.DEBUG, "Appli", "Mémoire", "tas" to heap / 1048576, "natif" to native / 1048576, "max" to rt.maxMemory() / 1048576)
+            power(app)
             samples.addLast(heap + native)
             while (samples.size > 12) samples.removeFirst()
             // One hour of growth at every sample and +50 % overall: probably a leak.

@@ -77,7 +77,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     if (clean != f.name) {
                         engines.ed2k.rename(id, clean)
                         engines.ed2k.finishedFile(id)?.takeIf { it.isFile }?.let { f = it }
-                        Journal.i(TAG, "Nom nettoyé : ${f.name}")
+                        Journal.i(TAG, "Nom nettoyé : ${Journal.hidden(f.name)}")
                     }
                 }
                 // A category with its own folder wins: the user chose where it goes.
@@ -85,10 +85,10 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     Organizer.folderFor(f.name, tags = tags(f), folders = folders())?.let { dir ->
                         engines.ed2k.setFolder(id, dir)
                         engines.ed2k.finishedFile(id)?.takeIf { it.isFile }?.let { f = it }
-                        Journal.i(TAG, "Rangé dans $dir : ${f.name}")
+                        Journal.i(TAG, "Rangé dans ${Journal.hidden(dir.toString())} : ${Journal.hidden(f.name)}")
                     }
                 }
-            }.onFailure { Journal.w(TAG, "Traitement de ${file.name}", it) }
+            }.onFailure { Journal.w(TAG, "Traitement de ${Journal.hidden(file.name)}", it) }
             // each step on its own: one that fails unexpectedly never holds back the copy to the user's folder
             BackgroundErrors.guarded(TAG, "contrôle d'un fichier") { check(f) }
             BackgroundErrors.guarded(TAG, "extraction") { if (s.extract) extractQuietly(f) }
@@ -183,7 +183,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                             delay(1_000); waited++
                         }
                         base = target
-                        Journal.i(TAG, "Torrent rangé dans $dir : ${t.name}")
+                        Journal.i(TAG, "Torrent rangé dans ${Journal.hidden(dir.toString())} : ${Journal.hidden(t.name)}")
                     }
                 }
                 if (s.cleanNames && d.files.size == 1) {
@@ -194,7 +194,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                         Journal.i(TAG, "Nom nettoyé : $clean")
                     }
                 }
-            }.onFailure { Journal.w(TAG, "Traitement du torrent ${t.name}", it) }
+            }.onFailure { Journal.w(TAG, "Traitement du torrent ${Journal.hidden(t.name)}", it) }
             delay(3_000)
             val now = engines.torrent.detail(id)?.files ?: d.files
             // LD-25: BitTorrent's own extraction choice and its categories, else the general one
@@ -205,7 +205,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 BackgroundErrors.guarded(TAG, "extraction") { if (unpack) extractQuietly(f, private) }
             }
             runCatching { OrganizeFinished.run(context, engines.btSettings().organize, t.name, now.map { File(base, it.path) }.filter { it.isFile }) }
-                .onFailure { Journal.w(TAG, "Organisation du torrent ${t.name}", it) }
+                .onFailure { Journal.w(TAG, "Organisation du torrent ${Journal.hidden(t.name)}", it) }
                 .getOrNull()?.forEach { (title, text) -> notify(title, text, t.name) }
             // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
             val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
@@ -249,7 +249,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         _work.value = null
         when (r) {
             is Extractor.Result.Done -> {
-                Journal.i(TAG, "Extrait : ${f.name} → ${r.dir.name} (${r.files} fichiers)")
+                Journal.i(TAG, "Extrait : ${Journal.hidden(f.name)} → ${Journal.hidden(r.dir.name)} (${r.files} fichiers)")
                 synchronized(done) {
                     val set = done.getStringSet("extraits", emptySet()).orEmpty()
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
@@ -258,7 +258,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
             }
-            is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${f.name} : ${r.reason}")
+            is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${Journal.hidden(f.name)} : ${r.reason}")
             else -> Unit
         }
         return r
@@ -284,7 +284,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
         val r = virusTotal.check(sha)
         _verdicts.value = _verdicts.value + (f.path to r)
         if (r is VirusTotal.Verdict.Known && (r.dangerous || r.doubtful)) {
-            Journal.w(TAG, "VirusTotal : ${f.name} signalé par ${r.malicious}/${r.total} antivirus")
+            Journal.w(TAG, "VirusTotal : ${Journal.hidden(f.name)} signalé par ${r.malicious}/${r.total} antivirus")
             val title = appText(if (r.dangerous) R.string.nt_fichier_dangereux else R.string.nt_fichier_douteux)
             notify(title, appText(R.string.nt_antivirus_texte, f.name, r.malicious.toString(), r.total.toString()), f.name)
         }

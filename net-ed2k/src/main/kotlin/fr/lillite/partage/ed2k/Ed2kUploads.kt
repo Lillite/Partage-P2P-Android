@@ -962,7 +962,7 @@ class Ed2kUploads(
         var mine = minOf(allowance, budget)
         while (mine > 0 && slot.ranges.isNotEmpty() && c.pendingBytes() < MAX_PENDING) {
             val sent = runCatching { sendSome(slot, c, mine) }.getOrElse { e ->
-                Journal.w(TAG, "Lecture impossible de ${slot.file.name} : ${e.message}")
+                Journal.w(TAG, "Lecture impossible de ${Journal.hidden(slot.file.name)} : ${e.message}")
                 slots.remove(slot.user); endSlot(slot, requeue = false); c.closeUpload(); 0L
             }
             if (sent <= 0) break

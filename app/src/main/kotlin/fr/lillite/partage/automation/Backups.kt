@@ -314,6 +314,8 @@ object Backups {
 
     /** Gives what could not be saved, in words for the user; empty when everything is there. */
     fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray): List<String> {
+        // the page made again while the file was being chosen: what was typed is gone
+        require(password.size >= MIN_PASSWORD) { appText(R.string.sauvegarde_mdp_perdu) }
         val missing = collect(context, engines, prefs).use { content ->
             // whole and encrypted before the file chosen, maybe a good backup, is emptied
             val ready = File.createTempFile("export", ".tmp", scratch(context))
@@ -328,6 +330,9 @@ object Backups {
         Journal.i(TAG, if (missing.isEmpty()) "Sauvegarde complète écrite" else "Sauvegarde écrite, sans : ${missing.joinToString()}")
         return missing
     }
+
+    /** The shortest password the pages take. */
+    private const val MIN_PASSWORD = 8
 
     /** Opens a backup. Its big parts are files of the cache, deleted when it is closed. */
     fun readFrom(context: Context, uri: Uri, password: CharArray): BackupContent {

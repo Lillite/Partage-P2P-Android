@@ -7,6 +7,7 @@ import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.ReportScrubber
 import fr.lillite.partage.core.StackLines
@@ -53,7 +54,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             DiagnosticFile.Section(Part.NETWORKS, ::writeNetworks),
             DiagnosticFile.Section(Part.TRANSFERS) { w -> writeTransfers(w, cleaner) },
             DiagnosticFile.Section(Part.FLUX, ::writeFlux),
-            DiagnosticFile.Section(Part.SETTINGS, ::writeSettings),
+            DiagnosticFile.Section(Part.SETTINGS) { w -> writeSettings(w, cleaner != null) },
             DiagnosticFile.Section(Part.CRASHES) { w -> writeCrashes(w, c.crash, period) },
             DiagnosticFile.Section(Part.JOURNAL, filtered = true) { w ->
                 val n = JournalExport(period, cleaner, filter, progress::at, stop).write(Journal.files(), w)
@@ -199,10 +200,13 @@ internal class DiagnosticSections(private val app: PartageApp) {
 
     private fun mask(v: String) = if (v.isBlank()) v else "***"
 
-    private fun writeSettings(w: (String) -> Unit) {
+    private fun writeSettings(w: (String) -> Unit, clean: Boolean) {
         // the e-mail addresses and the Telegram conversation of the remote notifications stay out (LE-51)
         val s = app.prefs.settings.value.let { it.copy(smtpUser = mask(it.smtpUser), mailFrom = mask(it.mailFrom), mailTo = mask(it.mailTo), telegramChat = if (it.telegramChat != 0L) 1L else 0L) }
-        w(Journal.redact(settingsJson.encodeToString(UserSettings.serializer(), s)))
+        val doc = app.prefs.toJson(s)
+        // cleaned: the user's names, addresses, folders and lists are only said to be changed
+        val shown = if (clean) SettingsDiff.publicDocument(app.prefs.toJson(fr.lillite.partage.freshSettings()), doc) else SettingsDiff.withoutSecrets(doc)
+        w(Journal.redact(settingsJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), shown)))
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }
 

@@ -275,7 +275,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         if (!seeding) f.deleteRecursively()
         prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
         if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
-        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${f.name}")
+        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${Journal.hidden(f.name)}")
     }
 
     private fun notify(title: String, text: String) = runCatching {

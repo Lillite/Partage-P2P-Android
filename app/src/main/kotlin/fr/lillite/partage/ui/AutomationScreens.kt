@@ -68,6 +68,7 @@ import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.backup.BackupRotation
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.security.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -318,12 +319,13 @@ fun HandoverScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     val progress by Handovers.progress.collectAsState()
     val pending by Handovers.pendingLink.collectAsState()
-    var link by remember { mutableStateOf<String?>(null) }
+    val link by Handovers.code.collectAsState()
     var withTransfers by remember { mutableStateOf(true) }
     var pasted by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmMove by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) { onDispose { Handovers.close(vm.engines) } }
+    // the page left, not made again because the phone turned or changed its theme
+    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) Handovers.close(vm.engines) } }
     // the screen off, the phone would sleep in the middle of the passage
     val view = androidx.compose.ui.platform.LocalView.current
     val passing = progress?.let { !it.finished && it.error == null } ?: false
@@ -331,14 +333,12 @@ fun HandoverScreen(vm: MainViewModel) {
         view.keepScreenOn = passing
         onDispose { view.keepScreenOn = false }
     }
-    // the offer ended by itself: its code is of no use any more
-    LaunchedEffect(progress) { if (link != null && !Handovers.offering) link = null }
 
     fun offer(mode: String) {
         error = null
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { Handovers.offer(ctx, vm.engines, vm.settingsStore, mode, withTransfers) } }
-                .onSuccess { link = it }.onFailure { error = it.message }
+                .onFailure { error = it.message }
         }
     }
     fun receive(l: String) {
@@ -388,7 +388,7 @@ fun HandoverScreen(vm: MainViewModel) {
             QrCode(l, Modifier.fillMaxWidth().height(260.dp).padding(16.dp))
             ASmall(appText(R.string.auto_ecran_appareil_photo_copie))
             SelectionContainer { Text(l, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
-            TextButton({ Handovers.close(vm.engines); link = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
+            TextButton({ Handovers.close(vm.engines) }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))

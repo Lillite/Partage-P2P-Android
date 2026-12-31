@@ -484,6 +484,15 @@ object Journal {
         if (n > limit) anomaly(anomalyKind, key, detail)
     }
 
+    /**
+     * A name of the user's (file, torrent, person) inside a message: between « », which a cleaned
+     * report always replaces, even once the app no longer knows that name (file deleted, person gone).
+     */
+    fun hidden(name: String?): String = "« " + name.orEmpty().ifBlank { "?" }.replace('«', '"').replace('»', '"').replace('\n', ' ').replace('\r', ' ').take(HIDDEN_MAX) + " »"
+
+    /** What the report cleaner takes between « ». */
+    private const val HIDDEN_MAX = 480
+
     // ---- Masking of secrets (before anything is written) ----
 
     /**
@@ -496,7 +505,7 @@ object Journal {
     private const val SECRET_QUERY = 2
 
     private val secrets = listOf(
-        Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)[\"']?\\s*[=:]\\s*[\"']?)[^\\s&\"',;}]+"),
+        Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)[\"']?\\s*[=:]\\s*)(?:\"(?:\\\\.|[^\"\\\\\n])+(?:\"|$)|'[^'\n]+(?:'|$)|[^\\s&\"',;}]+)"),
         Regex("(?i)(Authorization:\\s*\\w+\\s+)\\S+"),
         // Short query keys of private trackers (?pk=, &key=, &uid=), only after ? or &.
         Regex("(?i)([?&](?:pk|key|uid|k|apikey|passkey|authkey|torrent_pass|rsskey)=)[^&\\s\"']+"),
@@ -510,6 +519,12 @@ object Journal {
      */
     private val urlKey = Regex("((?:https?|udp|wss?)://[^\\s/]+/(?:[^\\s/?#]+/)*(?:[^\\s/?#.]*\\.)?)[A-Za-z0-9]{24,}(?=[/?#\\s\"',;).]|$)")
 
+    /** The mask in the quotes of what it hides, whatever that holds (a password may hold any sign). */
+    private fun quoted(value: String): String {
+        val quote = value.take(1).takeIf { it == "\"" || it == "'" }.orEmpty()
+        return "$quote***$quote"
+    }
+
     /** Masks passwords, API keys, session ids and tracker passkeys. */
     fun redact(s: String): String {
         // JD-31: a pattern runs only when the line holds a word it needs (same result, far less work
@@ -518,7 +533,7 @@ object Journal {
         val named = TextScan.mayNameSecret(s, SECRET_WORDS)
         val query = (s.indexOf('?') >= 0 || s.indexOf('&') >= 0) && s.indexOf('=') >= 0
         val masked = if (!named && !query) s else secrets.foldIndexed(s) { i, acc, r ->
-            if (if (i == SECRET_QUERY) query else named) r.replace(acc) { m -> m.groupValues[1] + "***" } else acc
+            if (if (i == SECRET_QUERY) query else named) r.replace(acc) { m -> m.groupValues[1] + quoted(m.value.removePrefix(m.groupValues[1])) } else acc
         }
         // Cheap test first: most lines hold no address and skip the second pass.
         return if (masked.contains("://")) urlKey.replace(masked) { m -> m.groupValues[1] + "***" } else masked

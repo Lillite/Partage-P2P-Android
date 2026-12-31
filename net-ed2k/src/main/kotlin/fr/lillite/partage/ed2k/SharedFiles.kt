@@ -335,14 +335,14 @@ class SharedFiles(
                 if (importedStats.isNotEmpty()) byHash[k.md4Hex]?.let { applyImported(it) }
                 byHash[k.md4Hex]?.let { applyPendingNote(it) }
                 dirty = true
-                Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
+                Journal.i(TAG, "Haché : ${Journal.hidden(src.name)} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
                 publish()
                 onChange()
             } catch (_: HashCancelledException) {
                 requeue(src, front = true)
             } catch (e: Exception) {
                 queuedPaths.remove(src.path)
-                Journal.w(TAG, "Hachage impossible de ${src.name} : ${e.message}")
+                Journal.w(TAG, "Hachage impossible de ${Journal.hidden(src.name)} : ${e.message}")
             }
             if (queue.isEmpty()) { _hashing.value = null; save() }
         }

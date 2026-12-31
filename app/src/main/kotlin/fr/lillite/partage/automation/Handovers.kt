@@ -10,6 +10,7 @@ import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.Handover
 import fr.lillite.partage.core.backup.OfferNames
+import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,11 @@ object Handovers {
 
     /** A code is shown and can still be used. */
     val offering: Boolean get() = server?.closed == false
+
+    private val shown = MutableStateFlow<String?>(null)
+
+    /** The link of the code on screen, null when no offer is open: it outlives the page, made again when the phone turns. */
+    val code: StateFlow<String?> = shown
 
     /** Counts the times the user closed the page or the code: an offer still being prepared then is of no use. */
     private val closings = java.util.concurrent.atomic.AtomicInteger()
@@ -91,6 +97,7 @@ object Handovers {
         return synchronized(networks) {
             server?.close()
             server = null
+            shown.value = null
             // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
             val stops = mode == "move" && withTransfers && at != null
             if (stops) runCatching { engines.holdForPassage() }
@@ -107,6 +114,9 @@ object Handovers {
                 }
                 if (link == null || !stops) startAgain(engines)
             }
+            shown.value = link
+            // closed at this very moment: its code is of no use
+            if (closings.get() != before) shown.value = null
             link
         }
     }
@@ -125,10 +135,13 @@ object Handovers {
         val offered = Offered(transfers, mode == "sync") {
             if (mode == "sync") BackupContent(Syncs.collect(engines, prefs)) else Backups.collect(context, engines, prefs, sentFolder(context)).also { lacking = it.missing }
         }
+        // before the code is shown: the other phone, which reads it, only waits 30 seconds for the list
+        current.value = Progress(appText(R.string.passage_preparation))
+        offered.items(apart = true)
         val s = Handover.Server(
             items = offered::items,
             open = offered::open,
-            receive = if (mode == "sync") { name, bytes -> if (name == "fusion") runCatching { Syncs.apply(engines, prefs, BackupArchive.unzip(bytes)) }.onFailure { Journal.w(TAG, "Synchronisation reçue illisible", it) } } else null,
+            receive = if (mode == "sync") { name, bytes -> if (name == "fusion") takeSync(engines, prefs, bytes) } else null,
             bind = address,
         )
         server = s
@@ -137,6 +150,7 @@ object Handovers {
             current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong())
         }
         s.onFinished = {
+            shown.value = null
             current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else passed(lacking), 1, 1, finished = true)
             // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
@@ -155,6 +169,17 @@ object Handovers {
         current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
+    }
+
+    /** What the other device sends back; a failure is said here, and there too (its request fails): never « done » on both sides. */
+    private fun takeSync(engines: Engines, prefs: Prefs, bytes: ByteArray) {
+        runCatching {
+            // what is no backup has no part, and no error either
+            Syncs.apply(engines, prefs, BackupArchive.unzip(bytes).also { require(it.isNotEmpty()) { Texts.get("handover.damaged") } })
+        }.onFailure {
+            Journal.w(TAG, "Synchronisation reçue illisible", it)
+            current.value = Progress("Interrompu", error = it.message ?: it.javaClass.simpleName)
+        }.getOrThrow()
     }
 
     /** What an offer gives: the backup, and beside it the transfers and its big parts (PN-15). */
@@ -189,6 +214,7 @@ object Handovers {
     }
 
     private fun end(engines: Engines) {
+        shown.value = null
         val ended = server ?: return
         if (!ended.closed) current.value = null
         ended.close()

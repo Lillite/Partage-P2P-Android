@@ -79,6 +79,8 @@ class ReportScrubber(
         // JD-31: each pattern is tried only when the text holds what it needs (same result, a
         // journal line rarely holds more than one or two of them)
         if (s.contains("0x")) s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
+        s = settingsLine(s)
+        s = OLD_NAMES.replace(s) { m -> m.groupValues[1] + "« " + token("texte", m.groupValues[2]) + " »" }
         s = phrases.replace(s) { token("privé", it) }
         s = shortNames.replace(s, ::standsAlone) { token("privé", it) }
         s = numbers(links(s))
@@ -86,6 +88,10 @@ class ReportScrubber(
         if (s.indexOf('"') >= 0) s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
         return s
     }
+
+    /** The changed settings written by an earlier version, with what the user typed. */
+    private fun settingsLine(s: String): String =
+        if (!s.contains("Réglages")) s else SETTING_VALUE.replace(s) { m -> m.groupValues[1] + "[modifié]" }
 
     /** Links, addresses, e-mail addresses and personal paths. */
     private fun links(text: String): String {
@@ -132,8 +138,7 @@ class ReportScrubber(
     }
 
     private fun fileToken(path: String): String {
-        val name = path.substringAfterLast('/').substringAfterLast('\\')
-        val ext = name.substringAfterLast('.', "").takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
+        val ext = EXTENSION.findAll(path.substringAfterLast('/')).lastOrNull()?.groupValues?.get(1)
         return token("fichier", path) + (ext?.let { ".$it" } ?: "")
     }
 
@@ -196,15 +201,24 @@ class ReportScrubber(
         /** The colons of a full IPv6 address, the least [isIpv6] accepts without « :: ». */
         private const val IPV6_COLONS = 7
         private val KEEP_IPS = setOf("127.0.0.1", "0.0.0.0", "255.255.255.255", "::1")
+        private val SETTING_VALUE = Regex("(\\b\\w[\\w.]*=)(?:\"(?:\\\\.|[^\"\\\\\\n])+(?:\"|$)|[\\[{][^\\n]*|(?<=telegramChat=)-?\\d+(?:→-?\\d+)?)")
+
+        /** Lines of earlier versions that end with a name written bare. */
+        private val OLD_NAMES = Regex(
+            "((?>(?:Fichier ajouté|Archive gardée tant que son torrent est dans la liste|Démarrage programmé|Haché|Mis à la corbeille|Restauré|Nom nettoyé|Extrait|Client banni|Copié dans le dossier choisi|Démarrage du suivant dans la file|" +
+                "(?:Rangé|Torrent rangé) dans)(?: :)? ))([^«\\n][^\\n]*)",
+        )
         private val MAGNET = Regex("magnet:\\?[^\\s\"'<>]*")
         private val ED2K = Regex("(?i)ed2k://\\|[^\\s\"'<>]*")
         private val CONTENT = Regex("(content|file)://[^\\s\"'<>]+")
         private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
         private val URL = Regex("(?i)\\b(https?|udp|wss?|ftp|ftps|http)://(\\[[0-9a-fA-F:.%]+]|[^\\s/:?#\"'<>]+)(:\\d+)?([^\\s\"'<>]*)")
+        // A folder or a file may hold spaces, apostrophes and brackets: the whole rest of the item goes with it.
         private val PATH = Regex(
-            "(?<![\\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media|Download|Movies|Music|Documents)/" +
-                "[^\\n\"'<>]*?\\.[A-Za-z0-9]{1,5}(?=$|[\\s\"'<>),;\\]]|\\n)|/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/[^\\s\"'<>]*)",
+            "(?<![\\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/|" +
+                "/(?:Download|Movies|Music|Documents)/(?=[^\\n\"<>»]*\\.[A-Za-z0-9]{1,5}\\b))(?:(?!: | · | → | »)[^\\n\"<>»])*",
         )
+        private val EXTENSION = Regex("\\.([A-Za-z0-9]{1,5})(?=$|[\\s'),;\\]])")
         // Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).
         private val IPV4 = Regex("(?<![\\d.])\\d+(?:\\.\\d+){3,}")
         private val IPV6 = Regex("(?<![G-Zg-z_.])(?:[0-9A-Fa-f]*+:){2,}(?:IP-\\d+|[0-9A-Fa-f]*+)(?:%\\w+)?(?![G-Zg-z_])")

@@ -121,14 +121,18 @@ object HandoverArrival {
                 // PN-3: everything of the backup is ready for the next start, or nothing of this phone changed
                 runCatching { restore(BackupContent(mine, big)) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
-                arrivals.done()
+                runCatching { arrivals.done() }.onFailure {
+                    // full storage: the next start notes it, before it deletes anything (see [keepArrived])
+                    unnoted = true
+                    Journal.w(TAG, "Fichiers reçus non notés, gardés jusqu'au redémarrage", it)
+                }
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
             }
             offer.mode != "sync"
         }.also {
-            runCatching { arrivals.clear() }
+            if (!unnoted) runCatching { arrivals.clear() }
             big.values.forEach { it.delete() }
         }.getOrElse { e ->
             Journal.w(TAG, "Passage interrompu", e)

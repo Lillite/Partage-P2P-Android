@@ -68,7 +68,21 @@ class BugReport(private val app: PartageApp) {
             st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id); add(site.name) }
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
+        // what the lists no longer show is still in the lines of the last days
+        runCatching { e.torrent.history.entries.value.forEach { add(it.name) } }
+        runCatching { e.ed2k.history.value.forEach { add(it.name) } }
+        runCatching { e.files.trash.items.value.forEach { add(it.name) } }
+        addAll(settingsValues())
     }.filter { it.isNotBlank() && it != "Partage P2P" }
+
+    /** The names and addresses the user typed in the settings. */
+    private fun settingsValues(): List<String> = runCatching {
+        val s = app.prefs.settings.value
+        listOf(s.emule.ircNick, s.emule.directoryPseudo, s.emule.proxyUser, s.smtpUser, s.smtpHost, s.mailFrom, s.mailTo) +
+            listOfNotNull(s.telegramChat.takeIf { it != 0L }?.toString()) +
+            s.networkRules.map { it.match }.filter { it.startsWith("wifi:") }.map { it.removePrefix("wifi:") } +
+            s.remoteDevices.flatMap { listOf(it.name, runCatching { it.url.toUri().host }.getOrNull().orEmpty()) }
+    }.getOrDefault(emptyList())
 
     /** PN-21: the same without opening the engines: the files of the download folders, the settings and the sites. */
     private fun rescueValues(): List<String> = buildList {
@@ -78,6 +92,7 @@ class BugReport(private val app: PartageApp) {
             runCatching { d.walkTopDown().maxDepth(2).drop(1).take(MAX_NAMES).forEach { add(it.name) } }
         }
         add(s.emule.nickname)
+        addAll(settingsValues())
         addAll(DiagnosticExport(app).trackerValues())
     }.filter { it.length > 3 && it != "Partage P2P" && it != "eMule" }
 

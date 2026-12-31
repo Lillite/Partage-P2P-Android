@@ -146,10 +146,10 @@ class DiagnosticExport(private val app: PartageApp) {
         return Ready(files, c.gzip, result, c.clean, empty = nothingIn(c, period, now, lines, ownLine = Journal.level <= Journal.Level.INFO))
     }
 
-    /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
-    fun crashText(f: File): String {
-        val mask = PrivateMask(trackerValues())
-        return f.readText().lineSequence().joinToString("\n") { mask.mask(it) }
+    /** A crash report (JD-11, JD-22): secrets and private trackers masked; [clean]: to be shared, without names nor addresses either. */
+    fun crashText(f: File, clean: Boolean = false): String {
+        val filter = filter(scrubber(clean))
+        return f.readText().lineSequence().joinToString("\n", transform = filter)
     }
 
     /** Opens [uri] for writing from the start; some document providers refuse « wt », « w » then. */

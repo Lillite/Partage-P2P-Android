@@ -1122,16 +1122,11 @@ class Prefs(context: Context) {
     /** A JSON document back to settings; what is missing takes its default value. */
     fun fromJson(o: kotlinx.serialization.json.JsonElement): UserSettings = json.decodeFromJsonElement(UserSettings.serializer(), o)
 
-    /** Writes which settings changed to the log (secrets are masked by the log itself). */
+    /** Writes which settings changed to the log; the names, addresses and secrets of the user stay out of it. */
     private fun logChanges(a: UserSettings, b: UserSettings) {
-        fun flat(o: kotlinx.serialization.json.JsonElement, prefix: String, out: MutableMap<String, String>) {
-            if (o is kotlinx.serialization.json.JsonObject) o.forEach { (k, v) -> flat(v, if (prefix.isEmpty()) k else "$prefix.$k", out) }
-            else out[prefix] = o.toString()
-        }
-        val x = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), a), "", x)
-        val y = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), b), "", y)
-        val changed = (x.keys + y.keys).filter { x[it] != y[it] }
-        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
+        val defaults = fr.lillite.partage.core.automation.SettingsDiff.flatten(toJson(freshSettings()))
+        val changed = fr.lillite.partage.core.automation.SettingsDiff.diff(toJson(a), toJson(b))
+        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "${it.path}=${fr.lillite.partage.core.automation.SettingsDiff.publicValue(it.path, defaults[it.path], it.after).content}" })
     }
 }
 

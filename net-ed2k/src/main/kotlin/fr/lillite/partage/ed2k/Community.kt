@@ -498,7 +498,7 @@ class Community(
             val reason = filterReason(u, name, text, known, cfg)
             if (reason != null) {
                 hold(u, name, ip, port, text + attachmentNote(atts), reason)
-                Journal.i(TAG, "Message indésirable mis dans le dossier Spam : ${c.remoteName() ?: ip}")
+                Journal.i(TAG, "Message indésirable mis dans le dossier Spam : ${Journal.hidden(c.remoteName() ?: ip)}")
                 return
             }
         }
@@ -562,7 +562,7 @@ class Community(
             if (Captcha.solves(text, ch.text)) {
                 challenges.remove(u); passed.add(u)
                 c.send(RawPacket(EMULE, OP_CHATCAPTCHARES, byteArrayOf(0)))
-                Journal.i(TAG, "Captcha résolu par ${c.remoteName() ?: u} : message montré")
+                Journal.i(TAG, "Captcha résolu par ${Journal.hidden(c.remoteName() ?: u)} : message montré")
                 // What waited for the captcha leaves the Spam folder: it is shown in the conversation.
                 _spam.update { l -> l.filterNot { it.key == u && it.reason == REASON_CAPTCHA_WAIT && it.text.startsWith(ch.held) } }
                 saveSpam()
@@ -1220,7 +1220,7 @@ class Community(
         // the connection no longer waits for a list: back to the 190 KB limit (VF-1)
         r.conn?.expectingList = false
         drop(r)
-        Journal.i(TAG, "Liste de fichiers de ${r.name} : ${why.french()}")
+        Journal.i(TAG, "Liste de fichiers de ${Journal.hidden(r.name)} : ${why.french()}")
         if (!r.dismissed) _browse.update { b ->
             if (b != null && b.key == r.key && b.state == RemoteFiles.State.ASKING) b.copy(state = RemoteFiles.State.FAILED, reason = reason, refreshing = false, unreachable = unreachable) else b
         }
@@ -1310,7 +1310,7 @@ class Community(
         if (r.finished || !sameClient(r, c)) return
         r.finished = true
         drop(r)
-        Journal.i(TAG, "Liste de fichiers refusée par ${c.remoteName() ?: r.name}")
+        Journal.i(TAG, "Liste de fichiers refusée par ${Journal.hidden(c.remoteName() ?: r.name)}")
         if (!r.dismissed) _browse.update { b -> if (b != null && b.key == r.key) b.copy(state = RemoteFiles.State.DENIED, refreshing = false) else b }
     }
 
@@ -1367,7 +1367,7 @@ class Community(
             RemoteFiles.Phase.ASKED, r.askedAt, receivedAt = t, reason = reason, unreadable = unreadable, host = r.host, port = r.port,
         )
         remember(got)
-        Journal.i(TAG, "Liste de ${sorted.size} fichier(s) reçue de ${got.name} en ${t - r.askedAt} ms (${p.size} octets)" + notes.joinToString("") { " ; " + it.french() })
+        Journal.i(TAG, "Liste de ${sorted.size} fichier(s) reçue de ${Journal.hidden(got.name)} en ${t - r.askedAt} ms (${p.size} octets)" + notes.joinToString("") { " ; " + it.french() })
         if (!r.dismissed) _browse.value = got
     }
 
@@ -1395,7 +1395,7 @@ class Community(
         val body = ByteBuffer.allocate(4 + fit.sumOf { it.size }).order(ByteOrder.LITTLE_ENDIAN)
         body.putInt(fit.size); fit.forEach { body.put(it) }
         c.send(RawPacket(EDONKEY, OP_ASKSHAREDFILESANSWER, body.array()))
-        Journal.i(TAG, "Liste de ${fit.size} fichier(s) partagé(s) envoyée à ${c.remoteName() ?: ip}")
+        Journal.i(TAG, "Liste de ${fit.size} fichier(s) partagé(s) envoyée à ${Journal.hidden(c.remoteName() ?: ip)}")
     }
 
     /** One entry of our list: hash, our address, name and size tags (as eMule sends them). */
