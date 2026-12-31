@@ -726,6 +726,9 @@ internal class Ed2kServers(
         }
     }
 
+    /** RS-140: a harvest round can go out now (global search allowed, UDP channel up). */
+    val harvestRoundOpen: Boolean get() = policy().globalSearch && udp != null
+
     /** RS-140: the servers a harvest round may ask, in the list's order (as a global search). */
     val harvestTargets: List<String> get() = list.candidates().filter { it.fails < BACKOFF_FAILS }.map { it.id }
 

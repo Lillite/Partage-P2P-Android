@@ -65,16 +65,31 @@ class SeenHashes(slotsPow2: Int = DEFAULT_SLOTS) {
  * may mean « nothing for these words »: 5 different words in a row without one answer is a server
  * that does not answer UDP searches, or no longer does).
  */
-class HarvestRound(private val clock: () -> Long = System::currentTimeMillis) {
+class HarvestRound(
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val gapMs: Long = HarvestPace.UDP_GAP_MS,
+) {
     private val silent = HashMap<String, Int>()
     private val restUntil = HashMap<String, Long>()
+    private val askedAt = HashMap<String, Long>()
 
-    /** The servers of [all] this round asks, in their order. */
+    /**
+     * The servers of [all] this round asks, in their order: the [chosen] ones (all when empty), not
+     * resting, and none asked less than [gapMs] ago (the 3 min of each server, whatever the lane did).
+     */
     @Synchronized
     fun targets(all: List<String>, chosen: Set<String>): List<String> {
         val now = clock()
         restUntil.entries.removeIf { it.value <= now }
-        return all.filter { (chosen.isEmpty() || it in chosen) && it !in restUntil }
+        askedAt.entries.removeIf { now - it.value >= gapMs }
+        return all.filter { (chosen.isEmpty() || it in chosen) && it !in restUntil && it !in askedAt }
+    }
+
+    /** The round went out to [ids] now. */
+    @Synchronized
+    fun sent(ids: Collection<String>) {
+        val now = clock()
+        ids.forEach { askedAt[it] = now }
     }
 
     /** The round asked [asked]; [answered] are those that sent at least one answer. */
@@ -102,6 +117,10 @@ class HarvestRound(private val clock: () -> Long = System::currentTimeMillis) {
     companion object {
         const val SILENT_ROUNDS = 5
         const val REST_MS = 24 * 3_600_000L
+
+        /** RS-149: the chosen servers still in [known]; empty (every server) when none of them is. */
+        fun effective(known: Collection<String>, chosen: Set<String>): Set<String> =
+            if (chosen.isEmpty()) chosen else chosen.filterTo(LinkedHashSet()) { it in known }
     }
 }
 

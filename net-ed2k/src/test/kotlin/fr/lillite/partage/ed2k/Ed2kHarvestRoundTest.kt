@@ -16,32 +16,37 @@ class Ed2kHarvestRoundTest {
     private var config = HarvestConfig(kad = false)
     private val rounds = mutableListOf<Map<String, String>>()
     private val tcpWords = mutableListOf<String>()
+    private val udpWords = mutableListOf<String>()
     private val serverSeen = mutableListOf<SearchHit>()
     private var targets = listOf("s1", "s2", "s3")
     private var answering: (String) -> Boolean = { true }
+    private var open = true
+    private var connected: String? = "srv1"
     private var counter = 0
 
     private fun hit(n: Int) =
         SearchHit("fichier $n.mkv", 1000L + n, "ed2k://|file|fichier $n.mkv|${1000 + n}|%032x|/".format(n), NetworkId.ED2K, "x", ContentId.Ed2kHash("%032x".format(n)))
 
-    private fun harvest(words: HarvestWords = HarvestWords({ listOf("concert", "documentaire") }, 2026)) = Ed2kHarvest(
+    private fun harvest(
+        words: HarvestWords = HarvestWords({ listOf("concert", "documentaire") }, 2026),
+        answer: (Map<String, String>) -> Map<String, List<SearchHit>>? = { asked -> asked.keys.filter(answering).associateWith { listOf(hit(++counter)) } },
+    ) = Ed2kHarvest(
         config = { config },
         words = words,
-        kadSearch = { null },
+        kadSearch = { listOf(hit(9_000)) },
         notesName = { _, _ -> null },
         serverSearch = { w -> listOf(hit(5_000 + tcpWords.apply { add(w) }.size)) },
-        globalSearch = { error("the round is used") },
+        globalSearch = { w -> listOf(hit(7_000 + udpWords.apply { add(w) }.size)) },
         serverMessages = { emptyList() },
-        connectedServer = { "srv1" },
+        connectedServer = { connected },
         onKad = {},
         onServer = { serverSeen += it },
         pace = HarvestPace { now },
         clock = { now },
         roundTargets = { targets },
-        round = { asked ->
-            rounds += asked
-            asked.keys.filter(answering).associateWith { listOf(hit(++counter)) }
-        },
+        round = { asked -> answer(asked.also { rounds += it }) },
+        roundOpen = { open },
+        knownServers = { targets + "srv1" },
     )
 
     private fun Ed2kHarvest.stepFor(ms: Long) = runBlocking {
@@ -98,6 +103,14 @@ class Ed2kHarvestRoundTest {
         assertFalse("matrix" in all)
     }
 
+    @Test fun rs139TheSettingReachesTheWordsFromTheKadLaneToo() {
+        // the servers' harvest off: the Kad lane alone must still apply « varied words off »
+        config = HarvestConfig(kad = true, servers = false, variedWords = false)
+        val w = HarvestWords({ listOf("aaa") }, 2026)
+        harvest(w).stepFor(Ed2kHarvest.TICK_MS)
+        assertFalse(w.varied)
+    }
+
     @Test fun rs139AFileSeenTwiceIsFreshOnce() {
         val seen = SeenHashes()
         assertTrue(seen.add(hit(1)))
@@ -116,21 +129,15 @@ class Ed2kHarvestRoundTest {
         assertTrue(seen.add(hit(1)))
     }
 
-    @Test fun rs139TheHarvestTellsEachWordHowManyFreshFilesItBrought() {
+    @Test fun rs139TheSameFileFromSeveralServersIsOneFreshFileForItsWord() {
+        // one word for the two chosen servers, both send the same file
+        config = HarvestConfig(kad = false, serverRound = false, chosenServers = setOf("s1", "s2"))
+        connected = null
         val w = HarvestWords({ listOf("concert") }, 2026)
-        val h = harvest(w)
-        // the same file from every server: fresh once
-        counter = 0
-        val same = Ed2kHarvest(
-            config = { config }, words = w, kadSearch = { null }, notesName = { _, _ -> null },
-            serverSearch = { null }, globalSearch = { null }, serverMessages = { emptyList() }, connectedServer = { null },
-            onKad = {}, onServer = {}, pace = HarvestPace { now }, clock = { now },
-            roundTargets = { targets }, round = { asked -> asked.keys.associateWith { listOf(hit(7)) } },
-        )
-        config = HarvestConfig(kad = false, serverRound = false)
-        same.stepFor(Ed2kHarvest.TICK_MS)
+        harvest(w) { asked -> asked.keys.associateWith { listOf(hit(7)) } }.stepFor(Ed2kHarvest.TICK_MS)
+        assertEquals(setOf("concert"), rounds.single().values.toSet())
         assertEquals(1.0, w.yieldOf("concert")!!, 0.0)
-        assertTrue(h.seen.size == 0)
+        assertEquals(1, serverSeen.size)
     }
 
     @Test fun rs140EachServerGetsItsOwnWordAndOneSearchEvery3MinutesAtMost() {
@@ -141,19 +148,20 @@ class Ed2kHarvestRoundTest {
             assertEquals(targets.toSet(), r.keys)
             assertEquals(3, r.values.toSet().size)
         }
-        // 3 words a round instead of 1, never the same word twice in a row of the list
+        // 3 words a round instead of 1
         assertEquals(9, rounds.flatMap { it.values }.toSet().size)
-        assertTrue(serverSeen.filter { it.title.startsWith("fichier") && it.size < 5_000 }.all { it.origin == Ed2kHarvest.SERVER_HARVEST })
-        assertEquals(9L, h.status().serverSearches - tcpWords.size)
+        assertTrue(serverSeen.all { it.origin == Ed2kHarvest.SERVER_HARVEST })
+        // one search counted a round, as the global search before
+        assertEquals(3L, h.status().serverSearches - tcpWords.size)
+        assertTrue(udpWords.isEmpty())
     }
 
-    @Test fun rs140OffGivesTheSameWordToEveryServerAsTheGlobalSearch() {
+    @Test fun rs140OffIsTheGlobalSearchOfRs76() {
         config = HarvestConfig(kad = false, serverRound = false)
         val h = harvest()
         h.stepFor(60_000L)
-        assertEquals(1, rounds.size)
-        assertEquals(1, rounds.single().values.toSet().size)
-        // three answers of one word: one search counted
+        assertTrue(rounds.isEmpty())
+        assertEquals(1, udpWords.size)
         assertEquals(1L + tcpWords.size, h.status().serverSearches)
     }
 
@@ -166,12 +174,46 @@ class Ed2kHarvestRoundTest {
         h.stepFor(2 * HarvestPace.UDP_GAP_MS)
         assertTrue(rounds.drop(HarvestRound.SILENT_ROUNDS).none { "s3" in it })
         assertEquals(1, h.serverRound.resting)
-        // a server that answers once is never left out for its silences before
-        assertTrue(rounds.all { "s1" in it })
         now += HarvestRound.REST_MS
         rounds.clear()
         h.stepFor(HarvestPace.UDP_GAP_MS)
         assertTrue("s3" in rounds.first())
+    }
+
+    @Test fun rs140OneAnswerBetweenSilencesStartsTheCountAgain() {
+        var round = 0
+        answering = { it != "s3" || round == HarvestRound.SILENT_ROUNDS }
+        val h = harvest { asked -> (++round).let { asked.keys.filter(answering).associateWith { listOf(hit(++counter)) } } }
+        h.stepFor((2 * HarvestRound.SILENT_ROUNDS - 1) * HarvestPace.UDP_GAP_MS)
+        // 4 silences, 1 answer, 4 silences: never 5 in a row
+        assertEquals(2 * HarvestRound.SILENT_ROUNDS - 1, rounds.size)
+        assertTrue(rounds.all { "s3" in it })
+        assertEquals(0, h.serverRound.resting)
+    }
+
+    @Test fun rs140AServerThatAnswersWithNothingKeptIsNotSilent() {
+        val r = HarvestRound({ now })
+        repeat(HarvestRound.SILENT_ROUNDS) { r.answered(listOf("s1"), setOf("s1")) }
+        assertEquals(0, r.resting)
+    }
+
+    @Test fun rs140AServerAskedLessThan3MinutesAgoIsNeverAskedAgainEvenAfterARestart() {
+        val r = HarvestRound({ now })
+        r.sent(listOf("s1"))
+        now += HarvestPace.UDP_GAP_MS - 1
+        assertEquals(listOf("s2"), r.targets(listOf("s1", "s2"), emptySet()))
+        now += 1
+        assertEquals(listOf("s1", "s2"), r.targets(listOf("s1", "s2"), emptySet()))
+    }
+
+    @Test fun rs140NoWordIsDrawnWhileNoRoundCanGoOut() {
+        open = false
+        connected = null
+        val w = HarvestWords({ listOf("concert") }, 2026)
+        harvest(w).stepFor(10 * 60_000L)
+        assertTrue(rounds.isEmpty())
+        // the list was never read: its first word is still the first
+        assertEquals("concert", w.next())
     }
 
     @Test fun rs149OnlyTheChosenServersAreAskedTcpIncluded() {
@@ -186,21 +228,16 @@ class Ed2kHarvestRoundTest {
         rounds.clear()
         h.stepFor(4 * 60_000L)
         assertTrue(tcpWords.isNotEmpty())
-        // no chosen server in the list: no UDP round at all
+        // the chosen server is not one of the UDP list now: no UDP round
         assertTrue(rounds.isEmpty())
     }
 
-    @Test fun rs140NoRoundWhileTheUserSearchesOrTheGlobalSearchIsOff() {
-        val h = Ed2kHarvest(
-            config = { config }, words = HarvestWords(year = 2026), kadSearch = { null }, notesName = { _, _ -> null },
-            serverSearch = { null }, globalSearch = { null }, serverMessages = { emptyList() }, connectedServer = { null },
-            onKad = {}, onServer = { serverSeen += it }, pace = HarvestPace { now }, clock = { now },
-            roundTargets = { targets }, round = { asked -> null.also { rounds += asked } },
-        )
-        h.stepFor(10_000L)
-        // refused: tried again at the next look (not 3 min later), no server marked silent
-        assertTrue(rounds.size > 1)
-        assertEquals(0, h.serverRound.resting)
-        assertTrue(serverSeen.isEmpty())
+    @Test fun rs149ChosenServersAllGoneFromTheListMeansEveryServer() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("gone:1"))
+        val h = harvest()
+        h.stepFor(60_000L)
+        assertEquals(targets.toSet(), rounds.single().keys)
+        assertTrue(tcpWords.isNotEmpty())
+        assertEquals(setOf("s1"), HarvestRound.effective(listOf("s1"), setOf("s1", "gone:1")))
     }
 }

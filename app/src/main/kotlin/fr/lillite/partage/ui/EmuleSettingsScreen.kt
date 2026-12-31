@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -1285,17 +1286,20 @@ private fun HarvestServersRow(vm: MainViewModel, e: fr.lillite.partage.EmuleSett
     var open by remember { mutableStateOf(false) }
     val ids = servers.map { it.id }
     val ticked = e.harvestServers.count { it in ids }
-    val summary = if (e.harvestServers.isEmpty()) stringResource(R.string.moisson_serveurs_tous) else stringResource(R.string.moisson_serveurs_nombre, ticked, ids.size)
+    // none of the chosen servers left in the list: the harvest asks them all again (RS-149)
+    val summary = if (ticked == 0) stringResource(R.string.moisson_serveurs_tous) else stringResource(R.string.moisson_serveurs_nombre, ticked, ids.size)
     Clickable(stringResource(R.string.moisson_serveurs_choisis), summary) { open = true }
     if (!open) return
     AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(stringResource(R.string.moisson_serveurs_choisis)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(if (servers.isEmpty()) R.string.moisson_serveurs_aucun else R.string.moisson_serveurs_dialogue_aide))
-                servers.forEach { srv ->
-                    val on = e.harvestServers.isEmpty() || srv.id in e.harvestServers
+            // a list of several hundred servers: only the rows on screen are drawn
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item { Text(stringResource(if (servers.isEmpty()) R.string.moisson_serveurs_aucun else R.string.moisson_serveurs_dialogue_aide)) }
+                items(servers.size) { n ->
+                    val srv = servers[n]
+                    val on = ticked == 0 || srv.id in e.harvestServers
                     val toggle: (Boolean) -> Unit = { _ -> vm.updateEmule { it.copy(harvestServers = harvestServersToggle(it.harvestServers, srv.id, ids)) } }
                     Row(
                         Modifier.fillMaxWidth().checkRow(on, onChange = toggle).padding(vertical = 4.dp),
@@ -1317,7 +1321,8 @@ private fun HarvestServersRow(vm: MainViewModel, e: fr.lillite.partage.EmuleSett
  * gives the empty list again; the last ticked server cannot be unticked (the harvest switch stops it).
  */
 internal fun harvestServersToggle(chosen: List<String>, id: String, all: List<String>): List<String> {
-    val now = if (chosen.isEmpty()) all else chosen.filter { it in all }
+    // none chosen, or none of the chosen still in the list: every server is ticked
+    val now = chosen.filter { it in all }.ifEmpty { all }
     val next = if (id in now) now - id else now + id
     return when {
         next.isEmpty() -> chosen

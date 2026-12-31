@@ -3234,6 +3234,8 @@ class Ed2kEngine(
         kadInFlightMax = { kadSlotCount - Ed2kHarvest.USER_KAD_SLOTS },
         roundTargets = { srv.harvestTargets },
         round = ::harvestRound,
+        roundOpen = { session != null && userGlobalOpen.get() == 0 && srv.harvestRoundOpen },
+        knownServers = { srv.list.servers.value.map { it.id } },
     )
     private var harvestJob: Job? = null
 
@@ -3387,7 +3389,10 @@ class Ed2kEngine(
         return found.values.toList()
     }
 
-    /** RS-140: one UDP round of the harvest, a word for each server; the answers by server, each kept only when it holds its word. */
+    /**
+     * RS-140: one UDP round of the harvest, a word for each server; the answers by server, each kept
+     * only when it holds its word (a server that answered appears, even with nothing kept: not silent).
+     */
     private suspend fun harvestRound(words: Map<String, String>): Map<String, List<SearchHit>>? {
         if (session == null || userGlobalOpen.get() > 0) return null
         val found = ConcurrentHashMap<String, ConcurrentHashMap<String, SearchHit>>()

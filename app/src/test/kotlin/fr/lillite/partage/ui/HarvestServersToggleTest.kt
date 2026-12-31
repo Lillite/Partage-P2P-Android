@@ -22,4 +22,8 @@ class HarvestServersToggleTest {
     @Test fun rs149ServersGoneFromTheListAreForgotten() {
         assertEquals(listOf("a:1", "b:2"), harvestServersToggle(listOf("a:1", "gone:9"), "b:2", all))
     }
+
+    @Test fun rs149WhenNoChosenServerIsLeftEveryServerCountsAsTicked() {
+        assertEquals(listOf("a:1", "c:3"), harvestServersToggle(listOf("gone:9"), "b:2", all))
+    }
 }

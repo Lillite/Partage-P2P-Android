@@ -21,6 +21,7 @@ import java.nio.file.Files
  * server, the list of RS-74 in its order) against V (a word for each server, the productive words
  * sooner), Kad harvest off in both; V is kept only with at least 10 % more distinct files than R.
  * The bench has no BitTorrent engine nor Flux: the words of their names (RS-139) are not measured here.
+ * The variants A, B and S keep RS-139 and RS-140 off, so that they stay comparable with the runs before.
  */
 class MesuresEmuleTest {
     private val assets = File("../app/src/main/assets")
@@ -53,7 +54,7 @@ class MesuresEmuleTest {
                 KadConfig(
                     harvest = HarvestConfig(
                         kad = kadHarvest, servers = harvest, held = warming,
-                        variedWords = lot19b ?: true, serverRound = lot19b ?: true,
+                        variedWords = lot19b ?: false, serverRound = lot19b ?: false,
                     ),
                 )
             },

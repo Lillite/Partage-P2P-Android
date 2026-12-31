@@ -580,7 +580,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dht = runCatching { torrent.dhtIndex.newest(HARVEST_NAMES).map { it.name } }.getOrDefault(emptyList())
         val since = System.currentTimeMillis() - HARVEST_FLUX_MS
         val flux = runCatching { flux.store.newest(since).take(HARVEST_NAMES).map { it.title }.toList() }.getOrDefault(emptyList())
-        val works = searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+        // the history kept off by the user is never read for the harvest
+        val works = if (!searchHistory.enabled) emptyList() else searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
         return dht + flux + works
     }
 
