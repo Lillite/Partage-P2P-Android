@@ -98,7 +98,7 @@ object ReportContext {
         .filterNot { it.startsWith("testVersionsUntilStable=") } // RL-36: changed by the app itself, never by the user
 
     /** What changed between two versions of the settings (JR-21): « name=old→new » for numbers and switches, the name alone otherwise. */
-    private fun public(path: String, v: JsonPrimitive) = fr.lillite.partage.core.automation.SettingsDiff.publicValue(path, null, v).content
+    private fun public(path: String, v: JsonPrimitive) = fr.lillite.partage.core.automation.PublicSettings.publicValue(path, null, v).content
 
     fun diff(before: UserSettings, after: UserSettings): List<String> {
         val a0 = json.encodeToJsonElement(UserSettings.serializer(), before)

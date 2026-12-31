@@ -68,12 +68,16 @@ class BugReport(private val app: PartageApp) {
             st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id); add(site.name) }
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
-        // what the lists no longer show is still in the lines of the last days
-        runCatching { e.torrent.history.entries.value.forEach { add(it.name) } }
-        runCatching { e.ed2k.history.value.forEach { add(it.name) } }
-        runCatching { e.files.trash.items.value.forEach { add(it.name) } }
+        addAll(forgottenNames(e))
         addAll(settingsValues())
     }.filter { it.isNotBlank() && it != "Partage P2P" }
+
+    /** What the lists no longer show is still in the lines of the last days. */
+    private fun forgottenNames(e: fr.lillite.partage.Engines): List<String> = listOf(
+        { e.torrent.history.entries.value.map { it.name } },
+        { e.ed2k.history.value.map { it.name } },
+        { e.files.trash.items.value.map { it.name } },
+    ).flatMap { names -> runCatching { names() }.getOrDefault(emptyList()) }
 
     /** The names and addresses the user typed in the settings. */
     private fun settingsValues(): List<String> = runCatching {

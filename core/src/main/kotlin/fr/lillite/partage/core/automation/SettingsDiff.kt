@@ -31,39 +31,6 @@ object SettingsDiff {
     /** The path or one of its two values holds a secret. */
     fun isSecretChange(path: String, before: JsonElement?, after: JsonElement?) = isSecret(path) || holdsSecret(before) || holdsSecret(after)
 
-    /** Numbers that say who the user is. */
-    private val PERSONAL_NUMBERS = setOf("telegramChat")
-
-    /** A value of an app's own list (« PREFERRED »), told from a name by the default of the setting. */
-    private val CHOICE = Regex("[A-Z][A-Z0-9_]+")
-
-    /**
-     * [v] as it may be written in the log or in a report: what is on or off, the numbers, the choices
-     * among the app's own; any other text or list of the user's (names, addresses, folders) is only « modifié ».
-     */
-    fun publicValue(path: String, default: JsonElement?, v: JsonElement?): JsonPrimitive = when {
-        v == null || v is JsonNull -> JsonNull
-        path in PERSONAL_NUMBERS || isSecret(path) -> if (v == default) JsonPrimitive("d'origine") else JsonPrimitive("modifié")
-        v is JsonPrimitive && !v.isString -> v
-        v == default -> v as? JsonPrimitive ?: JsonPrimitive("d'origine")
-        v is JsonPrimitive && v.content.isEmpty() -> v
-        v is JsonPrimitive && default is JsonPrimitive && CHOICE.matches(v.content) && CHOICE.matches(default.content) -> v
-        else -> JsonPrimitive("modifié")
-    }
-
-    /** The whole document as [publicValue] gives each setting. */
-    fun publicDocument(defaults: JsonElement, current: JsonElement): JsonObject {
-        val d = flatten(defaults)
-        return flatten(current).entries.fold(JsonObject(emptyMap())) { doc, (p, v) -> set(doc, p, publicValue(p, d[p], v)) }
-    }
-
-    /** [e] with every secret inside replaced, at any depth. */
-    fun withoutSecrets(e: JsonElement): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { (k, v) -> if (SECRET.containsMatchIn(k) && v is JsonPrimitive && v.isString && v.content.isNotEmpty()) JsonPrimitive("***") else withoutSecrets(v) })
-        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map(::withoutSecrets))
-        else -> e
-    }
-
     fun flatten(e: JsonElement, prefix: String = "", out: MutableMap<String, JsonElement> = LinkedHashMap()): Map<String, JsonElement> {
         if (e is JsonObject && (e.isNotEmpty() || prefix.isEmpty())) e.forEach { (k, v) -> flatten(v, if (prefix.isEmpty()) k else "$prefix.$k", out) }
         else out[prefix] = e

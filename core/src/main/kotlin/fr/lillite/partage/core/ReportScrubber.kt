@@ -201,7 +201,7 @@ class ReportScrubber(
         /** The colons of a full IPv6 address, the least [isIpv6] accepts without « :: ». */
         private const val IPV6_COLONS = 7
         private val KEEP_IPS = setOf("127.0.0.1", "0.0.0.0", "255.255.255.255", "::1")
-        private val SETTING_VALUE = Regex("(\\b\\w[\\w.]*=)(?:\"(?:\\\\.|[^\"\\\\\\n])+(?:\"|$)|[\\[{][^\\n]*|(?<=telegramChat=)-?\\d+(?:→-?\\d+)?)")
+        private val SETTING_VALUE = Regex("""(\b\w[\w.]*=)(?:"(?:\\.|[^"\\\n])+(?:"|${'$'})|[\[{][^\n]*|(?<=telegramChat=)-?\d+(?:→-?\d+)?)""")
 
         /** Lines of earlier versions that end with a name written bare. */
         private val OLD_NAMES = Regex(
@@ -213,12 +213,13 @@ class ReportScrubber(
         private val CONTENT = Regex("(content|file)://[^\\s\"'<>]+")
         private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
         private val URL = Regex("(?i)\\b(https?|udp|wss?|ftp|ftps|http)://(\\[[0-9a-fA-F:.%]+]|[^\\s/:?#\"'<>]+)(:\\d+)?([^\\s\"'<>]*)")
+
         // A folder or a file may hold spaces, apostrophes and brackets: the whole rest of the item goes with it.
         private val PATH = Regex(
-            "(?<![\\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/|" +
-                "/(?:Download|Movies|Music|Documents)/(?=[^\\n\"<>»]*\\.[A-Za-z0-9]{1,5}\\b))(?:(?!: | · | → | »)[^\\n\"<>»])*",
+            """(?<![\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/|""" +
+                """/(?:Download|Movies|Music|Documents)/(?=[^\n"<>»]*\.[A-Za-z0-9]{1,5}\b))(?:(?!: | · | → | »)[^\n"<>»])*""",
         )
-        private val EXTENSION = Regex("\\.([A-Za-z0-9]{1,5})(?=$|[\\s'),;\\]])")
+        private val EXTENSION = Regex("""\.([A-Za-z0-9]{1,5})(?=${'$'}|[\s'),;\]])""")
         // Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).
         private val IPV4 = Regex("(?<![\\d.])\\d+(?:\\.\\d+){3,}")
         private val IPV6 = Regex("(?<![G-Zg-z_.])(?:[0-9A-Fa-f]*+:){2,}(?:IP-\\d+|[0-9A-Fa-f]*+)(?:%\\w+)?(?![G-Zg-z_])")

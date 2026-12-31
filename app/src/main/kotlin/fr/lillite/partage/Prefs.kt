@@ -1126,7 +1126,7 @@ class Prefs(context: Context) {
     private fun logChanges(a: UserSettings, b: UserSettings) {
         val defaults = fr.lillite.partage.core.automation.SettingsDiff.flatten(toJson(freshSettings()))
         val changed = fr.lillite.partage.core.automation.SettingsDiff.diff(toJson(a), toJson(b))
-        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "${it.path}=${fr.lillite.partage.core.automation.SettingsDiff.publicValue(it.path, defaults[it.path], it.after).content}" })
+        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "${it.path}=${fr.lillite.partage.core.automation.PublicSettings.publicValue(it.path, defaults[it.path], it.after).content}" })
     }
 }
 

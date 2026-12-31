@@ -7,10 +7,11 @@ import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.ReportScrubber
 import fr.lillite.partage.core.StackLines
+import fr.lillite.partage.core.automation.PublicSettings
+import fr.lillite.partage.core.automation.SettingsDiff
 
 /**
  * The lines of each part of the diagnostic file (cahier JD-6), in the words of the old
@@ -205,7 +206,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
         val s = app.prefs.settings.value.let { it.copy(smtpUser = mask(it.smtpUser), mailFrom = mask(it.mailFrom), mailTo = mask(it.mailTo), telegramChat = if (it.telegramChat != 0L) 1L else 0L) }
         val doc = app.prefs.toJson(s)
         // cleaned: the user's names, addresses, folders and lists are only said to be changed
-        val shown = if (clean) SettingsDiff.publicDocument(app.prefs.toJson(fr.lillite.partage.freshSettings()), doc) else SettingsDiff.withoutSecrets(doc)
+        val shown = if (clean) PublicSettings.publicDocument(app.prefs.toJson(fr.lillite.partage.freshSettings()), doc) else PublicSettings.withoutSecrets(doc)
         w(Journal.redact(settingsJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), shown)))
         w("Sources publiques : " + app.engines.publicSources().joinToString { it.name })
     }

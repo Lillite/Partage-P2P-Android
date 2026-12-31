@@ -16,7 +16,7 @@ class ReglagesPublicsTest {
 
     @Test
     fun onlyTheChoicesOfTheAppAreShown() {
-        val out = SettingsDiff.flatten(SettingsDiff.publicDocument(defaults, mine)).mapValues { it.value.toString().trim('"') }
+        val out = SettingsDiff.flatten(PublicSettings.publicDocument(defaults, mine)).mapValues { it.value.toString().trim('"') }
         assertEquals("5000", out["port"])
         assertEquals("false", out["on"])
         assertEquals("FORCED", out["encryption"])
@@ -26,7 +26,7 @@ class ReglagesPublicsTest {
 
     @Test
     fun whatIsLeftAsItWasStaysReadable() {
-        val out = SettingsDiff.flatten(SettingsDiff.publicDocument(defaults, defaults)).mapValues { it.value.toString().trim('"') }
+        val out = SettingsDiff.flatten(PublicSettings.publicDocument(defaults, defaults)).mapValues { it.value.toString().trim('"') }
         assertEquals("PREFERRED", out["encryption"])
         assertEquals("", out["nick"])
         assertFalse(out.containsValue("modifié"))
@@ -35,6 +35,6 @@ class ReglagesPublicsTest {
     @Test
     fun secretsAreMaskedAtAnyDepth() {
         val doc = Json.parseToJsonElement("""{"list":[{"name":"a","password":"x, y"}],"token":"z","port":1}""")
-        assertEquals("""{"list":[{"name":"a","password":"***"}],"token":"***","port":1}""", SettingsDiff.withoutSecrets(doc).toString())
+        assertEquals("""{"list":[{"name":"a","password":"***"}],"token":"***","port":1}""", PublicSettings.withoutSecrets(doc).toString())
     }
 }

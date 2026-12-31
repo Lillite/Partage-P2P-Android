@@ -505,7 +505,7 @@ object Journal {
     private const val SECRET_QUERY = 2
 
     private val secrets = listOf(
-        Regex("(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)[\"']?\\s*[=:]\\s*)(?:\"(?:\\\\.|[^\"\\\\\n])+(?:\"|$)|'[^'\n]+(?:'|$)|[^\\s&\"',;}]+)"),
+        Regex("""(?i)((?:pass(?:word)?|passwd|apikey|api_key|token|sid|secret|passkey|authkey|torrent_pass|auth|cookie|session(?:id)?|rsskey|uid_key)["']?\s*[=:]\s*)(?:"(?:\\.|[^"\\\n])+(?:"|${'$'})|'[^'\n]+(?:'|${'$'})|[^\s&"',;}]+)"""),
         Regex("(?i)(Authorization:\\s*\\w+\\s+)\\S+"),
         // Short query keys of private trackers (?pk=, &key=, &uid=), only after ? or &.
         Regex("(?i)([?&](?:pk|key|uid|k|apikey|passkey|authkey|torrent_pass|rsskey)=)[^&\\s\"']+"),

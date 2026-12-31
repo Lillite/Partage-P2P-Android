@@ -121,11 +121,7 @@ object HandoverArrival {
                 // PN-3: everything of the backup is ready for the next start, or nothing of this phone changed
                 runCatching { restore(BackupContent(mine, big)) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
-                runCatching { arrivals.done() }.onFailure {
-                    // full storage: the next start notes it, before it deletes anything (see [keepArrived])
-                    unnoted = true
-                    Journal.w(TAG, "Fichiers reçus non notés, gardés jusqu'au redémarrage", it)
-                }
+                keep(arrivals)
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
@@ -141,6 +137,15 @@ object HandoverArrival {
         }
     }
 
+    /** The files received are those of the downloads put back, even when that cannot be written down (full storage). */
+    private fun keep(arrivals: Arrivals) {
+        runCatching { arrivals.done() }.onFailure {
+            // the next start notes it, before it deletes anything (see [keepArrived])
+            unnoted = true
+            Journal.w(TAG, "Fichiers reçus non notés, gardés jusqu'au redémarrage", it)
+        }
+    }
+
     /** Refuses before the first byte what this phone cannot hold (PN-12). The backup itself is there twice: received, then ready to be put in place. */
     private fun checkRoom(context: Context, engines: Engines, arrivals: Arrivals, items: List<Handover.Item>) {
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
@@ -151,8 +156,6 @@ object HandoverArrival {
             error(appText(R.string.panne_passage_place, formatSize(context, known.values.sum()), formatSize(context, missing)))
         }
     }
-
-    private fun formatSize(context: Context, bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)
 
     /** The saved transfers of [parts], attached to the files received, now [placed]. */
     private fun attached(engines: Engines, placed: Map<String, File>, parts: Map<String, ByteArray>): Map<String, ByteArray> {
@@ -195,3 +198,5 @@ object HandoverArrival {
         return (base to f).takeIf { f.canonicalPath.startsWith(base.canonicalPath + File.separator) }
     }
 }
+
+private fun formatSize(context: Context, bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)

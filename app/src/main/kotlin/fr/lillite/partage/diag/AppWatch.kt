@@ -194,16 +194,6 @@ object AppWatch {
 
     // ---- Memory trend (JR-31) ----
 
-    /** What is left in the battery, finely enough to compare two hours at rest (VE-33). */
-    private fun power(app: PartageApp) {
-        if (!Journal.enabled(Journal.Level.DEBUG, "Batterie")) return
-        val b = app.getSystemService(BatteryManager::class.java)
-        // unknown to some phones: 0 or the smallest number
-        val charge = runCatching { b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }.getOrDefault(0)
-        Journal.event(Journal.Level.DEBUG, "Batterie", "Relevé", "niveau" to battery(app), "chargeMicroAh" to charge.takeIf { it > 0 },
-            "branche" to b.isCharging, "ecran" to app.getSystemService(PowerManager::class.java).isInteractive)
-    }
-
     private suspend fun memory(app: PartageApp) {
         val samples = ArrayDeque<Long>()
         while (scope.isActive) {
@@ -211,7 +201,7 @@ object AppWatch {
             val heap = rt.totalMemory() - rt.freeMemory()
             val native = Debug.getNativeHeapAllocatedSize()
             Journal.event(Journal.Level.DEBUG, "Appli", "Mémoire", "tas" to heap / 1048576, "natif" to native / 1048576, "max" to rt.maxMemory() / 1048576)
-            power(app)
+            PowerReading.note(app)
             samples.addLast(heap + native)
             while (samples.size > 12) samples.removeFirst()
             // One hour of growth at every sample and +50 % overall: probably a leak.

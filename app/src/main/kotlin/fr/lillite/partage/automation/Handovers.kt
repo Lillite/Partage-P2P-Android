@@ -141,7 +141,7 @@ object Handovers {
         val s = Handover.Server(
             items = offered::items,
             open = offered::open,
-            receive = if (mode == "sync") { name, bytes -> if (name == "fusion") takeSync(engines, prefs, bytes) } else null,
+            receive = if (mode == "sync") { name, bytes -> if (name == "fusion") Syncs.takeBack(engines, prefs, bytes) } else null,
             bind = address,
         )
         server = s
@@ -169,17 +169,6 @@ object Handovers {
         current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
-    }
-
-    /** What the other device sends back; a failure is said here, and there too (its request fails): never « done » on both sides. */
-    private fun takeSync(engines: Engines, prefs: Prefs, bytes: ByteArray) {
-        runCatching {
-            // what is no backup has no part, and no error either
-            Syncs.apply(engines, prefs, BackupArchive.unzip(bytes).also { require(it.isNotEmpty()) { Texts.get("handover.damaged") } })
-        }.onFailure {
-            Journal.w(TAG, "Synchronisation reçue illisible", it)
-            current.value = Progress("Interrompu", error = it.message ?: it.javaClass.simpleName)
-        }.getOrThrow()
     }
 
     /** What an offer gives: the backup, and beside it the transfers and its big parts (PN-15). */
@@ -292,6 +281,17 @@ object Syncs {
         out["souhaits.json"] = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(fr.lillite.partage.wishes.Wish.serializer()), engines.wishes.wishes.value).toByteArray()
         out["series.json"] = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(fr.lillite.partage.wishes.FollowedShow.serializer()), engines.wishes.shows.value).toByteArray()
         return out
+    }
+
+    /** What the other device sends back; a failure is said here, and there too (its request fails): never « done » on both sides. */
+    internal fun takeBack(engines: Engines, prefs: Prefs, bytes: ByteArray) {
+        runCatching {
+            // what is no backup has no part, and no error either
+            apply(engines, prefs, BackupArchive.unzip(bytes).also { require(it.isNotEmpty()) { Texts.get("handover.damaged") } })
+        }.onFailure {
+            Journal.w("Synchronisation", "Données reçues illisibles", it)
+            Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName)
+        }.getOrThrow()
     }
 
     fun apply(engines: Engines, prefs: Prefs, parts: Map<String, ByteArray>) {
