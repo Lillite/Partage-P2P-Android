@@ -114,6 +114,8 @@ data class TorrentMeta(
     val paused: Boolean = false,
     /** Where its files were last moved, empty = never: they are found again there if its resume data is damaged. */
     val movedTo: String = "",
+    /** OPT-20: a speed trial, removed with its files at the next start if the app was stopped during it. */
+    val trial: Boolean = false,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

@@ -2655,7 +2655,7 @@ class TorrentEngine(
                 category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
-                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace,
+                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, trial = opts.trial,
                 heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
@@ -2666,7 +2666,7 @@ class TorrentEngine(
             .getOrThrow()
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
-            if (!r.duplicate) {
+            if (!r.duplicate && !opts.trial) {
                 roomFor(atp, opts)
                 copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
             }
@@ -2679,7 +2679,7 @@ class TorrentEngine(
 
     /** The add noted in the history; never a torrent added in place (LF-16: added again from there, it would download into another's files). */
     private fun noteAdd(id: String, atp: add_torrent_params, opts: AddOptions, entry: BtHistoryEntry?, torrentBytes: ByteArray?) {
-        if (opts.inPlace) return
+        if (opts.inPlace || opts.trial) return
         runCatching { history.recordAdd(entry?.copy(id = id) ?: historyEntry(id, atp, opts), torrentBytes) }
             .onFailure { Journal.w(TAG, "Historique : ajout de $id non noté : ${it.message}") }
     }
@@ -2790,7 +2790,7 @@ class TorrentEngine(
         if (opts.downloadLimit > 0) atp.download_limit = opts.downloadLimit
         if (opts.uploadLimit > 0) atp.upload_limit = opts.uploadLimit
         // LF-16: files already there are never sized again for a torrent added in place
-        if (settings.preallocate && !opts.inPlace) atp.storage_mode = org.libtorrent4j.swig.storage_mode_t.storage_mode_allocate
+        if (settings.preallocate && !opts.inPlace && !opts.trial) atp.storage_mode = org.libtorrent4j.swig.storage_mode_t.storage_mode_allocate
         atp.max_connections = opts.maxConnections?.takeIf { it > 0 } ?: settings.connectionsPerTorrent
         atp.max_uploads = opts.maxUploads?.takeIf { it > 0 } ?: settings.uploadSlotsPerTorrent
         // v1 hash, or the truncated v2 hash for v2-only torrents: libtorrent's own torrent id.
@@ -3502,6 +3502,9 @@ class TorrentEngine(
 
     /** OPT-18: what holds this download back now (diagnostic); null when there is no speed to explain. */
     fun brake(id: String): SpeedBrake? = withHandle(id) { h -> runCatching { brakeOf(id, h, h.status()) }.getOrNull() }
+
+    /** Bytes of data [id] received since it was started, null when it is not running (OPT-20). */
+    internal fun receivedBy(id: String): Long? = withHandle(id) { it.status().totalPayloadDownload() }
 
     /** The download cap the processor limiter lays over the user's limits, in bytes/s, 0 = none (told by the app). */
     @Volatile var processorCap: () -> Long = { 0 }
@@ -6136,6 +6139,8 @@ class TorrentEngine(
         private set
 
     private fun restoreTorrents() {
+        // OPT-20: a speed trial the app was stopped in the middle of goes with its files, it is no download of the user's
+        meta.idsWhere { it.trial }.forEach { id -> runCatching { removeSaved(id, deleteFiles = true) }.onFailure { Journal.w(TAG, "Essai de vitesse non retiré", it) } }
         val files = resumeDir.listFiles { f -> f.name.endsWith(".resume") } ?: emptyArray()
         val safe = startPaused
         startPaused = false

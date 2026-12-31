@@ -1,0 +1,127 @@
+package fr.lillite.partage.bittorrent
+
+import fr.lillite.partage.bittorrent.SpeedBrake.Cause
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.libtorrent4j.TorrentBuilder
+import java.io.File
+import java.nio.file.Files
+import kotlin.random.Random
+
+/** OPT-20: a trial with the real engine measures, names what held it back, and leaves nothing. */
+class SpeedTrialTest {
+    private val root: File = Files.createTempDirectory("essai-vitesse").toFile()
+    private val engines = ArrayList<TorrentEngine>()
+    private val quiet = BtSettings(dht = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, limitLanPeers = true, lsd = false)
+    private val folder = File(root, "moi/dl/essai")
+
+    @After fun close() {
+        engines.forEach { it.close() }
+        // the test's own temporary folder, that holds no link
+        root.walkBottomUp().forEach { it.delete() }
+    }
+
+    private fun engine(name: String, s: BtSettings = quiet) =
+        TorrentEngine(File(root, "$name/data"), File(root, "$name/dl").apply { mkdirs() }, s.copy(listenPort = TestPorts.free())).also {
+            engines += it
+            it.start()
+        }
+
+    private fun torrent(): ByteArray {
+        val f = File(root, "semeur/dl/image.iso").apply { parentFile!!.mkdirs(); writeBytes(Random(3).nextBytes(32 shl 20)) }
+        return TorrentBuilder().path(f).generate().entry().bencode()
+    }
+
+    /** The seed knows where the trial listens and calls it: a .torrent names no peer. */
+    private fun seedTo(me: TorrentEngine, data: ByteArray, limit: Int = 1 shl 20): TorrentEngine {
+        val seed = engine("semeur", quiet.copy(uploadLimit = limit))
+        val id = runBlocking { seed.addTorrentBytes(data) }
+        waitFor("semeur prêt") { seed.transfers.value.any { it.id == id && it.progress >= 1f } }
+        seed.connectPeer(id, "127.0.0.1", TestPorts.listening(me))
+        return seed
+    }
+
+    @Test fun measuresThenRemovesEverything() {
+        val data = torrent()
+        val me = engine("moi", quiet.copy(preallocate = true))
+        seedTo(me, data)
+        val r = runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(12_000, Long.MAX_VALUE)) }
+        assertTrue("reçu ${r.curve.bytes}", r.curve.bytes > 2 shl 20)
+        assertTrue("au plus le débit du semeur : ${r.curve.best()}", r.curve.best() in 1L..(3L shl 20) / 2)
+        assertEquals(Cause.SOURCES, r.brake?.cause)
+        waitFor("retiré de la liste") { me.torrents.value.isEmpty() }
+        assertFalse("dossier de l'essai", folder.exists())
+        assertTrue("historique", me.history.entries.value.isEmpty())
+    }
+
+    @Test fun stopsAtTheVolume() {
+        val data = torrent()
+        val me = engine("moi")
+        seedTo(me, data, limit = 0)
+        val start = System.nanoTime()
+        val r = runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(60_000, 4L shl 20)) }
+        assertTrue(r.curve.bytes >= 4L shl 20)
+        assertTrue((System.nanoTime() - start) / 1_000_000_000 < 50)
+    }
+
+    @Test fun aTorrentOfTheUserIsNeverTouched() {
+        val data = torrent()
+        val me = engine("moi")
+        val id = runBlocking { me.addTorrentBytes(data) }
+        waitFor("ajouté") { me.torrents.value.any { it.id == id } }
+        assertThrows(SpeedTrial.AlreadyThere::class.java) { runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(2_000, 1)) } }
+        Thread.sleep(1_500)
+        assertTrue(me.torrents.value.any { it.id == id })
+        assertEquals(1, me.history.entries.value.size)
+    }
+
+    @Test fun cancelledItIsRemovedToo() {
+        val data = torrent()
+        val me = engine("moi")
+        seedTo(me, data)
+        runBlocking {
+            val job = CoroutineScope(Dispatchers.IO).launch { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(60_000, Long.MAX_VALUE)) }
+            while ((me.torrents.value.firstOrNull()?.downloadedTotal ?: 0) == 0L) delay(200)
+            job.cancelAndJoin()
+        }
+        waitFor("retiré de la liste") { me.torrents.value.isEmpty() }
+        assertFalse(folder.exists())
+    }
+
+    /** The app killed during a trial: it is not in the list after the restart, and its file is gone. */
+    @Test fun cutShortItIsRemovedAtTheNextStart() {
+        val data = torrent()
+        val me = engine("moi")
+        seedTo(me, data)
+        val file = File(folder, "image.iso")
+        val id = runBlocking { me.addTorrentBytes(data, AddOptions(savePath = folder.absolutePath, keepPlace = true, trial = true)) }
+        waitFor("fichier commencé") { file.length() > 0 && File(root, "moi/data").walk().any { it.name == "$id.resume" } }
+        engines -= me
+        me.close()
+        assertTrue(file.exists())
+        val again = engine("moi")
+        waitFor("fichier retiré") { !file.exists() }
+        Thread.sleep(1_500)
+        assertTrue(again.torrents.value.isEmpty())
+        assertNull(again.receivedBy(id))
+        assertTrue(again.history.entries.value.isEmpty())
+    }
+
+    @Test fun whatIsSaidMostOftenOnceStarted() {
+        val b = { c: Cause, n: String -> SpeedBrake(c, listOf(n)) }
+        assertEquals(b(Cause.SOURCES, "9"), SpeedTrial.mostOften(listOf(b(Cause.STARTING, ""), b(Cause.STARTING, ""), b(Cause.STARTING, ""), b(Cause.SOURCES, "2"), b(Cause.LINE, ""), b(Cause.SOURCES, "9"))))
+        assertEquals(Cause.STARTING, SpeedTrial.mostOften(listOf(b(Cause.STARTING, "")))?.cause)
+        assertNull(SpeedTrial.mostOften(emptyList()))
+    }
+}

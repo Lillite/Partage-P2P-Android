@@ -63,6 +63,11 @@ data class AddOptions(
      * folder moves them, no « .!pp » suffix and no exclusion pattern changes what it chose.
      */
     val keepPlace: Boolean = false,
+    /**
+     * OPT-20: a speed trial ([SpeedTrial]): downloaded for a minute, then removed with its files. Not in
+     * the history, no copy of its .torrent, no space reserved; one cut short is removed at the next start.
+     */
+    val trial: Boolean = false,
 )
 
 data class TorrentFileEntry(val index: Int, val path: String, val size: Long, val padding: Boolean)
