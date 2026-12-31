@@ -8,6 +8,7 @@ import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.OrderedLines
 import fr.lillite.partage.core.ReportScrubber
+import fr.lillite.partage.core.index.Ed2kStore
 
 /**
  * The lines of each part of the diagnostic file (cahier JD-6), in the words of the old
@@ -17,6 +18,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
     private companion object {
         /** Lines read between two progress reports. */
         const val PROGRESS_LINES = 2_000
+
+        const val MB = 1L shl 20
     }
 
     /** PF-D4: built once per diagnostic, not per section. */
@@ -167,6 +170,17 @@ internal class DiagnosticSections(private val app: PartageApp) {
             " · sans nom ${h.unnamedWaiting} en attente, ${h.unnamedNamed}/${h.unnamedReceived} nommés" +
             // the reason names a server: only that it stopped (the journal has the detail)
             (if (h.serverRefused != null) " · moisson des serveurs arrêtée (refus ou serveur muet, voir le journal)" else ""))
+        // RS-145, RS-150: figures only (the words come from the user's searches, the servers are named in the journal)
+        runCatching { e.ed2k.localIndex.stats() }.getOrNull()?.let { s ->
+            val by = { bit: Int -> s.byOrigin[bit] ?: 0 }
+            w("Index eMule : ${s.files}/${s.capacity} fichiers · ${s.bytes / MB} Mo · Kad ${by(Ed2kStore.Origin.KAD)} · serveurs ${by(Ed2kStore.Origin.SERVER)}" +
+                " · publiés ${by(Ed2kStore.Origin.PUBLISHED)} · recherches ${by(Ed2kStore.Origin.USER)} · ${s.lastHour} en 1 h, ${s.lastDay} en 24 h")
+        }
+        val rows = e.ed2k.harvest.serverYields.rows()
+        if (rows.isNotEmpty()) {
+            w("Serveurs de la moisson : ${rows.size} · ${rows.count { it.lastHour > 0 }} utiles dans l'heure · ${rows.count { it.refusal != null }} refus ou mis de côté" +
+                " · ${rows.sumOf { it.fresh }}/${rows.sumOf { it.total }} fichiers nouveaux")
+        }
     }
 
     private fun mask(v: String) = if (v.isBlank()) v else "***"

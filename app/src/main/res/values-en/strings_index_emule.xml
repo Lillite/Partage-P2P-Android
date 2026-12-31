@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RS-145, RS-150: the « eMule index » page (eMule › Tools). -->
+<resources>
+    <string name="outils_emule_index">eMule index</string>
+    <string name="outils_emule_index_resume">Files of the index, arrivals by the hour, most useful words and servers.</string>
+    <string name="index_emule_page_titre">eMule index</string>
+    <string name="index_emule_page_fermer">Close</string>
+    <string name="index_emule_page_lecture">Reading the index…</string>
+    <string name="index_emule_page_pas_sur_disque">The eMule index is off or kept in memory: its figures are read only when it is on the disk.</string>
+    <string name="index_emule_page_fichiers">%1$s files, out of %2$s at most</string>
+    <string name="index_emule_page_place">Space taken: %1$s</string>
+    <string name="index_emule_page_origine_kad">Kad %1$s</string>
+    <string name="index_emule_page_origine_serveurs">servers %1$s</string>
+    <string name="index_emule_page_origine_publies">published %1$s</string>
+    <string name="index_emule_page_origine_recherches">your searches %1$s</string>
+    <string name="index_emule_page_arrivees">Arrivals</string>
+    <string name="index_emule_page_arrivees_resume">%1$s in the last hour, %2$s in 24 h</string>
+    <string name="index_emule_page_heure">%1$d h ago: %2$s (%3$s)</string>
+    <string name="index_emule_page_mots">Most productive words</string>
+    <string name="index_emule_page_mots_aucun">No harvest word has been used yet.</string>
+    <string name="index_emule_page_mot">%1$s: %2$s new files a search</string>
+    <string name="index_emule_page_serveurs">What each server brings</string>
+    <string name="index_emule_page_serveurs_aucun">No server has answered the harvest since the app started.</string>
+    <plurals name="index_emule_page_serveur_rendement">
+        <item quantity="one">%1$s file in the hour · %2$s in all · %3$d %% new</item>
+        <item quantity="other">%1$s files in the hour · %2$s in all · %3$d %% new</item>
+    </plurals>
+    <string name="index_emule_page_refus_muet">Silent several rounds in a row, set aside for 24 h (at %1$s)</string>
+    <string name="index_emule_page_refus_sans_reponse">Did not answer a harvest search, no direct search before the next start (at %1$s)</string>
+    <string name="index_emule_page_refus_message">Refused the harvest, stopped until the next start (at %1$s):</string>
+    <string name="index_emule_page_refus_perdu">Lost just after a harvest search, stopped until the next start (at %1$s)</string>
+</resources>

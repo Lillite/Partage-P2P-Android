@@ -72,7 +72,7 @@ class Ed2kServerYieldsTest {
         val h = harvest({ asked -> asked.keys.filter { it != "s3" }.associateWith { listOf(hit(it.hashCode())) } })
         h.stepFor(HarvestRound.SILENT_ROUNDS * HarvestPace.UDP_GAP_MS)
         val s3 = h.serverYields.rows().single { it.server == "s3" }
-        assertTrue(s3.refusal!!.startsWith("muet"))
+        assertEquals(ServerYields.Refusal.SILENT, s3.refusal)
         assertEquals(0L, s3.total)
     }
 
@@ -84,7 +84,8 @@ class Ed2kServerYieldsTest {
         h.stepFor(Ed2kHarvest.TICK_MS)
         val srv = h.serverYields.rows().single { it.server == "srv1" }
         assertEquals(1L, srv.total)
-        assertTrue(srv.refusal!!.contains("flood"))
+        assertEquals(ServerYields.Refusal.MESSAGE, srv.refusal)
+        assertTrue(srv.detail!!.contains("flood"))
         assertEquals(now - Ed2kHarvest.TICK_MS, srv.refusedAt)
     }
 

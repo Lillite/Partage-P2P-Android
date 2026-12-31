@@ -132,8 +132,31 @@ class HarvestRound(
  * hour and in all, the part of them that was new, and its last refusal. Bounded: [MAX_SERVERS] servers.
  */
 class ServerYields(private val clock: () -> Long) {
-    /** One server: [lastHour] and [total] files, [fresh] of them new, [refusal] the last one (at [refusedAt]). */
-    data class Row(val server: String, val lastHour: Int, val total: Long, val fresh: Long, val refusal: String?, val refusedAt: Long) {
+    /** Why a server is out of the harvest. */
+    enum class Refusal {
+        /** Silent [HarvestRound.SILENT_ROUNDS] rounds in a row: out of the round for a day. */
+        SILENT,
+
+        /** It kept a search of the harvest unanswered: no TCP harvest on it until the next start. */
+        MUTE,
+
+        /** It complained ([Row.detail] holds its message): the server harvest stops until the next start. */
+        MESSAGE,
+
+        /** Lost just after a harvest search: the server harvest stops until the next start. */
+        LOST,
+    }
+
+    /** One server: [lastHour] and [total] files, [fresh] of them new, [refusal] the last one (at [refusedAt], [detail] its message). */
+    data class Row(
+        val server: String,
+        val lastHour: Int,
+        val total: Long,
+        val fresh: Long,
+        val refusal: Refusal?,
+        val refusedAt: Long,
+        val detail: String? = null,
+    ) {
         /** The part of its files that was new, 0 to 1. */
         val freshShare: Double get() = if (total == 0L) 0.0 else fresh.toDouble() / total
     }
@@ -142,8 +165,9 @@ class ServerYields(private val clock: () -> Long) {
         var total = 0L
         var fresh = 0L
         val recent = ArrayDeque<Pair<Long, Int>>()
-        var refusal: String? = null
+        var refusal: Refusal? = null
         var refusedAt = 0L
+        var detail: String? = null
     }
 
     private val by = LinkedHashMap<String, Tally>()
@@ -158,19 +182,20 @@ class ServerYields(private val clock: () -> Long) {
         trim(t)
     }
 
-    /** [server] refused the harvest (or was set aside) for [why]. */
+    /** [server] refused the harvest (or was set aside) for [why], [detail] its message. */
     @Synchronized
-    fun refused(server: String, why: String) {
+    fun refused(server: String, why: Refusal, detail: String? = null) {
         val t = tallyOf(server)
         t.refusal = why
         t.refusedAt = clock()
+        t.detail = detail
     }
 
     /** Every server, the most productive in the last hour first. */
     @Synchronized
     fun rows(): List<Row> = by.map { (id, t) ->
         trim(t)
-        Row(id, t.recent.sumOf { it.second }, t.total, t.fresh, t.refusal, t.refusedAt)
+        Row(id, t.recent.sumOf { it.second }, t.total, t.fresh, t.refusal, t.refusedAt, t.detail)
     }.sortedWith(compareByDescending<Row> { it.lastHour }.thenByDescending { it.total })
 
     private fun tallyOf(server: String): Tally {

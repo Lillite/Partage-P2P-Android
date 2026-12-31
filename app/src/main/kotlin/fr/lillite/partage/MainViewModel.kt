@@ -2127,6 +2127,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     @Volatile private var lastEd2kImport: fr.lillite.partage.core.index.Ed2kCatalog.Imported? = null
 
+    /** RS-145, RS-150: the figures of the eMule index page, read off the main thread. */
+    suspend fun ed2kIndexView(): fr.lillite.partage.ui.Ed2kIndexView = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val h = engines.ed2k.harvest
+        fr.lillite.partage.ui.Ed2kIndexView(
+            runCatching { engines.ed2k.localIndex.stats() }.getOrNull(),
+            h.words.best(fr.lillite.partage.ui.INDEX_EMULE_WORDS),
+            h.serverYields.rows(),
+        )
+    }
+
     /** RS-143: the export needs the eMule index on disk (in memory or off, there is nothing to give). */
     suspend fun ed2kIndexOnDisk(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching { engines.ed2k.localIndex.onDisk }.getOrDefault(false)

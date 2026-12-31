@@ -478,7 +478,7 @@ class Ed2kHarvest(
             // a mute server kept the user's search waiting: never again this launch
             muteServer = server
             tcpOff = "serveur $server muet après une recherche de moisson"
-            serverYields.refused(server, "muet après une recherche de moisson")
+            serverYields.refused(server, ServerYields.Refusal.MUTE)
             Journal.w(TAG, "Moisson TCP arrêtée sur ce serveur jusqu'au prochain lancement : $tcpOff")
             return
         }
@@ -513,14 +513,7 @@ class Ed2kHarvest(
         pace.udpRan()
         serverRound.sent(asked.keys)
         val answers = r(asked) ?: return
-        serverRound.answered(asked.keys, answers.keys).forEach { serverYields.refused(it, "muet ${HarvestRound.SILENT_ROUNDS} rondes de suite : de côté 24 h") }
-        val mine = answers.entries.filter { it.key in asked }
-        // RS-150: each server's new files, counted once (the first server to bring a file has it)
-        val fresh = HashSet<String>()
-        mine.forEach { (id, hits) -> serverYields.answered(id, hits.size, hits.count { h -> seen.add(h).also { new -> if (new) fresh += h.link } }) }
-        // a word asked of several servers (one word for all) is told once, with all its answers
-        val byWord = mine.groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
-        asked.values.toSet().forEach { w -> byWord[w].orEmpty().let { hits -> servers.told(w, hits, count = false, fresh = hits.count { it.link in fresh }) } }
+        servers.round(asked, answers)
         servers.searches++
     }
 
@@ -535,6 +528,18 @@ class Ed2kHarvest(
             files += hits.size
             words.told(word, fresh ?: hits.count(seen::add))
             hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        }
+
+        /** RS-140, RS-150: the answers of a round, per server and per word. */
+        fun round(asked: Map<String, String>, answers: Map<String, List<SearchHit>>) {
+            serverRound.answered(asked.keys, answers.keys).forEach { serverYields.refused(it, ServerYields.Refusal.SILENT) }
+            val mine = answers.entries.filter { it.key in asked }
+            // RS-150: each server's new files, counted once (the first server to bring a file has it)
+            val fresh = HashSet<String>()
+            mine.forEach { (id, hits) -> serverYields.answered(id, hits.size, hits.count { h -> seen.add(h).also { new -> if (new) fresh += h.link } }) }
+            // a word asked of several servers (one word for all) is told once, with all its answers
+            val byWord = mine.groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
+            asked.values.toSet().forEach { w -> byWord[w].orEmpty().let { hits -> told(w, hits, count = false, fresh = hits.count { it.link in fresh }) } }
         }
     }
 
@@ -552,7 +557,7 @@ class Ed2kHarvest(
         }
         if (why != null) {
             refused = why
-            tcpServer?.let { serverYields.refused(it, why) }
+            tcpServer?.let { serverYields.refused(it, if (complaint != null) ServerYields.Refusal.MESSAGE else ServerYields.Refusal.LOST, complaint?.take(MESSAGE_CHARS)) }
             Journal.w(TAG, "Moisson des serveurs arrêtée jusqu'au prochain lancement : $why")
         }
         if (now - tcpAt > WATCH_MS) tcpServer = null

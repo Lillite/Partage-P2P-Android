@@ -75,14 +75,7 @@ class Ed2kIndex(
         return store?.count ?: entries.size
     }
 
-    /** RS-138: files per way they came ([Ed2kStore.Origin] bits); empty for the in-memory index. */
-    fun countsByOrigin(): Map<Int, Int> {
-        ensureLoaded()
-        flush()
-        return store?.let { st -> runCatching { st.stats(System.currentTimeMillis(), 1).byOrigin }.getOrNull() }.orEmpty()
-    }
-
-    /** RS-145: what the index on disk holds now, with the bytes it takes; null for the in-memory index. */
+    /** RS-138, RS-145: what the index on disk holds now (files per way they came…), with the bytes it takes; null for the in-memory index. */
     fun stats(now: Long = System.currentTimeMillis()): Ed2kIndexStats? {
         if (!enabled) return null
         ensureLoaded()
@@ -276,7 +269,6 @@ class Ed2kIndex(
     }
 }
 
-/** RS-137, RS-138: the steps of [Ed2kIndex] on disk. */
 /**
  * RS-145: the eMule index on disk: [files] in all, per origin bit ([byOrigin], [Ed2kStore.Origin]),
  * what came in each of the last hours ([perHour], hour 0 = the last one), the [bytes] it takes on the
@@ -298,6 +290,7 @@ data class Ed2kIndexStats(
     val lastDay: Int get() = hourTotals.sum()
 }
 
+/** RS-137, RS-138: the steps of [Ed2kIndex] on disk. */
 private object IndexDisk {
     /** One line of the text journal, null when it is not one. */
     fun parse(l: String): Ed2kIndexEntry? {
