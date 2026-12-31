@@ -5707,9 +5707,9 @@ class TorrentEngine(
 
     /** IP-1/IP-3: the torrents that live on I2P, searchable as « Catalogue I2P » ([I2pCatalogue]). */
     val i2pCatalogue: I2pCatalogue by lazy {
-        I2pCatalogue(File(dataDir, "i2p-catalogue")) { url ->
+        I2pCatalogue(File(dataDir, "i2p-catalogue"), open = { url ->
             FullScrape.httpGet(url, i2pHttpProxy() ?: throw java.io.IOException("I2P arrêté"), I2P_CATALOGUE_HTTP_TIMEOUT_MS)
-        }.also { c -> i2pDht.onHeard = { ih -> if (settings.i2pCatalogue) c.heard(ih) } }
+        }).also { c -> i2pDht.onHeard = { ih -> if (settings.i2pCatalogue) c.heard(ih) } }
     }
 
     private val i2pScrapeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
