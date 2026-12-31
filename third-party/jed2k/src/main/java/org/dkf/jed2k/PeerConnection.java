@@ -1947,17 +1947,19 @@ public class PeerConnection extends Connection {
     static final long IDLE_KEPT = Time.seconds(15);
 
     /**
-     * VT-E2: how many blocks wait at this source, by its speed, as eMule 0.70 does (DownloadClient.cpp,
+     * VT-E2: how many blocks wait at this source, by its speed. As eMule 0.70 (DownloadClient.cpp,
      * CreateBlockRequests): 3, more for a fast one that would sit idle for a round trip, fewer for a
-     * slow one that would hold for minutes blocks others can send. Never more than eMule's 9.
+     * slow one that would hold for minutes blocks others can send, and never more than 9. Unlike eMule,
+     * which goes from 3 to 9 between 75 and 150 KB/s, no more than one second of data ahead: measured with
+     * 40 sources of 256 KB/s, blocks asked too early made the end of the file last a second longer.
      */
     static int requestDepth(long bytesPerSecond, boolean known) {
-        if (bytesPerSecond > 150 * 1024) return 9;
-        if (bytesPerSecond > 75 * 1024) return 6;
         if (known && bytesPerSecond < 4 * 1024) return 1;
         if (known && bytesPerSecond < 9 * 1024) return 2;
-        return Constants.REQUEST_QUEUE_SIZE;
+        return (int) Math.max(Constants.REQUEST_QUEUE_SIZE, Math.min(MAX_DEPTH, bytesPerSecond / Constants.BLOCK_SIZE + 2));
     }
+
+    static final int MAX_DEPTH = 9;
 
     private int requestDepth() {
         // the rate is a mean over 5 s: a source that starts looks slow
