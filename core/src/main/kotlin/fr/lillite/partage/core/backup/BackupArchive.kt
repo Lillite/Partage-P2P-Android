@@ -56,7 +56,7 @@ object BackupArchive {
         try {
             while (true) {
                 val name = next() ?: break
-                if (big(name)) files.getOrPut(name, spool).outputStream().use { total = copy(z, it, total) }
+                if (big(name)) (files[name] ?: spool().also { files[name] = it }).outputStream().use { total = copy(z, it, total) }
                 else parts[name] = ByteArrayOutputStream().also { total = copy(z, it, total) }.toByteArray()
             }
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {

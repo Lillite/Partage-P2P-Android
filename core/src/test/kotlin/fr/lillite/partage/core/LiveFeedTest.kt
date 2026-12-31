@@ -86,7 +86,7 @@ class LiveFeedTest {
 
     /** PN-10 : ni un changement de date ni un redémarrage de l'appli ne font redemander un site à compte trop tôt. */
     @Test fun aSiteWithAnAccountKeepsItsDelayAfterARestart() {
-        val file = java.io.File.createTempFile("direct", ".json").apply { delete() }
+        val file = java.io.File(java.nio.file.Files.createTempDirectory("direct").toFile(), "direct.json")
         val every = 30 * 60_000L
         FeedPace(file).apply {
             assertTrue(claim("compte", every, keep = true))

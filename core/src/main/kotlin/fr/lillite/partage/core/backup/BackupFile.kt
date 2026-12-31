@@ -33,19 +33,13 @@ object BackupFile {
 
     /** Checks the backup kept in [file] whole, then reads it; the parts [big] accepts go to files made by [spool]. */
     fun read(file: File, password: CharArray, big: (String) -> Boolean, spool: () -> File): BackupContent {
-        val size = file.length() - BackupArchive.HEADER_BYTES
-        if (size <= 0) throw BackupArchive.NotABackup()
-        val header = ByteArray(BackupArchive.HEADER_BYTES - GcmStream.BLOCK)
-        val tag = ByteArray(GcmStream.BLOCK)
-        java.io.RandomAccessFile(file, "r").use { f ->
-            f.readFully(header)
-            f.seek(header.size + size)
-            f.readFully(tag)
-        }
+        if (file.length() <= BackupArchive.HEADER_BYTES) throw BackupArchive.NotABackup()
+        val header = ByteArray(BackupArchive.HEADER_BYTES - GcmStream.TAG_BYTES)
+        file.inputStream().use { DataInputStream(it).readFully(header) }
         val gcm = opener(header, password)
         fun body(): InputStream = file.inputStream().buffered().also { DataInputStream(it).readFully(ByteArray(header.size)) }
-        if (!body().use { gcm.verify(it, size, tag) }) throw BackupArchive.WrongPassword()
-        return body().use { BackupArchive.unzip(gcm.decrypt(it, size), big, spool) }
+        if (!body().use(gcm::verify)) throw BackupArchive.WrongPassword()
+        return body().use { BackupArchive.unzip(gcm.decrypt(it), big, spool) }
     }
 
     private fun opener(header: ByteArray, password: CharArray): GcmStream {

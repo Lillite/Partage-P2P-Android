@@ -44,11 +44,28 @@ class PannesSauvegardeTest {
             BackupFile.read(tmp.newFile().apply { writeBytes(bytes) }, pw, { true }) { error("nothing to write") }
         assertThrows(BackupArchive.WrongPassword::class.java) { read(good, "autre".toCharArray()) }
         for (at in listOf(8, 28, good.size / 2, good.size - 1)) {
-            assertThrows(Exception::class.java) { read(good.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() }) }
+            assertThrows(BackupArchive.WrongPassword::class.java) { read(good.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() }) }
         }
         assertThrows(BackupArchive.WrongPassword::class.java) { read(good.copyOf(good.size - 10)) }
         assertThrows(BackupArchive.NotABackup::class.java) { read(ByteArray(10)) }
         assertThrows(BackupArchive.NotABackup::class.java) { read(ByteArray(1_000)) }
+    }
+
+    /** A disk that fills up at any byte, the tag included: the reason is told, and what was written never passes for a backup. */
+    @Test fun aBackupThatCannotBeWrittenFailsWithItsReason() {
+        val parts = BackupContent(mapOf("a" to Random(1).nextBytes(40)))
+        val whole = java.io.ByteArrayOutputStream().also { BackupFile.write(parts, password, it, rounds) }.size()
+        for (room in 0 until whole) {
+            val kept = java.io.ByteArrayOutputStream()
+            val disk = object : OutputStream() {
+                override fun write(b: Int) = if (kept.size() < room) kept.write(b) else throw java.io.IOException("ENOSPC")
+            }
+            val e = assertThrows(java.io.IOException::class.java) { BackupFile.write(parts, password, disk, rounds) }
+            assertEquals("ENOSPC", e.message)
+            val cut = File(tmp.root, "cut").apply { writeBytes(kept.toByteArray()) }
+            assertThrows(Exception::class.java) { BackupFile.read(cut, password, { true }) { error("read before the check") } }
+                .let { assertTrue("$room: $it", it is BackupArchive.WrongPassword || it is BackupArchive.NotABackup) }
+        }
     }
 
     /** The biggest index and Flux a backup takes, in an app that has little memory left. */
