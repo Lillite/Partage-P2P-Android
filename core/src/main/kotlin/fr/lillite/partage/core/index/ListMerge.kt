@@ -8,7 +8,7 @@ internal object ListMerge {
         // files read once are never replaced by a list
         val name = if (IndexQuality.readableName(t.name) || !IndexQuality.readableName(old.name)) t.name else old.name
         val base = if (old.nameOnly && !t.nameOnly) {
-            old.copy(name = name, files = t.files, paths = t.paths, size = t.size.takeIf { it > 0 } ?: old.size, kind = t.kind ?: old.kind)
+            old.copy(name = name, files = t.files, paths = t.paths, size = t.size.takeIf { it > 0 } ?: old.size, kind = if (name == t.name) t.kind ?: old.kind else old.kind)
         } else {
             old
         }

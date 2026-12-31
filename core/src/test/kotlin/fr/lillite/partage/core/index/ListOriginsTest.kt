@@ -136,12 +136,59 @@ class ListOriginsTest {
     }
 
     @Test fun rs97ABigListIsRemovedByChunksAndCountsStayRight() {
+        store.removeBatch = 500
         store.mergeAll((1..1_200).asSequence().map { listed(it, "Torrent numéro $it") }, "grosse")
         assertEquals(1_200, store.size)
         assertEquals(1_200, store.removeOrigin("grosse"))
         assertEquals(0, store.size)
         assertEquals(emptyList<String>(), store.search(IndexQuery("numéro"), 10, 0).map { it.hash })
         assertEquals(emptyList<ListOrigin>(), store.origins())
+    }
+
+    @Test fun rs97TheOldestOtherListTakesOverAndTheDhtKeepsItsOwn() {
+        store.removeBatch = 1
+        assertTrue(store.put(IndexedTorrent(h(9), "Connu de la DHT", 1, 0)))
+        store.mergeAll(sequenceOf(listed(1, "Un"), listed(9, "Connu de la DHT")), "A")
+        store.mergeAll(sequenceOf(listed(1, "Un"), listed(9, "Connu de la DHT")), "B")
+        store.mergeAll(sequenceOf(listed(1, "Un"), listed(9, "Connu de la DHT")), "C")
+        assertEquals(0, store.removeOrigin("A"))
+        assertEquals("C ne l'a pas apporté", 0, store.removeOrigin("C"))
+        assertEquals(listOf("B"), store.originsOf(h(1)))
+        assertEquals("B l'a repris de A", 1, store.removeOrigin("B"))
+        assertFalse(h(1) in store)
+        assertTrue("la DHT garde ce qu'elle connaissait", h(9) in store)
+    }
+
+    /** The state a removal cut short leaves: the list hidden, marked « being removed ». */
+    private fun markRemoving(name: String) {
+        val c = androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(File(dir, "i.db").path)
+        try {
+            c.prepare("UPDATE origins SET removing = 1 WHERE name = ?").use { st ->
+                st.bindText(1, name)
+                st.step()
+            }
+        } finally { c.close() }
+    }
+
+    @Test fun rs97ARemovalCutShortGoesOnAtTheNextOpening() {
+        store.mergeAll(sequenceOf(listed(1, "Un"), listed(2, "Deux")), "A")
+        store.close()
+        markRemoving("A")
+        store = SqliteTorrentStore.open(File(dir, "i.db")) ?: error("réouverture")
+        assertEquals("cachée dès le début", emptyList<ListOrigin>(), store.origins())
+        val until = System.currentTimeMillis() + 10_000
+        while (store.size > 0 && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertEquals("reprise après l'arrêt", 0, store.size)
+    }
+
+    @Test fun rs97AListImportedAgainDuringItsRemovalKeepsWhatItHolds() {
+        store.mergeAll(sequenceOf(listed(3, "Trois")), "B")
+        markRemoving("B")
+        store.mergeAll(sequenceOf(listed(3, "Trois")), "B")
+        store.resumeRemovals()
+        Thread.sleep(200)
+        assertTrue(h(3) in store)
+        assertEquals(listOf("B"), store.origins().map { it.name })
     }
 
     @Test fun rs97AFullIndexStillMergesAndLinksWhatItKnows() {
@@ -159,10 +206,11 @@ class ListOriginsTest {
 
     @Test fun rs110AListWithFilesNeverPutsAnUnreadableNameOverAGoodOne() {
         assertTrue(store.put(IndexedTorrent(h(1), "Bon nom venu de la DHT", 0, 0)))
-        store.mergeAll(sequenceOf(IndexedTorrent(h(1), "????", 0, 2, listOf("x/1.mkv", "x/2.mkv"))), "magnetico")
+        store.mergeAll(sequenceOf(IndexedTorrent(h(1), "????", 0, 2, listOf("x/1.mkv", "x/2.mkv"), kind = "OTHER")), "magnetico")
         val t = store.get(h(1))!!
         assertEquals("Bon nom venu de la DHT", t.name)
         assertEquals("fichiers pris de la liste", 2, t.files)
+        assertEquals("genre du bon nom, pas de « ???? »", null, t.kind)
         assertEquals("taille gardée quand la liste n'en donne pas", 0L, t.size)
         assertEquals("les fichiers se cherchent", listOf(h(1)), store.search(IndexQuery("mkv"), 10, 0).map { it.hash })
     }

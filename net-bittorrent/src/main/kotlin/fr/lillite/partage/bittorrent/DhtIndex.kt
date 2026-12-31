@@ -183,37 +183,42 @@ class DhtIndex(
     ): Int {
         var read = 0
         val room = capacity
+        val refused = HashSet<String>()
         val clean = torrents.mapNotNull { t ->
             if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
-            prepared(t, if (keepDates) t.seen else now, lenient = origin != null)
+            prepared(t, if (keepDates) t.seen else now, lenient = origin != null, refused)
         }
-        // RS-97: a list goes on to its end once the index is full: its torrents already known are still merged and linked
-        val added = runCatching { if (origin == null) store.putAll(clean.takeWhile { store.size < room }) else store.mergeAll(clean, origin, room) }.getOrDefault(0)
+        // RS-97: a list is read to its end once the index is full (its torrents already known are
+        // still merged and linked, and every banned one is still taken out)
+        val added = runCatching { if (origin == null) store.putAll(clean.filter { store.size < room }) else store.mergeAll(clean, origin, room) }.getOrDefault(0)
+        // RS-96: a hash shown banned anywhere in the import goes, even if a clean copy of it came first
+        refused.forEach { remove(it) }
         runCatching { onProgress(read) }
         if (onDisk) keepWithinCapacity()
         return added
     }
 
     /** A torrent of an import as the index keeps it; null when refused (bad hash, banned name, or unreadable outside a list). */
-    private fun prepared(t: IndexedTorrent, seen: Long, lenient: Boolean): IndexedTorrent? {
+    private fun prepared(t: IndexedTorrent, seen: Long, lenient: Boolean, refused: MutableSet<String>): IndexedTorrent? {
         val h = t.hash.lowercase()
         if (h.length != 40) return null
         val quality = fr.lillite.partage.core.index.IndexQuality
         val cleaned = quality.cleanName(t.name)
-        val paths = t.paths.take(20).map { quality.cleanName(it) ?: "" }.filter { it.isNotEmpty() }
-        // RS-96: child abuse material is judged on the raw name and on the cleaned one (control
-        // characters must not hide a banned word), and an entry already kept for this hash goes
-        if (banned(t.name, t.paths) || (cleaned != null && banned(cleaned, paths))) {
-            remove(h)
+        val allPaths = t.paths.mapNotNull { quality.cleanName(it) }
+        // RS-96: child abuse material is judged on the raw name and paths and on the cleaned ones
+        // (control or invisible characters must not hide a banned word); the hash is taken out after the import
+        if (banned(t.name, t.paths) || banned(cleaned.orEmpty(), allPaths)) {
+            if (refused.size < REFUSED_MAX) refused += h
             return null
         }
+        val paths = allPaths.take(20)
         val name = when {
             !quality.absurdName(t.name) -> t.name.take(300)
             lenient -> cleaned
             else -> null
         } ?: return null
         val kind = if (name == t.name) t.kind else fr.lillite.partage.core.Classifier.classify(name).kind.name
-        return t.copy(hash = h, name = name, paths = if (lenient) paths else t.paths.take(20).map { it.take(300) }, seen = seen, kind = kind)
+        return t.copy(hash = h, name = name, paths = if (lenient) paths.map { it.take(300) } else t.paths.take(20).map { it.take(300) }, seen = seen, kind = kind)
     }
 
     /** RS-97: the imported lists, with their torrents. */
@@ -287,6 +292,9 @@ class DhtIndex(
     }
 
     private companion object {
+        /** RS-96: banned hashes of one import remembered to take out (a list of them is never that long). */
+        const val REFUSED_MAX = 100_000
+
         const val CAPACITY_EVERY = 256
         const val PROGRESS_EVERY = 10_000
     }

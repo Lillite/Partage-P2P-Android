@@ -53,6 +53,15 @@ class DhtIndexListsTest {
         assertEquals(0, index.importAll(sequenceOf(listed(2, "pt\u0001hc"), listed(3, "pt\u200Bhc")), origin = "liste.csv"))
         assertEquals(0, index.importAll(sequenceOf(IndexedTorrent(h(4), "Anodin", 10, 1, listOf("pt\u0002hc/a.mp4"))), origin = "liste.csv"))
         assertEquals(0, index.size)
+        // a name of control characters only: the cleaned paths are judged all the same
+        assertTrue(index.add(DhtEntry(h(5), "Anodin", 0, 0)))
+        assertEquals(0, index.importAll(sequenceOf(IndexedTorrent(h(5), "\u0001", 10, 1, listOf("pt\u200Bhc/a.mp4"))), origin = "liste.csv"))
+        assertFalse(h(5) in index)
+    }
+
+    @Test fun rs96ABannedCopyLaterInTheSameListStillTakesTheCleanOneOut() {
+        index.importAll(sequenceOf(listed(1, "Nom anodin"), IndexedTorrent(h(1), "Nom anodin", 10, 1, listOf("pthc/a.mp4"))), origin = "A")
+        assertFalse(h(1) in index)
     }
 
     @Test fun rs96AListThatShowsBannedFilesRemovesTheEntryAlreadyKept() {

@@ -6,6 +6,7 @@ import androidx.sqlite.execSQL
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.sql.BaseRepair
 import java.io.File
+import kotlin.concurrent.thread
 
 /** RS-64: the reading side of [SqliteTorrentStore] (lookups and search), under the same lock as its writes. */
 sealed class SqliteTorrentReads(protected val db: SQLiteConnection) : TorrentStore {
@@ -129,40 +130,56 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         // RS-97: the list is named at its first chunk (named again in each one, so a removal or a
         // clear meanwhile never leaves links to a list gone); its first import is kept, its last one moves
         val now = System.currentTimeMillis()
-        ts.chunked(IMPORT_CHUNK).forEach { chunk ->
-            synchronized(lock) {
-                val n = transaction {
-                    list = ListOrigins.idOf(db, origin, now)
-                    chunk.count { ListOrigins.merge(db, it, list, insert = count < room) && ++count > 0 }
+        try {
+            ts.chunked(IMPORT_CHUNK).forEach { chunk ->
+                synchronized(lock) {
+                    val n = transaction {
+                        list = ListOrigins.idOf(db, origin, now)
+                        chunk.count { ListOrigins.merge(db, it, list, insert = count < room) && ++count > 0 }
+                    }
+                    added += n
                 }
-                added += n
             }
+        } finally {
+            if (list >= 0) runCatching { synchronized(lock) { transaction { ListOrigins.dropIfEmpty(db, list) } } }
         }
-        if (list >= 0) synchronized(lock) { transaction { ListOrigins.dropIfEmpty(db, list) } }
         return added
     }
 
     override fun originsOf(hash: String): List<String> = synchronized(lock) { ListOrigins.of(db, hash) }
 
-    override fun origins(): List<ListOrigin> = runCatching { reading { ListOrigins.all(it) } }.getOrElse { synchronized(lock) { ListOrigins.all(db) } }
+    override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
 
-    /** RS-97: by chunks of [REMOVE_BATCH], the lock let go between them (a list of millions never freezes the index). */
-    override fun removeOrigin(name: String): Int = synchronized(removal) {
-        synchronized(lock) { transaction { ListOrigins.startRemoval(db, name) } } ?: return@synchronized 0
+    /**
+     * RS-97: the list is hidden at once, then forgotten by steps of [removeBatch] links, the lock
+     * let go between them (a list of millions never freezes the index); a removal cut short goes
+     * on at the next opening.
+     */
+    override fun removeOrigin(name: String): Int {
+        val list = synchronized(lock) { transaction { ListRemoval.startRemoval(db, name) } } ?: return 0
+        return finishRemoval(list)
+    }
+
+    private fun finishRemoval(list: Long): Int = synchronized(removal) {
         var gone = 0
         while (true) {
-            val n = synchronized(lock) {
-                transaction {
-                    if (SqlRows.long(db, "SELECT count(*) FROM gone_list") == 0L) -1 else ListOrigins.removeSome(db, REMOVE_BATCH)
-                }.also { if (it > 0) count -= it }
-            }
+            val n = synchronized(lock) { transaction { ListRemoval.removeSome(db, list, removeBatch) }.also { if (it > 0) count -= it } }
             if (n < 0) break
             gone += n
         }
         gone
     }
 
-    /** RS-97: one list removal at a time (they share their temporary table). */
+    /** RS-97: the removals cut short, finished in the background once the index is open. */
+    internal fun resumeRemovals() {
+        val lists = synchronized(lock) { ListRemoval.removing(db) }
+        if (lists.isNotEmpty()) thread(isDaemon = true, name = "index-listes") { lists.forEach { runCatching { finishRemoval(it) } } }
+    }
+
+    /** RS-97: links handled per step of a removal (smaller in tests). */
+    internal var removeBatch = REMOVE_BATCH
+
+    /** RS-97: one list removal at a time. */
     private val removal = Any()
 
     /** PN-6: a part of the damaged index [from], unless the user emptied the index meanwhile ([clear], same lock). */
@@ -386,7 +403,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                 val db = BaseRepair.watched(file, BundledSQLiteDriver().open(file.path))
                 // A schema that cannot be made (damaged file): the connection is closed, not leaked.
                 runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
-            }.also { store -> IndexRescue.start(file, store::putBack) }
+            }.also { store ->
+                IndexRescue.start(file, store::putBack)
+                store.resumeRemovals()
+            }
         }.onFailure { Journal.w("Index", "Index local non ouvert : ${it.message}") }.getOrNull()
 
         /** RS-61, RS-63, RS-69, RS-97: columns of the `torrents` table added after RS-64, with their type. */

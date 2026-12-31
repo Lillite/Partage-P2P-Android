@@ -141,7 +141,7 @@ interface TorrentStore : AutoCloseable {
      * remembers every list it came from ([origin] here). Once [room] torrents are kept, the new
      * ones wait, but those already known are still merged and linked. The number really added.
      */
-    fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int = Int.MAX_VALUE): Int = putAll(ts.takeWhile { size < room })
+    fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int = Int.MAX_VALUE): Int = putAll(ts.filter { size < room })
 
     /** RS-97: the imported lists a torrent came from. */
     fun originsOf(hash: String): List<String> = emptyList()
