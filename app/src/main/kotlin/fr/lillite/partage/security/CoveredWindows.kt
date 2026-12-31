@@ -5,6 +5,8 @@ import android.os.Build
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 import androidx.fragment.app.DialogFragment
 import fr.lillite.partage.core.Journal
 
@@ -32,8 +34,8 @@ internal class CoveredWindows(private val view: View) {
         for (w in roots.drop(at + 1)) {
             if ((w.layoutParams as? WindowManager.LayoutParams)?.token !in tokens || w in question) continue
             w.windowToken?.let(tokens::add)
-            if (w.visibility == View.VISIBLE) {
-                w.visibility = View.INVISIBLE
+            if (w.isVisible) {
+                w.isInvisible = true
                 hidden += w
             }
         }
@@ -41,7 +43,7 @@ internal class CoveredWindows(private val view: View) {
     }
 
     fun show() {
-        hidden.forEach { it.visibility = View.VISIBLE }
+        hidden.forEach { it.isVisible = true }
         hidden.clear()
     }
 

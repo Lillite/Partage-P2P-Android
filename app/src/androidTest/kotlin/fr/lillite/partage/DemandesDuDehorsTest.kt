@@ -8,10 +8,9 @@ import android.view.View
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -76,12 +75,12 @@ class DemandesDuDehorsTest {
 
     private fun attendre(texte: String) = compose.waitUntil(ATTENTE_MS) { compose.onAllNodesWithText(texte).fetchSemanticsNodes().isNotEmpty() }
 
-    /** Captures claire et sombre de la fenêtre du dessus, jointes aux rapports de la CI. */
+    /** Captures claire et sombre de la petite fenêtre ouverte, jointes aux rapports de la CI. */
     private fun capturer(nom: String) {
         for ((theme, suffixe) in listOf("light" to "clair", "dark" to "sombre")) {
             prefs.update { it.copy(theme = theme) }
             compose.waitForIdle()
-            val image = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            val image = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
             assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
             TestStorage().openOutputFile("captures/$nom-$suffixe.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
