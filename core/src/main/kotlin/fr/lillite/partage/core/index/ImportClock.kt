@@ -24,7 +24,8 @@ class ImportClock(private val totalBytes: Long, private val now: () -> Long = Sy
 
     /** Milliseconds left once [readBytes] of the file are read; null while too little is known. */
     fun left(readBytes: Long): Long? {
-        if (totalBytes <= 0 || readBytes <= 0) return null
+        // all of the file read while the import goes on (a base copied first, then read): unknown here
+        if (totalBytes <= 0 || readBytes <= 0 || readBytes >= totalBytes) return null
         val at = if (pausedSince >= 0) pausedSince else now()
         val spent = at - start - paused
         if (spent < MIN_MS || readBytes * 100 < totalBytes * MIN_PERCENT) return null

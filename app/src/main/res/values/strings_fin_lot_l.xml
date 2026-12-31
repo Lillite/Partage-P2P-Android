@@ -148,7 +148,8 @@
     <string name="zf_mvm_import_cours_torrents">Import en cours : %1$s torrents lus</string>
     <string name="zf_mvm_import_cours_octets">Import en cours : %1$d lignes lues, %2$s sur %3$s (%4$d %%)</string>
     <string name="zf_mvm_import_cours_lignes">Import en cours : %1$d lignes lues sur %2$d (%3$d %%)</string>
-    <string name="zf_mvm_import_reste">environ %1$s restantes</string>
+    <string name="zf_mvm_import_reste">reste environ %1$s</string>
+    <string name="zf_mvm_import_repart">Import repris</string>
     <string name="zf_mvm_import_pause_batterie">Import en pause : batterie à %1$d %%, sous le seuil de %2$d %% choisi dans les réglages. Il reprend seul au-dessus, ou dès que le téléphone charge.</string>
     <string name="zf_mvm_import_pause_chargeur">Import en pause : en attente du chargeur (réglage « seulement en charge »). Il reprend seul dès que le téléphone charge.</string>
     <string name="zf_mvm_import_notif_titre">Import de liste de torrents</string>

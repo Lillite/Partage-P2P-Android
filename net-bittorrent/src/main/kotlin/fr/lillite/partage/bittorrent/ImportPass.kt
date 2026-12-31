@@ -55,8 +55,6 @@ internal class ImportPass(
         // never behind the cut it resumes (rows passed over are written already)
         save(before + stats.written)
         runCatching { onProgress((before + read).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
-        // RS-99: waits here, between two chunks (nothing is being written), until the rule lets it go on
-        pause.waitWhileBlocked()
     }
 
     private fun save(rows: Long) {
@@ -79,6 +77,8 @@ internal class ImportPass(
         val n = index.importAll(
             watched, keepDates = keepDates, onProgress = progress, origin = origin,
             skip = (skip - before).coerceAtLeast(0), space = space, stats = stats,
+            // RS-99: waits between two chunks (nothing being written), until the rule lets it go on
+            between = pause::waitWhileBlocked,
         )
         save(before + stats.written)
         before += stats.read

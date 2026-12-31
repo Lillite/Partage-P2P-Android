@@ -1828,7 +1828,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val bm = app.getSystemService(android.os.BatteryManager::class.java)
             val percent = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
             when {
-                bm.isCharging -> null
+                // « Démarrer quand même » of the transfers, or « Importer quand même » of this import
+                importAnyway || app.engines.holdOverridden || bm.isCharging -> null
                 prefs.chargingOnly -> appText(R.string.zf_mvm_import_pause_chargeur)
                 prefs.lowBatteryPercent > 0 && percent in 0 until prefs.lowBatteryPercent -> appText(R.string.zf_mvm_import_pause_batterie, percent, prefs.lowBatteryPercent)
                 else -> null
@@ -1836,10 +1837,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         },
         onPaused = { why ->
             clock?.pause()
+            _importPaused.value = true
             _indexImport.value = why
         },
-        onResumed = { clock?.resume() },
+        onResumed = {
+            clock?.resume()
+            _importPaused.value = false
+            _indexImport.value = appText(R.string.zf_mvm_import_repart)
+        },
     )
+
+    /** RS-99: « Importer quand même »: the import paused by the battery rule goes on (for this import only). */
+    @Volatile private var importAnyway = false
+
+    private val _importPaused = MutableStateFlow(false)
+
+    /** RS-99: the import waits for the battery rule (the « Importer quand même » button shows). */
+    val importPaused: StateFlow<Boolean> = _importPaused.asStateFlow()
+
+    fun importAnywayNow() {
+        importAnyway = true
+    }
 
     private fun bytesText(bytes: Long): String = android.text.format.Formatter.formatFileSize(app, bytes)
 
@@ -1877,8 +1895,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
+    // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
     fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->
-        engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress, importPause(null))
+        engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress)
     }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
@@ -1930,17 +1949,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (_indexImport.value != null) return
         _indexImport.value = running
-        // the transfer service keeps the app in the foreground; the import's notification follows its state
+        // RS-99: its own foreground service (nothing else started), its notification following its state
         val shown = if (!inForeground) null else {
-            runCatching { TransferService.start(app) }
-            app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text) } }
+            val of = ImportNotification.started()
+            ImportService.start(app, running)
+            app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
         }
+        importAnyway = false
+        _importPaused.value = false
         app.io.launch {
-            val result = runCatching {
-                done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
-            }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            val result = try {
+                runCatching {
+                    done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+                }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            } finally {
+                if (shown != null) ImportService.stop(app)
+            }
             _message.value = result
-            shown?.cancel()
+            _importPaused.value = false
+            shown?.cancelAndJoin()
             if (shown != null) ImportNotification.done(app, result)
             _indexImport.value = null
         }

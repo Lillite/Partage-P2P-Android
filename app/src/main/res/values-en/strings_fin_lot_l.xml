@@ -149,6 +149,7 @@
     <string name="zf_mvm_import_cours_octets">Importing: %1$d lines read, %2$s of %3$s (%4$d %%)</string>
     <string name="zf_mvm_import_cours_lignes">Importing: %1$d of %2$d lines read (%3$d %%)</string>
     <string name="zf_mvm_import_reste">about %1$s left</string>
+    <string name="zf_mvm_import_repart">Import resumed</string>
     <string name="zf_mvm_import_pause_batterie">Import paused: battery at %1$d %%, below the %2$d %% threshold chosen in the settings. It resumes by itself above it, or as soon as the phone charges.</string>
     <string name="zf_mvm_import_pause_chargeur">Import paused: waiting for the charger (« only while charging » setting). It resumes by itself as soon as the phone charges.</string>
     <string name="zf_mvm_import_notif_titre">Torrent list import</string>

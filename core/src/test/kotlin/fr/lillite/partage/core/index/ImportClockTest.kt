@@ -14,7 +14,7 @@ class ImportClockTest {
         t = 40_000
         // 40 % read in 40 s: 60 s left
         assertEquals(60_000L, clock.left(400_000))
-        assertEquals(0L, clock.left(1_000_000))
+        assertEquals(10_000L, clock.left(800_000))
     }
 
     @Test fun rs99APauseDoesNotCountAndNothingIsToldWithoutASize() {
@@ -31,5 +31,22 @@ class ImportClockTest {
         assertEquals(40_000L, clock.left(500_000))
         assertNull(ImportClock(-1) { t }.left(10))
         assertNull("moins de 1 % lu", ImportClock(1_000_000_000) { t }.left(10))
+    }
+
+    @Test fun rs99PauseTwiceOrResumeAloneChangesNothingAndAFileReadWholeTellsNothing() {
+        var t = 0L
+        val clock = ImportClock(1_000_000) { t }
+        clock.resume()
+        t = 10_000
+        clock.pause()
+        t = 20_000
+        clock.pause()
+        t = 30_000
+        clock.resume()
+        t = 50_000
+        // 30 s of import (20 s paused left out) for 30 % read: 70 s more
+        assertEquals(70_000L, clock.left(300_000))
+        // all the file read while its bases are still being read: no time left made up
+        assertNull(clock.left(1_000_000))
     }
 }
