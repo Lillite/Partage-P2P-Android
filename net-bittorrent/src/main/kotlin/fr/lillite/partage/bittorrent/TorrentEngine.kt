@@ -5105,7 +5105,7 @@ class TorrentEngine(
             run.requireSomethingRead(added)
             for (f in run.bases) {
                 // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
-                added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress)
+                added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress, origin)
                 else fr.lillite.partage.core.index.IndexImport.magnetico(f) { dhtIndex.importAll(it, onProgress = onProgress, origin = origin) }
             }
             lastImport = ImportReport(added, run.tally.privates, run.tally.v2Only, run.tally.unreadable, run.unknown)

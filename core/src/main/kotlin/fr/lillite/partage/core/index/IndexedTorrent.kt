@@ -30,8 +30,6 @@ data class IndexedTorrent(
     val versions: List<IndexedTorrent> = emptyList(),
     /** RS-97: the date the list it came from gives (its own « added » or « created »), never overwritten by the import; null if none. */
     val published: Long? = null,
-    /** RS-97: the imported lists it came from (written by an import, read by [TorrentStore.originsOf]); empty for the DHT. */
-    val origins: List<String> = emptyList(),
 ) {
     /** Sources known from the last swarm reading (0 before). */
     val sources: Int get() = (seeds ?: 0) + (peers ?: 0)
@@ -140,9 +138,10 @@ interface TorrentStore : AutoCloseable {
     /**
      * RS-97, RS-110: an imported list. A torrent already known gets one entry still: it keeps the
      * longest valid name and the newest swarm reading, never loses metadata read in the swarm, and
-     * remembers every list it came from ([origin] here). The number really added.
+     * remembers every list it came from ([origin] here). Once [room] torrents are kept, the new
+     * ones wait, but those already known are still merged and linked. The number really added.
      */
-    fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String): Int = putAll(ts)
+    fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int = Int.MAX_VALUE): Int = putAll(ts.takeWhile { size < room })
 
     /** RS-97: the imported lists a torrent came from. */
     fun originsOf(hash: String): List<String> = emptyList()

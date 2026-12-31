@@ -56,11 +56,14 @@ object IndexQuality {
     fun readableName(name: String): Boolean = !absurdName(name) && name.any { it.isLetter() }
 
     /**
-     * RS-96: a name of a list the user imported, made safe to keep: control characters out, at most
-     * 300 characters; null when nothing is left to show.
+     * RS-96: a name of a list the user imported, made safe to keep: composed (NFC), control and
+     * invisible format characters (zero width, direction marks) out, at most 300 characters; null
+     * when nothing is left to show. A name readable once cleaned shows no pastille.
      */
     fun cleanName(name: String): String? =
-        name.filterNot { it.isISOControl() }.trim().take(KEPT_NAME).takeIf { it.isNotEmpty() }
+        java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+            .filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            .trim().take(KEPT_NAME).takeIf { it.isNotEmpty() }
 
     /**
      * RS-61: the signs of a fake this torrent shows. RS-96: a torrent known by its name only (from
@@ -78,6 +81,8 @@ object IndexQuality {
             (cat != Category.PROGRAM && AUDIO_WORDS.containsMatchIn(name))
         if (media && names.any { it.substringAfterLast('.', "") in EXECUTABLE }) out += Suspicion.EXECUTABLE
         if (names.any { PASSWORD_FILE.matches(it) } && names.any { it.substringAfterLast('.', "") in ARCHIVES }) out += Suspicion.PASSWORD
+        // RS-96: only a list gives one (the DHT refuses such a name)
+        if (absurdName(t.name)) out += Suspicion.UNREADABLE_NAME
         when {
             t.size in 1 until TINY_BYTES -> out += Suspicion.TINY
 

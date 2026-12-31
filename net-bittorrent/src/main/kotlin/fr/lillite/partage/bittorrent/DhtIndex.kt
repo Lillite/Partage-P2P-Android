@@ -72,14 +72,16 @@ data class DhtEntry(
     val deadSince: Long? = null,
     /** RS-62: the other versions of the same content, gathered by a search; never stored. */
     @kotlinx.serialization.Transient val versions: List<DhtEntry> = emptyList(),
+    /** RS-97: the date the imported list gives; null if none. */
+    val published: Long? = null,
 ) {
     fun toIndexed(): IndexedTorrent = IndexedTorrent(
-        hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, deadScrapes, deadSince, versions.map { it.toIndexed() },
+        hash, name, size, files, paths, seen, kind, seeds, peers, scraped, first, deadScrapes, deadSince, versions.map { it.toIndexed() }, published,
     )
 
     companion object {
         fun of(t: IndexedTorrent): DhtEntry = DhtEntry(
-            t.hash, t.name, t.size, t.files, t.paths, t.seen, t.kind, t.seeds, t.peers, t.scraped, t.first, t.deadScrapes, t.deadSince, t.versions.map(::of),
+            t.hash, t.name, t.size, t.files, t.paths, t.seen, t.kind, t.seeds, t.peers, t.scraped, t.first, t.deadScrapes, t.deadSince, t.versions.map(::of), t.published,
         )
     }
 }
@@ -184,8 +186,9 @@ class DhtIndex(
         val clean = torrents.mapNotNull { t ->
             if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
             prepared(t, if (keepDates) t.seen else now, lenient = origin != null)
-        }.takeWhile { store.size < room }
-        val added = runCatching { if (origin == null) store.putAll(clean) else store.mergeAll(clean, origin) }.getOrDefault(0)
+        }
+        // RS-97: a list goes on to its end once the index is full: its torrents already known are still merged and linked
+        val added = runCatching { if (origin == null) store.putAll(clean.takeWhile { store.size < room }) else store.mergeAll(clean, origin, room) }.getOrDefault(0)
         runCatching { onProgress(read) }
         if (onDisk) keepWithinCapacity()
         return added
@@ -194,14 +197,23 @@ class DhtIndex(
     /** A torrent of an import as the index keeps it; null when refused (bad hash, banned name, or unreadable outside a list). */
     private fun prepared(t: IndexedTorrent, seen: Long, lenient: Boolean): IndexedTorrent? {
         val h = t.hash.lowercase()
-        val readable = !fr.lillite.partage.core.index.IndexQuality.absurdName(t.name)
+        if (h.length != 40) return null
+        val quality = fr.lillite.partage.core.index.IndexQuality
+        val cleaned = quality.cleanName(t.name)
+        val paths = t.paths.take(20).map { quality.cleanName(it) ?: "" }.filter { it.isNotEmpty() }
+        // RS-96: child abuse material is judged on the raw name and on the cleaned one (control
+        // characters must not hide a banned word), and an entry already kept for this hash goes
+        if (banned(t.name, t.paths) || (cleaned != null && banned(cleaned, paths))) {
+            remove(h)
+            return null
+        }
         val name = when {
-            h.length != 40 || banned(t.name, t.paths) -> null
-            readable -> t.name.take(300)
-            lenient -> fr.lillite.partage.core.index.IndexQuality.cleanName(t.name)
+            !quality.absurdName(t.name) -> t.name.take(300)
+            lenient -> cleaned
             else -> null
         } ?: return null
-        return t.copy(hash = h, name = name, paths = t.paths.take(20).map { it.take(300) }, seen = seen)
+        val kind = if (name == t.name) t.kind else fr.lillite.partage.core.Classifier.classify(name).kind.name
+        return t.copy(hash = h, name = name, paths = if (lenient) paths else t.paths.take(20).map { it.take(300) }, seen = seen, kind = kind)
     }
 
     /** RS-97: the imported lists, with their torrents. */
@@ -262,8 +274,8 @@ class DhtIndex(
     fun exportTo(file: File, withOwn: Boolean = false): Int = store.exportTo(file, if (withOwn) emptySet() else own.snapshot())
 
     /** RS-71: an index exported by the app, merged into this one with its dates; the number added. */
-    fun importFile(file: File, onProgress: (Int) -> Unit = {}): Int =
-        fr.lillite.partage.core.index.IndexImport.ours(file) { importAll(it, keepDates = true, onProgress = onProgress) }
+    fun importFile(file: File, onProgress: (Int) -> Unit = {}, origin: String? = null): Int =
+        fr.lillite.partage.core.index.IndexImport.ours(file) { importAll(it, keepDates = true, onProgress = onProgress, origin = origin) }
 
     /** RS-10: records the swarm of an entry. */
     fun setSwarm(hash: String, seeds: Int, peers: Int, at: Long = System.currentTimeMillis()): Boolean =

@@ -123,30 +123,47 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         return added
     }
 
-    override fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String): Int {
+    override fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int): Int {
         var added = 0
-        // RS-97: the list is named once; its first import is kept, its last one moves
+        var list = -1L
+        // RS-97: the list is named at its first chunk (named again in each one, so a removal or a
+        // clear meanwhile never leaves links to a list gone); its first import is kept, its last one moves
         val now = System.currentTimeMillis()
-        val list = synchronized(lock) { transaction { ListOrigins.idOf(db, origin, now) } }
         ts.chunked(IMPORT_CHUNK).forEach { chunk ->
             synchronized(lock) {
-                val n = transaction { chunk.count { ListOrigins.merge(db, it, list) } }
-                count += n
+                val n = transaction {
+                    list = ListOrigins.idOf(db, origin, now)
+                    chunk.count { ListOrigins.merge(db, it, list, insert = count < room) && ++count > 0 }
+                }
                 added += n
             }
         }
+        if (list >= 0) synchronized(lock) { transaction { ListOrigins.dropIfEmpty(db, list) } }
         return added
     }
 
     override fun originsOf(hash: String): List<String> = synchronized(lock) { ListOrigins.of(db, hash) }
 
-    override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
+    override fun origins(): List<ListOrigin> = runCatching { reading { ListOrigins.all(it) } }.getOrElse { synchronized(lock) { ListOrigins.all(db) } }
 
-    override fun removeOrigin(name: String): Int = synchronized(lock) {
-        val gone = transaction { ListOrigins.remove(db, name) }
-        count -= gone
+    /** RS-97: by chunks of [REMOVE_BATCH], the lock let go between them (a list of millions never freezes the index). */
+    override fun removeOrigin(name: String): Int = synchronized(removal) {
+        synchronized(lock) { transaction { ListOrigins.startRemoval(db, name) } } ?: return@synchronized 0
+        var gone = 0
+        while (true) {
+            val n = synchronized(lock) {
+                transaction {
+                    if (SqlRows.long(db, "SELECT count(*) FROM gone_list") == 0L) -1 else ListOrigins.removeSome(db, REMOVE_BATCH)
+                }.also { if (it > 0) count -= it }
+            }
+            if (n < 0) break
+            gone += n
+        }
         gone
     }
+
+    /** RS-97: one list removal at a time (they share their temporary table). */
+    private val removal = Any()
 
     /** PN-6: a part of the damaged index [from], unless the user emptied the index meanwhile ([clear], same lock). */
     private fun putBack(from: File, part: List<IndexedTorrent>): Int = synchronized(lock) {
@@ -347,6 +364,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         private const val IMPORT_CHUNK = 2_000
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
+        private const val REMOVE_BATCH = 50_000
 
         /** RS-69: hashes touched per transaction. */
         private const val TOUCH_BATCH = 1_000

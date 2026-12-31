@@ -16,6 +16,7 @@ import java.nio.file.Files
 class DhtIndexListsTest {
     private lateinit var dir: File
     private lateinit var index: DhtIndex
+    private lateinit var store: SqliteTorrentStore
 
     private fun h(i: Int) = "%040x".format(i)
     private fun listed(i: Int, name: String) = IndexedTorrent(h(i), name, 1_000_000_000, 0)
@@ -23,10 +24,12 @@ class DhtIndexListsTest {
     @Before fun open() {
         dir = Files.createTempDirectory("dht-listes").toFile()
         val f = File(dir, "i.jsonl")
-        index = DhtIndex(f, disk = SqliteTorrentStore.open(File(dir, "i.db")) ?: error("SQLite intégré introuvable"))
+        store = SqliteTorrentStore.open(File(dir, "i.db")) ?: error("SQLite intégré introuvable")
+        index = DhtIndex(f, disk = store)
     }
 
     @After fun close() {
+        store.close()
         dir.deleteRecursively()
     }
 
@@ -46,6 +49,21 @@ class DhtIndexListsTest {
         val banned = "pthc" // bitmagnet's banned words, the same as the Classifier
         assertEquals(0, index.importAll(sequenceOf(listed(1, banned)), origin = "liste.csv"))
         assertFalse(h(1) in index)
+        // control characters never hide a banned word, in the name or in a path
+        assertEquals(0, index.importAll(sequenceOf(listed(2, "pt\u0001hc"), listed(3, "pt\u200Bhc")), origin = "liste.csv"))
+        assertEquals(0, index.importAll(sequenceOf(IndexedTorrent(h(4), "Anodin", 10, 1, listOf("pt\u0002hc/a.mp4"))), origin = "liste.csv"))
+        assertEquals(0, index.size)
+    }
+
+    @Test fun rs96AListThatShowsBannedFilesRemovesTheEntryAlreadyKept() {
+        assertTrue(index.add(DhtEntry(h(1), "Nom anodin", 0, 0)))
+        assertEquals(0, index.importAll(sequenceOf(IndexedTorrent(h(1), "Nom anodin", 10, 1, listOf("pthc/a.mp4"))), origin = "magnetico"))
+        assertFalse(h(1) in index)
+    }
+
+    @Test fun rs97TheListDateGoesOutWithTheEntry() {
+        index.importAll(sequenceOf(listed(1, "Daté").copy(published = 1234)), origin = "A")
+        assertEquals(1234L, index.get(h(1))!!.published)
     }
 
     @Test fun rs96AFileListReadLaterRemovesANameOnlyEntryThatProvesBanned() {

@@ -114,11 +114,64 @@ class ListOriginsTest {
         assertEquals(setOf(IndexQuality.Suspicion.SIZE), marks(listed(3, "Film.2024.1080p.BluRay", size = 2_000_000)))
         assertEquals(setOf(IndexQuality.Suspicion.TINY), marks(listed(4, "Un album", size = 100)))
         assertEquals(emptySet<IndexQuality.Suspicion>(), marks(listed(5, "2012", size = 4_000_000_000)))
-        assertEquals("Nom propre", IndexQuality.cleanName("Nom\u0000 propre".replace("\u0000 ", " ")))
+        assertEquals("Nom propre", IndexQuality.cleanName("Nom\u0000 propre\u200B\u202E"))
         assertEquals("abc", IndexQuality.cleanName("a\u0001b\u0002c"))
+        assertEquals("composé en NFC", "\u00e9t\u00e9", IndexQuality.cleanName("e\u0301te\u0301"))
         assertNull(IndexQuality.cleanName("\u0001\u0002"))
         assertEquals(300, IndexQuality.cleanName("x".repeat(2_000))!!.length)
         store.mergeAll(sequenceOf(listed(6, "????")), "A")
         assertEquals("pastille comptée sur la page Index", 1, store.counts().suspect)
+        val withFiles = IndexedTorrent(h(7), "????", 1_000_000_000, 1, listOf("a.mkv"))
+        assertEquals("aussi avec des fichiers", listOf(IndexQuality.Suspicion.UNREADABLE_NAME), IndexQuality.suspicions(withFiles))
+    }
+
+    @Test fun rs97ATorrentKeptByAnotherListGoesWithThatListLater() {
+        store.mergeAll(sequenceOf(listed(1, "Apporté par A")), "A")
+        store.mergeAll(sequenceOf(listed(1, "Apporté par A")), "B")
+        assertEquals(0, store.removeOrigin("A"))
+        assertTrue(h(1) in store)
+        assertEquals("B le tient maintenant", 1, store.removeOrigin("B"))
+        assertFalse(h(1) in store)
+        assertEquals(0, store.size)
+    }
+
+    @Test fun rs97ABigListIsRemovedByChunksAndCountsStayRight() {
+        store.mergeAll((1..1_200).asSequence().map { listed(it, "Torrent numéro $it") }, "grosse")
+        assertEquals(1_200, store.size)
+        assertEquals(1_200, store.removeOrigin("grosse"))
+        assertEquals(0, store.size)
+        assertEquals(emptyList<String>(), store.search(IndexQuery("numéro"), 10, 0).map { it.hash })
+        assertEquals(emptyList<ListOrigin>(), store.origins())
+    }
+
+    @Test fun rs97AFullIndexStillMergesAndLinksWhatItKnows() {
+        store.mergeAll(sequenceOf(listed(1, "Déjà là", seeds = 1, scraped = 10)), "A")
+        assertEquals("plein : rien de neuf", 0, store.mergeAll(sequenceOf(listed(1, "Déjà là", seeds = 9, scraped = 20), listed(2, "Nouveau")), "B", room = 1))
+        assertFalse(h(2) in store)
+        assertEquals(listOf("A", "B"), store.originsOf(h(1)))
+        assertEquals(9, store.get(h(1))!!.seeds)
+    }
+
+    @Test fun rs97AListThatKeptNothingIsNotShown() {
+        assertEquals(0, store.mergeAll(emptySequence(), "vide"))
+        assertEquals(emptyList<ListOrigin>(), store.origins())
+    }
+
+    @Test fun rs110AListWithFilesNeverPutsAnUnreadableNameOverAGoodOne() {
+        assertTrue(store.put(IndexedTorrent(h(1), "Bon nom venu de la DHT", 0, 0)))
+        store.mergeAll(sequenceOf(IndexedTorrent(h(1), "????", 0, 2, listOf("x/1.mkv", "x/2.mkv"))), "magnetico")
+        val t = store.get(h(1))!!
+        assertEquals("Bon nom venu de la DHT", t.name)
+        assertEquals("fichiers pris de la liste", 2, t.files)
+        assertEquals("taille gardée quand la liste n'en donne pas", 0L, t.size)
+        assertEquals("les fichiers se cherchent", listOf(h(1)), store.search(IndexQuery("mkv"), 10, 0).map { it.hash })
+    }
+
+    @Test fun rs110SourcesHeardAgainEndADeadEntry() {
+        assertTrue(store.put(listed(1, "Mort")))
+        repeat(IndexQuality.DEAD_AFTER) { store.setSwarm(h(1), 0, 0, at = 100L + it) }
+        assertTrue(store.get(h(1))!!.dead)
+        store.mergeAll(sequenceOf(listed(1, "Mort", seeds = 4, scraped = 10_000)), "A")
+        assertFalse(store.get(h(1))!!.dead)
     }
 }

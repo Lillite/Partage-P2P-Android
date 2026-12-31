@@ -124,7 +124,8 @@ internal object JsonRows {
             files = 0, seen = published ?: now, published = published,
             kind = Classifier.classify(name).kind.name, seeds = seeds,
             peers = text("leechers", "peers")?.toIntOrNull()?.coerceAtLeast(0),
-            scraped = if (seeds == null) null else now,
+            // the count is as old as the list: a fresher DHT reading wins at the merge (RS-110)
+            scraped = if (seeds == null) null else text("scraped", "scraped_at", "updated_at", "updatedAt")?.let(IndexImport::timeOf)?.coerceAtMost(now) ?: published,
         )
     }
 

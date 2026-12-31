@@ -1754,7 +1754,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // RS-97: the file's own name is the list's name
         val name = runCatching {
             app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "import"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "import"
         app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress, origin = name) }
     }
 
