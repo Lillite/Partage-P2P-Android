@@ -98,4 +98,12 @@
     <string name="instance_import_cours">Import de %1$s…</string>
     <string name="instance_adresse_invalide">Adresse invalide : elle doit commencer par http:// ou https://, sans identifiant dedans.</string>
     <string name="instance_enregistree">Instance enregistrée, son mot de passe est chiffré sur le téléphone.</string>
+    <string name="instance_mot_de_passe_en_clair">Mot de passe jamais envoyé en clair hors de chez toi : utilise une adresse https://, ou celle de ta machine sur ton réseau.</string>
+    <string name="instance_enregistree_sans">Instance enregistrée, sans mot de passe.</string>
+    <string name="instance_arreter">Arrêter l\'import</string>
+    <string name="instance_import_arrete">Import de l\'instance arrêté, il reprendra à sa page.</string>
+    <plurals name="instance_import_fini">
+        <item quantity="one">Import de l\'instance fini : %1$d torrent ajouté.</item>
+        <item quantity="other">Import de l\'instance fini : %1$d torrents ajoutés.</item>
+    </plurals>
 </resources>

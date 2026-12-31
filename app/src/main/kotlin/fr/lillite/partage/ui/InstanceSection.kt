@@ -32,7 +32,10 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.index.InstanceHarvest
 
-/** RS-102: where each kind of instance tells how to find its address (pages verified on 31 déc.). */
+/**
+ * RS-102: where each kind of instance tells how to find its address (pages read on 31 déc.: the
+ * README of each project; the site bitmagnet.io could not be reached from the work machine).
+ */
 internal val INSTANCE_HELP = mapOf(
     InstanceHarvest.Kind.BITMAGNET to "https://github.com/bitmagnet-io/bitmagnet",
     InstanceHarvest.Kind.MAGNETICOW to "https://github.com/boramalper/magnetico",
@@ -48,9 +51,10 @@ internal fun InstanceSection(vm: MainViewModel, running: String?) {
     val set by vm.instance.collectAsState()
     Text(stringResource(R.string.instance_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.instance_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    var kind by rememberSaveable { mutableStateOf(set?.first?.kind ?: InstanceHarvest.Kind.BITMAGNET) }
-    var url by rememberSaveable { mutableStateOf(set?.first?.url.orEmpty()) }
-    var user by rememberSaveable { mutableStateOf(set?.first?.user.orEmpty()) }
+    // keyed on the instance kept: once it is read (off the main thread), the fields show it
+    var kind by rememberSaveable(set?.instance) { mutableStateOf(set?.instance?.kind ?: InstanceHarvest.Kind.BITMAGNET) }
+    var url by rememberSaveable(set?.instance) { mutableStateOf(set?.instance?.url.orEmpty()) }
+    var user by rememberSaveable(set?.instance) { mutableStateOf(set?.instance?.user.orEmpty()) }
     // the password is never kept by the screen across a rotation, and never shown back
     var password by remember { mutableStateOf("") }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -73,15 +77,15 @@ internal fun InstanceSection(vm: MainViewModel, running: String?) {
     OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.instance_utilisateur)) })
     OutlinedTextField(
         password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(stringResource(if (set?.second?.isNotEmpty() == true) R.string.instance_mot_de_passe_garde else R.string.instance_mot_de_passe)) },
+        label = { Text(stringResource(if (set?.hasPassword == true) R.string.instance_mot_de_passe_garde else R.string.instance_mot_de_passe)) },
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton({
-            // an empty field keeps the password already sealed for the same instance
-            val keep = set?.takeIf { password.isEmpty() && it.first.kind == kind && it.first.base == url.trimEnd('/') && it.first.user == user.trim() }?.second
-            vm.saveInstance(kind, url, user, keep ?: password)
+            // an empty field keeps the password already sealed for the same instance (null), else what is typed
+            val same = set?.instance?.let { it.kind == kind && it.base == url.trimEnd('/') && it.user == user.trim() } == true
+            vm.saveInstance(kind, url, user, if (password.isEmpty() && same) null else password)
             password = ""
         }, enabled = url.isNotEmpty(), modifier = Modifier.testTag("instance-enregistrer")) { Text(stringResource(R.string.instance_enregistrer)) }
         if (set != null) TextButton({ vm.removeInstance() }) { Text(stringResource(R.string.instance_oublier)) }
@@ -91,9 +95,9 @@ internal fun InstanceSection(vm: MainViewModel, running: String?) {
         Text(stringResource(R.string.instance_chaque_jour), Modifier.weight(1f))
         Switch(s.instanceDaily, vm::setInstanceDaily, Modifier.testTag("instance-chaque-jour"))
     }
-    val harvesting by vm.archiveRunning.collectAsState()
-    if (harvesting) {
-        OutlinedButton({ vm.stopArchiveHarvest() }) { Text(stringResource(R.string.ia_arreter)) }
+    val importing by vm.instanceRunning.collectAsState()
+    if (importing) {
+        OutlinedButton({ vm.stopArchiveHarvest() }, Modifier.testTag("instance-arreter")) { Text(stringResource(R.string.instance_arreter)) }
     } else {
         OutlinedButton({ vm.importInstanceNow() }, enabled = running == null, modifier = Modifier.testTag("instance-importer")) {
             Text(stringResource(R.string.instance_importer))

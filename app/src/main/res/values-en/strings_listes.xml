@@ -94,4 +94,12 @@
     <string name="instance_import_cours">Importing %1$s…</string>
     <string name="instance_adresse_invalide">Invalid address: it must start with http:// or https://, with no user name in it.</string>
     <string name="instance_enregistree">Instance saved, its password is encrypted on the phone.</string>
+    <string name="instance_mot_de_passe_en_clair">A password is never sent in clear outside your home: use an https:// address, or your machine\'s address on your network.</string>
+    <string name="instance_enregistree_sans">Instance saved, without a password.</string>
+    <string name="instance_arreter">Stop the import</string>
+    <string name="instance_import_arrete">Import of the instance stopped, it will resume at its page.</string>
+    <plurals name="instance_import_fini">
+        <item quantity="one">Import of the instance done: %1$d torrent added.</item>
+        <item quantity="other">Import of the instance done: %1$d torrents added.</item>
+    </plurals>
 </resources>

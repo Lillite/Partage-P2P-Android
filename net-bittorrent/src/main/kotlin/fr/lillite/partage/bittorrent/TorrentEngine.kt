@@ -5301,21 +5301,16 @@ class TorrentEngine(
         call: ((String, String?) -> String)? = null,
         metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
     ): Int {
-        require(instance.valid()) { "Adresse de l'instance invalide : ${instance.url}" }
-        if (metered()) error(INSTANCE_WIFI)
-        require(InstanceFetch.passwordSafe(instance.base, password)) { "Mot de passe jamais envoyé en clair hors de chez toi : utilise une adresse https://" }
         val send: (String, String?) -> String = call ?: run {
-            val proxy = if (InstanceFetch.onLocalNetwork(instance.base)) null else settings.sideProxy() ?: error("Le proxy demande un identifiant : import impossible")
+            val proxy = InstanceFetch.route(instance, password) { settings.sideProxy() }
             val reader: (String, String?) -> String = { url, body -> InstanceFetch.read(url, body, instance.user, password) { NetGuard.open(it, proxy) } }
             reader
         }
-        val harvest = fr.lillite.partage.core.index.InstanceHarvest(instance, send, instanceState)
-        val part = HarvestPass.Part(instance.origin) { stop -> harvest.pages(stop).map { HarvestPass.Page(it.torrents) } }
-        return HarvestPass(dhtIndex, importHistory, instance.origin, INSTANCE_WIFI).run(listOf(part), pause, onProgress, space, metered)
+        return InstanceFetch.pass(dhtIndex, importHistory, instanceState, instance, send, pause, onProgress, space, metered)
     }
 
-    /** RS-102: the instance's list removed: its import starts again from the beginning. */
-    fun forgetInstance(instance: fr.lillite.partage.core.index.InstanceHarvest.Instance) = instanceState.forget(instance.base)
+    /** RS-102: the list [origin] removed, or its instance forgotten: its import starts again from the beginning. */
+    fun forgetInstance(origin: String) = instanceState.forgetOrigin(origin)
 
     /** RS-101: the list « Internet Archive » removed: its harvest starts again from the beginning. */
     fun forgetArchiveHarvest() = archiveState.clear()
@@ -8322,9 +8317,6 @@ internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
 
 /** RS-102: where the import of the user's own instance stands (in the engine's data folder). */
 internal const val INSTANCE_STATE = "instance-import.json"
-
-/** RS-102: why the import of the user's own instance waits. */
-internal const val INSTANCE_WIFI = "En données mobiles : l'import de ton instance attend le Wi-Fi"
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20

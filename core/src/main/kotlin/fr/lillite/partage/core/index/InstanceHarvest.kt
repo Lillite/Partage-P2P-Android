@@ -19,7 +19,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.net.URI
 import java.net.URLEncoder
-import java.time.Instant
+import java.time.OffsetDateTime
 
 /**
  * RS-102: the user's own DHT crawler, imported whole then only what is new:
@@ -59,6 +59,9 @@ class InstanceHarvest(
         }
 
         private val host: String get() = runCatching { URI(base).host.orEmpty() }.getOrDefault("")
+
+        /** Where its import stands: by kind and address (two kinds at one address never mix). */
+        val key: String get() = "$kind:$base"
     }
 
     class Page(val torrents: List<IndexedTorrent>, val done: Boolean)
@@ -82,36 +85,41 @@ class InstanceHarvest(
     }
 
     private fun bitmagnet(stopped: () -> Boolean): Sequence<Page> = sequence {
-        val key = instance.base
+        val key = instance.key
         val start = state.of(key)
         var offset = start.offset
         // the newest change of the pass before: a pass stops on reaching it; this pass's newest, kept for the next
         val known = start.mark
         var newest = start.passMark
+        var previous: List<String>? = null
         while (true) {
             if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
-            val answer = Json.parseToJsonElement(get("${instance.base}/graphql", bitmagnetQuery(offset))).jsonObject
-            graphQlError(answer)?.let { error("bitmagnet : $it") }
-            val search = answer.obj("data")?.obj("torrentContent")?.obj("search") ?: error("bitmagnet : réponse sans « search »")
+            val search = bitmagnetSearch(get("${instance.base}/graphql", bitmagnetQuery(offset)))
             val items = (search["items"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            val dated = items.map { it to (text(it["updatedAt"])?.let(::millis) ?: 0L) }
-            if (newest == null) newest = dated.maxOfOrNull { it.second }?.takeIf { it > 0 }
-            val fresh = if (known == null) dated else dated.filter { it.second > known }
-            val reached = known != null && fresh.size < dated.size
+            // an unreadable date is never taken for an old one: kept, and never ends the pass
+            val dated = items.map { it to text(it["updatedAt"])?.let(::millis) }
+            newest = listOfNotNull(newest, dated.mapNotNull { it.second }.maxOrNull()).maxOrNull()
+            // stops a little before the last pass's newest: a change written late, or in the same instant, is never lost
+            val until = known?.minus(OVERLAP_MS)
+            val fresh = if (until == null) dated else dated.filter { (it.second ?: Long.MAX_VALUE) > until }
+            val reached = until != null && fresh.size < dated.size
+            val hashes = items.mapNotNull { text(it["infoHash"]) }
+            if (hashes.isNotEmpty() && hashes == previous) error("bitmagnet : la même page revient, l'instance ignore la pagination")
+            previous = hashes
             val last = reached || items.isEmpty() || (search["hasNextPage"] as? JsonPrimitive)?.contentOrNull == "false"
             yield(Page(fresh.mapNotNull { (o, _) -> bitmagnetTorrent(o, clock()) }, last))
             if (last) {
-                state.put(key, InstanceState.Mark(offset = 0, mark = newest ?: known, passMark = null))
+                state.put(key, InstanceState.Mark(offset = 0, mark = newest ?: known, passMark = null, origin = instance.origin))
                 break
             }
             offset += items.size
-            state.put(key, InstanceState.Mark(offset = offset, mark = known, passMark = newest))
+            state.put(key, InstanceState.Mark(offset = offset, mark = known, passMark = newest, origin = instance.origin))
         }
     }
 
     private fun magneticow(stopped: () -> Boolean): Sequence<Page> = sequence {
-        val key = instance.base
-        var mark = state.of(key)
+        val key = instance.key
+        var mark = state.of(key).copy(origin = instance.origin)
         while (true) {
             if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
             val url = "${instance.base}/api/v0.1/torrents?epoch=${clock() / 1000}&orderBy=DISCOVERED_ON&ascending=true&limit=$PAGE" +
@@ -121,7 +129,9 @@ class InstanceHarvest(
             yield(Page(items.mapNotNull { magneticowTorrent(it, clock()) }, last))
             val end = items.lastOrNull()
             if (end != null) {
-                mark = mark.copy(lastValue = text(end["discoveredOn"]), lastId = (end["id"] as? JsonPrimitive)?.longOrNull ?: mark.lastId)
+                val next = mark.copy(lastValue = text(end["discoveredOn"]), lastId = (end["id"] as? JsonPrimitive)?.longOrNull ?: mark.lastId)
+                if (!last && next.lastValue == mark.lastValue && next.lastId == mark.lastId) error("magneticow : la même page revient, l'instance ignore la pagination")
+                mark = next
                 state.put(key, mark)
             }
             if (last) break
@@ -131,6 +141,9 @@ class InstanceHarvest(
     companion object {
         const val PAGE = 100
         const val GAP_MS = 250L
+
+        /** How far before the last pass's newest change a pass still reads (the index drops what it already has). */
+        const val OVERLAP_MS = 10 * 60_000L
         private val HASH = Regex("[0-9a-fA-F]{40}")
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -138,6 +151,10 @@ class InstanceHarvest(
         private val order = buildJsonObject {
             put("field", "updated_at")
             put("descending", true)
+        }
+        private val byHash = buildJsonObject {
+            put("field", "info_hash")
+            put("descending", false)
         }
 
         /** The GraphQL call of one page (newest change first). */
@@ -158,12 +175,26 @@ class InstanceHarvest(
                             put("offset", offset)
                             put("hasNextPage", true)
                             put("totalCount", false)
-                            put("orderBy", buildJsonArray { add(order) })
+                            // a second key: an offset over changes of the same instant never skips nor doubles one
+                            put(
+                                "orderBy",
+                                buildJsonArray {
+                                    add(order)
+                                    add(byHash)
+                                },
+                            )
                         },
                     )
                 },
             )
         }.toString()
+
+        /** The « search » of one answer; a GraphQL error told. */
+        private fun bitmagnetSearch(body: String): JsonObject {
+            val answer = Json.parseToJsonElement(body).jsonObject
+            graphQlError(answer)?.let { error("bitmagnet : $it") }
+            return answer.obj("data")?.obj("torrentContent")?.obj("search") ?: error("bitmagnet : réponse sans « search »")
+        }
 
         private fun graphQlError(answer: JsonObject): String? =
             (answer["errors"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.let { e -> text(e["message"]) } ?: "erreur" }
@@ -198,7 +229,8 @@ class InstanceHarvest(
 
         private fun text(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 
-        private fun millis(s: String): Long? = runCatching { Instant.parse(s).toEpochMilli() }.getOrNull()
+        /** RFC 3339 with its offset (bitmagnet writes the server's own zone), read on every Android of the app. */
+        private fun millis(s: String): Long? = runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
     }
 }
 
@@ -215,6 +247,8 @@ class InstanceState(private val file: File) {
         /** magneticow: the date and the id of the last torrent read. */
         val lastValue: String? = null,
         val lastId: Long = 0,
+        /** The list its torrents go to (forgotten with it). */
+        val origin: String? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -229,9 +263,9 @@ class InstanceState(private val file: File) {
         write()
     }
 
-    /** The instance's list removed from the index: its import starts again from the beginning. */
-    @Synchronized fun forget(key: String) {
-        if (marks.remove(key) != null) write()
+    /** The instance's list removed from the index (or the instance forgotten): every import into it starts again from the beginning. */
+    @Synchronized fun forgetOrigin(origin: String) {
+        if (marks.entries.removeAll { it.value.origin == origin }) write()
     }
 
     private fun write() {
@@ -246,4 +280,36 @@ class InstanceState(private val file: File) {
             tmp.renameTo(file)
         }
     }
+}
+
+/** RS-102: the user's own network (a box, a NAS, the phone itself), told without any DNS request. */
+object HomeNetwork {
+    private val IPV4 = Regex("""(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})""")
+
+    /** On the user's own network (a box, a NAS, the phone itself): a literal address or a .local name, never looked up. */
+    fun onLocalNetwork(url: String): Boolean = runCatching {
+        val host = URI(url).host ?: return false
+        if (host.endsWith(".local", true) || host.equals("localhost", true)) return true
+        val literal = host.trim('[', ']')
+        // a name would be looked up: only a literal address goes on
+        if (!literalAddress(literal)) return false
+        homeAddress(java.net.InetAddress.getByName(literal))
+    }.getOrDefault(false)
+
+    private fun literalAddress(s: String): Boolean {
+        val v4 = IPV4.matchEntire(s)
+        if (v4 != null) return v4.groupValues.drop(1).all { it.toInt() <= MAX_OCTET }
+        return ':' in s && s.all { it.isLetterOrDigit() || it in ":.%" }
+    }
+
+    private fun homeAddress(a: java.net.InetAddress): Boolean {
+        val uniqueLocal = a.address.size == IPV6_BYTES && (a.address[0].toInt() and 0xfe) == 0xfc
+        return a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || uniqueLocal
+    }
+
+    private const val MAX_OCTET = 255
+    private const val IPV6_BYTES = 16
+
+    /** A password goes in clear (http) only on the user's own network; elsewhere https only. */
+    fun passwordSafe(url: String, password: String): Boolean = password.isEmpty() || url.startsWith("https://", true) || onLocalNetwork(url)
 }
