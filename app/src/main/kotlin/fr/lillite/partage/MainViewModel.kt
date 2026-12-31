@@ -2028,10 +2028,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _indexImport.value = running
         // RS-99: its own foreground service (nothing else started), its notification following its state
-        val shown = if (!inForeground) null else {
-            val of = ImportNotification.started()
-            ImportService.start(app, running)
-            app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
+        val shown = try {
+            if (!inForeground) null else {
+                val of = ImportNotification.started()
+                ImportService.start(app, running)
+                app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // RS-103: the gate never stays taken (the service may be refused with the app in the background)
+            ImportGate.leave()
+            _indexImport.value = null
+            _message.value = appText(R.string.zf_mvm_import_impossible, e.message ?: appText(R.string.zf_mvm_erreur))
+            return
         }
         importAnyway = false
         _importPaused.value = false

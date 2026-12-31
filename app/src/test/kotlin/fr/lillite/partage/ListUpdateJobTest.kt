@@ -17,9 +17,11 @@ class ListUpdateJobTest {
     )
 
     @Test fun rs103OnlyListsReadLiveImportedOnceAndDue() {
-        assertEquals(listOf("A"), ListUpdateJob.dueLists(catalog, setOf("A", "C", "fichier.csv")) { true }.map { it.id.uppercase() })
-        assertEquals(emptyList<ListCatalog.Entry>(), ListUpdateJob.dueLists(catalog, setOf("A")) { it != "https://a/l.csv" })
-        assertEquals("rien d'importé, rien de relu", emptyList<ListCatalog.Entry>(), ListUpdateJob.dueLists(catalog, emptySet()) { true })
+        val imported = mapOf("A" to 7L, "C" to 1L, "fichier.csv" to 1L)
+        assertEquals(listOf("A"), ListUpdateJob.dueLists(catalog, imported) { _, _ -> true }.map { it.id.uppercase() })
+        assertEquals(emptyList<ListCatalog.Entry>(), ListUpdateJob.dueLists(catalog, imported) { url, _ -> url != "https://a/l.csv" })
+        assertEquals("la date du dernier import est donnée", listOf("A"), ListUpdateJob.dueLists(catalog, imported) { _, last -> last == 7L }.map { it.id.uppercase() })
+        assertEquals("rien d'importé, rien de relu", emptyList<ListCatalog.Entry>(), ListUpdateJob.dueLists(catalog, emptyMap()) { _, _ -> true })
     }
 
     @Test fun rs103OneImportAtATime() {

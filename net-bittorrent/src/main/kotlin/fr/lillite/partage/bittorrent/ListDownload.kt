@@ -34,8 +34,13 @@ class ListDownload(private val updates: ListUpdates, private val open: (URL) -> 
                 return Fetched(null, null)
             }
             if (code != HttpURLConnection.HTTP_OK) error("$origin a répondu $code")
-            val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
             val etag = c.getHeaderField("ETag")
+            // a server that ignores the question but serves the same edition: not read again either
+            if (known?.etag != null && etag == known.etag) {
+                updates.put(url, known.copy(checked = now))
+                return Fetched(null, null)
+            }
+            val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
             // RS-99: the same edition downloaded again after a cut resumes at its line
             val key = ImportResume.keyOf(url, c.contentLengthLong, c.lastModified, etag.orEmpty().toByteArray())
             val value = body.use { read(it, key) }

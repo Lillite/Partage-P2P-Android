@@ -5219,18 +5219,34 @@ class TorrentEngine(
     ): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : $origin pèse souvent plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
-        val got = ListDownload(listUpdates) { NetGuard.open(it, proxy) }.fetch(url, origin, onlyIfChanged) { body, key ->
-            importDataSet(body, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space)
+        val now = System.currentTimeMillis()
+        val got = try {
+            ListDownload(listUpdates) { NetGuard.open(it, proxy) }.fetch(url, origin, onlyIfChanged, now) { body, key ->
+                // this import's own report (never another import's that ended meanwhile)
+                val added = importDataSet(body, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space)
+                added to lastImport
+            }
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // RS-103: looked at, even when it failed: an update never downloads it again before its time
+            looked(url, now)
+            throw e
         }
         if (got.unchanged) {
             lastImport = DataSetReport(0, 0, 0, 0, 0, unchanged = true)
-            importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(System.currentTimeMillis(), origin, unchanged = true))
+            importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(now, origin, unchanged = true))
             return 0
         }
-        // RS-103: kept only for an edition read to its end (one stopped short is read again next time)
-        if (lastImport?.stoppedForSpace == false) got.edition?.let { listUpdates.put(url, it) }
-        return got.value ?: 0
+        val (added, report) = got.value ?: (0 to null)
+        // RS-103: the edition kept only once read to its end; one stopped short is only marked looked at
+        if (report != null && !report.stoppedForSpace) got.edition?.let { listUpdates.put(url, it) } else looked(url, now)
+        return added
     }
+
+    /** RS-103: the list at [url] was looked at [now], its edition kept as it was. */
+    private fun looked(url: String, now: Long) =
+        listUpdates.put(url, (listUpdates.get(url) ?: fr.lillite.partage.core.index.ListUpdates.Mark()).copy(checked = now))
 
     /** RS-103: what is known of each list read by its address (ETag, date, last look). */
     val listUpdates by lazy { fr.lillite.partage.core.index.ListUpdates(File(dataDir, LIST_UPDATES)) }

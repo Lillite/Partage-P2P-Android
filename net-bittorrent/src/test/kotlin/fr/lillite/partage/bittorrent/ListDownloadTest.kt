@@ -105,6 +105,25 @@ class ListDownloadTest {
         assertEquals(2, reads)
     }
 
+    @Test fun rs103AServerIgnoringTheQuestionButServingTheSameEditionIsNotReadAgain() {
+        val updates = ListUpdates(File(dir, "m.json"))
+        updates.put(url, ListUpdates.Mark(etag = "\"v1\"", imported = 5, checked = 5))
+        // the server answers 200 whatever is asked (a CDN), with the same ETag
+        etag = "\"v1\""
+        val d = ListDownload(updates) { u -> (u.openConnection() as HttpURLConnection).also { it.setRequestProperty("X-Ignore", "1") } }
+        server.removeContext("/liste.csv")
+        server.createContext("/liste.csv") { x ->
+            x.responseHeaders.add("ETag", "\"v1\"")
+            val b = body.toByteArray()
+            x.sendResponseHeaders(HttpURLConnection.HTTP_OK, b.size.toLong())
+            x.responseBody.use { it.write(b) }
+            x.close()
+        }
+        assertTrue(d.fetch(url, "liste", onlyIfChanged = true, now = 9) { input, _ -> count(input) }.unchanged)
+        assertEquals(0, reads)
+        assertEquals(9L, updates.get(url)!!.checked)
+    }
+
     @Test fun rs103AnUpdateNeverImportedWholeReadsTheList() {
         val updates = ListUpdates(File(dir, "m.json"))
         // looked at, but never imported whole (stopped for space): read again, from its resume line
