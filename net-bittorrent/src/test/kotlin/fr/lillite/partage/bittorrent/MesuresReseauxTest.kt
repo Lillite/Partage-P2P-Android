@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.vuze.VuzeAsk
 import fr.lillite.partage.bittorrent.vuze.VuzeNode
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
+import fr.lillite.partage.bittorrent.vuze.VuzeWire
 import fr.lillite.partage.i2p.I2pConfig
 import fr.lillite.partage.i2p.I2pRouter
 import fr.lillite.partage.tribler.Ipv8PrivateKey
@@ -13,6 +14,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -169,6 +171,47 @@ class MesuresReseauxTest {
 
         @Volatile var indexes: List<String> = emptyList()
 
+        /**
+         * Plan Vuze (BD-1 to BD-3): why the Vuze DHT stays at 0 contacts. BiglyBT's seeds asked on the
+         * Vuze network (0) and on BiglyBT's own (4), at our version (54) and BiglyBT's (55), then the
+         * BiglyBT and Vuze peers of the swarms pinged on their port, as BiglyBT itself fills its table.
+         * Only pings: one each, nothing announced. Lines for the report.
+         */
+        fun probeVuzePlan(): List<String> {
+            val lines = ArrayList<String>()
+            val seeds = listOf("dht.biglybt.com", "dht6tunnel.biglybt.com").flatMap { h ->
+                runCatching { InetAddress.getAllByName(h).filterIsInstance<java.net.Inet4Address>().map { h to InetSocketAddress(it, 6881) } }
+                    .getOrElse { lines += "| $h | DNS | — | ${it.javaClass.simpleName} |"; emptyList() }
+            }
+            for (network in listOf(VuzeWire.NETWORK_V4, NETWORK_BIGLYBT)) java.net.DatagramSocket(0).use { sock ->
+                val n = VuzeNode(sock, network)
+                for ((host, a) in seeds) for (version in listOf(VuzeWire.VERSION, VERSION_BIGLYBT)) {
+                    val r = runCatching { n.ask(a, VuzeAsk.Ping, 10_000, version).get(15, java.util.concurrent.TimeUnit.SECONDS) }
+                    lines += "| $host ${a.address.hostAddress} | réseau $network | v$version | ${r.getOrNull()?.let { "réponse" } ?: "aucune réponse"} |"
+                }
+                n.close()
+            }
+            val peers = e.torrents.value.mapNotNull { t -> e.detail(t.id) }.flatMap { it.peers }
+                .filter { p -> VUZE_CLIENTS.any { p.client.contains(it, ignoreCase = true) } }
+                .mapNotNull { p -> endpoint(p.address)?.let { p.client to it } }.distinctBy { it.second }.take(MAX_VUZE_PEERS)
+            java.net.DatagramSocket(0).use { sock ->
+                val n = VuzeNode(sock)
+                val asked = peers.map { (client, a) -> Triple(client, a, n.ask(a, VuzeAsk.Ping, 10_000)) }
+                val answered = asked.count { runCatching { it.third.get(15, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() != null }
+                lines += "| pairs BiglyBT/Vuze des essaims (${peers.groupingBy { it.first.substringBefore(' ') }.eachCount()}) | réseau 0 | v${VuzeWire.VERSION} | $answered sur ${peers.size} répondent |"
+                n.close()
+            }
+            return lines
+        }
+
+        private fun endpoint(address: String): InetSocketAddress? {
+            val host = address.substringBeforeLast(':').trim('[', ']')
+            val port = address.substringAfterLast(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            return runCatching { InetSocketAddress(InetAddress.getByName(host), port) }.getOrNull()?.takeIf { it.address is java.net.Inet4Address }
+        }
+
+        @Volatile var vuzePlan: List<String> = emptyList()
+
         /** [addI2pSwarms] on its own thread, so that sampling goes on while I2P answers; [ids] gets them. */
         fun addI2pSwarmsLater(ids: MutableMap<String, String>) {
             Thread({
@@ -199,6 +242,12 @@ class MesuresReseauxTest {
         )
 
         /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
+        /** BiglyBT's own DHT (DHT.NW_BIGLYBT_MAIN) and its protocol (PROTOCOL_VERSION_BIGLYBT). */
+        const val NETWORK_BIGLYBT = 4
+        const val VERSION_BIGLYBT = 55
+        val VUZE_CLIENTS = listOf("BiglyBT", "Azureus", "Vuze")
+        const val MAX_VUZE_PEERS = 40
+
         val CATALOGUE_WORDS = listOf("linux", "ubuntu", "debian", "i2p", "music", "film", "book", "2025")
 
         /** native/out/i2pd-assets/i2pd/certificates, next to the native libraries (build-native.sh). */
@@ -233,6 +282,7 @@ class MesuresReseauxTest {
         var notes: List<String> = emptyList()
         var catalogueHits: Map<String, Int> = emptyMap()
         var indexPages: List<String> = emptyList()
+        var vuzePlan: List<String> = emptyList()
         try {
             // IP-6: the number of I2P tunnels can be set for a run (MESURES_I2P_TUNNELS); their length stays at its default
             val tunnels = System.getenv("MESURES_I2P_TUNNELS")?.toIntOrNull()?.coerceIn(1, 16)
@@ -259,6 +309,7 @@ class MesuresReseauxTest {
                         runCatching { r.tribler.discovery.search("ubuntu") { _, list -> hits.addAndGet(list.size) } }
                     }
                 }
+                vuzePlan = runCatching { r.probeVuzePlan() }.getOrElse { listOf("| sondage impossible | — | — | ${it.javaClass.simpleName} |") }
                 synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
                 notes = synchronized(r.notes) { r.notes.toList() }
                 indexPages = r.indexes
@@ -267,10 +318,19 @@ class MesuresReseauxTest {
         } finally {
             root.deleteRecursively()
         }
-        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + raw(samples, notes)
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + vuze(vuzePlan) + raw(samples, notes)
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun vuze(lines: List<String>) = buildString {
+        appendLine("### Plan Vuze (BD-1 à BD-3) : qui répond")
+        appendLine()
+        appendLine("| Contact | Réseau | Version | Résultat |")
+        appendLine("| --- | --- | --- | --- |")
+        lines.forEach { appendLine(it) }
+        appendLine()
     }
 
     /** IP-1/IP-3/IP-4: what the I2P catalogue gathered, and the answers it gives to a few common words. */
