@@ -52,7 +52,10 @@ object BackupNotices {
     }
 
     /** The restore goes on at the next start: what is changed until then may be replaced. */
-    internal fun restoreWaits(context: Context) = notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
+    internal fun restoreWaits(context: Context) {
+        file(context).restoreWaits()
+        notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
+    }
 
     internal fun restored(context: Context, missing: List<String>) {
         file(context).restored(missing)

@@ -13,7 +13,7 @@
     <string name="panne_restauration_rien">Rien n\'a été changé sur ce téléphone. %1$s</string>
     <string name="panne_restauration_partielle">Restauration incomplète</string>
     <string name="panne_restauration_partielle_texte">Éléments non repris (%1$d) : %2$s. Le reste est en place.</string>
-    <string name="panne_restauration_attend">La restauration se finira à la prochaine ouverture de l\'appli. Si le stockage est plein, libère de la place, puis ferme et rouvre l\'appli.</string>
+    <string name="panne_restauration_attend">La restauration se finira au prochain démarrage de l\'appli. Si le stockage est plein, libère de la place, puis utilise « Redémarrer » dans Sauvegarde complète. Ce que tu changes avant peut être remplacé par la sauvegarde.</string>
     <string name="panne_restauration_vu">C\'est noté</string>
     <string name="panne_webui_coffre">ses mots de passe et ses clés, gardés chiffrés, ne s\'ouvrent pas pour l\'instant. L\'appli réessaie seule. Si cela dure, choisis un nouveau mot de passe ci-dessous</string>
     <string name="panne_abimes">Fichiers abîmés</string>

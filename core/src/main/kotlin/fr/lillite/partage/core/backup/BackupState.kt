@@ -24,6 +24,8 @@ data class BackupState(
     val missing: List<String> = emptyList(),
     /** [ScheduledBackup.Direct]. */
     val writing: String? = null,
+    /** The last restore goes on at the next start. */
+    val waiting: Boolean = false,
 )
 
 class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
@@ -55,7 +57,9 @@ class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
 
     fun succeeded() = change { it.copy(error = null, failingSince = 0, told = false) }
 
-    fun restored(missing: List<String>) = change { it.copy(missing = missing) }
+    fun restored(missing: List<String>) = change { it.copy(missing = missing, waiting = false) }
+
+    fun restoreWaits() = change { it.copy(waiting = true) }
 
     override fun get(): String? = _state.value.writing
 

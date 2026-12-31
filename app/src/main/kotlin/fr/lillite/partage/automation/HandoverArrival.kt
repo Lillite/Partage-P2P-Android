@@ -48,13 +48,20 @@ object HandoverArrival {
 
     /** Deletes what a passage cut by the end of the app left (PN-12). */
     fun cleanLeftovers(context: Context) {
-        if (receiving.get()) return
+        if (receiving.get() || unnoted) return
         Arrivals.clean(marker(context))
         File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
     }
 
     /** The restore of the passage is ready, whatever happened after: the files received belong to its downloads (PN-3). */
-    fun keepArrived(context: Context) = Arrivals.keepPlaced(marker(context))
+    fun keepArrived(context: Context) {
+        unnoted = true
+        Arrivals.keepPlaced(marker(context))
+        unnoted = false
+    }
+
+    /** [keepArrived] could not be written down (full storage): nothing received is deleted before the next start. */
+    @Volatile private var unnoted = false
 
     private fun spool(context: Context, n: Int) = File(context.filesDir, "passage/recu-$n").also { it.parentFile?.mkdirs() }
 

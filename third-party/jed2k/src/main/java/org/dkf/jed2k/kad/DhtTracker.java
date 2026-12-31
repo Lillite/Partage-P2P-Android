@@ -637,8 +637,10 @@ public class DhtTracker extends Thread {
         // closed here and not by the thread, which may wait a second more: nothing goes out after this
         try {
             if (channel != null) channel.close();
+            java.net.Socket p = probing;
+            if (p != null) p.close();
         } catch (IOException e) {
-            log.error("[tracker] datagram channel close error {}", e);
+            log.error("[tracker] socket close error {}", e);
         }
         if (selector != null) selector.wakeup();
     }
@@ -910,6 +912,9 @@ public class DhtTracker extends Thread {
 
     // ---- firewall checks ----
 
+    /** The connection of the probe under way, closed by {@link #abort}. */
+    private volatile java.net.Socket probing = null;
+
     private final java.util.concurrent.ExecutorService probes = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "kad-tcp-probe");
         t.setDaemon(true);
@@ -939,12 +944,15 @@ public class DhtTracker extends Thread {
         probes.execute(() -> {
             boolean ok = false;
             try (java.net.Socket sock = new java.net.Socket()) {
+                probing = sock;
+                if (aborted) return;
                 if (bind != null) sock.bind(new InetSocketAddress(bind, 0));
                 sock.connect(new InetSocketAddress(ip, tcpPort), 10_000);
                 ok = true;
             } catch (IOException e) {
                 log.debug("[tracker] tcp probe {}:{} failed {}", ip, tcpPort, e.getMessage());
             } finally {
+                probing = null;
                 pendingProbes.decrementAndGet();
             }
             if (ok) commands.add(() -> write(new org.dkf.jed2k.protocol.kad.Kad2FirewalledAck(), kadAddress));

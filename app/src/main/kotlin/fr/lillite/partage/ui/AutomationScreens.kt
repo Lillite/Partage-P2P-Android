@@ -204,6 +204,10 @@ fun FullBackupScreen(vm: MainViewModel) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
+        if (state.waiting) {
+            ASmall(appText(R.string.panne_restauration_partielle) + "\n" + appText(R.string.panne_restauration_attend))
+            TextButton({ scope.launch(Dispatchers.IO) { Backups.restart(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.ui_allnetworksscreen_redemarrer)) }
+        }
         if (state.missing.isNotEmpty()) {
             ASmall(appText(R.string.panne_restauration_partielle) + "\n" + BackupNotices.missingText(state.missing))
             TextButton({ scope.launch(Dispatchers.IO) { BackupNotices.missingSeen(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.panne_restauration_vu)) }
