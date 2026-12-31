@@ -116,6 +116,8 @@ class StreamServer(
 
     private fun body(out: OutputStream, id: String, f: StreamFile, start: Long, end: Long) {
         val ahead = (readAheadBytes / f.pieceLength).toInt().coerceIn(2, 256)
+        // nothing past this file: its neighbour in the torrent may be left out
+        val lastPiece = ((f.offset + f.size - 1) / f.pieceLength).toInt()
         val buf = ByteArray(256 * 1024)
         var pos = start
         var lastWanted = -1
@@ -124,7 +126,7 @@ class StreamServer(
             while (pos <= end) {
                 val piece = ((f.offset + pos) / f.pieceLength).toInt()
                 if (piece != lastWanted) {
-                    source.want(id, piece, ahead)
+                    source.want(id, piece, minOf(ahead, lastPiece - piece + 1))
                     lastWanted = piece
                 }
                 waitFor(id, piece)
