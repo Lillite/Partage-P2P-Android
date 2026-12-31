@@ -317,7 +317,7 @@ public abstract class Traversal {
      * @param ep address of new node
      */
     public void traverse(final Endpoint ep, final KadId id, int portTcp, byte version) {
-        nodeImpl.getTable().heardAbout(id, ep);
+        nodeImpl.getTable().heardAbout(id, ep, portTcp, version);
         addEntry(id, ep, (byte)0, portTcp, version);
     }
 
