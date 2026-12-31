@@ -105,6 +105,9 @@ object PeerFlags {
     )
 
     // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002, SECOND_PATH our patch 0025).
+    const val OUTGOING = 1 shl 5
+    const val HANDSHAKE = 1 shl 6
+    const val CONNECTING = 1 shl 7
     const val HOLEPUNCHED = 1 shl 15
     const val I2P = 1 shl 16
     const val UTP = 1 shl 17
