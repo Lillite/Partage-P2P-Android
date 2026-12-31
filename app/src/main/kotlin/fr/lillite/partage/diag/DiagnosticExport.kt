@@ -1,11 +1,16 @@
 package fr.lillite.partage.diag
 
+import android.content.ClipData
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Process
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -13,7 +18,9 @@ import fr.lillite.partage.CrashReports
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
+import fr.lillite.partage.core.DiagnosticPeriod
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.PrivateMask
 import fr.lillite.partage.core.ReportScrubber
 import java.io.File
@@ -34,10 +41,32 @@ class DiagnosticExport(private val app: PartageApp) {
         val gzip: Boolean,
         val description: String = "",
         val crash: File? = null,
+        val span: Span = Span(),
+        val split: Long = DiagnosticFile.SPLIT_DEFAULT,
     )
 
-    /** A file ready to leave: [file] as it goes out (compressed when [gzip], DG-53), [name] the name it gets outside. */
-    data class Ready(val file: File, val name: String, val gzip: Boolean, val result: DiagnosticFile.Result, val cleaned: Boolean) {
+    /**
+     * The period asked (JD-34). [from] and [to] only count for a precise one (JD-35); [to] 0 = now,
+     * whenever the file is made.
+     */
+    data class Span(val kind: DiagnosticPeriod.Kind = DiagnosticPeriod.Kind.ALL, val from: Long = 0, val to: Long = 0) {
+        /** False when it ends before it starts, or starts later than [now]. */
+        fun valid(now: Long = System.currentTimeMillis()) = kind != DiagnosticPeriod.Kind.PRECISE || precise(now) != null
+
+        private fun precise(now: Long) = if (to == 0L && from > now) null else DiagnosticPeriod.precise(from, if (to == 0L) Long.MAX_VALUE else to)
+
+        fun period(now: Long): DiagnosticPeriod =
+            if (kind == DiagnosticPeriod.Kind.PRECISE) requireNotNull(precise(now)) { "la fin est avant le début" }
+            else DiagnosticPeriod.of(kind, now, launchedAt(now), Journal.session)
+    }
+
+    /**
+     * What is ready to leave: one file, or the pieces of a big one in order (JD-42), as they go out
+     * (compressed when [gzip], DG-53). [empty]: the journal was asked but has no line in the period (JD-40).
+     */
+    data class Ready(val files: List<File>, val gzip: Boolean, val result: DiagnosticFile.Result, val cleaned: Boolean, val empty: Boolean = false) {
+        val file get() = files.first()
+        val name: String get() = file.name
         val mime get() = DiagnosticFile.mime(gzip)
     }
 
@@ -59,13 +88,13 @@ class DiagnosticExport(private val app: PartageApp) {
 
     /**
      * The filter every line goes through: the report cleaner when asked, the private tracker mask
-     * always. A line marked [CLEANED] was already cleaned as a whole event (its private fields
+     * always. A line marked [JournalExport.CLEANED] was already cleaned as a whole event (its private fields
      * known): only the mask is left to apply.
      */
     fun filter(scrubber: ReportScrubber?): (String) -> String {
         val mask = PrivateMask(trackerValues())
-        if (scrubber == null) return { line -> mask.mask(line.removePrefix(CLEANED)) }
-        return { line -> if (line.startsWith(CLEANED)) mask.mask(line.substring(1)) else mask.mask(scrubber.scrub(line)) }
+        if (scrubber == null) return { line -> mask.mask(line.removePrefix(JournalExport.CLEANED)) }
+        return { line -> if (line.startsWith(JournalExport.CLEANED)) mask.mask(line.substring(1)) else mask.mask(scrubber.scrub(line)) }
     }
 
     /**
@@ -79,42 +108,42 @@ class DiagnosticExport(private val app: PartageApp) {
         progress: DiagnosticSections.Progress = DiagnosticSections.Progress { _, _ -> },
         stop: () -> Boolean = { false },
     ): Ready {
-        Journal.i("Diagnostic", "Fichier demandé : ${c.parts.joinToString(",") { it.id }} · nettoyé ${c.clean} · gz ${c.gzip}")
+        Journal.i("Diagnostic", "Fichier demandé : ${c.parts.joinToString(",") { it.id }} · nettoyé ${c.clean} · gz ${c.gzip} · période ${c.span.kind.id} · découpé ${c.split / 1_000_000} Mo")
         Journal.flush()
         val dir = File(app.cacheDir, "partage/journal-unique").apply { mkdirs() }
         val now = System.currentTimeMillis()
         // Old files go, but not those of the last hour: a share menu may still be reading one.
         listOfNotNull(dir, dir.parentFile).forEach { d -> d.listFiles()?.filter { it.isFile && now - it.lastModified() > HOUR }?.forEach { it.delete() } }
-        val file = File(dir, DiagnosticFile.fileName(now, c.gzip))
-        // JD-33: written under a name of its own, given its real name only once complete: a file
-        // replaced by a newer request never mixes with it, and a half-written file is never shown
-        val partial = java.nio.file.Files.createTempFile(dir.toPath(), "en-cours-", ".part").toFile()
-        val header = "Diagnostic Partage P2P · " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(now)) +
-            "\nParties : " + c.parts.sortedBy { it.ordinal }.joinToString { it.title } +
-            "\nNettoyé des données personnelles : " + (if (c.clean) "oui" else "non (secrets et trackers privés masqués)")
+        val period = c.span.period(now)
+        val header = { k: Int -> headerOf(c, period, now, k) }
         val scrubber = scrubber(c.clean)
         val filter = filter(scrubber)
         val started = System.nanoTime()
-        val sections = DiagnosticSections(app).sections(c, scrubber, filter, progress, stop).map { s ->
+        var lines = 0L
+        val sections = DiagnosticSections(app).sections(c, period, scrubber, filter, progress, stop) { lines += it }.map { s ->
             DiagnosticFile.Section(s.part, s.filtered) { w ->
-                if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
+                if (stop()) throw replaced()
                 part(s.part)
                 s.write(w)
             }
         }
+        // JD-33: written under names of their own, given their real ones only once all complete: a file
+        // replaced by a newer request never mixes with it, and a half-written file is never shown
+        val partials = ArrayList<File>()
+        val files = ArrayList<File>()
         val result = try {
-            DiagnosticFile.packed(partial.outputStream(), c.gzip).use { DiagnosticFile.write(it, header, sections, c.parts, filter) }.also {
-                if (stop()) throw java.util.concurrent.CancellationException("remplacé par une autre demande")
-                if (!partial.renameTo(file)) {
-                    file.delete()
-                    check(partial.renameTo(file)) { "fichier impossible à nommer" }
-                }
+            DiagnosticFile.writePieces(c.split, c.gzip, header, sections, c.parts, filter) {
+                java.nio.file.Files.createTempFile(dir.toPath(), "en-cours-", ".part").toFile().also { partials += it }.outputStream()
+            }.also {
+                if (stop()) throw replaced()
+                partials.forEachIndexed { i, partial -> files += named(partial, File(dir, DiagnosticFile.pieceName(DiagnosticFile.fileName(now, c.gzip), i + 1, partials.size))) }
             }
         } finally {
-            partial.delete()
+            partials.forEach { it.delete() }
+            if (files.size < partials.size) files.forEach { it.delete() }
         }
-        Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
-        return Ready(file, file.name, c.gzip, result, c.clean)
+        Journal.i("Diagnostic", "Fichier de ${result.bytes / 1024} Kio (${files.size} morceau(x)) prêt en ${(System.nanoTime() - started) / 1_000_000} ms")
+        return Ready(files, c.gzip, result, c.clean, empty = nothingIn(c, period, now, lines, ownLine = Journal.level <= Journal.Level.INFO))
     }
 
     /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
@@ -128,43 +157,56 @@ class DiagnosticExport(private val app: PartageApp) {
         runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
             ?: app.contentResolver.openOutputStream(uri, "w") ?: error("écriture refusée")
 
-    /** Where a saved file went, in words the user knows (JD-17). */
-    data class Saved(val uri: Uri, val where: String)
+    /** Where the saved file, or each of its pieces, went, in words the user knows (JD-17). */
+    data class Saved(val uris: List<Uri>, val where: String) {
+        val uri get() = uris.first()
+    }
 
     /**
-     * One tap to the phone's Downloads folder (JD-15): MediaStore, no permission, Android 10 and
-     * later. Null on Android 9: the page then opens Android's picker instead.
+     * One tap to the phone's Downloads folder (JD-15), every piece at once (JD-46): MediaStore, no
+     * permission, Android 10 and later. Null on Android 9: the page then opens Android's picker instead.
      */
     fun saveToDownloads(r: Ready): Saved? {
         if (Build.VERSION.SDK_INT < 29) return null
         val resolver = app.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, r.name)
-            put(MediaStore.MediaColumns.MIME_TYPE, r.mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        val uris = saveAll(r.files) { f ->
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, r.mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Téléchargements inaccessible")
+            Target(uri, delete = { resolver.delete(uri, null, null) }) {
+                resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(f, it) } ?: error("écriture refusée")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            }
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Téléchargements inaccessible")
-        runCatching {
-            resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(r.file, it) } ?: error("écriture refusée")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        }.onFailure { resolver.delete(uri, null, null); throw it }
         Journal.action("diagnostic enregistré dans Téléchargements")
-        return Saved(uri, "Téléchargements › ${r.name}")
+        return Saved(uris, if (uris.size == 1) "Téléchargements › ${r.name}" else "Téléchargements")
     }
 
     /** To a place picked in Android's picker (JD-16). */
     fun saveTo(r: Ready, uri: Uri): Saved {
         openForWriting(uri).use { DiagnosticFile.copy(r.file, it) }
         Journal.action("diagnostic enregistré à l'endroit choisi")
-        val name = runCatching {
-            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: r.name
-        return Saved(uri, name)
+        return Saved(listOf(uri), displayName(app.contentResolver, uri) ?: r.name)
     }
 
-    /** The file as it leaves (compressed when asked), in the cache, for the share menu (JD-18). */
-    fun outgoing(r: Ready): File = r.file.also { it.setLastModified(System.currentTimeMillis()) } // kept an hour from now
+    /** Every piece into the folder picked in Android's picker (JD-46). */
+    fun saveToFolder(r: Ready, tree: Uri): Saved {
+        val resolver = app.contentResolver
+        val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val uris = saveAll(r.files) { f ->
+            val uri = DocumentsContract.createDocument(resolver, folder, r.mime, f.name) ?: error("dossier inaccessible")
+            Target(uri, delete = { DocumentsContract.deleteDocument(resolver, uri) }) { openForWriting(uri).use { DiagnosticFile.copy(f, it) } }
+        }
+        Journal.action("diagnostic enregistré dans le dossier choisi")
+        return Saved(uris, displayName(resolver, folder) ?: r.name)
+    }
+
+    /** The files as they leave (compressed when asked), in the cache, for the share menu (JD-18). */
+    fun outgoing(r: Ready): List<File> = r.files.onEach { it.setLastModified(System.currentTimeMillis()) } // kept an hour from now
 
     /** Short text of the parts the relay and a GitHub ticket accept, always cleaned (JD-19). */
     fun publicParts(c: Choice): List<BugReport.Part> {
@@ -186,16 +228,21 @@ class DiagnosticExport(private val app: PartageApp) {
         fun savedSites(app: PartageApp) =
             (if (app.rescue) fr.lillite.partage.search.cardigann.CardigannCatalog(File(app.filesDir, "cardigann")) else app.engines.sites).state.value
 
-        /** Marks a line already cleaned (a control character, never in the app's own text). */
-        const val CLEANED = "\u0001"
+        /** When the app was started, on the clock of [now] (JD-34). */
+        private fun launchedAt(now: Long) = now - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+
         private const val HOUR = 3_600_000L
 
-        fun share(ctx: Context, file: File, mime: String, title: String) {
-            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fichiers", file)
-            val i = Intent(Intent.ACTION_SEND).setType(mime)
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_SUBJECT, title)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        /** The address other apps read a file of the cache at. */
+        fun uriOf(ctx: Context, file: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fichiers", file)
+
+        /** Shares every file of [uris] in one go (JD-46). */
+        fun shareUris(ctx: Context, uris: List<Uri>, mime: String, title: String) {
+            val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            i.setType(mime).putExtra(Intent.EXTRA_SUBJECT, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // every address in the clip: the right to read goes to each one, not to the first only
+            i.clipData = ClipData.newRawUri(title, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
             ctx.startActivity(Intent.createChooser(i, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
@@ -204,11 +251,51 @@ class DiagnosticExport(private val app: PartageApp) {
             val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(Intent.createChooser(i, "Ouvrir le fichier").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-
-        /** Shares a saved file again from where it is (JD-17). */
-        fun shareUri(ctx: Context, uri: Uri, mime: String) {
-            val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            ctx.startActivity(Intent.createChooser(i, "Diagnostic Partage P2P").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
     }
 }
+
+private fun replaced() = java.util.concurrent.CancellationException("remplacé par une autre demande")
+
+/**
+ * The journal was asked for a period that has none of its lines: worth telling (JD-40). The line that
+ * notes this very request ([ownLine]) does not count, once in each part it is in.
+ */
+internal fun nothingIn(c: DiagnosticExport.Choice, period: DiagnosticPeriod, now: Long, lines: Long, ownLine: Boolean): Boolean {
+    val parts = listOf(Part.JOURNAL, Part.RECENT).count { it in c.parts }
+    return !period.whole && parts > 0 && lines <= if (ownLine && now in period) parts else 0
+}
+
+/** What piece [k] starts with (JD-36, JD-45). */
+private fun headerOf(c: DiagnosticExport.Choice, period: DiagnosticPeriod, now: Long, k: Int): String = buildList {
+    add("Diagnostic Partage P2P · " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.FRANCE).format(Date(now)))
+    add("Parties : " + c.parts.sortedBy { it.ordinal }.joinToString { it.title })
+    add("Nettoyé des données personnelles : " + if (c.clean) "oui" else "non (secrets et trackers privés masqués)")
+    add("Période : " + period.describe(now))
+    if (c.split > 0) add("Découpage : ${c.split / 1_000_000} Mo au plus par fichier · partie $k")
+}.joinToString("\n")
+
+/** Gives a complete file its real name. */
+private fun named(partial: File, file: File): File {
+    if (!partial.renameTo(file)) {
+        file.delete()
+        check(partial.renameTo(file)) { "fichier impossible à nommer" }
+    }
+    return file
+}
+
+private class Target(val uri: Uri, val delete: () -> Unit, val write: () -> Unit)
+
+/** All the pieces or none: when one fails, those already written are taken away (a set with a hole is of no use). */
+private fun saveAll(files: List<File>, create: (File) -> Target): List<Uri> {
+    val done = ArrayList<Target>()
+    runCatching { files.forEach { f -> create(f).also { done += it }.write() } }
+        .onFailure { e ->
+            done.forEach { t -> runCatching { t.delete() } }
+            throw e
+        }
+    return done.map { it.uri }
+}
+
+private fun displayName(resolver: ContentResolver, uri: Uri): String? = runCatching {
+    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+}.getOrNull()

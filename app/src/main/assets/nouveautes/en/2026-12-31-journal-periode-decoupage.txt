@@ -1,0 +1,4 @@
+## 2026-12-31
+# Log: export only the last hour
+- The diagnostic file can keep to the last hour, the last 24 hours, the last start or a period you pick; it is then ready much sooner
+- A log too big to be sent is split into files of 29 MB at most, each readable on its own; the size can be changed
