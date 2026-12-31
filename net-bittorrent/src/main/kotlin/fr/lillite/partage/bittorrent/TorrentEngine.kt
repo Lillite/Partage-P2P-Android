@@ -5096,7 +5096,7 @@ class TorrentEngine(
         val run = DataSetRun(scratch)
         try {
             var added = dhtIndex.importAll(run.rows(input), onProgress = onProgress)
-            run.requireSomethingRead()
+            run.requireSomethingRead(added)
             for (f in run.bases) {
                 // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
                 added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress)

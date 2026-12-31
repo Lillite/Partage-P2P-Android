@@ -32,7 +32,7 @@ object DataSetFormats {
         val text = String(head, Charsets.UTF_8).removePrefix("\uFEFF")
         val start = text.trimStart()
         return when {
-            head[0] == 'd'.code.toByte() && (text.contains("4:info") || text.contains("8:announce")) -> Kind.TORRENT
+            TORRENT_START.containsMatchIn(text) && (text.contains("4:info") || BENCODED_KEY.matchesAt(text, 1)) -> Kind.TORRENT
             text.contains("-- PostgreSQL database dump") || PG_COPY.containsMatchIn(text) -> Kind.PGDUMP
             (start.startsWith("<?xml") || start.startsWith("<rss")) && text.contains("<infohash", ignoreCase = true) -> Kind.RSS
             start.startsWith("{") || start.startsWith("[") -> Kind.JSON
@@ -99,7 +99,12 @@ object DataSetFormats {
     fun pgDump(input: InputStream, now: Long = System.currentTimeMillis(), tally: Tally = Tally()): Sequence<IndexedTorrent> =
         PgDumpRows.read(input, now, tally)
 
-    private fun decode(s: String): String = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
+    /** A magnet value: « %xx » and « + » (a space, as libtorrent reads it: the lists of sites write spaces so) undone. */
+    private fun decode(s: String): String = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+
+    /** A .torrent opens a dictionary on a bencoded key (« d8:announce », « d7:comment », « d4:info »). */
+    private val TORRENT_START = Regex("""^d\d{1,4}:""")
+    private val BENCODED_KEY = Regex("""\d{1,4}:(announce|announce-list|comment|created by|creation date|encoding|info|nodes|url-list|httpseeds)""")
 
     internal val PG_COPY = Regex("""^COPY\s+[\w."]+\s*\(([^)]*)\)\s+FROM\s+stdin;""", RegexOption.MULTILINE)
 }

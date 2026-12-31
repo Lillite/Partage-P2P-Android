@@ -186,11 +186,25 @@ class IndexCoverageTest {
         }.toByteArray()
         val gz = java.io.ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(zip) } }.toByteArray()
         assertEquals(3, e.importDataSet(gz.inputStream(), File(root, "scratch.db")))
-        assertEquals("Lien+un", e.dhtIndex.get(h(40))!!.name)
+        assertEquals("Lien un", e.dhtIndex.get(h(40))!!.name)
         assertNull("torrent privé jamais dans l'index public", e.dhtIndex.get(h(43)))
         assertEquals(1, e.lastImport!!.privates)
         val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0, 0)
         val refused = runCatching { e.importDataSet(zstd.inputStream(), File(root, "z.db")) }.exceptionOrNull()
         assertTrue(refused is fr.lillite.partage.core.index.DataSetArchive.Unsupported)
+    }
+
+    /** RS-94: a file cut short tells it (with what was added), instead of « 0 torrents » or « Format inconnu ». */
+    @Test fun rs94ATruncatedDataSetSaysSo() {
+        val e = engine()
+        val csv = buildString {
+            appendLine("infohash;name;size_bytes")
+            for (i in 50 until 3050) appendLine("${h(i)};Fichier $i;1000")
+        }
+        val gz = java.io.ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(csv.toByteArray()) } }.toByteArray()
+        val cut = gz.copyOf(gz.size / 2)
+        val failed = runCatching { e.importDataSet(cut.inputStream(), File(root, "t.db")) }.exceptionOrNull()
+        assertTrue(failed!!.message!!, failed.message!!.startsWith("Import interrompu après"))
+        assertTrue("les fichiers de travail sont effacés", root.listFiles()!!.none { it.name.startsWith("t.db") })
     }
 }

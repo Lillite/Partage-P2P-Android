@@ -32,15 +32,12 @@ object IndexImport {
      * The torrents of a CSV with a header. The separator (« ; », « , » or a tab) is read from the
      * header; quoted fields may hold it. Rows without a valid info-hash or name are skipped.
      */
-    fun csv(input: InputStream, now: Long = System.currentTimeMillis()): Sequence<IndexedTorrent> = sequence {
+    fun csv(input: InputStream, now: Long = System.currentTimeMillis(), tally: DataSetFormats.Tally? = null): Sequence<IndexedTorrent> = sequence {
         input.bufferedReader(Charsets.UTF_8).use { r ->
             val header = r.readLine()?.removePrefix("﻿") ?: return@use
             val sep = Csv.delimiterOf(header)
             val cols = Columns.of(Csv.split(header, sep)) ?: return@use
-            while (true) {
-                val fields = Csv.record(r, sep) ?: break
-                cols.torrent(fields, now)?.let { yield(it) }
-            }
+            for (fields in generateSequence { Csv.record(r, sep) }) cols.read(fields, now, tally)?.let { yield(it) }
         }
     }
 
@@ -209,6 +206,18 @@ object IndexImport {
             )
         }
 
+        /**
+         * RS-94: [torrent], except that a row marked private (a `private` column of bitmagnet's
+         * exports) never comes out; private and unreadable rows are counted in [tally].
+         */
+        fun read(f: List<String>, now: Long, tally: DataSetFormats.Tally?): IndexedTorrent? {
+            if (get(f, "private")?.trim()?.lowercase() in PRIVATE) {
+                tally?.let { it.privates++ }
+                return null
+            }
+            return torrent(f, now) ?: null.also { tally?.let { it.unreadable++ } }
+        }
+
         private fun get(f: List<String>, what: String) = at[what]?.let { f.getOrNull(it) }
 
         companion object {
@@ -221,7 +230,9 @@ object IndexImport {
                 "peers" to listOf("leechers", "peers", "incomplete", "n_leechers"),
                 "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published", "#added", "added", "dt"),
                 "scraped" to listOf("scraped_date", "scraped_at", "updated_on", "updated_at"),
+                "private" to listOf("private", "is_private"),
             )
+            private val PRIVATE = setOf("t", "true", "1")
 
             /** Null when the header has no info-hash or no name column. */
             fun of(header: List<String>): Columns? {
@@ -297,7 +308,8 @@ private fun englishDate(s: String): Long? {
         s.length > 11 -> "yyyy-MMM-dd HH:mm"
         else -> "yyyy-MMM-dd"
     }
-    val f = java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH)
+    // « Dec », « DEC » and « dec » alike
+    val f = java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(java.util.Locale.ENGLISH)
     return runCatching {
         if (s.length > 11) LocalDateTime.parse(s, f).toInstant(ZoneOffset.UTC).toEpochMilli()
         else java.time.LocalDate.parse(s, f).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()

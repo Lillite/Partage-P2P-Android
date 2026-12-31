@@ -56,7 +56,7 @@ class DataSetFormatsTest {
         val tally = DataSetFormats.Tally()
         val got = DataSetFormats.magnets(text.byteInputStream(), now = 5L, tally = tally).toList()
         assertEquals(listOf(h(7), IndexImport.hashOf(b32)), got.map { it.hash })
-        assertEquals("Big+Buck Bunny", got[0].name)
+        assertEquals("« + » vaut une espace, comme pour libtorrent", "Big Buck Bunny", got[0].name)
         assertEquals(263420L, got[0].size)
         assertEquals(1, tally.v2Only)
         assertEquals("un lien sans nom", 1, tally.unreadable)
@@ -139,6 +139,7 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         assertEquals("Neuf\tavec tab", got[0].name)
         assertEquals(900L, got[0].size)
         assertEquals(1, tally.privates)
+        assertEquals("le bloc des fichiers, sans nom, est passé sans compter d'erreur", 0, tally.unreadable)
     }
 
     @Test fun rs94PirateBayCsvWithBase64HashesAndEnglishDates() {
@@ -200,5 +201,30 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         val e2 = runCatching { DataSetArchive.entries(sevenZ.inputStream()).toList() }.exceptionOrNull() as DataSetArchive.Unsupported
         assertEquals(DataSetArchive.Layer.SEVEN_Z, e2.layer)
         assertEquals("un fichier simple passe tel quel", listOf(""), DataSetArchive.entries("bonjour".byteInputStream()).map { it.path }.toList())
+    }
+
+    @Test fun rs94CsvRowsMarkedPrivateStayOutAndBadRowsAreCounted() {
+        val csv = listOf("info_hash,name,size,private", "${h(20)},Public,1,f", "${h(21)},Prive,1,t", "court,Mauvais,1,f", "").joinToString("\n")
+        val tally = DataSetFormats.Tally()
+        assertEquals(listOf(h(20)), IndexImport.csv(csv.byteInputStream(), tally = tally).map { it.hash }.toList())
+        assertEquals(1, tally.privates)
+        assertEquals(1, tally.unreadable)
+    }
+
+    @Test fun rs94WrappedJsonUpperCaseMonthsAndTrackerlessTorrents() {
+        val wrapped = """{"torrents":[{"info_hash":"${h(22)}","name":"Dans un tableau"},{"info_hash":"${h(23)}","name":"Second"}]}"""
+        assertEquals(listOf(h(22), h(23)), DataSetFormats.json(wrapped.byteInputStream(), now = Long.MAX_VALUE).map { it.hash }.toList())
+        assertEquals(IndexImport.timeOf("2008-Dec-17 08:12:18"), IndexImport.timeOf("2008-DEC-17 08:12:18"))
+        val comment = Bencoding.encode(linkedMapOf("comment" to Bencoding.utf8("x".repeat(5000)), "info" to mapOf("length" to 1L, "name" to Bencoding.utf8("sans tracker"), "piece length" to 16384L, "pieces" to ByteArray(20))))
+        assertEquals("long commentaire, sans tracker : reconnu quand même", DataSetFormats.Kind.TORRENT, DataSetFormats.detect(comment.copyOf(DataSetArchive.HEAD_BYTES)))
+    }
+
+    @Test fun rs95ARefusedFileInsideAnArchiveLetsTheNextOnesThrough() {
+        val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0, 0)
+        val csv = "infohash;name\n${h(24)};Après\n".toByteArray()
+        val got = DataSetArchive.entries(gz(tar("a.csv.zst" to zstd, "b.csv" to csv)).inputStream()).map { e ->
+            e.path to (e.refused?.layer ?: IndexImport.csv(e.input).single().hash)
+        }.toList()
+        assertEquals(listOf("a.csv.zst" to DataSetArchive.Layer.ZSTD, "b.csv" to h(24)), got)
     }
 }

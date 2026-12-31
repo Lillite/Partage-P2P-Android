@@ -3,11 +3,12 @@ package fr.lillite.partage.core.index
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
-import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
 
 /**
  * RS-95: a list of torrents may come compressed or packed, several times over (a .tar.gz of CSV
@@ -19,8 +20,12 @@ import java.io.InputStream
 object DataSetArchive {
     enum class Layer { GZIP, BZIP2, XZ, ZSTD, SEVEN_Z, ZIP, TAR }
 
-    /** A file met inside the layers: its path in the archive (empty for a plain stream) and its bytes, already unpacked. */
-    class Entry(val path: String, val input: BufferedInputStream) {
+    /**
+     * A file met inside the layers: its path in the archive (empty for a plain stream) and its bytes,
+     * already unpacked. A file inside an archive that cannot be read (zstd, 7z, encrypted, too deep)
+     * comes with [refused] set and nothing to read: the next files of the archive still follow.
+     */
+    class Entry(val path: String, val input: BufferedInputStream, val refused: Unsupported? = null) {
         /** The first bytes, left unread. */
         fun head(size: Int = HEAD_BYTES): ByteArray = peek(input, size)
     }
@@ -49,33 +54,49 @@ object DataSetArchive {
 
     private suspend fun SequenceScope<Entry>.walk(input: BufferedInputStream, path: String, depth: Int) {
         val layer = layerOf(peek(input, HEAD_BYTES))
+        val refused = refusal(layer, depth)
+        // A plain file alone is refused at once; inside an archive, the files after it still come.
         when {
+            refused != null && depth == 0 -> throw refused
+            refused != null -> yield(Entry(path, empty(), refused))
             layer == null -> yield(Entry(path, input))
-
-            depth >= MAX_DEPTH -> throw IllegalArgumentException("Plus de $MAX_DEPTH couches de compression : fichier refusé")
-
-            layer == Layer.ZIP -> ZipArchiveInputStream(input).let { zip ->
-                for (e in generateSequence { zip.nextEntry }) {
-                    if (!e.isDirectory && zip.canReadEntryData(e)) walk(buffered(Shield(zip)), join(path, e.name), depth + 1)
-                }
-            }
-
-            layer == Layer.TAR -> TarArchiveInputStream(input).let { tar ->
-                for (e in generateSequence { tar.nextEntry }) {
-                    if (e.isFile) walk(buffered(Shield(tar)), join(path, e.name), depth + 1)
-                }
-            }
-
+            layer == Layer.ZIP -> walkZip(ZipArchiveInputStream(input), path, depth)
+            layer == Layer.TAR -> walkTar(TarArchiveInputStream(input), path, depth)
             else -> walk(buffered(unpack(layer, input)), path, depth + 1)
         }
     }
 
-    /** The stream inside a compression layer; zstd and 7z are refused with their reason. */
+    private fun refusal(layer: Layer?, depth: Int): Unsupported? = when {
+        layer == null || layer == Layer.ZIP || layer == Layer.TAR -> null
+        depth >= MAX_DEPTH -> Unsupported(layer, "Plus de $MAX_DEPTH couches de compression : fichier refusé")
+        layer == Layer.ZSTD || layer == Layer.SEVEN_Z -> Unsupported(layer, reason(layer))
+        else -> null
+    }
+
+    private suspend fun SequenceScope<Entry>.walkZip(zip: ZipArchiveInputStream, path: String, depth: Int) {
+        for (e in generateSequence { zip.nextEntry }) {
+            when {
+                e.isDirectory -> Unit
+                zip.canReadEntryData(e) -> walk(buffered(Shield(zip)), join(path, e.name), depth + 1)
+                else -> yield(Entry(join(path, e.name), empty(), Unsupported(Layer.ZIP, UNREADABLE_ZIP_ENTRY)))
+            }
+        }
+    }
+
+    private suspend fun SequenceScope<Entry>.walkTar(tar: TarArchiveInputStream, path: String, depth: Int) {
+        for (e in generateSequence { tar.nextEntry }) {
+            if (e.isFile) walk(buffered(Shield(tar)), join(path, e.name), depth + 1)
+        }
+    }
+
+    /**
+     * The stream inside a compression layer (gzip, bzip2 or xz, several members each). For gzip,
+     * java.util.zip reads concatenated members and, as before RS-95, tolerates padding after the last one.
+     */
     private fun unpack(layer: Layer, input: InputStream): InputStream = when (layer) {
-        Layer.GZIP -> GzipCompressorInputStream(input, true)
+        Layer.GZIP -> GZIPInputStream(input, BUFFER)
         Layer.BZIP2 -> BZip2CompressorInputStream(input, true)
-        Layer.XZ -> XZCompressorInputStream(input, true)
-        else -> throw Unsupported(layer, reason(layer))
+        else -> XZCompressorInputStream(input, true)
     }
 
     private fun reason(layer: Layer) = when (layer) {
@@ -99,19 +120,23 @@ object DataSetArchive {
         return head.copyOf(n)
     }
 
-    private fun buffered(input: InputStream) = input as? BufferedInputStream ?: BufferedInputStream(input, BUFFER)
-
-    private fun join(a: String, b: String) = if (a.isEmpty()) b else "$a/$b"
-
-    private fun starts(head: ByteArray, vararg bytes: Int) = head.size >= bytes.size && bytes.indices.all { head[it] == bytes[it].toByte() }
-
     /** An entry's stream whose close leaves the archive open (the next entries are still to come). */
     private class Shield(input: InputStream) : FilterInputStream(input) {
         override fun close() = Unit
     }
 
     const val HEAD_BYTES = 4096
+    private const val UNREADABLE_ZIP_ENTRY = "Fichier du zip illisible au fil de l'eau (chiffré, ou rangé sans sa taille) : extrayez-le d'abord."
     private const val TAR_MAGIC_AT = 257
     private const val MAX_DEPTH = 6
-    private const val BUFFER = 1 shl 16
 }
+
+private const val BUFFER = 1 shl 16
+
+private fun buffered(input: InputStream) = input as? BufferedInputStream ?: BufferedInputStream(input, BUFFER)
+
+private fun join(a: String, b: String) = if (a.isEmpty()) b else "$a/$b"
+
+private fun starts(head: ByteArray, vararg bytes: Int) = head.size >= bytes.size && bytes.indices.all { head[it] == bytes[it].toByte() }
+
+private fun empty() = buffered(ByteArrayInputStream(ByteArray(0)))

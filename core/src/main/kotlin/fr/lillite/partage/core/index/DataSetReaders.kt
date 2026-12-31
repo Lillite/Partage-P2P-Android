@@ -6,6 +6,7 @@ import fr.lillite.partage.core.index.DataSetFormats.Tally
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,7 +86,7 @@ internal object JsonRows {
             val rows = JSON.decodeToSequence<JsonElement>(s, DecodeSequenceMode.AUTO_DETECT).iterator()
             var next = next(rows, tally)
             while (next != null) {
-                (next as? JsonObject)?.let { row(it, now, tally) }?.let { yield(it) }
+                for (o in objectsOf(next)) row(o, now, tally)?.let { yield(it) }
                 next = next(rows, tally)
             }
         }
@@ -98,9 +99,20 @@ internal object JsonRows {
             null
         }
 
+    /**
+     * The torrent objects of a value: itself, or those of its arrays when it only wraps them
+     * (`{"torrents": [...]}`; such a file is read whole, unlike lines or a top-level array).
+     */
+    private fun objectsOf(v: JsonElement): List<JsonObject> {
+        val o = v as? JsonObject ?: return emptyList()
+        if (HASH_KEYS.any { it in o }) return listOf(o)
+        val inner = o.values.flatMap { (it as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty() }
+        return inner.ifEmpty { listOf(o) }
+    }
+
     private fun row(o: JsonObject, now: Long, tally: Tally): IndexedTorrent? {
         fun text(vararg keys: String): String? = keys.firstNotNullOfOrNull { k -> (o[k] as? JsonPrimitive)?.takeIf { it.isString || it.content != "null" }?.content }
-        val hash = text("infoHash", "info_hash", "infohash", "hash", "btih")?.let(IndexImport::hashOf)
+        val hash = text(*HASH_KEYS)?.let(IndexImport::hashOf)
         val name = text("name", "title")?.trim().orEmpty()
         val private = text("private", "is_private")?.lowercase() in setOf("true", "1", "t")
         if (private) tally.privates++ else if (hash == null || name.isEmpty()) tally.unreadable++
@@ -114,6 +126,8 @@ internal object JsonRows {
             scraped = if (seeds == null) null else now,
         )
     }
+
+    private val HASH_KEYS = arrayOf("infoHash", "info_hash", "infohash", "hash", "btih")
 
     private val JSON = Json {
         ignoreUnknownKeys = true
@@ -193,31 +207,15 @@ internal object PgDumpRows {
     fun read(input: InputStream, now: Long, tally: Tally): Sequence<IndexedTorrent> = sequence {
         input.bufferedReader(Charsets.UTF_8).use { r ->
             var cols: IndexImport.Columns? = null
-            var privateAt = -1
             for (line in r.lineSequence()) {
                 val c = cols
                 when {
-                    c == null -> DataSetFormats.PG_COPY.find(line)?.let { m ->
-                        val names = m.groupValues[1].split(',').map { it.trim().trim('"') }
-                        cols = IndexImport.Columns.of(names)
-                        privateAt = names.indexOfFirst { it.equals("private", ignoreCase = true) }
-                    }
-
+                    c == null -> DataSetFormats.PG_COPY.find(line)?.let { m -> cols = IndexImport.Columns.of(m.groupValues[1].split(',').map { it.trim().trim('"') }) }
                     line == "\\." -> cols = null
-
-                    else -> row(c, line, privateAt, now, tally)?.let { yield(it) }
+                    else -> c.read(line.split('\t').map(::unescapeCopy), now, tally)?.let { yield(it) }
                 }
             }
         }
-    }
-
-    private fun row(c: IndexImport.Columns, line: String, privateAt: Int, now: Long, tally: Tally): IndexedTorrent? {
-        val fields = line.split('\t').map(::unescapeCopy)
-        if (privateAt >= 0 && fields.getOrNull(privateAt) == "t") {
-            tally.privates++
-            return null
-        }
-        return c.torrent(fields, now) ?: null.also { tally.unreadable++ }
     }
 
     /** A field of COPY's text form: `\N` is null (read as empty), backslash escapes undone; a bytea stays `\x…`. */
@@ -235,6 +233,9 @@ internal object PgDumpRows {
                         't' -> '\t'
                         'n' -> '\n'
                         'r' -> '\r'
+                        'b' -> '\b'
+                        'f' -> '\u000C'
+                        'v' -> '\u000B'
                         else -> n
                     },
                 )
