@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
@@ -34,7 +35,7 @@ private class SurvivalFiles(private val dir: File) {
             java.security.SecureRandom().nextBytes(it)
             runCatching {
                 dir.mkdirs()
-                f.writeBytes(it)
+                f.writeBytesAtomically(it)
             }
         }
     }
