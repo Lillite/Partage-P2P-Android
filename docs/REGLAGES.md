@@ -67,6 +67,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `remoteDevices` | `List<RemoteDevice>` | `emptyList()` | Other Partage P2P driven from this one (CF-89): name and address of their web interface. |
 | `chargingOnly` | `Boolean` | `false` | Pause every transfer while the phone is not charging. |
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
+| `importMinFreeGb` | `Int` | `1` | RS-99, RS-111: an import of a list stops leaving at least this many GB free (or [importFreePercent] % of the storage, whichever is bigger). |
+| `importFreePercent` | `Int` | `5` | RS-99, RS-111: an import of a list stops leaving at least this share of the storage free. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
 | `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |

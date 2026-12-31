@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RS-111 : écran « Listes importées » de la page Index. -->
+<resources>
+    <string name="listes_titre">Listes importées</string>
+    <string name="listes_aucune">Aucune liste importée pour l\'instant. Le bouton « Importer un fichier » ci-dessous en ajoute une.</string>
+    <string name="listes_ligne">%1$s torrents · %2$s avec pastille · dernier import le %3$s</string>
+    <string name="listes_retirer">Retirer</string>
+    <string name="listes_retirer_titre">Retirer la liste « %1$s » ?</string>
+    <string name="listes_retirer_texte">Ses torrents sont retirés de l\'index, sauf ceux qu\'une autre liste ou la DHT a aussi donnés. Tes téléchargements ne changent pas.</string>
+    <string name="listes_annuler">Annuler</string>
+    <string name="listes_retrait_cours">Retrait de la liste « %1$s »…</string>
+    <string name="listes_retire">Liste « %1$s » retirée : %2$d torrents enlevés de l\'index.</string>
+    <string name="listes_place_titre">Place laissée libre par un import</string>
+    <string name="listes_place_go">Au moins %1$d Go libres</string>
+    <string name="listes_place_pourcent">Ou au moins %1$d %% du stockage</string>
+    <string name="listes_place_aide">La plus grande des deux valeurs l\'emporte. Un import s\'arrête proprement avant d\'aller plus bas, et reprend plus tard à sa ligne.</string>
+    <string name="listes_historique">Historique des imports</string>
+    <string name="listes_historique_vide">Aucun import de liste pour l\'instant.</string>
+    <string name="listes_historique_ajoutes">%1$s torrents ajoutés</string>
+    <string name="listes_historique_place">arrêté faute de place</string>
+    <string name="listes_historique_repris">repris à la ligne %1$s</string>
+    <string name="listes_historique_erreur">Échec : %1$s</string>
+</resources>

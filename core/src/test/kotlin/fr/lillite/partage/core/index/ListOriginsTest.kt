@@ -151,6 +151,14 @@ class ListOriginsTest {
         }
     }
 
+    @Test fun rs111EachListCountsItsPastilles() {
+        store.mergeAll(sequenceOf(listed(1, "????"), listed(2, "Film.2024.1080p.WEBRip.x264.exe"), listed(3, "Un film propre")), "A")
+        store.mergeAll(sequenceOf(listed(3, "Un film propre"), listed(4, "Autre film")), "B")
+        assertEquals(mapOf("A" to (3 to 2), "B" to (2 to 0)), store.origins().associate { it.name to (it.torrents to it.suspect) })
+        store.removeOrigin("A")
+        assertEquals(listOf(ListOrigin("B", 2, store.origins().single().first, store.origins().single().last, 0)), store.origins())
+    }
+
     @Test fun rs96NamesTellTheirPastilles() {
         fun marks(t: IndexedTorrent) = IndexQuality.suspicions(t).toSet()
         assertEquals(setOf(IndexQuality.Suspicion.EXECUTABLE), marks(listed(1, "Film.2024.1080p.WEBRip.x264.exe")))

@@ -1,0 +1,6 @@
+## 2026-12-31
+# Imported torrent lists: a new screen
+- The Index page now shows each imported list, with its torrents, those that carry a badge and the date of its last import
+- A list is removed in one tap, after a confirmation; torrents another list or the DHT gave too stay
+- The import history tells what each import added, whether it stopped for lack of room, whether it resumed, and why it failed
+- The room an import leaves free can be set, in GB and as a share of the storage

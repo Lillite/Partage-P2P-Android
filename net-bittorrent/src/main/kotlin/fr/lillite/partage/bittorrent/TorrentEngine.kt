@@ -5111,14 +5111,43 @@ class TorrentEngine(
         val run = DataSetRun(scratch, watched)
         val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, watched, origin, onProgress, pause)
         try {
-            var added = pass.part(run.rows(input))
-            run.requireSomethingRead(added)
-            for (f in run.bases) added += pass.base(f) ?: break
-            lastImport = pass.report(added, run.tally.privates, run.tally.unreadable, run.unknown)
-            return added
+            return recorded(origin) {
+                var added = pass.part(run.rows(input))
+                run.requireSomethingRead(added)
+                for (f in run.bases) added += pass.base(f) ?: break
+                lastImport = pass.report(added, run.tally.privates, run.tally.unreadable, run.unknown)
+                added
+            }
         } finally {
             run.bases.forEach { it.delete() }
         }
+    }
+
+    /** RS-111: where the imports of lists are told, newest first (on the phone only). */
+    private val importHistory by lazy { fr.lillite.partage.core.index.ImportHistory(File(dataDir, IMPORT_HISTORY)) }
+
+    /** RS-111: the imports of lists, newest first, with what each did or why it failed. */
+    fun importHistory(): List<fr.lillite.partage.core.index.ImportHistory.Entry> = importHistory.read()
+
+    /** RS-111: an import of the list [origin] (none for the app's own backup), told in the history whether it ends or fails. */
+    private inline fun recorded(origin: String?, failureTold: Boolean = true, block: () -> Int): Int {
+        val at = System.currentTimeMillis()
+        val added = try {
+            block()
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // a cancel is not a failure; a base read in place that fails is copied next by the caller
+            if (origin != null && failureTold && e !is kotlin.coroutines.cancellation.CancellationException) importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, error = e.message ?: e.javaClass.simpleName))
+            throw e
+        }
+        val r = lastImport
+        if (origin != null && r != null) {
+            importHistory.add(
+                fr.lillite.partage.core.index.ImportHistory.Entry(
+                    at, origin, r.added, r.privates, r.v2Only, r.unreadable, r.unknownFiles, r.stoppedForSpace, r.resumedAt,
+                ),
+            )
+        }
+        return added
     }
 
     /**
@@ -5135,18 +5164,26 @@ class TorrentEngine(
         pause: ImportPause = ImportPause.NEVER,
     ): Int {
         val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress, pause)
-        val added = pass.base(base) ?: 0
-        lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
-        return added
+        return recorded(origin, failureTold = false) {
+            val added = pass.base(base) ?: 0
+            lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
+            added
+        }
     }
 
     /** RS-99: rows of the list [origin] an earlier cut of the file [key] wrote already (0 for none). */
     fun importResumeAt(key: String?, origin: String?): Long =
         ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin) {}.skip
 
-    /** RS-99: 1 GB or 5 % of the storage where the index lives, whichever is bigger, left free by an import. */
-    fun defaultImportSpace(): fr.lillite.partage.core.index.ImportSpace =
-        fr.lillite.partage.core.index.ImportSpace({ dataDir.usableSpace }, { dataDir.totalSpace })
+    /**
+     * RS-99: [minFree] or [percent] % of the storage where the index lives, whichever is bigger,
+     * left free by an import (1 GB and 5 % by default; the user sets both, RS-111).
+     */
+    fun defaultImportSpace(
+        minFree: Long = fr.lillite.partage.core.index.ImportSpace.MIN_FREE,
+        percent: Int = fr.lillite.partage.core.index.ImportSpace.PERCENT,
+    ): fr.lillite.partage.core.index.ImportSpace =
+        fr.lillite.partage.core.index.ImportSpace({ dataDir.usableSpace }, { dataDir.totalSpace }, minFree, percent)
 
 
     /** RS-94: the report of the last import of a data set; null before the first. */
@@ -5157,7 +5194,12 @@ class TorrentEngine(
      * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
      * arrives: nothing is stored but the index itself. Through the app's proxy; blocking.
      */
-    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}, pause: ImportPause = ImportPause.NEVER): Int {
+    fun importTorrentsCsv(
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        pause: ImportPause = ImportPause.NEVER,
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+    ): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
         val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
@@ -5171,7 +5213,7 @@ class TorrentEngine(
             val key = fr.lillite.partage.core.index.ImportResume.keyOf(
                 TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
             )
-            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause) }
+            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause, space = space) }
         } finally {
             c.disconnect()
         }
@@ -8151,6 +8193,9 @@ const val TORRENTS_CSV_ORIGIN = "torrents-csv"
 
 /** RS-99: where an import cut short starts again (in the engine's data folder). */
 internal const val IMPORT_RESUME = "import-reprise.txt"
+
+/** RS-111: the history of the imports of lists (in the engine's data folder). */
+internal const val IMPORT_HISTORY = "import-historique.jsonl"
 
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"
