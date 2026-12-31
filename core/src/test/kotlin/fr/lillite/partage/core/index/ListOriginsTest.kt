@@ -63,6 +63,22 @@ class ListOriginsTest {
         assertFalse(h(2) in store)
     }
 
+    @Test fun rs99WhatAListBroughtIsNeverTrimmedByTheIndexItself() {
+        // a list imported long ago, then a harvest newer than it: trimming takes the harvest only
+        store.mergeAll((1..5).asSequence().map { listed(it, "Liste $it", seen = 100) }, "liste")
+        (6..10).forEach { assertTrue(store.put(IndexedTorrent(h(it), "Moisson $it", 1, 0, seen = 5_000))) }
+        assertEquals(5, store.listed)
+        store.trimTo(7)
+        assertEquals(7, store.size)
+        assertTrue("la liste reste entière", (1..5).all { h(it) in store })
+        // even asked for less than the list holds, the list stays: only a removal takes it
+        store.trimTo(1)
+        assertTrue((1..5).all { h(it) in store })
+        assertEquals(5, store.size)
+        assertEquals(5, store.removeOrigin("liste"))
+        assertEquals(0, store.listed)
+    }
+
     @Test fun rs110ThreeOverlappingListsGiveOneEntry() {
         store.mergeAll(sequenceOf(listed(1, "x", seeds = 3, scraped = 100, published = 900)), "A")
         store.mergeAll(sequenceOf(listed(1, "Le vrai nom du film 2024", seeds = 1, scraped = 50, published = 800)), "B")

@@ -12,7 +12,11 @@ import java.io.InputStream
  * archive are read in one pass by [rows]; its SQLite bases wait in numbered scratch files beside
  * [scratch] ([bases]) to be read after. What could not be read is counted in [tally] and [unknown].
  */
-internal class DataSetRun(private val scratch: File) {
+internal class DataSetRun(
+    private val scratch: File,
+    /** RS-99: a base is copied only if it leaves this room free, and its copy stops short of it. */
+    private val space: fr.lillite.partage.core.index.ImportSpace? = null,
+) {
     val tally = DataSetFormats.Tally()
     val bases = ArrayList<File>()
     var unknown = 0
@@ -60,7 +64,24 @@ internal class DataSetRun(private val scratch: File) {
         // listed before the copy: a copy that fails half-way is deleted too
         bases += f
         f.parentFile?.mkdirs()
-        f.outputStream().use { e.input.copyTo(it) }
+        f.outputStream().use { out ->
+            val buffer = ByteArray(COPY_BUFFER)
+            // looked at before the first bytes, then every SPACE_EVERY
+            var unchecked = SPACE_EVERY
+            while (true) {
+                val n = e.input.read(buffer)
+                if (n < 0) break
+                // RS-99: a base read from a stream must be copied (SQLite reads a file); never past the floor
+                if (unchecked >= SPACE_EVERY) {
+                    unchecked = 0
+                    if (space?.short() == true) {
+                        throw IllegalStateException("Place insuffisante pour copier la base ${e.path} : libérez de la place puis relancez, l'import reprendra.")
+                    }
+                }
+                out.write(buffer, 0, n)
+                unchecked += n
+            }
+        }
     }
 
     /**
@@ -72,5 +93,12 @@ internal class DataSetRun(private val scratch: File) {
         if (plain > 0 || bases.isNotEmpty()) return
         refused?.let { throw it }
         error("Format inconnu : un CSV (torrents-csv, bitmagnet, The Pirate Bay), une base magnetico, des liens magnet, des .torrent, du JSON, un RSS d'Academic Torrents ou une sauvegarde PostgreSQL est attendu")
+    }
+
+    private companion object {
+        const val COPY_BUFFER = 1 shl 16
+
+        /** RS-99: bytes copied between two looks at the free space. */
+        const val SPACE_EVERY = 64L shl 20
     }
 }

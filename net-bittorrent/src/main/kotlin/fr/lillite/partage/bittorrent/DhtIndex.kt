@@ -185,13 +185,23 @@ class DhtIndex(
          * pastille, instead of being refused (the DHT keeps the refusal, against poisoning).
          */
         origin: String? = null,
+        /** RS-99: rows already in the index from an import cut short: read again, not written. */
+        skip: Long = 0,
+        /** RS-99: the room a list may take; it stops cleanly short of it ([lastStoppedForSpace]). */
+        space: fr.lillite.partage.core.index.ImportSpace? = null,
     ): Int {
         var read = 0
-        val room = capacity
+        // RS-99: a list watched by its space has no torrent count limit (the floor of RS-70 does not hold)
+        val room = if (space != null && origin != null) Int.MAX_VALUE else capacity
         val refused = HashSet<String>()
         var v2 = 0
-        val clean = torrents.mapNotNull { t ->
+        var stopped = false
+        val clean = torrents.takeWhile {
             if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
+            stopped = space != null && read % SPACE_EVERY == 0 && space.short()
+            !stopped
+        }.mapNotNull { t ->
+            if (read <= skip) return@mapNotNull null
             prepared(t, if (keepDates) t.seen else now, lenient = origin != null, refused)
                 // RS-114: the v2 hashes alone this import brings (new ones, whatever the format)
                 ?.also { if (fr.lillite.partage.core.index.isV2Hash(it.hash) && it.hash !in this) v2++ }
@@ -202,6 +212,8 @@ class DhtIndex(
         // RS-96: a hash shown banned anywhere in the import goes, even if a clean copy of it came first
         refused.forEach { remove(it) }
         lastV2Added = v2.coerceAtMost(added)
+        lastRead = read
+        lastStoppedForSpace = stopped
         runCatching { onProgress(read) }
         if (onDisk) keepWithinCapacity()
         return added
@@ -248,8 +260,18 @@ class DhtIndex(
     fun keepWithinCapacity() {
         sinceCheck.set(0)
         val cap = capacity
-        if (store.size > cap) runCatching { store.trimTo(cap * 9 / 10) }
+        // RS-99: what lists brought is the user's choice, not counted nor trimmed here (a list goes as a whole)
+        val listed = runCatching { store.listed }.getOrDefault(0)
+        if (store.size - listed > cap) runCatching { store.trimTo(cap * 9 / 10 + listed) }
     }
+
+    /** RS-99: rows the last [importAll] read (those passed over included). */
+    @Volatile var lastRead = 0
+        private set
+
+    /** RS-99: the last [importAll] stopped short of its space floor (what it read is kept). */
+    @Volatile var lastStoppedForSpace = false
+        private set
 
     /**
      * RS-64 to RS-68. On disk: FTS5 with equivalences (s01e02 = 1x02, VF = french…), then part of a
@@ -312,6 +334,9 @@ class DhtIndex(
 
         const val CAPACITY_EVERY = 256
         const val PROGRESS_EVERY = 10_000
+
+        /** RS-99: rows between two looks at the free space (a cheap call, but not for each row). */
+        const val SPACE_EVERY = 5_000
     }
 }
 

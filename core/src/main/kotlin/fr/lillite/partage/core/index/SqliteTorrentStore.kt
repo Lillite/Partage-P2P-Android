@@ -93,7 +93,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
             id?.let { removeRow(it) } != null
         }
-        if (gone) count--
+        if (gone) {
+            count--
+            listedNow = -1
+        }
         gone
     }
 
@@ -142,6 +145,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
         } finally {
             if (list >= 0) runCatching { synchronized(lock) { transaction { ListOrigins.dropIfEmpty(db, list) } } }
+            listedNow = -1
         }
         return added
     }
@@ -149,6 +153,15 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     override fun originsOf(hash: String): List<String> = synchronized(lock) { ListOrigins.of(db, hash) }
 
     override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
+
+    /** RS-99: counted again only after a list changed (an import, a removal, a clear): never on each DHT addition. */
+    @Volatile private var listedNow = -1
+
+    override val listed: Int
+        get() = synchronized(lock) {
+            if (listedNow < 0) listedNow = SqlRows.long(db, "SELECT count(DISTINCT torrent) FROM torrent_origins").toInt()
+            listedNow
+        }
 
     /**
      * RS-97: the list is hidden at once, then forgotten by steps of [removeBatch] links, the lock
@@ -164,6 +177,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         var gone = 0
         while (true) {
             val n = synchronized(lock) { transaction { ListRemoval.removeSome(db, list, removeBatch) }.also { if (it > 0) count -= it } }
+            listedNow = -1
             if (n < 0) break
             gone += n
         }
@@ -333,7 +347,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             // RS-63/RS-70: the dead first, then those read without a source, then the oldest; each pass
             // walks an index (no sort of the whole table), and a torrent not read yet is only judged by its age.
             var left = extra.toLong()
-            for (where in listOf(DEAD_ROWS, EMPTY_ROWS, "id NOT IN (SELECT id FROM gone)")) {
+            for (where in listOf(DEAD_ROWS, EMPTY_ROWS, "id NOT IN (SELECT id FROM gone)").map { "($it) AND $UNLISTED" }) {
                 if (left <= 0) break
                 val before = SqlRows.long(db, "SELECT total_changes()")
                 db.prepare("INSERT OR IGNORE INTO gone SELECT id FROM torrents WHERE $where ORDER BY seen LIMIT ?").use { st ->
@@ -361,6 +375,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                 db.execSQL("DELETE FROM torrents")
             }
         }
+        listedNow = -1
         if (done) count = 0 else Journal.w("Index", "Index abîmé : vidé au prochain démarrage")
     }
 
@@ -389,6 +404,9 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
         /** How long a second connection waits for the store's writes (ms). */
         private const val BUSY_MS = 10_000
+
+        /** RS-99: a torrent no list brought (the only ones the index trims by itself). */
+        private const val UNLISTED = "NOT EXISTS (SELECT 1 FROM torrent_origins o WHERE o.torrent = torrents.id)"
 
         /** RS-63: the dead, then those read without any source (not dead yet): the first two passes of [trimTo]. */
         private const val DEAD_ROWS = "dead >= ${IndexQuality.DEAD_AFTER}"
