@@ -10,9 +10,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class HeldBlocks {
     private final AtomicInteger held = new AtomicInteger();
-    private final int max;
+    private volatile int max;
 
     public HeldBlocks(int max) { this.max = Math.max(0, max); }
+
+    /** The memory ran out, or is back: another limit. Blocks already kept stay until they are hashed or given back. */
+    public void setMax(int max) { this.max = Math.max(0, max); }
+
+    /** More blocks are kept than the limit allows (it was lowered). */
+    public boolean tooMany() { return held.get() > max; }
 
     /** One more block kept in memory; false when the limit is reached. */
     public boolean take() {
