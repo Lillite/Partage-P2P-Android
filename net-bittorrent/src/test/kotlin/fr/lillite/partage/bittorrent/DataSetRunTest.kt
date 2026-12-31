@@ -27,7 +27,14 @@ class DataSetRunTest {
     }
 
     @Test fun rs95ARefusedOrUnknownFileGivesItsOwnReason() {
-        // a 7z archive (zstd is read since RS-98)
+        // RS-98: without the zstd decoder (this module's tests have none, as a build without it), zstd is refused with its reason
+        if (runCatching { Class.forName("com.github.luben.zstd.ZstdInputStream") }.isFailure) {
+            val zstd = DataSetRun(scratch())
+            assertEquals(0, zstd.rows(byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0).inputStream()).count())
+            val refused = runCatching { zstd.requireSomethingRead(0) }.exceptionOrNull() as DataSetArchive.Unsupported
+            assertEquals(DataSetArchive.Layer.ZSTD, refused.layer)
+        }
+        // a 7z archive, refused everywhere
         val sevenZ = DataSetRun(scratch())
         assertEquals(0, sevenZ.rows(byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c, 0, 4).inputStream()).count())
         assertTrue(runCatching { sevenZ.requireSomethingRead(0) }.exceptionOrNull() is DataSetArchive.Unsupported)

@@ -214,13 +214,14 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         assertEquals("un fichier simple passe tel quel", listOf(""), DataSetArchive.entries("bonjour".byteInputStream()).map { it.path }.toList())
     }
 
+    // An entry is read before the next one is asked for (first(), not single(): the zstd layer is closed once its files are all asked for).
     @Test fun rs98ZstdIsReadFrameAfterFrameEvenInsideATar() {
         assertTrue("décodeur chargé sur la machine de test", ZstdDecoder.available)
         val csv = listOf("infohash;name;size_bytes", "${h(31)};Un;1", "${h(32)};Deux;2").joinToString("\n") + "\n"
         val half = csv.length / 2
         // two frames, one after the other (as zstd writes when files are joined)
         val frames = com.github.luben.zstd.Zstd.compress(csv.take(half).toByteArray()) + com.github.luben.zstd.Zstd.compress(csv.drop(half).toByteArray())
-        val read = DataSetArchive.entries(frames.inputStream()).single().input.readBytes().toString(Charsets.UTF_8)
+        val read = DataSetArchive.entries(frames.inputStream()).first().input.readBytes().toString(Charsets.UTF_8)
         assertEquals(csv, read)
         // a .tar.zst of two lists
         val tar = java.io.ByteArrayOutputStream().also { b ->
@@ -234,14 +235,38 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
             }
         }.toByteArray()
         val tarZst = com.github.luben.zstd.Zstd.compress(tar, 19)
-        assertEquals(listOf("a.csv", "b.txt"), DataSetArchive.entries(tarZst.inputStream()).map { it.path.also { _ -> it.input.readBytes() } }.toList())
+        val hashes = DataSetArchive.entries(tarZst.inputStream()).map { e ->
+            e.path to if (e.path.endsWith(".csv")) IndexImport.csv(e.input).map { it.hash }.toList() else DataSetFormats.magnets(e.input).map { it.hash }.toList()
+        }.toList()
+        assertEquals(listOf("a.csv" to listOf(h(31), h(32)), "b.txt" to listOf(h(33))), hashes)
+    }
+
+    @Test fun rs98AWindowBiggerThanThePhoneTakesIsRefusedWithItsReason() {
+        val out = java.io.ByteArrayOutputStream()
+        com.github.luben.zstd.ZstdOutputStream(out).use { z ->
+            z.setLong(30)
+            z.setWindowLog(30)
+            // written in two flushed parts: libzstd cannot shrink the window to the content size
+            z.write("infohash;name;size_bytes\n".toByteArray())
+            z.flush()
+            z.write("${h(34)};Long;1\n".toByteArray())
+        }
+        val failed = runCatching { DataSetArchive.entries(out.toByteArray().inputStream()).first().input.readBytes() }.exceptionOrNull()
+        assertTrue("$failed", failed is DataSetArchive.Unsupported && failed.layer == DataSetArchive.Layer.ZSTD)
     }
 
     @Test fun rs98ACutZstdFileFailsInsteadOfGivingHalfALine() {
-        val whole = com.github.luben.zstd.Zstd.compress("x".repeat(100_000).toByteArray())
+        // random hashes compress little: several blocks, cut in the middle of one
+        val random = java.util.Random(7)
+        val csv = "infohash;name;size_bytes\n" + (1..8_000).joinToString("") { "%016x%016x%08x;Nom $it;$it\n".format(random.nextLong(), random.nextLong(), random.nextInt()) }
+        val whole = com.github.luben.zstd.Zstd.compress(csv.toByteArray())
+        assertTrue("plusieurs blocs", whole.size > 200_000)
         val cut = whole.copyOf(whole.size / 2)
-        val failed = runCatching { DataSetArchive.entries(cut.inputStream()).single().input.readBytes() }.exceptionOrNull()
+        val read = ArrayList<String>()
+        val failed = runCatching { DataSetArchive.entries(cut.inputStream()).first().let { e -> IndexImport.csv(e.input).forEach { read += it.hash } } }.exceptionOrNull()
         assertTrue("coupé : une erreur, pas une fin silencieuse ($failed)", failed is java.io.IOException)
+        assertTrue("le début était lu", read.isNotEmpty())
+        assertTrue("aucune ligne coupée gardée", read.all { it.length == 40 })
     }
 
     @Test fun rs94CsvRowsMarkedPrivateStayOutAndBadRowsAreCounted() {

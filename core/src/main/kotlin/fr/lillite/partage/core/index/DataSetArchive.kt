@@ -56,12 +56,14 @@ object DataSetArchive {
         val layer = layerOf(peek(input, HEAD_BYTES))
         val refused = refusal(layer, depth)
         // A plain file alone is refused at once; inside an archive, the files after it still come.
+        // RS-98: a zstd decoder holds native memory (up to its 128 MB window): freed as soon as its files are read.
         when {
             refused != null && depth == 0 -> throw refused
             refused != null -> yield(Entry(path, empty(), refused))
             layer == null -> yield(Entry(path, input))
             layer == Layer.ZIP -> walkZip(ZipArchiveInputStream(input), path, depth)
             layer == Layer.TAR -> walkTar(TarArchiveInputStream(input), path, depth)
+            layer == Layer.ZSTD -> ZstdDecoder.open(Shield(input)).use { walk(buffered(it), path, depth + 1) }
             else -> walk(buffered(unpack(layer, input)), path, depth + 1)
         }
     }
@@ -98,7 +100,6 @@ object DataSetArchive {
     private fun unpack(layer: Layer, input: InputStream): InputStream = when (layer) {
         Layer.GZIP -> GzipMembers(buffered(input))
         Layer.BZIP2 -> BZip2CompressorInputStream(input, true)
-        Layer.ZSTD -> ZstdDecoder.open(input)
         else -> XZCompressorInputStream(input, true)
     }
 
