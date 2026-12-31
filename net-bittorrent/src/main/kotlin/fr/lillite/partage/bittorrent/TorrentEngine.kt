@@ -1390,7 +1390,7 @@ class TorrentEngine(
             // libtorrent shows the new priority once the pieces already there are copied into the file: zeros until then
             val deadline = System.currentTimeMillis() + 10_000
             while (leftOut(id, index) && System.currentTimeMillis() < deadline) Thread.sleep(20)
-            return f
+            return layout(id, index) // renamed or moved meanwhile
         }
 
         private fun leftOut(id: String, index: Int): Boolean =
