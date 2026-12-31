@@ -1,0 +1,3 @@
+## 2026-12-31
+# Torrents importés enrichis
+- Chaque jour en Wi-Fi, l'appli demande la fiche et les sources des torrents importés, les plus suivis d'abord, sous un plafond réglable (20 000 par jour par défaut).

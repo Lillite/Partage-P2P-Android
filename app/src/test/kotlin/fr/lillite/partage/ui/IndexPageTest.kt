@@ -95,6 +95,16 @@ class IndexPageTest {
         INSTANCE_HELP.values.forEach { assertTrue(it, it.startsWith("https://github.com/")) }
     }
 
+    @Test fun rs104TheEnrichmentAsksTwentyThousandADayByDefaultAndItsScreenIsTranslated() {
+        assertEquals(20_000, fr.lillite.partage.UserSettings().enrichPerDay)
+        assertTrue(ENRICH_CAPS.contains(20_000) && ENRICH_CAPS.contains(0))
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            listOf("enrich_titre", "enrich_aide", "enrich_jamais", "enrich_par_jour", "enrich_etat").forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+        }
+    }
+
     @Test fun rs109TheIndexSizeStaysAutomaticByDefault() {
         assertEquals(0, fr.lillite.partage.UserSettings().indexMaxTorrents)
     }

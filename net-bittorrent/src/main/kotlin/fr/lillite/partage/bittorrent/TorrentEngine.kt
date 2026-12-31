@@ -2400,11 +2400,57 @@ class TorrentEngine(
         return n
     }
 
+    /**
+     * RS-104: the torrents the enrichment of imported lists may ask each day (0: off), set by the
+     * app from its setting; read at each round.
+     */
+    @Volatile var enrichPerDay: Int = 0
+
+    private val enrichBudget by lazy { fr.lillite.partage.core.index.EnrichBudget(File(dataDir, ENRICH_STATE)) }
+
+    private val enrichment by lazy {
+        Enrichment(
+            dhtIndex, enrichBudget, trackers = ::searchTrackers,
+            // a UDP packet would leave beside a proxy or a chosen interface; never with the VPN down
+            udpAllowed = { countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN },
+            queueName = ::queueImportedName, isPrivate = { isPrivate(it) },
+        )
+    }
+
+    /** RS-104: what the enrichment did (today and since its start) and what still waits. */
+    fun enrichStatus(): EnrichStatus {
+        val s = enrichBudget.read()
+        val (waiting, asked) = dhtIndex.enrichmentCounts()
+        return EnrichStatus(s.asked, enrichPerDay, waiting, asked, s.askedTotal, s.names, s.sourced)
+    }
+
+    /** RS-104: one round, on Wi-Fi only, while the session and the DHT run. */
+    internal fun enrichRound(): Enrichment.Round? {
+        if (enrichPerDay <= 0 || !session.isRunning || !settings.dht) return null
+        if (runCatching { onMetered() }.getOrDefault(true) || vpnState() == VpnGuard.State.DOWN) return null
+        return enrichment.round(enrichPerDay)
+    }
+
+    /** RS-104: an imported torrent known by its name only, into the metadata queue while it has room (never the crawler's tenth). */
+    internal fun queueImportedName(h: String): Boolean {
+        if (!settings.dhtIndexer || metaQueue.bump(h, ENRICH_SCORE)) return false
+        if (!queueHasRoom() || dhtIndex.known(h)) return false
+        if (triedHashes.testAndAdd(h) || !metaQueue.offer(h, ENRICH_SCORE)) return false
+        funnel.queued.incrementAndGet()
+        return true
+    }
+
     private fun startScraper() {
         scope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(RESCRAPE_EVERY_MS)
                 if (session.isRunning) runCatching { rescrapeRound() }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(ENRICH_EVERY_MS)
+                runCatching { enrichRound() }.onFailure { Journal.debug(TAG) { "Enrichissement : ${it.javaClass.simpleName}" } }
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -8317,6 +8363,26 @@ internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
 
 /** RS-102: where the import of the user's own instance stands (in the engine's data folder). */
 internal const val INSTANCE_STATE = "instance-import.json"
+
+/** RS-104: the daily cap of the enrichment and what it brought. */
+internal const val ENRICH_STATE = "enrichissement.json"
+
+/** RS-104: a round every 5 minutes (20 000 a day: 27 rounds of 740). */
+private const val ENRICH_EVERY_MS = 5 * 60_000L
+
+/** RS-104: an imported name goes a little ahead of a torrent sampled once (0), behind the popular ones of the full scrape. */
+private const val ENRICH_SCORE = 1
+
+/** RS-104: what the enrichment of imported torrents did. */
+data class EnrichStatus(
+    val askedToday: Int,
+    val perDay: Int,
+    val waiting: Int,
+    val askedRecently: Int,
+    val askedTotal: Long,
+    val names: Long,
+    val sourced: Long,
+)
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20

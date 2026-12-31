@@ -160,6 +160,14 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override fun linksOfAll(hashes: Collection<String>): Map<String, String> = synchronized(lock) { TorrentLinks.ofAll(db, hashes) }
 
+    override fun fillEnrichment(limit: Int, now: Long): Int = synchronized(lock) { transaction { EnrichQueue.fill(db, limit, now) } }
+
+    override fun takeEnrichment(limit: Int, now: Long): List<Pair<String, Boolean>> = synchronized(lock) { transaction { EnrichQueue.take(db, limit, now) } }
+
+    override fun enrichmentCounts(): Pair<Int, Int> = synchronized(lock) { EnrichQueue.counts(db) }
+
+    override fun pruneEnrichment() = synchronized(lock) { EnrichQueue.prune(db) }
+
     override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
 
     override fun hasOrigin(name: String): Boolean = synchronized(lock) {
@@ -475,6 +483,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             ListOrigins.schema(db)
             TorrentLinks.schema(db)
+            EnrichQueue.schema(db)
             // RS-99: brought by a list (a link in torrent_origins), never trimmed by the index itself; an
             // index made before knows its listed torrents by their links: the column and its filling
             // in one transaction (cut half-way, both are done again at the next opening)

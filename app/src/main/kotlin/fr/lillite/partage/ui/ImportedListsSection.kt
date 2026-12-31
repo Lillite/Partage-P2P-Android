@@ -233,6 +233,44 @@ private const val HISTORY_SHOWN = 30
 
 /** RS-109: the sizes offered (0 = automatic, up to 5 millions). */
 private val INDEX_SIZES = listOf(0, 5_000_000, 10_000_000, 20_000_000, 50_000_000)
+
+/** RS-104: the daily caps offered (0: off). */
+internal val ENRICH_CAPS = listOf(0, 5_000, 20_000, 100_000)
+
+/**
+ * RS-104: the enrichment of imported torrents: what it does and shows (the phone's address, to the
+ * trackers and peers asked), its daily cap, and what it brought.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EnrichChoice(vm: MainViewModel) {
+    val s by vm.settings.collectAsState()
+    Text(stringResource(R.string.enrich_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.enrich_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ENRICH_CAPS.forEach { n ->
+            val label = if (n == 0) stringResource(R.string.enrich_jamais) else stringResource(R.string.enrich_par_jour, Format.count(n.toLong()))
+            FilterChip(s.enrichPerDay == n, { vm.setEnrichPerDay(n) }, { Text(label) }, Modifier.testTag("enrich-$n"))
+        }
+    }
+    val status by produceState<fr.lillite.partage.bittorrent.EnrichStatus?>(null, s.enrichPerDay) {
+        while (true) {
+            value = vm.enrichStatus()
+            kotlinx.coroutines.delay(ENRICH_STATUS_MS)
+        }
+    }
+    status?.takeIf { s.enrichPerDay > 0 }?.let { st ->
+        Text(
+            stringResource(
+                R.string.enrich_etat, Format.count(st.askedToday.toLong()), Format.count(s.enrichPerDay.toLong()), Format.count(st.waiting.toLong()),
+                Format.count(st.names), Format.count(st.sourced),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+private const val ENRICH_STATUS_MS = 30_000L
 private const val MILLION = 1_000_000
 
 /** RS-103: the paces offered (days; 0 = never, 30 by default). */

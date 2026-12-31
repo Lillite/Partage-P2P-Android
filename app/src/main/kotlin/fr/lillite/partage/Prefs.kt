@@ -510,6 +510,11 @@ data class UserSettings(
     val listUpdateDays: Int = 30,
     /** RS-109: torrents the index keeps, beyond 5 millions too, within the free space (0: the automatic size of RS-70). */
     val indexMaxTorrents: Int = 0,
+    /**
+     * RS-104: imported torrents enriched each day (their metadata, their sources), on Wi-Fi only;
+     * 0: never. Each one asked shows the phone's address as interested in it, hence the cap.
+     */
+    val enrichPerDay: Int = 20_000,
     /** RS-101: Internet Archive harvested day after day (on Wi-Fi and charging only), on by default like the other sources. */
     val archiveHarvest: Boolean = true,
     /** RS-101: the Internet Archive collections harvested. */

@@ -96,6 +96,8 @@ class PartageApp : Application() {
                 wanted, t.defaultImportSpace(gb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, pct.coerceIn(0, IMPORT_PERCENT_MAX)),
             )
         }.launchIn(io)
+        // RS-104: the enrichment's daily cap, read by the engine at each round
+        prefs.settings.map { it.enrichPerDay }.distinctUntilChanged().onEach { engines.torrent.enrichPerDay = it.coerceIn(0, ENRICH_PER_DAY_MAX) }.launchIn(io)
     }
 
     /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */

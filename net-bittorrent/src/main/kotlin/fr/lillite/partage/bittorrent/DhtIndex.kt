@@ -411,11 +411,20 @@ class DhtIndex(
     /** RS-101: the .torrent kept for each of [hashes]. */
     fun linksOf(hashes: Collection<String>): Map<String, String> = runCatching { store.linksOfAll(hashes) }.getOrDefault(emptyMap())
 
+    /** RS-104: the imported torrents to enrich (see [TorrentStore.fillEnrichment]). */
+    fun fillEnrichment(limit: Int, now: Long): Int = runCatching { store.fillEnrichment(limit, now) }.getOrDefault(0)
+
+    fun takeEnrichment(limit: Int, now: Long): List<Pair<String, Boolean>> = runCatching { store.takeEnrichment(limit, now) }.getOrDefault(emptyList())
+
+    fun enrichmentCounts(): Pair<Int, Int> = runCatching { store.enrichmentCounts() }.getOrDefault(0 to 0)
+
+    fun pruneEnrichment() = runCatching { store.pruneEnrichment() }.getOrDefault(Unit)
+
     /** RS-112: the lists each of [hashes] came from (empty when the index cannot tell). */
     fun listsOf(hashes: Collection<String>): Map<String, List<String>> = runCatching { store.originsOfAll(hashes) }.getOrDefault(emptyMap())
 
     /** RS-111: [removeOrigin] asked from the screen, whose failure is told instead of « 0 removed ». */
-    fun removeOriginOrFail(name: String): Int = store.removeOrigin(name)
+    fun removeOriginOrFail(name: String): Int = store.removeOrigin(name).also { pruneEnrichment() }
 
     /**
      * RS-109: a chosen size reached, or no room left above the import margin: nothing new enters.
