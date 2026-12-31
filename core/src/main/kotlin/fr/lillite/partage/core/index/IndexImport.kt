@@ -158,9 +158,13 @@ object IndexImport {
      * null otherwise.
      */
     fun hashOf(raw: String): String? {
-        val s = raw.trim().removePrefix("\\x").removePrefix("urn:btih:").let { if (it.startsWith("urn:btmh:1220", true)) it.substring(13) else it }
+        val t = raw.trim().removePrefix("\\x")
+        // RS-114: behind « urn:btmh:1220 », exactly a SHA-256 in hexadecimal; behind « urn:btih: », never one
+        if (t.startsWith("urn:btmh:1220", true)) return t.substring(13).takeIf { isHex(it, 64) }?.lowercase()?.takeIf { h -> h.any { it != '0' } }
+        val btih = t.startsWith("urn:btih:", true)
+        val s = if (btih) t.substring(9) else t
         return when {
-            (s.length == 40 || s.length == 64) && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } -> s.lowercase()
+            isHex(s, 40) || (!btih && isHex(s, 64)) -> s.lowercase()
             s.length == 32 -> base32(s.uppercase())
             (s.length == 28 && s.endsWith("=")) || s.length == 27 -> base64Hash(s)
             else -> null
@@ -337,3 +341,5 @@ private fun isoTime(s: String): Long? {
 fun isV2Hash(hash: String): Boolean = hash.length == V2_HEX_LENGTH
 
 private const val V2_HEX_LENGTH = 64
+
+private fun isHex(s: String, length: Int) = s.length == length && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }

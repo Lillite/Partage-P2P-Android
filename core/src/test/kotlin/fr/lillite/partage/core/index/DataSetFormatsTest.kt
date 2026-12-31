@@ -24,9 +24,15 @@ class DataSetFormatsTest {
     private fun torrentFile(name: String, private: Boolean = false, files: List<Pair<String, Long>>? = null, v2Only: Boolean = false): Pair<ByteArray, String> {
         val info = linkedMapOf<String, Any>("name" to Bencoding.utf8(name), "piece length" to 16384L)
         if (!v2Only) info["pieces"] = ByteArray(20)
-        if (v2Only) info["meta version"] = 2L
-        if (files == null) info["length"] = 1234L
-        else info["files"] = files.map { (p, l) -> mapOf("length" to l, "path" to p.split('/').map(Bencoding::utf8)) }
+        if (v2Only) {
+            info["meta version"] = 2L
+            info["file tree"] = mapOf(name to mapOf("" to mapOf("length" to 1234L, "pieces root" to ByteArray(32))))
+        }
+        if (files == null) {
+            if (!v2Only) info["length"] = 1234L
+        } else {
+            info["files"] = files.map { (p, l) -> mapOf("length" to l, "path" to p.split('/').map(Bencoding::utf8)) }
+        }
         if (private) info["private"] = 1L
         val infoBytes = Bencoding.encode(info)
         val top = Bencoding.encode(mapOf("announce" to Bencoding.utf8("udp://t.example:1337"), "creation date" to 1_700_000_000L, "info" to Bencoding.Raw(infoBytes)))
@@ -81,11 +87,17 @@ class DataSetFormatsTest {
     @Test fun rs94PrivateTorrentsStayOutAndV2OnlyOnesAreCounted() {
         val tally = DataSetFormats.Tally()
         assertTrue(DataSetFormats.torrent(torrentFile("privé", private = true).first.inputStream(), tally = tally).toList().isEmpty())
-        assertEquals(1, DataSetFormats.torrent(torrentFile("v2", v2Only = true).first.inputStream(), tally = tally).toList().size)
+        val v2 = DataSetFormats.torrent(torrentFile("v2", v2Only = true).first.inputStream(), tally = tally).single()
+        assertEquals("un seul fichier : son nom", listOf("v2"), v2.paths)
+        assertEquals(1234L, v2.size)
+        assertTrue(isV2Hash(v2.hash))
+        // without « meta version » 2 and a file tree, a dictionary without pieces is no torrent
+        val broken = Bencoding.encode(mapOf("info" to mapOf("name" to Bencoding.utf8("rien"), "piece length" to 16384L)))
+        assertTrue(DataSetFormats.torrent(broken.inputStream(), tally = tally).toList().isEmpty())
         assertTrue(DataSetFormats.torrent("d4:infoi1ee".byteInputStream(), tally = tally).toList().isEmpty())
         assertEquals(1, tally.privates)
         assertEquals(1, tally.v2Only)
-        assertEquals(1, tally.unreadable)
+        assertEquals(2, tally.unreadable)
     }
 
     @Test fun rs94JsonLinesAndArraysOfBitmagnetAndApibay() {
@@ -277,5 +289,11 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         assertEquals(null, IndexImport.hashOf("0".repeat(64)))
         val hybrid = DataSetFormats.magnet("magnet:?xt=urn:btih:${h(3)}&xt=urn:btmh:1220$v2&dn=hybride")!!
         assertEquals("un hybride garde son v1", h(3), hybrid.hash)
+        assertEquals("xt.1 lu comme xt", v2, DataSetFormats.magnet("magnet:?xt.1=urn:btmh:1220$v2&dn=numérotés")!!.hash)
+        // behind btmh, exactly a SHA-256; behind btih, never one
+        assertEquals(null, IndexImport.hashOf("urn:btmh:1220${h(4)}"))
+        assertEquals(null, IndexImport.hashOf("urn:btmh:1220" + "A".repeat(32)))
+        assertEquals(null, IndexImport.hashOf("urn:btih:$v2"))
+        assertEquals(null, DataSetFormats.magnet("magnet:?xt=urn:btmh:1220${h(4)}&dn=tronqué"))
     }
 }

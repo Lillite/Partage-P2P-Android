@@ -69,13 +69,15 @@ data class IndexQuery(
     val excluded: Set<String> = emptySet(),
     /** RS-97: only torrents imported from this list (applied by the SQLite store; the memory store keeps no origin). */
     val origin: String? = null,
+    /** RS-114: only v1 hashes (40 hexadecimal), as other users' versions read them; applied by the store, so pages keep their size. */
+    val v1Only: Boolean = false,
 ) {
     val expr: SearchExpr by lazy { SearchExpr.parse(text) }
 
     /** The filters, checked on one torrent (the memory store and the last checks of the SQLite one). */
     fun accepts(t: IndexedTorrent): Boolean = sizeOk(t) && sourcesOk(t) && kindOk(t) && extensionOk(t) && t.seen >= seenSince && shareOk(t)
 
-    private fun shareOk(t: IndexedTorrent) = (!withFiles || t.files > 0) && t.hash !in excluded
+    private fun shareOk(t: IndexedTorrent) = (!withFiles || t.files > 0) && t.hash !in excluded && (!v1Only || t.hash.length == V1_HEX)
 
     private fun sizeOk(t: IndexedTorrent) = (minSize == null || t.size >= minSize) && (maxSize == null || t.size <= maxSize)
 
@@ -214,3 +216,5 @@ data class IndexCounts(
     /** RS-61: marked suspect when they entered the index (those of earlier versions are not counted). */
     val suspect: Int = 0,
 )
+
+private const val V1_HEX = 40

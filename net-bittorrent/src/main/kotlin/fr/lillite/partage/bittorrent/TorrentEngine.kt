@@ -2365,7 +2365,8 @@ class TorrentEngine(
     fun scrapeSoon(hashes: List<String>, fromSearch: Boolean = true) {
         if (!settings.dhtScrape || !settings.dht) return
         val now = System.currentTimeMillis()
-        hashes.map { it.lowercase() }.filter { h -> dhtIndex.get(h)?.let { now - (it.scraped ?: 0L) > SCRAPE_FRESH_MS } ?: false }.forEach { h ->
+        // RS-114: a v2 hash alone is never scraped (the DHT is asked by v1 hashes)
+        hashes.map { it.lowercase() }.filter { h -> h.length == 40 && dhtIndex.get(h)?.let { now - (it.scraped ?: 0L) > SCRAPE_FRESH_MS } ?: false }.forEach { h ->
             if (!scrapeQueue.offer(h, if (fromSearch) SEARCH_PRIORITY else 0) && fromSearch) scrapeQueue.bump(h, SEARCH_PRIORITY)
         }
     }
@@ -5102,20 +5103,22 @@ class TorrentEngine(
         val run = DataSetRun(scratch)
         try {
             var added = dhtIndex.importAll(run.rows(input), onProgress = onProgress, origin = origin)
+            var v2 = dhtIndex.lastV2Added
             run.requireSomethingRead(added)
             for (f in run.bases) {
                 // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
                 added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress, origin)
                 else fr.lillite.partage.core.index.IndexImport.magnetico(f) { dhtIndex.importAll(it, onProgress = onProgress, origin = origin) }
+                v2 += dhtIndex.lastV2Added
             }
-            lastImport = ImportReport(added, run.tally.privates, run.tally.v2Only, run.tally.unreadable, run.unknown)
+            lastImport = ImportReport(added, run.tally.privates, v2, run.tally.unreadable, run.unknown)
             return added
         } finally {
             run.bases.forEach { it.delete() }
         }
     }
 
-    /** RS-94: what the last [importDataSet] met besides the torrents it added (shown to the user). */
+    /** RS-94: what the last [importDataSet] met besides the torrents it added (shown to the user); RS-114: [v2Only] = v2 hashes alone it added. */
     data class ImportReport(val added: Int, val privates: Int, val v2Only: Int, val unreadable: Int, val unknownFiles: Int)
 
     /** RS-94: the report of the last import of a data set; null before the first. */

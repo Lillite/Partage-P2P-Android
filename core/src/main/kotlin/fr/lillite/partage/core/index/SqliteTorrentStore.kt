@@ -234,7 +234,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     override fun stalest(limit: Int, before: Long, minSources: Int): List<String> = synchronized(lock) {
         // popular ones were read at least once: a range on torrents_scraped, never a walk through the unread
         val read = if (minSources > 0) "scraped IS NOT NULL AND scraped < ? AND coalesce(seeds, 0) + coalesce(peers, 0) >= ?" else "coalesce(scraped, 0) < ?"
-        db.prepare("SELECT hash FROM torrents WHERE files > 0 AND $read ORDER BY scraped LIMIT ?").use { st ->
+        // RS-114: a v2 hash alone is never asked in the DHT (it would stay unread at the head forever)
+        db.prepare("SELECT hash FROM torrents WHERE files > 0 AND length(hash) = 40 AND $read ORDER BY scraped LIMIT ?").use { st ->
             var i = 1
             st.bindLong(i++, before)
             if (minSources > 0) st.bindLong(i++, minSources.toLong())

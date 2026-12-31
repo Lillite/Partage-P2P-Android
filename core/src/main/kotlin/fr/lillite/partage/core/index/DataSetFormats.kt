@@ -19,7 +19,7 @@ object DataSetFormats {
         /** Private torrents (BEP 27 flag) of .torrent files and dumps: kept out of the public index, never asked to the DHT. */
         @Volatile var privates = 0
 
-        /** BitTorrent v2 torrents without a v1 hash: the index keys on v1 for now (lot 17 of the RS plan). */
+        /** RS-114: BitTorrent v2 torrents without a v1 hash read in magnets and .torrent files (kept, counted apart). */
         @Volatile var v2Only = 0
 
         /** Rows or files that could not be read. */
@@ -66,10 +66,10 @@ object DataSetFormats {
             val k = p.substringBefore('=', "")
             if (k.isEmpty()) null else k.lowercase() to decode(p.substringAfter('='))
         }
-        val xts = params.filter { it.first == "xt" }.map { it.second }
+        val xts = params.filter { it.first == "xt" || it.first.startsWith("xt.") }.map { it.second }
         val v1 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btih:", ignoreCase = true) }?.let { IndexImport.hashOf(it.substring(9)) } }
             ?.takeIf { !isV2Hash(it) }
-        val v2 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btmh:1220", ignoreCase = true) }?.let(IndexImport::hashOf) }
+        val v2 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btmh:1220", ignoreCase = true) }?.let(IndexImport::hashOf) }?.takeIf(::isV2Hash)
         val hash = v1 ?: v2
         if (hash == null) {
             tally.unreadable++

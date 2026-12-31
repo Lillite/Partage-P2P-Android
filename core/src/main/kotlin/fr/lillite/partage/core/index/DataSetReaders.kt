@@ -37,14 +37,17 @@ internal object TorrentFileRows {
         val name = info?.let { (Bencoding.text(it["name.utf-8"]) ?: Bencoding.text(it["name"]))?.trim() }.orEmpty()
         return when {
             info == null || raw == null || name.isEmpty() -> null.also { tally.unreadable++ }
-
             (info["private"] as? Long) == 1L -> null.also { tally.privates++ }
-
-            // RS-114: a v2 torrent alone is kept under its v2 hash (SHA-256 of the info dictionary)
-            !info.containsKey("pieces") -> build(info, raw, name, top.values["creation date"] as? Long, now, v2 = true).also { tally.v2Only++ }
-
-            else -> build(info, raw, name, top.values["creation date"] as? Long, now)
+            info.containsKey("pieces") -> build(info, raw, name, top.values["creation date"] as? Long, now)
+            else -> v2Only(info, raw, name, top.values["creation date"] as? Long, now, tally)
         }
+    }
+
+    /** RS-114: a v2 torrent alone kept under its v2 hash (SHA-256 of the info dictionary); null if it is none. */
+    private fun v2Only(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long, tally: Tally): IndexedTorrent? {
+        if (!isV2(info)) return null.also { tally.unreadable++ }
+        tally.v2Only++
+        return build(info, raw, name, creation, now, v2 = true)
     }
 
     private fun build(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long, v2: Boolean = false): IndexedTorrent {
@@ -56,6 +59,9 @@ internal object TorrentFileRows {
             seen = created ?: now, kind = Classifier.classify(name).kind.name, published = created,
         )
     }
+
+    /** RS-114: a v2 info dictionary (BEP 52): « meta version » 2 and a file tree. */
+    private fun isV2(info: Map<*, *>) = info["meta version"] == 2L && info["file tree"] is Map<*, *>
 
     /** Total size, number of files and first paths of a v1 info dictionary. */
     private fun v1Content(info: Map<*, *>, name: String): Triple<Long, Int, List<String>> {
@@ -70,7 +76,7 @@ internal object TorrentFileRows {
     /** RS-114: the same for a v2 one. */
     private fun v2Content(info: Map<*, *>, name: String): Triple<Long, Int, List<String>> {
         val tree = (info["file tree"] as? Map<*, *>)?.let { v2Files(it) }.orEmpty()
-        return Triple(tree.sumOf { it.second }, tree.size.coerceAtLeast(1), tree.take(MAX_PATHS).map { it.first }.ifEmpty { listOf(name) })
+        return Triple(tree.sumOf { it.second }, tree.size.coerceAtLeast(1), tree.map { it.first }.filter { it.isNotEmpty() }.take(MAX_PATHS).ifEmpty { listOf(name) })
     }
 
     /**
