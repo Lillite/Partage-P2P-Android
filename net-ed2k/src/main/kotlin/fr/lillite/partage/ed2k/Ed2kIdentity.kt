@@ -56,8 +56,8 @@ class Ed2kIdentity(
         var user = ""
         /** Its key: the one we know, or the one it just gave. */
         var theirKey = ByteArray(0)
-        /** [theirKey] is the one we keep for this user hash. */
-        var kept = false
+        /** The challenge before [challengeFor]: its answer may cross a second Hello. */
+        var challengeBefore = 0L
         var failed = false
         var since = 0L
         /** What waits for the end of the check, in order (ED-94). */
@@ -75,29 +75,45 @@ class Ed2kIdentity(
 
     private fun tag(c: PeerConnection): Tag = (c.extTag as? Tag) ?: Tag().also { c.extTag = it }
 
+    /** The keys of our contacts, set by the engine. */
+    @Volatile var keys: ContactKeys? = null
+
+    private fun signs() = enabled && key() != null
+    private fun confirmed(u: String) = signs() && keys?.has(u) == true
+
     /**
      * Is the client of [c] really the user its Hello names (ED-94)? A user hash is public: anybody
-     * can send it. The proof is a signature on this very connection by the key we know for it;
-     * without any key yet, the address we know for that contact. Null: the check is under way.
+     * can send it. The proof is a signature on this very connection by the key of that contact;
+     * without any key yet, the address we know for it. Null: the check is under way.
      */
     fun proven(c: PeerConnection): Boolean? {
         val u = user(c)
-        val t = c.extTag as? Tag
-        if (t != null && t.user == u && t.verified) return true
-        val wait = t != null && t.user == u && t.challengeFor != 0L && !t.failed && now() - t.since < CHECK_MS
-        val signs = enabled && key() != null
-        if (signs && credits.get(u).publicKey.isNotEmpty()) return if (wait) null else false
-        return if (atKnownAddress(c, u) == true) true else if (wait) null else false
+        val t = (c.extTag as? Tag)?.takeIf { it.user == u }
+        if (t?.verified == true) return provenKey(c, u, t)
+        val wait = t != null && t.challengeFor != 0L && !t.failed && now() - t.since < CHECK_MS
+        if (!confirmed(u) && atKnownAddress(c, u) == true) return true
+        return if (wait) null else false
+    }
+
+    /** It owns the key it gave: is it the key of our contact? */
+    private fun provenKey(c: PeerConnection, u: String, t: Tag): Boolean {
+        if (confirmed(u)) return keys?.matches(u, t.theirKey) == true
+        val at = atKnownAddress(c, u)
+        if (at == true) keys?.confirm(u, t.theirKey)
+        return at != false
     }
 
     /** True when [c] names a user we know, without proving it is that one. */
     fun doubtful(c: PeerConnection): Boolean =
-        proven(c) != true && ((enabled && key() != null && credits.get(user(c)).publicKey.isNotEmpty()) || atKnownAddress(c, user(c)) == false)
+        proven(c) != true && (confirmed(user(c)) || atKnownAddress(c, user(c)) == false)
 
     /** Runs [action] when the identity of [c] is settled either way: now, or in a moment, in order. */
     fun whenSettled(c: PeerConnection, action: () -> Unit) {
         val t = tag(c)
-        if (t.waiting.isEmpty() && proven(c) != null) { action(); return }
+        if (t.waiting.isEmpty() && proven(c) != null) {
+            action()
+            return
+        }
         if (t.waiting.size >= MAX_WAITING) return // a flood: nobody asks that much in a few seconds
         t.waiting.addLast(action)
         held.add(c)
@@ -105,7 +121,11 @@ class Ed2kIdentity(
 
     private fun settle(c: PeerConnection) {
         val t = c.extTag as? Tag ?: return
-        while (proven(c) != null) (t.waiting.removeFirstOrNull() ?: break).invoke()
+        while (proven(c) != null) {
+            val action = t.waiting.removeFirstOrNull() ?: break
+            // what a client sent may be unreadable: only that packet is lost
+            runCatching(action).onFailure { Journal.d(TAG, "Paquet en attente illisible : ${it.message}") }
+        }
         if (t.waiting.isEmpty()) held.remove(c)
     }
 
@@ -128,7 +148,7 @@ class Ed2kIdentity(
 
     override fun onHelloDone(c: PeerConnection) {
         val u = user(c)
-        if (tag(c).user != u) c.extTag = Tag().also { n -> n.user = u; n.waiting.addAll(tag(c).waiting) }
+        if (tag(c).user != u) c.extTag = Tag().also { n -> n.user = u; n.since = tag(c).since }
         if (!enabled || key() == null || c.remote().secureIdent() == 0) {
             if (states[u] != IdentState.VERIFIED) states[u] = IdentState.NOT_SUPPORTED
             settle(c)
@@ -137,9 +157,10 @@ class Ed2kIdentity(
         val t = tag(c)
         if (t.verified) return
         t.theirKey = credits.get(u).publicKey
-        val known = t.theirKey.isNotEmpty()
-        t.kept = known
+        // the key of a contact is certain; another one is asked again, the credits may hold anybody's
+        val known = confirmed(u) && keys?.matches(u, t.theirKey) == true
         if (t.since == 0L) t.since = now()
+        t.challengeBefore = t.challengeFor
         t.challengeFor = (random.nextInt().toLong() and 0xFFFFFFFFL).coerceAtLeast(1)
         if (states[u] != IdentState.VERIFIED && states[u] != IdentState.BAD_GUY) states[u] = IdentState.PENDING
         c.send(RawPacket(EMULE, OP_SECIDENTSTATE, le(5) { put((if (known) IS_SIGNATURENEEDED else IS_KEYANDSIGNEEDED).toByte()).putInt(t.challengeFor.toInt()) }))
@@ -175,26 +196,24 @@ class Ed2kIdentity(
         val u = user(c)
         val t = tag(c)
         if (t.verified) return
-        // The first key given for a contact we know elsewhere may be anybody's: good for this
-        // connection only (to sign what it asks), never kept (ED-94).
-        val stranger = credits.get(u).publicKey.isEmpty() && atKnownAddress(c, u) == false
-        if (!stranger && !credits.setKey(u, k)) {
-            states[u] = IdentState.BAD_GUY
-            t.failed = true
-            settle(c)
-            Journal.i(TAG, "${Journal.hidden(c.remoteName() ?: u)} présente une autre clé que celle connue pour son identifiant : crédits refusés")
-            return
-        }
         t.theirKey = k
-        t.kept = !stranger
         if (t.wantSignature) signSoon(c)
-        if (stranger) { t.failed = true; settle(c) }
+        if (!credits.setKey(u, k)) {
+            // the credits may hold the key of somebody who came first under this user hash (ED-94)
+            if (!confirmed(u) && atKnownAddress(c, u) == true) {
+                credits.replaceKey(u, k)
+                states[u] = IdentState.PENDING
+                return
+            }
+            states[u] = IdentState.BAD_GUY
+            Journal.i(TAG, "${Journal.hidden(c.remoteName() ?: u)} présente une autre clé que celle connue pour son identifiant : crédits refusés")
+        }
     }
 
     private fun onSignature(c: PeerConnection, p: ByteArray) {
         if (p.isEmpty() || p.size > 250) return
         val t = tag(c)
-        if (t.challengeFor == 0L || t.verified || !t.kept) return
+        if (t.challengeFor == 0L || t.verified) return
         val len = p[0].toInt() and 0xFF
         val ipKind = when {
             len == p.size - 1 -> 0
@@ -211,11 +230,16 @@ class Ed2kIdentity(
             CIP_REMOTECLIENT -> idBytes(ourId())
             else -> ByteArray(4)
         }
-        val msg = mine.publicKey + le(4) { putInt(t.challengeFor.toInt()) } + if (ipKind != 0) (ip ?: ByteArray(4)) + byteArrayOf(ipKind.toByte()) else ByteArray(0)
-        val ok = RsaKey.verify(theirKey, msg, sig)
-        if (states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
+        fun signed(challenge: Long): Boolean {
+            val msg = mine.publicKey + le(4) { putInt(challenge.toInt()) } + if (ipKind != 0) (ip ?: ByteArray(4)) + byteArrayOf(ipKind.toByte()) else ByteArray(0)
+            return RsaKey.verify(theirKey, msg, sig)
+        }
+        val ok = signed(t.challengeFor) || (t.challengeBefore != 0L && signed(t.challengeBefore))
+        val credited = credits.get(u).publicKey.contentEquals(theirKey)
+        if (credited && states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
         t.verified = ok
         t.failed = !ok
+        if (ok) keys?.proved(u, theirKey)
         settle(c)
         Journal.d(TAG, "Identification sécurisée de ${Journal.hidden(c.remoteName() ?: u)} : ${if (ok) "vérifiée" else "échec"}")
     }
@@ -258,9 +282,12 @@ class Ed2kIdentity(
     override fun onDisconnect(c: PeerConnection) {
         // a message received just before the end is not lost
         (c.extTag as? Tag)?.failed = true
-        settle(c)
-        held.remove(c)
-        c.extTag = null
+        try {
+            settle(c)
+        } finally {
+            held.remove(c)
+            c.extTag = null
+        }
     }
 
     private companion object {
@@ -268,7 +295,7 @@ class Ed2kIdentity(
 
         /** Longest wait for a signature: two round trips and [SIGN_DELAY_MS], with room to spare. */
         const val CHECK_MS = 8_000L
-        const val MAX_WAITING = 100
+        const val MAX_WAITING = 32
         val signer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "emule-signature").apply { isDaemon = true } }
         const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()

@@ -127,6 +127,80 @@ class IdentiteContactTest {
         waitFor("B reçoit", 60_000) { got(b2, "premier message") }
     }
 
+    /** Found in the directory, written to while away, back at another address before we ever met: still reached. */
+    @Test fun aContactThatMovedBeforeTheFirstMeetingIsReached() {
+        val (b, portB) = engine("b", B)
+        val hash = hashOf(b)
+        stop(b)
+        val (a, portA) = engine("a", A)
+        a.community.send(B, portB, "B", "premier message", emptyList(), hash)
+        val (b2, portB2) = engine("b", C)
+        a.community.members = { listOf(DirectoryEntry(hash, "B", C, portB2, fileCount = null, country = null, openList = false, firewalled = false)) }
+        b2.community.send(A, portA, "A", "bonjour", emptyList())
+        waitFor("B reçoit", 60_000) { got(b2, "premier message") }
+    }
+
+    /** Somebody took the user hash of B before we knew B: its key gives it nothing, and B is welcome. */
+    @Test fun aKeyGivenBeforeTheContactWasOneIsNoProof() {
+        val (b, portB) = engine("b", B)
+        val hash = hashOf(b)
+        stop(b)
+        val (a, portA) = engine("a", A)
+        thief("c", hash) {
+            it.community.send(A, portA, "A", "c'est moi", emptyList())
+            waitFor("A garde sa clé") { a.identity.state(hash) == IdentState.VERIFIED }
+        }
+        a.community.forget(hash)
+        a.community.addFriend("B", B, portB, hash)
+        a.community.send(B, portB, "B", "pour B seulement", emptyList(), hash)
+        thief("c", hash) { getsNothing(a, portA, it, "pour B seulement") }
+        val (b2, _) = engine("b", B)
+        b2.community.send(A, portA, "A", "bonjour", emptyList())
+        waitFor("B reçoit", 60_000) { got(b2, "pour B seulement") }
+    }
+
+    /** What waits for the check is read later: a packet that cannot be read stops neither the others nor the engine. */
+    @Test fun anUnreadableWaitingPacketStopsNothing() {
+        var t = 1_000L
+        val key = RsaKey.generate()
+        val identity = Ed2kIdentity({ key }, Credits(File(root, "clients.met")), { 0 }, { t })
+        val session = org.dkf.jed2k.Session(org.dkf.jed2k.Settings())
+        session.javaClass.getDeclaredField("selector").apply { isAccessible = true }.set(session, java.nio.channels.Selector.open())
+        val c = org.dkf.jed2k.PeerConnection.make(session, org.dkf.jed2k.protocol.Endpoint.fromString("10.77.0.9", 4662), null, null)
+        val misc = c.remote().javaClass.getField("misc1").get(c.remote())
+        misc.javaClass.getMethod("assign", Int::class.java).apply { isAccessible = true }.invoke(misc, 3 shl 16)
+        identity.onHelloDone(c)
+        val read = mutableListOf<Int>()
+        identity.whenSettled(c) { throw java.nio.BufferUnderflowException() }
+        identity.whenSettled(c) { read += 1 }
+        identity.tick()
+        assertTrue("la vérification est en cours", read.isEmpty())
+        t += 60_000
+        identity.tick()
+        assertEquals(listOf(1), read)
+        t = 1_000
+        identity.whenSettled(c) { throw java.nio.BufferUnderflowException() }
+        identity.whenSettled(c) { read += 2 }
+        identity.onDisconnect(c)
+        assertEquals(listOf(1, 2), read)
+        assertNull(c.extTag)
+    }
+
+    @Test fun theKeysOfOurContacts() {
+        val f = File(root, "cles.tsv")
+        val k = ContactKeys(f)
+        k.proved("b", byteArrayOf(1))
+        k.heard("b")
+        assertFalse("la personne n'a pas eu de réponse", k.has("b"))
+        k.answered("b")
+        assertTrue(ContactKeys(f).matches("b", byteArrayOf(1)))
+        k.proved("b", byteArrayOf(2))
+        k.heard("b")
+        assertTrue("une autre clé ne remplace rien", k.matches("b", byteArrayOf(1)))
+        k.vouch("b")
+        assertTrue("sauf si l'utilisateur le décide", ContactKeys(f).matches("b", byteArrayOf(2)))
+    }
+
     @Test fun aFileForFriendsGoesToFriendsOnly() {
         val (a, portA) = engine("a", A)
         val (b, _) = engine("b", B)

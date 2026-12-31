@@ -109,6 +109,7 @@ class ReportScrubberTest {
             assertFalse(out, out.contains("privées", ignoreCase = true) || out.contains("100123") || out.contains("moi"))
         }
         assertEquals("Réglages: telegramChat=[modifié], port=3", s.scrub(lines.last()))
+        assertEquals("Réglages: (répété 2 fois en 3 s) ircNick=[modifié], port=3", s.scrub("""Réglages: (répété 2 fois en 3 s) ircNick="Prive Nom", port=3"""))
         // a text cut before its closing quote
         assertFalse(s.scrub("""Réglages: emule.bio="bbb, emule.nick="Prive Nom", port=3""").contains("Prive"))
         // what the app writes now stays as it is

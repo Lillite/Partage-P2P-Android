@@ -183,7 +183,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     chats.firstOrNull { it.key == chatWith }?.let { c ->
         LaunchedEffect(c.key, c.messages.size, held) { if (!held) vm.markRead(c.key) }
         ChatDialog(
-            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
+            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it, c.key) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
             conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
             onExpand = { chatWith = null; vm.openChat(c.key) },
         ) { chatWith = null }
@@ -191,7 +191,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     newChat?.let { f ->
         val existing = chats.firstOrNull { it.key == f.key || (it.host == f.host && it.port == f.port) }
         ChatDialog(
-            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
+            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it, f.userHash) }, onForget = null,
             conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
             onExpand = existing?.let { e -> { newChat = null; vm.openChat(e.key) } },
         ) { newChat = null }

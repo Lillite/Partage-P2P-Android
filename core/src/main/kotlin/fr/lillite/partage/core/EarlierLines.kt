@@ -11,12 +11,18 @@ internal object EarlierLines {
 
     /** One line: its category, « : », its message; or a message alone. */
     private fun line(l: String, hide: (String) -> String): String {
+        // « (répété 3 fois en 4 s) » comes before the message: read without it
+        val again = REPEATED.find(l) ?: return plainLine(l, hide)
+        val before = l.substring(0, again.range.first)
+        if (before.isNotEmpty() && !before.endsWith(": ")) return plainLine(l, hide)
+        val clean = plainLine(l.removeRange(again.range), hide)
+        return if (clean.startsWith(before)) before + again.value + clean.substring(before.length) else again.value + clean
+    }
+
+    private fun plainLine(l: String, hide: (String) -> String): String {
         val start = l.indexOf(": ").let { if (it < 0) l.length else it + 2 }
-        // « (répété 3 fois en 4 s) » comes before the message
-        val repeated = REPEATED.matchAt(l, start)?.value?.length ?: 0
         val head = l.substring(0, start)
         val setting = head.endsWith("Réglages: ")
-        if (repeated > 0) return head + l.substring(start, start + repeated) + (message(head, l.substring(start + repeated), hide) ?: l.substring(start + repeated))
         val rest = if (setting) SETTING_VALUE.replace(l.substring(start)) { m -> m.groupValues[1] + "[modifié]" } else l.substring(start)
         return message(head, rest, hide)?.let { head + it } ?: message("", head + rest, hide) ?: (head + rest)
     }

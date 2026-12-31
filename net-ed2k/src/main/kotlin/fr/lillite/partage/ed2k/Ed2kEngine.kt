@@ -2521,7 +2521,7 @@ class Ed2kEngine(
      * shared with this contact only, then the message goes through the outbox. In a room
      * ([room] not null) the files are open to the room's members.
      */
-    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null): Long = withContext(Dispatchers.IO) {
+    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null, to: String? = null): Long = withContext(Dispatchers.IO) {
         val atts = files.filter { it.isFile }.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { f ->
             val h = java.nio.channels.FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length()) }
             val md4 = h.md4.joinToString("") { "%02x".format(it) }
@@ -2531,14 +2531,14 @@ class Ed2kEngine(
             val members = directory.members.value.filter { Directory.word(room) in it.rooms }.map { it.userHash }
             atts.forEach { community.privateFiles.allow(it.hash, members) }
         } else {
-            val key = community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
+            val key = to ?: community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
                 ?: community.friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
                 ?: directory.members.value.firstOrNull { it.host == host && it.port == port }?.userHash
             // an unknown user hash: the file stays private until it connects and asks (allowed by address below)
             atts.forEach { community.privateFiles.allow(it.hash, listOfNotNull(key?.takeIf { k -> k.length == 32 })) }
         }
         shared.rescan()
-        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts)
+        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts, to)
     }
 
     /** Fetches an attachment from the one who sent it (it is a source from the start). */
@@ -3916,17 +3916,26 @@ class Ed2kEngine(
 
     /** What is meant for one contact goes to that contact only (ED-94). */
     private fun checkContacts(s: Session) {
+        val keys = ContactKeys(File(dataDir, "cles-contacts.tsv"))
+        if (keys.isNew) keys.adopt(community.contacts.users(), credits)
+        identity.keys = keys
         community.identity = identity
-        identity.atKnownAddress = { c, u ->
-            // a connection handed over by our own links (IPv6, NAT traversal) shows our address, not the client's
-            val a = c.socketAddress()?.address?.takeUnless { it.isLoopbackAddress || it == s.bindAddress }
-            community.contacts.at(u, a?.hostAddress)
+        community.addressOf = { c ->
+            val a = c.socketAddress()
+            val link = links.bridge.linkOf(a)
+            if (link != null) realAddress(link.remote) else a?.address?.takeUnless { it.isLoopbackAddress || it == s.bindAddress }
         }
+        identity.atKnownAddress = { c, u -> community.contacts.at(u, community.addressOf(c)?.hostAddress) }
         val gate = community.uploadGate()
         uploads.gate = gate
         uploads.tick = identity::tick
         aich.mayGet = { c, md4 -> gate.access(c, md4) == true }
     }
+
+    /** "1.2.3.4:4662" or "[2001:db8::1]:4662", as our links say it; never a name to look up. */
+    private fun realAddress(remote: String): InetAddress? =
+        remote.substringBeforeLast(':').trim('[', ']').takeIf { h -> h.isNotEmpty() && (':' in h || h.all { it.isDigit() || it == '.' }) }
+            ?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
 
     private fun userHash(): Hash {
         cachedHash?.let { return it }
