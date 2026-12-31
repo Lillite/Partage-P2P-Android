@@ -57,6 +57,13 @@ jobs:
           panne='The runner has received a shutdown signal|lost communication with the server|Runner .* did not respond|No space left on device|Could not resolve host|Connection reset by peer|Connection timed out|Received status code 429|status code 5[0-9][0-9]|Could not GET .*(429|50[0-9])|Read timed out|Failed to download|unable to access .*github.com|L.émulateur n.est jamais devenu prêt|Timeout waiting for emulator to boot|failed to start the emulator'
           # Signes d'un vrai échec : on ne relance jamais dans ce cas.
           vrai='tests completed, [0-9]+ failed|There were failing tests|Compilation error|e: file://|Analysis failed|Le singe a fait planter|Seulement [0-9]+ tests sur|tests sur l.émulateur sont bloqués|Aucun test n.a tourné|Tests encore en cours après'
+          # Arrêt natif (moteur C++, pont JNI, JVM) : toujours un vrai échec, même si le journal montre
+          # aussi une coupure réseau (fréquente dans les tests pair à pair) ; il est lu avant les pannes.
+          # Messages de la glibc, signaux, codes 134 (SIGABRT) et 139 (SIGSEGV), AddressSanitizer,
+          # plantage de la JVM. « corrupted » seul n'y est pas : les tests BitTorrent l'écrivent pour
+          # une pièce refusée ; seules les formes de la glibc comptent.
+          natif='malloc\(\): |free\(\): |double free|corrupted (size|double-linked|top size|unsorted)|malloc_consolidate|SIGSEGV|SIGABRT|Fatal signal [0-9]+|exit (code|value) 13[49]\b|ERROR: AddressSanitizer|A fatal error has been detected by the Java Runtime|hs_err_pid[0-9]+\.log'
+          vrai="$vrai|$natif"
           # Une exécution périmée n'est jamais relancée : si la PR (ou la branche) a reçu un
           # nouveau commit, l'exécution de ce commit est la seule qui compte, et relancer
           # l'ancienne l'annulerait (même groupe de concurrence). Vu sur la PR 50, 10 déc.
@@ -118,12 +125,15 @@ jobs:
               fi
               echo "Job $job : aucune étape en échec (machine perdue) : panne."
               relancer=1
-            elif grep -Eq "$vrai" <<<"$journal"; then
-              echo "Job $job : vrai échec, pas de relance."
+            # Le journal recopie le script de chaque étape (lignes « ##[group]Run » et lignes en cyan,
+            # ESC[36;1m) : un mot de script (« SIGSEGV » dans un commentaire, « find -name
+            # 'hs_err_pid*.log' ») n'est pas une sortie, il est ôté avant la lecture.
+            elif sortie=$(grep -v -e $'\e\[36;1m' -e '##\[group\]Run ' <<<"$journal" || true); grep -Eq "$vrai" <<<"$sortie"; then
+              echo "Job $job : vrai échec ($(grep -Eo "$vrai" <<<"$sortie" | head -1)), pas de relance."
               relancer=0
               break
-            elif grep -Eq "$panne" <<<"$journal"; then
-              echo "Job $job : panne passagère : $(grep -Eo "$panne" <<<"$journal" | head -1)"
+            elif grep -Eq "$panne" <<<"$sortie"; then
+              echo "Job $job : panne passagère : $(grep -Eo "$panne" <<<"$sortie" | head -1)"
               relancer=1
             else
               echo "Job $job : échec sans signe de panne, pas de relance."
