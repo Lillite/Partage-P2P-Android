@@ -1,0 +1,5 @@
+## 2026-12-31
+# A more comfortable video player
+- The picture follows your finger: while you slide on the video or on the bar, you see the place aimed at straight away. A second finger cancels.
+- The next file is prepared ahead, so it starts without a wait, never in the way of the video playing.
+- "Louder voices" brings dialogue out, and "Skip silences" shortens long silences. Both are off at first: the player's Audio menu, or Settings › Player.

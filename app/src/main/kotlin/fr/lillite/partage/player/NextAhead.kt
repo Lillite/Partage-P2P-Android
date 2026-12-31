@@ -51,21 +51,28 @@ internal class NextAhead(private val app: PartageApp) {
         val time = android.os.SystemClock.elapsedRealtime()
         // the deadlines given once are left to run: giving them again would push them back
         val ask = asked != next.key || time - askedAt > ASK_AGAIN_MS
-        return withContext(Dispatchers.IO) { runCatching {
-            val bt = app.engines.torrent
-            val spare = now == null || !now.downloading || now.torrentId == null ||
-                NextUp.spare(bt.fileAvailability(now.torrentId, now.fileIndex) ?: BooleanArray(0), position, duration)
-            if (!spare) return@runCatching null
-            val saved = if (s.resume) ResumeStore.of(app).get(next.key) else null
-            val share = if (saved != null && saved.durationMs > 0) saved.positionMs.toDouble() / saved.durationMs else 0.0
-            bt.prepareFile(id, next.fileIndex, share, ask)
-        }.getOrNull() }.also {
-            // null: nothing was asked, the current file still needs the network
-            if (ask && it != null) {
-                asked = next.key
-                askedAt = time
-            }
-        } == true
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { if (spare(now, position, duration)) app.engines.torrent.prepareFile(id, next.fileIndex, resumeShare(next, s), ask) else null }.getOrNull()
+        }
+        // null: nothing was asked, the current file still needs the network
+        if (ask && answer != null) {
+            asked = next.key
+            askedAt = time
+        }
+        return answer == true
+    }
+
+    /** LG-32: [now] is all there, or far enough ahead. Not on the main thread. */
+    private fun spare(now: PlayItem?, position: Long, duration: Long): Boolean {
+        val id = now?.torrentId
+        if (id == null || !now.downloading) return true
+        return NextUp.spare(app.engines.torrent.fileAvailability(id, now.fileIndex) ?: BooleanArray(0), position, duration)
+    }
+
+    /** Where [next] resumes, as a share of its length (0: from its start). Not on the main thread. */
+    private fun resumeShare(next: PlayItem, s: PlayerSettings): Double {
+        val saved = if (s.resume) ResumeStore.of(app).get(next.key) else null
+        return if (saved != null && saved.durationMs > 0) saved.positionMs.toDouble() / saved.durationMs else 0.0
     }
 
     private companion object {

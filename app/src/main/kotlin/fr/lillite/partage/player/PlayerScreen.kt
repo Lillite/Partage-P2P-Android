@@ -159,11 +159,11 @@ internal fun PlayerScreen(
         Slices(current, o, scrub.active)
         if (settings.gestures) Gestures(player, settings, o, scrub)
         else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { o.controls = !o.controls }) })
-        val spoken = rememberTouchExploration()
-        LaunchedEffect(o.controls, state.playing, spoken, o.keys, scrub.active) {
-            // AL-6: with a screen reader the controls stay: finding them again takes longer than their few seconds
-            // LG-27: nor under a finger still moving along the bar
-            if (o.controls && state.playing && !spoken && !scrub.active) {
+        // AL-6: with a screen reader the controls stay: finding them again takes longer than their few seconds
+        // LG-27: they stay too under a finger still moving along the bar
+        val held = rememberTouchExploration() || scrub.active
+        LaunchedEffect(o.controls, state.playing, held, o.keys) {
+            if (o.controls && state.playing && !held) {
                 delay(HIDE_MS)
                 o.controls = false
             }
