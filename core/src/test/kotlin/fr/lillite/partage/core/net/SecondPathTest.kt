@@ -163,9 +163,19 @@ class SecondPathTest {
     /** Hardly anybody was reached through the mobile data: nothing is concluded. */
     @Test fun tooFewMobilePeersConcludeNothing() = assertEquals(PathGain.State.Stopped(null, fewMobile = true), measure(1_000_000, 5, peers = 2))
 
+    /** The phone slept: both ends of a minute are read at the same time. */
+    @Test fun aMinuteSleptThroughConcludesNothing() {
+        val g = PathGain()
+        g.start(0)
+        g.step(1_000, 1_000_000, 0, null, 0)
+        g.step(90_000, 90_000_000, 0, null, 0)
+        assertEquals(PathGain.State.Stopped(null), g.state)
+    }
+
     @Test fun eachMinuteCountsDownOnItsOwn() {
         val g = PathGain()
         g.start(0)
+        g.step(16_000, 1, 0, null, 0)
         g.step(20_000, 1, 0, null, 0)
         assertEquals(PathGain.State.Running(false, 40_000), g.state)
         g.step(60_000, 1, 0, null, 0)

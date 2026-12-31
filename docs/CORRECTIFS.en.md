@@ -49,7 +49,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
-| libtorrent 0025-second-path-over-another-network | +520 / −15 | `second_path.cpp`, `torrent.cpp`, `peer_connection.cpp`, `session_impl.cpp`, `settings_pack.cpp`, `session_stats.cpp` | `SecondReseauTest` (VT-T15) |
+| libtorrent 0025-second-path-over-another-network | +545 / −15 | `second_path.cpp`, `torrent.cpp`, `peer_connection.cpp`, `session_impl.cpp`, `settings_pack.cpp`, `session_stats.cpp` | `SecondReseauTest` (VT-T15) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -536,7 +536,7 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   at once, and they may be called again straight away. Two optional fields give the addresses of the device:
   those on the second network, where nobody comes in (the listen port is not announced there either), and those on
   the usual one, whose IPv6 /64 prefix stays local. When every slot is taken, the least useful connections of the
-  usual network give up a few (5% every 10 s, unless hardly anybody answers through the second one).
+  usual network give up a few (5% every 10 s, and only for peers that would take the second one).
   Counted apart: `peer.second_path_*`, `peer.num_second_path_peers`, `peer.num_second_path_connected`.
 - **Check.** `SecondReseauTest`: file received over both ways at once, private torrent, magnet whose files are
   not known yet, chosen interface, anonymous mode, proxy, refusal by the system, peer out of reach, stop, general

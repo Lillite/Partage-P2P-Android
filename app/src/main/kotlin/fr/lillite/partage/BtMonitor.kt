@@ -83,6 +83,8 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         // Volumes from the session totals: a restart of the session starts them again from 0.
         if (lastDown in 0..s.sessionDownload && lastUp in 0..s.sessionUpload) {
             volumes.addBoth(now, s.sessionDownload - lastDown, s.sessionUpload - lastUp, link() == Link.MOBILE, beside.down - besideSeen.down, beside.up - besideSeen.up)
+        } else {
+            volumes.add(now, beside.down - besideSeen.down, beside.up - besideSeen.up, true) // counted across restarts
         }
         besideSeen = beside
         lastDown = s.sessionDownload; lastUp = s.sessionUpload

@@ -115,7 +115,7 @@ class WifiAndMobile(
     fun start(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             settings.map { it.wifiAndMobile }.distinctUntilChanged().collectLatest { on ->
-                step()
+                pilot.switched()
                 while (on) {
                     delay(EVERY_MS)
                     step()

@@ -161,6 +161,7 @@ class TrafficHistoryTest {
         assertEquals(TrafficHistory.Total(6_000, 70), h.total(d, d, link = TrafficHistory.Link.WIFI))
         assertEquals(TrafficHistory.Total(4_000, 30), h.total(d, d, link = TrafficHistory.Link.MOBILE))
         sample(12_000, 110, TrafficHistory.Total(1_050, 40))
+        assertFalse("rien d'écrit : à redonner", h.sample(TrafficHistory.Net.BITTORRENT, 12_000, 110, TrafficHistory.Link.WIFI, d, TrafficHistory.Total(5, 0)))
         assertEquals("en-têtes en plus", TrafficHistory.Total(11_000, 100), h.total(d, d))
     }
 }

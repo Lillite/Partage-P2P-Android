@@ -81,6 +81,11 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
             return
         }
         val ms = (now - (markAt ?: now)).coerceAtLeast(1)
+        // the phone slept through it, or nearly: two readings side by side say nothing
+        if (ms < (phaseMs - settleMs) / 2) {
+            state = State.Stopped(null)
+            return
+        }
         val rate = (total - markTotal) * 1000 / ms
         if (!running.both) {
             wifiRate = rate

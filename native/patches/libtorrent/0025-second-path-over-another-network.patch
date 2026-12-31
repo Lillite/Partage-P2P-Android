@@ -150,7 +150,7 @@ index 0000000..9650673
 +
 +#endif
 diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
-index 52c9d40..b24a3c5 100644
+index 52c9d40..4a69c24 100644
 --- a/include/libtorrent/aux_/session_impl.hpp
 +++ b/include/libtorrent/aux_/session_impl.hpp
 @@ -19,6 +19,7 @@ see LICENSE file.
@@ -178,7 +178,7 @@ index 52c9d40..b24a3c5 100644
  			void update_listen_interfaces();
  			void update_privileged_ports();
  			void update_auto_sequential();
-@@ -1057,6 +1061,13 @@ namespace aux {
+@@ -1057,6 +1061,15 @@ namespace aux {
  			// socket fails.
  			std::vector<std::string> m_outgoing_interfaces;
  
@@ -188,6 +188,8 @@ index 52c9d40..b24a3c5 100644
 +			std::int64_t m_second_path_attempts = 0;
 +			std::int64_t m_second_path_connected = 0;
 +			int m_second_path_room_timer = 0;
++			// the torrent asked first for a slot, another one each time
++			std::size_t m_second_path_room_turn = 0;
 +
  			// since we might be listening on multiple interfaces
  			// we might need more than one listen socket
@@ -216,10 +218,10 @@ index 0b6dfc3..d7e434b 100644
  		virtual std::vector<std::shared_ptr<torrent>> find_collection(
  			std::string const& collection) const = 0;
 diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
-index 69632ae..f06f616 100644
+index 69632ae..b05d3ef 100644
 --- a/include/libtorrent/aux_/torrent.hpp
 +++ b/include/libtorrent/aux_/torrent.hpp
-@@ -717,11 +717,23 @@ namespace libtorrent::aux {
+@@ -717,11 +717,24 @@ namespace libtorrent::aux {
  		bool connect_to_peer(torrent_peer*, bool ignore_limit = false);
  		// connects over TCP to a peer that has just failed to answer over uTP
  		void retry_over_tcp(tcp::endpoint const& ep);
@@ -234,8 +236,9 @@ index 69632ae..f06f616 100644
 +		bool takes_second_path(torrent_peer const& p, tcp::endpoint const& target) const;
 +		void forget_second_path_failures();
 +		// closes up to num of the least useful connections of the default network,
-+		// when this torrent has no slot left for the second path
-+		void make_room_for_second_path(int num, bool session_full);
++		// when this torrent has no slot left for the second path and knows as many
++		// peers that would take it. Returns how many it closed
++		int make_room_for_second_path(int num, bool session_full);
  		// target is the endpoint to connect to, which may differ from the
  		// peer's listen port, e.g. the NAT mapping named by a holepunch
  		// rendezvous
@@ -661,7 +664,7 @@ index 0000000..87bf932
 +	}
 +}
 diff --git a/src/session_impl.cpp b/src/session_impl.cpp
-index ebffc70..f3bef05 100644
+index ebffc70..5b93020 100644
 --- a/src/session_impl.cpp
 +++ b/src/session_impl.cpp
 @@ -3232,6 +3232,19 @@ retry:
@@ -693,7 +696,7 @@ index ebffc70..f3bef05 100644
  		--m_disconnect_time_scaler;
  		if (m_disconnect_time_scaler <= 0)
  		{
-@@ -5479,6 +5494,50 @@ retry:
+@@ -5479,6 +5494,54 @@ retry:
  		return ret_t{std::move(torrent_ptr), params.info_hashes, true};
  	}
  
@@ -735,10 +738,14 @@ index ebffc70..f3bef05 100644
 +		std::int64_t const tried = m_stats_counters[counters::second_path_attempts] - m_second_path_attempts;
 +		std::int64_t const answered = m_stats_counters[counters::second_path_connected] - m_second_path_connected;
 +		if (tried > 50 && answered * 20 < tried) return;
-+		int const room = std::max(1, std::min(m_second_path.max_connections
++		int room = std::max(1, std::min(m_second_path.max_connections
 +			, int(std::int64_t(total) * m_second_path.share / 100)) - taken);
 +		bool const full = total >= m_settings.get_int(settings_pack::connections_limit);
-+		for (auto const& t : m_torrents) t->make_room_for_second_path(room, full);
++		std::size_t const n = std::size_t(std::distance(m_torrents.begin(), m_torrents.end()));
++		if (n == 0) return;
++		std::size_t const first = m_second_path_room_turn++ % n;
++		for (std::size_t i = 0; i < n && room > 0; ++i)
++			room -= (*std::next(m_torrents.begin(), std::ptrdiff_t((first + i) % n)))->make_room_for_second_path(room, full);
 +	}
 +
  	void session_impl::update_outgoing_interfaces()
@@ -787,7 +794,7 @@ index d3e0db4..50c7507 100644
  
  	CONSTEXPR_SETTINGS
 diff --git a/src/torrent.cpp b/src/torrent.cpp
-index e604ed9..1ffcc8b 100644
+index e604ed9..e7be54c 100644
 --- a/src/torrent.cpp
 +++ b/src/torrent.cpp
 @@ -8180,7 +8180,8 @@ namespace {
@@ -819,7 +826,7 @@ index e604ed9..1ffcc8b 100644
  			// don't make a TCP connection if it's disabled
  			if (sm == nullptr && !settings().get_bool(settings_pack::enable_outgoing_tcp))
  			{
-@@ -8331,13 +8337,81 @@ namespace {
+@@ -8331,13 +8337,99 @@ namespace {
  		}
  		}();
  
@@ -872,12 +879,29 @@ index e604ed9..1ffcc8b 100644
 +		for (auto* p : *m_peer_list) p->second_path_failed = false;
 +	}
 +
-+	void torrent::make_room_for_second_path(int num, bool const session_full)
++	int torrent::make_room_for_second_path(int num, bool const session_full)
 +	{
-+		if (!second_path_allowed() || is_paused()) return;
-+		if (!session_full && occupied_slots() < int(m_max_connections)) return;
-+		num = std::min({num, num_connect_candidates(), std::max(num_peers() / 20, 1)});
-+		if (num <= 0) return;
++		if (!second_path_allowed() || is_paused() || !m_peer_list) return 0;
++		if (!session_full && occupied_slots() < int(m_max_connections)) return 0;
++		num = std::min(num, std::max(num_peers() / 20, 1));
++
++		// a slot is worth freeing only for someone who would take the second path:
++		// those who did not answer there would fill it through the default network
++		int waiting = 0;
++		for (auto const* p : *m_peer_list)
++		{
++			if (waiting >= num) break;
++			if (p->connection || p->banned || p->web_seed || !p->connectable) continue;
++#if TORRENT_USE_RTC
++			if (p->is_rtc_addr) continue;
++#endif
++#if TORRENT_USE_I2P
++			if (p->is_i2p_addr) continue;
++#endif
++			if (takes_second_path(*p, p->ip())) ++waiting;
++		}
++		num = waiting;
++		if (num <= 0) return 0;
 +
 +		time_point const now = aux::time_now();
 +		std::vector<peer_connection*> close;
@@ -896,6 +920,7 @@ index e604ed9..1ffcc8b 100644
 +		}
 +		for (auto* p : close)
 +			p->disconnect(errors::optimistic_disconnect, operation_t::bittorrent);
++		return int(close.size());
 +	}
 +
 +	bool torrent::create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket
@@ -903,7 +928,7 @@ index e604ed9..1ffcc8b 100644
  	{
  		peer_id const our_pid = aux::generate_peer_id(settings());
  		peer_connection_args pack{
-@@ -8352,6 +8426,7 @@ namespace {
+@@ -8352,6 +8444,7 @@ namespace {
  			, peerinfo
  			, our_pid
  		};
@@ -911,7 +936,7 @@ index e604ed9..1ffcc8b 100644
  
  		auto c = std::make_shared<bt_peer_connection>(pack);
  
-@@ -9113,10 +9188,8 @@ namespace {
+@@ -9113,10 +9206,8 @@ namespace {
  		update_want_tick();
  	}
  
@@ -923,7 +948,7 @@ index e604ed9..1ffcc8b 100644
  	{
  		// prefer to disconnect peers that are already disconnecting
  		if (lhs->is_disconnecting() != rhs->is_disconnecting())
-@@ -9154,8 +9227,6 @@ namespace {
+@@ -9154,8 +9245,6 @@ namespace {
  		return lhs->last_received() < rhs->last_received();
  	}
  

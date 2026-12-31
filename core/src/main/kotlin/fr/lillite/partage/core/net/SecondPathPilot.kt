@@ -81,6 +81,7 @@ class SecondPathPilot(
     private var network: String? = null
     private var failed = false
     private var used = false
+    private var retryAt = 0L
 
     /**
      * Received and sent by the second network since the app started: never goes back, whatever the
@@ -91,6 +92,7 @@ class SecondPathPilot(
 
     /** A rule that cannot be read is a rule that holds: never the mobile data by mistake. */
     @Synchronized fun step() {
+        if (failed && retryAt > 0 && clock() < retryAt) return
         val broken = runCatching(::decideAndApply).exceptionOrNull()
         if (broken == null) {
             failed = false
@@ -102,6 +104,14 @@ class SecondPathPilot(
         _state.value = _state.value.copy(hold = SecondPathHold.TROUBLE, wifiRate = 0, mobileRate = 0, peers = 0, gain = gain.state)
         if (!failed) trouble(broken)
         failed = true
+        used = false
+        retryAt = clock() + RETRY_MS
+    }
+
+    /** Switched on or off by hand: looked at now, whatever failed before. */
+    @Synchronized fun switched() {
+        retryAt = 0
+        step()
     }
 
     private fun decideAndApply() {
@@ -197,5 +207,8 @@ class SecondPathPilot(
 
     private companion object {
         const val WINDOW = 5
+
+        /** After a failure: the modem is not woken every two seconds for nothing. */
+        const val RETRY_MS = 60_000L
     }
 }

@@ -38,12 +38,25 @@ class VolumeBook(private val days: Int = 90, private val months: Int = 24, priva
 
     /**
      * VT-T15: [down] and [up] in all, [besideDown] and [besideUp] of them by the mobile data beside the
-     * usual network. These have their TCP/IP headers, the totals may not: the usual network never goes below 0.
+     * usual network. These may come a moment after the totals that hold them: what the call before wrote
+     * for the usual network is then taken back from the next ones, and never more than that.
      */
+    @Synchronized
     fun addBoth(now: Long, down: Long, up: Long, mobile: Boolean, besideDown: Long, besideUp: Long) {
-        add(now, down - besideDown.coerceAtLeast(0), up - besideUp.coerceAtLeast(0), mobile)
+        val d = down - besideDown.coerceAtLeast(0) - owedDown
+        val u = up - besideUp.coerceAtLeast(0) - owedUp
+        owedDown = (-d).coerceIn(0, maxOf(lastDown, owedDown))
+        owedUp = (-u).coerceIn(0, maxOf(lastUp, owedUp))
+        lastDown = d.coerceAtLeast(0)
+        lastUp = u.coerceAtLeast(0)
+        add(now, d, u, mobile)
         add(now, besideDown, besideUp, true)
     }
+
+    private var lastDown = 0L
+    private var lastUp = 0L
+    private var owedDown = 0L
+    private var owedUp = 0L
 
     /** « 2026-12-10 » and « 2026-12 » for [now] in the phone's time zone. */
     fun keys(now: Long): Pair<String, String> {

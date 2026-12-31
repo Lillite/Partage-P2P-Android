@@ -324,22 +324,38 @@ class SecondReseauTest {
         val (e, all) = calls(12)
         waitFor("compteurs") { e.secondPathCounts.connected > 0 }
         waitFor("autant que d'appels ouverts") { e.secondPathCounts.peers == all.sumOf { c -> c.open.count { it == MOBILE } } }
+        // full: whoever calls next is neither taken nor turned away
+        val full = ServerSocket(0, 1, InetAddress.getByName("127.1.0.99")).also { toClose += it }
+        repeat(4) {
+            toClose += Socket().apply { runCatching { connect(full.localSocketAddress, 200) } }
+        }
         val none = engine("seul", path = mobile.copy(share = 99))
         val id = runBlocking { none.addTorrentBytes(torrent(300_000)) }
-        none.connectPeer(id, "127.1.0.99", TestPorts.free())
-        waitFor("essayé") { none.secondPathCounts.attempts > 0 }
+        none.connectPeer(id, "127.1.0.99", full.localPort)
+        waitFor("en train d'appeler") { none.insights.counters.value["peer.num_second_path_peers"] == 1L }
         assertEquals(0, none.secondPathCounts.peers)
     }
 
     /** E3: with every place taken, the least useful connections of the usual network make room. */
     @Test fun whenEveryPlaceIsTakenTheSecondNetworkGetsSome() {
         val all = (1..12).map { Callee(it) }
-        val e = engine("appelant", quiet.copy(connectionsPerTorrent = 6))
+        // silent people keep their place: only the engine making room can free one
+        val full = quiet.copy(connectionsPerTorrent = 6, handshakeTimeout = 600)
+        val e = engine("appelant", full)
+        // the same, with a second network none of them can be reached through: nothing to gain, nothing closed
+        val others = (21..32).map { Callee(it) }
+        val none = engine("ailleurs", full, SecondPath("::1", v4 = false))
         runBlocking { e.addTorrentBytes(torrent(300_000, tracker = tracker(all.map { it.peer }))) }
-        waitFor("toutes les places prises") { all.sumOf { it.open.size } >= 6 }
+        runBlocking { none.addTorrentBytes(torrent(300_000, tracker = tracker(others.map { it.peer }))) }
+        waitFor("toutes les places prises") { all.sumOf { it.open.size } >= 6 && others.sumOf { it.open.size } >= 6 }
         assertTrue(all.none { MOBILE in it.open })
+        // more are called than there are places, the last to answer are turned away
+        waitFor("chacun appelé, six gardés") { others.all { it.from.isNotEmpty() } && others.sumOf { it.open.size } == 6 }
+        val kept = others.filter { it.open.isNotEmpty() }
         assertTrue(e.useSecondPath(mobile))
         waitFor("une place pour le second réseau", 60) { all.any { MOBILE in it.open } }
+        Thread.sleep(12_000)
+        assertEquals("personne remplacé", kept, others.filter { it.open.isNotEmpty() })
     }
 
     /** M1: only the connections we make go through it; whoever knocks there is turned away. */

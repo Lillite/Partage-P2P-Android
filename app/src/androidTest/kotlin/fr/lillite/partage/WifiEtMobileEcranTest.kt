@@ -96,6 +96,15 @@ class WifiEtMobileEcranTest {
         assertEquals(12 to 50, reglages.mobileBesideDayGo to reglages.mobileBesideMonthGo)
     }
 
+    /** A limit lowered elsewhere (a rule, a backup) while the page is open: shown, and never put back. */
+    @Test fun uneLimiteChangeeAilleursEstGardee() {
+        montrer(false)
+        compose.runOnIdle { reglages = reglages.copy(mobileBesideDayGo = 2) }
+        compose.onNode(hasTestTag("limite-jour") and hasText("2")).assertExists()
+        montrer(false)
+        assertEquals(2, reglages.mobileBesideDayGo)
+    }
+
     @Test fun lEtatLesDebitsEtLeGain() {
         reglages = UserSettings(wifiAndMobile = true)
         etat = SecondPathState(null, 6_000_000, 9_000_000, 40, used = MobileBudget.State("2026-12-31", 1_200_000_000, "2026-12", 8_000_000_000), gain = PathGain.State.Done(6_100_000, 15_000_000, 9_000_000))

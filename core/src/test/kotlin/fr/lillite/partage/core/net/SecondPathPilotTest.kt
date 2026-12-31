@@ -207,8 +207,16 @@ class SecondPathPilotTest {
         assertFalse(phone.asked)
         assertEquals(listOf("moteur en panne"), troubles)
         engine.broken = false
-        run(1)
+        log.clear()
+        run(50)
+        assertTrue("une minute de calme", log.isEmpty())
+        run(10)
         assertNull(hold)
+        engine.broken = true
+        run(1)
+        facts = facts.copy(on = false)
+        pilot.switched()
+        assertEquals("éteint à la main : dit aussitôt", SecondPathHold.OFF, hold)
     }
 
     /** M11. */

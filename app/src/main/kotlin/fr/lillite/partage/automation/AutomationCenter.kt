@@ -348,8 +348,10 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         val today = LocalDate.now()
         val carried = engines.wifiAndMobile.carried
         val beside = TrafficHistory.Total(carried.down - besideSeen.down, carried.up - besideSeen.up)
-        besideSeen = carried
-        runCatching { engines.torrent.stats.value.let { traffic.sample(TrafficHistory.Net.BITTORRENT, it.allTimeDownload, it.allTimeUpload, link, today, beside) } }
+        runCatching {
+            val s = engines.torrent.stats.value
+            if (traffic.sample(TrafficHistory.Net.BITTORRENT, s.allTimeDownload, s.allTimeUpload, link, today, beside)) besideSeen = carried
+        }
         runCatching { engines.ed2k.stats.snapshot().total.let { traffic.sample(TrafficHistory.Net.ED2K, it.downloaded, it.uploaded, link, today) } }
     }
 

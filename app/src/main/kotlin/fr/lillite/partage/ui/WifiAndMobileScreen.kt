@@ -104,11 +104,17 @@ private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bo
 @Composable
 private fun LimitField(label: String, value: Int, tag: String, modifier: Modifier, set: (Int) -> Unit) {
     var text by rememberSaveable { mutableStateOf(value.toString()) }
+    // only what was typed here is written: the limit may change elsewhere (a rule, a restored backup) meanwhile
+    var edited by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keep = {
         val typed = text.toIntOrNull()
-        if (typed != null && typed != value) set(typed)
+        if (edited && typed != null) {
+            edited = false
+            if (typed != value) set(typed)
+        }
     }
+    LaunchedEffect(value) { if (!edited) text = value.toString() }
     val last by rememberUpdatedState(keep)
     LaunchedEffect(text) {
         delay(PAUSE_MS)
@@ -117,11 +123,17 @@ private fun LimitField(label: String, value: Int, tag: String, modifier: Modifie
     DisposableEffect(Unit) { onDispose { last() } }
     OutlinedTextField(
         text,
-        { typed -> text = typed.filter { it.isDigit() }.take(MAX_DIGITS) },
+        { typed ->
+            text = typed.filter { it.isDigit() }.take(MAX_DIGITS)
+            edited = true
+        },
         modifier.testTag(tag).onFocusChanged {
             if (!it.isFocused) {
                 keep()
-                if (text.isEmpty()) text = value.toString()
+                if (text.isEmpty()) {
+                    text = value.toString()
+                    edited = false
+                }
             }
         },
         label = { Text(label) },

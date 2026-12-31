@@ -38,18 +38,19 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
 
     /**
      * The engine of [net] now counts [down]/[up] bytes since it ever started. [beside]: what of it went
-     * by the mobile network used beside the Wi-Fi since the reading before (VT-T15).
+     * by the mobile network used beside the Wi-Fi since the reading before (VT-T15). False: nothing was
+     * written, [beside] is still to be given.
      */
-    @Synchronized fun sample(net: Net, down: Long, up: Long, link: Link, today: LocalDate, beside: Total = Total()) {
+    @Synchronized fun sample(net: Net, down: Long, up: Long, link: Link, today: LocalDate, beside: Total = Total()): Boolean {
         val before = last[net]
         last[net] = down to up
         // No baseline yet, or an engine not started (its totals read 0 until it loads them), or a
         // total that went back (engine reset): this reading only becomes the new starting point.
         // Otherwise the whole lifetime total would land on today.
-        if (before == null || (before.first == 0L && before.second == 0L) || down < before.first || up < before.second) return
+        if (before == null || (before.first == 0L && before.second == 0L) || down < before.first || up < before.second) return false
         val dd = down - before.first
         val du = up - before.second
-        if (dd == 0L && du == 0L) return
+        if (dd == 0L && du == 0L) return false
         // headers are in [beside], not always in the engine's totals: never more than what went through
         val md = beside.down.coerceIn(0, dd)
         val mu = beside.up.coerceIn(0, du)
@@ -57,6 +58,7 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
         add(today, net, Link.MOBILE, md, mu)
         val oldest = today.minusDays(keepDays.toLong())
         if (days.size > 8 * keepDays) days.keys.removeIf { it.first.isBefore(oldest) }
+        return true
     }
 
     @Synchronized fun all(): List<Day> = days.map { (k, v) -> Day(k.first, k.second, k.third, v[0], v[1]) }.sortedBy { it.date }
