@@ -7,3 +7,5 @@
 - Le fichier de diagnostic nettoyé et les rapports de plantage partagés passent par un nettoyage plus complet
 - Passage vers un autre téléphone : le code reste affiché quand l'écran tourne, et un échec est dit sur les deux appareils
 - Créer un torrent d'un dossier de dizaines de milliers de fichiers ne ferme plus l'appli
+- eMule vérifie mieux l'identité des contacts avant les échanges qui leur sont réservés
+- La dernière sauvegarde planifiée complète est toujours gardée, même si les suivantes sont incomplètes

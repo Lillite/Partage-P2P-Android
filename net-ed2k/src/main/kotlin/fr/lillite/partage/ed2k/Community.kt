@@ -241,6 +241,29 @@ class Community(
     val privateFiles = PrivateFiles(File(dataDir, "fichiers-prives.tsv"))
 
     private val outbox = Outbox(File(dataDir, "envois.tsv"), now)
+
+    /** The check of who the other side really is, set by the engine (ED-94). */
+    @Volatile var identity: Ed2kIdentity? = null
+    /** Where we know each contact (ED-94). */
+    val contacts = KnownContacts({ _friends.value }, { _chats.value }, { outbox.all() }, { members() }, { u -> privateFiles.names(u) })
+
+    private fun settled(c: PeerConnection, action: () -> Unit) = identity?.whenSettled(c, action) ?: action()
+    private fun proven(c: PeerConnection): Boolean? = identity.let { if (it == null) true else it.proven(c) }
+    private fun doubtful(c: PeerConnection): Boolean = identity?.doubtful(c) == true
+
+    /** Who may get our files with a limited audience, for the uploads (ED-94). */
+    fun uploadGate() = UploadGate(
+        access = { c, md4 ->
+            when {
+                !privateFiles.isPrivate(md4) -> true
+                !privateFiles.mayGet(md4, user(c), ::isFriend) -> false
+                else -> proven(c)
+            }
+        },
+        byUser = { u, md4 -> privateFiles.mayGet(md4, u, ::isFriend) },
+        restricted = privateFiles::isPrivate,
+        later = { c, again -> settled(c) { if (!c.isClosed) again() } },
+    )
     private val learner = SpamLearner(File(dataDir, "filtre-appris.tsv"))
     private val waves = SpamTraps.Waves(now)
 
@@ -374,19 +397,33 @@ class Community(
     override fun onHelloDone(c: PeerConnection) {
         val u = user(c)
         if (Ed2kLinks.isPartage(c)) partageUsers.add(u)
-        seen(c)
         val ip = c.socketAddress()?.address?.hostAddress
         // what we wanted to tell this client once connected
         val key = "${ip ?: return}:${c.getEndpoint().port}"
         // Partage-only frames (chat, receipts) never reach a plain eMule, whatever a directory entry claimed;
         // what waited for this user hash goes too, each packet once (VF-11)
         flushPending(c, key, u)
-        // messages waiting for it: by address, and by user hash wherever it connects from now
-        val ids = pendingIds.remove(key).orEmpty() + outbox.of(u).map { it.id }
-        ids.forEach { id -> outbox.all().firstOrNull { it.id == id }?.let { deliver(c, it) } }
-        // read receipts we owe it
-        if (partage(c)) owedReads(u).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
+        settled(c) { if (!c.isClosed) deliverWaiting(c, key) }
     }
+
+    /**
+     * Messages waiting for this client: by address, and by user hash wherever it connects from
+     * now, once it has proven it is that user (ED-94).
+     */
+    private fun deliverWaiting(c: PeerConnection, key: String) {
+        val u = user(c)
+        seen(c)
+        val proven = proven(c) == true
+        val ids = pendingIds.remove(key).orEmpty() + if (proven) outbox.of(u).map { it.id } else emptyList()
+        ids.forEach { id -> outbox.all().firstOrNull { it.id == id && mayDeliver(c, it) }?.let { deliver(c, it) } }
+        // read receipts we owe it
+        if (proven && partage(c)) owedReads(u).takeIf { it.isNotEmpty() }?.let { c.send(chat(ChatCodec.receipt(ChatCodec.KIND_READ, it))) }
+    }
+
+    /** A message for a user goes to that user only; one written to an address, to who answers there. */
+    private fun mayDeliver(c: PeerConnection, i: Outbox.Item): Boolean =
+        if (isUserHash(i.contact)) i.contact == user(c) && proven(c) == true
+        else contacts.same(i.host, c.socketAddress()?.address?.hostAddress)
 
     /** Sends what waited for this client, by address and by user hash, each packet once (VF-11). */
     private fun flushPending(c: PeerConnection, key: String, u: String) {
@@ -410,6 +447,7 @@ class Community(
 
     /** A friend shows up: learn its user hash and nickname. */
     private fun seen(c: PeerConnection) {
+        if (doubtful(c)) return
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress
         val port = c.remotePoint().port
@@ -423,21 +461,28 @@ class Community(
             }
         }
         // a contact we write to may have moved: later tries go to where it is now
-        if (ip != null) outbox.readdress(u, ip, port)
+        if (ip != null && proven(c) == true) moved(u, ip, port)
+    }
+
+    /** [u] is now at this address: what waits for it, and its conversation, follow. */
+    private fun moved(u: String, ip: String, port: Int) {
+        outbox.readdress(u, ip, port)
+        if (_chats.value.none { it.key == u && (it.host != ip || it.port != port) }) return
+        _chats.update { l -> l.map { if (it.key == u) it.copy(host = ip, port = port) else it } }
     }
 
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) {
         runCatching {
             if (protocol == EDONKEY && (opcode == OP_MESSAGE || opcode == OP_ASKSHAREDFILES)) seen(c)
             when {
-                protocol == EDONKEY && opcode == OP_MESSAGE -> onChat(c, payload)
-                protocol == EDONKEY && opcode == OP_ASKSHAREDFILES -> answerShared(c)
+                protocol == EDONKEY && opcode == OP_MESSAGE -> settled(c) { onChat(c, payload) }
+                protocol == EDONKEY && opcode == OP_ASKSHAREDFILES -> settled(c) { if (!c.isClosed) answerShared(c) }
                 protocol == EDONKEY && opcode == OP_ASKSHAREDFILESANSWER -> onSharedList(c, payload)
                 protocol == EDONKEY && opcode == OP_ASKSHAREDDENIEDANS -> onSharedDenied(c)
                 protocol == EMULE && opcode == OP_FILEDESC -> onComment(c, payload)
                 protocol == EMULE && opcode == OP_CHATCAPTCHAREQ -> onCaptchaRequest(c, payload)
                 protocol == EMULE && opcode == OP_CHATCAPTCHARES -> onCaptchaResult(c, payload)
-                protocol == EMULE && opcode == OP_PPCHAT -> if (partage(c)) onPartageChat(c, payload)
+                protocol == EMULE && opcode == OP_PPCHAT -> if (partage(c)) settled(c) { onPartageChat(c, payload) }
             }
         }.onFailure { Journal.debug(TAG) { "Paquet communautaire illisible (${opcode.toInt() and 0xFF}) : ${it.message}" } }
     }
@@ -474,7 +519,9 @@ class Community(
         val cfg = config
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress ?: "?"
-        val friend = friendOf(u, ip, c.remotePoint().port)
+        // somebody who only names a friend, or a person we answered, is a stranger (ED-94)
+        val doubtful = doubtful(c)
+        val friend = friendOf(u, ip, c.remotePoint().port).takeUnless { doubtful }
         // A directory member may write to the other members: that is what the directory is for.
         val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: friend?.name ?: ip
@@ -484,17 +531,19 @@ class Community(
         val shown = raw + attachmentNote(attachments)
         // Blocked comes first: even a trusted sender or a friend, since the user chose it.
         if (u in _blocked.value || "$ip:$port" in _blocked.value) { hold(u, name, ip, port, shown, REASON_BLOCKED); return }
-        val trust = u in trusted
+        val trust = u in trusted && !doubtful
         if (!cfg.messages) { hold(u, name, ip, port, shown, "Messages coupés dans les réglages"); return }
         if (cfg.friendsOnly && friend == null && !member && !trust) { hold(u, name, ip, port, shown, "Pas un ami (réglage « amis seulement »)"); return }
-        val known = _chats.value.firstOrNull { it.key == u }
+        val known = _chats.value.firstOrNull { it.key == u }.takeUnless { doubtful }
         var text = raw
         var mid = id; var at = sentAt; var atts = attachments
-        if (friend == null && !trust && cfg.captcha && u !in passed && known?.messages?.none { !it.incoming } != false) {
+        val answered = known?.messages?.any { !it.incoming } == true || (u in passed && !doubtful)
+        val stranger = friend == null && !trust
+        if (stranger && cfg.captcha && !answered) {
             val got = captchaGate(c, u, text, name, ip, port, id, sentAt, attachments) ?: return
             text = got.held; mid = got.id; at = got.sentAt; atts = got.attachments
         }
-        if (friend == null && !trust) {
+        if (stranger) {
             val reason = filterReason(u, name, text, known, cfg)
             if (reason != null) {
                 hold(u, name, ip, port, text + attachmentNote(atts), reason)
@@ -507,7 +556,8 @@ class Community(
         _chats.update { l ->
             val old = l.firstOrNull { it.key == u }
             val next = (old ?: Conversation(u, name, ip, port)).let {
-                it.copy(name = name, host = ip, port = port, partage = it.partage || partage(c), messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1)
+                val moved = if (doubtful && old != null) it else it.copy(name = name, host = ip, port = port)
+                moved.copy(partage = it.partage || partage(c), messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1)
             }
             conv = next
             listOf(next) + l.filterNot { it.key == u }
@@ -515,7 +565,7 @@ class Community(
         saveChats()
         conv?.let { cv ->
             onMessage(cv, text.ifEmpty { atts.joinToString { it.name } })
-            atts.forEach { a -> onAttachment(cv, a, cfg.autoAttachments && (friend != null || trust)) }
+            atts.forEach { a -> onAttachment(cv, a, cfg.autoAttachments && (friend != null || trust) && proven(c) == true) }
             answerAway(cv, friend != null || trust)
         }
     }
@@ -689,10 +739,11 @@ class Community(
         val s = session() ?: return
         val addr = runCatching { InetSocketAddress(i.host, i.port) }.getOrNull() ?: return
         val ip = addr.address?.hostAddress ?: return
+        contacts.remember(i.host, addr.address)
         s.post {
             val point = Endpoint.fromInet(addr)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
-            if (live != null) { deliver(live, i); return@post }
+            if (live != null) { settled(live) { if (!live.isClosed && mayDeliver(live, i)) deliver(live, i) }; return@post }
             pendingIds.getOrPut("$ip:${i.port}") { HashSet() }.add(i.id)
             if (pendingIds.size > 200) pendingIds.remove(pendingIds.keys.first())
             s.connectForUpload(point)
@@ -980,6 +1031,7 @@ class Community(
         val s = session() ?: return
         val addr = InetSocketAddress(host, port)
         if (addr.address == null) return
+        contacts.remember(host, addr.address)
         s.post {
             val point = Endpoint.fromInet(addr)
             if (s.findPeerConnection(point)?.isClosed == false) return@post
@@ -1380,7 +1432,7 @@ class Community(
     private fun answerShared(c: PeerConnection) {
         val u = user(c)
         val ip = c.socketAddress()?.address?.hostAddress
-        val friend = friendOf(u, ip, c.remotePoint().port) != null
+        val friend = friendOf(u, ip, c.remotePoint().port) != null && proven(c) == true
         val allowed = when (config.showShared) {
             2 -> true
             1 -> friend
@@ -1388,7 +1440,8 @@ class Community(
         } || (config.directoryOpen && Ed2kLinks.isPartage(c))
         if (!allowed) { c.send(RawPacket(EDONKEY, OP_ASKSHAREDDENIEDANS, ByteArray(0))); return }
         // files for some people only are listed to them alone (CF-25, attachments)
-        val files = shared().filter { privateFiles.mayGet(it.known.md4Hex, u) { h -> isFriend(h) } }.take(MAX_LISTED)
+        val gate = uploadGate()
+        val files = shared().filter { gate.access(c, it.known.md4Hex) == true }.take(MAX_LISTED)
         val parts = files.map { listEntry(it) }
         val fit = fitList(parts)
         if (fit.size < parts.size) Journal.w(TAG, "Liste limitée à ${fit.size} fichier(s) sur ${parts.size} : au-delà, eMule refuserait le paquet")
@@ -1436,6 +1489,7 @@ class Community(
         val s = session() ?: error("eMule n'est pas démarré")
         val addr = InetSocketAddress(host, port)
         val ip = addr.address?.hostAddress ?: error("Adresse introuvable : $host")
+        contacts.remember(host, addr.address)
         s.post {
             val point = Endpoint.fromInet(addr)
             // already talking to it: send now (a second connection would not be opened)

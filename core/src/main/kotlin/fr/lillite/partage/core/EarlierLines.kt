@@ -12,8 +12,11 @@ internal object EarlierLines {
     /** One line: its category, « : », its message; or a message alone. */
     private fun line(l: String, hide: (String) -> String): String {
         val start = l.indexOf(": ").let { if (it < 0) l.length else it + 2 }
+        // « (répété 3 fois en 4 s) » comes before the message
+        val repeated = REPEATED.matchAt(l, start)?.value?.length ?: 0
         val head = l.substring(0, start)
         val setting = head.endsWith("Réglages: ")
+        if (repeated > 0) return head + l.substring(start, start + repeated) + (message(head, l.substring(start + repeated), hide) ?: l.substring(start + repeated))
         val rest = if (setting) SETTING_VALUE.replace(l.substring(start)) { m -> m.groupValues[1] + "[modifié]" } else l.substring(start)
         return message(head, rest, hide)?.let { head + it } ?: message("", head + rest, hide) ?: (head + rest)
     }
@@ -24,7 +27,7 @@ internal object EarlierLines {
         val from = if (lead == 0 && !isAllName(head, m)) -1 else lead
         // a name written as one today
         if (from >= 0) return if (from >= m.length || m.startsWith("« ", from)) m else m.substring(0, from) + hide(m.substring(from))
-        val end = TAILS.firstNotNullOfOrNull { t -> t.findIn(m) } ?: return null
+        val end = (if (head.endsWith("BitTorrent: ")) TAILS + ENGINE_TAILS else TAILS).firstNotNullOfOrNull { t -> t.findIn(m) } ?: return null
         val name = m.substring(0, end)
         return if (head.isEmpty() || name.startsWith("« ")) null else hide(name) + m.substring(end)
     }
@@ -47,8 +50,11 @@ internal object EarlierLines {
 
     private val TAILS = listOf(
         " ressemble à un leecher", " démarrera ", " a changé depuis son hachage", " présente une autre clé que", " s'est déconnecté pendant son slot", " coupé en plein téléchargement",
-        ": performance warning", " checked", " paused", " resumed", " moved storage", " url seed",
     ).map { Words(it, after = false) }
+
+    /** What libtorrent says of a torrent: elsewhere, these words may be those of an exception. */
+    private val ENGINE_TAILS = listOf(": performance warning", ": file ", " checked", " paused", " resumed", " moved storage", " url seed").map { Words(it, after = false) }
+    private val REPEATED = Regex("""\(répété \d+ fois en \d+ s\) """)
 
     private val leads = listOf(
         "Dossier surveillé : ", "Copié dans le dossier choisi : ", "Copie de ", "Ouverture de ", "(?:Copié|Déplacé) et partagé : ", "Nom nettoyé : ", "(?:Torrent rangé|Rangé) dans ",

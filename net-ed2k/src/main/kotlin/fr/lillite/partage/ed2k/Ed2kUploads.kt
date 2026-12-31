@@ -300,13 +300,17 @@ class Ed2kUploads(
         }
     }
 
+    private fun noFile(c: PeerConnection, hash: Hash) = c.send(packet(EDONKEY, OP_FILEREQANSNOFIL, hash.getValue()))
+
     override fun onFileRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
-        val name = nameBody(c, f, hash as? FileRequest)
-        c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, hashBytes(f) + name))
-        afterName(c, f)
-        return true
+        val f = served(s, hash) ?: return false
+        return gate.check(c, f.hex, { if (!onFileRequest(c, hash)) noFile(c, hash) }) {
+            val name = nameBody(c, f, hash as? FileRequest)
+            c.send(packet(EDONKEY, OP_REQFILENAMEANSWER, hashBytes(f) + name))
+            afterName(c, f)
+            true
+        }
     }
 
     /**
@@ -337,10 +341,12 @@ class Ed2kUploads(
 
     override fun onFileStatusRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
-        c.send(packet(EDONKEY, OP_FILESTATUS, hashBytes(f) + statusBody(c, f)))
-        afterStatus(c, f)
-        return true
+        val f = served(s, hash) ?: return false
+        return gate.check(c, f.hex, { if (!onFileStatusRequest(c, hash)) noFile(c, hash) }) {
+            c.send(packet(EDONKEY, OP_FILESTATUS, hashBytes(f) + statusBody(c, f)))
+            afterStatus(c, f)
+            true
+        }
     }
 
     /** What OP_FILESTATUS says after the hash: eMule's part count (0 = complete) and the bits of the parts we show. */
@@ -378,8 +384,7 @@ class Ed2kUploads(
         val s = sessionOf(c) ?: return null
         return served(s, id.md4)?.takeIf { f ->
             val ours = identOf(f)
-            mayGet(user(c), f.hex) &&
-                (f.have == null || f.size > Ed2kHasher.PART_SIZE) &&
+            (f.have == null || f.size > Ed2kHasher.PART_SIZE) &&
                 id.matchesRelaxed(ours.md4, ours.size, ours.aich) &&
                 (f.size <= OLD_MAX_FILE_SIZE || c.remote().supportsLargeFiles())
         }
@@ -387,6 +392,10 @@ class Ed2kUploads(
 
     override fun onMultiPacketExt2(c: PeerConnection, m: MultiPacketExt2): Boolean {
         val f = servedFor(c, m.id) ?: return false
+        return gate.check(c, f.hex, { if (!onMultiPacketExt2(c, m)) noFile(c, m.id.md4) }) { answerMultiPacket(c, m, f) }
+    }
+
+    private fun answerMultiPacket(c: PeerConnection, m: MultiPacketExt2, f: Served): Boolean {
         val r = m.nameRequest
         // eMule's ProcessExtendedInfo: a part count other than ours is another file
         if (r?.parts != null && r.parts.size != partCount(f.size)) return false
@@ -402,13 +411,15 @@ class Ed2kUploads(
 
     override fun onHashSetRequest2(c: PeerConnection, r: HashSetRequest2): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, r.id.md4)?.takeIf { mayGet(user(c), it.hex) && r.options and (HashSetRequest2.MD4 or HashSetRequest2.AICH) != 0 } ?: return false
+        val f = served(s, r.id.md4)?.takeIf { r.options and (HashSetRequest2.MD4 or HashSetRequest2.AICH) != 0 } ?: return false
         val ours = identOf(f)
         if (!r.id.matchesRelaxed(ours.md4, ours.size, ours.aich)) return false
-        val md4 = if (r.options and HashSetRequest2.MD4 != 0) md4Set(f)?.map { Hash.fromBytes(it) } else null
-        val aich = if (r.options and HashSetRequest2.AICH != 0) aichSet(f) else null
-        c.sendPacket(HashSetAnswer2(ours, f.hash, md4, ours.aich, aich))
-        return true
+        return gate.check(c, f.hex, { onHashSetRequest2(c, r) }) {
+            val md4 = if (r.options and HashSetRequest2.MD4 != 0) md4Set(f)?.map { Hash.fromBytes(it) } else null
+            val aich = if (r.options and HashSetRequest2.AICH != 0) aichSet(f) else null
+            c.sendPacket(HashSetAnswer2(ours, f.hash, md4, ours.aich, aich))
+            true
+        }
     }
 
     /** eMule's MD4 part hashes: size / PART + 1 of them (the last MD4("") for an exact multiple), none below one part. */
@@ -477,17 +488,20 @@ class Ed2kUploads(
 
     override fun onHashSetRequest(c: PeerConnection, hash: Hash): Boolean {
         val s = sessionOf(c) ?: return false
-        val f = served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return false
         // f.parts already has eMule's count, the empty last part included (Session.partialShare)
-        if (f.parts.isEmpty()) return false
-        c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
-        return true
+        val f = served(s, hash)?.takeIf { it.parts.isNotEmpty() } ?: return false
+        return gate.check(c, f.hex, { if (!onHashSetRequest(c, hash)) c.closeUpload() }) {
+            c.send(packet(EDONKEY, OP_HASHSETANSWER, buf(18 + 16 * f.parts.size) { put(hashBytes(f)).putShort(f.parts.size.toShort()); f.parts.forEach { put(it) } }))
+            true
+        }
     }
 
     /** True for a friend with a friend slot: served at once, outside the queue and the slot count. */
     @Volatile var friendSlot: (String) -> Boolean = { false }
-    /** May this client (user hash) get this file (MD4 hex)? Files shared with some people only (CF-25, attachments). */
-    @Volatile var mayGet: (String, String) -> Boolean = { _, _ -> true }
+    /** Files shared with some people only (CF-25, attachments). */
+    @Volatile var gate = UploadGate()
+    /** Called every second on the session thread, before anything else. */
+    @Volatile var tick: () -> Unit = {}
     /** Opens a Partage P2P link (IPv6, NAT traversal) to a low ID client nobody can call back. */
     @Volatile var reachLowId: (user: String, obfuscate: ByteArray?) -> Boolean = { _, _ -> false }
 
@@ -503,10 +517,10 @@ class Ed2kUploads(
         val s = sessionOf(c) ?: return
         if (slots[user(c)] == null && leechCheck(c)) { queue.remove(user(c)); return }
         val hex = hash?.let { hexOf(it) } ?: tag(c).lastFile ?: return
-        val f = served(s, hash ?: Hash.fromString(hex.uppercase()))?.takeIf { mayGet(user(c), it.hex) } ?: run {
-            c.send(org.dkf.jed2k.protocol.RawPacket(EDONKEY, OP_FILEREQANSNOFIL, Hash.fromString(hex.uppercase()).getValue()))
-            return
-        }
+        val wanted = Hash.fromString(hex.uppercase())
+        val access = gate.access(c, hex)
+        if (access == null) { gate.later(c) { onStartUpload(c, wanted) }; return }
+        val f = served(s, wanted)?.takeIf { access } ?: run { noFile(c, wanted); return }
         tag(c).lastFile = f.hex
         val u = user(c)
         val t = now()
@@ -541,7 +555,10 @@ class Ed2kUploads(
      * queued and the queue full: OP_QUEUEFULL; not queued otherwise: no answer (it asks over TCP).
      */
     /** Our downloaders of a complete file (slots and queue), for the source exchange. */
-    override fun sourcesFor(hash: Hash, requester: PeerConnection): List<org.dkf.jed2k.Transfer.SourceRecord> {
+    override fun sourcesFor(hash: Hash, requester: PeerConnection): List<org.dkf.jed2k.Transfer.SourceRecord> =
+        if (gate.access(requester, hexOf(hash)) == true) clientsOf(hash, requester) else emptyList()
+
+    private fun clientsOf(hash: Hash, requester: PeerConnection): List<org.dkf.jed2k.Transfer.SourceRecord> {
         val hex = hexOf(hash)
         val me = user(requester)
         val out = ArrayList<org.dkf.jed2k.Transfer.SourceRecord>()
@@ -573,10 +590,10 @@ class Ed2kUploads(
         if (payload.size < 16) return
         val udp = s.dhtTracker ?: return
         val hash = Hash.fromBytes(payload.copyOf(16))
-        val f = served(s, hash)
-        if (f == null) { udp.sendClientUdp(OP_FILENOTFOUND, hash.getValue(), from); return }
         val ip = Endpoint.fromInet(from).ip
         val w = queue.values.firstOrNull { it.ip == ip && it.udpPort == from.port }
+        val f = served(s, hash)?.takeIf { gate.byUdp(w?.user, w?.file, it.hex) }
+        if (f == null) { udp.sendClientUdp(OP_FILENOTFOUND, hash.getValue(), from); return }
         if (w == null) {
             if (queue.size >= config.maxQueue) udp.sendClientUdp(OP_QUEUEFULL, ByteArray(0), from)
             return
@@ -600,19 +617,31 @@ class Ed2kUploads(
 
     override fun onRequestParts(c: PeerConnection, hash: Hash, begin: LongArray, end: LongArray) {
         val slot = slots[user(c)] ?: return // no slot: eMule ignores such requests
+        gate.check(c, hexOf(hash), { onRequestParts(c, hash, begin, end) }) {
+            requestParts(c, slot, hash, begin, end)
+            true
+        }
+    }
+
+    /** A block of the file that we have, and that this client has not asked for yet. */
+    private fun mayServe(slot: Slot, b: Long, e: Long): Boolean {
+        if (b !in 0 until e || e > slot.file.size || e - b > MAX_REQUEST) return false
+        fun same(r: LongArray) = r[0] == b && r[1] == e
+        return rangeAvailable(slot.file, b, e) && slot.ranges.none(::same) && slot.sentRanges.none(::same)
+    }
+
+    private fun requestParts(c: PeerConnection, slot: Slot, hash: Hash, begin: LongArray, end: LongArray) {
         if (slot.file.hash != hash) {
             val s = sessionOf(c) ?: return
-            switchFile(slot, served(s, hash)?.takeIf { mayGet(user(c), it.hex) } ?: return)
+            switchFile(slot, served(s, hash) ?: return)
         }
         slot.conn = c
         slot.lastData = now()
         Journal.debug(TAG) { "Demande de ${Journal.hidden(slot.name)} : " + begin.indices.joinToString { "${begin[it]}-${end[it]}" } + " · en cours " + slot.ranges.joinToString { "${it[0]}-${it[1]}@${it[2]}" } + " · budget $budget" }
         for (i in begin.indices) {
             val b = begin[i]; val e = end[i]
-            if (e <= b || e > slot.file.size || e - b > MAX_REQUEST) continue
-            if (!rangeAvailable(slot.file, b, e)) continue
-            if (slot.ranges.any { it[0] == b && it[1] == e }) continue
-            if (slot.sentRanges.any { it[0] == b && it[1] == e }) continue
+            if (slot.ranges.size >= MAX_RANGES) break
+            if (!mayServe(slot, b, e)) continue
             slot.ranges.addLast(longArrayOf(b, e, b))
         }
         // Answer right away rather than at the next tick.
@@ -654,6 +683,7 @@ class Ed2kUploads(
     // ---- once a second ----
 
     override fun secondTick(s: Session, sessionTime: Long) {
+        tick()
         // jed2k's session time is monotonic (nanoTime), ours is the wall clock: one clock only.
         val now = now()
         val elapsed = if (lastTick == 0L) 1000 else (now - lastTick).coerceIn(1, 5000)
@@ -663,7 +693,7 @@ class Ed2kUploads(
         if (missed.size > queue.size + slots.size) missed.keys.retainAll { it in queue || it in slots }
         // Slots: session over (one part or an hour), unused grants, idle uploads.
         for (slot in slots.values.toList()) {
-            if (slot.file.entry != null && shared.get(slot.file.hex) == null) {
+            if ((slot.file.entry != null && shared.get(slot.file.hex) == null) || !gate.byUser(slot.user, slot.file.hex)) {
                 Journal.debug(TAG) { "Fin du slot de ${Journal.hidden(slot.name)} : ${Journal.hidden(slot.file.name)} n'est plus partagé" }
                 slots.remove(slot.user)
                 slot.conn?.send(packet(EDONKEY, OP_OUTOFPARTREQS, ByteArray(0)))
@@ -858,7 +888,7 @@ class Ed2kUploads(
 
     /** Gives [w] a slot: accept now if connected, else call it back (high ID only). */
     private fun grant(s: Session, w: Waiting, now: Long): Boolean {
-        val f = served(s, Hash.fromString(w.file.uppercase())) ?: return true // file gone: drop the client
+        val f = served(s, Hash.fromString(w.file.uppercase()))?.takeIf { gate.byUser(w.user, it.hex) } ?: return true // file gone, or no longer for it: drop the client
         val conn = w.conn?.takeIf { !it.isClosed }
         val highId = Ed2kState.isHighId(w.point.ip) && w.point.port != 0
         val key = if (w.user in crypt) runCatching { Hash.fromString(w.user.uppercase()).getValue() }.getOrNull() else null
@@ -1163,6 +1193,8 @@ class Ed2kUploads(
         const val MAX_SHOWN = 500
         /** Downloaders remembered per file for SOTN, and how many it needs before hiding anything. */
         const val MAX_NEEDS = 200
+        /** Blocks one client may have waiting: far more than any asks for, few enough to look through. */
+        const val MAX_RANGES = 100
         const val SOTN_MIN_CLIENTS = 3
 
         /** eMule's part count in a status: size / part + 1 (an empty last part when it divides). */

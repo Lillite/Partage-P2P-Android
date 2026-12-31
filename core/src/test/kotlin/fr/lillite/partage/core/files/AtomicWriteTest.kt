@@ -48,6 +48,21 @@ class AtomicWriteTest {
         assertEquals("avant : fichier coupé à 1000 octets", 1000L, f.length())
     }
 
+    /** PN-31: a file that cannot be replaced is still there afterwards, and so is the new one. */
+    @Test fun aRefusedReplacementLosesNothing() {
+        val folder = File(dir, "dossier").apply { mkdirs() }
+        File(folder, "ancien").writeText("ancien")
+        val new = File(dir, "nouveau").apply { writeText("nouveau") }
+        assertEquals(false, new.takesPlaceOf(folder))
+        assertEquals("ancien", File(folder, "ancien").readText())
+        val old = File(dir, "etat").apply { writeText("ancien") }
+        assertEquals("le nouveau n'existe pas", false, File(dir, "absent").takesPlaceOf(old))
+        assertEquals("ancien", old.readText())
+        assertTrue(new.takesPlaceOf(old))
+        assertEquals("nouveau", old.readText())
+        assertEquals("rien d'autre ne reste", setOf("dossier", "etat"), dir.list()!!.toSet())
+    }
+
     /** A temporary file left by an earlier kill is simply replaced. */
     @Test fun aLeftoverTemporaryFileIsReplaced() {
         val f = File(dir, "etat")

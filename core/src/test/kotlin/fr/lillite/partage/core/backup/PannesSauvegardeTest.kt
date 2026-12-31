@@ -145,6 +145,18 @@ class PannesSauvegardeTest {
         }
     }
 
+    /** PN-31: backups that lack something never push out the last one that has it all. */
+    @Test fun theLastCompleteBackupStays() {
+        val file = File(tmp.root, "complete.json")
+        val folder = Folder(true)
+        fun run(day: Int, complete: Boolean) = ScheduledBackup(folder, BackupStateFile(file)).run(name(day), 2, complete) { it.write(ByteArray(1_000)) }
+        run(1, true)
+        (2..5).forEach { run(it, false) }
+        assertEquals(setOf(name(1), name(4), name(5)), folder.files.keys)
+        run(6, true)
+        assertEquals(setOf(name(5), name(6)), folder.files.keys)
+    }
+
     /** A folder that cannot rename: the name written directly is remembered, and its half file goes next time. */
     @Test fun aFolderThatCannotRenameIsCleanedToo() {
         val state = BackupStateFile(File(tmp.root, "etat.json"))

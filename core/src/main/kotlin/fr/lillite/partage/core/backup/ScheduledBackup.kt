@@ -28,9 +28,13 @@ class ScheduledBackup(
     interface Direct {
         fun get(): String?
         fun set(name: String?)
+
+        /** The newest backup that holds everything (PN-31). */
+        var complete: String?
     }
 
-    fun run(name: String, keep: Int, content: (OutputStream) -> Unit) {
+    /** [complete] false: something could not be taken; the last backup that has it all then stays, whatever [keep] says. */
+    fun run(name: String, keep: Int, complete: Boolean = true, content: (OutputStream) -> Unit) {
         clean()
         val partial = name + PARTIAL
         put(partial, content)
@@ -40,9 +44,10 @@ class ScheduledBackup(
             put(name, content)
             direct.set(null)
         }
+        if (complete) direct.complete = name
         // Only our own files of this form are ever deleted from the folder, and only whole ones count.
         val whole = folder.list().filterValues { it == null || it > BackupArchive.HEADER_BYTES }.keys
-        BackupRotation.toDelete(whole.toList(), keep).filter { it != name }.forEach { old -> runCatching { folder.delete(old) } }
+        BackupRotation.toDelete(whole.toList(), keep).filter { it != name && it != direct.complete }.forEach { old -> runCatching { folder.delete(old) } }
     }
 
     /** What a backup cut by the end of the app left. */

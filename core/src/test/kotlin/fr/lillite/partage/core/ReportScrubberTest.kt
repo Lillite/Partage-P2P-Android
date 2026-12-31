@@ -132,6 +132,8 @@ class ReportScrubberTest {
         ).map { "12-30 10:00:00.000 I [main] eMule: $it" } + listOf(
             "12-30 10:00:00.000 W [lt] BitTorrent disque: X file_open (/a) error: No space", "12-30 10:00:00.000 W [lt] BitTorrent disque: X fast resume rejected. a",
             "12-30 10:00:00.000 D [lt] BitTorrent DHT: X ()[] received DHT peers: 12", "12-30 10:00:00.000 D [lt] libtorrent: HASH_FAILED · X hash for piece 3 failed",
+            "12-30 10:00:00.000 W [main] Fichiers: (répété 3 fois en 4 s) Copie de X impossible : a", "12-30 10:00:00.000 D [lt] BitTorrent: X: file 3 finished downloading",
+            "12-30 10:00:00.000 I [main] Souhaits: Souhait « a » trouvé : « X",
             "12-30 10:00:00.000 D [lt] BitTorrent: X checked", "12-30 10:00:00.000 I [main] Transferts: BitTorrent « Les « X » : nouveau",
             "12-30 10:00:00.000 I [main] eMule: Fichier ajouté : «Tuche» X", "12-30 10:00:00.000 I [main] Transferts: « Tuche » X » : fini",
             "12-30 10:00:00.000 I [main] IRC: Annonces : X", "12-30 10:00:00.000 W [lt] BitTorrent trackers: X (https://t.example/a)[1.2.3.4] refused",
@@ -139,12 +141,12 @@ class ReportScrubberTest {
         )
         for (l in lines) {
             val out = ReportScrubber().scrub(l.replace("X", "Privé d'été 2024.mkv"))
-            assertFalse("$l → $out", out.contains("Privé") || out.contains("été"))
+            assertFalse("$l → $out", out.contains("Privé") || out.contains("d'été"))
             assertTrue(out, out.startsWith("12-30 10:00:00.000 "))
         }
         val s = ReportScrubber()
         listOf("Transferts: 3 en cours", "eMule: Démarrage en 12 ms", "Kad: 12 contacts", "libtorrent: DHT_STATS · 12 nodes", "eMule: Demande de perçage vers le serveur", "BitTorrent: Stockage revenu : 0123456789ab repris",
-            "BitTorrent DHT: 12 nœuds").forEach { assertEquals(it, s.scrub(it)) }
+            "BitTorrent DHT: 12 nœuds", "Caused by: java.lang.IllegalStateException: torrent paused").forEach { assertEquals(it, s.scrub(it)) }
     }
 
     /** A name may hold any mark, even one that looks like a secret. */

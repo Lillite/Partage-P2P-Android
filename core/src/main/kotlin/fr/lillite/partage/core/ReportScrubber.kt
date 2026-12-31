@@ -99,7 +99,7 @@ class ReportScrubber(
             }
         } else {
             // a name cut before its end, or that holds one of the two marks: all there may be of it
-            val last = l.lastIndexOf('»').takeIf { it > first } ?: l.length
+            val last = l.lastIndexOf('»').takeIf { it > l.lastIndexOf('«') } ?: l.length
             l.substring(0, first) + "« " + token("texte", l.substring(first + 1, last).trim()) + " »" + l.substring(minOf(last + 1, l.length))
         }
     }

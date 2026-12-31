@@ -399,7 +399,7 @@ object Backups {
             val password = schedulePassword(context) ?: error(appText(R.string.panne_sauvegarde_mdp))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
             val missing = collect(context, engines, prefs).use { content ->
-                ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep) { out ->
+                ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep, complete = content.missing.isEmpty()) { out ->
                     out.buffered(1 shl 16).let { BackupFile.write(content, password, it) }
                 }
                 content.missing

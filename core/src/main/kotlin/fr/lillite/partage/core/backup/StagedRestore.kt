@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.backup
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.takesPlaceOf
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
@@ -80,10 +81,7 @@ class StagedRestore(
                 val to = target(rel)
                 to.parentFile?.mkdirs()
                 before(to)
-                if (!from.renameTo(to)) {
-                    to.delete()
-                    check(from.renameTo(to)) { "déplacement refusé" }
-                }
+                check(from.takesPlaceOf(to)) { "déplacement refusé" }
             }.onFailure { Journal.w(TAG, "Fichier non remis en place : $rel (${it.message})") }.isFailure
         }
         if (failed.isEmpty()) return

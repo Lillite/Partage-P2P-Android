@@ -103,6 +103,9 @@ class PrivateFiles(private val file: File) {
     fun allowed(md4: String): Set<String>? = map[md4.lowercase()]
     fun all(): Map<String, Set<String>> = HashMap(map)
 
+    /** Is [userHash] named for at least one file? */
+    fun names(userHash: String): Boolean = map.values.any { userHash in it }
+
     /** [md4] goes to [users] too (added to whoever already had it). */
     fun allow(md4: String, users: Collection<String>) {
         val k = md4.lowercase()

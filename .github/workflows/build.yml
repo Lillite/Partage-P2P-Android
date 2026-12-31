@@ -626,6 +626,12 @@ jobs:
           else
             echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
           fi
+          # Une version devenue finale ne change plus. Relancer sa compilation remplacerait les fichiers
+          # essayés par d'autres.
+          if [ "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease 2>/dev/null)" = "false" ]; then
+            echo "::error::La version $tag est déjà publiée comme version finale : ses fichiers ne sont pas remplacés."
+            exit 1
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else

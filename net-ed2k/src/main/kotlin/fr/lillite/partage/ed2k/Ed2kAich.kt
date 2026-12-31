@@ -36,6 +36,8 @@ class Ed2kAich(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ClientExtension {
     @Volatile var enabled = true
+    /** Files shared with some people only are not described to the others (ED-94). */
+    @Volatile var mayGet: (PeerConnection, String) -> Boolean = { _, _ -> true }
     /** Hours a client that sent corrupt data stays banned (0: no ban). */
     @Volatile var corruptBanHours = 3
 
@@ -179,7 +181,7 @@ class Ed2kAich(
     private fun onFileHashRequest(c: PeerConnection, p: ByteArray) {
         if (p.size < 16) return
         val md4 = hexOf(p.copyOfRange(0, 16))
-        val e = shared.get(md4) ?: return
+        val e = shared.get(md4)?.takeIf { mayGet(c, md4) } ?: return
         val root = e.known.aich ?: return
         if (blocksOf(md4, e) == null) return // not ready: eMule does not answer either
         c.send(RawPacket(EMULE, OP_AICHFILEHASHANS, p.copyOfRange(0, 16) + root))
@@ -192,7 +194,7 @@ class Ed2kAich(
         val part = b.short.toInt() and 0xFFFF
         val master = ByteArray(Aich.HASH).also { b.get(it) }
         val md4 = hexOf(md4b)
-        val e = shared.get(md4)
+        val e = shared.get(md4)?.takeIf { mayGet(c, md4) }
         val data = if (e != null && e.known.aich.contentEquals(master)) blocksOf(md4, e)?.let { Aich.recoveryData(e.known.size, it, part) } else null
         if (data != null) {
             answers.incrementAndGet()

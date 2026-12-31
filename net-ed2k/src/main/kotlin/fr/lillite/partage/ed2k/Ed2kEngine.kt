@@ -1290,7 +1290,7 @@ class Ed2kEngine(
         uploads.friendSlot = community::hasFriendSlot
         uploads.aichRoot = aich::verifiedRoot
         uploads.aichParts = aich::partHashesOf
-        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
+        checkContacts(s)
         uploads.onSxAbuse = antiLeech::sxAbuse
         uploads.country = geoIp::country
         antiLeech.myNick = { options.nickname }
@@ -3913,6 +3913,20 @@ class Ed2kEngine(
     val userHashHex: String get() = userHash().getValue().joinToString("") { "%02x".format(it) }
 
     @Volatile private var cachedHash: Hash? = null
+
+    /** What is meant for one contact goes to that contact only (ED-94). */
+    private fun checkContacts(s: Session) {
+        community.identity = identity
+        identity.atKnownAddress = { c, u ->
+            // a connection handed over by our own links (IPv6, NAT traversal) shows our address, not the client's
+            val a = c.socketAddress()?.address?.takeUnless { it.isLoopbackAddress || it == s.bindAddress }
+            community.contacts.at(u, a?.hostAddress)
+        }
+        val gate = community.uploadGate()
+        uploads.gate = gate
+        uploads.tick = identity::tick
+        aich.mayGet = { c, md4 -> gate.access(c, md4) == true }
+    }
 
     private fun userHash(): Hash {
         cachedHash?.let { return it }

@@ -26,6 +26,8 @@ data class BackupState(
     val writing: String? = null,
     /** The last restore goes on at the next start. */
     val waiting: Boolean = false,
+    /** [ScheduledBackup.Direct.complete]. */
+    val complete: String? = null,
 )
 
 class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
@@ -64,6 +66,10 @@ class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
     override fun get(): String? = _state.value.writing
 
     override fun set(name: String?) = change { it.copy(writing = name) }
+
+    override var complete: String?
+        get() = _state.value.complete
+        set(name) = change { it.copy(complete = name) }
 
     companion object {
         /** Less than the time between two tries. */

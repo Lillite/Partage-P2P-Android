@@ -1,6 +1,6 @@
 # Famille ED de docs/ORIGINES.md
 
-Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) ; ED-79 à ED-81, vitesse de réception (26 déc. 2026) ; ED-82, sources gardées (30 déc. 2026) ; ED-83, réglages de connexion (30 déc. 2026) ; ED-84 à ED-89, carnet Kad (31 déc. 2026) ; ED-90, sources gardées d'un lancement à l'autre (31 déc. 2026).
+Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) ; ED-79 à ED-81, vitesse de réception (26 déc. 2026) ; ED-82, sources gardées (30 déc. 2026) ; ED-83, réglages de connexion (30 déc. 2026) ; ED-84 à ED-89, carnet Kad (31 déc. 2026) ; ED-90, sources gardées d'un lancement à l'autre (31 déc. 2026) ; ED-94, identité des contacts (31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -94,6 +94,7 @@ Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (valid
 | ED-88 |Dix contacts Kad vérifiés par minute ; ceux que personne n'a confirmés ne sont pas transmis aux autres | eMule 0.70b, aMule | CRoutingZone::OnSmallTimer, IsIPVerified | — | — | Kad | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 437 (KadTableTest) |
 | ED-89 |Salutations Kad étalées à 50 par seconde, un seul contact par adresse Internet | eMule 0.70b, aMule | KADEMLIA2_HELLO_REQ | — | — | Kad | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 437 (KadTableTest) |
 | ED-90 | Sources qui ont répondu enregistrées pour le lancement suivant : leur date de réponse suivait l'horloge de la machine et non le calendrier, aucune n'était gardée ; une file pleine compte aussi comme une réponse | Nouveau (conçu pour Partage P2P) | eMule | — | — | eD2k | jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 458 (DebitEmuleTest, FullQueueAnswerTest) |
+| ED-94 | Contacts et fichiers à accès limité : l'identité sécurisée d'eMule est vérifiée sur chaque connexion avant tout échange réservé à un contact | eMule (identification sécurisée), étendu pour Partage P2P | eMule | — | — | eD2k | net-ed2k (KnownContacts, UploadGate, Ed2kIdentity) | — | Réimplémentation | Fait, PR 466 (IdentiteContactTest) |
 | ED-NF-01 |Compatibilité avec eMule 0.70b, aMule 3.2, MLDonkey et les mods courants | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-02 |Comportement de bon citoyen du réseau | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |
 | ED-NF-03 |Débits | Exigence non fonctionnelle du cahier eMule | eMule | — | — | — | net-ed2k + jed2k (fork, Apache-2.0) | — | Réimplémentation | Fait, PR 9 (NF-07 à NF-11 cités dans emule-avancement) |

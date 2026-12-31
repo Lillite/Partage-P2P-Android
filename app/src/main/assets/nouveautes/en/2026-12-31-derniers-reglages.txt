@@ -7,3 +7,5 @@
 - The cleaned diagnostic file and the shared crash reports go through a more complete cleaning
 - Moving to another phone: the code stays when the screen turns, and a failure is said on both devices
 - Creating a torrent from a folder of tens of thousands of files no longer closes the app
+- eMule checks the identity of contacts better before exchanges meant for them
+- The last complete scheduled backup is always kept, even when the next ones are incomplete
