@@ -148,9 +148,8 @@ class IdentiteContactTest {
         val (a, portA) = engine("a", A)
         thief("c", hash) {
             it.community.send(A, portA, "A", "c'est moi", emptyList())
-            waitFor("A garde sa clé") { a.identity.state(hash) == IdentState.VERIFIED }
+            waitFor("A garde sa clé") { a.identity.state(hash) == IdentState.VERIFIED && got(a, "c'est moi") }
         }
-        a.community.forget(hash)
         a.community.addFriend("B", B, portB, hash)
         a.community.send(B, portB, "B", "pour B seulement", emptyList(), hash)
         thief("c", hash) { getsNothing(a, portA, it, "pour B seulement") }
@@ -189,16 +188,39 @@ class IdentiteContactTest {
     @Test fun theKeysOfOurContacts() {
         val f = File(root, "cles.tsv")
         val k = ContactKeys(f)
-        k.proved("b", byteArrayOf(1))
-        k.heard("b")
+        k.heard("b", "01")
+        k.heard("b", "02")
         assertFalse("la personne n'a pas eu de réponse", k.has("b"))
+        assertTrue("un second auteur n'est pas le premier", k.differs("b", "02"))
         k.answered("b")
-        assertTrue(ContactKeys(f).matches("b", byteArrayOf(1)))
-        k.proved("b", byteArrayOf(2))
-        k.heard("b")
-        assertTrue("une autre clé ne remplace rien", k.matches("b", byteArrayOf(1)))
-        k.vouch("b")
-        assertTrue("sauf si l'utilisateur le décide", ContactKeys(f).matches("b", byteArrayOf(2)))
+        assertTrue(ContactKeys(f).has("b"))
+        assertFalse(ContactKeys(f).differs("b", "01"))
+        k.forget("b", all = false)
+        assertTrue(k.has("b"))
+        k.confirm("b", "03")
+        assertFalse("l'utilisateur en décide", ContactKeys(f).differs("b", "03"))
+        k.forget("b", all = true)
+        assertFalse(ContactKeys(f).has("b"))
+    }
+
+    /** A signed message held as spam, then somebody else under the same user hash: « not spam » is for the first one. */
+    @Test fun notSpamIsForThePersonWhoWrote() {
+        val (a, portA) = engine("a", A)
+        val (b, _) = engine("b", B)
+        val hash = hashOf(b)
+        b.community.send(A, portA, "A", "regarde https://exemple.example/x", emptyList())
+        waitFor("A retient le message") { a.community.spam.value.any { it.key == hash && it.writerKey.isNotEmpty() } }
+        val key = a.community.spam.value.first().writerKey
+        stop(b)
+        // it connects and signs, without a word
+        thief("c", hash) {
+            it.community.askShared(A, portA, "A")
+            Thread.sleep(5_000)
+        }
+        a.community.notSpam(hash)
+        val keys = a.identity.keys!!
+        assertTrue(keys.has(hash))
+        assertFalse(keys.differs(hash, key))
     }
 
     @Test fun aFileForFriendsGoesToFriendsOnly() {
@@ -240,14 +262,20 @@ class IdentiteContactTest {
         val friend = Friend("B", "10.0.0.2", 4662, "b".repeat(32))
         val named = Friend("D", "maison.example", 4662, "d".repeat(32))
         val k = KnownContacts({ listOf(friend, named) }, { emptyList() }, { emptyList() }, { emptyList() }, { it == "e".repeat(32) })
-        assertEquals(true, k.at("b".repeat(32), "10.0.0.2"))
-        assertEquals(false, k.at("b".repeat(32), "10.0.0.9"))
-        assertEquals(false, k.at("b".repeat(32), null))
-        assertEquals(false, k.at("d".repeat(32), "10.0.0.4"))
+        assertEquals(KnownContacts.Place.CHOSEN, k.at("b".repeat(32), "10.0.0.2"))
+        assertEquals(KnownContacts.Place.ELSEWHERE, k.at("b".repeat(32), "10.0.0.9"))
+        assertEquals(KnownContacts.Place.ELSEWHERE, k.at("b".repeat(32), null))
+        assertEquals(KnownContacts.Place.ELSEWHERE, k.at("d".repeat(32), "10.0.0.4"))
         k.remember("maison.example", InetAddress.getByName("10.0.0.4"))
-        assertEquals(true, k.at("d".repeat(32), "10.0.0.4"))
-        assertEquals("un fichier lui est réservé", false, k.at("e".repeat(32), "10.0.0.5"))
+        assertEquals(KnownContacts.Place.CHOSEN, k.at("d".repeat(32), "10.0.0.4"))
+        assertEquals("un fichier lui est réservé", KnownContacts.Place.ELSEWHERE, k.at("e".repeat(32), "10.0.0.5"))
         assertNull(k.at("f".repeat(32), "10.0.0.5"))
+        // the directory: for a contact never met only, and it is told apart
+        val published = listOf("b", "f").map { DirectoryEntry(it.repeat(32), it, "10.0.0.7", 4662, null, null, openList = false, firewalled = false) }
+        fun known(f: Friend) = KnownContacts({ listOf(f) }, { emptyList() }, { emptyList() }, { published }, { false })
+        assertEquals(KnownContacts.Place.DIRECTORY, known(friend).at("b".repeat(32), "10.0.0.7"))
+        assertEquals(KnownContacts.Place.ELSEWHERE, known(friend.copy(lastSeen = 5)).at("b".repeat(32), "10.0.0.7"))
+        assertNull("un inconnu de l'annuaire reste un inconnu", known(friend).at("f".repeat(32), "10.0.0.7"))
     }
 
     private companion object {

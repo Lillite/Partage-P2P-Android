@@ -86,6 +86,8 @@ data class SpamMessage(
     val time: Long,
     /** Why it was held, shown under the message. */
     val reason: String,
+    /** The key its writer proved to own, empty when none (ED-94). */
+    val writerKey: String = "",
 )
 
 /** A conversation with one client (ED-67), or a room of the directory (CF-30). */
@@ -380,7 +382,11 @@ class Community(
         }
     }
 
-    fun removeFriend(key: String) = changeFriends { l -> l.filterNot { it.key == key } }
+    fun removeFriend(key: String) {
+        val hash = _friends.value.firstOrNull { it.key == key }?.userHash
+        changeFriends { l -> l.filterNot { it.key == key } }
+        if (hash != null && _chats.value.none { it.key == hash }) identity?.keys?.forget(hash, all = true)
+    }
     fun setFriendSlot(key: String, on: Boolean) = changeFriends { l -> l.map { if (it.key == key) it.copy(friendSlot = on) else it } }
 
     /** Group, favourite, our name for it, alerts (CF-21 to CF-23). */
@@ -529,6 +535,7 @@ class Community(
         val ip = ipOf(c) ?: "?"
         // somebody who only names a friend, or a person we answered, is a stranger (ED-94)
         val doubtful = doubtful(c)
+        writerKey = identity?.provedKey(c)
         val friend = friendOf(u, ip, c.remotePoint().port).takeUnless { doubtful }
         // A directory member may write to the other members: that is what the directory is for.
         val member = cfg.directoryMember && Ed2kLinks.isPartage(c)
@@ -563,14 +570,16 @@ class Community(
         var conv: Conversation? = null
         _chats.update { l ->
             val old = l.firstOrNull { it.key == u }
-            val next = (old ?: Conversation(u, name, ip, port)).let {
-                val moved = if (doubtful && old != null) it else it.copy(name = name, host = ip, port = port)
+            // a link may give no address, or one we cannot dial: the last good one stays
+            val dialled = '.' in ip
+            val next = (old ?: Conversation(u, name, if (dialled) ip else "?", port)).let {
+                val moved = if ((doubtful || !dialled) && old != null) it else it.copy(name = name, port = port, host = if (dialled) ip else it.host)
                 moved.copy(partage = it.partage || partage(c), messages = (it.messages + msg).takeLast(MAX_HISTORY), unread = it.unread + 1)
             }
             conv = next
             listOf(next) + l.filterNot { it.key == u }
         }
-        if (!doubtful) identity?.keys?.heard(u)
+        if (!doubtful) writerKey?.let { identity?.keys?.heard(u, it) }
         saveChats()
         conv?.let { cv ->
             onMessage(cv, text.ifEmpty { atts.joinToString { it.name } })
@@ -718,13 +727,15 @@ class Community(
         val body = text.trim().take(if (attachments.isEmpty()) MAX_MESSAGE else ChatCodec.MAX_TEXT_BYTES)
         if (body.isEmpty() && attachments.isEmpty()) return 0
         val key = to?.takeIf(::isUserHash) ?: userKey(host, port)
-        if (_chats.value.any { c -> c.key == key && c.messages.any { it.incoming } }) identity?.keys?.answered(key)
+        // answering the person who wrote; writing to that user elsewhere is another matter
+        val here = _chats.value.any { it.key == key && it.host == host && it.port == port }
+        if (here) identity?.keys?.answered(key) else identity?.keys?.forget(key, all = false)
         val id = MessageIds.next()
         val t = now()
         _chats.update { l ->
             val old = l.firstOrNull { it.key == key } ?: l.firstOrNull { !isUserHash(it.key) && it.host == host && it.port == port }
             val next = (old ?: Conversation(key, name, host, port)).let {
-                it.copy(messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments)).takeLast(MAX_HISTORY), unread = 0)
+                it.copy(host = host, port = port, messages = (it.messages + ChatMessage(false, body, t, id = id, state = MessageState.QUEUED, attachments = attachments)).takeLast(MAX_HISTORY), unread = 0)
             }
             listOf(next) + l.filterNot { it === old }
         }
@@ -834,7 +845,7 @@ class Community(
     }
 
     fun forget(key: String) {
-        identity?.keys?.forget(key)
+        identity?.keys?.forget(key, all = !isFriend(key))
         _chats.update { l -> l.filterNot { it.key == key } }
         outbox.removeContact(key)
         saveChats()
@@ -896,10 +907,19 @@ class Community(
 
     // ---- Spam folder ----
 
+    /** The key of the message being read (session thread only). */
+    private var writerKey: String? = null
+
+    /** The user vouches for whoever wrote the held messages: the one key they were all signed with, if any (ED-94). */
+    private fun vouch(key: String) {
+        val keys = identity?.keys ?: return
+        _spam.value.filter { it.key == key }.map { it.writerKey }.distinct().singleOrNull()?.takeIf { it.isNotEmpty() }?.let { keys.confirm(key, it) }
+    }
+
     private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now()) {
         // The message is in the Spam folder, and on disk, before it is counted: whoever sees the
         // count (the screen, a test) finds the message there (#194).
-        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason)) + l).take(MAX_SPAM) }
+        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason, writerKey.orEmpty())) + l).take(MAX_SPAM) }
         saveSpam()
         if (reason != REASON_CAPTCHA_WAIT) {
             blockedCount.incrementAndGet()
@@ -937,7 +957,7 @@ class Community(
 
     /** "Not spam": the sender is trusted from now on and its messages join its conversation. */
     fun notSpam(key: String) {
-        identity?.keys?.vouch(key)
+        vouch(key)
         trusted.add(key)
         passed.add(key)
         unblock(key)
@@ -948,9 +968,9 @@ class Community(
 
     /** Answers a held message: it joins the conversation, and our answer goes out. */
     fun replyToSpam(key: String, text: String) {
+        vouch(key)
         val m = release(key) ?: return
         count(STAT_NOT_SPAM)
-        identity?.keys?.vouch(key)
         sendMessage(m.host, m.port, m.name, text, key)
     }
 
@@ -993,13 +1013,13 @@ class Community(
         spamFile.readLines().mapNotNull { l ->
             val p = l.split('\t')
             if (p.size < 7) return@mapNotNull null
-            SpamMessage(p[0], unesc(p[1]), p[2], p[3].toIntOrNull() ?: return@mapNotNull null, unesc(p[4]), p[5].toLongOrNull() ?: 0, unesc(p[6]))
+            SpamMessage(p[0], unesc(p[1]), p[2], p[3].toIntOrNull() ?: return@mapNotNull null, unesc(p[4]), p[5].toLongOrNull() ?: 0, unesc(p[6]), p.getOrNull(7).orEmpty())
         }.take(MAX_SPAM)
     }.getOrDefault(emptyList())
 
     @Synchronized private fun saveSpam() {
         runCatching {
-            spamFile.writeTextAtomically(_spam.value.joinToString("") { "${it.key}\t${esc(it.name)}\t${it.host}\t${it.port}\t${esc(it.text)}\t${it.time}\t${esc(it.reason)}\n" })
+            spamFile.writeTextAtomically(_spam.value.joinToString("") { listOf(it.key, esc(it.name), it.host, it.port, esc(it.text), it.time, esc(it.reason), it.writerKey).joinToString("\t", postfix = "\n") })
         }
     }
 

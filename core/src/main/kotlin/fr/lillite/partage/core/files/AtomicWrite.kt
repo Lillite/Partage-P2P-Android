@@ -48,12 +48,10 @@ fun File.writeAtomically(sync: Boolean = true, verify: (File) -> Unit = {}, writ
  */
 internal fun File.takesPlaceOf(target: File): Boolean {
     if (renameTo(target)) return true
-    if (target.isDirectory) return target.delete() && renameTo(target) // an empty folder only
-    if (!target.exists()) return false
+    if (!target.isFile) return target.delete() && renameTo(target) // an empty folder only
     val old = File.createTempFile(TMP_PREFIX, TMP_SUFFIX, target.absoluteFile.parentFile)
     old.delete()
-    if (!target.renameTo(old)) return false
-    val done = renameTo(target)
+    val done = target.renameTo(old) && renameTo(target)
     if (done) old.delete() else old.renameTo(target)
     return done
 }

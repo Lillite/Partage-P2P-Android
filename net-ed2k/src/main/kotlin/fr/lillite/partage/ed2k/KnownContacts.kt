@@ -22,14 +22,26 @@ class KnownContacts(
         resolved[host] = ip
     }
 
-    /** True: [ip] is where we know [user]. False: we know [user], elsewhere. Null: nothing ties us to [user]. */
-    fun at(user: String, ip: String?): Boolean? {
-        // the directory too: a contact found there may have moved before we ever met it
-        val hosts = friends().filter { it.userHash == user }.map { it.host } + answered(user).map { it.host } +
-            outbox().filter { it.contact == user }.map { it.host } + members().filter { it.userHash == user }.map { it.host }
-        if (hosts.any { same(it, ip) }) return true
-        if (hosts.isEmpty() && byAddress().any { same(it, ip) }) return true
-        return if (hosts.isEmpty() && !hasPrivateFiles(user)) null else false
+    enum class Place {
+        /** Where the user chose or answered that contact. */
+        CHOSEN,
+
+        /** Where the directory says a contact never met is now: anybody can publish there, it confirms no key. */
+        DIRECTORY,
+        ELSEWHERE,
+    }
+
+    /** Is [ip] where we know [user]? Null: nothing ties us to that user. */
+    fun at(user: String, ip: String?): Place? {
+        val friends = friends().filter { it.userHash == user }
+        val chats = answered(user)
+        val chosen = friends.map { it.host } + chats.map { it.host }
+        if ((if (chosen.isEmpty()) byAddress() else chosen).any { same(it, ip) }) return Place.CHOSEN
+        val waiting = outbox().filter { it.contact == user }.map { it.host }
+        if (chosen.isEmpty() && waiting.isEmpty() && !hasPrivateFiles(user)) return null
+        val met = friends.any { it.lastSeen > 0 } || chats.any { c -> c.messages.any { it.incoming } }
+        val now = if (met) emptyList() else waiting + members().filter { it.userHash == user }.map { it.host }
+        return if (now.any { same(it, ip) }) Place.DIRECTORY else Place.ELSEWHERE
     }
 
     private fun answered(user: String) = chats().filter { c -> c.key == user && c.messages.any { !it.incoming } }

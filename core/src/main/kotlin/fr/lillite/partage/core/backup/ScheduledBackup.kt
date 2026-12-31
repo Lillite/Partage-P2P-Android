@@ -45,12 +45,13 @@ class ScheduledBackup(
             direct.set(null)
         }
         // nothing noted yet (a first run of this version): the one before may be the last complete one
-        val before = folder.list().keys.filter { BackupRotation.isOurs(it) && it < name }.maxOrNull()
+        val before = whole().filter { BackupRotation.isOurs(it) && it < name }.maxOrNull()
         if (complete) direct.complete = name else if (direct.complete == null) direct.complete = before
         // Only our own files of this form are ever deleted from the folder, and only whole ones count.
-        val whole = folder.list().filterValues { it == null || it > BackupArchive.HEADER_BYTES }.keys
-        BackupRotation.toDelete(whole.toList(), keep).filter { it != name && it != direct.complete }.forEach { old -> runCatching { folder.delete(old) } }
+        BackupRotation.toDelete(whole().toList(), keep).filter { it != name && it != direct.complete }.forEach { old -> runCatching { folder.delete(old) } }
     }
+
+    private fun whole() = folder.list().filterValues { it == null || it > BackupArchive.HEADER_BYTES }.keys
 
     /** What a backup cut by the end of the app left. */
     private fun clean() {

@@ -64,11 +64,8 @@ class Ed2kIdentity(
         val waiting = ArrayDeque<() -> Unit>()
     }
 
-    /**
-     * True: this connection comes from where we know this user hash. False: we know that user,
-     * elsewhere. Null: a stranger. Set by the engine (ED-94).
-     */
-    @Volatile var atKnownAddress: (PeerConnection, String) -> Boolean? = { _, _ -> null }
+    /** Does this connection come from where we know this user? Null: a stranger. Set by the engine (ED-94). */
+    @Volatile var atKnownAddress: (PeerConnection, String) -> KnownContacts.Place? = { _, _ -> null }
 
     /** Connections with something waiting (session thread only). */
     private val held = LinkedHashSet<PeerConnection>()
@@ -91,21 +88,36 @@ class Ed2kIdentity(
         val t = (c.extTag as? Tag)?.takeIf { it.user == u }
         if (t?.verified == true) return provenKey(c, u, t)
         val wait = t != null && t.challengeFor != 0L && !t.failed && now() - t.since < CHECK_MS
-        if (!confirmed(u) && atKnownAddress(c, u) == true) return true
+        val here = atKnownAddress(c, u)
+        if (!confirmed(u) && (here == KnownContacts.Place.CHOSEN || here == KnownContacts.Place.DIRECTORY)) return true
         return if (wait) null else false
     }
 
     /** It owns the key it gave: is it the key of our contact? */
     private fun provenKey(c: PeerConnection, u: String, t: Tag): Boolean {
-        if (confirmed(u)) return keys?.matches(u, t.theirKey) == true
-        val at = atKnownAddress(c, u)
-        if (at == true) keys?.confirm(u, t.theirKey)
-        return at != false
+        val key = ContactKeys.hex(t.theirKey)
+        if (confirmed(u)) return keys?.differs(u, key) == false
+        return when (atKnownAddress(c, u)) {
+            KnownContacts.Place.CHOSEN -> {
+                keys?.confirm(u, key)
+                true
+            }
+
+            KnownContacts.Place.DIRECTORY -> true
+
+            KnownContacts.Place.ELSEWHERE -> false
+
+            null -> keys?.differs(u, key) != true
+        }
     }
+
+    /** The key the client of [c] proved it owns, on this connection; null when it did not. */
+    fun provedKey(c: PeerConnection): String? =
+        (c.extTag as? Tag)?.takeIf { it.verified && it.user == user(c) }?.let { ContactKeys.hex(it.theirKey) }
 
     /** True when [c] names a user we know, without proving it is that one. */
     fun doubtful(c: PeerConnection): Boolean =
-        proven(c) != true && (confirmed(user(c)) || atKnownAddress(c, user(c)) == false)
+        proven(c) != true && ((signs() && keys?.differs(user(c), null) == true) || atKnownAddress(c, user(c)) == KnownContacts.Place.ELSEWHERE)
 
     /** Runs [action] when the identity of [c] is settled either way: now, or in a moment, in order. */
     fun whenSettled(c: PeerConnection, action: () -> Unit) {
@@ -158,7 +170,7 @@ class Ed2kIdentity(
         if (t.verified) return
         t.theirKey = credits.get(u).publicKey
         // the key of a contact is certain; another one is asked again, the credits may hold anybody's
-        val known = confirmed(u) && keys?.matches(u, t.theirKey) == true
+        val known = confirmed(u) && keys?.differs(u, ContactKeys.hex(t.theirKey)) == false
         if (t.since == 0L) t.since = now()
         t.challengeBefore = t.challengeFor
         t.challengeFor = (random.nextInt().toLong() and 0xFFFFFFFFL).coerceAtLeast(1)
@@ -200,7 +212,7 @@ class Ed2kIdentity(
         if (t.wantSignature) signSoon(c)
         if (!credits.setKey(u, k)) {
             // the credits may hold the key of somebody who came first under this user hash (ED-94)
-            if (!confirmed(u) && atKnownAddress(c, u) == true) {
+            if (!confirmed(u) && atKnownAddress(c, u) == KnownContacts.Place.CHOSEN) {
                 credits.replaceKey(u, k)
                 states[u] = IdentState.PENDING
                 return
@@ -239,7 +251,6 @@ class Ed2kIdentity(
         if (credited && states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
         t.verified = ok
         t.failed = !ok
-        if (ok) keys?.proved(u, theirKey)
         settle(c)
         Journal.d(TAG, "Identification sécurisée de ${Journal.hidden(c.remoteName() ?: u)} : ${if (ok) "vérifiée" else "échec"}")
     }

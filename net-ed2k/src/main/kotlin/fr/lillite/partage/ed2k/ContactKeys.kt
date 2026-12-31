@@ -16,9 +16,6 @@ class ContactKeys(private val file: File) {
 
     private val keys = ConcurrentHashMap<String, Known>()
 
-    /** The key each user proved last, for « not spam » (this run only). */
-    private val shown = ConcurrentHashMap<String, String>()
-
     val isNew: Boolean = !file.isFile
 
     init {
@@ -28,36 +25,26 @@ class ContactKeys(private val file: File) {
     }
 
     fun has(user: String): Boolean = keys[user]?.heard == false
-    fun matches(user: String, key: ByteArray): Boolean = keys[user].let { it != null && !it.heard && it.key == hex(key) }
 
-    fun confirm(user: String, key: ByteArray) = put(user, Known(hex(key), heard = false))
+    /** Somebody else wrote first under this user hash. */
+    fun differs(user: String, key: String?): Boolean = keys[user].let { it != null && it.key != key }
 
-    fun proved(user: String, key: ByteArray) {
-        if (shown.size > MAX_SHOWN) shown.clear()
-        shown[user] = hex(key)
+    fun confirm(user: String, key: String) = put(user, Known(key, heard = false))
+
+    /** A message signed with [key] was accepted. The first writer keeps the place: a second one is not that person. */
+    fun heard(user: String, key: String) {
+        if (keys[user] == null) put(user, Known(key, heard = true))
     }
 
-    /** A message of [user] was accepted. */
-    fun heard(user: String) {
-        val key = shown[user] ?: return
-        if (!has(user)) put(user, Known(key, heard = true))
-    }
-
-    /** The user answers [user], or makes a friend of the person who wrote. */
+    /** The user answers the person who wrote, or makes a friend of that person. */
     fun answered(user: String) {
         val k = keys[user] ?: return
         if (k.heard) put(user, k.copy(heard = false))
     }
 
-    /** The conversation is deleted unanswered: that person is a stranger again. */
-    fun forget(user: String) {
-        if (keys[user]?.heard == true && keys.remove(user) != null) save()
-    }
-
-    /** The user vouches for whoever wrote last under this user hash: it may have a new key. */
-    fun vouch(user: String) {
-        val key = shown[user]
-        if (key != null) put(user, Known(key, heard = false)) else if (keys.remove(user) != null) save()
+    /** Whoever proved it was [user] is a stranger again; [all] false: only one the user never answered. */
+    fun forget(user: String, all: Boolean) {
+        if ((all || keys[user]?.heard == true) && keys.remove(user) != null) save()
     }
 
     /** The contacts of an earlier version keep the key we had for them. */
@@ -73,14 +60,13 @@ class ContactKeys(private val file: File) {
     }
 
     @Synchronized private fun save() {
-        runCatching { file.writeTextAtomically(keys.entries.joinToString("") { "${it.key}\t${it.value.key}\t${if (it.value.heard) 1 else 0}\n" }) }
+        runCatching { file.writeTextAtomically(keys.entries.joinToString("\n") { listOf(it.key, it.value.key, if (it.value.heard) 1 else 0).joinToString("\t") }, sync = false) }
             .onFailure { Journal.w("eMule sécurité", "Clés des contacts non enregistrées : ${it.message}") }
     }
 
-    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+    companion object {
+        private const val MAX = 5_000
 
-    private companion object {
-        const val MAX = 5_000
-        const val MAX_SHOWN = 2_000
+        fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     }
 }
