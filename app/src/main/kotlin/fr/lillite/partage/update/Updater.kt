@@ -76,7 +76,9 @@ class Updater(private val app: PartageApp) {
         data class UpToDate(val current: String) : State
         data class Available(val release: Release, val asset: Asset, val fixes: List<Int>) : State
         data class Downloading(val release: Release, val done: Long, val total: Long) : State
-        data class Ready(val release: Release, val file: File) : State
+
+        /** [checked] false: GitHub publishes no SHA-256 for this file; only the user can then ask to install it. */
+        data class Ready(val release: Release, val file: File, val checked: Boolean = true) : State
         data object Installing : State
         data class Failed(val message: String) : State
     }
@@ -177,7 +179,9 @@ class Updater(private val app: PartageApp) {
     suspend fun downloadAndInstall(r: Release, a: Asset) {
         if (!busy.tryLock()) return
         try {
-            val ready = verified?.takeIf { it.release.tag == r.tag && it.file.isFile } ?: fetchChecked(r, a)
+            // downloaded before its SHA-256 was published: again, to compare it now
+            val again = verified?.takeIf { it.release.tag == r.tag && it.file.isFile && (it.checked || UpdatePolicy.sha256(a.digest) == null) }
+            val ready = again ?: fetchChecked(r, a)
             if (ready is State.Ready) _state.value = ready
             if (UpdatePolicy.installNow(ready, canInstall())) withContext(Dispatchers.IO) { install((ready as State.Ready).file) }
         } finally {
@@ -200,8 +204,9 @@ class Updater(private val app: PartageApp) {
             val file = File(dir, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
             val expected = fetch(a, file) { done, total -> _state.value = State.Downloading(r, done, total) }
             checkSignature(file)
-            Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte" + (if (expected == null) " non publiée" else " identique") + ", même clé de signature)")
-            State.Ready(r, file).also { verified = it }
+            if (expected == null) Journal.w("Mises à jour", "${r.tag} : empreinte non publiée, installation seulement si l'utilisateur la demande (même clé de signature)")
+            else Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte identique, même clé de signature)")
+            State.Ready(r, file, checked = expected != null).also { verified = it }
         }.getOrElse { State.Failed(it.message ?: appText(R.string.uy_updater_telechargement_impossible)) }
         _state.value = result
         result
@@ -311,7 +316,7 @@ class Updater(private val app: PartageApp) {
             }
         }
         val sha = md.digest().joinToString("") { "%02x".format(it) }
-        val expected = a.digest?.removePrefix("sha256:")?.lowercase()
+        val expected = UpdatePolicy.sha256(a.digest)
         check(expected == null || expected == sha) { file.delete(); appText(R.string.uy_updater_fichier_telecharge_correspond) }
         return expected
     }
@@ -328,6 +333,9 @@ class Updater(private val app: PartageApp) {
         data object Idle : ExtensionState
         data object Searching : ExtensionState
         data class Downloading(val done: Long, val total: Long) : ExtensionState
+
+        /** Downloaded and signed by this app's key, but without a published SHA-256: waits for the user ([installUnchecked]). */
+        data class Unchecked(val file: File) : ExtensionState
         data object Installing : ExtensionState
         data object Installed : ExtensionState
         data class Failed(val message: String) : ExtensionState
@@ -360,15 +368,30 @@ class Updater(private val app: PartageApp) {
             val (r, a) = found
             val folder = File(app.cacheDir, "extension-" + which.name.lowercase()).apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             val file = File(folder, a.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-            fetch(a, file) { done, total -> state.value = ExtensionState.Downloading(done, total) }
+            val expected = fetch(a, file) { done, total -> state.value = ExtensionState.Downloading(done, total) }
             checkExtension(file, which)
-            Journal.i("Mises à jour", "Extension ${which.label} ${r.tag} téléchargée et vérifiée (même clé de signature que l'appli)")
+            if (expected == null) {
+                Journal.w("Mises à jour", "Extension ${which.label} ${r.tag} : empreinte non publiée, installation seulement si l'utilisateur la demande")
+                return@runCatching ExtensionState.Unchecked(file)
+            }
+            Journal.i("Mises à jour", "Extension ${which.label} ${r.tag} téléchargée et vérifiée (empreinte identique, même clé de signature que l'appli)")
             state.value = ExtensionState.Installing
             installPackage(file, which.packageName, which)
             ExtensionState.Installing
         }.getOrElse { ExtensionState.Failed(it.message ?: appText(R.string.uy_updater_installation_impossible)) }
         state.value = result
         result
+    }
+
+    /** « Installer quand même », after the warning of [ExtensionState.Unchecked]. */
+    suspend fun installUnchecked(which: Extension) = withContext(Dispatchers.IO) {
+        val state = states.getValue(which)
+        val file = (state.value as? ExtensionState.Unchecked)?.file ?: return@withContext
+        state.value = ExtensionState.Installing
+        runCatching {
+            checkExtension(file, which) // again: it waited in the cache
+            installPackage(file, which.packageName, which)
+        }.onFailure { state.value = ExtensionState.Failed(it.message ?: appText(R.string.uy_updater_installation_impossible)) }
     }
 
     @Suppress("DEPRECATION")

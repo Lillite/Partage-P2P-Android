@@ -732,6 +732,10 @@ fun RarExtensionCard(vm: MainViewModel) {
                     Text(appText(R.string.fichiers_ecran_telechargement, Format.size(i.done), Format.size(i.total)), style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator({ if (i.total > 0) i.done.toFloat() / i.total else 0f }, Modifier.fillMaxWidth())
                 }
+                is fr.lillite.partage.update.Updater.ExtensionState.Unchecked -> {
+                    UncheckedWarning()
+                    TextButton({ vm.installRarUnchecked() }, enabled = canInstall) { Text(appText(R.string.maj_installer_quand_meme)) }
+                }
                 fr.lillite.partage.update.Updater.ExtensionState.Installing -> Text(appText(R.string.fichiers_ecran_verifiee_meme_cle), style = MaterialTheme.typography.bodySmall)
                 fr.lillite.partage.update.Updater.ExtensionState.Installed -> Text(appText(R.string.fichiers_ecran_extension_rar_installee2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 is fr.lillite.partage.update.Updater.ExtensionState.Failed -> Text(i.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

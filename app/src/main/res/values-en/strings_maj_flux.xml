@@ -44,4 +44,7 @@
     <string name="uy_btautomationwatch_automatisation_bittorrent">BitTorrent automation</string>
     <string name="uy_updater_erreur_seule">error</string>
     <string name="uy_updater_installation_impossible_detail">Could not install: %1$s</string>
+    <string name="maj_telechargee">%1$s is downloaded</string>
+    <string name="maj_sans_empreinte">GitHub did not publish the checksum of this file: the app could not check that it is exactly the published one. It is signed with the app\'s key. The safest choice is to wait and try again later.</string>
+    <string name="maj_installer_quand_meme">Install anyway</string>
 </resources>
