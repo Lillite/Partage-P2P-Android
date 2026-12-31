@@ -1465,6 +1465,7 @@ class Ed2kEngine(
         val s = session ?: error("eMule n'est pas démarré")
         val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
         val hash = Hash.fromString(f.hash.hex.uppercase())
+        removalDone(s, hash)
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
         // still on a storage that was out of reach at the start: taken back rather than started again
         // (still away: kept waiting with what it already received, never written over by an empty one)
@@ -1559,6 +1560,12 @@ class Ed2kEngine(
         aich.forget(id)
         errors.remove(id)
         writeErrors.remove(id)
+    }
+
+    /** A file just removed leaves the session a moment later: taken back at once, it would be removed again. */
+    private suspend fun removalDone(s: Session, hash: Hash) {
+        if (hash.toString().lowercase() !in removedIds) return
+        withTimeoutOrNull(5_000) { while (s.findTransfer(hash)?.isValid == true) delay(50) }
     }
 
     private fun applySources(s: Session) {
@@ -2114,6 +2121,7 @@ class Ed2kEngine(
         val pm = PartMet.parse(met)
         val id = pm.hashHex
         val hash = Hash.fromString(id.uppercase())
+        removalDone(s, hash)
         require(s.findTransfer(hash)?.isValid != true) { "Ce fichier est déjà en téléchargement" }
         val (trd, complete) = pm.resumeData(data)
         val target = uniqueFile(pm.name ?: "$id.bin")

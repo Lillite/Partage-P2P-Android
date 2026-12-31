@@ -322,6 +322,23 @@ class PannesEmuleTest {
         assertEquals(1, restarted.history.value.size)
     }
 
+    /** Removed, then added again at once: the removal under way does not take the new download with it. */
+    @Test fun aDownloadAddedAgainRightAfterItsRemovalStays() {
+        val e = engine()
+        e.start()
+        val id = runBlocking { e.add(link("encore.bin", 9)) }
+        waitFor("ajout") { e.dl(id) != null }
+        repeat(3) {
+            e.remove(id, true)
+            assertEquals(id, runBlocking { e.add(link("encore.bin", 9)) })
+        }
+        Thread.sleep(2_500)
+        assertTrue(e.dl(id) != null)
+        val part = import(e, "importe.bin", content(PART.toInt() + 500_000), 1)
+        e.remove(part, true)
+        assertEquals(part, import(e, "importe.bin", content(PART.toInt() + 500_000), 1))
+    }
+
     // ---- the app's own files ----
 
     @Test fun aPausedDownloadStaysInTheListAndPausedWhenOneOfItsFilesIsDamaged() {
