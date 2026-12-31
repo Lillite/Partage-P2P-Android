@@ -151,6 +151,52 @@ public class NodeImpl implements ReqDispatcher {
         invoke(hello, ep, new NullObserver(new Single(this, id), ep, id, 0, (byte)0));
     }
 
+    // ---- ED-88, ED-89: greetings, spread out ----
+
+    /** Hellos sent at most each second: a big table is not greeted in one burst (ED-89). */
+    public static final int GREET_PER_TICK = 50;
+    /** Contacts waiting at most: a nodes.dat of thousands is enough many times over. */
+    static final int MAX_GREETINGS = 5_000;
+    /** ED-88: every minute, at most this many contacts are checked, together (one radio wake-up). */
+    static final int CHECKS_PER_ROUND = 10;
+    static final long CHECK_ROUND_MS = Time.minutes(1);
+    /** By IP: the same contact is not greeted twice for two lists that both hold it. */
+    private final LinkedHashMap<Integer, NodeEntry> greetings = new LinkedHashMap<>();
+    private long lastCheckRound = 0;
+
+    /** Says hello to [e] in its turn. */
+    public void greet(final NodeEntry e) {
+        if (greetings.size() < MAX_GREETINGS && guard.acceptContact(e.getEndpoint())) greetings.putIfAbsent(e.getEndpoint().getIP(), e);
+    }
+
+    /** Adds to [all] the contacts still to greet. */
+    void addWaiting(final java.util.Collection<NodeEntry> all) {
+        final java.util.Set<Integer> known = new java.util.HashSet<>();
+        for (final NodeEntry e : all) known.add(e.getEndpoint().getIP());
+        for (final NodeEntry e : greetings.values()) if (known.add(e.getEndpoint().getIP())) all.add(e);
+    }
+
+    /** Contacts still to greet. */
+    public int greetingsCount() { return greetings.size(); }
+
+    private void sendGreetings(long now) {
+        if (now - lastCheckRound >= CHECK_ROUND_MS) {
+            lastCheckRound = now;
+            for (final NodeEntry e : table.toCheck(CHECKS_PER_ROUND)) greet(e);
+        }
+        final Iterator<NodeEntry> it = greetings.values().iterator();
+        for (int i = 0; i < GREET_PER_TICK && it.hasNext(); ++i) {
+            final NodeEntry e = it.next();
+            it.remove();
+            try {
+                final Kad2HelloReq hello = myDetails(new Kad2HelloReq(), e.getVersion() == 0 ? kadVersion() & 0xFF : e.getVersion() & 0xFF, false);
+                invoke(hello, e.getEndpoint(), new NullObserver(new Single(this, e.getId()), e.getEndpoint(), e.getId(), e.getPortTcp(), e.getVersion()));
+            } catch (RuntimeException ex) {
+                log.debug("[node] hello to {} failed {}", e.getEndpoint(), ex.getMessage());
+            }
+        }
+    }
+
     // ---- RS-44: Kad version 0x0a duties (eMule 0.72a) ----
 
     /** The Kad version we announce (0x0a, or 0x05 in the fallback). */
@@ -457,6 +503,7 @@ public class NodeImpl implements ReqDispatcher {
         assert !isAborted();
         rpc.tick();
         startWaitingSearches();
+        sendGreetings(Time.currentTime());
         if (!delayedAnswers.isEmpty()) sendDelayedAnswers(Time.currentTimeHiRes());
         final long now = Time.currentTime();
         if (index != null && now - lastIndexClean >= INDEX_CLEAN_MS) {
@@ -742,10 +789,12 @@ public class NodeImpl implements ReqDispatcher {
 
                 // register sources
                 for(final KadEntry e: ((Kad2BootstrapRes)s).getContacts()) {
-                    table.nodeSeen(e.getKid()
+                    // ED-88: only heard about, so never handed on before it answers: greeted at once
+                    table.heardAbout(e.getKid()
                             , e.getKadEndpoint().getEndpoint()
                             , e.getKadEndpoint().getPortTcp().intValue()
                             , e.getVersion());
+                    greet(new NodeEntry(e.getKid(), e.getKadEndpoint().getEndpoint(), false, e.getKadEndpoint().getPortTcp().intValue(), e.getVersion()));
                 }
             } else {
                 // update routing table with information from observer due to can't find this information in incoming packet
@@ -965,6 +1014,8 @@ public class NodeImpl implements ReqDispatcher {
             private int counter = 20;
             @Override
             public boolean allow(NodeEntry nodeEntry) {
+                // ED-88: what nobody proved to us is not handed on
+                if (!nodeEntry.isConfirmed()) return false;
                 --counter;
                 return counter >= 0;
             }

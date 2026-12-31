@@ -77,6 +77,26 @@ class ImportEngineTest {
         } finally { third.stop() }
     }
 
+    /** LF-1: the folder a real qBittorrent 5.3.2 wrote (its data is not here): accepted by the engine, choices kept. */
+    @Test fun aFolderWrittenByARealQbittorrentIsTakenByTheEngine() = runBlocking {
+        val root = Files.createTempDirectory("btreal").toFile()
+        val dl = File(root, "dl").apply { mkdirs() }
+        val scan = QbtBackup.scan(DiskImportFolder(File(javaClass.getResource("/import-reel/qbittorrent-5.3.2")!!.toURI())))
+        val e = TorrentEngine(File(root, "data"), dl, settings())
+        try {
+            e.start()
+            val ids = scan.torrents.associate { t -> t.name to e.importTorrent(t, dl.absolutePath, recheck = false).id }
+            waitFor(30) { e.torrents.value.count { it.id in ids.values } == 2 }
+            val named = ids.getValue("Mes vacances")
+            waitFor(30) { e.torrents.value.single { it.id == named }.name == "Mes vacances" }
+            val row = e.torrents.value.single { it.id == named }
+            assertEquals("Films été", row.category)
+            assertEquals(setOf("hd", "fr"), row.tags)
+            assertEquals(2.5f, e.shareLimits(named).first!!, 0.001f)
+            assertEquals(listOf(FilePriority.SKIP, FilePriority.NORMAL), e.filePriorities(named))
+        } finally { e.stop() }
+    }
+
     @Test fun similarTorrentsAndReplacedTrackers() = runBlocking {
         val root = Files.createTempDirectory("btsimilar").toFile()
         val dl = File(root, "dl").apply { mkdirs() }

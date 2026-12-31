@@ -146,6 +146,13 @@ public class FirewallCheck {
         finished = 0;
     }
 
+    /** TM-11: another TCP port of ours; what was proved of UDP stays. */
+    public void tcpPortChanged() {
+        tcpFirewalled = forced;
+        started = 0;
+        finished = 0;
+    }
+
     public void wrote(int ip) { contacted.put(ip, Boolean.TRUE); }
 
     /** A request (not a response) came from this address. */

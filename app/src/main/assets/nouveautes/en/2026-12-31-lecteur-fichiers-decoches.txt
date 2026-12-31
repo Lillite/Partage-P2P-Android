@@ -1,0 +1,3 @@
+## 2026-12-31
+# Player: files you left out stay out
+- Opening one file of a torrent in the player no longer restarts the other files you had left out; such a file is downloaded only once the player gets to it

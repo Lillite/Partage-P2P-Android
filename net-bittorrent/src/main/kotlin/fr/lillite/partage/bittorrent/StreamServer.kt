@@ -116,7 +116,7 @@ class StreamServer(
 
     private fun body(out: OutputStream, id: String, f: StreamFile, start: Long, end: Long) {
         val ahead = (readAheadBytes / f.pieceLength).toInt().coerceIn(2, 256)
-        // nothing past this file: its neighbour in the torrent is not what plays
+        // nothing past this file: its neighbour in the torrent may be left out
         val lastPiece = ((f.offset + f.size - 1) / f.pieceLength).toInt()
         val buf = ByteArray(256 * 1024)
         var pos = start

@@ -1,0 +1,6 @@
+## 2026-12-31
+# eMule : des téléchargements beaucoup plus rapides
+- La réception eMule n'est plus limitée à environ 35 Mio/s : l'appli suit maintenant la ligne et les sources
+- Une source rapide mais lointaine donne plus du double
+- Un bloc coupé en route reprend où il s'était arrêté, et la fin d'un fichier n'attend plus une source muette
+- Beaucoup moins de données reçues en double sur les gros fichiers

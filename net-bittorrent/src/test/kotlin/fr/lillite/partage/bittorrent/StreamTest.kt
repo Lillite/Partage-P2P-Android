@@ -84,6 +84,59 @@ class StreamTest {
         }
     }
 
+    /** Listing a torrent's files for the player downloads none of those left out; opening one downloads that one only. */
+    @Test fun filesLeftOutStayOutUntilThePlayerOpensThem() = runBlocking {
+        val root = Files.createTempDirectory("fluxdecoches").toFile()
+        val seedDl = File(root, "seed/dl").apply { mkdirs() }
+        val season = File(seedDl, "saison").apply { mkdirs() }
+        val episodes = (1..3).map { Random(it).nextBytes((1 shl 20) + 10_000) } // the files share a piece where they meet
+        episodes.forEachIndexed { i, bytes -> File(season, "e${i + 1}.mkv").writeBytes(bytes) }
+        val torrent = TorrentBuilder().path(season).pieceSize(64 * 1024).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode()
+        // two peers with nothing left to exchange stay connected: no tracker here to bring them back
+        val opts = { p: Int -> BtSettings(listenPort = p, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, closeRedundantConnections = false) }
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDl, opts(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(leechPort))
+        try {
+            seeder.start()
+            leecher.start()
+            val id = seeder.addTorrentBytes(torrent)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            leecher.addTorrentBytesEx(torrent, AddOptions(startPaused = true))
+            val chosen = listOf(FilePriority.NORMAL, FilePriority.SKIP, FilePriority.SKIP)
+            leecher.setFilePriorities(id, chosen)
+            waitFor(10) { leecher.filePriorities(id) == chosen }
+
+            // what the player asks for when it opens the torrent: an address and the parts already there
+            val urls = (0..2).map { i -> leecher.streamUrl(id, i)!!.also { leecher.fileAvailability(id, i)!! } }
+            // files lie in the torrent in the order the disk lists them
+            val bytes = urls.map { u -> episodes[u.substringAfterLast('/').removePrefix("e").removeSuffix(".mkv").toInt() - 1] }
+            Thread.sleep(1_000) // the engine applies a priority a moment later
+            assertEquals(chosen, leecher.filePriorities(id))
+
+            // the slices past the piece shared with the file before; asked twice, as a piece counts once flushed
+            fun started(i: Int): Boolean {
+                leecher.fileAvailability(id, i)
+                Thread.sleep(1_000)
+                return leecher.fileAvailability(id, i)!!.drop(20).dropLast(20).any { it }
+            }
+
+            // the first episode is played to its end: nothing of the ones left out comes
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
+            assertArrayEquals(bytes[0], URI(urls[0]).toURL().readBytes())
+            assertTrue(started(0))
+            assertFalse(started(1))
+            assertEquals(chosen, leecher.filePriorities(id))
+
+            // the second one is really opened: it comes whole, its first bytes too, and the third stays out
+            assertArrayEquals(bytes[1], URI(urls[1]).toURL().readBytes())
+            assertEquals(listOf(FilePriority.NORMAL, FilePriority.NORMAL, FilePriority.SKIP), leecher.filePriorities(id))
+            assertFalse(started(2))
+        } finally {
+            seeder.close()
+            leecher.close()
+        }
+    }
+
     /** LG-32: the next episode's start and end come first; a paused torrent or a file left out stays as it is. */
     @Test fun preparesTheNextEpisode() = runBlocking {
         val root = Files.createTempDirectory("suite").toFile()

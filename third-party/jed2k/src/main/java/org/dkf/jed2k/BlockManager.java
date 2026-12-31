@@ -113,6 +113,19 @@ public class BlockManager {
         return freeBuffers;
     }
 
+    /** VT-E4: the memory is short. The blocks kept, all in the file already, are read back when their turn comes. */
+    public List<ByteBuffer> giveBack() {
+        List<ByteBuffer> res = new LinkedList<>();
+        for (int i = 0; i < buffers.length; ++i) {
+            if (buffers[i] == null) continue;
+            onDisk[i] = buffers[i].remaining();
+            res.add(buffers[i]);
+            buffers[i] = null;
+        }
+        forget();
+        return res;
+    }
+
     /** This piece is dropped: what it kept no longer counts. */
     public void forget() {
         if (held != null) held.release(kept);

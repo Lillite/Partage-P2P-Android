@@ -1,0 +1,112 @@
+diff --git a/include/libtorrent/aux_/peer_list.hpp b/include/libtorrent/aux_/peer_list.hpp
+index ccb75de..28bbad9 100644
+--- a/include/libtorrent/aux_/peer_list.hpp
++++ b/include/libtorrent/aux_/peer_list.hpp
+@@ -172,6 +172,9 @@ namespace libtorrent::aux {
+ 
+ 		torrent_peer* connect_one_peer(int session_time, torrent_state* state);
+ 
++		// the peer at this address if it can be connected to now, or nullptr
++		torrent_peer* connect_candidate(tcp::endpoint const& ep);
++
+ 		bool has_peer(torrent_peer const* p) const;
+ 
+ 		int num_seeds() const { return int(m_num_seeds); }
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index ecd5271..3b3ca95 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -713,6 +713,8 @@ namespace libtorrent::aux {
+ 
+ 		void connect_to_url_seed(std::list<web_seed_t>::iterator);
+ 		bool connect_to_peer(torrent_peer*, bool ignore_limit = false);
++		// connects over TCP to a peer that has just failed to answer over uTP
++		void retry_over_tcp(tcp::endpoint const& ep);
+ 		bool create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket, tcp::endpoint endpoint);
+ 		// target is the endpoint to connect to, which may differ from the
+ 		// peer's listen port, e.g. the NAT mapping named by a holepunch
+diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
+index 7d7f807..db9cf9d 100644
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -4270,24 +4270,20 @@ namespace {
+ 			m_peer_info->supports_utp = false;
+ 			// reconnect immediately using TCP
+ 			fast_reconnect(true);
++			// disconnect() clears m_peer_info: the peer is found again by its
++			// address once the message queue has been handled
++			tcp::endpoint const peer_ep = m_peer_info->ip();
+ 			disconnect(e, operation_t::connect, normal);
+-			if (t && m_peer_info)
++			if (t)
+ 			{
+ 				std::weak_ptr<aux::torrent> weak_t = t;
+-				std::weak_ptr<peer_connection> weak_self = shared_from_this();
+ 
+ 				// we can't touch m_connections here, since we're likely looping
+ 				// over it. So defer the actual reconnection to after we've handled
+ 				// the existing message queue
+-				post(m_ios, [weak_t, weak_self]()
++				post(m_ios, [weak_t, peer_ep]()
+ 				{
+-					auto tor = weak_t.lock();
+-					std::shared_ptr<peer_connection> p = weak_self.lock();
+-					if (tor && p)
+-					{
+-						aux::torrent_peer* pi = p->peer_info_struct();
+-						tor->connect_to_peer(pi, true);
+-					}
++					if (auto tor = weak_t.lock()) tor->retry_over_tcp(peer_ep);
+ 				});
+ 			}
+ 			return;
+diff --git a/src/peer_list.cpp b/src/peer_list.cpp
+index 289c35e..c5f7e80 100644
+--- a/src/peer_list.cpp
++++ b/src/peer_list.cpp
+@@ -476,6 +476,17 @@ namespace libtorrent::aux {
+ 		return true;
+ 	}
+ 
++	torrent_peer* peer_list::connect_candidate(tcp::endpoint const& ep)
++	{
++		TORRENT_ASSERT(is_single_thread());
++		auto const range = find_peers(ep.address());
++		for (auto i = range.first; i != range.second; ++i)
++		{
++			if ((*i)->port == ep.port() && is_connect_candidate(**i)) return *i;
++		}
++		return nullptr;
++	}
++
+ 	void peer_list::find_connect_candidates(std::vector<torrent_peer*>& peers
+ 		, int session_time, torrent_state* state)
+ 	{
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 9b0de63..079720c 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -12035,6 +12035,23 @@ namespace {
+ 		return true;
+ 	}
+ 
++	void torrent::retry_over_tcp(tcp::endpoint const& ep)
++	{
++		TORRENT_ASSERT(is_single_thread());
++
++		// without room now, the peer stays a candidate and is tried in turn
++		if (!settings().get_bool(settings_pack::enable_outgoing_tcp)
++			|| !want_peers()
++			|| m_ses.num_connections() >= settings().get_int(settings_pack::connections_limit))
++			return;
++
++		torrent_peer* p = m_peer_list->connect_candidate(ep);
++		// a peer known to support uTP is not given up for TCP
++		if (p == nullptr || p->supports_utp || p->confirmed_supports_utp) return;
++		if (!connect_to_peer(p)) m_peer_list->inc_failcount(p);
++		update_want_peers();
++	}
++
+ 	torrent_peer* torrent::add_peer(tcp::endpoint const& adr
+ 		, peer_source_flags_t const source, pex_flags_t flags)
+ 	{
