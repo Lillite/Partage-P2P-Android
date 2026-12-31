@@ -80,6 +80,7 @@ object PortTest {
 
     /** Asks the service (blocking: call it off the main thread). */
     fun tcp(port: Int, url: String = DEFAULT_URL): Triple<String?, Boolean?, String> = runCatching {
+        if (url == DEFAULT_URL) fr.lillite.partage.core.net.OutsideTurn.shared.user()
         val body = String(ServerList.download(url + port, 16_384), Charsets.UTF_8)
         // {"ip":"…","port":4662,"reachable":false,"status":"refused"}
         val ip = Regex("\"ip\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)

@@ -1,6 +1,6 @@
 # Famille TM de docs/ORIGINES.md
 
-Cahier « Trouver et joindre plus de monde », lignes codées avec l'étape « eMule aux ports fermés » (accepté le 31 déc. 2026).
+Cahier « Trouver et joindre plus de monde », lignes codées avec l'étape « eMule aux ports fermés », puis TM-11, port ouvert sans la box (accepté le 31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -9,3 +9,4 @@ Cahier « Trouver et joindre plus de monde », lignes codées avec l'étape « e
 | TM-7 | Sources demandées à tous les serveurs dès l'ajout ou la reprise d'un fichier, jamais deux fois le même fichier au même serveur par UDP en moins de 14 minutes, redémarrage compris | Rythme SERVERREASKTIME d'eMule | eMule | — | — | eD2k (UDP serveur) | net-ed2k (SourceAsks, FirstRound, Ed2kServers) | — | Réimplémentation | Fait, PR 426 (PremierTourSourcesTest) |
 | TM-8 | ID haute regagnée seule : le port est revérifié par Kad après 2, 10, 30 puis 60 minutes, et le serveur n'est rappelé que si Kad l'atteint, quatre fois au plus | Nouveau (conçu pour Partage P2P) | — | — | — | eD2k, Kad | net-ed2k (HighIdRetry, ReachTimes, Ed2kServers) | — | Réimplémentation | Fait, PR 426 (RelaisKadTest) |
 | TM-10 | Source au port TCP fermé et au port UDP ouvert (type 6) jointe par perçage quand nous sommes bloqués nous aussi | OP_DIRECTCALLBACKREQ d'eMule, option NAT-T d'eMuleAI | eMule, eMuleAI | — | — | Kad, uTP | net-ed2k (EmuleAiNatT) | Combine : rappel direct d'eMule + perçage d'eMuleAI | Réimplémentation | Fait, PR 426 (EmuleAiNatTTest) |
+| TM-11 | Port TCP ouvert en données mobiles ou derrière deux box, pour eMule et BitTorrent : deux serveurs STUN interrogés en TCP depuis le port d'écoute, port public testé depuis Internet, annoncé aux serveurs eMule, aux clients, à Kad, aux trackers et à la DHT, puis gardé ouvert ; retour au port d'origine s'il se perd | Port public par STUN sur TCP d'openMule ; RFC 8489 (STUN), RFC 5382 (traduction d'adresses en TCP) | openMule | — | ifconfig.co (test du port) | STUN, eD2k, Kad, BEP 3, BEP 5, BEP 10 | core (OutsidePort, OutsideTest, Stun), net-ed2k, jed2k (Session), net-bittorrent (BtOutside), libtorrent 2.1.3 (correctif 0024) | Combine : port public d'openMule + test extérieur + annonces de libtorrent | Réimplémentation | Fait, PR 437 (OutsidePortTest, PortSansBoxTest, PortSansBoxBtTest) |

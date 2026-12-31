@@ -48,6 +48,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
 | libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
+| libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -509,6 +510,16 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   next tracker answers.
 - **Check.** `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst`: 8 torrents and 1,200 known peers,
   200 called at once.
+### 0024-shared-listen-port-and-announce-port
+
+- **Goal.** TM-11: open the TCP port without the router (mobile data, two routers), then announce that public port.
+- **Patch.** (1) The TCP listen port is marked `SO_REUSEPORT` once taken: the app keeps STUN connections
+  from that very port; a port already in use is still refused. (2) `announce_port` is only given over
+  IPv4 and plain text: not to I2P trackers, over IPv6, nor for the SSL port. (3) Peers get it too in the
+  extended handshake ("p"), except on the local network. (4) IPv4 DHT nodes also get the `implied_port`
+  announce, in the same lookup, so that the uTP port stays known; IPv6 ones keep the listen port. With `announce_port` at 0, only (1) changes anything.
+- **Check.** `PortSansBoxBtTest`: STUN connections leaving from the listen port, public port received by a
+  local tracker and DHT node, uTP announce still there, original port announced again afterwards.
 - **Upstream.** Not proposed.
 
 ## i2pd
