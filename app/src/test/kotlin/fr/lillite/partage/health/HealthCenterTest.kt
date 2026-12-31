@@ -195,4 +195,22 @@ class HealthCenterTest {
             assertNotNull(PageRegistry.resolve(line(bad, id).route!!))
         }
     }
+
+    @Test fun pn23AndCm3SayWhatIsWrongOnlyWhenItIs() {
+        assertTrue(HealthCenter.lines(good).none { it.id == "internet" || it.id == "exposed" })
+        val net = line(good.copy(internet = fr.lillite.partage.core.net.NoInternet.LOGIN), "internet")
+        assertEquals(Light.RED, net.light)
+        assertEquals("Connecté, mais sans Internet", net.text)
+        assertTrue("page" in net.why)
+        val shared = line(good.copy(exposed = 3), "exposed")
+        assertEquals(Light.ORANGE, shared.light)
+        assertTrue("3" in shared.text)
+        assertNotNull(PageRegistry.resolve(shared.route!!))
+    }
+
+    @Test fun pn29SaysInOneLineWhatGoesOnAndWhatWaits() {
+        val states = List(12) { fr.lillite.partage.core.TransferState.DOWNLOADING } + fr.lillite.partage.core.TransferState.ERROR
+        val r = fr.lillite.partage.core.ResumeReport.of(fr.lillite.partage.core.ResumeReport.Cause.CRASH, 0, states, started = true, online = true, careful = 2, held = 0)
+        assertEquals("Après un plantage : transferts repris 12, en pause par prudence après deux plantages 2, en erreur 1", ResumeNotice.text(r))
+    }
 }

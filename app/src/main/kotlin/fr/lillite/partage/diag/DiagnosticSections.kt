@@ -95,9 +95,9 @@ internal class DiagnosticSections(private val app: PartageApp) {
         w(app.crashes.describeApp())
         val rt = Runtime.getRuntime()
         w("Mémoire Java : ${(rt.totalMemory() - rt.freeMemory()) / 1048576} / ${rt.maxMemory() / 1048576} Mio")
-        runCatching { w("Stockage libre : ${android.os.StatFs(app.engines.btDownloadDir.absolutePath).availableBytes / 1048576} Mio") }
+        runCatching { w("Stockage libre : ${android.os.StatFs((if (app.rescue) app.filesDir else app.engines.btDownloadDir).absolutePath).availableBytes / 1048576} Mio") }
         // PF-I9: heat, the app's load and the processor limit's step, read now
-        runCatching {
+        if (!app.rescue) runCatching {
             val cpu = app.engines.cpu
             // the last reading (every 5 s, at most 5 s old); never read again here: a second headroom
             // read within a second gives NaN, and a new sample would move the regulator

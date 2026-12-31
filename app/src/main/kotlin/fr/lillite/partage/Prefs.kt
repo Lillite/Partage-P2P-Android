@@ -118,6 +118,9 @@ data class EmuleSettings(
     /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
     val shareFolders: List<String> = emptyList(),
     val shareSubfolders: Boolean = true,
+    /** CM-3: shared folders whose personal documents are held back, and those the user shares whole; in neither list: not asked yet. */
+    val shareHeld: List<String> = emptyList(),
+    val shareWhole: List<String> = emptyList(),
     /** Extra exclusion patterns (* and ?), on top of the built-in ones (.part, .tmp…). */
     val shareExclude: List<String> = emptyList(),
     /** Share the verified parts of files still downloading (eMule does, it helps rare files). */

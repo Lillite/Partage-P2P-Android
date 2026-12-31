@@ -284,7 +284,19 @@ class PannesBitTorrentTest {
         assertEquals("pause lost", TransferState.PAUSED, row(stopped)?.state)
     }
 
-    /** After a crash everything comes back paused, a torrent whose card comes later too. */
+    /** PN-22: written while the session goes on; the next start after a cut finds the torrent as it was. */
+    @Test fun everythingIsWrittenWhileTheSessionGoesOn() {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor { row(id)?.state == TransferState.SEEDING })
+        assertTrue(engine!!.saveNow(5_000))
+        assertTrue("session stopped", engine!!.status.value.running)
+        engine!!.abandonLikeACrash()
+        start()
+        assertTrue("not there", waitFor { row(id)?.state == TransferState.SEEDING })
+    }
+
+    /** After a second close crash everything comes back paused, a torrent whose card comes later too. */
     @Test fun aSafeStartHoldsTheTorrentsOfAMissingCardToo() {
         val card = Card()
         start()

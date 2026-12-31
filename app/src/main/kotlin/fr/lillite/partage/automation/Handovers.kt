@@ -111,12 +111,19 @@ object Handovers {
         }
     }
 
+    /** What the backup sent could not take. */
+    @Volatile private var lacking: List<String> = emptyList()
+
+    private fun passed(missing: List<String>) =
+        if (missing.isEmpty()) "Tout est passé sur le nouveau téléphone" else appText(R.string.prot_passage_incomplet, Backups.lacks(missing))
+
     private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, address: java.net.InetAddress): String {
         val transfers = if (withTransfers) transferFiles(engines) else emptyMap()
         sent = sentFolder(context)
         clearSent()
+        lacking = emptyList()
         val offered = Offered(transfers, mode == "sync") {
-            if (mode == "sync") BackupContent(Syncs.collect(engines, prefs)) else Backups.collect(context, engines, prefs, sentFolder(context))
+            if (mode == "sync") BackupContent(Syncs.collect(engines, prefs)) else Backups.collect(context, engines, prefs, sentFolder(context)).also { lacking = it.missing }
         }
         val s = Handover.Server(
             items = offered::items,
@@ -130,7 +137,7 @@ object Handovers {
             current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong())
         }
         s.onFinished = {
-            current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else "Tout est passé sur le nouveau téléphone", 1, 1, finished = true)
+            current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else passed(lacking), 1, 1, finished = true)
             // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
                 if (server === s) {

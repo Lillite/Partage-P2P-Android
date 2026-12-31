@@ -50,6 +50,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
 | [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) |
+| [CM](#cm) | Cahier « Comparaison avec les meilleurs clients », CM-3 (30 déc. 2026) |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
@@ -73,7 +74,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) |
 | [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026) |
-| [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17 |
+| [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17, PN-20 à PN-23 et PN-29 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.) |
@@ -163,6 +164,10 @@ Lignes de cette famille : [origines/BU.md](origines/BU.md).
 ## CF
 
 Lignes de cette famille : [origines/CF.md](origines/CF.md).
+
+## CM
+
+Lignes de cette famille : [origines/CM.md](origines/CM.md).
 
 ## CT
 

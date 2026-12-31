@@ -186,6 +186,8 @@ class Ed2kEngine(
     private val extraShares: () -> List<ShareSource> = { emptyList() },
     /** Exclusion patterns for shared folders. */
     private val shareExclude: () -> List<String> = { ShareScan.DEFAULT_EXCLUDE },
+    /** CM-3: what may be shared of the download folders; the second value tells whether the app downloaded a file. */
+    private val ownShares: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { files, _ -> files },
     /** False pauses hashing (the app says so off the charger when the user wants it). */
     hashAllowed: () -> Boolean = { true },
     /** Upload settings; read every few seconds (Wi-Fi / mobile data). */
@@ -791,6 +793,9 @@ class Ed2kEngine(
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
     private val pendingResume = ConcurrentHashMap.newKeySet<String>()
+
+    /** The same for [saveNow], which may run while the engine stops. */
+    private val pendingSave = ConcurrentHashMap.newKeySet<String>()
 
     private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -1517,7 +1522,7 @@ class Ed2kEngine(
         }?.let { m ->
             // a finished file: only the list entry goes, unless the file is deleted too
             if (m.finishedAt > 0) {
-                if (deleteFiles) m.path?.let { File(it).delete() }
+                if (deleteFiles) m.path?.let { File(it).delete() } else store.marks.keep(listOf(m.name to m.size))
                 publishDownloads()
                 return
             }
@@ -1683,7 +1688,10 @@ class Ed2kEngine(
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
             val to = uniqueFile(safe, f.parentFile ?: downloadDir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                store.marks.keep(listOf(to.name to m.size))
+                updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(name = safe) }
@@ -1731,16 +1739,19 @@ class Ed2kEngine(
 
     /** Takes finished downloads off the list (files stay). */
     fun clearFinished() {
+        store.marks.keep(metas.values.filter { it.finishedAt > 0 }.map { it.name to it.size })
         metas.values.filter { it.finishedAt > 0 }.forEach { metas.remove(it.id); store.delete(it.id) }
         publishDownloads()
     }
 
     fun removeHistory(md4: String) {
+        store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
     fun clearHistory() {
+        store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
     }
@@ -2295,7 +2306,10 @@ class Ed2kEngine(
                 val id = a.hash.toString().lowercase()
                 // aside, one at a time and in order: flushing a big file must not hold the engine's loop
                 scope.launch(diskWriter) {
-                    try { writeResume(id, a.trd) } finally { pendingResume.remove(id) }
+                    try { writeResume(id, a.trd) } finally {
+                        pendingResume.remove(id)
+                        pendingSave.remove(id)
+                    }
                 }
             }
             is org.dkf.jed2k.alert.TransferFinishedAlert -> finishing.putIfAbsent(a.hash.toString().lowercase(), System.currentTimeMillis())
@@ -2498,11 +2512,28 @@ class Ed2kEngine(
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
     private fun shareSources(): List<ShareSource> {
         val skip = activePaths
-        val own = ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip)
+        val own = ownShares(ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip), downloadedHere())
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
         // attachments: private to their recipients (never published, see Community.privateFiles)
         val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
         return (own + extra + attached).distinctBy { it.path }
+    }
+
+    /** CM-3: files the app itself put in its folder (name, size), whatever lists still name them. */
+    fun keepAsDownloaded(files: List<Pair<String, Long>>) = store.marks.keep(files)
+
+    /** CM-3: a file an automatic rule of the user moves into a shared folder: meant to be shared. */
+    fun keepAsMoved(names: List<String>) = store.marks.keep(names.map { it to DownloadMarks.ANY_SIZE })
+
+    fun movedByRule(name: String): Boolean = store.marks.wasDownloaded(name, DownloadMarks.ANY_SIZE)
+
+    /** CM-3: tells the files downloaded here from those the user put in the folder (moved or renamed folders included). */
+    private fun downloadedHere(): (ShareSource) -> Boolean {
+        val done = history.value
+        val all = store.all()
+        val paths = (done.map { it.path } + all.mapNotNull { it.path }).toHashSet()
+        val files = (done.map { it.name to it.size } + all.map { it.name to it.size }).toHashSet()
+        return { f -> f.path in paths || (f.name to f.size) in files || store.marks.wasDownloaded(f.name, f.size) }
     }
 
     /** Publishes our files on the servers: at login, and at most once a minute after a change. */
@@ -2604,6 +2635,24 @@ class Ed2kEngine(
         cachedHash = null
         Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
         return n
+    }
+
+    /** PN-22: writes everything now, eMule going on; waits for the downloads' answers at most [waitMs]. True when all came. */
+    fun saveNow(waitMs: Long): Boolean {
+        val s = session ?: return true
+        val deadline = System.currentTimeMillis() + waitMs
+        val ids = runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.map { it.hash.toString().lowercase() } }.getOrDefault(emptyList())
+        pendingSave += ids
+        s.saveResumeData()
+        runCatching { saveSources(s) }
+        runCatching { saveSmallState() }
+        runCatching { community.save() }
+        runCatching { shared.save(force = true) }
+        // the loop that reads the answers goes on: only waited for here
+        while (ids.any { it in pendingSave } && s.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        runCatching { kadPublisher.save() }
+        kad?.let { runCatching { saveKad(it) } }
+        return ids.none { it in pendingSave }.also { pendingSave -= ids.toSet() }
     }
 
     private fun saveSmallState() {

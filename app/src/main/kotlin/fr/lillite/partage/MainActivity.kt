@@ -91,6 +91,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         fr.lillite.partage.i18n.AppLanguage.applyToEngines(this)
         fr.lillite.partage.diag.AppWatch.activityCreated()
         super.onCreate(savedInstanceState)
+        if (Rescue.active(this)) {
+            // PN-21: finished here, this activity never reaches onStart nor the view model
+            startActivity(Intent(this, RescueActivity::class.java))
+            finish()
+            return
+        }
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.ACTIVITE) { create(savedInstanceState) }
     }
 
@@ -362,6 +368,8 @@ internal fun Root(vm: MainViewModel) {
     if (started) openChat?.let { key -> fr.lillite.partage.ui.MessagesScreen(vm, key) }
     val shareTo by vm.shareToFriend.collectAsState()
     if (started) heldWhileLocked(shareTo.ifEmpty { null })?.let { fr.lillite.partage.ui.ShareToFriendDialog(vm, it) }
+    val shareAsk by vm.shareQuestions.ask.collectAsState()
+    if (started) heldWhileLocked(shareAsk) { it.places }?.let { fr.lillite.partage.ui.SharePrivacyDialog(it, vm.shareQuestions::answer, vm.shareQuestions::cancel) }
     val displayAsked by vm.defaultDisplayAsked.collectAsState()
     if (started && heldWhileLocked(displayAsked.takeIf { it }) != null) fr.lillite.partage.ui.DefaultDisplayDialog(vm)
     val webLink by vm.webLink.collectAsState()
