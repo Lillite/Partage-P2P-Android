@@ -71,6 +71,7 @@ class ApresUnePanneTest {
         val c = InternetCheck()
         c.changed(validated = false, portal = true, vpn = false, now = 1_000)
         assertEquals(NoInternet.LOGIN, c.state(1_000, receiving = false))
+        assertNull(c.state(1_000, receiving = true))
         c.changed(validated = true, portal = false, vpn = false, now = 2_000)
         assertNull(c.state(60_000, receiving = false))
         c.changed(validated = false, portal = false, vpn = false, now = 60_000)

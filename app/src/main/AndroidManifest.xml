@@ -125,6 +125,8 @@
 
         <!-- PN-21: shown instead of the app after three crashes in a row -->
         <activity android:name=".RescueActivity" android:exported="false" android:launchMode="singleTask" />
+        <!-- opens the app again once its process has ended (restore, rescue page) -->
+        <activity android:name=".RestartActivity" android:exported="false" android:process=":relance" android:excludeFromRecents="true" />
 
         <!-- « Télécharger avec Partage P2P » in any app's Share menu (CF-75): a text holding magnet or ed2k
              links, a .torrent file or an eMule collection. The menu entry « Envoyer à un ami » stays as it is. -->

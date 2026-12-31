@@ -105,37 +105,64 @@ object Backups {
         val out = LinkedHashMap<String, ByteArray>()
         val big = LinkedHashMap<String, File>()
         out["reglages.json"] = prefs.toJson(prefs.settings.value).toString().toByteArray()
-        appFiles(context.filesDir, out)
+        val missing = ArrayList<String>()
+        appFiles(context.filesDir, out, missing)
         scratch.mkdirs()
         // PN-21: from the rescue page the engines may not open: what they alone can give is left out
-        if (engines != null) engineParts(context, engines, out, big, scratch) else Journal.w(TAG, "Sauvegarde sans les moteurs : ni Flux, ni index, ni identité eMule")
-        runCatching { seedboxes(context)?.let { out["secrets/seedbox.json"] = it } }
-        return BackupContent(out, big)
+        if (engines != null) {
+            engineParts(context, engines, out, big, scratch, missing)
+        } else {
+            Journal.w(TAG, "Sauvegarde sans les moteurs : ni Flux, ni index, ni identité eMule")
+            missing += listOf(R.string.prot_part_identite, R.string.prot_part_flux, R.string.prot_part_index).map { appText(it) }
+        }
+        runCatching { seedboxes(context)?.let { out["secrets/seedbox.json"] = it } }.onFailure { missing += "seedbox" }
+        return BackupContent(out, big, missing)
     }
 
-    private fun engineParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>, big: MutableMap<String, File>, scratch: File) {
-        fluxParts(context, engines, out, big, scratch)
-        runCatching { indexPart(context, engines, scratch)?.let { big[INDEX_PART] = it } }.onFailure { Journal.w(TAG, "Index des torrents non sauvegardé", it) }
-        runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
+    /** One part that fails never takes the others away: it is added to [missing], in words for the user. */
+    private fun engineParts(
+        context: Context, engines: Engines, out: MutableMap<String, ByteArray>, big: MutableMap<String, File>, scratch: File, missing: MutableList<String>,
+    ) {
+        fun part(name: Int, block: () -> Boolean) {
+            val whole = runCatching(block).onFailure { Journal.w(TAG, "${appText(name)} : non sauvegardé", it) }.getOrDefault(false)
+            if (!whole) missing += appText(name)
+        }
+        part(R.string.prot_part_flux) { fluxParts(context, engines, out, big, scratch) }
+        part(R.string.prot_part_index) {
+            indexPart(context, engines, scratch)?.let { big[INDEX_PART] = it }
+            // kept in memory: its own file is saved with the others
+            INDEX_PART in big || !engines.torrent.dhtIndex.engine.startsWith("SQLite")
+        }
+        part(R.string.prot_part_identite) {
+            out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray()
+            true
+        }
         runCatching { engines.fileKeys.virusTotal?.let { out["secrets/virustotal.txt"] = it.toByteArray() } }
     }
 
     /** The files of the app, opened when they are sealed: another phone has other keys. */
-    private fun appFiles(root: File, out: MutableMap<String, ByteArray>) {
+    private fun appFiles(root: File, out: MutableMap<String, ByteArray>, missing: MutableList<String>) {
         root.walkTopDown().maxDepth(MAX_DEPTH)
             .onEnter { d -> d == root || entered(d.relativeTo(root).invariantSeparatorsPath) }
             .filter { it.isFile }
             .forEach { f ->
                 val path = f.relativeTo(root).invariantSeparatorsPath
                 if (!saved(path, f)) return@forEach
+                if (f.length() > MAX_FILE) {
+                    missing += path
+                    return@forEach
+                }
                 runCatching {
                     val alias = SEALED[path]
                     when {
                         alias != null -> out["scelles/$path"] = KeystoreSealer(alias).open(f.readBytes())
-                        PrivateStore.isSealed(f) -> PrivateStore.readBytes(f)?.let { out["prives/$path"] = it }
+                        PrivateStore.isSealed(f) -> out["prives/$path"] = checkNotNull(PrivateStore.readBytes(f)) { "illisible" }
                         else -> out["fichiers/$path"] = f.readBytes()
                     }
-                }.onFailure { Journal.w(TAG, "Fichier non sauvegardé : $path (${it.javaClass.simpleName})") }
+                }.onFailure {
+                    Journal.w(TAG, "Fichier non sauvegardé : $path (${it.javaClass.simpleName})")
+                    missing += path
+                }
             }
     }
 
@@ -147,7 +174,7 @@ object Backups {
     private fun saved(path: String, f: File): Boolean {
         val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path)
         val passing = f.name.endsWith(".tmp") || DAMAGED.containsMatchIn(f.name) || f.name.endsWith(".passage")
-        return path !in SKIP_FILES && f.length() <= MAX_FILE && !ownCopy && !passing
+        return path !in SKIP_FILES && !ownCopy && !passing
     }
 
     private fun seedboxes(context: Context): ByteArray? {
@@ -161,18 +188,18 @@ object Backups {
         return if (arr.length() > 0) arr.toString().toByteArray() else null
     }
 
-    /** PF-E7: the Flux kept in its base, saved as a log of an earlier version (see [FLUX_FILES]). */
-    private fun fluxParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>, big: MutableMap<String, File>, scratch: File) {
+    /** PF-E7: the Flux kept in its base, saved as a log of an earlier version (see [FLUX_FILES]). False when it is not saved whole. */
+    private fun fluxParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>, big: MutableMap<String, File>, scratch: File): Boolean {
         val store = engines.flux.store
         val root = context.filesDir
         if (!store.onDisk) {
-            if (!File(root, "flux.db").exists()) return
+            if (!File(root, "flux.db").exists()) return true
             // the base did not open this time: what came meanwhile is in its fallback log, saved as it
             // is (merged into the base at the next start), never the log of an earlier version
             FLUX_LOGS.forEach { out.remove("fichiers/$it") }
             FLUX_FALLBACKS.map { File(root, it) }.filter { it.isFile && it.length() <= MAX_FILE }
                 .forEach { f -> runCatching { out["fichiers/${f.name}"] = f.readBytes() } }
-            return
+            return false
         }
         FLUX_LOGS.forEach { out.remove("fichiers/$it") }
         val tmp = File(scratch, "sauvegarde-$FLUX_LOG")
@@ -183,7 +210,7 @@ object Backups {
             // the copy written whole first (about the size of the base, never more): no room, no copy
             if (roomIn(context, scratch) < store.diskBytes + limit) {
                 Journal.i(TAG, "Flux non sauvegardé : pas assez de place pour sa copie (${store.diskBytes / 1_048_576} Mio)")
-                return
+                return false
             }
             if (store.exportLog(tmp, Long.MAX_VALUE)) listOf(tmp, known).mapNotNullTo(parts) { gzipAtMost(it, limit, scratch) }
             if (parts.size == FLUX_PARTS.size) {
@@ -191,13 +218,12 @@ object Backups {
             } else {
                 Journal.i(TAG, "Flux trop gros pour la sauvegarde (${store.size} éléments, plus de $MAX_FLUX_MIB Mio compressé) : gardé sur le téléphone")
             }
-        } catch (e: java.io.IOException) {
-            Journal.w(TAG, "Flux non sauvegardé", e)
         } finally {
             tmp.delete()
             known.delete()
             if (FLUX_PART !in big) parts.forEach { it.delete() }
         }
+        return FLUX_PART in big
     }
 
     /** The room a copy may take in [dir], the caches Android may clear for it counted. */
@@ -263,11 +289,11 @@ object Backups {
 
     /**
      * Starts the app again after a restore (CF-63, CF-65): every engine and store reads its
-     * files once, at launch. The launcher activity is asked for first, then this process ends.
+     * files once, at launch. [fr.lillite.partage.RestartActivity], in a process of its own, opens the app once this one has
+     * ended: Android drops a screen that dies with its process before it could save its state.
      */
     fun restart(context: Context) {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-        context.startActivity(Intent.makeRestartActivityTask(launch.component))
+        context.startActivity(fr.lillite.partage.RestartActivity.intent(context))
         // Lets the last asynchronous writes of other stores (SharedPreferences apply) reach the disk.
         // Runs off the main thread: every caller goes through withContext(Dispatchers.IO).
         Thread.sleep(1_500)
@@ -276,8 +302,9 @@ object Backups {
 
     // ---- CF-63: one file, by hand ----
 
-    fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray) {
-        collect(context, engines, prefs).use { content ->
+    /** Gives what could not be saved, in words for the user; empty when everything is there. */
+    fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray): List<String> {
+        val missing = collect(context, engines, prefs).use { content ->
             // whole and encrypted before the file chosen, maybe a good backup, is emptied
             val ready = File.createTempFile("export", ".tmp", scratch(context))
             try {
@@ -286,8 +313,10 @@ object Backups {
             } finally {
                 ready.delete()
             }
+            content.missing
         }
-        Journal.i(TAG, "Sauvegarde complète écrite")
+        Journal.i(TAG, if (missing.isEmpty()) "Sauvegarde complète écrite" else "Sauvegarde écrite, sans : ${missing.joinToString()}")
+        return missing
     }
 
     /** Opens a backup. Its big parts are files of the cache, deleted when it is closed. */

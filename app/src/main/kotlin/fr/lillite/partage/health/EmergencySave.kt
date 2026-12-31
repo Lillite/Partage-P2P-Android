@@ -13,7 +13,6 @@ import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** PN-22: writes everything when the battery is about to die or the phone is being turned off. */
@@ -56,7 +55,7 @@ class EmergencySave(private val app: PartageApp) : BroadcastReceiver() {
         app.prefs.flush(maxMs = 1_000)
         val e = app.engines
         // own thread: only called from the background scope of the app, never the main thread
-        val whole = runBlocking {
+        val whole = kotlinx.coroutines.runBlocking {
             listOf({ e.torrent.saveNow(WAIT_MS) }, { e.ed2k.saveNow(WAIT_MS) }).map { f ->
                 async(kotlinx.coroutines.Dispatchers.IO) { runCatching(f).onFailure { Journal.w("Appli", "Enregistrement de secours", it) }.getOrDefault(false) }
             }.awaitAll().all { it }

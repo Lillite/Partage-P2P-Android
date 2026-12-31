@@ -11,7 +11,7 @@ enum class NoInternet {
 
 /**
  * What Android found on the network in use. The login page is said at once. A network Android only
- * could not check is said after [PATIENCE_MS], and never while data comes in: some phones and
+ * could not check is said after [PATIENCE_MS]. Neither is said while data goes through: some phones and
  * networks never pass Android's check and work well.
  */
 class InternetCheck {
@@ -36,8 +36,9 @@ class InternetCheck {
 
     @Synchronized fun state(now: Long, receiving: Boolean): NoInternet? = when {
         since < 0 -> null
+        receiving -> null
         login -> NoInternet.LOGIN
-        receiving || now - since < PATIENCE_MS -> null
+        now - since < PATIENCE_MS -> null
         else -> NoInternet.SILENT
     }
 

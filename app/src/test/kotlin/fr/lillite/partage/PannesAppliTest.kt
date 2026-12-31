@@ -13,6 +13,7 @@ import fr.lillite.partage.files.FolderChoice
 import fr.lillite.partage.files.Trash
 import fr.lillite.partage.files.UnfinishedWork
 import fr.lillite.partage.player.ResumeStore
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -292,6 +293,37 @@ class PannesAppliTest {
             .substringAfter("var lastRetry").substringBefore("override fun onStartCommand")
         assertTrue("elapsedRealtime" in loop)
         assertFalse("currentTimeMillis" in loop)
+    }
+
+    /** PN-21: one crash counts once, even when its report could not be written and Android lists it again. */
+    @Test fun oneCrashCountsOnce() {
+        val day = fr.lillite.partage.core.CrashStreak.FORGOTTEN_MS
+        assertTrue(CrashReports.isNew(at = 5_000, counted = 4_000, now = 6_000))
+        assertFalse(CrashReports.isNew(at = 5_000, counted = 5_000, now = 6_000))
+        assertFalse("une vieille sortie", CrashReports.isNew(at = 5_000, counted = 0, now = 5_000 + day))
+    }
+
+    /** PN-21: the app lock asks its question only from a FragmentActivity; elsewhere its page never opens. */
+    @Test fun theRescuePageCanBeUnlocked() {
+        assertTrue(androidx.fragment.app.FragmentActivity::class.java.isAssignableFrom(fr.lillite.partage.RescueActivity::class.java))
+    }
+
+    /** PN-21: the engines opened for the rescue backup do no work of their own. */
+    @Test fun theRescueEnginesStayQuiet() {
+        var ran = false
+        val job = fr.lillite.partage.engineScope(rescue = true).launch { ran = true }
+        kotlinx.coroutines.runBlocking { job.join() }
+        assertFalse(ran)
+        kotlinx.coroutines.runBlocking { fr.lillite.partage.engineScope(rescue = false).launch { ran = true }.join() }
+        assertTrue(ran)
+    }
+
+    /** CM-3: a rule that shares a folder never shares the personal documents it already held. */
+    @Test fun aRuleKeepsPersonalDocumentsPrivate() {
+        val e = fr.lillite.partage.EmuleSettings()
+        assertEquals(listOf("d"), fr.lillite.partage.automation.sharedByRule(e, "d", personal = true).shareHeld)
+        assertEquals(emptyList<String>(), fr.lillite.partage.automation.sharedByRule(e, "d", personal = false).shareHeld)
+        assertEquals(emptyList<String>(), fr.lillite.partage.automation.sharedByRule(e.copy(shareWhole = listOf("d")), "d", personal = true).shareHeld)
     }
 
     /** PN-21: what counts in the crashes in a row; the phone or the user stopping the app never does. */

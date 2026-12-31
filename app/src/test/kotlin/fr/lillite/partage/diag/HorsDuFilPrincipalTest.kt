@@ -59,7 +59,7 @@ class HorsDuFilPrincipalTest {
         val app = source("src/main/kotlin/fr/lillite/partage/PartageApp.kt")
         val pose = app.indexOf("AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)")
         // PN-21 : les moteurs sont construits à leur première lecture, faite après la pose
-        assertTrue("Engines(this, prefs)" in app.substringAfter("val builtEngines = lazy {").substringBefore("val engines"))
+        assertTrue("Engines(this, prefs, rescue)" in app.substringAfter("val builtEngines = lazy {").substringBefore("val engines"))
         val premiere = app.indexOf("trace(sections.MOTEURS) { engines.hashCode() }")
         assertTrue(pose >= 0 && pose < premiere)
         val avant = app.substringAfter("    private fun start() {").substringBefore("trace(sections.MOTEURS)")

@@ -45,7 +45,7 @@ class DiagnosticExport(private val app: PartageApp) {
     fun trackerValues(): List<String> = buildList {
         runCatching { app.prefs.settings.value.indexers.forEach { add(runCatching { it.url.toUri().host }.getOrNull() ?: it.url); add(it.name) } }
         runCatching {
-            val st = app.engines.sites.state.value
+            val st = savedSites(app)
             st.sites.filter { it.id in st.config.keys }.forEach { site ->
                 site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }
                 add(site.id); add(site.name)
@@ -182,6 +182,10 @@ class DiagnosticExport(private val app: PartageApp) {
     }
 
     companion object {
+        /** The sites and their accounts; read from their file on the rescue page, where the engines stay closed (PN-21). */
+        fun savedSites(app: PartageApp) =
+            (if (app.rescue) fr.lillite.partage.search.cardigann.CardigannCatalog(File(app.filesDir, "cardigann")) else app.engines.sites).state.value
+
         /** Marks a line already cleaned (a control character, never in the app's own text). */
         const val CLEANED = "\u0001"
         private const val HOUR = 3_600_000L

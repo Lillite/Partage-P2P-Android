@@ -482,5 +482,11 @@ class PannesEmuleTest {
         assertEquals(false, seen["impots.pdf"])
         assertEquals(true, seen["telecharge.pdf"])
         waitFor("partage") { e.shared.files.value.map { it.known.name } == listOf("telecharge.pdf") }
+        // the history erased: still a download, never a personal document
+        e.clearFinished()
+        e.clearHistory()
+        e.shared.rescan()
+        assertEquals(true, seen["telecharge.pdf"])
+        assertEquals(listOf("telecharge.pdf"), e.shared.files.value.map { it.known.name })
     }
 }

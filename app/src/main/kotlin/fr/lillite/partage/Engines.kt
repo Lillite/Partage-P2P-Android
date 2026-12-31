@@ -56,9 +56,13 @@ private const val KILL_NOTIFY_ID = 7950
 /** Notification « connexion à l'interface web » (CF-84). */
 private const val WEB_LOGIN_NOTIFY_ID = 7951
 
-/** Owns every network engine. One instance for the whole process. */
-class Engines(private val context: Context, val prefs: Prefs) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))
+/**
+ * Owns every network engine. One instance for the whole process.
+ *
+ * [rescue] (PN-21): opened by the rescue page only to save what they hold: no background work, nothing starts.
+ */
+class Engines(private val context: Context, val prefs: Prefs, private val rescue: Boolean = false) {
+    private val scope = engineScope(rescue)
 
     /** When this process started (app/processInfo of the qBittorrent API, LE-15). */
     private val appStartedAt = System.currentTimeMillis()
@@ -347,7 +351,12 @@ class Engines(private val context: Context, val prefs: Prefs) {
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
         extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
-        ownShares = { files, downloaded -> shareGuard.downloads(files, downloaded) },
+        ownShares = { files, downloaded ->
+            // what BitTorrent saved in the same folder is no document put there by hand either
+            val root = emuleFolder().path + File.separator
+            val torrents = torrent.transfers.value.mapTo(HashSet()) { it.name }
+            shareGuard.downloads(files) { f -> downloaded(f) || f.path.removePrefix(root).substringBefore(File.separatorChar) in torrents }
+        },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
         uploadConfig = ::uploadConfig,
@@ -731,6 +740,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** Why everything is stopped (VPN down with the kill switch on), or null. */
     fun killSwitchReason(): String? = when {
+        rescue -> appText(R.string.prot_secours_titre) // no request leaves either
         prefs.settings.value.vpnKillSwitch && !vpnUp() -> "VPN coupé : BitTorrent, eMule et la recherche sur les sites sont arrêtés jusqu'à son retour"
         // CF-66: a network rule that demands a VPN (public Wi-Fi) holds everything until one is up.
         automationHold && !vpnUp() -> "Wi-Fi public sans VPN : BitTorrent, eMule et la recherche sur les sites attendent un VPN (règle réseau)"
@@ -1007,9 +1017,6 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     /** The passage ended; true when the networks ran before it, or were asked for since. */
     @Synchronized fun releaseAfterPassage(): Boolean = (passage ?: false).also { passage = null }
-
-    /** PN-21: opened for the rescue page only, to save what they hold: nothing starts. */
-    @Volatile var rescue = false
 
     /** PN-29: told each time the networks start or stop as asked. */
     @Volatile var onRunning: (Boolean) -> Unit = {}
@@ -4248,3 +4255,7 @@ private fun jackettAll(url: String): Boolean = url.contains("/indexers/all/", ig
 
 /** RS-42: the kinds of indexer that are not Torznab (every other kind is read as Torznab, as in the search). */
 private val NOT_TORZNAB = setOf("rss", "peertube", "page")
+
+/** Where the engines' background work runs; ended from the start in [rescue] (PN-21): whatever is launched there does nothing. */
+internal fun engineScope(rescue: Boolean): CoroutineScope =
+    CoroutineScope(SupervisorJob().also { if (rescue) it.cancel() } + Dispatchers.Default + BackgroundErrors.handler("Réseaux"))

@@ -761,6 +761,8 @@ class Ed2kEngine(
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
     private val pendingResume = ConcurrentHashMap.newKeySet<String>()
+    /** The same for [saveNow], which may run while the engine stops. */
+    private val pendingSave = ConcurrentHashMap.newKeySet<String>()
 
     private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -1701,16 +1703,19 @@ class Ed2kEngine(
 
     /** Takes finished downloads off the list (files stay). */
     fun clearFinished() {
+        store.marks.keep(metas.values.filter { it.finishedAt > 0 }.map { it.name to it.size })
         metas.values.filter { it.finishedAt > 0 }.forEach { metas.remove(it.id); store.delete(it.id) }
         publishDownloads()
     }
 
     fun removeHistory(md4: String) {
+        store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
     fun clearHistory() {
+        store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
     }
@@ -2265,7 +2270,10 @@ class Ed2kEngine(
                 val id = a.hash.toString().lowercase()
                 // aside, one at a time and in order: flushing a big file must not hold the engine's loop
                 scope.launch(diskWriter) {
-                    try { writeResume(id, a.trd) } finally { pendingResume.remove(id) }
+                    try { writeResume(id, a.trd) } finally {
+                        pendingResume.remove(id)
+                        pendingSave.remove(id)
+                    }
                 }
             }
             is org.dkf.jed2k.alert.TransferFinishedAlert -> finishing.putIfAbsent(a.hash.toString().lowercase(), System.currentTimeMillis())
@@ -2481,7 +2489,7 @@ class Ed2kEngine(
         val all = store.all()
         val paths = (done.map { it.path } + all.mapNotNull { it.path }).toHashSet()
         val files = (done.map { it.name to it.size } + all.map { it.name to it.size }).toHashSet()
-        return { f -> f.path in paths || (f.name to f.size) in files }
+        return { f -> f.path in paths || (f.name to f.size) in files || store.marks.wasDownloaded(f.name, f.size) }
     }
 
     /** Publishes our files on the servers: at login, and at most once a minute after a change. */
@@ -2590,17 +2598,17 @@ class Ed2kEngine(
         val s = session ?: return true
         val deadline = System.currentTimeMillis() + waitMs
         val ids = runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.map { it.hash.toString().lowercase() } }.getOrDefault(emptyList())
-        pendingResume += ids
+        pendingSave += ids
         s.saveResumeData()
         runCatching { saveSources(s) }
         runCatching { saveSmallState() }
         runCatching { community.save() }
         runCatching { shared.save(force = true) }
         // the loop that reads the answers goes on: only waited for here
-        while (ids.any { it in pendingResume } && s.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        while (ids.any { it in pendingSave } && s.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
         runCatching { kadPublisher.save() }
         kad?.let { runCatching { saveKad(it) } }
-        return ids.none { it in pendingResume }.also { pendingResume -= ids.toSet() }
+        return ids.none { it in pendingSave }.also { pendingSave -= ids.toSet() }
     }
 
     private fun saveSmallState() {

@@ -38,15 +38,13 @@ class PartageApp : Application() {
             mark.edit(commit = true) { putBoolean("moteurs", true) }
             TransferService.readHeld(filesDir)
         }
-        Engines(this, prefs).also {
-            it.rescue = rescue
-            if (rescue) mark.edit(commit = true) { remove("moteurs") }
-        }
+        Engines(this, prefs, rescue)
     }
+
     val engines: Engines get() = builtEngines.value
 
     /** PN-23. */
-    val internet by lazy { fr.lillite.partage.networks.InternetWatch(io) { engines.transfers.value.any { it.downRate > 0 } } }
+    val internet by lazy { fr.lillite.partage.networks.InternetWatch(io) { engines.transfers.value.any { it.downRate > 0 || it.upRate > 0 } } }
 
     /** PN-29. */
     lateinit var resumeNotice: fr.lillite.partage.health.ResumeNotice
@@ -85,7 +83,7 @@ class PartageApp : Application() {
         // CF-62 (lot L3): the screens read their texts in the language of the app, from anywhere.
         fr.lillite.partage.i18n.AppText.install(this)
         // The I2P router's own process (I2pService) needs none of the app: no engines, no journal.
-        if (Application.getProcessName().endsWith(":i2p")) return
+        if (Application.getProcessName().let { it.endsWith(":i2p") || it.endsWith(RestartActivity.PROCESS) }) return
         // PF-E4: Android 9 keeps the last screen in its accessibility pool after a rotation
         fr.lillite.partage.diag.ViewLocationHolderFix.install(this)
         fr.lillite.partage.diag.Sections.trace(fr.lillite.partage.diag.Sections.LANCEMENT) { start() }

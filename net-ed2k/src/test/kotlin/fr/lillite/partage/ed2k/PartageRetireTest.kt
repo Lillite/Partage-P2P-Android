@@ -49,16 +49,64 @@ class PartageRetireTest {
             go.countDown()
             assertTrue(waitFor { shared.files.value.any { it.known.name == "film.mkv" } && shared.hashing.value == null })
             assertEquals(listOf("film.mkv"), shared.files.value.map { it.known.name })
-            // allowed again: shared, without anything left behind by the refusal
+            // allowed again: shared after one reading, without anything left behind by the refusal
             list = listOf(first, waiting, film)
-            assertTrue(
-                waitFor {
-                    shared.rescan()
-                    shared.files.value.size == 3
-                },
-            )
+            shared.rescan()
+            assertTrue(waitFor { shared.files.value.size == 3 })
         } finally {
             shared.stop()
         }
+    }
+
+    @Test fun oneReadingIsEnoughForAllTheNewFiles() {
+        val many = (1..400).map { FileShareSource(File(root, "f$it.bin").apply { writeText("contenu $it") }) }
+        val shared = SharedFiles(File(root, "data"), scanner = { many })
+        shared.start()
+        try {
+            assertTrue("${shared.files.value.size} sur 400", waitFor { shared.files.value.size == 400 })
+        } finally {
+            shared.stop()
+        }
+    }
+
+    @Test fun aLongReadingBegunBeforeNeverPutsTheFilesBack() {
+        val rib = FileShareSource(File(root, "rib.pdf").apply { writeText("rib") })
+        val film = FileShareSource(File(root, "film.mkv").apply { writeText("film") })
+        var held = false
+        val begun = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val slow = java.util.concurrent.atomic.AtomicBoolean(false)
+        val shared = SharedFiles(File(root, "data"), scanner = {
+            val list = if (held) listOf(film) else listOf(rib, film)
+            if (slow.compareAndSet(true, false)) {
+                begun.countDown()
+                go.await(10, TimeUnit.SECONDS)
+            }
+            list
+        })
+        shared.start()
+        try {
+            assertTrue(waitFor { shared.files.value.size == 2 })
+            slow.set(true)
+            val old = Thread { shared.rescan() }.apply { start() }
+            assertTrue(begun.await(10, TimeUnit.SECONDS))
+            held = true
+            val new = Thread { shared.rescan() }.apply { start() }
+            Thread.sleep(200)
+            go.countDown()
+            listOf(old, new).forEach { it.join(10_000) }
+            assertEquals(listOf("film.mkv"), shared.files.value.map { it.known.name })
+        } finally {
+            shared.stop()
+        }
+    }
+
+    @Test fun whatWasDownloadedIsStillKnownOnceTheHistoryIsErased() {
+        val dir = File(root, "data").apply { mkdirs() }
+        DownloadMarks(dir).keep(listOf("livre.pdf" to 12L))
+        val again = DownloadMarks(dir)
+        assertTrue(again.wasDownloaded("livre.pdf", 12))
+        assertEquals(false, again.wasDownloaded("livre.pdf", 13))
+        assertTrue("le nom est lisible", dir.walkTopDown().filter { it.isFile }.none { "livre" in it.readText() })
     }
 }

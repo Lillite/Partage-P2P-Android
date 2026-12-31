@@ -36,15 +36,22 @@ class TransferService : LifecycleService() {
     /** PN-21: started again by Android after a third crash in a row: it stops at once. */
     private val rescue by lazy { Rescue.active(this) }
 
+    private fun showThenStop() {
+        // Android asks every service started this way to show its notification, even one that stops
+        // (refused when Android itself starts it again from the background: nothing was asked then)
+        runCatching {
+            ServiceCompat.startForeground(this, ID, build(appText(R.string.prot_secours_titre)),
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        }
+        stopSelf()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val app = application as PartageApp
         channel()
         if (rescue) {
-            // Android asks every service started this way to show its notification, even one that stops
-            ServiceCompat.startForeground(this, ID, build(appText(R.string.prot_secours_titre)),
-                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
-            stopSelf()
+            showThenStop()
             return
         }
         running = true

@@ -56,11 +56,16 @@
     <string name="prot_secours_journal">Save the log and the reports</string>
     <string name="prot_secours_rapport">Show the last crash</string>
     <string name="prot_secours_rapport_cacher">Hide the last crash</string>
-    <string name="prot_secours_journal_ecrit">Log saved.</string>
+    <string name="prot_secours_journal_ecrit">Log saved. Read it before you give it to anyone: it may still hold names of files or contacts.</string>
     <string name="prot_secours_sauvegarde_ecrite">Backup written. Keep its password safe.</string>
-    <string name="prot_secours_sauvegarde_partielle">Backup written, but without the eMule identity, the feed and the torrent index, which do not open. Keep its password safe.</string>
+    <string name="prot_secours_sauvegarde_partielle">Backup written, but without: %1$s. Keep its password safe.</string>
     <string name="prot_secours_echec">Failed: %1$s</string>
     <string name="prot_secours_mdp">Password (at least 8 characters)</string>
     <string name="prot_secours_mdp_aide">The backup is encrypted. Without this password nobody can open it, including you.</string>
     <string name="prot_secours_choisir_endroit">Choose the place</string>
+    <string name="prot_part_identite">the eMule identity</string>
+    <string name="prot_part_flux">the feed</string>
+    <string name="prot_part_index">the torrent index</string>
+    <string name="prot_dossier_personnel_titre">Personal documents kept private</string>
+    <string name="prot_dossier_personnel_texte">Your rule shares a folder that already holds some. To share them too: eMule › Shared.</string>
 </resources>

@@ -56,11 +56,16 @@
     <string name="prot_secours_journal">Enregistrer le journal et les rapports</string>
     <string name="prot_secours_rapport">Voir le dernier plantage</string>
     <string name="prot_secours_rapport_cacher">Cacher le dernier plantage</string>
-    <string name="prot_secours_journal_ecrit">Journal enregistré.</string>
+    <string name="prot_secours_journal_ecrit">Journal enregistré. Relis-le avant de le donner : il peut encore contenir des noms de fichiers ou de contacts.</string>
     <string name="prot_secours_sauvegarde_ecrite">Sauvegarde écrite. Garde bien son mot de passe.</string>
-    <string name="prot_secours_sauvegarde_partielle">Sauvegarde écrite, mais sans l\'identité eMule, le Flux ni l\'index des torrents, qui ne s\'ouvrent pas. Garde bien son mot de passe.</string>
+    <string name="prot_secours_sauvegarde_partielle">Sauvegarde écrite, mais sans : %1$s. Garde bien son mot de passe.</string>
     <string name="prot_secours_echec">Échec : %1$s</string>
     <string name="prot_secours_mdp">Mot de passe (8 caractères au moins)</string>
     <string name="prot_secours_mdp_aide">La sauvegarde est chiffrée. Sans ce mot de passe, personne ne pourra l\'ouvrir, toi non plus.</string>
     <string name="prot_secours_choisir_endroit">Choisir l\'endroit</string>
+    <string name="prot_part_identite">l\'identité eMule</string>
+    <string name="prot_part_flux">le Flux</string>
+    <string name="prot_part_index">l\'index des torrents</string>
+    <string name="prot_dossier_personnel_titre">Documents personnels gardés privés</string>
+    <string name="prot_dossier_personnel_texte">Ta règle partage un dossier qui en contient déjà. Pour les partager aussi : eMule › Partagés.</string>
 </resources>

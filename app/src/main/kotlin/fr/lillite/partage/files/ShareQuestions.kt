@@ -35,7 +35,10 @@ class ShareQuestions(private val app: PartageApp, private val scope: CoroutineSc
         val tree = uri.toString()
         val known = hasAccess(uri)
         runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.onFailure { return false }
-        if (tree in emule.shareFolders) return true
+        if (tree in emule.shareFolders) {
+            app.engines.ed2k.rescanShared() // its access may just have come back
+            return true
+        }
         read(Ask(Why.NEW_FOLDER, setOf(tree), null, release = !known), emule.shareSubfolders)
         return true
     }

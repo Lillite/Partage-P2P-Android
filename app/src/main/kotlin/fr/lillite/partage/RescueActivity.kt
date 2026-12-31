@@ -5,12 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.core.DiagnosticFile
@@ -33,7 +34,7 @@ import kotlinx.coroutines.withContext
  * PN-21: shown instead of the app after three crashes in a row. Nothing of the app runs behind it: no
  * network, no engine, no list. It uses the least it can, so that what crashes the app does not crash it.
  */
-class RescueActivity : ComponentActivity() {
+class RescueActivity : FragmentActivity() { // the app lock asks its question only from one
     private val app get() = application as PartageApp
     private val message = MutableStateFlow<String?>(null)
     private val busy = MutableStateFlow(false)
@@ -83,22 +84,27 @@ class RescueActivity : ComponentActivity() {
         val parts = setOf(DiagnosticFile.Part.APP, DiagnosticFile.Part.CRASHES, DiagnosticFile.Part.JOURNAL, DiagnosticFile.Part.ACTIONS)
         val export = DiagnosticExport(app)
         export.saveTo(export.prepare(DiagnosticExport.Choice(parts, clean = true, gzip = false)), uri)
-        R.string.prot_secours_journal_ecrit
+        appText(R.string.prot_secours_journal_ecrit)
     }
 
     private fun saveBackup(uri: Uri, password: CharArray) = work {
-        val engines = runCatching { app.engines }.getOrNull()
-        Backups.exportTo(app, engines, app.prefs, uri, password)
-        password.fill(' ')
-        if (engines == null) R.string.prot_secours_sauvegarde_partielle else R.string.prot_secours_sauvegarde_ecrite
+        val engines = runCatching { app.engines }.onFailure { Journal.w("Appli", "Page de secours : moteurs laissés fermés", it) }.getOrNull()
+        val missing = try {
+            Backups.exportTo(app, engines, app.prefs, uri, password)
+        } finally {
+            password.fill(' ')
+            // a crash on the way leaves the mark: the next backup goes without the engines
+            if (engines != null) Rescue.enginesDone(app)
+        }
+        if (missing.isEmpty()) appText(R.string.prot_secours_sauvegarde_ecrite) else appText(R.string.prot_secours_sauvegarde_partielle, missing.joinToString())
     }
 
     /** [block] off the main thread; it gives the sentence to show. */
-    private fun work(block: () -> Int) {
+    private fun work(block: () -> String) {
         busy.value = true
         lifecycleScope.launch {
             message.value = withContext(Dispatchers.IO) { runCatching(block) }.fold(
-                { appText(it) },
+                { it },
                 {
                     Journal.e("Appli", "Page de secours", it)
                     appText(R.string.prot_secours_echec, it.message ?: it.javaClass.simpleName)
@@ -120,6 +126,9 @@ class RescueActivity : ComponentActivity() {
 object Rescue {
     private const val CHANNEL = "secours"
     private const val ID = 7406
+
+    /** What the rescue page took from the engines went well: they may be opened there again. */
+    fun enginesDone(context: Context) = context.getSharedPreferences("secours", Context.MODE_PRIVATE).edit(commit = true) { remove("moteurs") }
 
     /** True while the app waits on the rescue page: nothing else may start. */
     fun active(context: Context): Boolean = (context.applicationContext as? PartageApp)?.rescue == true

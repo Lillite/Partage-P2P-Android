@@ -144,6 +144,15 @@ class ProtectionsEcranTest {
         assertEquals(listOf(StartMode.OFFLINE, StartMode.CAREFUL), choix)
     }
 
+    /** PN-21: a backup made without the engines says what it lacks. */
+    @Test fun laSauvegardeDitCeQuiManque() {
+        val f = java.io.File(app.cacheDir, "secours-essai.partage")
+        val manque = fr.lillite.partage.automation.Backups.exportTo(app, null, app.prefs, android.net.Uri.fromFile(f), "motdepasse".toCharArray())
+        assertTrue(f.length() > 0)
+        assertTrue(app.getString(R.string.prot_part_identite) in manque)
+        f.delete()
+    }
+
     @Test fun toutEstEnregistreSansRienArreter() {
         val marchait = app.engines.started
         assertTrue(EmergencySave(app).now("essai"))
