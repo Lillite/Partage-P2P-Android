@@ -603,6 +603,10 @@ data class UserSettings(
     val diagnosticClean: Boolean = true,
     /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
     val diagnosticGzip: Boolean = false,
+    /** Period of the diagnostic file, by id (JD-34, JD-41): « tout », « heure », « jour » or « lancement »; a precise period is not kept. */
+    val diagnosticPeriod: String = "tout",
+    /** The diagnostic file is split in pieces of at most this many bytes (JD-42); 0 = never split. */
+    val diagnosticSplit: Long = fr.lillite.partage.core.DiagnosticFile.SPLIT_DEFAULT,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,

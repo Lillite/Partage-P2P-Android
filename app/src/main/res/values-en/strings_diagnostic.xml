@@ -209,4 +209,25 @@
     <string name="diag_anomalie_reglages_non_enregistres">settings not saved</string>
     <string name="diag_anomalie_secret_illisible">unreadable secret</string>
     <string name="diag_anomalie_secret_non_scelle">unsealed secret</string>
+    <string name="diag_periode_titre">Period</string>
+    <string name="diag_periode_aide">The log, the crashes and the anomalies keep to this period. The state of the networks, the transfers and the settings stay those of now.</string>
+    <string name="diag_periode_debut">Start:</string>
+    <string name="diag_periode_fin">End:</string>
+    <string name="diag_periode_maintenant">now</string>
+    <string name="diag_periode_jusqua_maintenant">Up to now</string>
+    <string name="diag_periode_choisir">Choose</string>
+    <string name="diag_periode_fin_avant_debut">The end is before the start: change one of them to prepare the file.</string>
+    <string name="diag_periode_vide">No log line in this period. The file only holds the rest.</string>
+    <string name="diag_periode_elargir">Widen to everything</string>
+    <string name="diag_morceaux_titre">Largest size of a file</string>
+    <string name="diag_morceaux_aide">Beyond it, the log is split into several files, each readable on its own. 29 MB fit in a chat limited to 30 MB.</string>
+    <string name="diag_morceaux_jamais">Do not split</string>
+    <string name="diag_morceaux_taille">%1$s MB</string>
+    <string name="diag_morceaux_liste">Split into %1$s files:</string>
+    <string name="diag_morceaux_trop_gros">One event alone is over the chosen size: it has a file of its own, bigger than the others.</string>
+    <string name="diag_morceaux_partager_tous">Share these files</string>
+    <plurals name="diag_morceaux_enregistres">
+        <item quantity="one">%1$d file saved: %2$s</item>
+        <item quantity="other">%1$d files saved: %2$s</item>
+    </plurals>
 </resources>

@@ -1,0 +1,4 @@
+## 2026-12-31
+# Journal : exporter seulement la dernière heure
+- Le fichier de diagnostic peut se limiter à la dernière heure, aux dernières 24 heures, au dernier lancement ou à une période choisie ; il est alors prêt bien plus vite
+- Un journal trop gros pour être envoyé est découpé en fichiers de 29 Mo au plus, chacun lisible seul ; la taille se règle

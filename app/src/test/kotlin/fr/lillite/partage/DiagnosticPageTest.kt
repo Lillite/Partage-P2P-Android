@@ -1,5 +1,9 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.DiagnosticFile
+import fr.lillite.partage.core.DiagnosticPeriod
+import fr.lillite.partage.diag.DiagnosticExport.Span
+import fr.lillite.partage.ui.ComposerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,7 +40,7 @@ class DiagnosticPageTest {
         val focus = hub.substringAfter("fun hubFocus(").substringBefore("\n}")
         assertTrue(focus.contains("\"crashes\" -> HubPart.CRASHES") && focus.contains("\"health\" -> HubPart.HEALTH") && focus.contains("\"journal\" -> HubPart.JOURNAL"))
         assertTrue("défilement une fois les plantages lus", hub.contains("LaunchedEffect(crashes != null) { if (crashes != null) hubFocus(start)"))
-        assertTrue("Signaler un bug = préréglage Rapport de bug", hub.contains("if (start == \"bug\") it.parts = Preset.BUG.parts"))
+        assertTrue("Signaler un bug = préréglage Rapport de bug", hub.contains("if (start == \"bug\") it.preset(Preset.BUG)"))
         val vm = src("MainViewModel.kt")
         assertFalse(vm.contains("Réglages › Rapports de plantage"))
         assertTrue(vm.contains("Réglages › Centre de santé › Journal, plantages et rapports"))
@@ -86,23 +90,23 @@ class DiagnosticPageTest {
     @Test fun fileUnderWayKeepsItsChoicesAndNeverMixes() {
         val c = hub.substringAfter("fun DiagnosticComposer(").substringBefore("\nprivate fun size(")
         assertTrue(c.contains("val preparing = job.running"))
-        listOf("FilterChip(current == p", "toggleable(p in s.parts", "Checkbox(p in s.parts", "toggleable(s.clean", "Switch(s.clean", "toggleable(s.gzip", "Switch(s.gzip").forEach { k ->
+        listOf("FilterChip(current == p", "toggleable(p in s.parts", "Checkbox(p in s.parts", "toggleable(s.clean", "Switch(s.clean", "toggleable(s.gzip", "Switch(s.gzip", "PeriodRow(s.span", "SplitRow(s.split").forEach { k ->
             assertTrue(k, c.substringAfter(k).substringBefore("\n").contains("enabled = !preparing"))
         }
-        assertTrue(c.contains("DiagnosticJob.taken(job.choice)") && c.contains("r.file.isFile"))
+        assertTrue(c.contains("DiagnosticJob.taken(job.choice)") && c.contains("r.files.all { it.isFile }"))
         val job = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticJob.kt").readText()
         assertTrue(job.contains("previous?.cancel()") && job.contains("previous?.join()"))
         val export = File("src/main/kotlin/fr/lillite/partage/diag/DiagnosticExport.kt").readText()
-        assertTrue(export.contains("Files.createTempFile(dir.toPath()") && export.contains("partial.renameTo(file)"))
+        assertTrue(export.contains("Files.createTempFile(dir.toPath()") && export.contains("partial.renameTo(file)") && export.contains("partials.forEach { it.delete() }"))
         assertTrue(export.substringAfter("DiagnosticFile.Section(s.part, s.filtered) { w ->").substringBefore("s.write(w)").contains("if (stop())"))
     }
 
     /** DG-53 : compressé dès l'écriture, et sorti tel quel (plus de copie en clair d'un gigaoctet). */
     @Test fun compressedFromTheStart() {
         val e = src("diag/DiagnosticExport.kt")
-        assertTrue(e.contains("DiagnosticFile.packed(partial.outputStream(), c.gzip).use { DiagnosticFile.write(it, "))
-        assertEquals(2, e.split("DiagnosticFile.copy(r.file, it)").size - 1)
-        assertTrue(e.contains("fun outgoing(r: Ready): File = r.file.also { it.setLastModified("))
+        assertTrue(e.contains("DiagnosticFile.writePieces(c.split, c.gzip, header, sections, c.parts, filter) {"))
+        assertEquals("un fichier, ou chaque morceau : Téléchargements et dossier", 1 to 2, e.split("DiagnosticFile.copy(r.file, it)").size - 1 to e.split("DiagnosticFile.copy(f, it)").size - 1)
+        assertTrue(e.contains("fun outgoing(r: Ready): List<File> = r.files.onEach { it.setLastModified("))
     }
 
     /** JD-15 à JD-19 : toutes les sorties sont là. */
@@ -116,7 +120,7 @@ class DiagnosticPageTest {
         val e = src("diag/DiagnosticExport.kt")
         val dl = e.substringAfter("fun saveToDownloads(").substringBefore("\n    }")
         assertTrue(dl.contains("if (Build.VERSION.SDK_INT < 29) return null") && dl.contains("MediaStore.Downloads.EXTERNAL_CONTENT_URI") && dl.contains("Environment.DIRECTORY_DOWNLOADS"))
-        assertTrue("fichier à moitié écrit effacé", dl.contains("resolver.delete(uri, null, null)"))
+        assertTrue("fichier à moitié écrit effacé", dl.contains("resolver.delete(uri, null, null)") && e.contains("done.forEach { t -> runCatching { t.delete() } }"))
         val pub = e.substringAfter("fun publicParts(").substringBefore("\n    }")
         assertTrue("relais et GitHub : parties courtes, nettoyées, masque des trackers", pub.contains("DiagnosticFile.PUBLIC_PARTS") && pub.contains("BugReport(app).build(") && pub.contains("mask.mask(l)"))
     }
@@ -125,7 +129,7 @@ class DiagnosticPageTest {
     @Test fun privateTrackersAreAlwaysMasked() {
         val f = src("diag/DiagnosticExport.kt").substringAfter("fun filter(").substringBefore("\n    }")
         assertTrue(f.contains("val mask = PrivateMask(trackerValues())"))
-        assertTrue(f.contains("if (scrubber == null) return { line -> mask.mask(line.removePrefix(CLEANED)) }"))
+        assertTrue(f.contains("if (scrubber == null) return { line -> mask.mask(line.removePrefix(JournalExport.CLEANED)) }"))
         assertTrue(f.contains("mask.mask(scrubber.scrub(line))"))
     }
 
@@ -137,7 +141,7 @@ class DiagnosticPageTest {
         assertFalse("plus de lecture de fichier dans les lignes", c.contains("f.readLines()"))
         assertFalse("texte brut jamais partagé ni enregistré", c.contains("row.file.readText()") || c.contains("it.file.readText()"))
         assertEquals(3, Regex("export\\.crashText\\(").findAll(c).count())
-        assertTrue(hub.contains("state.parts = Preset.BUG.parts; state.crash = row.file"))
+        assertTrue(hub.contains("state.preset(Preset.BUG); state.crash = row.file"))
     }
 
     /** JD-24, JD-25 : santé et journal en direct gardés en entier. */
@@ -186,8 +190,70 @@ class DiagnosticPageTest {
 
     /** Le diagnostic complet d'avant reste disponible : c'est le préréglage « Tout ». */
     @Test fun fullDiagnosticKept() {
-        assertTrue(hub.contains("state.parts = Preset.ALL.parts"))
+        assertTrue(hub.contains("state.preset(Preset.ALL)"))
         assertTrue(src("diag/DiagnosticSections.kt").contains("DiagnosticFile.Section(Part.ANDROID, ::writeAndroidLog)"))
+    }
+
+    /** JD-34, JD-35 : cinq choix sous les cases, verrouillés pendant la création ; début et fin aux sélecteurs, jamais tapés. */
+    @Test fun periodChoices() {
+        val u = src("ui/DiagnosticPeriodUi.kt")
+        val row = u.substringAfter("internal fun PeriodRow(").substringBefore("\n}")
+        assertTrue(row.contains("Kind.entries.forEach { k ->") && row.contains("{ Text(k.label) }, enabled = enabled"))
+        val moment = u.substringAfter("private fun Moment(").substringBefore("\n}")
+        assertTrue(moment.contains("DatePicker(state)") && moment.contains("TimePicker(state)"))
+        assertFalse("rien à taper", u.contains("TextField("))
+        assertTrue("fin avant le début refusée", row.contains("if (!span.valid)") && hub.contains("s.parts.isNotEmpty() && s.span.valid"))
+        val c = hub.substringAfter("fun DiagnosticComposer(")
+        assertTrue("sous les cases, avant le nettoyage", c.indexOf("Part.entries.forEach") < c.indexOf("PeriodRow(s.span") && c.indexOf("PeriodRow(s.span") < c.indexOf("toggleable(s.clean"))
+    }
+
+    /** JD-35 : la période précise ; « maintenant » reste vrai jusqu'à la création, une fin avant le début n'est pas valable. */
+    @Test fun preciseSpan() {
+        val precise = DiagnosticPeriod.Kind.PRECISE
+        assertTrue(Span().valid && Span(precise, 10, 10).valid && Span(precise, 10).valid)
+        assertFalse(Span(precise, 10, 9).valid)
+        val p = Span(precise, 10).period(50)
+        assertTrue(10L in p && 60L in p && 9L !in p)
+        assertTrue(11L !in Span(precise, 5, 10).period(50))
+    }
+
+    /** JD-36, JD-40 : plantages, anomalies et dernières lignes suivent la période ; un rapport choisi reste ; période vide dite. */
+    @Test fun datedPartsFollowThePeriod() {
+        val d = src("diag/DiagnosticSections.kt")
+        assertTrue(d.contains("crash?.let { listOf(it) } ?: app.crashes.list().filter { it.lastModified() in period }"))
+        assertTrue(d.contains("Journal.anomalies.value.filter { it.last in period }"))
+        assertTrue(d.contains("Journal.ring().filter { it.wall in period || it.session == period.session }"))
+        assertTrue(d.contains("(aucune ligne de journal dans cette période)"))
+        assertTrue(src("diag/DiagnosticExport.kt").contains("Période : \" + period.describe(now)"))
+        val vide = hub.substringAfter("if (r.empty) EmptyPeriod {").substringBefore("}")
+        assertTrue(vide.contains("choose(span = DiagnosticExport.Span())") && vide.contains("prepare()"))
+    }
+
+    /** JD-41 : période retenue comme les cases, sauf la précise ; Rapport de bug = 24 heures, Tout = intégralité. */
+    @Test fun periodRemembered() {
+        assertTrue(hub.contains("diagnosticPeriod = Kind.remembered(span.kind.id).id, diagnosticSplit = split"))
+        assertTrue(hub.contains("Kind.remembered(settings.diagnosticPeriod)") && hub.contains("split = settings.diagnosticSplit"))
+        assertEquals("tout", UserSettings().diagnosticPeriod)
+        assertEquals(29_000_000L, UserSettings().diagnosticSplit)
+        val s = ComposerState(emptySet(), clean = true, gzip = false, span = Span(DiagnosticPeriod.Kind.HOUR))
+        s.preset(DiagnosticFile.Preset.CRASHES)
+        assertEquals(DiagnosticPeriod.Kind.HOUR, s.span.kind)
+        s.preset(DiagnosticFile.Preset.BUG)
+        assertEquals(DiagnosticPeriod.Kind.DAY, s.span.kind)
+        s.preset(DiagnosticFile.Preset.ALL)
+        assertEquals(DiagnosticPeriod.Kind.ALL to DiagnosticFile.Part.entries.toSet(), s.span.kind to s.parts)
+    }
+
+    /** JD-46 : tous les morceaux sortent par chaque chemin, ou un seul choisi ; un fichier unique garde ses sorties d'avant. */
+    @Test fun everyWayOutForPieces() {
+        assertTrue(hub.contains("ActivityResultContracts.OpenDocumentTree()") && hub.contains("if (r.files.size > 1) pickFolder.launch(null) else if (r.gzip) pickGz.launch(r.name) else pickPlain.launch(r.name)"))
+        assertTrue(hub.contains("scope.launch { shareOut(r, r.files) }") && hub.contains("shareOut(r, listOf(f))"))
+        val e = src("diag/DiagnosticExport.kt")
+        listOf("fun saveToDownloads(", "fun saveToFolder(").forEach { assertTrue(it, e.substringAfter(it).substringBefore("\n    }").contains("saveAll(r.files)")) }
+        val share = e.substringAfter("fun shareUris(").substringBefore("\n        }")
+        assertTrue(share.contains("Intent.ACTION_SEND_MULTIPLE") && share.contains("if (uris.size == 1) Intent(Intent.ACTION_SEND)") && share.contains("clipData"))
+        val list = src("ui/DiagnosticPeriodUi.kt").substringAfter("internal fun PiecesList(")
+        assertTrue(list.contains("r.files.forEachIndexed") && list.contains("DiagnosticExport.open(") && list.contains("share(f)") && list.contains("size("))
     }
 
     private enum class HubPart { CREATE, CRASHES, HEALTH, JOURNAL }

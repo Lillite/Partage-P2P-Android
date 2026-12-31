@@ -109,8 +109,8 @@ class DiagnosticFileTest {
         val f = java.nio.file.Files.createTempFile("diag", ".gz").toFile().apply { deleteOnExit() }
         val all = listOf(DiagnosticFile.Section(DiagnosticFile.Part.JOURNAL) { line -> repeat(5000) { line("bonjour") } })
         val plain = ByteArrayOutputStream()
-        val told = DiagnosticFile.write(DiagnosticFile.packed(plain, gzip = false), "Titre", all, setOf(DiagnosticFile.Part.JOURNAL)) { it }
-        val packed = DiagnosticFile.packed(f.outputStream(), gzip = true).use { DiagnosticFile.write(it, "Titre", all, setOf(DiagnosticFile.Part.JOURNAL)) { l -> l } }
+        val told = DiagnosticFile.write(plain, "Titre", all, setOf(DiagnosticFile.Part.JOURNAL)) { it }
+        val packed = DiagnosticFile.writePieces(0, true, { "Titre" }, all, setOf(DiagnosticFile.Part.JOURNAL), { it }) { f.outputStream() }
         // DG-53: compressed as it is written, the sizes told stay those of the text
         assertTrue(f.length() < plain.size() / 10)
         assertEquals(plain.size().toLong(), packed.bytes)
@@ -149,5 +149,90 @@ class DiagnosticFileTest {
         val out = m.mask("webUiPassword=s3cr3tPassw0rd · https://github.com/x · 1.2.3.4 · v1.0.2 · fr.lillite.partage.core.Journal")
         assertFalse(out.contains("s3cr3tPassw0rd"))
         assertTrue(out.contains("github.com") && out.contains("1.2.3.4") && out.contains("v1.0.2") && out.contains("fr.lillite.partage.core.Journal"))
+    }
+
+    /** Les morceaux écrits en mémoire, chacun relu seul. */
+    private class Morceaux(limite: Long, gzip: Boolean, sections: List<DiagnosticFile.Section>, filtre: (String) -> String = { it }) {
+        private val sorties = ArrayList<ByteArrayOutputStream>()
+        val resultat = DiagnosticFile.writePieces(
+            limite, gzip, { k -> "En-tête\nPartie $k" }, sections, DiagnosticFile.Part.entries.toSet(), filtre,
+        ) { ByteArrayOutputStream().also { o -> sorties += o } }
+        val tailles = sorties.map { it.size().toLong() }
+        val textes = sorties.map { o -> (if (gzip) GZIPInputStream(o.toByteArray().inputStream()).readBytes() else o.toByteArray()).toString(Charsets.UTF_8) }
+    }
+
+    /** Lignes peu compressibles, d'une longueur variable, avec des accents. */
+    private fun lignes(n: Int): List<String> {
+        val r = java.util.Random(7)
+        return List(n) { i -> "é$i " + String(CharArray(20 + r.nextInt(300)) { ' ' + r.nextInt(94) }) }
+    }
+
+    private fun journal(lignes: List<String>) = listOf(DiagnosticFile.Section(DiagnosticFile.Part.JOURNAL, filtered = true) { w -> lignes.forEach(w) })
+
+    /** JD-42 : au-delà de la limite, plusieurs morceaux, tous sous la limite et bien remplis ; en dessous ou sans limite, un seul. */
+    @Test fun splitsUnderLimit() {
+        val l = lignes(6_000)
+        for (gzip in listOf(false, true)) {
+            val m = Morceaux(200_000, gzip, journal(l))
+            assertTrue("plusieurs morceaux", m.resultat.pieces > 2 && m.resultat.pieces == m.textes.size)
+            m.tailles.forEach { assertTrue("morceau de $it octets", it <= 200_000) }
+            m.tailles.dropLast(1).forEach { assertTrue("morceau mal rempli : $it octets", it > 190_000) }
+            assertEquals("aucune ligne perdue, ordre gardé", l, m.textes.flatMap { t -> t.lines().filter { it.startsWith("é") } })
+            assertEquals(1, Morceaux(0, gzip, journal(l)).resultat.pieces)
+            val petit = Morceaux(200_000, gzip, journal(l.take(50)))
+            assertEquals(1, petit.resultat.pieces)
+            assertFalse("un seul fichier : pas de fin de partie", petit.textes.single().contains("dernière"))
+        }
+        assertEquals(listOf(10_000_000L, 25_000_000L, 29_000_000L, 0L), DiagnosticFile.SPLIT_CHOICES)
+        assertTrue(DiagnosticFile.SPLIT_DEFAULT < 30_000_000L)
+    }
+
+    /** JD-43 : la taille mesurée est celle du disque : un texte qui se compresse dix fois donne des morceaux aussi pleins. */
+    @Test fun pieceSizeIsMeasuredCompressed() {
+        val r = java.util.Random(3)
+        val l = List(120_000) { "ligne du journal ${r.nextInt(1000)} : BitTorrent, 45 pairs, annonce acceptée par le tracker" }
+        val m = Morceaux(300_000, gzip = true, journal(l))
+        assertTrue(m.resultat.pieces >= 2)
+        m.tailles.dropLast(1).forEach { assertTrue("morceau de $it octets", it in 285_000..300_000) }
+        assertTrue("le texte d'un morceau dépasse la limite, pas le fichier", m.textes.first().length > 1_000_000)
+    }
+
+    /** JD-44 : un événement et sa pile d'appels restent ensemble ; un événement plus gros que la limite a son morceau et le dit. */
+    @Test fun neverSplitsALine() {
+        val piles = List(400) { i -> "DEBUT$i\n" + List(30) { "\tat fr.lillite.partage.Classe$it.methode(Fichier.kt:$i)" }.joinToString("\n") + "\nFIN$i" }
+        val m = Morceaux(60_000, gzip = false, journal(piles))
+        assertTrue(m.resultat.pieces > 5)
+        piles.forEach { p -> assertEquals("événement entier dans un seul morceau", 1, m.textes.count { it.contains(p) }) }
+        assertEquals(0, m.resultat.oversized)
+
+        val gros = "GROS" + "x".repeat(100_000)
+        for (suite in listOf(listOf("apres"), emptyList())) {
+            val g = Morceaux(60_000, gzip = false, journal(listOf("avant", gros) + suite))
+            assertEquals(1, g.resultat.oversized)
+            val seul = g.textes.single { it.contains(gros) }
+            assertTrue(seul.contains("Morceau plus gros que la limite"))
+            assertFalse(seul.contains("avant") || seul.contains("apres"))
+            assertEquals(2 + suite.size, g.resultat.pieces)
+        }
+    }
+
+    /** JD-45 : chaque morceau est complet (en-tête, titre de la partie, gzip valide, fin) et le même nettoyeur sert à tous. */
+    @Test fun piecesAreStandaloneAndConsistent() {
+        val nettoyeur = ReportScrubber(emptyList())
+        val l = List(8_000) { "Pair 203.0.113.${it % 5 + 1}:6881 connecté, repère é$it ${java.util.UUID(it * 7919L, it * 104_729L)}" }
+        val m = Morceaux(20_000, gzip = true, listOf(DiagnosticFile.Section(DiagnosticFile.Part.JOURNAL) { w -> l.forEach(w) })) { nettoyeur.scrub(it) }
+        val n = m.resultat.pieces
+        assertTrue(n > 2)
+        m.textes.forEachIndexed { i, t ->
+            assertTrue(t.startsWith("En-tête\nPartie ${i + 1}\n"))
+            assertTrue(t.contains("==================== Journal complet de l'appli" + if (i > 0) " (suite) =" else " ="))
+            assertTrue(t.trimEnd().endsWith(if (i == n - 1) "Partie $n, dernière" else "Partie ${i + 1}, suite dans la partie ${i + 2}"))
+            assertFalse(t.contains("203.0.113."))
+        }
+        // la même adresse garde son repère d'un morceau à l'autre
+        val reperes = m.textes.map { t -> Regex("""IP-\d+""").findAll(t).map { it.value }.toSet() }
+        assertEquals(1, reperes.toSet().size)
+        assertEquals("diagnostic-partage-20261214-214000-partie-2-sur-3.txt.gz", DiagnosticFile.pieceName("diagnostic-partage-20261214-214000.txt.gz", 2, 3))
+        assertEquals("a.txt", DiagnosticFile.pieceName("a.txt", 1, 1))
     }
 }
