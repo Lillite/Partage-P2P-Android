@@ -191,7 +191,6 @@ class MesuresReseauxTest {
     private companion object {
         const val MAX_NOTES = 30
 
-        /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
         /** IP-2: Postman's torrent index (the main one on I2P), its home page and a search. */
         val I2P_INDEX_PAGES = listOf(
             "http://tracker2.postman.i2p/",
@@ -199,6 +198,7 @@ class MesuresReseauxTest {
             "http://tracker2.postman.i2p/?search=linux",
         )
 
+        /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
         val CATALOGUE_WORDS = listOf("linux", "ubuntu", "debian", "i2p", "music", "film", "book", "2025")
 
         /** native/out/i2pd-assets/i2pd/certificates, next to the native libraries (build-native.sh). */

@@ -111,8 +111,30 @@ class I2pCatalogueTest {
         // a long path is never retried, an answer other than « not found » neither
         asked.clear()
         I2pCatalogue.openShortOrLong({ u -> asked += u; FullScrape.Reply(404, null) }, "http://t.i2p/scrape")
-        I2pCatalogue.openShortOrLong({ u -> asked += u; FullScrape.Reply(403, null) }, "http://t.i2p/s")
+        val viaProxy = I2pCatalogue.openShortOrLong({ u -> asked += u; FullScrape.Reply(403, null) }, "http://t.i2p/s")
         assertEquals(listOf("http://t.i2p/scrape", "http://t.i2p/s"), asked)
+        // an answer that may come from the I2P proxy is a failure (tried again), never a lasting refusal
+        assertEquals(503, viaProxy.code)
+    }
+
+    @Test fun anAnswerOfTheProxyNeverRefusesATrackerForGood() {
+        val d = dir()
+        var code = 403
+        val c = catalogue(d) { FullScrape.Reply(code, ByteArrayInputStream(fullScrape(Triple(9, 1, 0)))) }
+        assertEquals(0, c.scrapeRound(listOf("http://abc.b32.i2p/announce")))
+        // the next day (a new catalogue on the same folder, a day later), it is asked again
+        code = 200
+        val scrape = FullScrape(File(d, "scrape")) { FullScrape.Reply(code, ByteArrayInputStream(fullScrape(Triple(9, 1, 0)))) }
+        val later = System.currentTimeMillis() + 25 * 3_600_000L
+        assertEquals(FullScrape.Outcome.OK, scrape.run("http://abc.b32.i2p/scrape", keep = 10, maxBytes = 1 shl 20, now = later) { })
+    }
+
+    @Test fun aRoundStopsWhenToldTo() {
+        val asked = ArrayList<String>()
+        val c = catalogue { url -> asked += url; FullScrape.Reply(200, ByteArrayInputStream(fullScrape(Triple(1, 1, 0)))) }
+        var left = 1
+        c.scrapeRound(listOf("http://a.i2p/a", "http://b.i2p/a", "http://c.i2p/a")) { left-- > 0 }
+        assertEquals(listOf("http://a.i2p/s"), asked)
     }
 
     @Test fun hashesHeardOnTheI2pDhtAreQueued() {
@@ -133,7 +155,10 @@ class I2pCatalogueTest {
         val hit = hits.single()
         assertEquals(I2pCatalogue.NAME, hit.origin)
         assertEquals(I2pCatalogue.magnet(h(3), "Documentaire libre sur les oiseaux"), hit.link)
-        assertFalse(c.offer(h(3), 9)) // in the catalogue: not read again
+        // in the catalogue: queued in memory (the DHT's thread never asks the base), skipped when taken
+        assertTrue(c.offer(h(3), 9))
+        assertTrue(c.offer(h(4), 1))
+        assertEquals(listOf(h(4)), c.next(5))
         assertEquals(1, c.status().added)
     }
 }

@@ -1442,7 +1442,7 @@ class TorrentEngine(
      * cancelling the coroutine removes the temporary torrent at once, so the same magnet
      * can be added for real right after (the add screen does exactly that).
      */
-    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60, anonymousHops: Int = 0): TorrentPreview? = withContext(Dispatchers.IO) {
+    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60, anonymousHops: Int = 0, i2pOnly: Boolean = false): TorrentPreview? = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(magnet, ec)
@@ -1463,6 +1463,9 @@ class TorrentEngine(
         atp.flags = atp.flags.and_(TorrentFlags.AUTO_MANAGED.inv()).and_(TorrentFlags.PAUSED.inv()).or_(TorrentFlags.UPLOAD_MODE)
         // A magnet of a private tracker: its file list comes from that tracker's peers only.
         if (isPrivate(atp)) atp.flags = atp.flags.or_(PRIVATE_FLAGS)
+        // IP-1: a read for the I2P catalogue stays on I2P whatever « torrents mixtes » says: never asked
+        // on the clear DHT, LSD or PEX, so a hash heard on the I2P DHT never links it to our address
+        if (i2pOnly) atp.flags = atp.flags.or_(TorrentFlags.I2P_TORRENT).or_(PRIVATE_FLAGS)
         var h: TorrentHandle? = null
         // LH-14: the file list of an anonymous torrent is asked through its tunnels too, never in the clear
         val target = if (anonymousHops <= 0) {
@@ -5724,12 +5727,15 @@ class TorrentEngine(
         if (metered && !settings.dhtIndexerOnMobile) return
         val c = i2pCatalogue
         if (!metered) i2pCatalogueRound(i2pScrapeBusy) {
-            c.scrapeRound(I2pCatalogue.TRACKERS + publicTrackers.catalog.usable.map { it.url }.filter { ".i2p" in it })
+            // stops between two trackers when the phone moves to mobile data, or I2P or the setting goes off
+            c.scrapeRound(I2pCatalogue.TRACKERS + publicTrackers.catalog.usable.map { it.url }.filter { ".i2p" in it }) {
+                settings.i2pCatalogue && samBridge() != null && !runCatching { onMetered() }.getOrDefault(true)
+            }
         }
         i2pCatalogueRound(i2pReadBusy) {
             coroutineScope {
                 c.next(I2P_CATALOGUE_READS).map { h ->
-                    async { c.result(h, runCatching { fetchMetadata(I2pCatalogue.magnet(h), I2P_CATALOGUE_READ_S) }.getOrNull()) }
+                    async { c.result(h, runCatching { fetchMetadata(I2pCatalogue.magnet(h), I2P_CATALOGUE_READ_S, i2pOnly = true) }.getOrNull()) }
                 }.awaitAll()
             }
         }

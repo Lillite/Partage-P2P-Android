@@ -38,7 +38,7 @@ class I2pCatalogue(
     /** Hashes waiting for their metadata: hash -> score (complete sources, or 1 when heard). */
     private val queue = LinkedHashMap<String, Int>()
 
-    /** Hashes already tried, so a dead or private torrent is not asked again (bounded). */
+    /** Hashes already tried, so a dead or private torrent is not asked again (bounded; under the queue's lock). */
     private val tried = object : LinkedHashMap<String, Boolean>(TRIED_MAX, 0.75f, false) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > TRIED_MAX
     }
@@ -70,11 +70,15 @@ class I2pCatalogue(
         return Status(index.size, synchronized(queue) { queue.size }, scraped.get(), heard.get(), asked.get(), got.get(), added.get(), t, n)
     }
 
-    /** IP-1: the trackers whose full scrape is due are asked now (blocking: each can take minutes over I2P). */
-    fun scrapeRound(trackers: List<String> = TRACKERS): Int {
+    /**
+     * IP-1: the trackers whose full scrape is due are asked now (blocking: each can take minutes over
+     * I2P); the round stops before the next tracker once [goOn] says no (mobile data, I2P stopped).
+     */
+    fun scrapeRound(trackers: List<String> = TRACKERS, goOn: () -> Boolean = { true }): Int {
         var offered = 0
         // one address per host; run() itself skips a tracker asked less than a day ago or that refused
         for (url in trackers.mapNotNull(::scrapeUrl).distinctBy(FullScrape::keyOf)) {
+            if (!goOn()) break
             val outcome = scrape.run(url, keep = SCRAPE_KEEP, maxBytes = SCRAPE_MAX_BYTES) { list ->
                 list.forEach { t -> if (offer(t.hash, t.seeds.coerceAtLeast(1) + 1)) offered++ }
                 scraped.addAndGet(list.size)
@@ -90,11 +94,14 @@ class I2pCatalogue(
         if (offer(infoHash.joinToString("") { "%02x".format(it) }, 1)) heard.incrementAndGet()
     }
 
-    /** Queues [hash] unless it is known or was tried; a higher [score] moves it forward. */
+    /**
+     * Queues [hash] unless it was tried; a higher [score] moves it forward. Memory only: it runs on
+     * the I2P DHT's receiving thread, so whether the catalogue has it already is checked in [next].
+     */
     fun offer(hash: String, score: Int): Boolean {
         val h = hash.lowercase().takeIf { HEX.matches(it) } ?: return false
-        if (synchronized(tried) { tried.containsKey(h) } || index.known(h)) return false
         synchronized(queue) {
+            if (tried.containsKey(h)) return false
             val old = queue[h]
             if (old != null) {
                 if (score > old) queue[h] = score
@@ -110,12 +117,22 @@ class I2pCatalogue(
         return true
     }
 
-    /** The [n] best queued hashes, taken out of the queue (each is tried once). */
-    fun next(n: Int): List<String> = synchronized(queue) {
-        val best = queue.entries.sortedByDescending { it.value }.take(n).map { it.key }
-        best.forEach { queue.remove(it) }
-        best
-    }.also { list -> synchronized(tried) { list.forEach { tried[it] = true } }; asked.addAndGet(list.size) }
+    /** The [n] best queued hashes not in the catalogue yet, taken out of the queue (each is tried once). */
+    fun next(n: Int): List<String> {
+        val out = ArrayList<String>(n)
+        while (out.size < n) {
+            val batch = synchronized(queue) {
+                val best = queue.entries.sortedByDescending { it.value }.take(n - out.size).map { it.key }
+                best.forEach { queue.remove(it); tried[it] = true }
+                best
+            }
+            if (batch.isEmpty()) break
+            // off the DHT's thread: the catalogue (SQLite) is asked here
+            batch.filterTo(out) { !index.known(it) }
+        }
+        asked.addAndGet(out.size)
+        return out
+    }
 
     /**
      * The result of the metadata read of [hash]: into the catalogue unless it is private or a
@@ -188,10 +205,21 @@ class I2pCatalogue(
          */
         internal fun openShortOrLong(open: (String) -> FullScrape.Reply, url: String): FullScrape.Reply {
             val first = open(url)
-            if (!url.endsWith("/s") || first.code != NOT_FOUND) return first
+            if (!url.endsWith("/s") || first.code != NOT_FOUND) return lenient(first)
             runCatching { first.body?.close() }
-            return open(url.dropLast(1) + "scrape")
+            return lenient(open(url.dropLast(1) + "scrape"))
         }
+
+        /**
+         * Through the router's HTTP proxy, an answer other than 200 or « not found » may come from the
+         * proxy itself (unknown name, jump service, external router refusing): counted as a failure,
+         * tried again the next day, never as the tracker's lasting refusal.
+         */
+        private fun lenient(r: FullScrape.Reply): FullScrape.Reply =
+            if (r.code == OK || r.code == NOT_FOUND) r else FullScrape.Reply(PROXY_FAILURE, r.body)
+
+        private const val OK = 200
+        private const val PROXY_FAILURE = 503
 
         private const val NOT_FOUND = 404
     }
