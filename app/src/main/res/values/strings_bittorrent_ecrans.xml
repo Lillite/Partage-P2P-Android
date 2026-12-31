@@ -511,6 +511,7 @@
     <string name="bt_torrentdetailscreen_min2">%1$s h %2$s min</string>
     <string name="bt_torrentdetailscreen_taille_voulue">Taille voulue</string>
     <string name="bt_torrentdetailscreen_total">%1$s / %2$s (total %3$s)</string>
+    <string name="bt_torrentdetailscreen_ce_qui_freine">Ce qui freine</string>
     <string name="bt_torrentdetailscreen_temps_restant">Temps restant</string>
     <string name="bt_torrentdetailscreen_termine">terminé</string>
     <string name="bt_torrentdetailscreen_dont_complets">%1$s dont %2$s complets</string>

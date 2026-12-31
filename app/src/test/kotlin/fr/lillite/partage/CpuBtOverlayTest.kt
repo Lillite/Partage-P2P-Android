@@ -29,6 +29,16 @@ class CpuBtOverlayTest {
         assertEquals(3_000_000, connections.uploadLimit)
     }
 
+    /** OPT-17: the fast start is slowed in the same share, and silent peers still take nobody's place. */
+    @Test fun theFastStartIsScaledNotMistakenForAChoice() {
+        val max = BtSettings.preset(fr.lillite.partage.bittorrent.BtProfile.MAX_SPEED)
+        val slowed = max.underCpuLimit(CpuOverlay.of(CpuStep.CONNECTIONS), 0, 0)
+        assertEquals(slowed.connectionsPerSecond < max.connectionsPerSecond, slowed.effectiveBurst < max.effectiveBurst)
+        assertEquals(max.effectiveUnanswered.toDouble(), slowed.effectiveUnanswered.toDouble(), 1.0)
+        val byHand = max.copy(connectionsPerSecond = 20).underCpuLimit(CpuOverlay.of(CpuStep.CONNECTIONS), 0, 0)
+        assertEquals("never faster than the pace lowered by hand", true, byHand.effectiveBurst <= 20)
+    }
+
     /** The rate step also holds under the alternative rates (and the schedules that switch to them). */
     @Test fun ratesCappedAlternativeRatesToo() {
         val rates = user.underCpuLimit(CpuOverlay.of(CpuStep.RATES), 6_000_000, 4_800_000)

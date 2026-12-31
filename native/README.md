@@ -103,6 +103,11 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.
   Proposer un correctif à libtorrent : seulement avec l'accord du mainteneur, un par un.
+  `0020` (OPT-17) : un pair qui refuse µTP est rappelé aussitôt en TCP ;
+  `0021` (OPT-16) : les pairs sont interrogés pour la DHT peu à peu (50, puis 10 par seconde) ;
+  `0022` (OPT-17) : `half_open_limit`, les pairs qui n'ont pas répondu comptés à part ;
+  `0023` (OPT-16) : les torrents qui démarrent ensemble partagent une rafale. Test des quatre :
+  `DemarrageRapideTest`.
 - `tests/` : bancs C++ des correctifs qu'un test JVM ne sait pas déclencher, compilés contre les
   bibliothèques statiques de `build-native.sh linux-x86_64` (`$WORK/bin/linux-x86_64`) et lancés
   par `moteur-natif.yml` à chaque compilation du moteur Linux. `banc-hachage-v2.sh [passages]

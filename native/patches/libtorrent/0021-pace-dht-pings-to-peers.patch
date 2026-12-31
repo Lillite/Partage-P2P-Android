@@ -1,0 +1,85 @@
+diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
+index 6885cee..32def10 100644
+--- a/include/libtorrent/aux_/session_impl.hpp
++++ b/include/libtorrent/aux_/session_impl.hpp
+@@ -839,6 +839,8 @@ namespace aux {
+ 				m_stats_counters.inc_stats_counter(counters::boost_connection_attempts);
+ 			}
+ 
++			bool may_ping_peer_for_dht() override;
++
+ 			// the settings for the client
+ 			aux::session_settings m_settings;
+ 
+@@ -1278,6 +1280,11 @@ namespace aux {
+ 			// this is deducted from the connect speed
+ 			int m_boost_connections = 0;
+ 
++			// peers that may still be asked if they are DHT nodes, and when
++			// that number was last raised
++			int m_dht_peer_pings = 50;
++			time_point m_last_dht_peer_ping = aux::time_now();
++
+ 			// mask is a bitmask of which protocols to remap on:
+ 			enum remap_port_mask_t
+ 			{
+diff --git a/include/libtorrent/aux_/session_interface.hpp b/include/libtorrent/aux_/session_interface.hpp
+index 7022964..1bebece 100644
+--- a/include/libtorrent/aux_/session_interface.hpp
++++ b/include/libtorrent/aux_/session_interface.hpp
+@@ -256,6 +256,8 @@ namespace libtorrent::aux {
+ 		virtual void prioritize_lsd(std::weak_ptr<torrent> t) = 0;
+ 		virtual libtorrent::aux::utp_socket_manager* utp_socket_manager() = 0;
+ 		virtual void inc_boost_connections() = 0;
++		// whether one more peer may be asked now if it is a DHT node
++		virtual bool may_ping_peer_for_dht() = 0;
+ 		virtual std::vector<block_info>& block_info_storage() = 0;
+ 
+ #ifdef TORRENT_SSL_PEERS
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 4729405..cf44c8a 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -4009,6 +4009,28 @@ retry:
+ 			m_dht_nodes.push_back(n);
+ 	}
+ 
++	// Every peer heard of is asked if it is a DHT node too. A tracker names
++	// hundreds of peers at once: without a bound, as many UDP packets left in the
++	// same instant, each to a new address, and each took an entry in the
++	// connection table of the user's router for minutes. 50 at once then 10 per
++	// second fill the routing table just as well.
++	bool session_impl::may_ping_peer_for_dht()
++	{
++		TORRENT_ASSERT(is_single_thread());
++		int const burst = 50;
++		int const per_second = 10;
++		time_point const now = aux::time_now();
++		auto const earned = total_milliseconds(now - m_last_dht_peer_ping) * per_second / 1000;
++		if (earned > 0)
++		{
++			m_dht_peer_pings = int(std::min(std::int64_t(burst), m_dht_peer_pings + earned));
++			m_last_dht_peer_ping = now;
++		}
++		if (m_dht_peer_pings <= 0) return false;
++		--m_dht_peer_pings;
++		return true;
++	}
++
+ 	bool session_impl::has_dht() const
+ 	{
+ 		return m_dht != nullptr;
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 079720c..cfe8ab4 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -12114,7 +12114,8 @@ namespace {
+ 			// as well, to figure out if it supports
+ 			// DHT (uTorrent and BitComet don't
+ 			// advertise support)
+-			session().add_dht_node({adr.address(), adr.port()});
++			if (session().may_ping_peer_for_dht())
++				session().add_dht_node({adr.address(), adr.port()});
+ 		}
+ #endif
+ 
