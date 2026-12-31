@@ -1,15 +1,12 @@
 package fr.lillite.partage.core
 
 import fr.lillite.partage.core.i18n.Texts
-import java.io.BufferedWriter
 import java.io.File
 import java.io.OutputStream
-import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.zip.GZIPOutputStream
 
 /**
  * The single diagnostic file (cahier JD): the user ticks the parts to put in it, the file is
@@ -92,7 +89,23 @@ object DiagnosticFile {
     /** What was written of one part: its size and its beginning, for the preview (JD-14). */
     data class Written(val part: Part, val bytes: Long, val lines: Int, val head: String, val error: String? = null)
 
-    data class Result(val bytes: Long, val parts: List<Written>)
+    /**
+     * [bytes] of text in all; [pieces] files were written (JD-42), of which [oversized] hold one event
+     * bigger than the limit on its own; [sizes] is what each takes on disk.
+     */
+    data class Result(val bytes: Long, val parts: List<Written>, val pieces: Int = 1, val oversized: Int = 0, val sizes: List<Long> = emptyList())
+
+    /** The sizes offered for a piece (JD-42), in bytes; 0 = never split. */
+    val SPLIT_CHOICES: List<Long> = listOf(10_000_000L, 25_000_000L, 29_000_000L, 0L)
+
+    /** Under the 30 MB a chat accepts, with a margin. */
+    const val SPLIT_DEFAULT = 29_000_000L
+
+    /** Under this, a big journal would become thousands of files. */
+    private const val SPLIT_MIN = 100_000L
+
+    /** The size kept in the settings, or the default when it makes no sense (settings restored or edited by hand). */
+    fun splitOf(kept: Long): Long = if (kept == 0L || kept >= SPLIT_MIN) kept else SPLIT_DEFAULT
 
     const val HEAD_CHARS = 20_000
 
@@ -102,62 +115,70 @@ object DiagnosticFile {
         return "diagnostic-partage-" + f.format(Date(at)) + if (gzip) ".txt.gz" else ".txt"
     }
 
+    /** The name of piece [k] of [n] (JD-45); a single file keeps its plain name. */
+    fun pieceName(name: String, k: Int, n: Int): String {
+        if (n <= 1) return name
+        val dot = name.indexOf('.').takeIf { it >= 0 } ?: name.length
+        return name.substring(0, dot) + "-partie-$k-sur-$n" + name.substring(dot)
+    }
+
     fun mime(gzip: Boolean) = if (gzip) "application/gzip" else "text/plain"
 
     /**
      * Writes [header] then, in the order of [Part], each section whose part is in [chosen], every
      * line passed through [filter]. A section that fails leaves a line saying so and the rest goes on.
      */
-    // DG-53: [out] may be a packed stream ([packed]): the sizes told are those of the text
-    fun write(out: OutputStream, header: String, sections: List<Section>, chosen: Set<Part>, filter: (String) -> String): Result {
-        val counting = CountingStream(out)
-        val w = BufferedWriter(OutputStreamWriter(counting, Charsets.UTF_8), 64 * 1024)
+    fun write(out: OutputStream, header: String, sections: List<Section>, chosen: Set<Part>, filter: (String) -> String): Result =
+        lay(DiagnosticPieces(0, gzip = false, header = { header }, filter = filter, closes = false) { out }, sections, chosen, filter)
+
+    /**
+     * The same content in as many pieces as [limit] asks (JD-42), one after the other through [open]
+     * (the piece's number, from 1), each compressed on its own when [gzip]. [header] gives the lines
+     * each piece starts with. With a [limit] of 0, one file whatever its size. DG-53: compressed from
+     * the start, never written in clear first (a complete journal took a gigabyte of storage).
+     */
+    @Suppress("LongParameterList")
+    fun writePieces(
+        limit: Long,
+        gzip: Boolean,
+        header: (Int) -> String,
+        sections: List<Section>,
+        chosen: Set<Part>,
+        filter: (String) -> String,
+        open: (Int) -> OutputStream,
+    ): Result = DiagnosticPieces(limit, gzip, header, filter, open = open).use { lay(it, sections, chosen, filter) }
+
+    private fun lay(out: DiagnosticPieces, sections: List<Section>, chosen: Set<Part>, filter: (String) -> String): Result {
         val done = ArrayList<Written>()
-        header.lineSequence().forEach { w.write(filter(it)); w.write("\n") }
         for (s in sections.filter { it.part in chosen }.sortedBy { it.part.ordinal }) {
-            w.write("\n\n")
-            w.write("==================== ${s.part.title} ====================\n")
-            w.flush()
-            val start = counting.count
+            out.section(s.part.title)
             val head = StringBuilder()
             var lines = 0
             val error = runCatching {
                 s.write { raw ->
-                    raw.lineSequence().forEach { l ->
-                        val line = if (s.filtered) l else filter(l)
-                        w.write(line); w.write("\n"); lines++
-                        if (head.length < HEAD_CHARS) head.append(line.take(HEAD_CHARS - head.length)).append('\n')
+                    // one call of a part = one event: it stays in one piece, its stack trace with it (JD-44)
+                    val block = if (s.filtered) raw.lines() else raw.lineSequence().map(filter).toList()
+                    out.block(block)
+                    lines += block.size
+                    for (line in block) {
+                        if (head.length >= HEAD_CHARS) break
+                        head.append(line.take(HEAD_CHARS - head.length)).append('\n')
                     }
                 }
             }.exceptionOrNull()?.let { e ->
                 val m = "(illisible : ${e.javaClass.simpleName})"
-                w.write(m); w.write("\n"); head.append(m)
+                out.block(listOf(m)); head.append(m)
                 m
             }
-            if (lines == 0 && error == null) { w.write("(aucun)\n"); head.append("(aucun)") }
-            w.flush()
-            done += Written(s.part, counting.count - start, lines, head.toString().trimEnd(), error)
+            if (lines == 0 && error == null) { out.block(listOf("(aucun)")); head.append("(aucun)") }
+            done += Written(s.part, out.text() - out.start, lines, head.toString().trimEnd(), error)
         }
-        w.flush()
-        return Result(counting.count, done)
+        out.finish()
+        return Result(out.text(), done, out.pieces, out.oversized, out.sizes)
     }
-
-    /**
-     * [out], compressed when [gzip] (JD-12). DG-53: the file is written compressed from the start; a
-     * complete journal took a gigabyte of storage in clear before, then was compressed at each way out.
-     */
-    fun packed(out: OutputStream, gzip: Boolean): OutputStream = if (gzip) GZIPOutputStream(out, 64 * 1024) else out
 
     /** Copies the finished file to [out], as it is. */
     fun copy(file: File, out: OutputStream) { file.inputStream().use { it.copyTo(out, 64 * 1024) } }
-
-    private class CountingStream(private val out: OutputStream) : OutputStream() {
-        var count = 0L
-        override fun write(b: Int) { out.write(b); count++ }
-        override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); count += len }
-        override fun flush() = out.flush()
-        override fun close() = out.close()
-    }
 }
 
 /**

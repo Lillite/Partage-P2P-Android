@@ -77,7 +77,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
-| JD | One tab for logs, crashes and reports, JD-1 to JD-30 |
+| JD | One tab for logs, crashes and reports, JD-1 to JD-47 |
 | OA | App organisation (one place per page, network settings in their tab, health centre), OA-1 to OA-92 |
 | SI | Project website, SI-1 to SI-65 |
 | OUT | Tools of the GitHub repository |

@@ -16,13 +16,17 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.DiagnosticFile
+import fr.lillite.partage.core.Journal
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -98,6 +102,43 @@ class DiagnosticCapturesTest {
                 "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.DATE_ADDED} >= ?", arrayOf("diagnostic-partage-%", avant.toString()), null,
             )?.use { it.count } ?: 0
             assertTrue("fichier absent de Téléchargements", trouve > 0)
+        }
+    }
+
+    /** JD-34, JD-35, JD-42, JD-46 : la période, ses sélecteurs et la liste des morceaux, sur un vrai Android. */
+    @Test
+    fun periodeEtMorceaux() {
+        repeat(4_000) { Journal.i("Essai", "ligne $it ${java.util.UUID.randomUUID()}") }
+        app.prefs.update { it.copy(theme = "light", diagnosticParts = setOf(DiagnosticFile.Part.JOURNAL.id), diagnosticSplit = 100_000, diagnosticPeriod = "tout", diagnosticGzip = false) }
+        ouvrirPage()
+        val liste = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("diagnostic")))
+        liste.performScrollToNode(hasText("Période précise…"))
+        compose.onNodeWithText("Période précise…").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Début :").performScrollTo()
+        capturer("diagnostic-periode-clair")
+        app.prefs.update { it.copy(theme = "dark") }
+        capturer("diagnostic-periode-sombre")
+        // les sélecteurs : une fenêtre à part, capturée seule
+        for ((bouton, nom) in listOf("jour-debut" to "date", "heure-debut" to "heure")) {
+            compose.onNodeWithTag(bouton).performScrollTo().performClick()
+            compose.onNodeWithText("Choisir").assertExists()
+            val fenetre = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            TestStorage().openOutputFile("captures/diagnostic-periode-$nom.png").use { fenetre.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            compose.onNodeWithText("Choisir").performClick()
+            compose.waitForIdle()
+        }
+
+        // un fichier de plusieurs morceaux, enregistrés tous à la fois
+        compose.onNodeWithText("Préparer le fichier").performScrollTo().performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Découpé en", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Découpé en", substring = true).performScrollTo()
+        capturer("diagnostic-morceaux-sombre")
+        app.prefs.update { it.copy(theme = "light") }
+        capturer("diagnostic-morceaux-clair")
+        if (Build.VERSION.SDK_INT >= 29) {
+            compose.onNodeWithText("Enregistrer dans Téléchargements").performScrollTo().performClick()
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("fichiers enregistrés : Téléchargements", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 }
