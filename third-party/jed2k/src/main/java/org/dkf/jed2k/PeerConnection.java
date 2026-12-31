@@ -1592,7 +1592,7 @@ public class PeerConnection extends Connection {
         // we received compressed block - it will whole block delimited or not delimited to few requests
         // in first time correct pending block range to adopt it to compressed block parameters
         // operation will execute one time per block
-        if (pb != null && pb.buffer == null && !pb.compressed && pb.from == pb.begin) {
+        if (pb != null && !pb.compressed && pb.from == pb.begin && pb.dataLeft.size() == 1 && pb.dataLeft.get(0).left == pb.begin) {
             pb.compressed = true;
             pb.dataLeft.shrinkEnd(compressedLength);    // reduce block size here
             pb.packedSize = (int) compressedLength;
@@ -1841,7 +1841,7 @@ public class PeerConnection extends Connection {
 
         // What was left of a compressed block when our turn ended may come after the next turn began, and
         // be taken for the start of the same block asked again: a start has the zlib header (VT-E20).
-        if (recvReqCompressed && pb.compressed && pb.dataLeft.begin() == pb.begin && !zlibHeader(pb.buffer, pb.fromInBlock(), recvPos)) {
+        if (recvReqCompressed && pb.compressed && pb.dataLeft.get(0).left == pb.begin && !zlibHeader(pb.buffer, pb.fromInBlock(), recvPos)) {
             log.debug("{} rest of a block of the turn before, skipped", getEndpoint());
             pb.startAgain();
             return false;
@@ -1953,7 +1953,7 @@ public class PeerConnection extends Connection {
      * which goes from 3 to 9 between 75 and 150 KB/s, no more than one second of data ahead: measured with
      * 40 sources of 256 KB/s, blocks asked too early made the end of the file last a second longer.
      */
-    static int requestDepth(long bytesPerSecond, boolean known) {
+    public static int requestDepth(long bytesPerSecond, boolean known) {
         if (known && bytesPerSecond < 4 * 1024) return 1;
         if (known && bytesPerSecond < 9 * 1024) return 2;
         return (int) Math.max(Constants.REQUEST_QUEUE_SIZE, Math.min(MAX_DEPTH, bytesPerSecond / Constants.BLOCK_SIZE + 2));
