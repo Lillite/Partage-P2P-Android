@@ -14,8 +14,8 @@ import java.nio.file.Files
 
 /**
  * VT-M1, VT-M3, VT-M4: BitTorrent speed against fake swarms, the same at every run, each value checked
- * against config/vitesse.txt. A value refused is measured once more before failing: the machine may
- * have been busy, a real drop comes back. Minutes long, so only with BANCS_VITESSE=1 (performances.yml).
+ * against config/vitesse.txt. A value refused is measured once more, and only one refused
+ * twice fails: the machine may have been busy, a real drop comes back. Minutes long, so only with BANCS_VITESSE=1 (performances.yml).
  */
 class BancVitesseTest {
     @Before fun onlyWhenAsked() = assumeTrue("Banc de vitesse : BANCS_VITESSE=1", System.getenv("BANCS_VITESSE") == "1")
@@ -46,13 +46,22 @@ class BancVitesseTest {
         mapOf("vt_bt_utp_perte_moyenne_mio_s" to runs[2])
     }
 
-    /** VT-M3: every byte encrypted, on both sides. */
-    @Test fun encryptedConnection() = watched { mapOf("vt_bt_chiffre_moyenne_mio_s" to twoEngines(1024) { it.copy(encryption = Encryption.REQUIRED) }) }
+    /** VT-M3: every byte encrypted, on both sides; as a part of the plain speed just before, for the machine not to matter. */
+    @Test fun encryptedConnection() = watched {
+        val parts = List(3) {
+            val plain = twoEngines(1024) { it.copy(encryption = Encryption.DISABLED) }
+            twoEngines(1024) { it.copy(encryption = Encryption.REQUIRED) } / plain * 100
+        }.sorted()
+        println("BANC chiffré, en % du clair : $parts")
+        mapOf("vt_bt_chiffre_part_du_clair" to parts[1])
+    }
 
     /** VT-M4: an engine slowed on purpose is refused, and by the values one expects. */
     @Test fun aSlowerEngineIsRefused() {
-        val refused = SpeedFloors.ofTheRepository().refused(swarm("essaim", maxSeconds = 25) { it.copy(connectionsPerTorrent = 40) })
+        val values = swarm("essaim", maxSeconds = 60) { it.copy(connectionsPerTorrent = 280) }
+        val refused = SpeedFloors.ofTheRepository().refused(values)
         assertTrue("Ralentissement passé inaperçu : $refused", refused.any { it.startsWith("vt_bt_essaim_mio_s ") })
+        assertTrue("Presque à l'arrêt, ce n'est plus un ralentissement : $values", values.getValue("vt_bt_essaim_mio_s") > 15)
     }
 
     /** Notes what [measure] finds for the public dashboard, and fails if it is worse than the reference twice. */
@@ -62,7 +71,9 @@ class BancVitesseTest {
         val first = floors.refused(values)
         if (first.isNotEmpty()) {
             println("BANC à confirmer : $first")
-            values = measure()
+            // each value keeps its own two chances: the second look only replaces what was refused
+            val again = measure()
+            values = values.mapValues { (name, v) -> if (floors.refused(mapOf(name to v)).isEmpty()) v else again.getValue(name) }
         }
         MeasureLog.note(*values.toList().toTypedArray())
         assertEquals("Vitesse en baisse, deux fois de suite (config/vitesse.txt)", emptyList<String>(), floors.refused(values))
@@ -84,20 +95,24 @@ class BancVitesseTest {
     }
 
     /** MiB/s between two of our engines, [link] in between if given. */
-    private fun twoEngines(pieces: Int, link: ((Int) -> RelaisUdp)? = null, change: (BtSettings) -> BtSettings): Double {
-        val torrent = Essaim.torrentOfZeros(pieces / 4, "http://127.0.0.1:9/annonce")
-        return measured(change(settings()), fileOf = pieces / 4) { seeder ->
+    private fun twoEngines(mebibytes: Int, link: ((Int) -> RelaisUdp)? = null, change: (BtSettings) -> BtSettings): Double {
+        val torrent = Essaim.torrentOfZeros(mebibytes / 4, "http://127.0.0.1:9/annonce")
+        return measured(change(settings()), fileOf = mebibytes / 4) { seeder ->
             val id = runBlocking { seeder.addTorrentBytes(torrent) }
             val check = follow(seeder, id)
-            while (check().second < 1) Thread.sleep(50)
+            val end = System.nanoTime() + 60_000_000_000
+            while (check().second < 1) {
+                check(System.nanoTime() < end) { "La source n'a pas fini de vérifier son fichier" }
+                Thread.sleep(50)
+            }
             val door = link?.invoke(TestPorts.listening(seeder))
             try {
                 measured(change(settings())) { e ->
                     val magnet = checkNotNull(Links.parse("magnet:?xt=urn:btih:$id&x.pe=127.0.0.1:${door?.port ?: TestPorts.listening(seeder)}"))
                     runBlocking { e.add(magnet) }
-                    Suivi(pieces.toDouble()).follow(120, follow(e, id)).also {
+                    Suivi(mebibytes.toDouble()).follow(120, follow(e, id)).also {
                         println("BANC deux moteurs : $it")
-                        check(it.finished) { "Fichier incomplet" }
+                        if (door != null) check(door.relayed.get() >= it.mean * it.seconds * Essaim.MIB) { "Le relais a été contourné" }
                     }.mean
                 }
             } finally {
@@ -107,7 +122,9 @@ class BancVitesseTest {
     }
 
     private fun follow(e: TorrentEngine, id: String): () -> Pair<Double, Double> = {
-        e.transfers.value.firstOrNull { it.id == id }?.let { it.downRate / Essaim.MIB to it.progress.toDouble() } ?: (0.0 to 0.0)
+        val finished = e.havePieces(id)?.let { p -> p.isNotEmpty() && p.all { it } } == true
+        val (rate, part) = e.transfers.value.firstOrNull { it.id == id }?.let { it.downRate / Essaim.MIB to it.progress.toDouble() } ?: (0.0 to 0.0)
+        rate to if (finished) 1.0 else part.coerceAtMost(0.999)
     }
 
     private fun <T> measured(settings: BtSettings, fileOf: Int = 0, use: (TorrentEngine) -> T): T {

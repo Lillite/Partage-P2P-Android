@@ -7,22 +7,27 @@ import java.util.concurrent.TimeUnit
 
 /** VT-M1: a fake swarm of its own program (bancs/essaim.c), with its tracker; [options] as « name=value ». */
 class Essaim(val pieces: Int, options: String) : AutoCloseable {
-    private val tracker = TestPorts.free()
     private val heard = Files.createTempFile("essaim", ".txt").toFile()
 
     // to a file: what a process says after destroy() can no longer be read from its stream
     private val process = ProcessBuilder(
-        listOf(program.path, "tracker=$tracker", "port=${TestPorts.free()}", "muet=${TestPorts.free()}", "pieces=$pieces") + options.split(' ').filter { it.isNotEmpty() },
+        listOf(program.path, "pieces=$pieces") + options.split(' ').filter { it.isNotEmpty() },
     ).redirectErrorStream(true).redirectOutput(heard).start()
 
     /** The file to ask for: only zeros, so the swarm reads nothing from a disk. */
-    val torrent: ByteArray = torrentOfZeros(pieces, "http://127.0.0.1:$tracker/announce")
-    val mebibytes: Double get() = pieces * PIECE / MIB
+    val torrent: ByteArray = torrentOfZeros(pieces, "http://127.0.0.1:${trackerPort()}/announce")
+    val mebibytes: Double get() = pieces.toLong() * PIECE / MIB
 
-    init {
+    /** Told by the program once it listens. */
+    private fun trackerPort(): Int {
         val end = System.nanoTime() + 10_000_000_000
-        while ("PRET" !in heard.readText()) {
-            check(process.isAlive && System.nanoTime() < end) { "L'essaim n'a pas démarré : ${heard.readText()}" }
+        while (true) {
+            Regex("PRET ([0-9]+)\n").find(heard.readText())?.let { return it.groupValues[1].toInt() }
+            if (!process.isAlive || System.nanoTime() > end) {
+                val said = heard.readText()
+                close()
+                error("L'essaim n'a pas démarré : $said")
+            }
             Thread.sleep(20)
         }
     }
@@ -31,7 +36,8 @@ class Essaim(val pieces: Int, options: String) : AutoCloseable {
     fun stop(): Double {
         process.destroy()
         check(process.waitFor(10, TimeUnit.SECONDS)) { "L'essaim ne s'arrête pas" }
-        return heard.readText().substringAfter("ENVOYE ").trim().toLong() / 1024.0
+        val kib = Regex("ENVOYE ([0-9]+)").find(heard.readText())
+        return checkNotNull(kib) { "L'essaim s'est arrêté en route (code ${process.exitValue()})" }.groupValues[1].toLong() / 1024.0
     }
 
     override fun close() {
@@ -72,7 +78,10 @@ data class Vitesse(val steady: Double, val mean: Double, val rampSeconds: Double
     override fun toString(): String = "tenu %.1f Mio/s, moyenne %.1f, 90 %% en %.1f s, %.1f s".format(java.util.Locale.ROOT, steady, mean, rampSeconds, seconds) + if (finished) "" else ", INCOMPLET"
 }
 
-/** Follows a download by its rate, asked every [STEP_MS]: finished pieces alone would come by jumps. */
+/**
+ * Follows a download by its rate: finished pieces alone would come by jumps. Looked at every [STEP_MS] for
+ * the end to be seen at once; our engine itself renews the rate once a second.
+ */
 class Suivi(private val mebibytes: Double) {
     private val rates = mutableListOf<Double>()
     private val start = System.nanoTime()
@@ -87,7 +96,7 @@ class Suivi(private val mebibytes: Double) {
             done = part
         }
         val seconds = elapsed()
-        // two seconds at a time: a rate jumps from one quarter of a second to the next
+        // two seconds at a time, for the rate not to jump
         val smooth = rates.windowed(WINDOW, partialWindows = false) { it.average() }.ifEmpty { rates }
         val steady = smooth.sorted().let { it[(it.size - 1) * 9 / 10] }
         val ramp = (smooth.indexOfFirst { it >= steady * 0.9 } + WINDOW) * STEP_MS / 1000.0

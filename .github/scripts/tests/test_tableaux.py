@@ -283,6 +283,9 @@ class Performances(unittest.TestCase):
         self.assertEqual(set(references), set(T.VITESSE))
         for cle, signe in references.items():
             self.assertEqual(T.sens(cle), 1 if signe == "+" else -1, cle)
+        self.assertEqual(T.seuil("vt_bt_utp_perte_moyenne_mio_s"), 0.35)
+        self.assertEqual(T.seuil("vt_bt_essaim_mio_s"), 0.25)
+        self.assertEqual(T.seuil("utp_mbit_s"), 0.25)
 
     # TP-2, TP-3, TP-4, TP-6, TP-7 : ajout, rattrapage unique, dégradation, CSV, badges
     def test_tp_chaine_complete(self):

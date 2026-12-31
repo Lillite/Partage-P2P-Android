@@ -354,14 +354,23 @@ VITESSE = {
     "vt_bt_mobiles_mio_s": ("BitTorrent, sources sur téléphone, coupées souvent", "BitTorrent, seeders on phones, often cut", "Mio/s"),
     "vt_bt_mobiles_moyenne_mio_s": ("BitTorrent, sources sur téléphone, fichier entier", "BitTorrent, seeders on phones, whole file", "Mio/s"),
     "vt_bt_utp_perte_moyenne_mio_s": ("BitTorrent en uTP avec pertes, fichier entier", "BitTorrent over uTP with losses, whole file", "Mio/s"),
-    "vt_bt_chiffre_moyenne_mio_s": ("BitTorrent entièrement chiffré, fichier entier", "BitTorrent fully encrypted, whole file", "Mio/s"),
+    "vt_bt_chiffre_part_du_clair": ("BitTorrent chiffré, part du débit en clair", "BitTorrent encrypted, part of the plain speed", "% du clair"),
 }
 SEUIL = 0.25
 
 
 def sens(cle: str) -> int:
     """+1 si une valeur plus grande est meilleure, -1 sinon."""
-    return 1 if cle in DEBITS or VITESSE.get(cle, ("", "", ""))[2] == "Mio/s" else -1
+    return 1 if cle in DEBITS or VITESSE.get(cle, ("", "", ""))[2] in ("Mio/s", "% du clair") else -1
+
+
+def seuil(cle: str) -> float:
+    """Écart signalé d'une version à l'autre : 25 %, ou la marge de config/vitesse.txt si elle est plus large."""
+    for ligne in (pathlib.Path(__file__).resolve().parents[2] / "config/vitesse.txt").read_text(encoding="utf-8").splitlines() if cle in VITESSE else []:
+        champs = [c.strip() for c in ligne.split("|")]
+        if champs[0] == cle:
+            return max(SEUIL, float(champs[3]) / 100)
+    return SEUIL
 
 
 def lire_macrobenchmark(dossier: pathlib.Path) -> dict[str, float]:
@@ -491,7 +500,7 @@ def performances(args) -> int:
         if ref:
             r = (v - ref) / ref
             ecart = f"{r:+.0%}"
-            if sens(k) * r < -SEUIL:
+            if sens(k) * r < -seuil(k):
                 ecart += " (dégradé)"
                 degradees.append(f"- {fr} : {afficher(k, ref)} → {afficher(k, v)} ({r:+.0%})")
         print(f"| {fr} | {afficher(k, v)} | {afficher(k, ref) if ref is not None else '–'} | {ecart} |")

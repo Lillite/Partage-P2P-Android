@@ -10,7 +10,7 @@ import kotlin.random.Random
 
 /**
  * VT-M3: a UDP link to [target] on this machine that loses [lossPerThousand] packets and delays the others by [delayMs]
- * each way, for uTP. The same packets are lost at every run.
+ * each way, for uTP. The same ranks are lost at every run.
  */
 class RelaisUdp(private val target: Int, private val lossPerThousand: Int, private val delayMs: Long) : AutoCloseable {
     private val local = InetAddress.getLoopbackAddress()
@@ -19,6 +19,9 @@ class RelaisUdp(private val target: Int, private val lossPerThousand: Int, priva
     private val clock = Executors.newSingleThreadScheduledExecutor()
 
     @Volatile private var caller: SocketAddress? = null
+
+    /** Bytes that went through so far: tells whether the two sides found another way. */
+    val relayed = java.util.concurrent.atomic.AtomicLong()
 
     /** Where the engine must call instead of [target]. */
     val port: Int get() = near.localPort
@@ -39,6 +42,7 @@ class RelaisUdp(private val target: Int, private val lossPerThousand: Int, priva
                     val p = DatagramPacket(ByteArray(2048), 2048)
                     from.receive(p)
                     val (packet, by) = route(p) ?: continue
+                    relayed.addAndGet(p.length.toLong())
                     if (chance.nextInt(1000) >= lossPerThousand) clock.schedule({ runCatching { by.send(packet) } }, delayMs, TimeUnit.MILLISECONDS)
                 }
             }

@@ -5,7 +5,6 @@
  * address of 127.0.0.0/8 answers without being configured.
  *
  * Built and started by BancVitesse.kt. Options, « name=value »:
- *   tracker= port= muet=  ports of the tracker, of the seeders, of the silent peers
  *   pieces=               number of pieces of the torrent
  *   semeurs= muets=       how many peers the tracker gives
  *   debit=                KiB/s of each seeder (0: as fast as possible)
@@ -14,7 +13,9 @@
  *   melange=1             speeds x0.2, x1 and x10, one seeder in three each
  *   perte=                blocks out of 1000 that come 200 ms late, as after a lost packet over TCP
  *   mobile=1              speed going from x0.25 to x1.75 every 4 s, connection cut every 6 to 12 s
- * Prints PRET once listening and « ENVOYE <KiB> » when stopped (SIGTERM).
+ * Prints « PRET <port of the tracker> » once listening, and « ENVOYE <KiB> » when stopped: by SIGTERM,
+ * or by the end of its standard input, so that it never outlives the test that started it. Only
+ * programs of this machine are answered.
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -46,6 +47,7 @@ typedef struct {
     int shaken, interested, unchoked;
     i64 unchokeAt, nextSend, cutAt;
     double rate; /* bytes a second */
+    unsigned luck;
     u8 in[MAX_BLOCK];
     int inUsed;
     Request queue[QUEUE];
@@ -55,9 +57,9 @@ typedef struct {
     unsigned zeros; /* bytes of the block being sent */
 } Peer;
 
-static int trackerPort, seederPort, silentPort, pieces, seeders, silents, mixed, lossy, mobile;
+static int seederPort, silentPort, pieces, seeders, silents, mixed, lossy, mobile;
 static double rate;
-static i64 rtt, unchokeDelay, sent;
+static i64 rtt, unchokeDelay, sent, begun;
 static u8 infohash[20];
 static u8 zeroBytes[MAX_BLOCK];
 static Peer *peers[MAX_PEERS];
@@ -73,11 +75,12 @@ static i64 now(void) {
 static void put32(u8 *p, unsigned v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static unsigned get32(const u8 *p) { return (unsigned)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
-/* The same numbers at every run: two runs must give the same speed. */
-static unsigned chance(void) {
-    static unsigned x = 2463534242u;
+/* Each seeder draws its own numbers, the same at every run: two runs must give the same speed. */
+static unsigned chance(Peer *p) {
+    unsigned x = p->luck ? p->luck : 2463534242u + 2654435761u * p->seeder;
+    if (!x) x = 1;
     x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-    return x;
+    return p->luck = x;
 }
 
 static void add(Peer *p, const void *d, int n) {
@@ -92,8 +95,8 @@ static void greet(Peer *p) {
     h[25] = 0x10; /* extension protocol, for the request queue size below */
     memcpy(h + 28, infohash, 20);
     memcpy(h + 48, "-XX0001-", 8);
-    put32(h + 56, chance());
-    put32(h + 60, chance());
+    put32(h + 56, chance(p));
+    put32(h + 60, chance(p));
     put32(h + 64, p->seeder);
     add(p, h, 68);
     const char *ext = "d1:mde4:reqqi2000ee";
@@ -124,7 +127,7 @@ static void message(Peer *p, const u8 *m, unsigned n) {
         r->begin = get32(m + 5);
         r->length = get32(m + 9);
         if (r->length > MAX_BLOCK) r->length = 0;
-        r->due = now() + rtt + (lossy && chance() % 1000 < (unsigned)lossy ? 200000 : 0);
+        r->due = now() + rtt + (lossy && chance(p) % 1000 < (unsigned)lossy ? 200000 : 0);
     } else if (m[0] == 8 && n >= 13) {
         for (unsigned i = p->tail; i != p->head; i++) {
             Request *r = &p->queue[i % QUEUE];
@@ -156,7 +159,7 @@ static int parse(Peer *p) {
 
 static double rateNow(const Peer *p, i64 t) {
     if (!mobile) return p->rate;
-    double at = (double)((t + p->seeder * 370000LL) % 4000000) / 4000000; /* triangle wave, each its own */
+    double at = (double)((t - begun + p->seeder * 370000LL) % 4000000) / 4000000; /* triangle wave, each its own */
     return p->rate * (0.25 + 1.5 * (at < .5 ? 2 * at : 2 - 2 * at));
 }
 
@@ -210,10 +213,19 @@ static int serve(Peer *p) {
     return 0;
 }
 
-static int listening(int port, int backlog, int nonblocking) {
-    int one = 1, s = socket(AF_INET, SOCK_STREAM | (nonblocking ? SOCK_NONBLOCK : 0), 0);
-    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+/* The port the system chose for [s]. */
+static int portOf(int s) {
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    getsockname(s, (void *)&a, &n);
+    return ntohs(a.sin_port);
+}
+
+static int fromHere(const struct sockaddr_in *a) { return ntohl(a->sin_addr.s_addr) >> 24 == 127; }
+
+static int listening(int backlog, int nonblocking) {
+    int s = socket(AF_INET, SOCK_STREAM | (nonblocking ? SOCK_NONBLOCK : 0), 0);
+    struct sockaddr_in a = {.sin_family = AF_INET};
     if (bind(s, (void *)&a, sizeof a) || listen(s, backlog)) {
         perror("port");
         exit(1);
@@ -222,11 +234,11 @@ static int listening(int port, int backlog, int nonblocking) {
 }
 
 /* Nobody accepts there and the queue is full: connections stay unanswered, as from a dead peer. */
-static void silence(int port) {
-    listening(port, 0, 0);
+static void silence(void) {
+    silentPort = portOf(listening(0, 0));
     for (int i = 0; i < 4; i++) {
         int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
-        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(0x7f000001)};
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(silentPort), .sin_addr.s_addr = htonl(0x7f000001)};
         if (connect(s, (void *)&a, sizeof a) && errno != EINPROGRESS) perror("muet");
     }
 }
@@ -245,9 +257,15 @@ static int peerList(u8 *to) {
 
 /* Answers one announce: every peer at once, and the torrent asked for becomes the one we seed. */
 static void announce(int listener) {
-    int s = accept(listener, 0, 0);
+    struct sockaddr_in who;
+    socklen_t size1 = sizeof who;
+    int s = accept(listener, (void *)&who, &size1);
     if (s < 0) return;
-    struct timeval patience = {2, 0};
+    if (!fromHere(&who)) {
+        close(s);
+        return;
+    }
+    struct timeval patience = {0, 200000};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
     char ask[8192];
     int n = 0, r;
@@ -278,21 +296,21 @@ static void announce(int listener) {
 
 static void welcome(int listener, int ep) {
     int s, one = 1;
-    while ((s = accept4(listener, 0, 0, SOCK_NONBLOCK)) >= 0) {
-        Peer *p = peerCount < MAX_PEERS ? calloc(1, sizeof *p) : 0;
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    while ((s = accept4(listener, (void *)&a, &n, SOCK_NONBLOCK)) >= 0) {
+        Peer *p = peerCount < MAX_PEERS && fromHere(&a) ? calloc(1, sizeof *p) : 0;
         if (!p) {
             close(s);
             continue;
         }
-        struct sockaddr_in a;
-        socklen_t n = sizeof a;
         getsockname(s, (void *)&a, &n);
         unsigned ip = ntohl(a.sin_addr.s_addr);
         const double speeds[3] = {.2, 1, 10};
         p->fd = s;
         p->seeder = (ip >> 8 & 255) * 250 + (ip & 255) - 1;
         p->rate = rate * (mixed ? speeds[p->seeder % 3] : 1);
-        if (mobile) p->cutAt = now() + 6000000 + chance() % 6000000;
+        if (mobile) p->cutAt = now() + 6000000 + chance(p) % 6000000;
         setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         struct epoll_event e = {.events = EPOLLIN, .data.ptr = p};
         epoll_ctl(ep, EPOLL_CTL_ADD, s, &e);
@@ -319,9 +337,6 @@ static double option(int n, char **v, const char *name, double byDefault) {
 static void onStop(int s) { stop = s; }
 
 int main(int n, char **v) {
-    trackerPort = option(n, v, "tracker", 0);
-    seederPort = option(n, v, "port", 0);
-    silentPort = option(n, v, "muet", 0);
     pieces = option(n, v, "pieces", 1);
     seeders = option(n, v, "semeurs", 1);
     silents = option(n, v, "muets", 0);
@@ -338,19 +353,24 @@ int main(int n, char **v) {
     setrlimit(RLIMIT_NOFILE, &files);
     struct sigaction stopping = {.sa_handler = onStop};
     sigaction(SIGTERM, &stopping, 0);
-    if (silents) silence(silentPort);
-    int door = listening(seederPort, 4096, 1), tracker = listening(trackerPort, 64, 1), ep = epoll_create1(0);
+    if (silents) silence();
+    int door = listening(4096, 1), tracker = listening(64, 1), parent = STDIN_FILENO, ep = epoll_create1(0);
     struct epoll_event e = {.events = EPOLLIN, .data.ptr = &door}, ev[512];
     epoll_ctl(ep, EPOLL_CTL_ADD, door, &e);
     e.data.ptr = &tracker;
     epoll_ctl(ep, EPOLL_CTL_ADD, tracker, &e);
-    puts("PRET");
+    e.data.ptr = &parent;
+    if (epoll_ctl(ep, EPOLL_CTL_ADD, parent, &e)) stop = 1;
+    seederPort = portOf(door);
+    begun = now();
+    printf("PRET %d\n", portOf(tracker));
     fflush(stdout);
     while (!stop) {
         int got = epoll_wait(ep, ev, 512, peerCount ? 1 : 100);
         for (int i = 0; i < got; i++) {
             if (ev[i].data.ptr == &door) welcome(door, ep);
             else if (ev[i].data.ptr == &tracker) announce(tracker);
+            else if (ev[i].data.ptr == &parent) stop = read(parent, &(char){0}, 1) <= 0;
             else hear(ev[i].data.ptr);
         }
         for (int i = 0; i < peerCount; i++) {

@@ -8,7 +8,8 @@
 
 # BitTorrent (BancVitesseTest). « _mio_s » : débit tenu, en Mio/s ; « _moyenne_mio_s » : taille
 # divisée par la durée ; « _montee_s » : secondes pour atteindre 90 % du débit tenu ; « _en_trop_pct » :
-# données reçues en plus de la taille du fichier.
+# données reçues en plus de la taille du fichier ; « _part_du_clair » : débit chiffré en % du débit en
+# clair mesuré juste avant. uTP avec pertes varie davantage d'un essai à l'autre : marge plus large.
 vt_bt_lointaine_mio_s          | 18.4 | + | 15
 vt_bt_lointaine_moyenne_mio_s  | 15.8 | + | 15
 vt_bt_essaim_mio_s             | 37   | + | 15
@@ -25,4 +26,4 @@ vt_bt_perte_moyenne_mio_s      | 23.1 | + | 15
 vt_bt_mobiles_mio_s            | 19.5 | + | 15
 vt_bt_mobiles_moyenne_mio_s    | 8.1  | + | 15
 vt_bt_utp_perte_moyenne_mio_s  | 1.5  | + | 35
-vt_bt_chiffre_moyenne_mio_s    | 145  | + | 60
+vt_bt_chiffre_part_du_clair    | 50   | + | 30

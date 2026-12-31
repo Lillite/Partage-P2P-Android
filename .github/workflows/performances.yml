@@ -6,6 +6,7 @@
 #    mesurée juste après sur le même émulateur (PF-H9 : sur une PR, seulement les mesures qui
 #    paraissent dégradées ; sur main et le lundi, toutes), et prévient
 #    (sans jamais bloquer) si quelque chose se dégrade de plus de 25 %.
+# 4. mesure les débits BitTorrent, et refuse une baisse de vitesse (job « debits », config/vitesse.txt).
 # Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
