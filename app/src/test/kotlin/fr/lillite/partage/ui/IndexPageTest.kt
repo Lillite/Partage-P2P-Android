@@ -66,6 +66,10 @@ class IndexPageTest {
         }
     }
 
+    @Test fun rs109TheIndexSizeStaysAutomaticByDefault() {
+        assertEquals(0, fr.lillite.partage.UserSettings().indexMaxTorrents)
+    }
+
     @Test fun rs111TheRoomSetByDefaultIsTheOneOfTheImport() {
         val s = fr.lillite.partage.UserSettings()
         assertEquals(fr.lillite.partage.core.index.ImportSpace.MIN_FREE, s.importMinFreeGb.toLong() shl 30)

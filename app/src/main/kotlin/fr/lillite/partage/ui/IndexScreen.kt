@@ -103,6 +103,7 @@ fun IndexScreen(vm: MainViewModel) {
         Value(stringResource(R.string.index_moteur), crawl.store.ifEmpty { "—" })
         Value(stringResource(R.string.index_taille), Format.size(crawl.storeBytes))
         Line(R.string.index_capacite, crawl.capacity)
+        IndexSizeChoice(vm, crawl.capacity)
         HorizontalDivider()
         Heading(R.string.index_titre_exploration)
         Value(stringResource(R.string.index_etat), stringResource(if (crawl.running) R.string.index_en_cours else R.string.index_arretee))

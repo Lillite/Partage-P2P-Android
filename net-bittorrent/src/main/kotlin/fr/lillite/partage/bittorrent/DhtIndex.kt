@@ -116,7 +116,17 @@ class DhtIndex(
     disk: TorrentStore? = SqliteTorrentStore.open(File(file.parentFile, file.nameWithoutExtension + ".db")),
     /** Free space where the index lives (RS-70: its capacity follows it). */
     private val freeBytes: () -> Long = { file.parentFile?.usableSpace ?: 0L },
+    /** RS-109: the size of that storage (the import margin of RS-99 is a share of it). */
+    private val totalBytes: () -> Long = { file.parentFile?.totalSpace ?: 0L },
 ) {
+    /**
+     * RS-109: the torrents the user wants the index to keep (0: the automatic capacity of RS-70),
+     * with the room an import leaves free (RS-99): set by the app from the user's settings.
+     */
+    @Volatile var chosen: Int = 0
+
+    @Volatile var room: fr.lillite.partage.core.index.ImportSpace? = null
+
     private val onDisk = disk != null
     private val store: TorrentStore = disk ?: MemoryTorrentStore(file, maxEntries)
     private val json = Json { ignoreUnknownKeys = true }
@@ -137,7 +147,14 @@ class DhtIndex(
     val diskBytes: Long get() = store.diskBytes
 
     /** RS-70: torrents the index may keep now. */
-    val capacity: Int get() = if (!onDisk) maxEntries else IndexRanking.capacity(runCatching(freeBytes).getOrDefault(0L), floor = maxEntries)
+    val capacity: Int get() {
+        if (!onDisk) return maxEntries
+        val free = runCatching(freeBytes).getOrDefault(0L)
+        val wanted = chosen
+        if (wanted <= 0) return IndexRanking.capacity(free, floor = maxEntries)
+        val margin = (room ?: fr.lillite.partage.core.index.ImportSpace({ free }, { runCatching(totalBytes).getOrDefault(0L) })).floor
+        return IndexRanking.chosenCapacity(wanted, store.size, free, margin, floor = maxEntries)
+    }
 
     operator fun contains(hash: String) = runCatching { hash in store }.getOrDefault(false)
 

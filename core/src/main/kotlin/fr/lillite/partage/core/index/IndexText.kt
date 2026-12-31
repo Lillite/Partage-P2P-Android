@@ -227,6 +227,19 @@ object IndexRanking {
      * (several millions on a phone with room), never below [floor] (the old fixed limit) nor
      * above [ceiling].
      */
-    fun capacity(freeBytes: Long, bytesPerEntry: Long = 1_500, floor: Int = 200_000, ceiling: Int = 5_000_000): Int =
+    fun capacity(freeBytes: Long, bytesPerEntry: Long = 1_500, floor: Int = 200_000, ceiling: Int = AUTO_CEILING): Int =
         (freeBytes.coerceAtLeast(0) / 10 / bytesPerEntry).coerceIn(floor.toLong(), ceiling.toLong()).toInt()
+
+    /** RS-70: the most the automatic capacity reaches. */
+    const val AUTO_CEILING = 5_000_000
+
+    /**
+     * RS-109: the capacity the user asked for ([wanted] torrents, beyond [AUTO_CEILING] too), held
+     * to what the free space allows: the torrents kept now ([size]) plus what the room above the
+     * import margin of RS-99 ([margin] bytes) still takes at [bytesPerEntry] each; never below [floor].
+     */
+    fun chosenCapacity(wanted: Int, size: Int, freeBytes: Long, margin: Long, bytesPerEntry: Long = ImportSpace.BYTES_PER_TORRENT, floor: Int = 200_000): Int {
+        val room = (freeBytes - margin).coerceAtLeast(0) / bytesPerEntry
+        return minOf(wanted.toLong(), size.toLong() + room).coerceAtLeast(floor.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 }

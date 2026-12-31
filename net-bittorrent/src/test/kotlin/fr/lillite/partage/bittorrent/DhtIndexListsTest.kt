@@ -48,6 +48,21 @@ class DhtIndexListsTest {
         assertEquals(setOf(h(1), h(2)), index.listsOf((1..1_200).map { h(it) }).keys)
     }
 
+    @Test fun rs109TheIndexKeepsTheSizeChosenWithinItsRoom() {
+        val gb = 1L shl 30
+        val big = DhtIndex(File(dir, "b.jsonl"), disk = SqliteTorrentStore.open(File(dir, "b.db")), freeBytes = { 200 * gb }, totalBytes = { 500 * gb })
+        assertEquals("automatique : 5 millions au plus", fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+        big.chosen = 20_000_000
+        assertEquals(20_000_000, big.capacity)
+        // a margin of 1 GB or 5 % of 500 GB (25 GB): 175 GB of room, far above 20 millions
+        big.chosen = 200_000_000
+        assertEquals(((200 - 25) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        big.room = fr.lillite.partage.core.index.ImportSpace({ 0 }, { 500 * gb }, minFree = 100 * gb, percent = 0)
+        assertEquals("la marge choisie par l'utilisateur compte", ((200 - 100) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        big.chosen = 0
+        assertEquals(fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+    }
+
     @Test fun rs112EachVersionTellsItsOwnLists() {
         index.importAll(sequenceOf(listed(1, "Une serie S01 1080p")), origin = "liste-a.csv")
         index.importAll(sequenceOf(listed(2, "Une serie S01 720p")), origin = "liste-b.csv")

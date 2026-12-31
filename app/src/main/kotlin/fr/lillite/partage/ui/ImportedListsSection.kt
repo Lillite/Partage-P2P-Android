@@ -107,6 +107,31 @@ private fun ListRow(o: ListOrigin, enabled: Boolean, onRemove: () -> Unit) {
     }
 }
 
+/**
+ * RS-109: the size of the index, beyond 5 millions too, within the free space less the room an
+ * import leaves; its cost in space and in search time, as the bench measured it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun IndexSizeChoice(vm: MainViewModel, capacity: Int) {
+    val s by vm.settings.collectAsState()
+    Text(stringResource(R.string.index_taille_choix), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        INDEX_SIZES.forEach { n ->
+            val label = if (n == 0) stringResource(R.string.index_taille_auto) else stringResource(R.string.index_taille_millions, n / MILLION)
+            FilterChip(s.indexMaxTorrents == n, { vm.setIndexMaxTorrents(n) }, { Text(label) }, Modifier.testTag("index-taille-$n"))
+        }
+    }
+    val wanted = s.indexMaxTorrents
+    if (wanted > 0) {
+        Text(
+            stringResource(R.string.index_taille_cout, Format.size(wanted.toLong() * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT), Format.count(capacity.toLong())),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Text(stringResource(R.string.index_taille_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 /** RS-103: how often the lists of the catalogue imported once are looked at again (Wi-Fi and charging). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -169,6 +194,10 @@ private fun day(ms: Long): String = DateFormat.getDateInstance(DateFormat.SHORT)
 private fun dateTime(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
 
 private const val HISTORY_SHOWN = 30
+
+/** RS-109: the sizes offered (0 = automatic, up to 5 millions). */
+private val INDEX_SIZES = listOf(0, 5_000_000, 10_000_000, 20_000_000, 50_000_000)
+private const val MILLION = 1_000_000
 
 /** RS-103: the paces offered (days; 0 = never, 30 by default). */
 private val UPDATE_PACES = listOf(0, 7, 30, 90)

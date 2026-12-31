@@ -1925,6 +1925,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX))
     }
 
+    /** RS-109: the size of the index (torrents; 0 = automatic). */
+    fun setIndexMaxTorrents(n: Int) = update { it.copy(indexMaxTorrents = n.coerceAtLeast(0)) }
+
     /** RS-111: the room left by an import of a list, set by the user. */
     fun setImportRoom(minFreeGb: Int, percent: Int) {
         update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }

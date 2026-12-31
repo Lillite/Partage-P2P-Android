@@ -1,0 +1,4 @@
+## 2026-12-31
+# Index des torrents : taille au choix
+- L'index peut garder plus de 5 millions de torrents : sa taille se choisit dans la page Index (automatique, 5, 10, 20 ou 50 millions)
+- Il ne prend jamais la place qu'un import doit laisser libre, et l'écran dit ce que coûte la taille choisie
