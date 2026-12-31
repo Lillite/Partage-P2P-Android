@@ -9,7 +9,10 @@
   WebSocket réussie ou non, et ceux de la liste communautaire qui manquent à l'appli ;
 - Tribler : dernière version publiée et sa date ;
 - BEP : les numéros publiés sur bittorrent.org que l'appli ne connaît pas encore
-  (.github/veille/beps-connus.txt).
+  (.github/veille/beps-connus.txt) ;
+- MagnetDB (RS-106), le premier lundi du mois : les fichiers publiés du jeu de données (nom,
+  taille, date), comparés à .github/veille/magnetdb-connu.txt ; une version nouvelle est à lire
+  pour savoir si elle donne enfin les empreintes, sans quoi aucun lecteur n'est écrit.
 
 Code de sortie 0 dans tous les cas où le rapport a pu être écrit : un tracker muet ou un BEP
 nouveau sont des informations pour le ticket, pas un échec du robot. `selftest` vérifie tout le
@@ -35,6 +38,8 @@ BEPS_CONNUS = os.path.join(RACINE, ".github/veille/beps-connus.txt")
 WS_LISTE = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ws.txt"
 BEP_INDEX = "https://www.bittorrent.org/beps/bep_0000.html"
 TRIBLER = "https://api.github.com/repos/Tribler/tribler/releases/latest"
+MAGNETDB = ("https://api.osf.io/v2/nodes/9eh47/files/osfstorage/", "https://api.osf.io/v2/registrations/9eh47/files/osfstorage/")
+MAGNETDB_CONNU = os.path.join(RACINE, ".github/veille/magnetdb-connu.txt")
 AGENT = "Partage-P2P-veille/1"
 
 # Rythme d'un client : une requête DHT toutes les 50 ms au plus.
@@ -324,6 +329,62 @@ def tribler(text):
     return j.get("tag_name", "?"), (j.get("published_at") or "?")[:10]
 
 
+# ---------------------------------------------------------------- MagnetDB (RS-106)
+
+def magnetdb_files(text):
+    """Les fichiers d'une réponse de l'API OSF : (nom, taille, date de modification), triés."""
+    out = []
+    for d in json.loads(text).get("data") or []:
+        a = (d or {}).get("attributes") or {}
+        name = a.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        size = a.get("size")
+        out.append((name.replace("\t", " "), str(size if isinstance(size, int) else "-"), str(a.get("date_modified") or "-")[:10]))
+    return sorted(out)
+
+
+def known_magnetdb():
+    try:
+        return sorted(tuple(ln.split("\t")[:3]) for ln in read(MAGNETDB_CONNU).splitlines()
+                      if ln.strip() and not ln.startswith("#") and ln.count("\t") >= 2)
+    except OSError:
+        return []
+
+
+def magnetdb_changes(now, known):
+    """Ce qui a changé : (ajoutés ou modifiés, disparus)."""
+    return [f for f in now if f not in known], [f for f in known if f not in now]
+
+
+def magnetdb_report(fetcher=None):
+    fetcher = fetcher or fetch
+    last = None
+    for url in MAGNETDB:
+        try:
+            files = magnetdb_files(fetcher(url))
+            break
+        except Exception as e:  # noqa: BLE001 : l'autre adresse de l'API est essayée
+            last = e
+    else:
+        raise last
+    new, gone = magnetdb_changes(files, known_magnetdb())
+    out = ["- %d fichiers publiés" % len(files)]
+    if not new and not gone:
+        out.append("- Rien de changé depuis la dernière revue.")
+        return out
+    for f in new:
+        out.append("- Nouveau ou modifié : %s, %s octets, %s" % (md(f[0]), md(f[1]), md(f[2])))
+    for f in gone:
+        out.append("- Disparu : %s" % md(f[0]))
+    out.append("  Lire le README de cette version : si elle donne les empreintes (info hash), écrire le lecteur RS-106 ; puis recopier la liste dans .github/veille/magnetdb-connu.txt.")
+    return out
+
+
+def first_monday(t=None):
+    return time.gmtime(t).tm_mday <= 7
+
+
 # ---------------------------------------------------------------- rapport
 
 def md(text):
@@ -380,6 +441,11 @@ def main():
             len(published), ", ".join("BEP %d" % n for n in new) if new else "aucun"))
         if new:
             out.append("  Les lire, puis les ajouter à .github/veille/beps-connus.txt avec leur suite donnée.")
+    if first_monday() or os.environ.get("VEILLE_MAGNETDB") == "1":
+        out += ["", "### MagnetDB (chaque mois)", ""]
+        m = safely("MagnetDB", magnetdb_report, out)
+        if m:
+            out += m
     print("\n".join(out))
 
 
@@ -430,6 +496,28 @@ def selftest():
     assert tracker_host("wss://[2001:db8::1]:443/announce") == ("[2001:db8::1]", 443)
     assert tracker_host("wss://[2001:db8::1]/a") != tracker_host("wss://[2001:db8::2]/a")
     assert md("a|b`@c") == "`a/b'@c`"
+    # MagnetDB : une page inchangée, puis modifiée (fichier nouveau, taille changée, disparu)
+    page = json.dumps({"data": [{"attributes": {"name": "magnetdb.tar.zst", "size": 27700000000, "date_modified": "2025-03-01T10:00:00"}},
+                                {"attributes": {"name": "README.md", "size": 4000, "date_modified": "2025-03-01T10:00:00"}},
+                                {"attributes": {"name": None}}, None]})
+    files = magnetdb_files(page)
+    assert files == [("README.md", "4000", "2025-03-01"), ("magnetdb.tar.zst", "27700000000", "2025-03-01")], files
+    assert magnetdb_changes(files, files) == ([], [])
+    changed = magnetdb_files(json.dumps({"data": [{"attributes": {"name": "magnetdb-2026.tar.zst", "size": 30000000000, "date_modified": "2026-03-01"}},
+                                                  {"attributes": {"name": "README.md", "size": 5200, "date_modified": "2026-03-01"}}]}))
+    new, gone = magnetdb_changes(changed, files)
+    assert [f[0] for f in new] == ["README.md", "magnetdb-2026.tar.zst"] and [f[0] for f in gone] == ["README.md", "magnetdb.tar.zst"], (new, gone)
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        if "nodes" in url:
+            raise OSError("404")
+        return page
+    report = magnetdb_report(fake)
+    assert len(calls) == 2 and report[0] == "- 2 fichiers publiés", (calls, report)
+    assert known_magnetdb() == sorted(known_magnetdb())
+    assert first_monday(time.mktime((2027, 1, 4, 12, 0, 0, 0, 0, 0))) and not first_monday(time.mktime((2027, 1, 11, 12, 0, 0, 0, 0, 0)))
     print("auto-test réussi")
 
 

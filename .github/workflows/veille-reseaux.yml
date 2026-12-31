@@ -1,6 +1,7 @@
 # Veille des réseaux (cahier RS-39) : chaque lundi, en lecture seule et au rythme d'un client,
 # taille estimée de la DHT et part des nœuds IPv6, trackers WebTorrent de l'appli, dernière
-# version de Tribler, BEP nouveaux. Le rapport va dans un seul ticket « ci », gardé ouvert, qui
+# version de Tribler, BEP nouveaux, et le premier lundi du mois les fichiers de MagnetDB
+# (RS-106). Le rapport va dans un seul ticket « ci », gardé ouvert, qui
 # reçoit le rapport de chaque semaine. Sur une PR qui touche ce robot ou son script, seul
 # l'auto-test hors réseau tourne.
 name: Veille des réseaux
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/veille-reseaux.yml'
       - '.github/scripts/veille_reseaux.py'
       - '.github/veille/beps-connus.txt'
+      - '.github/veille/magnetdb-connu.txt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/Trackers.kt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
 permissions:
