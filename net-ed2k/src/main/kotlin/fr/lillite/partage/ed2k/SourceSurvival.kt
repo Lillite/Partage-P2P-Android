@@ -11,17 +11,8 @@ import java.io.File
  */
 data class SourceAge(val days: Int, val asked: Int, val back: Int, val minimum: Boolean)
 
-/**
- * When a source last answered, by the calendar: jed2k dates its answers by the machine's [running] time,
- * and those read back from a file by the calendar.
- */
-internal fun answeredAt(lastSeen: Long, now: Long, running: Long): Long = when {
-    lastSeen == 0L || lastSeen > CALENDAR -> lastSeen
-    else -> now - (running - lastSeen)
-}
-
-/** 2001 in milliseconds: no machine has been running that long. */
-private const val CALENDAR = 1_000_000_000_000L
+/** 2001 in milliseconds: before it, the phone has not got its date yet. */
+internal const val CALENDAR = 1_000_000_000_000L
 
 /** A followed source: its last answer, and the ages of the current silence already counted (one bit each). */
 private class Source(var lastAnswer: Long, var counted: Int)
@@ -119,8 +110,8 @@ private class Followed {
     }
 
     /**
-     * The sources that answered since the last look, by fingerprint, with jed2k's date of the answer. Only a
-     * date jed2k changed is one: both clocks drift apart while the phone sleeps.
+     * The sources that answered since the last look, by fingerprint, with jed2k's date of the answer: only a
+     * date jed2k changed is one.
      */
     fun answers(sources: Map<String, SourceSurvival.Sighting>, fingerprint: (String) -> String): Map<String, Long> {
         val before = listed
@@ -182,7 +173,7 @@ internal class SourceSurvival(dir: File, private val ages: List<Int> = AGES) {
         val d = downloads.getOrPut(id) { Followed().also { files.load(id, it.known, it.answersWaiting) } }
         d.goesOn(running, now, active)
         val answers = d.answers(sources, files::fingerprint)
-        answers.forEach { (key, said) -> answered(key, answeredAt(said, now, running).coerceAtMost(now), d) }
+        answers.forEach { (key, said) -> answered(key, said.coerceAtMost(now), d) }
         // jed2k dates the answers, not the data that follows: an open connection goes on answering
         val talking = d.stillOpen(sources).filter { key -> d.known[key]?.let { now - it.lastAnswer > Followed.HOUR } == true }
         talking.forEach { answered(it, now, d) }

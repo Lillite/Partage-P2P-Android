@@ -261,12 +261,12 @@ public class QueuedSources {
                 noConnectionYet(e);
                 e.lastAck = now;
                 e.acks++;
-                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
+                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.answers(); }
                 log.debug("[queue] {} reask ack, rank {}", from, e.rank);
                 return true;
             }
             case OP_QUEUEFULL:
-                if (e.peer != null) e.peer.queueFull = true;
+                if (e.peer != null) { e.peer.queueFull = true; e.peer.answers(); }
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();

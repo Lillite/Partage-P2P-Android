@@ -966,6 +966,8 @@ public class Transfer {
         public int cryptOptions;
         public int sourceFlag;
         public long lastSeen;
+        /** It answered in this run. */
+        public boolean answered;
         public int failCount;
         public boolean connected;
         public boolean lowId;
@@ -998,6 +1000,7 @@ public class Transfer {
             r.cryptOptions = p.cryptOptions;
             r.sourceFlag = p.getSourceFlag() | (p.cameToUs ? PeerInfo.INCOMING : 0);
             r.lastSeen = p.lastSeen;
+            r.answered = p.answered;
             r.failCount = p.getFailCount();
             r.lowId = p.lowId;
             r.noNeededParts = p.noNeededSince != 0;
