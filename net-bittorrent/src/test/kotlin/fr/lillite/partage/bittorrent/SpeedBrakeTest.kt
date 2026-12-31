@@ -48,13 +48,14 @@ class SpeedBrakeTest {
     @Test fun aFewWaitingForTheStorageIsNotABrake() = assertEquals(Cause.SOURCES, cause(busy.copy(waitingForDisk = 2)))
 
     @Test fun nothingIsSaidWithoutADownload() {
-        for (s in listOf(TransferState.SEEDING, TransferState.PAUSED, TransferState.FINISHED, TransferState.CHECKING, TransferState.ERROR)) assertNull(cause(busy.copy(state = s)))
+        val still = listOf(TransferState.SEEDING, TransferState.PAUSED, TransferState.FINISHED, TransferState.CHECKING, TransferState.ERROR)
+        still.forEach { assertNull(cause(busy.copy(state = it))) }
     }
 
     @Test fun everyCauseHasItsSentenceInBothLanguages() {
         val was = Texts.locale
         try {
-            for (l in listOf(Locale.FRANCE, Locale.ENGLISH)) for (c in Cause.entries) {
+            for ((l, c) in listOf(Locale.FRANCE, Locale.ENGLISH).flatMap { l -> Cause.entries.map { l to it } }) {
                 Texts.locale = l
                 val text = SpeedBrake(c, listOf("12", "appel")).text
                 assertTrue("$l $c : $text", text.length > 10 && "bt.brake" !in text && '{' !in text)
@@ -67,12 +68,18 @@ class SpeedBrakeTest {
     private val root: File = Files.createTempDirectory("frein").toFile()
     private val engines = ArrayList<TorrentEngine>()
 
-    @After fun close() { engines.forEach { it.close() }; root.deleteRecursively() }
+    @After fun close() {
+        engines.forEach { it.close() }
+        root.deleteRecursively()
+    }
 
     private val quiet = BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, limitLanPeers = true)
 
     private fun engine(name: String, s: BtSettings, dl: File = File(root, "$name/dl")) =
-        TorrentEngine(File(root, "$name/data"), dl, s.copy(listenPort = TestPorts.free())).also { engines += it; it.start() }
+        TorrentEngine(File(root, "$name/data"), dl, s.copy(listenPort = TestPorts.free())).also {
+            engines += it
+            it.start()
+        }
 
     /** A leecher connected to a seed, or alone with the torrent file. */
     private fun pair(seedSettings: BtSettings, mine: BtSettings, connect: Boolean = true): Pair<TorrentEngine, String> {
@@ -128,7 +135,10 @@ class SpeedBrakeTest {
 
     private fun waitFor(what: String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + 45_000
-        while (System.currentTimeMillis() < end) { if (condition()) return; Thread.sleep(100) }
+        while (System.currentTimeMillis() < end) {
+            if (condition()) return
+            Thread.sleep(100)
+        }
         error("$what ; vu : ${engines.lastOrNull()?.let { e -> e.torrents.value.map { it.state to e.brake(it.id) } }}")
     }
 }

@@ -53,8 +53,10 @@ data class SpeedBrake(val cause: Cause, val args: List<String> = emptyList()) {
         /** null: complete, paused, being checked or in error, there is no speed to explain. */
         fun of(f: Facts): SpeedBrake? = when (f.state) {
             TransferState.QUEUED -> SpeedBrake(Cause.QUEUE)
+
             TransferState.DOWNLOADING, TransferState.STALLED, TransferState.METADATA ->
                 limit(f) ?: ours(f) ?: sources(f)
+
             else -> null
         }
 
@@ -64,10 +66,14 @@ data class SpeedBrake(val cause: Cause, val args: List<String> = emptyList()) {
 
         private fun ours(f: Facts): SpeedBrake? = when {
             f.boxSaturated -> SpeedBrake(Cause.BOX)
+
             // half of those that send wait for the storage: the network could give more
             f.waitingForDisk > 0 && f.waitingForDisk * 2 >= f.senders -> SpeedBrake(Cause.STORAGE)
+
             f.lineFull -> SpeedBrake(Cause.LINE)
+
             f.hot && f.sending > 0 -> SpeedBrake(Cause.HEAT)
+
             else -> null
         }
 

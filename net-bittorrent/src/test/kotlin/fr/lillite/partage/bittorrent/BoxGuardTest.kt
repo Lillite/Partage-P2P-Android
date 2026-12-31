@@ -31,7 +31,11 @@ class BoxGuardTest {
             val used = entries.sumOf { it.second }
             peak = maxOf(peak, used)
             val full = used >= size
-            if (full) { fullSeconds++; entries.removeLast(); entries.addLast(now to maxOf(0, calls * 2 - (used - size))) }
+            if (full) {
+                fullSeconds++
+                entries.removeLast()
+                entries.addLast(now to maxOf(0, calls * 2 - (used - size)))
+            }
             if (dht) repeat((guard.pingsWanted + 1) / 2) {
                 guard.pingSent(++seq, now)
                 if (!full && !down && random.nextDouble() < answering) guard.pingAnswered(seq)
@@ -56,7 +60,10 @@ class BoxGuardTest {
 
     @Test fun withoutTheGuardTheSameBoxStaysFull() {
         val house = House(1_000, BoxGuard())
-        repeat(300) { house.pace = BoxGuard.Pace(100, 0, 0); house.second(wanted); house.pace = BoxGuard.Pace(100, 0, 0) }
+        repeat(300) {
+            house.pace = BoxGuard.Pace(100, 0, 0)
+            house.second(wanted)
+        }
         assertTrue("pleine ${house.fullSeconds} s", house.fullSeconds > 250)
     }
 
@@ -146,7 +153,9 @@ class BoxGuardTest {
     }
 
     @Test fun eachNetworkKeepsItsOwnBoxAndAnOldCeilingIsForgotten() {
-        val file = java.io.File.createTempFile("box", ".json").apply { delete(); deleteOnExit() }
+        val file = java.io.File.createTempFile("box", ".json")
+        file.delete()
+        file.deleteOnExit()
         var now = 1_000_000_000_000L
         val store = BoxMemory(file) { now }
         store.save("maison", BoxGuard.Memory(ceiling = 600))

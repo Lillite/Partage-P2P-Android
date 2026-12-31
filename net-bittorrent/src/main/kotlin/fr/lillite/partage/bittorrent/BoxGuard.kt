@@ -1,11 +1,11 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.files.writeTextAtomically
-import java.io.File
-import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.security.MessageDigest
 
 /**
  * OPT-16: keeps the user's box (home router) standing while many peers are called.
@@ -38,23 +38,19 @@ class BoxGuard(memory: Memory = Memory()) {
     /** What the engine may do until the next step. */
     data class Pace(val perSecond: Int, val unanswered: Int, val boost: Int)
 
-    override fun toString() = "box(charge $load, réponses habituelles ${(normal * 100).toInt()} %, pings ${pings.values.count { it.answered }}/${pings.size}${if (doubtSince != 0L) ", doute" else ""}${if (saturated) ", pleine" else ""}, $memory)"
+    override fun toString() = "box(charge $load, réponses habituelles ${(normal * 100).toInt()} %, pings $pings${if (doubtSince != 0L) ", doute" else ""}${if (saturated) ", pleine" else ""}, $memory)"
 
     var memory: Memory = memory
         private set
 
-    private class Ping(val at: Long, var answered: Boolean = false)
-
-    private val pings = LinkedHashMap<Long, Ping>()
-    private val calls = ArrayDeque<Pair<Long, Long>>()
-    private val loads = ArrayDeque<Pair<Long, Int>>()
+    private val pings = BoxPings()
+    private val table = BoxLoad()
     private var normal = 0.0
     private var before = memory
     private var saturatedAt = 0L
     private var doubtSince = 0L
     private var doubtLoad = 0
     private var nearCeilingSince = 0L
-    private var connected = 0
 
     /** The box gives way: calls are stopped until it answers again. */
     val saturated: Boolean get() = saturatedAt != 0L
@@ -63,8 +59,7 @@ class BoxGuard(memory: Memory = Memory()) {
     val canary: Boolean get() = normal >= USABLE
 
     /** Entries our calls take in the box's table now, estimated. */
-    var load = 0
-        private set
+    val load: Int get() = table.load
 
     /** Pings to send to new nodes before the next step (every two seconds): each costs the box an entry. */
     val pingsWanted: Int get() = when {
@@ -78,28 +73,24 @@ class BoxGuard(memory: Memory = Memory()) {
     private var raiseDue = false
 
     /** Many peers were called these last seconds: the only time when the box needs watching. */
-    private val calling: Boolean get() = calls.isNotEmpty() && calls.last().run {
-        load >= MIN_LOAD / 2 && second - calls.last { first - it.first >= WINDOW_FROM_MS || it === calls.first() }.second >= CALLS_WATCHED
-    }
+    private val calling: Boolean get() = load >= MIN_LOAD / 2 && table.calledLately >= CALLS_WATCHED
 
-    fun pingSent(id: Long, now: Long) {
-        pings[id] = Ping(now)
-    }
+    fun pingSent(id: Long, now: Long) = pings.sent(id, now)
 
-    fun pingAnswered(id: Long) {
-        pings[id]?.answered = true
-    }
+    fun pingAnswered(id: Long) = pings.answered(id)
 
     /** One step, about every second. [called]: peers called since the session started; [connected]: peers connected now. */
     fun step(now: Long, called: Long, connected: Int, wanted: Wanted): Pace {
-        measure(now, called, connected)
+        table.measure(now, called, connected)
+        pings.forget(now)
         if (!wanted.protect) {
             saturatedAt = 0
             doubtSince = 0
             return Pace(if (wanted.hurry && load < BURST_LOAD) maxOf(wanted.perSecond, wanted.burst) else wanted.perSecond, wanted.unanswered, wanted.boost)
         }
         ageCeiling(now)
-        val answers = answerRate(now)
+        // in doubt, only what was sent since: the calls are stopped, a few pings lost by chance do not come twice
+        val answers = pings.rate(now, doubtSince)
         when {
             saturated -> recover(now, answers)
             answers != null -> watch(now, answers)
@@ -107,39 +98,22 @@ class BoxGuard(memory: Memory = Memory()) {
         return pace(wanted)
     }
 
-    private fun measure(now: Long, called: Long, connected: Int) {
-        this.connected = connected
-        if (calls.isNotEmpty() && called < calls.last().second) calls.clear() // a new session counts from 0
-        calls.addLast(now to called)
-        while (calls.size > 1 && now - calls[1].first >= ENTRY_MS) calls.removeFirst()
-        load = connected + ENTRIES_PER_CALL * (called - calls.first().second).coerceAtMost(1_000_000).toInt()
-        loads.addLast(now to load)
-        while (loads.size > 1 && now - loads[1].first >= WINDOW_FROM_MS) loads.removeFirst()
-        pings.values.iterator().run { while (hasNext() && now - next().at > WINDOW_FROM_MS) remove() }
-    }
-
-    /** Share of the pings sent [WINDOW_FROM_MS] to [WINDOW_TO_MS] ago that were answered; null with too few of them. */
-    private fun answerRate(now: Long): Double? {
-        // in doubt, only what was sent since: the calls are stopped, a few pings lost by chance do not come twice
-        val old = pings.values.filter { now - it.at >= WINDOW_TO_MS && it.at > doubtSince }
-        return if (old.size < MIN_PINGS) null else old.count { it.answered }.toDouble() / old.size
-    }
-
-    private fun loadAt(time: Long): Int = loads.lastOrNull { it.first <= time }?.second ?: loads.first().second
-
     private fun watch(now: Long, answers: Double) {
-        val then = loadAt(now - WINDOW_TO_MS)
-        if (canary && answers <= normal * SILENT && (then >= MIN_LOAD || doubtSince != 0L)) {
+        val then = table.at(now - WINDOW_TO_MS)
+        val silent = canary && answers <= normal * SILENT
+        if (silent && (then >= MIN_LOAD || doubtSince != 0L)) {
             if (doubtSince == 0L) {
                 doubtSince = now
-                doubtLoad = (loadAt(now - WINDOW_FROM_MS) + then) / 2
+                doubtLoad = (table.at(now - WINDOW_FROM_MS) + then) / 2
                 return
             }
             before = memory
             saturatedAt = now
             doubtSince = 0
+            // a box that gives way again never gets more room than after the first time
+            val found = minOf((doubtLoad * KEEP).toInt(), if (memory.ceiling > 0) memory.ceiling else Int.MAX_VALUE)
             // it gave way somewhere between the two ends of the window, and never below what it took before
-            memory = Memory(proven = 0, ceiling = lower((doubtLoad * KEEP).toInt()), at = memory.at)
+            memory = Memory(proven = 0, ceiling = found.coerceAtLeast(MIN_CEILING), at = memory.at)
             nearCeilingSince = 0
             return
         }
@@ -172,9 +146,6 @@ class BoxGuard(memory: Memory = Memory()) {
         memory = memory.copy(ceiling = if (next >= MAX_CAP) 0 else next)
     }
 
-    /** A box that gives way again never gets more room than after the first time. */
-    private fun lower(found: Int): Int = found.coerceAtMost(memory.ceiling.takeIf { it > 0 } ?: Int.MAX_VALUE).coerceAtLeast(MIN_CEILING)
-
     private fun recover(now: Long, answers: Double?) {
         when {
             answers != null && answers >= normal * HEALTHY -> saturatedAt = 0
@@ -191,7 +162,7 @@ class BoxGuard(memory: Memory = Memory()) {
     /** The load allowed now, 0 = no known limit (the pings cannot tell). */
     private fun cap(): Int = when {
         memory.ceiling > 0 -> memory.ceiling
-        canary -> (memory.proven * 2 + FIRST_CAP / 2).coerceIn(FIRST_CAP, MAX_CAP + connected)
+        canary -> (memory.proven * 2 + FIRST_CAP / 2).coerceIn(FIRST_CAP, MAX_CAP + table.connected)
         else -> 0
     }
 
@@ -249,6 +220,61 @@ class BoxGuard(memory: Memory = Memory()) {
     }
 }
 
+/** The pings sent to new nodes these last seconds, and those answered. */
+private class BoxPings {
+    private class Ping(val at: Long, var answered: Boolean = false)
+
+    private val all = LinkedHashMap<Long, Ping>()
+
+    fun sent(id: Long, now: Long) {
+        all[id] = Ping(now)
+    }
+
+    fun answered(id: Long) {
+        all[id]?.answered = true
+    }
+
+    fun forget(now: Long) {
+        all.values.removeAll { now - it.at > BoxGuard.WINDOW_FROM_MS }
+    }
+
+    /** Share answered of those sent after [since] and old enough to have been; null with too few of them. */
+    fun rate(now: Long, since: Long): Double? {
+        val old = all.values.filter { now - it.at >= BoxGuard.WINDOW_TO_MS && it.at > since }
+        return if (old.size < BoxGuard.MIN_PINGS) null else old.count { it.answered }.toDouble() / old.size
+    }
+
+    override fun toString() = "${all.values.count { it.answered }}/${all.size}"
+}
+
+/** What our calls take in the box's table, now and these last seconds. */
+private class BoxLoad {
+    private val calls = ArrayDeque<Pair<Long, Long>>()
+    private val loads = ArrayDeque<Pair<Long, Int>>()
+
+    var load = 0
+        private set
+    var connected = 0
+        private set
+
+    /** Peers called within [BoxGuard.WINDOW_FROM_MS]. */
+    var calledLately = 0L
+        private set
+
+    fun measure(now: Long, called: Long, connected: Int) {
+        this.connected = connected
+        if (calls.isNotEmpty() && called < calls.last().second) calls.clear() // a new session counts from 0
+        calls.addLast(now to called)
+        while (calls.size > 1 && now - calls[1].first >= BoxGuard.ENTRY_MS) calls.removeFirst()
+        calledLately = called - (calls.lastOrNull { now - it.first >= BoxGuard.WINDOW_FROM_MS } ?: calls.first()).second
+        load = connected + BoxGuard.ENTRIES_PER_CALL * (called - calls.first().second).coerceAtMost(1_000_000).toInt()
+        loads.addLast(now to load)
+        while (loads.size > 1 && now - loads[1].first >= BoxGuard.WINDOW_FROM_MS) loads.removeFirst()
+    }
+
+    fun at(time: Long): Int = loads.lastOrNull { it.first <= time }?.second ?: loads.first().second
+}
+
 /** DHT nodes named by others and not asked by us yet, for [BoxGuard]'s pings. Safe from any thread. */
 internal class FreshNodes {
     private val waiting = LinkedHashMap<String, DhtNode>()
@@ -260,8 +286,8 @@ internal class FreshNodes {
 
     /** The newest are kept: a node seen lately is more likely to be there. */
     fun add(nodes: List<DhtNode>): Unit = synchronized(this) {
-        for (n in nodes) if (n.port > 0 && ':' !in n.host && n.host !in used) waiting[n.host] = n
-        waiting.keys.iterator().run { while (waiting.size > MAX && hasNext()) { next(); remove() } }
+        nodes.filter { it.port > 0 && ':' !in it.host && it.host !in used }.forEach { waiting[it.host] = it }
+        while (waiting.size > MAX) waiting.remove(waiting.keys.first())
     }
 
     fun take(): DhtNode? = synchronized(this) {
@@ -292,7 +318,8 @@ internal class BoxMemory(private val file: File, private val clock: () -> Long =
         val key = name(network ?: return)
         val old = known[key]
         if (old == null && m == BoxGuard.Memory()) return
-        if (old != null && old.ceiling == m.ceiling && m.proven < old.proven * 5 / 4 && m.proven >= old.proven) return
+        val same = old != null && old.ceiling == m.ceiling && m.proven in old.proven..old.proven * 5 / 4
+        if (same) return
         known[key] = m.copy(at = clock())
         while (known.size > MAX_BOXES) known.remove(known.minBy { it.value.at }.key)
         runCatching { file.writeTextAtomically(json.encodeToString(known.toMap())) }

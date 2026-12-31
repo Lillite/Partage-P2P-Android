@@ -46,7 +46,7 @@ class DelaisConnexionTest {
 
     /** OPT-17: settings saved before get the fast start of their profile, once, and keep every value chosen by hand. */
     @Test fun settingsSavedBeforeGetTheFastStartOfTheirProfile() {
-        for (rev in 0..1) for (p in BtProfile.entries) {
+        for ((rev, p) in (0..1).flatMap { r -> BtProfile.entries.map { r to it } }) {
             val preset = BtSettings.preset(p)
             val old = preset.copy(connectBurstPerSecond = BtSettings().connectBurstPerSecond, unansweredPerTorrent = BtSettings().unansweredPerTorrent, connectRev = rev)
             assertEquals("$p, révision $rev", preset, old.withFasterConnects())

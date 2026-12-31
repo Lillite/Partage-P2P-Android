@@ -34,7 +34,10 @@ class DemarrageRapideTest {
     private val quiet = BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false)
 
     private fun engine(name: String, s: BtSettings, dl: File = File(root, "$name/dl")): TorrentEngine =
-        TorrentEngine(File(root, "$name/data"), dl, s.copy(listenPort = TestPorts.free())).also { toClose += AutoCloseable { it.close() }; it.start() }
+        TorrentEngine(File(root, "$name/data"), dl, s.copy(listenPort = TestPorts.free())).also {
+            toClose += AutoCloseable { it.close() }
+            it.start()
+        }
 
     /** A seed with one file; returns its engine and the info-hash. */
     private fun seed(s: BtSettings): Pair<TorrentEngine, String> {
@@ -117,7 +120,10 @@ class DemarrageRapideTest {
         val mine = engine("leech", quiet.copy(connectionsPerTorrent = 3, multipleConnectionsPerIp = true, downloadLimit = 64 * 1024, limitLanPeers = true))
         firstData(mine, id, (others + seeder).map { "127.0.0.1:${TestPorts.listening(it)}" })
         var most = 0
-        repeat(40) { most = maxOf(most, (mine.insights.counters.value["peer.num_peers_connected"] ?: 0).toInt()); Thread.sleep(100) }
+        repeat(40) {
+            most = maxOf(most, (mine.insights.counters.value["peer.num_peers_connected"] ?: 0).toInt())
+            Thread.sleep(100)
+        }
         assertTrue("$most pairs connectés pour 3 places", most in 1..3)
     }
 
@@ -151,7 +157,10 @@ class DemarrageRapideTest {
                     while (true) {
                         p.length = 2048
                         s.receive(p)
-                        if ("1:y1:q" in String(p.data, 0, p.length, Charsets.ISO_8859_1)) { pinged.incrementAndGet(); return@runCatching }
+                        if ("1:y1:q" in String(p.data, 0, p.length, Charsets.ISO_8859_1)) {
+                            pinged.incrementAndGet()
+                            return@runCatching
+                        }
                     }
                 }
             }.apply { isDaemon = true }.start()
@@ -188,7 +197,10 @@ class DemarrageRapideTest {
 
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
-        while (System.currentTimeMillis() < end) { if (condition()) return; Thread.sleep(20) }
+        while (System.currentTimeMillis() < end) {
+            if (condition()) return
+            Thread.sleep(20)
+        }
         error("Délai dépassé ($seconds s)")
     }
 }

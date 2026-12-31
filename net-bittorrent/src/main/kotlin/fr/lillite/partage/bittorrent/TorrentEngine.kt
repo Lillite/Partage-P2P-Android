@@ -1107,8 +1107,12 @@ class TorrentEngine(
 
     private fun autoUploadStep() {
         val now = System.nanoTime() / 1_000_000
-        if (settings.dht && !silent && (settings.autoUploadLimit || settings.protectBox)) sendPings(now)
+        if (settings.dht && !silent) sendPings(now)
         boxStep(now)
+        latencyStep(now)
+    }
+
+    private fun latencyStep(now: Long) {
         if (!settings.autoUploadLimit || !settings.dht) {
             if (autoUploadApplied != 0) { autoUpload.reset(); autoUploadApplied = 0; session.applySettings(effectivePack()) }
             return
@@ -1191,6 +1195,7 @@ class TorrentEngine(
     }
 
     private fun sendPings(now: Long) {
+        if (!settings.autoUploadLimit && !settings.protectBox) return
         // a young table is read again soon: the same few nodes say nothing of a box, which already knows them
         val readAgain = if (pingNodes.size < BoxGuard.FEW_NODES) 10_000 else 5 * 60_000
         if (pingNodes.isEmpty() || now - pingNodesAt > readAgain) {
