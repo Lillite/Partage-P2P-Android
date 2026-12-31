@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.i18n.appText
 
@@ -126,7 +127,7 @@ class FluxWidget : AppWidgetProvider() {
             val ids = Widgets.ids(context, FluxWidget::class.java)
             if (ids.isEmpty()) return
             val now = System.currentTimeMillis()
-            if (!force && now - last < 5_000) return
+            if (!force && !Due.passed(last, 5_000, now)) return
             last = now
             val app = context.applicationContext as PartageApp
             val hub = app.engines.flux

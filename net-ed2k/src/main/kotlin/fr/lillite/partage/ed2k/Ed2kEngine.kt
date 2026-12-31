@@ -2564,10 +2564,7 @@ class Ed2kEngine(
             when {
                 name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
                 name in BACKUP_FILES -> {
-                    val f = File(dataDir, name)
-                    val tmp = File(dataDir, "$name.restore")
-                    tmp.writeBytes(bytes)
-                    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                    File(dataDir, name).writeBytesAtomically(bytes)
                     n++
                 }
             }
@@ -3718,6 +3715,14 @@ class Ed2kEngine(
     /** The partial file of a download, from its saved state (eMule stopped). */
     private fun savedFile(id: String): File? = runCatching { File(readParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }
         .getOrNull()?.takeIf(::inOurFolders)
+
+    /**
+     * The downloads this phone knows, finished ones whose file is still there included (PN-16): what an
+     * older backup says of them is out of date, and would download again what is already here.
+     */
+    fun ownDownloads(): Set<String> =
+        resumeDir.list().orEmpty().filter { it.endsWith(".atp") }.map { it.removeSuffix(".atp") }.toSet() +
+            store.all().map { it.id } + store.history().filter { File(it.path).isFile }.map { it.md4.lowercase() }
 
     /** Files of the downloads in progress, from their saved state: eMule may be stopped (PN-5, moving to another phone). */
     fun savedUnfinishedFiles(): Set<File> = resumeDir.listFiles { f -> f.name.endsWith(".atp") }.orEmpty()

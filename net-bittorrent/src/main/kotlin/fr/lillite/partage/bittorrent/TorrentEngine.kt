@@ -17,6 +17,7 @@ import fr.lillite.partage.bittorrent.mutable.MutablePublications
 import fr.lillite.partage.bittorrent.mutable.MutableRead
 import fr.lillite.partage.bittorrent.mutable.MutableTorrents
 import fr.lillite.partage.bittorrent.mutable.MutableValue
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
@@ -28,6 +29,7 @@ import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.TMP_PREFIX
 import fr.lillite.partage.core.files.TMP_SUFFIX
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
@@ -646,7 +648,7 @@ class TorrentEngine(
         session.start(sp)
         Journal.i(TAG, "Session libtorrent démarrée (${System.currentTimeMillis() - t0} ms, disque ${if (settings.diskIo == DiskIo.PREAD) "pread multi-fils" else "mono-fil"})")
         session.applySettings(effectivePack())
-        statsBase = runCatching { statsJson.decodeFromString(BtStats.serializer(), statsFile.readText()) }.getOrDefault(BtStats())
+        statsBase = runCatching { statsFile.takeIf { it.isFile }?.let { statsJson.decodeStored(BtStats.serializer(), it.readText(), it) } }.getOrNull() ?: BtStats()
         applyIpFilter()
         applyPeerClasses()
         restoreTorrents()
@@ -5864,6 +5866,9 @@ class TorrentEngine(
     /** Checked at the user's request, then stopped again whatever was found. */
     private val onlyChecked = ConcurrentHashMap.newKeySet<String>()
 
+    /** The torrents this phone has, by the name of their saved state (PN-16): their progress here is newer than a backup's. */
+    fun ownTorrents(): Set<String> = resumeDir.list().orEmpty().filter { it.endsWith(".resume") }.map { it.removeSuffix(".resume") }.toSet()
+
     /** Files of the torrents in progress, from their resume data: the engine is stopped (moving to another phone). */
     fun savedUnfinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.unfinished(resumeDir)
 
@@ -6341,7 +6346,7 @@ class TorrentEngine(
     /** LF-13: the user's reviews put again every hour (BEP 44 items live about two hours, DHT Vuze values 8 h). */
     private fun reviewsDue() {
         val now = System.currentTimeMillis()
-        val due = myReviews.list.value.filter { now - it.publishedAt >= MUTABLE_REPUBLISH_MS }
+        val due = myReviews.list.value.filter { Due.passed(it.publishedAt, MUTABLE_REPUBLISH_MS, now) }
         if (due.isEmpty()) return
         val keys = keysFor(REVIEW_PURPOSE, create = false) ?: return
         for (r in due) {
@@ -6430,8 +6435,8 @@ class TorrentEngine(
     /** LF-14: the user's list put again when it changed (15 min apart at least) or every hour, while the setting is on. */
     private fun directoryDue() {
         val now = System.currentTimeMillis()
-        if (now - directoryTriedAt < MUTABLE_RETRY_MS) return
-        val all = now - directoryAllAt >= MUTABLE_REPUBLISH_MS
+        if (!Due.passed(directoryTriedAt, MUTABLE_RETRY_MS, now)) return
+        val all = Due.passed(directoryAllAt, MUTABLE_REPUBLISH_MS, now)
         val pages = fr.lillite.partage.bittorrent.social.TorrentListCodec.pages(listedTorrents(), keysFor(REVIEW_PURPOSE, create = true)?.first)
         val changed = pages.size != directoryPages.size || pages.indices.any { !pages[it].contentEquals(directoryPages[it]) }
         if (!all && !changed) return

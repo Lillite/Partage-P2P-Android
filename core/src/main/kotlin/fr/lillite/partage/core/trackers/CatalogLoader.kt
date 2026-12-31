@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.trackers
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.File
 import java.net.HttpURLConnection
@@ -44,10 +45,7 @@ class CatalogLoader(
 
     private fun save(c: TrackerCatalog) {
         runCatching {
-            cacheFile.parentFile?.mkdirs()
-            val tmp = File(cacheFile.path + ".tmp")
-            tmp.writeText(c.toJson())
-            if (!tmp.renameTo(cacheFile)) { cacheFile.delete(); tmp.renameTo(cacheFile) }
+            cacheFile.writeTextAtomically(c.toJson())
         }.onFailure { log("Catalogue de trackers non enregistré : ${it.message}") }
     }
 

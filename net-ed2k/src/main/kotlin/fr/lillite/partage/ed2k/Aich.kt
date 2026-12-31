@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeAtomically
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -193,10 +194,11 @@ class AichStore(private val dir: File) {
 
     fun save(md4Hex: String, blocks: List<ByteArray>) {
         runCatching {
-            dir.mkdirs()
-            val tmp = File(dir, "$md4Hex.tmp")
-            tmp.outputStream().buffered().use { o -> blocks.forEach { o.write(it) } }
-            if (!tmp.renameTo(file(md4Hex))) { file(md4Hex).delete(); tmp.renameTo(file(md4Hex)) }
+            file(md4Hex).writeAtomically { out ->
+                val o = out.buffered()
+                blocks.forEach { o.write(it) }
+                o.flush()
+            }
         }.onFailure { Journal.w("eMule", "Hachages AICH non enregistrés : ${it.message}") }
     }
 

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -151,12 +152,7 @@ class SearchReach(private val file: File?, private val clock: () -> Long = Syste
     private fun save() {
         val f = file ?: return
         runCatching {
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(json.encodeToString(state.value))
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
+            f.writeTextAtomically(json.encodeToString(state.value), sync = false)
         }
     }
 

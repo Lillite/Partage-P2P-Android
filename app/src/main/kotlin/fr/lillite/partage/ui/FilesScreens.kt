@@ -254,6 +254,7 @@ fun LibraryScreen(vm: MainViewModel) {
     var undo by remember { mutableStateOf<Trash.Item?>(null) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     val work by vm.extracting.collectAsState()
+    val failed by vm.failedCopies.collectAsState()
 
     when (page) {
         "corbeille" -> { FullPage(appText(R.string.fichiers_ecran_corbeille), { page = null; reload++ }) { TrashScreen(vm) }; return }
@@ -305,6 +306,13 @@ fun LibraryScreen(vm: MainViewModel) {
                 .let { l -> when (sort) { LibrarySort.RECENT -> l.sortedByDescending { it.modified }; LibrarySort.NAME -> l.sortedBy { it.name.lowercase() }; LibrarySort.SIZE -> l.sortedByDescending { it.size } } }
             if (items != null && shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_fichier_termine), Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
+                // PN-13: first, the finished files that could not be copied, wherever they are
+                items(failed.values.toList(), key = { "copie:" + it.path }) { one ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Text(java.io.File(one.path).name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        FailedCopyLine(vm, one.path)
+                    }
+                }
                 items(shown.take(3_000), key = { it.file.path }) { item ->
                     Row(Modifier.fillMaxWidth().clickable { menu = item }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Thumb(item)
@@ -330,6 +338,25 @@ fun LibraryScreen(vm: MainViewModel) {
         }
     }
     menu?.let { item -> FileActions(vm, item, close = { menu = null }, deleted = { undo = it; reload++ }) }
+}
+
+/** PN-13: the copy of a finished file to the user's folder failed: why, and « Réessayer ». Nothing when it went well. */
+@Composable
+internal fun FailedCopyLine(vm: MainViewModel, path: String) {
+    val failed by vm.failedCopies.collectAsState()
+    val one = failed[path] ?: return
+    val running by vm.runningCopies.collectAsState()
+    val busy = path in running
+    Column(Modifier.testTag("copie-ratee")) {
+        Text(
+            appText(fr.lillite.partage.R.string.panne_copie_ratee) + one.reason.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty(),
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(
+            { vm.retryCopy(path) },
+            enabled = !busy,
+        ) { Text(appText(if (busy) fr.lillite.partage.R.string.panne_copie_en_cours else fr.lillite.partage.R.string.panne_reessayer)) }
+    }
 }
 
 @Composable

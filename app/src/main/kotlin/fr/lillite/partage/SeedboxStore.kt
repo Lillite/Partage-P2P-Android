@@ -3,6 +3,8 @@ package fr.lillite.partage
 import android.content.Context
 import android.util.Base64
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.DamagedFiles
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.SeedboxKind
 import fr.lillite.partage.search.seedbox.SendOptions
@@ -96,8 +98,12 @@ class SeedboxStore private constructor(context: Context) {
                     notifyFinished = o.optBoolean("notify"),
                 )
             }.onFailure { Journal.w("Seedbox", "Seedbox illisible ignorée : ${it.javaClass.simpleName}") }.getOrNull()
-        }
-    }.getOrElse { Journal.w("Seedbox", "seedbox.json illisible : ${it.javaClass.simpleName}"); emptyList() }
+        }.also { if (it.size < a.length()) DamagedFiles.copy(file) }
+    }.getOrElse {
+        Journal.w("Seedbox", "seedbox.json illisible : ${it.javaClass.simpleName}")
+        DamagedFiles.copy(file)
+        emptyList()
+    }
 
     private fun readLast(): String? = runCatching { JSONObject(file.readText()).optString("last").takeIf { it.isNotEmpty() } }.getOrNull()
 
@@ -114,9 +120,7 @@ class SeedboxStore private constructor(context: Context) {
                     .put("pin", c.certPin).put("notify", c.notifyFinished),
             )
         }
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(JSONObject().put("seedbox", a).put("last", lastUsed.orEmpty()).toString())
-        if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw java.io.IOException("seedbox.json non écrit") }
+        file.writeTextAtomically(JSONObject().put("seedbox", a).put("last", lastUsed.orEmpty()).toString())
     }
 
     private fun sealedSecret(c: SeedboxConfig): String {

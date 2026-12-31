@@ -6,6 +6,7 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSource
+import fr.lillite.partage.core.files.writeAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -117,10 +118,12 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
         val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(maxEntries * 9 / 10)
         val keys = keep.mapTo(HashSet()) { it.md4 }
         entries.keys.retainAll(keys)
-        val tmp = File(file.path + ".tmp")
         runCatching {
-            tmp.bufferedWriter().use { w -> keep.forEach { w.write(line(it)) } }
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeAtomically { out ->
+                val w = out.bufferedWriter()
+                keep.forEach { w.write(line(it)) }
+                w.flush()
+            }
         }
         appended = keep.size
     }

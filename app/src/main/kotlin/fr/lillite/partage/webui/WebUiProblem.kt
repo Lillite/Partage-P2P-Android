@@ -5,6 +5,9 @@ enum class WebUiProblem {
     /** The one-time code is on but its key cannot be read. */
     TOTP_KEY,
 
+    /** The sealed passwords and keys do not open (PN-7). */
+    SECRETS,
+
     /** HTTPS asked but its certificate cannot serve. */
     CERT,
 

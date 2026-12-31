@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.Locale
@@ -39,8 +40,6 @@ object MeasureLog {
         val all = sortedMapOf<String, Double>()
         if (file.isFile) ENTRY.findAll(file.readText()).forEach { m -> m.groupValues[2].toDoubleOrNull()?.let { all[m.groupValues[1]] = it } }
         good.forEach { (k, v) -> all[k] = v.toDouble() }
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(all.entries.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": ${"%.2f".format(Locale.ROOT, v)}" })
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        file.writeTextAtomically(all.entries.joinToString(",\n", "{\n", "\n}\n") { (k, v) -> "  \"$k\": ${"%.2f".format(Locale.ROOT, v)}" })
     }
 }

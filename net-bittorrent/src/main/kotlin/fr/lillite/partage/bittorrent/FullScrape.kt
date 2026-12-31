@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
@@ -55,7 +56,7 @@ class FullScrape(
     @Synchronized
     fun due(urls: Collection<String>, now: Long = System.currentTimeMillis()): List<String> = urls.mapNotNull(::scrapeUrl)
         .distinctBy(::keyOf)
-        .filter { s -> states[keyOf(s)]?.let { st -> st.refused || now - st.last < DAY } != true }
+        .filter { s -> states[keyOf(s)]?.let { st -> st.refused || !Due.passed(st.last, DAY, now) } != true }
 
     /**
      * Asks [scrapeUrl] for its full scrape and gives [onTorrents] the [keep] torrents with the
@@ -65,7 +66,7 @@ class FullScrape(
         val key = keyOf(scrapeUrl)
         synchronized(this) {
             val st = states[key]
-            if (st != null && (st.refused || now - st.last < DAY)) return Outcome.NOT_DUE
+            if (st != null && (st.refused || !Due.passed(st.last, DAY, now))) return Outcome.NOT_DUE
             // Counted as asked before the answer: a crash or a failure never leads to a second try the same day.
             states[key] = (st ?: State()).copy(last = now)
             save()

@@ -1,5 +1,8 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.Due
+import fr.lillite.partage.core.Elapsed
+import fr.lillite.partage.core.Moment
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.security.SealedFile
@@ -71,6 +74,8 @@ private data class RssState(
     val lastRefresh: Map<String, Long> = emptyMap(),
     /** The interval each feed asks for (RSS <ttl>, in minutes). */
     val ttl: Map<String, Int> = emptyMap(),
+    /** When each private feed was asked last (PN-10): what decides that it is not asked too soon. */
+    val asked: Map<String, Moment> = emptyMap(),
 )
 
 /** Feeds, rules and memory of what was already downloaded, stored as one JSON file. */
@@ -161,6 +166,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             seen = rekey(state.seen).mapValues { (k, v) -> if (k in refs.values) v.map { g -> if (HASHED.matches(g)) g else hashGuid(g) } else v },
             lastRefresh = rekey(state.lastRefresh),
             ttl = rekey(state.ttl),
+            asked = rekey(state.asked),
         )
         save()
         return true
@@ -274,11 +280,41 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         } else gaps.remove(feed.url)
     }
 
+    /**
+     * Ms before the private feed [url] may be asked again: never sooner than its interval [every],
+     * whatever the date does meanwhile, the app restarted or not ([Moment]). A last time in the
+     * future (the clock went back) says nothing any more: a whole interval.
+     */
+    private fun privateLeft(url: String, every: Long, now: Long, elapsed: Long): Long {
+        val asked = state.asked[url] ?: state.lastRefresh[url]?.takeIf { it > 0 }?.let { Moment(it) } ?: return 0
+        val left = asked.age(now, elapsed)?.let { every - it } ?: every
+        return if (left <= CLOCK_SLACK_MS) 0L else left
+    }
+
+    /** Whether it may be asked now. A last time in the future is replaced by this one, on disk: waited once, not at each start. */
+    private fun privateDue(url: String, every: Long, now: Long, elapsed: Long): Boolean {
+        val asked = state.asked[url] ?: state.lastRefresh[url]?.takeIf { it > 0 }?.let { Moment(it) }
+        if (asked != null && asked.age(now, elapsed) == null) synchronized(this) {
+            state = state.copy(asked = state.asked + (url to Moment(now, elapsed, Elapsed.boot)))
+            save()
+        }
+        return privateLeft(url, every, now, elapsed) == 0L
+    }
+
+    private fun noteAsked(url: String, now: Long, elapsed: Long) = synchronized(this) {
+        state = state.copy(lastRefresh = state.lastRefresh + (url to now), asked = state.asked + (url to Moment(now, elapsed, Elapsed.boot)))
+        save()
+    }
+
+    /** The end of the pause of a feed that failed (0: none); never longer than the longest pause, whatever the clock did. */
+    private fun retryAt(url: String, now: Long): Long = retries[url]?.at?.takeIf { it - now <= RETRY_MAX_MS } ?: 0L
+
     /** Minutes before [f] may be read again (0: now). */
-    fun waitMinutes(f: RssFeed, now: Long = System.currentTimeMillis()): Long {
-        val due = state.lastRefresh[f.url]?.let { it + intervalMinutes(f) * 60_000L } ?: 0L
-        val left = maxOf(due, retries[f.url]?.at ?: 0L) - now // DG-52: or the pause after a failure
-        val paused = siteKey(f)?.let { SitePolicy.pausedMinutes(it, now) } ?: 0
+    fun waitMinutes(f: RssFeed, now: Long = System.currentTimeMillis(), elapsed: Long = Elapsed.at(now)): Long {
+        val every = intervalMinutes(f) * 60_000L
+        val due = if (isPrivate(f)) now + privateLeft(f.url, every, now, elapsed) else state.lastRefresh[f.url]?.takeIf { !Due.fromTheFuture(it, now) }?.let { it + every } ?: 0L
+        val left = maxOf(due, retryAt(f.url, now)) - now // DG-52: or the pause after a failure
+        val paused = siteKey(f)?.let { SitePolicy.pausedMinutes(it, now, elapsed) } ?: 0
         return maxOf(if (left > 0) (left + 59_999) / 60_000 else 0, paused)
     }
 
@@ -308,8 +344,10 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         foreground: Boolean = true,
         /** Latest uploads of a site searched by the app (« site:<id> » feeds); null when it is not available. */
         siteRecent: (suspend (String) -> List<RssItem>?)? = null,
+        elapsed: Long = Elapsed.at(now),
     ): List<RssMatch> {
         val out = mutableListOf<RssMatch>()
+        val begun = Elapsed.source()
         // DG-22: one line per pass in the log, counts only (never an address nor a private feed's name)
         var readCount = 0; var itemCount = 0; var failedCount = 0
         try { for (feed in state.feeds.filter { it.enabled }) {
@@ -318,13 +356,19 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             val last = state.lastRefresh[feed.url] ?: 0
             // « Actualiser » skips the user's interval on public feeds only: a private feed keeps its care floor.
             val wait = if (force && !private) 0L else intervalMinutes(feed) * 60_000L
-            if (last > 0 && now - last < wait) continue
+            // the feeds are read one after the other: each one counts from its own turn, not from the start of the pass
+            val turn = Elapsed.source() - begun
+            if (if (private) !privateDue(feed.url, wait, now + turn, elapsed + turn) else last > 0 && !Due.passed(last, wait, now)) continue
             // DG-52: a public feed that failed is left alone a while, longer each time; « Actualiser » asks it anyway
-            if (!force && now < (retries[feed.url]?.at ?: 0L)) continue
+            if (!force && now < retryAt(feed.url, now)) continue
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
-            if (private) synchronized(this) { state = state.copy(lastRefresh = state.lastRefresh + (feed.url to now)); save() }
+            if (private) noteAsked(feed.url, now + turn, elapsed + turn)
             val started = System.currentTimeMillis()
-            val list = runCatching { read(feed, private, siteRecent) }
+            val answer = runCatching { read(feed, private, siteRecent) }
+            // asked once its turn came (its site busy, the phone asleep): the interval counts from there
+            val end = Elapsed.source() - begun
+            if (private && end - turn > LATE_MS) noteAsked(feed.url, now + end, elapsed + end)
+            val list = answer
                 .onSuccess { l ->
                     if (l != null) {
                         retries.remove(feed.url)
@@ -344,7 +388,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             // DG-30: nothing in common with the last reading: items may have been missed in between
             if (!private) noteGap(feed, items[feed.url], list)
             items[feed.url] = list
-            out += process(feed, list, now)
+            out += process(feed, list, if (private) state.lastRefresh[feed.url] ?: now else now)
         } } finally {
             passSummary(readCount, itemCount, failedCount, out.size)?.let { fr.lillite.partage.core.Journal.i("Flux", it) }
         }
@@ -568,6 +612,12 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         const val SITE = "site:"
         /** Private trackers: never read more often than every 30 minutes (Sonarr, Prowlarr: 15 at least). */
         const val PRIVATE_MIN_MINUTES = 30
+
+        /** Two readings of the clocks a few ms apart: never a minute more to wait. */
+        private const val CLOCK_SLACK_MS = 500L
+
+        /** A reading longer than this is counted from its end. */
+        private const val LATE_MS = 5_000L
         private val SECRETS = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
 
         private val KEY_PARAM = Regex("(?i)[?&](?:passkey|torrent_pass|rsskey|rss_key|authkey|auth|apikey|api_key|api_token|key|pk|uid|user|secret|token|hash)=[^&]{6,}")

@@ -1,0 +1,8 @@
+## 2026-12-31
+# Fichiers abîmés, heure et dossiers
+- Un Flux ou un index de recherche abîmé par une coupure brutale se répare seul : ce qui se lit encore est repris
+- Un fichier de l'appli devenu illisible est gardé à côté au lieu d'être remplacé par un fichier vide, et le Centre de santé le dit
+- Si l'heure du téléphone recule, les flux, les recherches enregistrées et les souhaits continuent normalement
+- Les sites à compte gardent leur délai entre deux demandes, même si l'heure du téléphone change ou si l'appli redémarre
+- Un fichier terminé qui n'a pas pu être copié dans votre dossier l'indique sur sa ligne, avec « Réessayer la copie »
+- Un dossier de téléchargement devenu inaccessible (carte retirée, autorisation perdue) vous est signalé, et sert de nouveau dès qu'il revient

@@ -261,7 +261,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                                         },
                                         appText(if (isSel) R.string.ac_action_deselectionner else R.string.ac_action_selectionner) to { selected = if (isSel) selected - d.id else selected + d.id },
                                     ),
-                            ) { DownloadRow(d, categories) }
+                            ) { DownloadRow(d, categories, vm) }
                         }
                         HorizontalDivider()
                     }
@@ -294,7 +294,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
 }
 
 @Composable
-private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
+private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>, vm: MainViewModel) {
     Column(Modifier.fillMaxWidth().rowPadding(16.dp, 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             categories.firstOrNull { it.id == d.category && it.id != 0 }?.let { c ->
@@ -306,6 +306,7 @@ private fun DownloadRow(d: Ed2kDownload, categories: List<Ed2kCategory>) {
         if (!d.finished && d.parts.isNotEmpty()) PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(8.dp).padding(top = 4.dp))
         Text(rowLine(d), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         d.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (d.finished) d.path?.let { FailedCopyLine(vm, it) }
     }
 }
 

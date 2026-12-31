@@ -17,8 +17,10 @@ private val locks = ConcurrentHashMap<String, Any>()
  *
  * [sync] false skips the fsync, for a small file rewritten very often (a counter per message):
  * the rename still protects it from a killed app, only a power cut may lose the last change.
+ *
+ * [verify] reads the new file before it replaces the old one: if it throws, the old one stays.
  */
-fun File.writeAtomically(sync: Boolean = true, write: (OutputStream) -> Unit) {
+fun File.writeAtomically(sync: Boolean = true, verify: (File) -> Unit = {}, write: (OutputStream) -> Unit) {
     val target = absoluteFile
     synchronized(locks.computeIfAbsent(target.path) { Any() }) {
         target.parentFile?.mkdirs()
@@ -32,6 +34,7 @@ fun File.writeAtomically(sync: Boolean = true, write: (OutputStream) -> Unit) {
                 out.flush()
                 if (sync) runCatching { out.fd.sync() }
             }
+            verify(tmp)
             // On a file system where rename does not replace (rare), the old file goes first.
             if (!tmp.renameTo(target)) {
                 target.delete()

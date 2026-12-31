@@ -1,5 +1,7 @@
 package fr.lillite.partage.bittorrent
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.libtorrent4j.FileStorage
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentInfo
@@ -71,6 +73,21 @@ object MovedTorrents {
         atp.save_path = save
         org.libtorrent4j.AddTorrentParams.writeResumeDataBuf(org.libtorrent4j.AddTorrentParams(atp))
     }.getOrDefault(state)
+
+    /** The engine's files that tell something of every torrent at once. */
+    val SHARED = setOf("meta.json", "suspendus-espace.txt")
+
+    /** [saved], the file [name] of a backup, with what this phone says ([mine]) of its [own] torrents (PN-16). As it was when unreadable. */
+    fun keepOwn(name: String, saved: ByteArray, mine: File, own: Set<String>): ByteArray = runCatching {
+        if (name == "meta.json") {
+            fun entries(text: String) = Json.parseToJsonElement(text) as JsonObject
+            val here = if (mine.isFile) entries(mine.readText()) else JsonObject(emptyMap())
+            JsonObject(entries(String(saved)) - own + here.filterKeys { it in own }).toString()
+        } else {
+            val here = if (mine.isFile) mine.readLines() else emptyList()
+            (String(saved).lines().filter { it.isNotBlank() && it.trim() !in own } + here.filter { it.trim() in own }).joinToString("\n")
+        }.toByteArray()
+    }.getOrDefault(saved)
 
     /** The files of the resume data [state] (tests). */
     internal fun names(state: ByteArray): List<String> = read(state)?.let(::paths).orEmpty()

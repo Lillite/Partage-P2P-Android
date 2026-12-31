@@ -112,4 +112,39 @@ class WebUiSecretsTest {
         assertEquals("", later.state.value.password)
         assertFalse(later.state.value.passwordSet)
     }
+
+    /** PN-7 : le coffre ne s'ouvre pas pour l'instant : rien n'est écrit, et tout revient dès qu'il s'ouvre. */
+    @Test fun aFileThatDoesNotOpenIsNeverWrittenOver() {
+        val file = File(dir, "webui-secrets.bin")
+        val key = WebUiSecrets(dir, seal, open).run {
+            setPasswords("motdepasse", "invite123")
+            newKey(full = true, label = "Sonarr")
+        }
+        val before = file.readBytes()
+        var busy = true
+        val s = WebUiSecrets(dir, seal) { if (busy) error("Keystore occupé") else open(it) }
+        val refusals = listOf<() -> Any>({ s.newKey(true, "x") }, { s.rotateApiKey() }, { s.deleteApiKey() }, { s.removeKey(key) }, { s.setPasswords("", "autreinvite") })
+        refusals.forEach { assertTrue(runCatching(it).exceptionOrNull() is IllegalStateException) }
+        assertFalse(s.migrate("motdepasse2", ""))
+        assertTrue(s.unreadable)
+        assertTrue("fichier intact", before.contentEquals(file.readBytes()))
+        busy = false
+        s.newKey(full = false, label = "tableau")
+        assertFalse(s.unreadable)
+        assertEquals(listOf("Sonarr", "tableau"), WebUiSecrets(dir, seal, open).state.value.keys.map { it.label })
+        assertTrue(WebUiSecrets(dir, seal, open).state.value.passwordHash()!!.matches("motdepasse"))
+    }
+
+    /** PN-7 : clé du coffre perdue pour de bon : un nouveau mot de passe repart, l'ancien fichier est gardé à côté. */
+    @Test fun aNewPasswordStartsOverWhenTheKeyIsLost() {
+        WebUiSecrets(dir, seal, open).setPasswords("motdepasse", "")
+        val old = File(dir, "webui-secrets.bin").readBytes()
+        val other: (ByteArray) -> ByteArray = { b -> b.map { (it.toInt() xor 0x33).toByte() }.toByteArray() }
+        val s = WebUiSecrets(dir, other, other)
+        assertTrue(s.unreadable)
+        s.setPasswords("nouveaumotdepasse", "")
+        assertFalse(s.unreadable)
+        assertTrue(WebUiSecrets(dir, other, other).state.value.passwordHash()!!.matches("nouveaumotdepasse"))
+        assertTrue(dir.listFiles().orEmpty().single { ".illisible-" in it.name }.readBytes().contentEquals(old))
+    }
 }

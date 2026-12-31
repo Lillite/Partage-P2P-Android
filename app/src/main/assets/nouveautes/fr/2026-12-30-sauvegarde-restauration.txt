@@ -1,0 +1,8 @@
+## 2026-12-30
+# Sauvegarde et restauration plus sûres
+- Une restauration est complète ou ne change rien : si elle échoue, l'appli reste comme elle était, et si elle est coupée, elle se termine au démarrage suivant
+- Ce qui n'a pas pu être repris est affiché
+- Une sauvegarde automatique qui échoue vous prévient, et reste affichée au Centre de santé jusqu'à la suivante réussie
+- Une sauvegarde automatique interrompue ne prend plus la place d'une bonne
+- Les très grosses sauvegardes ne remplissent plus la mémoire de l'appli
+- Restaurer une ancienne sauvegarde ne fait plus reculer les téléchargements déjà sur le téléphone

@@ -1,13 +1,16 @@
 package fr.lillite.partage.player
 
 import android.content.Context
+import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.media.ResumeBook
 import java.io.File
 
 /** LG-5: the positions of the player, kept in the app's own files (lecteur-reprise.json). */
-class ResumeStore private constructor(private val file: File) {
-    private val book: ResumeBook = runCatching { ResumeBook.decode(file.readBytes()) }.getOrElse { ResumeBook() }
+class ResumeStore internal constructor(private val file: File) {
+    private val book: ResumeBook = runCatching {
+        if (file.isFile) ResumeBook.decodeOrNull(file.readBytes()) ?: DamagedFiles.copy(file).let { null } else null
+    }.getOrNull() ?: ResumeBook()
 
     fun get(key: String): ResumeBook.Entry? = book.get(key)
 

@@ -16,6 +16,7 @@ import fr.lillite.partage.BuildConfig
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.R
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +187,7 @@ class Updater(private val app: PartageApp) {
 
     /** True when the daily check is due. */
     fun due(): Boolean = enabled && app.prefs.settings.value.autoUpdateCheck &&
-        System.currentTimeMillis() - prefs.getLong("derniereVerification", 0) > 24 * 3600_000L
+        Due.passed(prefs.getLong("derniereVerification", 0), 24 * 3600_000L)
 
     /** Downloads and checks the APK: its SHA-256 (published by GitHub) and its signing key (the installed app's). */
     suspend fun download(r: Release, a: Asset): State = busy.withLock { fetchChecked(r, a) }

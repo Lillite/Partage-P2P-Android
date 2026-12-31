@@ -4,4 +4,26 @@
     <string name="panne_pas_de_place_texte">“%1$s” is %2$s and %3$s is left. The download starts, then waits for room.</string>
     <string name="panne_passage_expire">Code closed: 15 minutes without a sign of the other device. Show a new code to start again.</string>
     <string name="panne_passage_place">Not enough room on this phone: %1$s to receive and %2$s missing. Free some room, then read the code again.</string>
+    <string name="panne_sauvegarde_canal">Backup</string>
+    <string name="panne_sauvegarde_auto">The automatic backup is failing</string>
+    <string name="panne_sauvegarde_auto_texte">%1$s. Your settings and lists are no longer backed up. Tap to see.</string>
+    <string name="panne_sauvegarde_bonne">The automatic backup works</string>
+    <string name="panne_sauvegarde_dossier">No backup folder chosen</string>
+    <string name="panne_sauvegarde_mdp">Backup password missing or unreadable: type it again</string>
+    <string name="panne_restauration_rien">Nothing was changed on this phone. %1$s</string>
+    <string name="panne_restauration_partielle">Incomplete restore</string>
+    <string name="panne_restauration_partielle_texte">Items not put back (%1$d): %2$s. Everything else is in place.</string>
+    <string name="panne_restauration_vu">Got it</string>
+    <string name="panne_webui_coffre">its passwords and keys, kept encrypted, do not open for now. The app tries again by itself. If it lasts, choose a new password below</string>
+    <string name="panne_abimes">Damaged files</string>
+    <string name="panne_abimes_texte">%1$s: unreadable, put aside. The app takes back what can still be read and starts from a new file.</string>
+    <string name="panne_abimes_aide">The phone\'s storage may have damaged these files (sudden power cut, worn memory), or the phone\'s vault lost their key. Check the settings and lists concerned. If it happens again, back up your data.</string>
+    <string name="panne_copie_ratee">Not copied to the chosen folder: the original stays in the downloads</string>
+    <string name="panne_copie_en_cours">Copying…</string>
+    <string name="panne_reessayer">Try the copy again</string>
+    <string name="panne_dossier">Download folder out of reach</string>
+    <string name="panne_dossier_texte">%1$s: cannot write to %2$s</string>
+    <string name="panne_dossier_aide">New downloads go to the app\'s own folder meanwhile. Check the memory card and the permission to access files, or choose another folder.</string>
+    <string name="panne_dossier_canal">Download folders</string>
+    <string name="panne_flux_vider">The Feed is damaged: it will be cleared the next time the app starts.</string>
 </resources>
