@@ -94,6 +94,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
         runCatching { w("Index DHT : ${e.torrent.crawl.value}") }
         runCatching { writeActive(w) }
         runCatching { w("Pare-feu IPv6 de la box : ${e.ipv6Firewall.status}") }
+        // OPT-16, OPT-18: the box, the pace of the calls, and what holds each download back
+        runCatching { if (e.torrent.status.value.running) e.torrent.speedReport().forEach(w) }
         // CX-64: what each way in brings (no « direct » peer: the box or the VPN lets nobody in)
         runCatching {
             if (e.torrent.status.value.running) {

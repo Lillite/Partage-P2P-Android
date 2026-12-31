@@ -227,6 +227,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         t.chosenProfile = { btSettings().profile }
         // OPT-16: what is known of each box, by network
         t.networkKey = ::networkKey
+        // OPT-18: a rate cap that is the processor limiter's, not the user's
+        t.processorLimits = { cpuCap(fr.lillite.partage.core.NetworkId.BITTORRENT, up = false) > 0 }
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */

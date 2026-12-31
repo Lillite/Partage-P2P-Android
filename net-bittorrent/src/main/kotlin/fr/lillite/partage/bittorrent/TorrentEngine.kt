@@ -3411,7 +3411,74 @@ class TorrentEngine(
             magnet = runCatching { h.makeMagnetUri() }.getOrNull(),
             magnetShort = runCatching { shortMagnet(h, id) }.getOrNull(),
             restingTrackers = publicTrackers.rest.restingCount(id),
+            brake = runCatching { brakeOf(id, h, st) }.getOrNull(),
         )
+    }
+
+    /** OPT-18: what holds this download back now (diagnostic); null when there is no speed to explain. */
+    fun brake(id: String): SpeedBrake? = withHandle(id) { h -> runCatching { brakeOf(id, h, h.status()) }.getOrNull() }
+
+    /** Whether [settings]' download limit is the processor limiter's, not the user's (told by the app). */
+    @Volatile var processorLimits: () -> Boolean = { false }
+
+    /** Lines about the speed for the report: numbers and causes only, no name. */
+    fun speedReport(): List<String> = buildList {
+        val c = insights.counters.value
+        fun n(key: String) = c[key] ?: 0L
+        synchronized(sessionLock) { add("Appels de pairs : $boxGuard, rythme ${boxPace ?: "des réglages"}") }
+        add("Réception BitTorrent : ${n("peer.num_peers_down_unchoked")} pairs acceptent, ${n("peer.num_peers_down_requests")} avec des demandes en cours, " +
+            "${n("peer.num_peers_down_disk")} attendent le stockage, ${n("disk.queued_write_bytes") / 1024} Kio à écrire")
+        add("Données jetées : ${n("net.recv_redundant_bytes") / 1024} Kio reçus en double, ${n("net.recv_failed_bytes") / 1024} Kio abîmés")
+        _torrents.value.filter { it.progress < 1f }.mapNotNull { t -> brake(t.id) }.groupingBy { it.french }.eachCount()
+            .forEach { (why, count) -> add("Ce qui freine ($count) : $why") }
+    }
+
+    private fun brakeOf(id: String, h: TorrentHandle, st: org.libtorrent4j.TorrentStatus): SpeedBrake? {
+        val c = insights.counters.value
+        val peers = h.peerInfo()
+        // the flags of peer_info: 1 = it has what we want, 8 = it refuses for now
+        val useful = peers.filter { it.flags() and 1 != 0 }
+        return SpeedBrake.of(
+            SpeedBrake.Facts(
+                state = stateOf(st, id),
+                downRate = st.downloadPayloadRate().toLong(),
+                activeSeconds = st.activeDuration(),
+                limits = downloadLimitsOn(id, h, st.downloadRate().toLong()),
+                boxSaturated = boxSaturated,
+                waitingForDisk = (c["peer.num_peers_down_disk"] ?: 0).toInt(),
+                senders = (c["peer.num_peers_down_requests"] ?: 0).toInt(),
+                hot = !runCatching { thermalOk() }.getOrDefault(true),
+                lineFull = autoUpload.holding,
+                connected = st.numPeers(),
+                useful = useful.size,
+                // more than the chatter of the protocol
+                sending = useful.count { it.flags() and 8 == 0 && it.downSpeed() > 1024 },
+            ),
+        )
+    }
+
+    /** Every download limit that applies to a torrent, with the setting it comes from. */
+    private fun downloadLimitsOn(id: String, h: TorrentHandle, rate: Long): List<SpeedBrake.Limit> = buildList {
+        val own = ownLimits[id]?.first ?: h.downloadLimit
+        add(SpeedBrake.Limit(SpeedBrake.Cause.TORRENT_LIMIT, own.toLong(), rate))
+        if (id in shared) add(SpeedBrake.Limit(SpeedBrake.Cause.GROUP_LIMIT, h.downloadLimit.toLong(), rate))
+        val all = session.downloadRate()
+        val alt = altNow()
+        val general = (if (alt) settings.altDownloadLimit else settings.downloadLimit).toLong()
+        val cause = when {
+            runCatching { processorLimits() }.getOrDefault(false) -> SpeedBrake.Cause.PROCESSOR
+            alt -> SpeedBrake.Cause.ALT_LIMIT
+            else -> SpeedBrake.Cause.GENERAL_LIMIT
+        }
+        add(SpeedBrake.Limit(cause, general, all))
+        val automated = automationLimits(general.toInt(), 0).first.toLong()
+        if (automated > 0 && automated != general) {
+            val network = settings.automation.network.decide(phone, general.toInt(), 0).reason
+            // 1 byte/s: « envoi seul » of the week grid, nothing comes in at all
+            val held = if (automated == 1L) SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, 1, 1, Texts.get("bt.btAutomation.envoiSeul")) else
+                SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, automated, all, network.ifBlank { Texts.get("bt.btAutomation.limitesReduites") })
+            add(held)
+        }
     }
 
     fun addTracker(id: String, url: String, tier: Int = 0): Boolean {
