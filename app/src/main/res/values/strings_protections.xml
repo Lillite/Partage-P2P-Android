@@ -68,4 +68,6 @@
     <string name="prot_part_index">l\'index des torrents</string>
     <string name="prot_dossier_personnel_titre">Documents personnels gardés privés</string>
     <string name="prot_dossier_personnel_texte">Ta règle partage un dossier qui en contient déjà. Pour les partager aussi : eMule › Partagés.</string>
+    <string name="prot_sauvegarde_incomplete">Sauvegarde automatique incomplète</string>
+    <string name="prot_passage_incomplet">Passé sur le nouveau téléphone, sauf : %1$s</string>
 </resources>

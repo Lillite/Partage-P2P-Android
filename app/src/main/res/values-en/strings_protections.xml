@@ -68,4 +68,6 @@
     <string name="prot_part_index">the torrent index</string>
     <string name="prot_dossier_personnel_titre">Personal documents kept private</string>
     <string name="prot_dossier_personnel_texte">Your rule shares a folder that already holds some. To share them too: eMule › Shared.</string>
+    <string name="prot_sauvegarde_incomplete">Automatic backup incomplete</string>
+    <string name="prot_passage_incomplet">Moved to the new phone, except: %1$s</string>
 </resources>

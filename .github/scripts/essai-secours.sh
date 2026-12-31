@@ -77,6 +77,7 @@ if [ "$(adb shell pidof "$pkg" < /dev/null)" = "$avant" ]; then
   echo "::error::Démarrage de secours : l'appli n'a pas redémarré."
   exit 1
 fi
+# premier lancement (accueil pas encore passé) : la règle complète est vérifiée par PannesAppliTest
 sleep 8
 if service_en_marche; then
   echo "::error::Démarrage de secours : les réseaux ont démarré après « Redémarrer sans les réseaux »."

@@ -18,7 +18,7 @@ internal class DownloadMarks(dir: File) {
 
     @Synchronized
     fun keep(files: Collection<Pair<String, Long>>) {
-        if (!known.addAll(files.map { mark(it.first, it.second) })) return
+        if (files.isEmpty() || !known.addAll(files.map { mark(it.first, it.second) })) return
         runCatching { file.writeTextAtomically(known.joinToString("") { it + "\n" }) }
             .onFailure { Journal.w("eMule", "Marque des fichiers téléchargés non enregistrée", it) }
     }
@@ -27,4 +27,9 @@ internal class DownloadMarks(dir: File) {
 
     private fun mark(name: String, size: Long): String =
         MessageDigest.getInstance("SHA-256").digest("$name\u0000$size".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+    companion object {
+        /** The size is not known where the file is read again (a folder picked with Android's picker). */
+        const val ANY_SIZE = -1L
+    }
 }

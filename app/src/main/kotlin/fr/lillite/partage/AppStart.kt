@@ -26,3 +26,7 @@ internal fun followCrashes(app: PartageApp) {
         app.crashes.stable()
     }
 }
+
+/** Whether the networks start with the app. PN-21: « sans les réseaux », chosen on the rescue page, waits for the user. */
+internal fun startsOnOpen(s: UserSettings, mode: StartMode): Boolean =
+    s.startOnOpen && s.onboardingDone && mode != StartMode.OFFLINE && (s.bittorrent || s.ed2k || s.kad)

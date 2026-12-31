@@ -269,6 +269,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                 )
             }
         }
+        engines.ed2k.keepAsMoved(f.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         copy(f, dir)
         // Deleted only once the whole copy went through, and never what a torrent still shares.
         if (!seeding) f.deleteRecursively()

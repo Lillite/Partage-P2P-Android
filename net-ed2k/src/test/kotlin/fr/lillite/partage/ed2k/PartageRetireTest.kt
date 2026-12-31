@@ -107,6 +107,10 @@ class PartageRetireTest {
         val again = DownloadMarks(dir)
         assertTrue(again.wasDownloaded("livre.pdf", 12))
         assertEquals(false, again.wasDownloaded("livre.pdf", 13))
+        // moved by a rule: known by its name alone, where the size is not read
+        assertEquals(false, again.wasDownloaded("livre.pdf", DownloadMarks.ANY_SIZE))
+        again.keep(listOf("livre.pdf" to DownloadMarks.ANY_SIZE))
+        assertTrue(again.wasDownloaded("livre.pdf", DownloadMarks.ANY_SIZE))
         assertTrue("le nom est lisible", dir.walkTopDown().filter { it.isFile }.none { "livre" in it.readText() })
     }
 }

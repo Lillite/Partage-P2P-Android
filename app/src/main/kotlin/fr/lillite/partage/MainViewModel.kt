@@ -986,10 +986,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Called each time the app comes to the screen: starts the networks if the setting allows it. */
     fun startOnOpen() {
         val s = settings.value
-        if (!s.startOnOpen || !s.onboardingDone || engines.started) return
-        // PN-21: chosen on the rescue page: the networks wait for « Démarrer les réseaux »
-        if (app.crashes.startMode == fr.lillite.partage.core.StartMode.OFFLINE) return
-        if (!s.bittorrent && !s.ed2k && !s.kad) return
+        if (engines.started || !startsOnOpen(s, app.crashes.startMode)) return
         fr.lillite.partage.core.Journal.i("Réseaux", "Démarrage à l'ouverture de l'appli")
         runCatching { ensureRunning() }
             .onFailure { fr.lillite.partage.core.Journal.w("Réseaux", "Démarrage à l'ouverture impossible : ${it.message}") }

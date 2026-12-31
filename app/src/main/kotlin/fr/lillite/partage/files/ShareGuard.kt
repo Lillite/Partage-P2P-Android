@@ -35,10 +35,10 @@ class ShareGuard(private val choice: (place: String) -> Choice) {
         fun places() = found.mapValues { (place, f) -> Place(choices.getValue(place), f) }
     }
 
-    /** Reads the folders picked by the user: [read] lists them, asking for each file. */
-    fun folders(read: ((tree: String, folder: String, name: String) -> Boolean) -> List<ShareSource>): List<ShareSource> {
+    /** Reads the folders picked by the user: [read] lists them, asking for each file; [downloaded]: put there by a rule of the app. */
+    fun folders(downloaded: (name: String) -> Boolean = { false }, read: ((tree: String, folder: String, name: String) -> Boolean) -> List<ShareSource>): List<ShareSource> {
         val r = Reading()
-        val files = read(r::accept)
+        val files = read { tree, folder, name -> downloaded(name) || r.accept(tree, folder, name) }
         _places.update { old -> old.filterKeys { it == DOWNLOADS } + r.places() }
         return files
     }

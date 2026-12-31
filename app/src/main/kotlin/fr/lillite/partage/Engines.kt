@@ -340,7 +340,11 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
     }
 
-    val ed2k = Ed2kEngine(
+    private fun markDownloaded(files: List<Pair<String, Long>>) = ed2k.keepAsDownloaded(files)
+
+    private fun movedByRule(name: String): Boolean = ed2k.movedByRule(name)
+
+    val ed2k: Ed2kEngine = Ed2kEngine(
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
         dataDir = File(context.filesDir, "ed2k"),
@@ -350,12 +354,14 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
-        extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
+        extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders(::movedByRule) { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
         ownShares = { files, downloaded ->
-            // what BitTorrent saved in the same folder is no document put there by hand either
-            val root = emuleFolder().path + File.separator
-            val torrents = torrent.transfers.value.mapTo(HashSet()) { it.name }
-            shareGuard.downloads(files) { f -> downloaded(f) || f.path.removePrefix(root).substringBefore(File.separatorChar) in torrents }
+            // what BitTorrent downloaded into the same folder is no document put there by hand either; a torrent
+            // made on this phone from the user's own files downloaded nothing: its files count as theirs
+            val torrents = torrent.torrents.value.filter { it.downloadedTotal > 0 }.map { File(it.savePath, it.name).absolutePath }
+            val saved = files.filter { f -> torrents.any { f.path == it || f.path.startsWith(it + File.separator) } }
+            markDownloaded(saved.map { it.name to it.size }) // still known once the torrent leaves the list
+            shareGuard.downloads(files, downloaded)
         },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },

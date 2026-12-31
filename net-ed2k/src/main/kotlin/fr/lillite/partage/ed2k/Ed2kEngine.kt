@@ -1489,7 +1489,7 @@ class Ed2kEngine(
         }?.let { m ->
             // a finished file: only the list entry goes, unless the file is deleted too
             if (m.finishedAt > 0) {
-                if (deleteFiles) m.path?.let { File(it).delete() }
+                if (deleteFiles) m.path?.let { File(it).delete() } else store.marks.keep(listOf(m.name to m.size))
                 publishDownloads()
                 return
             }
@@ -1655,7 +1655,10 @@ class Ed2kEngine(
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
             val to = uniqueFile(safe, f.parentFile ?: downloadDir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                store.marks.keep(listOf(to.name to m.size))
+                updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(name = safe) }
@@ -2482,6 +2485,14 @@ class Ed2kEngine(
         val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
         return (own + extra + attached).distinctBy { it.path }
     }
+
+    /** CM-3: files the app itself put in its folder (name, size), whatever lists still name them. */
+    fun keepAsDownloaded(files: List<Pair<String, Long>>) = store.marks.keep(files)
+
+    /** CM-3: a file an automatic rule of the user moves into a shared folder: meant to be shared. */
+    fun keepAsMoved(names: List<String>) = store.marks.keep(names.map { it to DownloadMarks.ANY_SIZE })
+
+    fun movedByRule(name: String): Boolean = store.marks.wasDownloaded(name, DownloadMarks.ANY_SIZE)
 
     /** CM-3: tells the files downloaded here from those the user put in the folder (moved or renamed folders included). */
     private fun downloadedHere(): (ShareSource) -> Boolean {

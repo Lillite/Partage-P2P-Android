@@ -96,7 +96,7 @@ class RescueActivity : FragmentActivity() { // the app lock asks its question on
             // a crash on the way leaves the mark: the next backup goes without the engines
             if (engines != null) Rescue.enginesDone(app)
         }
-        if (missing.isEmpty()) appText(R.string.prot_secours_sauvegarde_ecrite) else appText(R.string.prot_secours_sauvegarde_partielle, missing.joinToString())
+        if (missing.isEmpty()) appText(R.string.prot_secours_sauvegarde_ecrite) else appText(R.string.prot_secours_sauvegarde_partielle, Backups.lacks(missing))
     }
 
     /** [block] off the main thread; it gives the sentence to show. */

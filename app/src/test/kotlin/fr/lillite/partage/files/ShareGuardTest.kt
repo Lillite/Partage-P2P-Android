@@ -50,6 +50,12 @@ class ShareGuardTest {
         assertTrue(gone.shareFolders.isEmpty() && gone.shareHeld.isEmpty())
     }
 
+    @Test fun `what a rule of the app moved there leaves, even among papers kept private`() {
+        settings = settings.copy(shareFolders = listOf("a"), shareHeld = listOf("a"))
+        val out = guard.folders({ it == "RIB.pdf" }) { accept -> folder.filter { accept("a", "Livres", it) }.map { FileShareSource(File("/a/$it")) } }
+        assertEquals(listOf("RIB.pdf", "film.mkv"), out.map { it.name })
+    }
+
     @Test fun `the subfolders wait for the answer`() {
         val off = settings.copy(shareSubfolders = false, shareFolders = listOf("a"), shareWhole = listOf("a"))
         val on = ShareQuestions.applied(off, Ask(Why.SUBFOLDERS, setOf("a"), PersonalFiles.Found(9)), whole = false)

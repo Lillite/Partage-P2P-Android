@@ -61,6 +61,9 @@ object Backups {
 
     /** In these folders, only the top-level files (definitions and databases are downloaded again). */
     private val TOP_ONLY = setOf("cardigann", "medias")
+
+    /** Lists the app downloads again by itself: too big to be saved, nobody misses them. */
+    private val AGAIN = Regex("""(bittorrent/(listes-blocage|ipfilter).*|ed2k/(geoip|ipfilter).*|(cardigann|medias)/.*|images-.*)""")
     private const val MAX_DEPTH = 10
     private const val MAX_FILE = 16L * 1024 * 1024
 
@@ -149,7 +152,7 @@ object Backups {
                 val path = f.relativeTo(root).invariantSeparatorsPath
                 if (!saved(path, f)) return@forEach
                 if (f.length() > MAX_FILE) {
-                    missing += path
+                    if (!AGAIN.matches(path)) missing += path
                     return@forEach
                 }
                 runCatching {
@@ -161,7 +164,7 @@ object Backups {
                     }
                 }.onFailure {
                     Journal.w(TAG, "Fichier non sauvegardé : $path (${it.javaClass.simpleName})")
-                    missing += path
+                    if (f.exists()) missing += path // a list may delete its file meanwhile: nothing is lost
                 }
             }
     }
@@ -302,6 +305,12 @@ object Backups {
 
     // ---- CF-63: one file, by hand ----
 
+    /** What a backup lacks, for a sentence: a few names, no paths. */
+    fun lacks(missing: List<String>): String =
+        missing.take(SHOWN).joinToString { it.substringAfterLast('/') } + if (missing.size > SHOWN) "… (${missing.size})" else ""
+
+    private const val SHOWN = 4
+
     /** Gives what could not be saved, in words for the user; empty when everything is there. */
     fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray): List<String> {
         val missing = collect(context, engines, prefs).use { content ->
@@ -383,14 +392,15 @@ object Backups {
             if (s.backupFolder.isBlank()) error(appText(R.string.panne_sauvegarde_dossier))
             val password = schedulePassword(context) ?: error(appText(R.string.panne_sauvegarde_mdp))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
-            collect(context, engines, prefs).use { content ->
+            val missing = collect(context, engines, prefs).use { content ->
                 ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep) { out ->
                     out.buffered(1 shl 16).let { BackupFile.write(content, password, it) }
                 }
+                content.missing
             }
             prefs.update { it.copy(lastBackupAt = System.currentTimeMillis()) }
-            BackupNotices.succeeded(context)
-            Journal.i(TAG, "Sauvegarde planifiée écrite : $name")
+            BackupNotices.succeeded(context, missing)
+            Journal.i(TAG, "Sauvegarde planifiée écrite : $name" + if (missing.isEmpty()) "" else " · sans : ${missing.joinToString()}")
             true
         }.getOrElse {
             Journal.w(TAG, "Sauvegarde planifiée impossible", it)

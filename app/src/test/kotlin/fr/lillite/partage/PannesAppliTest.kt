@@ -3,6 +3,7 @@ package fr.lillite.partage
 import android.app.ApplicationExitInfo
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.decodeKeepingTheRest
@@ -306,6 +307,20 @@ class PannesAppliTest {
     /** PN-21: the app lock asks its question only from a FragmentActivity; elsewhere its page never opens. */
     @Test fun theRescuePageCanBeUnlocked() {
         assertTrue(androidx.fragment.app.FragmentActivity::class.java.isAssignableFrom(fr.lillite.partage.RescueActivity::class.java))
+    }
+
+    /** PN-21: « Redémarrer sans les réseaux » keeps them stopped, whatever the settings say. */
+    @Test fun withoutTheNetworksMeansNoStartOnOpen() {
+        val s = freshSettings().copy(startOnOpen = true, onboardingDone = true, bittorrent = true)
+        assertTrue(startsOnOpen(s, StartMode.NORMAL))
+        assertTrue(startsOnOpen(s, StartMode.CAREFUL))
+        assertFalse(startsOnOpen(s, StartMode.OFFLINE))
+        assertFalse(startsOnOpen(s.copy(onboardingDone = false), StartMode.NORMAL))
+    }
+
+    @Test fun whatABackupLacksIsSaidShortly() {
+        assertEquals("a.json, b.bin", fr.lillite.partage.automation.Backups.lacks(listOf("x/a.json", "b.bin")))
+        assertEquals("1, 2, 3, 4… (6)", fr.lillite.partage.automation.Backups.lacks((1..6).map { "$it" }))
     }
 
     /** PN-21: the engines opened for the rescue backup do no work of their own. */
