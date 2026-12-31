@@ -1922,19 +1922,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val removed = engines.torrent.dhtIndex.removeOriginOrFail(name)
         // RS-101: its harvest starts again from the beginning (else only the new items would come back)
         if (name == fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN) engines.torrent.forgetArchiveHarvest()
+        // RS-102: the same for the user's own instance
+        app.instances.instance.value?.first?.takeIf { it.origin == name }?.let { engines.torrent.forgetInstance(it) }
         removed
     }
 
     /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
     fun setListUpdateDays(days: Int) {
         update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
-        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), settings.value.archiveHarvest)
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), ListUpdateJob.harvests(app))
     }
 
     /** RS-101: Internet Archive harvested every day on Wi-Fi and charging, or not. */
     fun setArchiveHarvest(on: Boolean) {
         update { it.copy(archiveHarvest = on) }
-        ListUpdateJob.schedule(app, settings.value.listUpdateDays, on)
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
     }
 
     /** RS-101: a collection harvested, or no longer (only valid identifiers; never fewer than one). */
@@ -1947,6 +1949,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { s ->
             val now = if (c in s.archiveCollections) s.archiveCollections - c else s.archiveCollections + c
             s.copy(archiveCollections = now.ifEmpty { s.archiveCollections })
+        }
+    }
+
+    /** RS-102: the user's own instance (bitmagnet, magneticow), with its password. */
+    val instance get() = app.instances.instance
+
+    /** RS-102: sets the instance (its password sealed); an invalid address is told. */
+    fun saveInstance(kind: fr.lillite.partage.core.index.InstanceHarvest.Kind, url: String, user: String, password: String) {
+        val i = fr.lillite.partage.core.index.InstanceHarvest.Instance(kind, url.trim(), user.trim())
+        if (!i.valid()) {
+            _message.value = appText(R.string.instance_adresse_invalide)
+            return
+        }
+        runCatching { app.instances.save(i, password) }
+            .onSuccess {
+                _message.value = appText(R.string.instance_enregistree)
+                ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+            }
+            .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message ?: appText(R.string.zf_mvm_erreur)) }
+    }
+
+    /** RS-102: forgets the instance (its torrents stay in the index, under its list). */
+    fun removeInstance() {
+        app.instances.remove()
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+    }
+
+    fun setInstanceDaily(on: Boolean) {
+        update { it.copy(instanceDaily = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+    }
+
+    /** RS-102: an import of the instance now (whole the first time, then the new torrents), stopped with the harvest's button. */
+    fun importInstanceNow() {
+        val (i, password) = app.instances.instance.value ?: return
+        runIndexImport(
+            running = appText(R.string.instance_import_cours, i.origin),
+            done = { app.resources.getQuantityString(R.plurals.ia_moisson_finie, it, it) },
+            failed = { if (archiveStop.get()) appText(R.string.ia_moisson_arretee) else appText(R.string.zf_mvm_import_impossible, it) },
+            inForeground = true,
+        ) { progress ->
+            val s = settings.value
+            archiveStop.set(false)
+            _archiveRunning.value = true
+            try {
+                engines.torrent.harvestInstance(
+                    i, password, onProgress = progress, pause = importPause(null) { archiveStop.get() },
+                    space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+                )
+            } finally {
+                _archiveRunning.value = false
+            }
         }
     }
 

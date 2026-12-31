@@ -80,6 +80,21 @@ class IndexPageTest {
         }
     }
 
+    @Test fun rs102TheInstanceGivesItsNewTorrentsDailyByDefaultItsScreenTranslatedWithAVerifiedGuide() {
+        assertEquals(true, fr.lillite.partage.UserSettings().instanceDaily)
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/InstanceSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/InstanceSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue(used.contains("instance_ou_bitmagnet") && used.contains("instance_ou_magneticow"))
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+        }
+        // every kind has its official guide (rule: each key screen links to the right page)
+        assertEquals(fr.lillite.partage.core.index.InstanceHarvest.Kind.entries.toSet(), INSTANCE_HELP.keys)
+        INSTANCE_HELP.values.forEach { assertTrue(it, it.startsWith("https://github.com/")) }
+    }
+
     @Test fun rs109TheIndexSizeStaysAutomaticByDefault() {
         assertEquals(0, fr.lillite.partage.UserSettings().indexMaxTorrents)
     }

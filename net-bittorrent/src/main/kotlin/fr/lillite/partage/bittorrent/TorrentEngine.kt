@@ -5283,6 +5283,40 @@ class TorrentEngine(
         return ArchivePass(dhtIndex, archiveState, importHistory).run(collections, read, pause, onProgress, space, metered)
     }
 
+    /** RS-102: where the import of the user's own instance stands. */
+    private val instanceState by lazy { fr.lillite.partage.core.index.InstanceState(File(dataDir, INSTANCE_STATE)) }
+
+    /**
+     * RS-102: imports the user's own instance (bitmagnet, magneticow), whole the first time, then
+     * only what is new: page by page under its own list, on Wi-Fi only; directly on the user's own
+     * network, else through the side proxy (never around it). [password] is never written here.
+     */
+    @Suppress("LongParameterList")
+    fun harvestInstance(
+        instance: fr.lillite.partage.core.index.InstanceHarvest.Instance,
+        password: String,
+        pause: ImportPause = ImportPause.NEVER,
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        call: ((String, String?) -> String)? = null,
+        metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
+    ): Int {
+        require(instance.valid()) { "Adresse de l'instance invalide : ${instance.url}" }
+        if (metered()) error(INSTANCE_WIFI)
+        require(InstanceFetch.passwordSafe(instance.base, password)) { "Mot de passe jamais envoyé en clair hors de chez toi : utilise une adresse https://" }
+        val send: (String, String?) -> String = call ?: run {
+            val proxy = if (InstanceFetch.onLocalNetwork(instance.base)) null else settings.sideProxy() ?: error("Le proxy demande un identifiant : import impossible")
+            val reader: (String, String?) -> String = { url, body -> InstanceFetch.read(url, body, instance.user, password) { NetGuard.open(it, proxy) } }
+            reader
+        }
+        val harvest = fr.lillite.partage.core.index.InstanceHarvest(instance, send, instanceState)
+        val part = HarvestPass.Part(instance.origin) { stop -> harvest.pages(stop).map { HarvestPass.Page(it.torrents) } }
+        return HarvestPass(dhtIndex, importHistory, instance.origin, INSTANCE_WIFI).run(listOf(part), pause, onProgress, space, metered)
+    }
+
+    /** RS-102: the instance's list removed: its import starts again from the beginning. */
+    fun forgetInstance(instance: fr.lillite.partage.core.index.InstanceHarvest.Instance) = instanceState.forget(instance.base)
+
     /** RS-101: the list « Internet Archive » removed: its harvest starts again from the beginning. */
     fun forgetArchiveHarvest() = archiveState.clear()
 
@@ -8285,6 +8319,12 @@ internal const val LIST_UPDATES = "listes-editions.json"
 
 /** RS-101: where each Internet Archive collection's harvest stands (in the engine's data folder). */
 internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
+
+/** RS-102: where the import of the user's own instance stands (in the engine's data folder). */
+internal const val INSTANCE_STATE = "instance-import.json"
+
+/** RS-102: why the import of the user's own instance waits. */
+internal const val INSTANCE_WIFI = "En données mobiles : l'import de ton instance attend le Wi-Fi"
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20

@@ -79,4 +79,23 @@
     </plurals>
     <string name="ia_arreter">Arrêter la moisson</string>
     <string name="ia_moisson_arretee">Moisson arrêtée : elle reprendra à sa page la prochaine fois</string>
+    <!-- RS-102 -->
+    <string name="instance_titre">Ton instance bitmagnet ou magneticow</string>
+    <string name="instance_aide">Si tu fais tourner bitmagnet ou magnetico chez toi, l\'appli importe tous ses torrents la première fois, puis seulement les nouveaux. Chez toi, elle le joint directement ; ailleurs, toujours par ton proxy. En Wi-Fi seulement.</string>
+    <string name="instance_bitmagnet">bitmagnet</string>
+    <string name="instance_magneticow">magneticow</string>
+    <string name="instance_ou_bitmagnet">L\'adresse est celle que tu ouvres dans ton navigateur pour voir bitmagnet, par défaut le port 3333 de la machine (par exemple http://192.168.1.20:3333). bitmagnet n\'a pas de mot de passe : laisse les deux champs vides, sauf si tu l\'as placé derrière un proxy qui en demande un.</string>
+    <string name="instance_ou_magneticow">L\'adresse est celle de magneticow, par défaut le port 8080 de la machine (par exemple http://192.168.1.20:8080). L\'identifiant et le mot de passe sont ceux du fichier d\'identifiants donné à magneticow à son lancement.</string>
+    <string name="instance_guide">Ouvrir le guide officiel</string>
+    <string name="instance_adresse">Adresse (http:// ou https://)</string>
+    <string name="instance_utilisateur">Identifiant (facultatif)</string>
+    <string name="instance_mot_de_passe">Mot de passe (facultatif)</string>
+    <string name="instance_mot_de_passe_garde">Mot de passe (gardé, laisse vide pour ne pas le changer)</string>
+    <string name="instance_enregistrer">Enregistrer</string>
+    <string name="instance_oublier">Oublier l\'instance</string>
+    <string name="instance_chaque_jour">Ajouter ses nouveaux torrents chaque jour (Wi-Fi et en charge)</string>
+    <string name="instance_importer">Importer maintenant</string>
+    <string name="instance_import_cours">Import de %1$s…</string>
+    <string name="instance_adresse_invalide">Adresse invalide : elle doit commencer par http:// ou https://, sans identifiant dedans.</string>
+    <string name="instance_enregistree">Instance enregistrée, son mot de passe est chiffré sur le téléphone.</string>
 </resources>

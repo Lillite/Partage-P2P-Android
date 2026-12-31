@@ -29,6 +29,9 @@ class PartageApp : Application() {
 
     /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
     val seedboxes: SeedboxStore by lazy { SeedboxStore.shared(this) }
+
+    /** RS-102: the user's own instance whose torrents are imported. */
+    val instances: InstanceStore by lazy { InstanceStore(this) }
     lateinit var crashes: CrashReports
     lateinit var updater: fr.lillite.partage.update.Updater
         private set
@@ -83,7 +86,7 @@ class PartageApp : Application() {
         btOrganizer = BtOrganizer(this, engines).also { it.start() }
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
         // RS-103: the lists imported once are looked at again at the pace set
-        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays, prefs.settings.value.archiveHarvest) }
+        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays, ListUpdateJob.harvests(this)) }
         // RS-109: the size of the index the user chose, with the room imports leave
         prefs.settings.map { Triple(it.indexMaxTorrents, it.importMinFreeGb, it.importFreePercent) }.distinctUntilChanged().onEach { (max, gb, pct) ->
             val t = engines.torrent

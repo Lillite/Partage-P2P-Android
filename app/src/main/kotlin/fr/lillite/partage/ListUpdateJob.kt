@@ -47,6 +47,7 @@ class ListUpdateJob : JobService() {
             try {
                 updateDue(app) { stopped.get() }
                 harvestDue(app) { stopped.get() }
+                instanceDue(app) { stopped.get() }
             } finally {
                 ImportGate.leave()
                 // a job stopped by Android is rescheduled by onStopJob; one that ended is done
@@ -131,6 +132,29 @@ class ListUpdateJob : JobService() {
                     if (it is java.util.concurrent.CancellationException) return
                     engine.recordImportFailure(fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN, at, it.message ?: it.javaClass.simpleName)
                     Journal.w("Index", "Moisson d'Internet Archive impossible : ${it.message}")
+                }
+        }
+
+        /** RS-101, RS-102: something the daily job harvests besides the lists (Internet Archive, the user's instance). */
+        fun harvests(app: PartageApp): Boolean {
+            val s = app.prefs.settings.value
+            return s.archiveHarvest || (s.instanceDaily && app.instances.instance.value != null)
+        }
+
+        /** RS-102: the new torrents of the user's own instance, when it is set and asked every day. */
+        internal fun instanceDue(app: PartageApp, stopped: () -> Boolean) {
+            val s = app.prefs.settings.value
+            val (instance, password) = app.instances.instance.value ?: return
+            if (!s.instanceDaily || stopped()) return
+            val engine = app.engines.torrent
+            val space = engine.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX))
+            val at = System.currentTimeMillis()
+            runCatching { engine.harvestInstance(instance, password, pause = fr.lillite.partage.bittorrent.ImportPause({ null }, stopped = stopped), space = space) }
+                .onSuccess { Journal.i("Index", "Import de ${instance.origin} : $it torrents ajoutés") }
+                .onFailure {
+                    if (it is java.util.concurrent.CancellationException) return
+                    engine.recordImportFailure(instance.origin, at, it.message ?: it.javaClass.simpleName)
+                    Journal.w("Index", "Import de ${instance.origin} impossible : ${it.message}")
                 }
         }
 
