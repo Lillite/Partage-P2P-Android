@@ -177,7 +177,14 @@ peuvent pas garantir le comportement de chaque site.
 ## Appli et mises à jour
 
 - **Signature fixe** : chaque APK est signé par la même clé ; la mise à jour intégrée refuse un
-  APK signé par une autre clé et vérifie l'empreinte (ADR 0011).
+  APK signé par une autre clé et vérifie l'empreinte (ADR 0011). Si GitHub n'a pas publié
+  d'empreinte, rien ne s'installe seul : l'appli le dit et l'utilisateur décide.
+- **Clé de signature isolée** : la compilation signe avec une clé jetable ; la vraie clé n'est lue que
+  par le job « signature » de `build.yml`, où ni Gradle, ni plugin, ni bibliothèque ne tourne. Il
+  vérifie que le contenu de chaque APK n'a pas changé.
+- **Bibliothèques vérifiées** : chaque fichier téléchargé par Gradle doit avoir l'empreinte SHA-256
+  écrite dans `gradle/verification-metadata.xml`, sinon la compilation s'arrête.
+  Seuls des outils d'analyse à part (CodeQL, graphe des dépendances, SBOM), dont rien n'entre dans l'APK, se contentent d'un avertissement.
 - **Extension RAR** : APK séparé (licence UnRAR), permission de signature, mot de passe jamais
   journalisé, l'appli crée chaque fichier (garde-fous de chemin) (ADR 0006).
 - **Extension Python** (LD-39, extensions de recherche qBittorrent) : APK séparé **sans permission

@@ -143,13 +143,13 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 | Robot | Fichier | Déclenchement | Ce qu'il vérifie ou produit |
 |---|---|---|---|
 | Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
-| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, APK de débogage signé par la clé fixe ; pré-release à chaque push sur `main` ; aucune étiquette n'en publie (voir « Publier la version finale ») |
+| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, signature des APK par la clé fixe dans un job à part, liste des composants (SBOM) dans un autre ; pré-release à chaque push sur `main` ; aucune étiquette n'en publie (voir « Publier la version finale ») |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
 | CodeQL | `codeql.yml` | push sur `main`, PR vers `main`, chaque lundi | analyse de sécurité (Java/Kotlin, actions) |
 | Conflits des PR | `conflits-pr.yml` | push sur `main`, fin de chaque « Verdict des robots », toutes les 30 min (rattrapage), à la main | chaque PR vers `main`, brouillon compris, que `main` a mise en conflit reçoit un commentaire (un seul par conflit, marque de la tête de la PR) avec les fichiers changés des deux côtés, pour que le fil qui la suit le sache aussitôt ; puis `veille-blocages.py` signale aussi, une fois par cas et par tête, tout ce qui s'arrête : un identifiant de `docs/origines/` ajouté par deux PR ouvertes (à la plus récente seulement, qui change de numéro : `python3 .github/scripts/prochain-identifiant.py XX`), une PR prête toute verte et fusionnable mais pas fusionnée 45 min après son verdict (3 h si sa fusion automatique est activée), une PR prête sans conflit dont aucun contrôle ne tourne depuis 30 min sans verdict final, un contrôle en file ou en cours depuis plus de 3 h, un verdict rouge (sauf « à retester ») ; après un verdict, seule la PR de ce commit est relue, pour ménager la limite d'appels à l'API ; quand la dernière compilation de `main` échoue, est annulée ou dure plus de 3 h, il ouvre ou complète le ticket « Compilation de main arrêtée » et le ferme quand `main` redevient verte ; les PR de fork sont laissées à la relecture du mainteneur ; le robot lit, commente et tient son ticket seulement, il ne fusionne, ne relance ni ne résout rien |
 | Dependabot auto-fusion | `dependabot-auto.yml` | PR de Dependabot | fusion une fois la CI verte : versions correctives toujours (sauf libtorrent4j), mineures sauf plugin Android, Kotlin et libtorrent4j, majeures jamais (relues) |
-| Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique |
+| Dépendances | `dependances.yml` | push sur `main`, PR vers `main` | graphe complet pour Dependabot ; refus d'une bibliothèque ajoutée qui porte une vulnérabilité de gravité haute ou critique ; essai « une bibliothèque modifiée est refusée » (`essai-empreintes.sh`) |
 | Discord | `discord.yml` | fin de « Compilation et tests » sur `main` (release publiée), release publiée à la main, push sur `main`, ticket ouvert, chaque jour à 08:15 UTC | annonce des releases (FR et EN, empreintes) et, dans le salon des robots, PR fusionnées, nouveaux tickets, régressions des tableaux ; sans mention ; rien sans les secrets (voir [DISCORD.md](DISCORD.md)) |
 | Données personnelles (textes de la PR) | `donnees-personnelles-textes.yml` | PR ouverte, modifiée ou mise à jour | même contrôle sur le titre, la description, la branche, les messages et auteurs des commits, lus par l'API (aucun fichier de la PR exécuté) |
 | Données personnelles | `donnees-personnelles.yml` | push sur `main`, PR, file de fusion, chaque jour | aucun nom ou mot privé (secret `PARTAGE_NOMS_PRIVES`), aucune adresse mail personnelle ni ligne « Requested by » dans les fichiers ; chaque jour, relit aussi tout ce qui est déjà publié |
@@ -345,6 +345,15 @@ ajouté en dur le fait échouer : il va dans `res/values*/strings_<zone>.xml` et
 Le contrôle de confidentialité refuse aussi les noms de personnes listés dans la variable
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le
 dépôt, pas même sous forme d'empreinte, car un nom haché se retrouve par dictionnaire.
+
+### Empreintes des bibliothèques
+
+`gradle/verification-metadata.xml` porte l'empreinte SHA-256 de chaque bibliothèque et de chaque plugin
+téléchargés par Gradle ; un fichier absent de la liste ou différent arrête la compilation (« Dependency
+verification failed »). Après un changement de version, lancer `scripts/empreintes.sh` (`rapide` suffit
+sauf pour le plugin Android, Detekt et Kover, qui téléchargent leurs outils en route), relire les lignes ajoutées et les joindre à la même PR. Sur une PR de
+Dependabot qui touche Gradle, `dependances.yml` prépare le fichier et le joint en artefact
+(`empreintes-gradle`) : il reste à le pousser sur la branche de la PR, qui fusionne ensuite comme avant.
 
 ### Dependabot
 

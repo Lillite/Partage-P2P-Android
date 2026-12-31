@@ -16,6 +16,7 @@ L'appli lit les releases publiques du dépôt, télécharge l'APK de l'architect
 ## Conséquences
 
 - Une clé de signature fixe pour toutes les versions (`cle-signature.yml`).
+- La clé n'est lue que par un job de signature à part ; sans empreinte publiée, l'installation demande l'accord explicite de l'utilisateur.
 - Le contrôle porte sur la clé de signature, pas sur le certificat TLS de GitHub (pas d'épinglage, qui casserait les mises à jour au renouvellement des certificats).
 
 ## Options écartées

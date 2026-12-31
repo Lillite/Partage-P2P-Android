@@ -3,6 +3,7 @@ package fr.lillite.partage.update
 import fr.lillite.partage.update.Updater.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,24 @@ class UpdatePolicyTest {
         assertFalse(shown(State.Ready(r, File("x")), hidden = true, fromWindow = true, canInstall = true))
         assertTrue(shown(State.Ready(r, File("x")), hidden = true, fromWindow = true, canInstall = false))
         assertTrue(shown(State.Failed("x"), hidden = true, fromWindow = true))
+    }
+
+    @Test fun withoutAPublishedChecksumTheUserDecides() {
+        val unchecked = State.Ready(r, File("x"), checked = false)
+        assertFalse(UpdatePolicy.installNow(unchecked, canInstall = true))
+        assertTrue(UpdatePolicy.installNow(State.Ready(r, File("x")), canInstall = true))
+        // the window comes back to say so, even hidden during the download
+        assertTrue(shown(unchecked, hidden = true, fromWindow = true, canInstall = true))
+    }
+
+    @Test fun anUnreadableChecksumIsNeverTakenForAMissingOne() {
+        val sha = "0123456789abcdef".repeat(4)
+        assertEquals(sha, UpdatePolicy.sha256("sha256:" + sha.uppercase()))
+        listOf(null, "", " ").forEach { assertNull(it, UpdatePolicy.sha256(it)) }
+        listOf("sha256:", "sha256:abc", "sha512:$sha").forEach {
+            assertNotEquals(it, null, UpdatePolicy.sha256(it))
+            assertNotEquals(it, sha, UpdatePolicy.sha256(it))
+        }
     }
 
     @Test fun failuresOnlyWhenStartedFromTheWindow() {
