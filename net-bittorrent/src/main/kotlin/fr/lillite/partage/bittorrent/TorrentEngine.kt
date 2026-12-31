@@ -1201,7 +1201,11 @@ class TorrentEngine(
             val f = layout(id, index) ?: return null
             val h = handle(id) ?: return null
             // a file left out is downloaded once a player really opens it
-            if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
+            if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) {
+                h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
+                // its pieces already there are only now copied into it: they count after a new flush
+                flushState[id]?.forget()
+            }
             f
         }
 
@@ -1239,12 +1243,32 @@ class TorrentEngine(
 
     @Volatile private var streamServer: StreamServer? = null
 
-    private class FlushState { val flushed = HashSet<Int>(); val requested = HashSet<Int>() }
+    private class FlushState {
+        val flushed = HashSet<Int>()
+        val requested = HashSet<Int>()
+
+        /** A flush asked for before [forget] has not answered yet: its answer proves nothing any more. */
+        private var stale = false
+
+        fun forget() = synchronized(this) {
+            if (requested.isNotEmpty()) stale = true
+            flushed.clear()
+            requested.clear()
+        }
+
+        fun done() = synchronized(this) {
+            if (stale) {
+                stale = false
+            } else {
+                flushed += requested
+                requested.clear()
+            }
+        }
+    }
     private val flushState = ConcurrentHashMap<String, FlushState>()
 
     private fun onFlushed(a: org.libtorrent4j.alerts.CacheFlushedAlert) = runCatching {
-        val st = flushState[idOf(a.handle())] ?: return@runCatching
-        synchronized(st) { st.flushed += st.requested; st.requested.clear() }
+        flushState[idOf(a.handle())]?.done()
     }
 
     /** Address a video player can open to play file [index] while it downloads. */
