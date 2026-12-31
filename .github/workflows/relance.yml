@@ -73,11 +73,31 @@ jobs:
             echo "Exécution périmée ou PR fermée (commit $SHA, tête actuelle ${tete:-aucune}) : pas de relance."
             exit 0
           fi
+          # Lecture d'un journal : copie de .github/scripts/journal-job.sh (aucun fichier du dépôt n'est
+          # récupéré ici) ; test_journal_job.py vérifie que les deux copies restent identiques.
+          # DEBUT journal_job
+          journal_job() {
+            local err
+            err=$(mktemp)
+            if gh api --allow-escape-sequences "repos/$1/actions/jobs/$2/logs" 2>"$err"; then
+              rm -f "$err"
+              return 0
+            fi
+            if grep -q "unknown flag" "$err"; then
+              rm -f "$err"
+              gh api "repos/$1/actions/jobs/$2/logs"
+              return
+            fi
+            cat "$err" >&2
+            rm -f "$err"
+            return 1
+          }
+          # FIN journal_job
           # Une tâche Gradle en échec (« > Task … FAILED ») sans signe de panne tombe dans le
           # dernier cas ci-dessous : vrai échec, pas de relance. Avec un 429 ou une coupure, relance.
           relancer=0
           for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
-            journal=$(gh api "repos/$REPO/actions/jobs/$job/logs" 2>/tmp/erreur-journal | tr -d '\r' || true)
+            journal=$(journal_job "$REPO" "$job" 2>/tmp/erreur-journal | tr -d '\r' || true)
             if [ -z "$journal" ]; then
               # Journal illisible : on ne conclut PAS à une panne pour autant (c'est ce qui a fait
               # relancer un vrai échec de test). On regarde les étapes : une étape terminée en
