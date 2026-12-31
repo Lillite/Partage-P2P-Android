@@ -301,7 +301,7 @@ object EmuleSettingsCatalog {
         )
         s("harvestMobile", P, "Moisson aussi en données mobiles", "Coupé : la moisson Kad et serveurs attend le Wi-Fi.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
-        s("localIndex", T, "Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne.")
+        s("localIndex", T, "Index Kad local", "Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre.")
         // ---- Downloads and sources ----
         s("maxActiveDownloads", T, "Téléchargements simultanés", "0 : tous en même temps, comme eMule.", zero = "Tous")
         s("addPaused", P, "Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances.")

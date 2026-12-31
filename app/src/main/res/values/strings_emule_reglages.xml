@@ -103,7 +103,7 @@
     <string name="emr_amorcage_nodes_dat">Amorçage : nodes.dat</string>
     <string name="emr_aucune_adresse">Aucune adresse</string>
     <string name="emr_index_kad_local">Index Kad local</string>
-    <string name="emr_garde_reponses_recherches">Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne</string>
+    <string name="emr_garde_reponses_recherches">Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu\'à 10 % de la place libre</string>
     <string name="emr_contenu_index">Contenu de l\'index</string>
     <string name="emr_fichier">%1$s fichier(s)</string>
     <string name="emr_lecture">Lecture…</string>

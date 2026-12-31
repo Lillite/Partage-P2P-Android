@@ -1,0 +1,4 @@
+## 2026-12-31
+# eMule index on the phone
+- The local eMule index now also keeps the files of the live feed harvest (servers, Kad), on disk, up to 10 % of the free space: a search finds them even offline.
+- The old index is taken in whole, nothing lost.

@@ -2722,10 +2722,26 @@ class Engines(private val context: Context, val prefs: Prefs) {
             feed.remove(key)
             scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
         }
-        ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        // RS-138: the same files enter the local eMule index too (only queued here; written every few seconds)
+        ed2k.onKadPublished = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.PUBLISHED)
+        }
         // RS-73, RS-75: what Kad and the servers answer (searches, harvest, names found by notes)
-        ed2k.onKadSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
-        ed2k.onServerSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it) }
+        ed2k.onKadSeen = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.KAD)
+        }
+        ed2k.onServerSeen = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.SERVER)
+        }
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                kotlinx.coroutines.delay(ED2K_INDEX_FLUSH_MS)
+                runCatching { ed2k.localIndex.flush() }
+            }
+        }
     }
 
     /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
@@ -4220,6 +4236,9 @@ private fun String.sentence(): String = if (startsWith("eMule")) this else repla
 
 /** RS-56: search hits passed to the index at once at most. */
 private const val SEEN_BATCH_MAX = 2_000
+
+/** RS-138: how often the files of the eMule harvest queued for the local index are written. */
+private const val ED2K_INDEX_FLUSH_MS = 5_000L
 
 /**
  * RS-90: the multicast lock BitTorrent's local peer discovery needs on Android: LSD on, on Wi-Fi,

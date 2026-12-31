@@ -375,7 +375,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `serverHarvest` | `Boolean` | `true` | personnel | Moisson des serveurs du Flux | Une recherche de mot fréquent par minute au plus sur le serveur connecté, et une recherche UDP aux serveurs toutes les 3 min ; arrêtée jusqu'au prochain lancement au premier refus d'un serveur. |
 | `harvestMobile` | `Boolean` | `true` | personnel | Moisson aussi en données mobiles | Coupé : la moisson Kad et serveurs attend le Wi-Fi. |
 | `offeredNodesUrls` | `List<String>` | `emptyList()` | interne | Adresses nodes.dat déjà proposées | Adresses par défaut déjà ajoutées à cette installation. |
-| `localIndex` | `Boolean` | `true` | technique | Index Kad local | Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne. |
+| `localIndex` | `Boolean` | `true` | technique | Index Kad local | Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre. |
 | **Downloads and sources** | | | | | |
 | `maxActiveDownloads` | `Int` | `0` | technique | Téléchargements simultanés | 0 : tous en même temps, comme eMule. |
 | `addPaused` | `Boolean` | `false` | personnel | Ajouter en pause | Les nouveaux téléchargements attendent que tu les lances. |
