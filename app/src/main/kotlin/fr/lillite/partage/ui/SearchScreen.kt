@@ -700,7 +700,10 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<Sa
         // CF-40: these filters kept under a name, applied again with one touch
         SavedFiltersRow(
             saved, canSave = f.active > 0,
-            onPick = { onChange(Filters.of(it).copy(names = f.names, namesRegex = f.namesRegex)); onApply() },
+            onPick = {
+                onChange(Filters.of(it).copy(names = f.names, namesRegex = f.namesRegex))
+                onApply()
+            },
             onSave = { name -> vm.saveFilter(f.saved(name)) },
             onDelete = { vm.deleteFilter(it) },
         )

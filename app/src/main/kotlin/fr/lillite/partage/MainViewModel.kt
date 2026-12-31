@@ -1,6 +1,5 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.core.readUpTo
 import android.app.Application
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -11,19 +10,20 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TitleVariants
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.withLanguages
 import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.ui.saving
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
