@@ -48,6 +48,19 @@ class JournalJob(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout), (1, ""))
         self.assertIn("HTTP 404", p.stderr)
 
+    def test_journal_coupe_en_cours_rend_une_erreur(self):
+        p = self.lancer('printf "debut du journal\\n"; echo "connection reset" >&2; exit 1\n')
+        self.assertEqual(p.returncode, 1)
+
+    def test_option_acceptee_mais_reponse_vide(self):
+        p = self.lancer('exit 0\n')
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+
+    def test_relance_traite_un_journal_coupe_comme_illisible(self):
+        y = RELANCE.read_text(encoding="utf-8")
+        self.assertIn('if journal=$(journal_job "$REPO" "$job" 2>/tmp/erreur-journal); then', y)
+        self.assertNotRegex(y, r"journal_job [^\n]*\|\| true")
+
     def test_relance_porte_la_meme_fonction(self):
         self.assertEqual(bloc(RELANCE.read_text(encoding="utf-8")), bloc(SCRIPT.read_text(encoding="utf-8")))
 

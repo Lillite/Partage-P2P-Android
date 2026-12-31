@@ -20,7 +20,7 @@ journal_job() {
     rm -f "$err"
     return 0
   fi
-  if grep -q "unknown flag" "$err"; then
+  if grep -q "unknown flag: --allow-escape-sequences" "$err"; then
     rm -f "$err"
     gh api "repos/$1/actions/jobs/$2/logs"
     return

@@ -83,7 +83,7 @@ jobs:
               rm -f "$err"
               return 0
             fi
-            if grep -q "unknown flag" "$err"; then
+            if grep -q "unknown flag: --allow-escape-sequences" "$err"; then
               rm -f "$err"
               gh api "repos/$1/actions/jobs/$2/logs"
               return
@@ -97,7 +97,13 @@ jobs:
           # dernier cas ci-dessous : vrai échec, pas de relance. Avec un 429 ou une coupure, relance.
           relancer=0
           for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
-            journal=$(journal_job "$REPO" "$job" 2>/tmp/erreur-journal | tr -d '\r' || true)
+            # Un journal coupé en cours de lecture compte comme illisible : jugé sur son début seul,
+            # un vrai échec (écrit en fin de journal) passerait pour une panne et serait relancé.
+            if journal=$(journal_job "$REPO" "$job" 2>/tmp/erreur-journal); then
+              journal=$(tr -d '\r' <<<"$journal")
+            else
+              journal=""
+            fi
             if [ -z "$journal" ]; then
               # Journal illisible : on ne conclut PAS à une panne pour autant (c'est ce qui a fait
               # relancer un vrai échec de test). On regarde les étapes : une étape terminée en
