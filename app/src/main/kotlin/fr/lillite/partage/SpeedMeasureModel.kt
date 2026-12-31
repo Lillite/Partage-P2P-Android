@@ -125,6 +125,7 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
         if (!engine.isRunning) throw Told(appText(R.string.mesure_bt_arrete))
         if (app.engines.held.value != null || engine.isAllPaused) throw Told(appText(R.string.mesure_retenu))
         val metered = metered
+
         // agreed for Wi-Fi: not to be spent on a data plan
         fun sameLink() { if (!metered && this@SpeedMeasureModel.metered) throw Told(appText(R.string.mesure_reseau_change)) }
         val root = app.engines.btDownloadDir

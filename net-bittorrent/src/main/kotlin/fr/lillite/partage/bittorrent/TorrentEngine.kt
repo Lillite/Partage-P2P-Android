@@ -2649,6 +2649,9 @@ class TorrentEngine(
     /** Whether [id] is (or was a moment ago) a speed trial: it is no work of the user's, nothing is to wait for it nor to follow its end. */
     fun isTrial(id: String): Boolean = id in trials
 
+    private fun trialFiles(atp: add_torrent_params, opts: AddOptions): List<String> =
+        if (opts.trial) filesOf(atp, opts.savePath.orEmpty()).toList() else emptyList()
+
     /** A torrent under trial is about to go with its files: adding it for good waits for that, or it would go too. */
     private fun trialFirst(atp: add_torrent_params, opts: AddOptions) {
         val ids = idsOf(atp)
@@ -2694,7 +2697,7 @@ class TorrentEngine(
                 category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
-                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, trialFiles = if (opts.trial) filesOf(atp, opts.savePath.orEmpty()).toList() else emptyList(),
+                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, trialFiles = trialFiles(atp, opts),
                 heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
                 heldGiven = opts.filePriorities?.size ?: 0,
             )

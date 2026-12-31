@@ -76,17 +76,23 @@ class SpeedTrial(private val engine: TorrentEngine) {
                 withContext(Dispatchers.IO) { engine.forceStart(id) }
                 forcedAt = ms
             }
-            if (forcedAt >= 0 && (got == null || engine.isAllPaused || (ms - forcedAt > SETTLED_MS && paused(id)))) throw Interrupted()
-            curve.add(ms, got ?: 0)
+            if (forcedAt >= 0 && stopped(id, got, ms - forcedAt)) throw Interrupted()
+            val bytes = got ?: 0
+            curve.add(ms, bytes)
             progress(curve)
             withContext(Dispatchers.IO) { engine.brake(id) }?.let { brakes += it }
-            if (ms >= plan.millis || (got ?: 0) >= plan.maxBytes) break
+            if (ms >= plan.millis || bytes >= plan.maxBytes) break
             delay(LOOK_MS)
         }
         return Result(curve, mostOften(brakes), engine.torrents.value.firstOrNull { it.id == id }?.peers ?: 0)
     }
 
-    /** Out of the queue since [TorrentEngine.forceStart]: only the user or a setting pauses it. */
+    /** Gone, or paused: out of the queue since [TorrentEngine.forceStart], only the user or a setting pauses it. */
+    private fun stopped(id: String, got: Long?, sinceForced: Long): Boolean {
+        if (got == null || engine.isAllPaused) return true
+        return sinceForced > SETTLED_MS && paused(id)
+    }
+
     private fun paused(id: String) = engine.torrents.value.any { it.id == id && it.state == TransferState.PAUSED }
 
     private fun remove(id: String, folder: File) {
