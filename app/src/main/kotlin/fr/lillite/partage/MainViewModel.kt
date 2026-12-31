@@ -1755,9 +1755,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val name = pickedName(uri)
         val size = pickedLong(uri, android.provider.OpenableColumns.SIZE, -1L)
         // RS-99: the same file picked again after a cut resumes where it was
-        val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L))
+        val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 16) } }.getOrDefault(ByteArray(0))
+        val modified = pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
+        val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, modified, head)
         val space = engines.torrent.defaultImportSpace()
-        importBaseInPlace(uri, name, size, key, space)?.let { return@runIndexImport it }
+        importBaseInPlace(uri, head, name, size, key, space)?.let { return@runIndexImport it }
         app.contentResolver.openInputStream(uri)!!.use { raw ->
             val counted = fr.lillite.partage.core.index.CountingInputStream(raw)
             engines.torrent.importDataSet(counted, java.io.File(app.cacheDir, "import-index.db"), { read -> importProgress(read, counted.count, size, space) }, origin = name, resumeKey = key, space = space)
@@ -1776,20 +1778,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * RS-99: a SQLite base is read where it is when the system lends its file (no copy in the
-     * cache); null for another file, or when SQLite cannot read it there: it is then copied, after
-     * its room is checked.
+     * cache). Null for another file, or when SQLite cannot open it there (the reason is written to
+     * the journal): it is then copied, after its room is checked. Once open in place, an error is
+     * the import's own, told as such.
      */
-    private fun importBaseInPlace(uri: android.net.Uri, name: String, size: Long, key: String, space: fr.lillite.partage.core.index.ImportSpace): Int? {
-        val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(16) } }.getOrDefault(ByteArray(0))
+    private fun importBaseInPlace(uri: android.net.Uri, head: ByteArray, name: String, size: Long, key: String?, space: fr.lillite.partage.core.index.ImportSpace): Int? {
         if (!String(head, Charsets.ISO_8859_1).startsWith("SQLite format 3")) return null
-        val inPlace = runCatching {
-            app.contentResolver.openFileDescriptor(uri, "r")!!.use { pfd ->
-                engines.torrent.importBaseInPlace(java.io.File("/proc/self/fd/${pfd.fd}"), { read -> importProgress(read, -1, size, null) }, name, key, space)
+        val pfd = runCatching { app.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        pfd?.use {
+            val lent = java.io.File("/proc/self/fd/${it.fd}")
+            val torrents = fr.lillite.partage.core.index.ImportBase.torrentsIn(lent)
+            if (torrents != null) {
+                // RS-99: the count is exact before the start, and so is the room it takes
+                val bytes = torrents * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+                val told = if (space.short(bytes)) appText(R.string.zf_mvm_import_estimation_trop, torrents, bytesText(bytes), bytesText(space.floor))
+                else appText(R.string.zf_mvm_import_estimation, torrents, bytesText(bytes))
+                return engines.torrent.importBaseInPlace(lent, { read -> importRowsProgress(read, torrents, told) }, name, key, space)
             }
         }
-        inPlace.getOrNull()?.let { return it }
+        fr.lillite.partage.core.Journal.w("Index", "Base SQLite illisible sur place (verrou WAL, ou fichier non prêté par le système) : copiée avant d'être lue")
         if (size > 0 && space.short(size)) error(appText(R.string.zf_mvm_import_place_copie, bytesText(size), bytesText(space.floor)))
         return null
+    }
+
+    /** RS-99: where an import of a base read in place is, in rows of the [total] it holds. */
+    private fun importRowsProgress(read: Int, total: Long, estimate: String) {
+        val percent = if (total > 0) (read * 100L / total).toInt().coerceIn(0, 100) else 0
+        _indexImport.value = appText(R.string.zf_mvm_import_cours_lignes, read, total, percent) + "\n" + estimate
     }
 
     private fun bytesText(bytes: Long): String = android.text.format.Formatter.formatFileSize(app, bytes)

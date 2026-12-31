@@ -14,15 +14,21 @@ import java.io.File
 internal class ImportPass(
     private val index: DhtIndex,
     resumeFile: File,
-    private val key: String?,
+    key: String?,
     private val space: ImportSpace?,
     private val origin: String?,
     private val onProgress: (Int) -> Unit,
 ) {
     private val resume = ImportResume(resumeFile)
 
-    /** Rows of an earlier cut of the same file, passed over. */
-    val skip: Long = key?.let(resume::skipFor) ?: 0L
+    /** Only a list resumes (its rows are written chunk by chunk, each one known). */
+    private val key = key?.takeIf { origin != null }
+
+    /**
+     * Rows of an earlier cut of the same file, passed over; none if its list is no longer in the
+     * index (the index emptied or restored, the list removed): it is all read again.
+     */
+    val skip: Long = this.key?.takeIf { index.origins().any { it.name == origin } }?.let(resume::skipFor) ?: 0L
 
     /** Rows read before the current part (the text lists, then each base). */
     private var before = 0L
@@ -32,9 +38,16 @@ internal class ImportPass(
     var full = false
         private set
 
+    private var stats = DhtIndex.ImportStats()
+
     private val progress: (Int) -> Unit = { read ->
-        key?.let { resume.save(it, before + read) }
+        // never behind the cut it resumes (rows passed over are written already)
+        save(before + stats.written)
         runCatching { onProgress((before + read).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+    }
+
+    private fun save(rows: Long) {
+        key?.let { resume.save(it, maxOf(rows, skip)) }
     }
 
     /** Reads [rows]; [keepDates] for an index exported by the app (RS-71). */
@@ -49,14 +62,17 @@ internal class ImportPass(
                 failure = x
             }
         }
+        stats = DhtIndex.ImportStats()
         val n = index.importAll(
             watched, keepDates = keepDates, onProgress = progress, origin = origin,
-            skip = (skip - before).coerceAtLeast(0), space = space,
+            skip = (skip - before).coerceAtLeast(0), space = space, stats = stats,
         )
-        before += index.lastRead
-        v2 += index.lastV2Added
-        full = index.lastStoppedForSpace
-        failure?.let { throw IllegalStateException("Import interrompu après $before lignes : ${it.message ?: it.javaClass.simpleName}", it) }
+        save(before + stats.written)
+        before += stats.read
+        v2 += stats.v2Added
+        full = stats.stoppedForSpace
+        val cause = stats.writeFailure ?: failure
+        cause?.let { throw IllegalStateException("Import interrompu après $before lignes : ${it.message ?: it.javaClass.simpleName}", it) }
         return n
     }
 
@@ -71,7 +87,7 @@ internal class ImportPass(
 
     /** What the import met, told to the user; read to its end, nothing is left to resume. */
     fun report(added: Int, privates: Int, unreadable: Int, unknownFiles: Int): DataSetReport {
-        if (!full) resume.clear()
+        if (!full && key != null) resume.clear()
         return DataSetReport(added, privates, v2, unreadable, unknownFiles, stoppedForSpace = full, resumedAt = skip)
     }
 }

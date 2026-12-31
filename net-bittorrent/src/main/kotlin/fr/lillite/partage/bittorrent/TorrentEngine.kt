@@ -5159,7 +5159,9 @@ class TorrentEngine(
             if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
             val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
             // RS-99: the same edition downloaded again after a cut resumes at its line
-            val key = fr.lillite.partage.core.index.ImportResume.keyOf(TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified)
+            val key = fr.lillite.partage.core.index.ImportResume.keyOf(
+                TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
+            )
             return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key) }
         } finally {
             c.disconnect()

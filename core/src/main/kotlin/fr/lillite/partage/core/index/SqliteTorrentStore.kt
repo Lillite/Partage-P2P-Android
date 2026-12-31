@@ -159,7 +159,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override val listed: Int
         get() = synchronized(lock) {
-            if (listedNow < 0) listedNow = SqlRows.long(db, "SELECT count(DISTINCT torrent) FROM torrent_origins").toInt()
+            if (listedNow < 0) listedNow = SqlRows.long(db, "SELECT count(*) FROM torrents WHERE listed = 1").toInt()
             listedNow
         }
 
@@ -394,7 +394,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     }
 
     companion object {
-        private const val IMPORT_CHUNK = 2_000
+        /** Rows written per transaction by an import (RS-99: an import cut short resumes after the last one written). */
+        const val IMPORT_CHUNK = 2_000
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
         private const val REMOVE_BATCH = 50_000
@@ -406,7 +407,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         private const val BUSY_MS = 10_000
 
         /** RS-99: a torrent no list brought (the only ones the index trims by itself). */
-        private const val UNLISTED = "NOT EXISTS (SELECT 1 FROM torrent_origins o WHERE o.torrent = torrents.id)"
+        private const val UNLISTED = "listed = 0"
 
         /** RS-63: the dead, then those read without any source (not dead yet): the first two passes of [trimTo]. */
         private const val DEAD_ROWS = "dead >= ${IndexQuality.DEAD_AFTER}"
@@ -435,6 +436,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             "dead_since" to "INTEGER",
             "suspect" to "INTEGER NOT NULL DEFAULT 0",
             "published" to "INTEGER",
+            // RS-99: brought by a list (a link in torrent_origins): never trimmed by the index itself
+            "listed" to "INTEGER NOT NULL DEFAULT 0",
         )
 
         private fun schema(db: SQLiteConnection) {
@@ -456,6 +459,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty ON torrents(seen) WHERE $EMPTY_ROWS")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             ListOrigins.schema(db)
+            // RS-99: an index made before knows its listed torrents by their links
+            if ("listed" !in have) db.execSQL("UPDATE torrents SET listed = 1 WHERE id IN (SELECT torrent FROM torrent_origins)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS torrents_unlisted ON torrents(seen) WHERE listed = 0")
+            db.execSQL("CREATE INDEX IF NOT EXISTS torrents_listed ON torrents(listed) WHERE listed = 1")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(fts, 'row')")

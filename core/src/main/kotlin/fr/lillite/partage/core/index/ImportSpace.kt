@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.index
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -20,10 +22,13 @@ class ImportSpace(
     val floor: Long get() = maxOf(minFree, runCatching(total).getOrDefault(0L) / 100 * percent.coerceIn(0, 100))
 
     /** Less than [floor] would be left once [extra] more bytes are written. */
-    fun short(extra: Long = 0): Boolean = runCatching { free() - extra < floor }.getOrDefault(false)
+    fun short(extra: Long = 0): Boolean = runCatching {
+        // a storage whose size cannot be read (File answers 0) is unknown, never full
+        total() > 0 && free() - extra < floor
+    }.getOrDefault(false)
 
     /**
-     * What the whole import should take, from its start: [rows] rows read from the first
+     * What the whole import should take, from its first progress: [rows] rows read from the first
      * [rawBytes] bytes of a file of [totalBytes] (a compressed file reads the same, its ratio
      * stays), at [perTorrent] bytes each in the index. Null while too little is read to tell.
      */
@@ -31,7 +36,9 @@ class ImportSpace(
         if (rows < ESTIMATE_ROWS || rawBytes <= 0 || totalBytes <= 0) return null
         val torrents = (rows.toDouble() * totalBytes / rawBytes).toLong()
         val bytes = torrents * perTorrent
-        return Estimate(torrents, bytes, !short(bytes))
+        // what is read is written already: only the rest must still fit
+        val rest = (bytes.toDouble() * (totalBytes - rawBytes).coerceAtLeast(0) / totalBytes).toLong()
+        return Estimate(torrents, bytes, !short(rest))
     }
 
     /** [torrents] expected, taking [bytes] in the index; [fits] if they leave the [floor] free. */
@@ -45,7 +52,7 @@ class ImportSpace(
         const val BYTES_PER_TORRENT = 1_500L
 
         /** Rows read before the first estimate (the first rows of a list say little about the rest). */
-        const val ESTIMATE_ROWS = 2_000L
+        const val ESTIMATE_ROWS = 10_000L
     }
 }
 
@@ -66,9 +73,9 @@ class CountingInputStream(input: InputStream) : FilterInputStream(input) {
 
 /**
  * RS-99: where an import cut short (a stop, a restart of the phone, a Wi-Fi lost, a full disk)
- * starts again. One import at a time: [key] names the file (its name, size and date), [rows] the
- * rows already in the index. The rows before are read again but not written (writing is the cost of
- * an import), and the few read again near the cut are merged with themselves: never a duplicate.
+ * starts again. One import at a time: [key] names the file (its name, size, date and first bytes),
+ * the rows saved are those surely written in the index. They are read again but not written
+ * (writing is the cost of an import): never a duplicate.
  */
 class ImportResume(private val file: File) {
     /** Rows of [key] to pass over; 0 for another file or none. */
@@ -77,12 +84,12 @@ class ImportResume(private val file: File) {
         if (lines.size >= 2 && lines[0] == key) lines[1].toLong().coerceAtLeast(0) else 0L
     }.getOrDefault(0L)
 
-    /** [rows] of [key] read; the last [margin] may not be written yet (they will be read again). */
-    fun save(key: String, rows: Long, margin: Long = MARGIN) {
+    /** [rows] of [key] are written in the index. */
+    fun save(key: String, rows: Long) {
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(key + "\n" + (rows - margin).coerceAtLeast(0) + "\n")
+            tmp.writeText(key + "\n" + rows.coerceAtLeast(0) + "\n")
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
@@ -96,10 +103,31 @@ class ImportResume(private val file: File) {
     }
 
     companion object {
-        /** A chunk being written (2 000) and the rows between two progress calls (10 000), read again. */
-        const val MARGIN = 12_000L
-
-        /** Names a file: the same file picked again resumes, another one starts from its first row. */
-        fun keyOf(name: String, size: Long, modified: Long): String = "$name|$size|$modified".replace('\n', ' ')
+        /**
+         * Names a file: the same file picked again resumes, another one starts from its first row.
+         * Null when neither its size nor its date is known (a key made of unknowns would take
+         * another file for it); [head], its first bytes, tells apart two files alike otherwise.
+         */
+        fun keyOf(name: String, size: Long, modified: Long, head: ByteArray = ByteArray(0)): String? {
+            if (size <= 0 && modified <= 0) return null
+            val print = if (head.isEmpty()) "" else java.security.MessageDigest.getInstance("SHA-256").digest(head).joinToString("") { "%02x".format(it) }.take(16)
+            return "$name|$size|$modified|$print".replace('\n', ' ')
+        }
     }
+}
+
+/** RS-99: a SQLite base of an import, looked at before it is read. */
+object ImportBase {
+    /**
+     * RS-99: the torrents [file] holds, if SQLite can read it where it is (a base lent by the
+     * system, a base in WAL mode beside which nothing can be written are not); null otherwise.
+     */
+    fun torrentsIn(file: File): Long? = runCatching {
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
+        try {
+            SqlRows.long(db, "SELECT count(*) FROM torrents")
+        } finally {
+            db.close()
+        }
+    }.getOrNull()
 }

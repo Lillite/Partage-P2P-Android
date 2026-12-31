@@ -185,38 +185,124 @@ class DhtIndex(
          * pastille, instead of being refused (the DHT keeps the refusal, against poisoning).
          */
         origin: String? = null,
-        /** RS-99: rows already in the index from an import cut short: read again, not written. */
+        /** RS-99: rows already in the index from an import cut short: read again (banned ones still taken out), not written. */
         skip: Long = 0,
-        /** RS-99: the room a list may take; it stops cleanly short of it ([lastStoppedForSpace]). */
+        /** RS-99: the room a list may take; it stops cleanly short of it ([ImportStats.stoppedForSpace]). */
         space: fr.lillite.partage.core.index.ImportSpace? = null,
+        /** RS-99: filled with what this import did (its own, never mixed with another import running meanwhile). */
+        stats: ImportStats? = null,
     ): Int {
-        var read = 0
         // RS-99: a list watched by its space has no torrent count limit (the floor of RS-70 does not hold)
         val room = if (space != null && origin != null) Int.MAX_VALUE else capacity
         val refused = HashSet<String>()
         var v2 = 0
-        var stopped = false
-        val clean = torrents.takeWhile {
-            if (++read % PROGRESS_EVERY == 0) runCatching { onProgress(read) }
-            stopped = space != null && read % SPACE_EVERY == 0 && space.short()
-            !stopped
-        }.mapNotNull { t ->
-            if (read <= skip) return@mapNotNull null
+        val count = ImportCount(skip, space, onProgress, stats)
+        val clean = torrents.takeWhile { count.next() }.mapNotNull { t ->
+            if (count.passedOver()) {
+                // RS-96: a banned copy read before the cut is still taken out at the end
+                if (banned(t)) refused += t.hash.lowercase()
+                return@mapNotNull null
+            }
             prepared(t, if (keepDates) t.seen else now, lenient = origin != null, refused)
                 // RS-114: the v2 hashes alone this import brings (new ones, whatever the format)
                 ?.also { if (fr.lillite.partage.core.index.isV2Hash(it.hash) && it.hash !in this) v2++ }
+                ?.also { count.kept() }
         }
-        // RS-97: a list is read to its end once the index is full (its torrents already known are
-        // still merged and linked, and every banned one is still taken out)
-        val added = runCatching { if (origin == null) store.putAll(clean.filter { store.size < room }) else store.mergeAll(clean, origin, room) }.getOrDefault(0)
+        val wrote = writeAll(clean, origin, room)
+        val added = wrote.getOrDefault(0)
         // RS-96: a hash shown banned anywhere in the import goes, even if a clean copy of it came first
         refused.forEach { remove(it) }
         lastV2Added = v2.coerceAtMost(added)
-        lastRead = read
-        lastStoppedForSpace = stopped
-        runCatching { onProgress(read) }
+        count.finish(wrote.exceptionOrNull(), lastV2Added)
+        runCatching { onProgress(count.read) }
         if (onDisk) keepWithinCapacity()
         return added
+    }
+
+    /** Writes an import; a failure (a full disk, a broken base) is returned, not thrown. */
+    private fun writeAll(clean: Sequence<IndexedTorrent>, origin: String?, room: Int): Result<Int> {
+        // RS-97: a list is read to its end once the index is full (its torrents already known are
+        // still merged and linked, and every banned one is still taken out)
+        if (origin == null) return runCatching { store.putAll(clean.filter { store.size < room }) }
+        listImports.incrementAndGet()
+        return try {
+            runCatching { store.mergeAll(clean, origin, room) }
+        } finally {
+            listImports.decrementAndGet()
+        }
+    }
+
+    /** RS-99: what one [importAll] did. */
+    class ImportStats {
+        /** Rows read, those passed over included. */
+        var read = 0L
+
+        /** Rows read that are surely written (an import cut short resumes after them). */
+        @Volatile var written = 0L
+
+        var stoppedForSpace = false
+        var v2Added = 0
+
+        /** The index could not write (a full disk, a broken base): nothing after [written] is in it. */
+        var writeFailure: Throwable? = null
+    }
+
+    /**
+     * RS-99: the rows of one [importAll]: progress, free space looked at, rows passed over, and the
+     * rows surely written (a list's chunks of [fr.lillite.partage.core.index.SqliteTorrentStore.IMPORT_CHUNK]
+     * kept rows are written once full: the chunk before a row is written when that row is asked for).
+     */
+    private class ImportCount(
+        private val skip: Long,
+        private val space: fr.lillite.partage.core.index.ImportSpace?,
+        private val onProgress: (Int) -> Unit,
+        private val stats: ImportStats?,
+    ) {
+        var read = 0
+            private set
+        private var stopped = false
+        private var kept = 0
+        private var chunkEnd = 0
+        private var written = 0
+        private val chunk = fr.lillite.partage.core.index.SqliteTorrentStore.IMPORT_CHUNK
+
+        /** One more row; false once the free space floor is reached (that row is not read). */
+        fun next(): Boolean {
+            if (++read % PROGRESS_EVERY == 0) {
+                stats?.written = written.toLong()
+                runCatching { onProgress(read) }
+            }
+            stopped = space != null && read % SPACE_EVERY == 0 && space.short()
+            return !stopped
+        }
+
+        /** The row is one of an earlier cut, written already. */
+        fun passedOver(): Boolean = (read <= skip).also { if (it) written = read }
+
+        fun kept() {
+            if (kept > 0 && kept % chunk == 0) written = chunkEnd
+            if (++kept % chunk == 0) chunkEnd = read
+        }
+
+        fun finish(failure: Throwable?, v2: Int) {
+            stats?.apply {
+                read = this@ImportCount.read.toLong()
+                // read to its end or stopped for space: every row read was written (the one that stopped it was not)
+                written = if (failure == null) (if (stopped) this@ImportCount.read - 1 else this@ImportCount.read).toLong() else this@ImportCount.written.toLong()
+                stoppedForSpace = stopped
+                v2Added = v2
+                writeFailure = failure
+            }
+        }
+    }
+
+    /** RS-99: lists being imported; the index does not trim itself meanwhile (its count of listed torrents is behind). */
+    private val listImports = java.util.concurrent.atomic.AtomicInteger()
+
+    /** RS-96: banned on its raw or cleaned name or paths. */
+    private fun banned(t: IndexedTorrent): Boolean {
+        val quality = fr.lillite.partage.core.index.IndexQuality
+        return banned(t.name, t.paths) || banned(quality.cleanName(t.name).orEmpty(), t.paths.mapNotNull { quality.cleanName(it) })
     }
 
     /** A torrent of an import as the index keeps it; null when refused (bad hash, banned name, or unreadable outside a list). */
@@ -260,18 +346,13 @@ class DhtIndex(
     fun keepWithinCapacity() {
         sinceCheck.set(0)
         val cap = capacity
-        // RS-99: what lists brought is the user's choice, not counted nor trimmed here (a list goes as a whole)
+        // RS-99: what lists brought is the user's choice, not counted nor trimmed here (a list goes as a whole);
+        // while a list is imported, its count is behind: no trimming until it is done
+        if (listImports.get() > 0) return
         val listed = runCatching { store.listed }.getOrDefault(0)
         if (store.size - listed > cap) runCatching { store.trimTo(cap * 9 / 10 + listed) }
     }
 
-    /** RS-99: rows the last [importAll] read (those passed over included). */
-    @Volatile var lastRead = 0
-        private set
-
-    /** RS-99: the last [importAll] stopped short of its space floor (what it read is kept). */
-    @Volatile var lastStoppedForSpace = false
-        private set
 
     /**
      * RS-64 to RS-68. On disk: FTS5 with equivalences (s01e02 = 1x02, VF = french…), then part of a

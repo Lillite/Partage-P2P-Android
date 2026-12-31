@@ -94,6 +94,8 @@ internal object ListOrigins {
             st.bindLong(3, if (brought) 1 else 0)
             st.step()
         }
+        // RS-99: from now on a list holds it
+        db.execSQL("UPDATE torrents SET listed = 1 WHERE id = $torrent AND listed = 0")
     }
 
     /** The lists of the row [torrent], with whether each brought it in (kept when the row is rewritten). */

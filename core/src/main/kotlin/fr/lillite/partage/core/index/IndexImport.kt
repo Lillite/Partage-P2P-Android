@@ -3,6 +3,7 @@ package fr.lillite.partage.core.index
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import fr.lillite.partage.core.Classifier
 import java.io.BufferedReader
 import java.io.File
@@ -45,10 +46,11 @@ object IndexImport {
 
     /**
      * The torrents of a magnetico database (tables `torrents` and `files`), with up to 20 file
-     * paths each. Both tables are read in the order of the torrent ids, side by side.
+     * paths each. Both tables are read in the order of the torrent ids, side by side. Opened read
+     * only, like every base of an import: the user's own file (RS-99, read in place) is never written.
      */
     fun <R> magnetico(file: File, now: Long = System.currentTimeMillis(), block: (Sequence<IndexedTorrent>) -> R): R {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         // Closed whatever happens, also when the reader stops early or fails.
         return try {
             val withSwarm = columnsOf(db, "torrents").containsAll(listOf("n_seeders", "n_leechers"))
@@ -76,7 +78,7 @@ object IndexImport {
      * whose `torrents` table has the app's own column `ntext` (a magnetico base has none).
      */
     fun isOurs(file: File): Boolean = runCatching {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         try {
             "ntext" in SqlRows.columns(db, "torrents")
         } finally {
@@ -90,7 +92,7 @@ object IndexImport {
      * older export lacks are read as their default.
      */
     fun <R> ours(file: File, block: (Sequence<IndexedTorrent>) -> R): R {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         return try {
             val have = SqlRows.columns(db, "torrents")
             val select = SqlRows.COLUMNS.split(", ").joinToString(", ") { c -> if (c in have) c else DEFAULTS[c] ?: "NULL" }

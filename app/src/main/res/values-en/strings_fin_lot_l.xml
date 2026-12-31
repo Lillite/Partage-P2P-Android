@@ -147,6 +147,7 @@
     <string name="zf_mvm_import_laisses_cote">%1$s. Left aside: %2$d private torrents (never in the public index), %3$d unreadable lines, %4$d files of an unknown format</string>
     <string name="zf_mvm_import_cours_torrents">Importing: %1$s torrents read</string>
     <string name="zf_mvm_import_cours_octets">Importing: %1$d lines read, %2$s of %3$s (%4$d %%)</string>
+    <string name="zf_mvm_import_cours_lignes">Importing: %1$d of %2$d lines read (%3$d %%)</string>
     <string name="zf_mvm_import_estimation">About %1$d torrents expected, taking %2$s in the index.</string>
     <string name="zf_mvm_import_estimation_trop">About %1$d torrents expected (%2$s): the free space will not be enough, the import will stop leaving %3$s free.</string>
     <string name="zf_mvm_import_arrete_place">%1$s. Import stopped to leave %2$s free: make room, then pick the same file again, it will resume where it stopped.</string>

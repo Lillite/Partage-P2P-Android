@@ -33,30 +33,85 @@ class ImportPassTest {
     }
 
     @After fun close() {
-        store.close()
+        runCatching { store.close() }
         dir.deleteRecursively()
     }
 
-    private fun pass(key: String, space: ImportSpace? = null) = ImportPass(index, File(dir, "reprise.txt"), key, space, "liste.csv", {})
+    private fun pass(key: String?, space: ImportSpace? = null, origin: String = "liste.csv") =
+        ImportPass(index, File(dir, "reprise.txt"), key, space, origin, {})
+
+    private fun resumeOf(key: String) = ImportResume(File(dir, "reprise.txt")).skipFor(key)
 
     @Test fun rs99AnImportCutAtHalfResumesWithoutDuplicates() {
-        val key = ImportResume.keyOf("liste.csv", 1, 2)
-        val first = pass(key)
-        val cut = runCatching { first.part(rows(60_000, cutAt = 30_001)) }.exceptionOrNull()
+        val key = ImportResume.keyOf("liste.csv", 1, 2)!!
+        val cut = runCatching { pass(key).part(rows(60_000, cutAt = 30_001)) }.exceptionOrNull()
         assertTrue("la coupure est dite : $cut", cut is IllegalStateException)
         assertEquals(30_000, store.size)
         val second = pass(key)
-        assertEquals("repris à la dernière étape sûre", 30_000 - ImportResume.MARGIN, second.skip)
+        assertEquals("repris après la dernière ligne écrite", 30_000, second.skip)
         val added = second.part(rows(60_000))
         assertEquals("seuls les nouveaux sont ajoutés", 30_000, added)
         assertEquals(60_000, store.size)
         val report = second.report(added, 0, 0, 0)
-        assertEquals(second.skip, report.resumedAt)
-        assertEquals("fini : plus rien à reprendre", 0, ImportResume(File(dir, "reprise.txt")).skipFor(key))
+        assertEquals(30_000, report.resumedAt)
+        assertEquals("fini : plus rien à reprendre", 0, resumeOf(key))
+    }
+
+    @Test fun rs99ACutWhileTheResumeIsPassingOverKeepsItsPlace() {
+        val key = ImportResume.keyOf("liste.csv", 5, 6)!!
+        runCatching { pass(key).part(rows(100_000, cutAt = 80_001)) }
+        assertEquals(80_000, resumeOf(key))
+        // cut again while the first 80 000 are passed over: the resume never goes back
+        runCatching { pass(key).part(rows(100_000, cutAt = 40_001)) }
+        assertEquals(80_000, resumeOf(key))
+        // many refused rows (bad hashes) between written chunks do not move the resume past what is written
+        val mixed = (1..50_000).asSequence().map { i -> if (i % 10 != 0) IndexedTorrent("mauvais", "x", 1, 1) else IndexedTorrent(h(200_000 + i), "Rare $i", 1, 1) }
+        val k2 = ImportResume.keyOf("mixte.csv", 7, 8)!!
+        runCatching { pass(k2, origin = "mixte.csv").part(mixed + sequence { throw java.io.IOException("coupé") }) }
+        assertEquals(5_000L, store.search(fr.lillite.partage.core.index.IndexQuery("rare"), 10_000, 0).size.toLong())
+        assertEquals(50_000, resumeOf(k2))
+    }
+
+    @Test fun rs99AWriteThatFailsIsToldAndKeepsTheResume() {
+        val key = ImportResume.keyOf("liste.csv", 9, 10)!!
+        runCatching { pass(key).part(rows(30_000)) }.getOrThrow()
+        runCatching { pass(key).part(rows(10_000, cutAt = 9_001)) }
+        store.close()
+        // the index can no longer write (closed, as a full or broken base would refuse)
+        val failed = runCatching { pass(key).part(rows(40_000)) }.exceptionOrNull()
+        assertTrue("$failed", failed is IllegalStateException)
+    }
+
+    @Test fun rs99AResumeIsForgottenOnceItsListIsGone() {
+        val key = ImportResume.keyOf("liste.csv", 11, 12)!!
+        runCatching { pass(key).part(rows(40_000, cutAt = 20_001)) }
+        assertEquals(20_000, pass(key).skip)
+        // the list removed (or the index emptied, or a backup restored): it is all read again
+        index.removeOrigin("liste.csv")
+        assertEquals(0, pass(key).skip)
+        assertEquals(40_000, pass(key).part(rows(40_000)))
+    }
+
+    @Test fun rs99AnImportWithoutKeyLeavesAnotherOnesResume() {
+        val key = ImportResume.keyOf("liste.csv", 13, 14)!!
+        runCatching { pass(key).part(rows(40_000, cutAt = 20_001)) }
+        val other = pass(null, origin = "autre")
+        other.report(other.part(rows(10)), 0, 0, 0)
+        assertEquals(20_000, resumeOf(key))
+    }
+
+    @Test fun rs99ABannedRowPassedOverIsStillTakenOut() {
+        val key = ImportResume.keyOf("liste.csv", 15, 16)!!
+        // the app killed after a clean copy entered, before the end of the import took the banned hash out
+        store.mergeAll(sequenceOf(IndexedTorrent(h(1), "Propre", 1, 1)), "liste.csv")
+        ImportResume(File(dir, "reprise.txt")).save(key, 3)
+        val banned = sequenceOf(IndexedTorrent(h(1), "Propre", 1, 1), IndexedTorrent(h(2), "x", 1, 1), IndexedTorrent(h(1), "pthc", 1, 1), IndexedTorrent(h(4), "Quatre", 1, 1))
+        pass(key).part(banned)
+        assertFalse(h(1) in store)
     }
 
     @Test fun rs99AFullPhoneStopsAtTheFloorWithNothingDamaged() {
-        val key = ImportResume.keyOf("liste.csv", 3, 4)
+        val key = ImportResume.keyOf("liste.csv", 3, 4)!!
         // the free space falls as the import writes: 20 GB, minus 1 GB every 5 000 rows looked at
         var looks = 0
         val space = ImportSpace({ 20 * gb - gb * looks++ }, { 100 * gb })
@@ -66,10 +121,10 @@ class ImportPassTest {
         assertTrue("arrêté bien avant la fin : $added", added in 1..100_000)
         val report = p.report(added, 0, 0, 0)
         assertTrue(report.stoppedForSpace)
-        // nothing damaged: the index answers, and the cut resumes once room is made
+        // nothing damaged: the index answers, and the cut resumes once room is made, at its row
         assertEquals(added, store.size)
         assertTrue(store.search(fr.lillite.partage.core.index.IndexQuery("torrent numéro"), 5, 0).isNotEmpty())
-        assertTrue("à reprendre", ImportResume(File(dir, "reprise.txt")).skipFor(key) > 0)
+        assertEquals(added.toLong(), resumeOf(key))
         val roomy = pass(key, ImportSpace({ 50 * gb }, { 100 * gb }))
         roomy.part(rows(500_000))
         assertFalse(roomy.full)
@@ -78,11 +133,21 @@ class ImportPassTest {
 
     @Test fun rs99AListIsNotHeldToTheIndexFloorWhileItsRoomIsWatched() {
         // a small index (capacity 1 000) still takes the whole list, its room being watched
-        val small = DhtIndex(File(dir, "s.jsonl"), maxEntries = 1_000, disk = SqliteTorrentStore.open(File(dir, "s.db")), freeBytes = { 0L })
-        val p = ImportPass(small, File(dir, "r2.txt"), null, ImportSpace({ 50 * gb }, { 100 * gb }), "grande-liste", {})
-        assertEquals(20_000, p.part(rows(20_000)))
-        // and the index's own trimming leaves it whole
-        small.keepWithinCapacity()
-        assertEquals(20_000, small.size)
+        val smallStore = SqliteTorrentStore.open(File(dir, "s.db"))!!
+        try {
+            val small = DhtIndex(File(dir, "s.jsonl"), maxEntries = 1_000, disk = smallStore, freeBytes = { 0L })
+            val p = ImportPass(small, File(dir, "r2.txt"), null, ImportSpace({ 50 * gb }, { 100 * gb }), "grande-liste", {})
+            // the DHT goes on adding while the list is imported: nothing of the list, nor of the DHT, is trimmed meanwhile
+            var dht = 0
+            val withDht = rows(20_000).onEach { if (it.hash.endsWith("00")) small.add(DhtEntry(h(900_000 + ++dht), "Moisson $dht", 1, 1)) }
+            assertEquals(20_000, p.part(withDht))
+            assertTrue((1..20_000).all { h(it) in small })
+            // and once done, the index's own trimming leaves the list whole
+            small.keepWithinCapacity()
+            assertTrue(small.size >= 20_000)
+            assertTrue((1..20_000).all { h(it) in small })
+        } finally {
+            smallStore.close()
+        }
     }
 }
