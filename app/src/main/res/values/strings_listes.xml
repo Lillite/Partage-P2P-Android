@@ -112,4 +112,13 @@
     <string name="enrich_jamais">Jamais</string>
     <string name="enrich_par_jour">%1$s par jour</string>
     <string name="enrich_etat">Aujourd\'hui : %1$s demandés sur %2$s, %3$s en attente. Depuis le début : %4$s fiches demandées, %5$s torrents avec des sources trouvées.</string>
+    <!-- RS-113 : catalogue depuis le dossier d'un autre client, et Deluge ou libtorrent -->
+    <string name="lf_client_libtorrent">Deluge ou libtorrent</string>
+    <string name="lf_ou_libtorrent" formatted="false">Dossier « state » de Deluge, qui contient « torrents.fastresume » et les fichiers .torrent : sous Linux ~/.config/deluge/state, sous Windows %APPDATA%\\deluge\\state. Un dossier de fichiers « .resume » d\'un autre client libtorrent marche aussi.</string>
+    <string name="lf_catalogue_aide">Ou ajoutez seulement ces torrents au catalogue de recherche, comme une liste importée au nom du client : rien n\'est téléchargé, et les torrents privés restent à l\'écart.</string>
+    <plurals name="lf_catalogue_ajouter">
+        <item quantity="one">Ajouter au catalogue (%1$d fichier)</item>
+        <item quantity="many">Ajouter au catalogue (%1$d fichiers)</item>
+        <item quantity="other">Ajouter au catalogue (%1$d fichiers)</item>
+    </plurals>
 </resources>

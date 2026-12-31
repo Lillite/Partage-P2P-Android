@@ -37,11 +37,20 @@ object QbtBackup {
 
     private fun read(folder: ImportFolder, id: String, queuePos: Int): ImportedTorrent? {
         val resume = folder.read("$id.fastresume", MAX_FILE) ?: return null
+        return fromResume(resume, folder.read("$id.torrent", MAX_FILE), ImportClient.QBITTORRENT, "$id.fastresume", queuePos)
+    }
+
+    /**
+     * One torrent from libtorrent's resume data [resume] (with qBittorrent's « qBt-* » keys when it
+     * has them) and its metadata [torrentFile]; null when neither holds the metadata.
+     * RS-113: also read for the other clients built on libtorrent ([LibtorrentResumeImport]).
+     */
+    internal fun fromResume(resume: ByteArray, torrentFile: ByteArray?, client: ImportClient, origin: String, queuePos: Int = -1): ImportedTorrent? {
         val top = Bencoding.decodeSpanned(resume)
         val m = top.values
         // qBittorrent 4.4+ keeps the metadata apart; older ones left it in the resume data (« info »),
         // copied byte for byte so that its hash stays the torrent's
-        val torrent = folder.read("$id.torrent", MAX_FILE) ?: inlineTorrent(top) ?: return null
+        val torrent = torrentFile ?: inlineTorrent(top) ?: return null
         TorrentFiles.inspect(torrent)
         val flags = m.bLong("paused") == 1L
         val autoManaged = m.bLong("auto_managed") == 1L
@@ -49,7 +58,7 @@ object QbtBackup {
         // it downloads); « qBt-savePath » is only the folder it moves to at the end
         val savePath = m.bText("save_path").orEmpty().ifBlank { m.bText("qBt-downloadPath").orEmpty() }.ifBlank { m.bText("qBt-savePath").orEmpty() }
         return ImportedTorrent(
-            client = ImportClient.QBITTORRENT,
+            client = client,
             torrentBytes = torrent,
             libtorrentResume = resume,
             savePath = savePath,
@@ -74,13 +83,13 @@ object QbtBackup {
             downloaded = m.long0("total_downloaded"),
             seedingSeconds = m.long0("seeding_time"),
             activeSeconds = m.long0("active_time"),
-            origin = "$id.fastresume",
+            origin = origin,
         )
     }
 
     private fun Map<String, Any>.long0(key: String): Long = bLong(key) ?: 0L
 
-    private fun inlineTorrent(top: Bencoding.Spanned): ByteArray? = top.raw("info")?.let { Bencoding.encode(mapOf("info" to Bencoding.Raw(it))) }
+    internal fun inlineTorrent(top: Bencoding.Spanned): ByteArray? = top.raw("info")?.let { Bencoding.encode(mapOf("info" to Bencoding.Raw(it))) }
 
     /** « qBt-ratioLimit » is the ratio × 1000 (or, in some versions, the ratio as text). */
     private fun ratio(m: Map<String, Any>): Float? {
