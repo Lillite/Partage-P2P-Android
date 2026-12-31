@@ -536,6 +536,13 @@ object BtSettingsCatalog {
         bool("i2pBuiltIn", S.SECURITY, "Routeur I2P intégré", "Fait tourner un routeur I2P (i2pd) dans l'appli : torrents I2P sans autre appli. Le premier démarrage prend quelques minutes, le temps de rejoindre le réseau.", { it.i2pBuiltIn }, { b, v -> b.copy(i2pBuiltIn = v) })
         bool("i2pMixed", S.SECURITY, "I2P : torrents mixtes", "Un torrent présent sur I2P et sur Internet prend ses sources des deux côtés : plus de sources, mais ton adresse est visible côté Internet.", { it.i2pMixed }, { b, v -> b.copy(i2pMixed = v) })
         bool("i2pDht", S.SECURITY, "I2P : DHT", "La DHT d'i2psnark (le client BitTorrent d'I2P) : des pairs I2P même sans tracker I2P. Demande un routeur SAM 3.3 sur ce téléphone (le routeur intégré l'est).", { it.i2pDht }, { b, v -> b.copy(i2pDht = v) })
+        bool(
+            "i2pCatalogue", S.SECURITY, "I2P : catalogue des torrents",
+            "Lit la liste complète des torrents des trackers ouverts d'I2P et les torrents entendus sur la DHT I2P, " +
+                "puis leurs fichiers par I2P : ils se cherchent dans « Catalogue I2P ». " +
+                "En Wi-Fi seulement, sauf si l'index DHT peut tourner en données mobiles.",
+            { it.i2pCatalogue }, { b, v -> b.copy(i2pCatalogue = v) },
+        )
         num("i2pBandwidthKBps", S.SECURITY, "I2P : débit du routeur", "", "Ko/s", 12, 100_000, { it.i2pBandwidthKBps }, { b, v -> b.copy(i2pBandwidthKBps = v) })
         num("i2pSharePercent", S.SECURITY, "I2P : part pour les autres", "Part du débit qui relaie les tunnels des autres utilisateurs d'I2P.", "%", 0, 100, { it.i2pSharePercent }, { b, v -> b.copy(i2pSharePercent = v) })
         bool("i2pTransit", S.SECURITY, "I2P : relayer pour les autres", "Le réseau I2P vit de ces relais. Coupé : moins de données et de batterie, mais tunnels un peu moins bons.", { it.i2pTransit }, { b, v -> b.copy(i2pTransit = v) })

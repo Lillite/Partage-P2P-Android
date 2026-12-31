@@ -150,7 +150,7 @@ class ReportScrubber(
         /** One or two characters, none of them a letter of another script: « 君の » is hidden everywhere, « Up » is not. */
         private fun isShort(v: String): Boolean = v.length < LONG_ENOUGH && v.codePoints().noneMatch { it > LAST_LATIN && Character.isLetter(it) }
 
-        /** Not a piece of something longer that has its own rule, glued by a sign: « 12 » in an address, a clock, « IP-12 ». */
+        /** Not a piece of something longer that has its own rule, glued by a sign: « 12 » in an address, a clock, « UTC-12 ». */
         private fun isWholeItem(text: String, span: IntRange): Boolean {
             fun glued(sign: Int, beyond: Int) = (text.getOrNull(sign) ?: ' ') in ".:-/_@%" && text.getOrNull(beyond)?.isLetterOrDigit() == true
             return !glued(span.first - 1, span.first - 2) && !glued(span.last + 1, span.last + 2)

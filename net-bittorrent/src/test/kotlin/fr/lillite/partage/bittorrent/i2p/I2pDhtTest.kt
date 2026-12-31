@@ -93,6 +93,25 @@ class I2pDhtTest {
         assertTrue("mauvais port utilisé : ${net.dropped}", net.dropped.isEmpty())
     }
 
+    /** IP-3: every info-hash asked of us or announced to us reaches the I2P catalogue. */
+    @Test fun hashesAskedOrAnnouncedAreHeard() = runBlocking {
+        val net = Net()
+        val all = (0 until 12).map { net.add() }
+        all.drop(1).forEach { it.addNodeHint(all[0].myHash, all[0].queryPort) }
+        all.forEach { it.explore(maxWaitMs = 5_000) }
+        val heard = java.util.Collections.synchronizedSet(HashSet<String>())
+        all.forEach { d -> d.onHeard = { ih -> heard += ih.hex() } }
+        val asked = ByteArray(20).also(rnd::nextBytes)
+        all[3].getPeers(asked)
+        val announced = ByteArray(20).also(rnd::nextBytes)
+        all[5].getPeers(announced, announce = true, seed = true)
+        assertTrue("empreinte demandée jamais entendue", asked.hex() in heard)
+        assertTrue("empreinte annoncée jamais entendue", announced.hex() in heard)
+        // a broken hook never stops the DHT
+        all.forEach { d -> d.onHeard = { error("crochet cassé") } }
+        assertTrue(all[5].myHash.hex() in all[7].getPeers(announced).peers.map { it.hex() })
+    }
+
     @Test fun forgedAnnouncesAreIgnored() = runBlocking {
         val net = Net()
         val a = net.add(); val b = net.add()

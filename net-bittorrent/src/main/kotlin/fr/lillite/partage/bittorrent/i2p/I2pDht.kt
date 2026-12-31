@@ -118,6 +118,13 @@ class I2pDht(
     private val inTokens = ConcurrentHashMap<String, Pair<ByteArray, Long>>()
     /** Our own tracker: info hash -> peer hash -> (seed, expiry). */
     private val tracker = ConcurrentHashMap<String, ConcurrentHashMap<String, Pair<Boolean, Long>>>()
+
+    /** IP-3: told each info-hash another node asks or announces to us (the I2P catalogue reads them). */
+    @Volatile var onHeard: ((ByteArray) -> Unit)? = null
+
+    private fun heard(ih: ByteArray) {
+        onHeard?.let { f -> runCatching { f(ih) } }
+    }
     private val rx = AtomicLong()
     private val tx = AtomicLong()
 
@@ -309,6 +316,7 @@ class I2pDht(
             }
             "get_peers" -> {
                 val ih = args.bytes("info_hash")?.takeIf { it.size == 20 } ?: return
+                heard(ih)
                 val noSeed = args.long("noseed") == 1L
                 val tok = ByteArray(8).also(random::nextBytes)
                 if (outTokens.size >= MAX_TOKENS) outTokens.entries.minByOrNull { it.value.second }?.let { outTokens.remove(it.key) }
@@ -330,6 +338,7 @@ class I2pDht(
         val tok = args.bytes("token") ?: return
         val owner = outTokens[tok.hex()]?.first ?: return
         if (!owner.hash.contentEquals(sender.hash)) return
+        heard(ih)
         val seed = args.long("seed") == 1L
         val peers = tracker.getOrPut(ih.hex()) {
             if (tracker.size >= MAX_TORRENTS) tracker.entries.minByOrNull { it.value.size }?.let { tracker.remove(it.key) }
