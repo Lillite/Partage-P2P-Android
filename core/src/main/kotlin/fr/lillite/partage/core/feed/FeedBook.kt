@@ -32,6 +32,8 @@ data class FeedSettings(
     val liveOrigins: Set<String> = emptySet(),
     /** When each live origin was turned on: only what is seen after enters the Flux (no burst of old names). */
     val liveSince: Map<String, Long> = emptyMap(),
+    /** FX-27: origins the user could already choose (null: a file saved before, see [FeedLiveOrigins.BEFORE_KNOWN]). */
+    val liveOriginsKnown: Set<String>? = null,
     val nextAlertId: Long = 1,
     /** DG-19 : version des flux prêts à l'emploi déjà proposés (0 = jamais) ; un flux retiré n'est jamais réajouté. */
     val recommendedRev: Int = 0,
@@ -42,8 +44,21 @@ data class FeedSettings(
 /** [FeedSettings] kept as one JSON file, and the alerts' work (FX-3, FX-17). */
 class FeedBook(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    /** False when the file was there but could not be read: nothing is written over it at start (declared before [settings], which load() sets it for). */
+    private var loadedWell = true
+
     @Volatile var settings: FeedSettings = load()
         private set
+
+    init {
+        // FX-27: an origin an update brings is turned on beside its network, once, and kept
+        val adopted = FeedLiveOrigins.adopt(settings, clock())
+        if (adopted != settings) {
+            settings = adopted
+            if (file.isFile && loadedWell) save()
+        }
+    }
 
     @Synchronized fun update(f: (FeedSettings) -> FeedSettings) {
         val next = f(settings)
@@ -96,8 +111,12 @@ class FeedBook(private val file: File, private val clock: () -> Long = System::c
         return hits
     }
 
-    private fun load(): FeedSettings =
-        runCatching { file.takeIf { it.isFile }?.let { json.decodeStored(FeedSettings.serializer(), it.readText(), it) } }.getOrNull() ?: FeedSettings()
+    private fun load(): FeedSettings {
+        if (!file.isFile) return FeedSettings()
+        val read = runCatching { json.decodeStored(FeedSettings.serializer(), file.readText(), file) }.getOrNull()
+        if (read == null) loadedWell = false
+        return read ?: FeedSettings()
+    }
 
     private fun save() {
         runCatching { file.writeTextAtomically(json.encodeToString(FeedSettings.serializer(), settings)) }
