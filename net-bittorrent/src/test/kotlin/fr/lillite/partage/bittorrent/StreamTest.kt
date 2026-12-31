@@ -95,7 +95,8 @@ class StreamTest {
         val seeder = TorrentEngine(File(root, "seed/data"), seedDl, opts(seedPort))
         val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(leechPort).copy(downloadLimit = 4 shl 20))
         try {
-            seeder.start(); leecher.start()
+            seeder.start()
+            leecher.start()
             val id = seeder.addTorrentBytes(torrent)
             waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
             leecher.addTorrentBytesEx(torrent, AddOptions(startPaused = true))
@@ -130,7 +131,8 @@ class StreamTest {
             Thread.sleep(1_500)
             assertEquals(TransferState.PAUSED, leecher.transfers.value.first { it.id == id }.state)
         } finally {
-            seeder.close(); leecher.close()
+            seeder.close()
+            leecher.close()
         }
     }
 
