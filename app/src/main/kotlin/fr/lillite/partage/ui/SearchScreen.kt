@@ -674,7 +674,7 @@ private fun FiltersPanel(f: Filters, onChange: (Filters) -> Unit, saved: List<Sa
                 isError = f.namesRegex && fr.lillite.partage.core.search.NameFilter(f.names, true).error != null,
                 supportingText = fr.lillite.partage.core.search.NameFilter(f.names, f.namesRegex).error?.let { e -> { Text(appText(R.string.oe_noms_regex_erreur, e.lineSequence().first())) } },
             )
-            androidx.compose.material3.Checkbox(f.namesRegex, { onChange(f.copy(namesRegex = it)) }, Modifier.testTag("filtre-noms-regex"))
+            androidx.compose.material3.Checkbox(f.namesRegex, { onChange(f.copy(namesRegex = it)) }, Modifier.testTag("filtre-noms-regex").named(appText(R.string.oe_noms_regex)))
             Text(appText(R.string.oe_noms_regex), style = MaterialTheme.typography.bodySmall)
         }
         // Read from the names, applied at once to the results shown.

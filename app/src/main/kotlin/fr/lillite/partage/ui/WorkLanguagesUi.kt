@@ -92,7 +92,7 @@ internal fun WorkLanguagesRow(
         }
         if (ticked.none { t -> choices.any { it.text == t } }) Text(appText(R.string.oe_langue_aucune_titre), style = MaterialTheme.typography.bodySmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(fileLanguages, onFileLanguages, Modifier.testTag("langue-fichiers"))
+            Checkbox(fileLanguages, onFileLanguages, Modifier.testTag("langue-fichiers").named(appText(R.string.oe_langue_fichiers)))
             Text(appText(R.string.oe_langue_fichiers), style = MaterialTheme.typography.bodySmall)
         }
         if (fileLanguages) Text(appText(R.string.oe_langue_fichiers_aide), style = MaterialTheme.typography.bodySmall)
@@ -127,7 +127,7 @@ internal fun WorkLanguagesSetting(current: List<String>, onChange: (List<String>
         order.forEach { l ->
             val on = l in current
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(on, { onChange(if (on) current - l else current + l) }, Modifier.testTag("reglage-langue-$l"))
+                Checkbox(on, { onChange(if (on) current - l else current + l) }, Modifier.testTag("reglage-langue-$l").named(languageName(l)))
                 Text(languageName(l), Modifier.weight(1f))
                 val i = current.indexOf(l)
                 if (i > 0) IconButton({ onChange(current.toMutableList().also { m -> m.add(i - 1, m.removeAt(i)) }) }) {
