@@ -4,6 +4,7 @@ import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +79,42 @@ class StreamTest {
             assertEquals(206, c.responseCode)
             assertEquals("video/x-matroska", c.contentType)
             assertArrayEquals(data.copyOfRange(2_000_000, data.size), c.inputStream.readBytes())
+        } finally {
+            seeder.close(); leecher.close()
+        }
+    }
+
+    /** LG-32: the next episode's start and end come first; a paused torrent or a file left out stays as it is. */
+    @Test fun preparesTheNextEpisode() = runBlocking {
+        val root = Files.createTempDirectory("suite").toFile()
+        val seedDl = File(root, "seed/dl").apply { mkdirs() }
+        val season = File(seedDl, "saison").apply { mkdirs() }
+        for (n in 1..3) File(season, "e$n.mkv").writeBytes(Random(n).nextBytes(20 shl 20))
+        val torrent = TorrentBuilder().path(season).pieceSize(256 * 1024).generate().entry().bencode()
+        val opts = { p: Int -> BtSettings(listenPort = p, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, limitLanPeers = true) }
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDl, opts(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(leechPort).copy(downloadLimit = 4 shl 20))
+        try {
+            seeder.start(); leecher.start()
+            val id = seeder.addTorrentBytes(torrent)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            leecher.addTorrentBytesEx(torrent, AddOptions(startPaused = true))
+            val next = leecher.detail(id)!!.files.first { it.path.endsWith("e2.mkv") }.index
+            val left = leecher.detail(id)!!.files.first { it.path.endsWith("e3.mkv") }.index
+            leecher.setFilePriorities(id, leecher.filePriorities(id).mapIndexed { i, p -> if (i == left) FilePriority.SKIP else p })
+            assertFalse("nothing there yet", leecher.prepareFile(id, next, 0.0, ask = true))
+            assertFalse("a file left out", leecher.prepareFile(id, left, 0.0, ask = true))
+            assertEquals(FilePriority.SKIP, leecher.filePriorities(id)[left])
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
+            Thread.sleep(2_000)
+            assertEquals("still paused", 0f, leecher.detail(id)!!.files[next].progress, 0f)
+            leecher.resume(id)
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
+            leecher.prepareFile(id, next, 0.0, ask = true)
+            waitFor(60) { leecher.prepareFile(id, next, 0.0, ask = false) }
+            // its 10 MiB came before the 30 others: picked by chance, they would only be complete at the very end
+            val done = leecher.detail(id)!!.files.filter { it.index != left }.sumOf { (it.progress * it.size).toLong() }
+            assertTrue("${done shr 20} MiB of 40 there when the next episode was ready", done < 30L shl 20)
         } finally {
             seeder.close(); leecher.close()
         }

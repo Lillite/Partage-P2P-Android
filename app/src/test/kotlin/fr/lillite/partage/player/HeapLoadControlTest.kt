@@ -62,6 +62,40 @@ class HeapLoadControlTest {
         assertEquals(PlayerMemory.FLOOR, blocks.unusedBytesAllocated.toLong())
     }
 
+    private fun mayPrepare() = control.shouldContinuePreloading(PlayerId.UNSET, film, MediaPeriodId(film.getUidOfPeriod(0)), 0)
+
+    @Test fun theNextFileLoadsOnlyBehindACurrentOneWellAhead() {
+        control.shouldContinueLoading(state(40_000))
+        assertFalse("not asked", mayPrepare())
+        control.preparing = true
+        assertTrue(mayPrepare())
+        control.shouldContinueLoading(state(20_000))
+        assertFalse("the current file is short", mayPrepare())
+    }
+
+    @Test fun theCurrentFileLeavesAShareToTheNextOne() {
+        control.preparing = true
+        load(50)
+        // 64 MiB in all: 48 for the current file once 30 s ahead, the rest for the next one
+        assertFalse(control.shouldContinueLoading(state(40_000)))
+        assertTrue(mayPrepare())
+        assertTrue("short, it takes everything again", control.shouldContinueLoading(state(20_000)))
+        control.shouldContinueLoading(state(40_000))
+        load(14)
+        assertFalse("never past the budget", mayPrepare())
+    }
+
+    @Test fun aFullHeapGivesTheNextFileUp() {
+        assertTrue(control.roomForNext())
+        control.preparing = true
+        free = 30 * MIB
+        assertFalse(control.roomForNext())
+        free = 65 * MIB
+        assertTrue("kept", control.roomForNext())
+        control.preparing = false
+        assertFalse("not started again", control.roomForNext())
+    }
+
     private companion object {
         const val MIB = 1024L * 1024
     }
