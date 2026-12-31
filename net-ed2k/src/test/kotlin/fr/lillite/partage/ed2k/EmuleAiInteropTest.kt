@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.kad.KadId
@@ -82,33 +83,14 @@ class EmuleAiInteropTest {
         if (!::root.isInitialized) return
         // eMuleAI's logs, for diagnosis (CI uploads the folder on failure)
         runCatching {
-            val keep = File(System.getenv("EMULEAI_LOGS") ?: File(System.getProperty("java.io.tmpdir"), "emuleai-last").path).apply { deleteTree(this); mkdirs() }
+            val keep = File(System.getenv("EMULEAI_LOGS") ?: File(System.getProperty("java.io.tmpdir"), "emuleai-last").path).apply { deleteTree()
+                mkdirs() }
             File(root, "eai/logs").listFiles()?.forEach { it.copyTo(File(keep, it.name), true) }
             File(keep, "docker.log").writeText(docker("logs", CONTAINER, check = false))
         }
         runCatching { cleanDocker() }
-        deleteTree(root)
-    }
-
-    /**
-     * Deletes [dir] WITHOUT following symbolic links. eMuleAI's Wine prefix lives in its data
-     * folder, and Wine's dosdevices/z: points to "/": File.deleteRecursively() follows it and
-     * would erase the whole machine. Links are removed as links, never entered.
-     */
-    private fun deleteTree(dir: File) {
-        val start = dir.toPath()
-        if (!Files.exists(start, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
-        Files.walkFileTree(start, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-            override fun visitFile(f: java.nio.file.Path, a: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                runCatching { Files.deleteIfExists(f) }; return java.nio.file.FileVisitResult.CONTINUE
-            }
-            override fun visitFileFailed(f: java.nio.file.Path, e: java.io.IOException): java.nio.file.FileVisitResult {
-                runCatching { Files.deleteIfExists(f) }; return java.nio.file.FileVisitResult.CONTINUE
-            }
-            override fun postVisitDirectory(d: java.nio.file.Path, e: java.io.IOException?): java.nio.file.FileVisitResult {
-                runCatching { Files.deleteIfExists(d) }; return java.nio.file.FileVisitResult.CONTINUE
-            }
-        })
+        // Wine's dosdevices/z: points to "/": deleteTree removes the link, never what it points to.
+        root.deleteTree()
     }
 
     private fun freeTcp(): Int = ServerSocket(0).use { it.localPort }

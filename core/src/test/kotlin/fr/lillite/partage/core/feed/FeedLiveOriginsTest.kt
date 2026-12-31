@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.feed
 
 import fr.lillite.partage.core.FeedOrigin
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,7 +68,7 @@ class FeedLiveOriginsTest {
             FeedBook(absent) { 1L }
             assertFalse(absent.exists())
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

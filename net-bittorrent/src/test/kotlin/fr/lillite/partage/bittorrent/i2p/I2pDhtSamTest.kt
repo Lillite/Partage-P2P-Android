@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.ProxyType
 import fr.lillite.partage.bittorrent.TestPorts
 import fr.lillite.partage.bittorrent.TorrentEngine
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -243,7 +244,7 @@ class I2pDhtSamTest {
                 waitFor("état refusé") { engine.i2pDhtStatus.state.startsWith("refusée") }
             } finally {
                 engine.close()
-                root.deleteRecursively()
+                root.deleteTree()
             }
         }
     }
@@ -295,7 +296,7 @@ class I2pDhtSamTest {
                 runCatching { accept.close() }
             } finally {
                 engine.close()
-                root.deleteRecursively()
+                root.deleteTree()
             }
         }
     }
@@ -341,7 +342,7 @@ class I2pDhtSamTest {
                 assertTrue(synchronized(sam.commands) { sam.commands.toList() }.filter { it.startsWith("UDP ") }.all { "FROM_PORT=${sam.ourTrackerPort} " in it })
             } finally {
                 engine.close()
-                root.deleteRecursively()
+                root.deleteTree()
             }
         }
     }

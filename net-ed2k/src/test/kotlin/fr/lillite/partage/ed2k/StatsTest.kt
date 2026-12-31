@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,6 @@ class StatsTest {
         assertEquals(60_000L, total.downloaded)
         assertEquals(2L, total.sessions)
         assertEquals(1L, total.finished)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

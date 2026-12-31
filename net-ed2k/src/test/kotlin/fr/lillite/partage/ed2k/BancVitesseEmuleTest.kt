@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.MeasureLog
 import fr.lillite.partage.core.SpeedFloors
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -138,7 +139,7 @@ class BancVitesseEmuleTest {
             e.close()
             sources.forEach { it.close() }
             // only plain files of the engine in there
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ class FileNotesTest {
             b.setNote(hash, 0, "")
             assertNull(b.noteFor(hash))
             assertNull(SharedFiles(dir, { emptyList() }).noteFor(hash))
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun long_comments_are_cut_like_emule() {
@@ -33,6 +34,6 @@ class FileNotesTest {
             val a = SharedFiles(dir, { emptyList() })
             a.setNote(hash, 9, "x".repeat(500))
             assertEquals(5 to "x".repeat(SharedFiles.MAX_COMMENT), a.noteFor(hash))
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

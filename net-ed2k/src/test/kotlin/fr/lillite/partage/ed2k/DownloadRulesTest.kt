@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.nio.file.Files
 import org.dkf.jed2k.Peer
@@ -98,7 +99,7 @@ class DownloadRulesTest {
             saver.delete("abc")
             assertFalse(File(dir, "abc.src").exists())
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

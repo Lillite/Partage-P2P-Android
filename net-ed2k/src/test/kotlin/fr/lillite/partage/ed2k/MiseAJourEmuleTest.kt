@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.AddTransferParams
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +26,7 @@ class MiseAJourEmuleTest {
 
     @After fun tearDown() {
         engine?.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun nothingIsLostFromBuild175() = opensData("175")

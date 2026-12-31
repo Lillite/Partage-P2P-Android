@@ -8,6 +8,7 @@ import fr.lillite.partage.bittorrent.web.Router
 import fr.lillite.partage.bittorrent.web.WebAccess
 import fr.lillite.partage.bittorrent.web.WebAuth
 import fr.lillite.partage.bittorrent.web.WebServer
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -62,7 +63,7 @@ class QbtApiInteropTest {
             }
         } finally {
             engine.stop()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

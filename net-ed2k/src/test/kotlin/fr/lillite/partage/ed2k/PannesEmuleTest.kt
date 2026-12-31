@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ class PannesEmuleTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun freeTcp(a: String) = ServerSocket(0, 1, InetAddress.getByName(a)).use { it.localPort }
@@ -268,7 +269,7 @@ class PannesEmuleTest {
         val id = import(e, "plein.bin", bytes, 2)
         // not one more file can be written in the app's own folder
         val notes = File(data, "downloads")
-        assertTrue(notes.deleteRecursively())
+        assertTrue(notes.deleteTree())
         notes.writeText("")
         Thread.sleep(8_000)
         assertFalse(e.dl(id)!!.finishedAt > 0)
@@ -407,7 +408,7 @@ class PannesEmuleTest {
         val aside = f.parentFile.listFiles().orEmpty().single { it.name.startsWith("server.met.illisible-") }
         assertTrue(damaged.contentEquals(aside.readBytes()))
         assertTrue("the list goes on", f.isFile && f.length() > 5)
-        f.parentFile.deleteRecursively()
+        f.parentFile.deleteTree()
     }
 
     /** PN-2, PN-5: moved to another phone once eMule is stopped, a download goes on with its own file and touches no other. */
@@ -443,8 +444,8 @@ class PannesEmuleTest {
         e.stop()
         val old = listOf("resume/$id.atp", "downloads/$id.properties").associateWith { File(data, it).readBytes() }
         // the same download, finished since
-        data.deleteRecursively()
-        dl.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        data.deleteTree()
+        dl.listFiles().orEmpty().forEach { it.deleteTree() }
         val later = engine().also { it.start() }
         assertEquals(id, import(later, "film.bin", bytes, 2))
         waitFor("fini", 60_000, { later.downloads.value }) { later.dl(id)?.let { it.finishedAt > 0 } == true }

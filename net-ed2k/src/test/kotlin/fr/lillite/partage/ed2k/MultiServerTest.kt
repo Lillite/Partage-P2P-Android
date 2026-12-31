@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,7 +33,7 @@ class MultiServerTest {
     @After fun tearDown() {
         engine?.close()
         fakes.forEach { it.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun waitFor(ms: Long = 15_000, what: String, cond: () -> Boolean) {

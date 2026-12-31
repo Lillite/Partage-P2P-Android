@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.Peer
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Policy
@@ -73,6 +74,6 @@ class HistoriqueSourcesTest {
             val old = saver.load("old", 3_600_000, now).single()
             assertEquals(0L, old.knownSpeed)
             assertEquals(0, old.knownRank)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

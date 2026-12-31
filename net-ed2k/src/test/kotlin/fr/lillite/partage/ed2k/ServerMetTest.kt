@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -126,6 +127,6 @@ class ServerMetTest {
         assertEquals(ServerOrigin.SERVER, again.get("8.8.4.4:4661")!!.origin)
         assertEquals(ServerPriority.LOW, again.get("176.123.5.89:4725")!!.priority)
         assertFalse(File(dir, "server.met.tmp").exists())
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

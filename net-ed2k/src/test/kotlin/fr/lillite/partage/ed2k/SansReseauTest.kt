@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,7 +24,7 @@ class SansReseauTest {
 
     @After fun tearDown() {
         engine?.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun waitFor(what: String, ms: Long = 15_000, cond: () -> Boolean) {

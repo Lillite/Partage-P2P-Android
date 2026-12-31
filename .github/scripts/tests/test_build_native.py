@@ -15,7 +15,7 @@ SCRIPT = (RACINE / "native" / "build-native.sh").read_text(encoding="utf-8")
 
 def nettoyage() -> str:
     """Les lignes du script qui vident les dossiers CMake (commande rm avec sa suite)."""
-    m = re.search(r'^rm -rf "\$LIBTORRENT_ROOT"/deps/libdatachannel/.*?(?<!\\)\n', SCRIPT, re.M | re.S)
+    m = re.search(r'^rm -rf "\$\{LIBTORRENT_ROOT:\?\}"/deps/libdatachannel/.*?(?<!\\)\n', SCRIPT, re.M | re.S)
     assert m, "nettoyage des dossiers CMake de libdatachannel absent de build-native.sh"
     return m.group(0)
 

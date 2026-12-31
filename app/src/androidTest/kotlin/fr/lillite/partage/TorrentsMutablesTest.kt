@@ -18,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.mutable.MutableLink
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.mutable.MutableKey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -97,9 +98,9 @@ class TorrentsMutablesTest {
             runCatching { e.torrent.remove(p.torrentId, deleteFiles = false) }
             e.torrent.publications.remove(p.saltHex)
         }
-        File(ctx.cacheDir, "dossier-partage").deleteRecursively()
+        File(ctx.cacheDir, "dossier-partage").deleteTree()
         if (id.isNotEmpty()) runCatching { e.torrent.remove(id, deleteFiles = false) }
-        dir.deleteRecursively()
+        dir.deleteTree()
         MutableKey.forget(ctx)
     }
 

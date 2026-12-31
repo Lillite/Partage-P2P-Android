@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -29,7 +30,7 @@ class ReglagesVraisEmuleTest {
 
     @After fun tearDown() {
         runCatching { engine.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun session() = Ed2kEngine::class.java.getDeclaredField("session").apply { isAccessible = true }.get(engine) as org.dkf.jed2k.Session

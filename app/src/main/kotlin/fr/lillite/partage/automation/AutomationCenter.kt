@@ -23,6 +23,7 @@ import fr.lillite.partage.core.automation.SettingEvent
 import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.automation.SettingsHistory
 import fr.lillite.partage.core.automation.StopWhenDone
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.security.PrivateStore
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
@@ -272,7 +273,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         engines.ed2k.keepAsMoved(f.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         copy(f, dir)
         // Deleted only once the whole copy went through, and never what a torrent still shares.
-        if (!seeding) f.deleteRecursively()
+        if (!seeding) f.deleteTree()
         prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
         if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
         Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${f.name}")

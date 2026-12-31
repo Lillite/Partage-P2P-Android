@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,7 +33,7 @@ class DownloadFolderTest {
             assertEquals("${old.absolutePath}\n", File(root, "data/dossiers-precedents.txt").readText())
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

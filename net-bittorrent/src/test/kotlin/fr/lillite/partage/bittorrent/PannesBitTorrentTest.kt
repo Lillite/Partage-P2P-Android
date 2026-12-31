@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -34,7 +35,7 @@ class PannesBitTorrentTest {
 
     @After fun tearDown() {
         engine?.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun opts() = BtSettings(listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false)
@@ -424,7 +425,7 @@ class PannesBitTorrentTest {
     @Test fun anAddOnAFullStorageIsNoFailure() {
         start()
         val copies = File(data, "torrents")
-        copies.deleteRecursively()
+        copies.deleteTree()
         copies.writeText("")
         val id = add(missing())
         assertNotNull(row(id))
@@ -437,7 +438,7 @@ class PannesBitTorrentTest {
         val id = add(bytes)
         assertTrue("complete", waitFor { row(id)?.wantedDone == 900_000L })
         engine!!.close()
-        File(dl, "pack").deleteRecursively()
+        File(dl, "pack").deleteTree()
         start()
         assertTrue("held", waitFor { row(id)?.let { it.state == TransferState.PAUSED && it.error == Texts.get("bt.files.gone") } ?: false })
         assertFalse(engine!!.runs(id))
@@ -467,7 +468,7 @@ class PannesBitTorrentTest {
         val id = add(bytes)
         assertTrue("complete", waitFor { row(id)?.wantedDone == 900_000L })
         assertTrue(engine!!.letGo(listOf("a.bin", "b.bin", "c.bin").mapTo(HashSet()) { File(dl, "pack/$it").absolutePath }))
-        File(dl, "pack").deleteRecursively()
+        File(dl, "pack").deleteTree()
         engine!!.close()
         start()
         assertTrue(waitFor { row(id) != null })
@@ -502,8 +503,8 @@ class PannesBitTorrentTest {
         listOf("a.bin", "b.bin", "c.bin").forEach { File(here, "pack/$it").apply { parentFile?.mkdirs() }.writeText("à moi") }
         fun free(f: File) = File(f.parentFile, f.nameWithoutExtension + " (1)." + f.extension)
         val placed = sent.associate { u -> u.file.path to u.file.copyTo(free(File(here, u.path))) }
-        File(dl, "pack").deleteRecursively()
-        data.deleteRecursively()
+        File(dl, "pack").deleteTree()
+        data.deleteTree()
         resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { f, _ -> if (f.exists()) free(f) else f })
         start(here)
         assertTrue("progress kept", waitFor { row(id)?.let { it.wantedDone == done && it.state != TransferState.CHECKING } ?: false })

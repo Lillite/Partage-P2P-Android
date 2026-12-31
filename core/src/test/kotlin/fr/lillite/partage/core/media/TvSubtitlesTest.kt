@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.media
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -154,7 +155,7 @@ Dialogue: 0,du texte
             assertFalse(OpenSubtitles.hashable(part, -1))
             assertFalse(OpenSubtitles.hashable(null, -1))
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
