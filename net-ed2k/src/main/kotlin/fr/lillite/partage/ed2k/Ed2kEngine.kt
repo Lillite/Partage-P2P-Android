@@ -638,6 +638,7 @@ class Ed2kEngine(
         kad = { kad },
         open = { kadTcpOpen() },
         needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true && !kadDirect() },
+        hold = { kadDirect() },
         memory = File(dataDir, "kad_relais.txt"),
         hasFile = { h -> shared.get(h.toString().lowercase()) != null || runCatching { session?.transferHashes()?.contains(h) }.getOrNull() == true },
     )
@@ -697,6 +698,7 @@ class Ed2kEngine(
         onAwaited = { user, file -> session?.expectCallback(user, file) },
         onMetIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
         directRequest = ::directRequest,
+        outside = { a -> options.kadLan || org.dkf.jed2k.kad.FirewallCheck.fromInternet(a) },
     )
 
     /** OP_DIRECTCALLBACKREQ's content: our TCP port, user hash and options, uTP NAT traversal said. */
@@ -714,6 +716,7 @@ class Ed2kEngine(
         serverNatT.rawSend = { d, to -> kad?.sendRawNow(d, to) }
         serverNatT.transport = NatPunchTransport { r -> emuleAiNatT.punch(r) }
         serverNatT.wantKey = { srv.wantKey(it) }
+        serverNatT.linked = emuleAiNatT::linked
         srv.onAccess = serverNatT::onServerStatus
         srv.lowIdSources = { at, hash, ids ->
             val file = Hash.fromBytes(hash)

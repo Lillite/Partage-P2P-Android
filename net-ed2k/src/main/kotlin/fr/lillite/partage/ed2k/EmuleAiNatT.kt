@@ -74,6 +74,8 @@ class EmuleAiNatT(
     private val onMetIncoming: (UtpConnection, userHash: Hash?) -> Unit = { c, u -> if (u != null) onIncoming(c, u) else c.close() },
     /** TM-10: asks a UDP-open source straight for a meeting (OP_DIRECTCALLBACKREQ content). */
     private val directRequest: () -> ByteArray? = { null },
+    /** An address a server may send us to: never one of the home network (tests allow the loopback). */
+    private val outside: (InetAddress) -> Boolean = { true },
 ) : ClientExtension, NatPunchTransport {
 
     /** What each way of meeting gave (diagnostic). */
@@ -96,6 +98,8 @@ class EmuleAiNatT(
         /** New streams opened after the source reset one it had not taken yet. */
         @Volatile var resets: Int = 0,
         val way: JoinWay = JoinWay.KAD_RELAY,
+        /** The other one asked for this meeting and dials too: its stream is taken if it comes first. */
+        val yields: Boolean = false,
     ) {
         /** The source punched towards us: its real port is known. */
         @Volatile var heard: Boolean = false
@@ -105,10 +109,15 @@ class EmuleAiNatT(
     private class Expect(
         val key: String, val user: Hash?, val ip: InetAddress, val port: Int, val hintIp: InetAddress?, val hintPort: Int, val until: Long,
         val way: JoinWay = JoinWay.KAD_RELAY,
+        /** Its stream has come and is being opened. */
+        @Volatile var taken: Boolean = false,
     )
 
     private val attempts = ConcurrentHashMap<String, Attempt>()
     private val expects = ConcurrentHashMap<String, Expect>()
+
+    /** Streams open now, by the client's user hash and by its address: it is never given a second one. */
+    private val joined = ConcurrentHashMap<String, UtpConnection>()
     @Volatile private var requested = 0
     @Volatile private var received = 0
     @Volatile private var opened = 0
@@ -163,7 +172,21 @@ class EmuleAiNatT(
         val t = clock()
         attempts.entries.removeIf { it.value.until < t }
         expects.entries.removeIf { it.value.until < t }
+        joined.values.removeIf { it.closed }
     }
+
+    private fun at(a: InetSocketAddress) = "@${a.address.hostAddress}:${a.port}"
+
+    private fun remember(key: String, c: UtpConnection) {
+        joined[key] = c
+        joined[at(c.peer)] = c
+    }
+
+    private fun isLinked(key: String) = joined[key]?.closed == false
+
+    /** A stream to this client is open: eMule's clients drop the first one, or both, when a second comes. */
+    fun linked(peer: InetSocketAddress, userHash: ByteArray?): Boolean =
+        isLinked(at(peer)) || (userHash != null && userHash.size == 16 && isLinked(hex(Hash.fromBytes(userHash))))
 
     private fun hex(h: Hash) = h.toString().lowercase()
 
@@ -190,7 +213,7 @@ class EmuleAiNatT(
         if (blocked(target.address) || blocked(buddyAt.address)) return false
         val key = hex(user)
         val now = clock()
-        attempts[key]?.let { if (it.until > now) return true }
+        if (isLinked(key) || attempts[key]?.let { it.until > now } == true) return true
         val a = Attempt(key, user, file, target.address, now + ATTEMPT_MS)
         attempts[key] = a
         requested++
@@ -232,6 +255,7 @@ class EmuleAiNatT(
             if (c == null) return@connect
             if (a.done) { c.close(); return@connect }
             a.done = true
+            remember(a.key, c)
             attempts.remove(a.key, a)
             opened++
             counters.joined(a.way)
@@ -265,26 +289,34 @@ class EmuleAiNatT(
 
     /** Meets the client a server introduced: we punch towards it, and open the uTP stream or wait for its own. */
     override fun punch(r: NatRendezvous) {
-        if (!enabled || r.peer.address !is Inet4Address || blocked(r.peer.address)) return
+        if (!enabled || !allowed(r.peer.address) || linked(r.peer, r.peerHash)) return
         if (r.peerCrypt and 0x04 != 0) {
             Journal.debug(TAG) { "NAT-T : ${r.peer} exige le chiffrement, que ce transport n'a pas" }
             return
         }
-        val user = r.peerHash?.takeIf { h -> h.size == 16 && h.any { it != 0.toByte() } }?.let { Hash.fromBytes(it) }
+        val user = named(r.peerHash)
         val file = r.fileHash?.let { Hash.fromBytes(it) }
         // the bare endpoint names a client the server did not: found again when its hash comes later
-        val key = user?.let(::hex) ?: "@${r.peer.address.hostAddress}:${r.peer.port}"
-        if (file != null) counters.asked(r.way) else counters.received(r.way)
+        val key = user?.let(::hex) ?: at(r.peer)
+        if (opening(key)) return
+        // a server may name the same client twice (its wake-up, then its answer): one meeting
+        val known = expects.containsKey(key) || running(key)
+        if (file != null) counters.asked(r.way) else if (!known) counters.received(r.way)
         Journal.d(TAG, "NAT-T : rencontre avec ${r.peer.address.hostAddress}:${r.peer.port} par ${r.via}" + if (r.dial) "" else ", en attente")
-        if (r.dial) { dial(key, user, file, r.peer, r.way); return }
+        if (r.dial) { dial(key, user, file, r.peer, r.way, r.woken); return }
         await(key, user, file, r.peer, r.way, r.dialAfterMs)
     }
 
-    private fun dial(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay) {
+    /** A server that does not know the client's user hash says zeros. */
+    private fun named(hash: ByteArray?) = hash?.takeIf { h -> h.size == 16 && h.any { it != 0.toByte() } }?.let { Hash.fromBytes(it) }
+
+    private fun allowed(ip: InetAddress) = ip is Inet4Address && !blocked(ip) && outside(ip)
+
+    private fun dial(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay, yields: Boolean) {
         val now = clock()
         attempts[key]?.let { if (it.until > now && !it.done) { tryPort(it, peer.port); return } }
         if (attempts.size >= MAX_PENDING) return
-        val a = Attempt(key, user, file, peer.address, now + ATTEMPT_MS, way = way)
+        val a = Attempt(key, user, file, peer.address, now + ATTEMPT_MS, way = way, yields = yields)
         attempts[key] = a
         train(peer) { !a.done && attempts[key] === a }
         timer.schedule({ tryPort(a, peer.port) }, DIAL_DELAY_MS, TimeUnit.MILLISECONDS)
@@ -298,9 +330,9 @@ class EmuleAiNatT(
         expects[key] = e
         if (user != null && file != null) onAwaited(user, file)
         sendCaps(peer, user ?: NO_HASH, file ?: NO_HASH, ack = false)
-        train(peer) { expects[key] === e }
+        train(peer) { !e.taken && expects[key] === e }
         if (dialAfterMs > 0) {
-            timer.schedule({ if (expects.remove(key, e)) dial(key, user, file, peer, way) }, dialAfterMs, TimeUnit.MILLISECONDS)
+            timer.schedule({ if (!e.taken && expects.remove(key, e)) dial(key, user, file, peer, way, yields = true) }, dialAfterMs, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -331,12 +363,15 @@ class EmuleAiNatT(
         val speaks = cryptOptions >= 0 && cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP != 0 && cryptOptions and 0x04 == 0
         if (!enabled || !speaks || !firewalled()) return false
         val key = hex(user)
-        if (running(key)) return true
+        if (running(key) || isLinked(key)) return true
         val body = if (blocked(at.address) || attempts.size >= MAX_PENDING) null else directRequest()
         if (body == null) return false
         ask(key, user, file, at, body)
         return true
     }
+
+    /** Its stream is there, and about to be known as [joined]. */
+    private fun opening(key: String) = expects[key]?.taken == true || attempts[key]?.done == true
 
     private fun running(key: String) = attempts[key]?.let { !it.done && it.until > clock() } == true
 
@@ -410,15 +445,38 @@ class EmuleAiNatT(
     private fun acceptSyn(from: InetSocketAddress): ((UtpConnection) -> Unit)? {
         if (!enabled || blocked(from.address)) return null
         val now = clock()
-        val e = expects.values.firstOrNull { it.until > now && it.ip == from.address && kotlin.math.abs(it.port - from.port) <= PORT_WINDOW }
-            ?: expects.values.firstOrNull { it.until > now && it.hintIp == from.address && kotlin.math.abs(it.hintPort - from.port) <= PORT_WINDOW }
-            ?: return null
-        expects.remove(e.key, e)
+        val e = expects.values.firstOrNull { !it.taken && it.until > now && it.ip == from.address && kotlin.math.abs(it.port - from.port) <= PORT_WINDOW }
+            ?: expects.values.firstOrNull { !it.taken && it.until > now && it.hintIp == from.address && kotlin.math.abs(it.hintPort - from.port) <= PORT_WINDOW }
+            ?: return acceptWhileDialling(from, now)
+        e.taken = true
         return { c ->
             opened++
+            remember(e.key, c)
+            expects.remove(e.key, e)
             counters.joined(e.way)
             Journal.i(TAG, "NAT-T : connexion uTP reçue de ${from.address.hostAddress}:${from.port} (${e.way})")
             if (e.way == JoinWay.KAD_RELAY && e.user != null) onIncoming(c, e.user) else onMetIncoming(c, e.user)
+        }
+    }
+
+    /**
+     * Both sides dial: one stream only must stay. The one that was asked for the meeting takes the
+     * other's; when both asked, the one with the higher user hash does. The other keeps its own.
+     */
+    private fun acceptWhileDialling(from: InetSocketAddress, now: Long): ((UtpConnection) -> Unit)? {
+        val a = attempts.values.firstOrNull { a ->
+            !a.done && a.until > now && a.way != JoinWay.KAD_RELAY && a.ip == from.address && a.ports.any { kotlin.math.abs(it - from.port) <= PORT_WINDOW }
+        } ?: return null
+        if (!a.yields && (a.user == null || hex(a.user) >= hex(Hash.fromBytes(userHash())))) return null
+        a.done = true
+        return { c ->
+            opened++
+            remember(a.key, c)
+            attempts.remove(a.key, a)
+            counters.joined(a.way)
+            Journal.i(TAG, "NAT-T : connexion uTP reçue de ${from.address.hostAddress}:${from.port} pendant notre essai (${a.way})")
+            if (a.user != null && a.file != null) onAwaited(a.user, a.file)
+            onMetIncoming(c, a.user)
         }
     }
 

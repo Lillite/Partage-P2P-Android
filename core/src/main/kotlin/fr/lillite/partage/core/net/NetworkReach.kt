@@ -55,7 +55,7 @@ data class NetworkReach(val owner: String, val verdict: ReachVerdict, val cause:
                 add(Msg("reach.remedy.${it.name.lowercase()}"))
             }
             if (ipv6Firewall) add(Msg("reach.ipv6Firewall"))
-            if (verdict == ReachVerdict.BLOCKED || verdict == ReachVerdict.PARTLY) add(Msg(if (owner in LOSSES) "reach.loss.${owner.lowercase()}" else "reach.loss.other"))
+            if (cause != null) add(Msg(if (owner in LOSSES) "reach.loss.${owner.lowercase()}" else "reach.loss.other"))
             figures?.let { add(it) }
         }
 
@@ -71,6 +71,9 @@ data class NetworkReach(val owner: String, val verdict: ReachVerdict, val cause:
  * « Tester mes ports » when there was one. Pure, tested on the JVM.
  */
 object NetworkReaches {
+    private const val TESTED_OWNER = "eMule"
+    private val ADDRESS_CAUSES = setOf(ReachCause.CGNAT, ReachCause.DOUBLE_NAT)
+
     data class Context(
         val vpn: Boolean,
         val mobile: Boolean,
@@ -80,7 +83,9 @@ object NetworkReaches {
         val opens: (owner: String) -> Boolean = { true },
         /** The box's IPv6 firewall let us open a hole (or there is no IPv6 to speak of). */
         val ipv6Opened: Boolean = true,
-        /** The cause the last port test found, if any. */
+        /** The box refused this network's ports, which it asks for itself (eMule): their declaration has no note. */
+        val refused: (owner: String) -> Boolean = { false },
+        /** The cause the last port test found for eMule's port, if any. */
         val tested: ReachCause? = null,
     )
 
@@ -106,25 +111,33 @@ object NetworkReaches {
         val main = tcp.ifEmpty { checks }
         val v6 = checks.any { it.ipv6Proofs.isNotEmpty() }
         val sharedAddress = !c.vpn && address(c.boxAddress) != null
-        val verdict = when {
-            main.any { it.verdict == PortVerdict.OPEN } -> ReachVerdict.REACHABLE
-            v6 || checks.any { it.verdict == PortVerdict.OPEN } -> ReachVerdict.PARTLY
-            checks.any { it.verdict == PortVerdict.CLOSED } || sharedAddress -> ReachVerdict.BLOCKED
-            else -> ReachVerdict.UNKNOWN
+        val verdict = verdict(main, checks, v6, sharedAddress)
+        // UDP open and nothing said of TCP yet: no cause to look for, nothing is known to be closed
+        val closed = when (verdict) {
+            ReachVerdict.BLOCKED -> true
+            ReachVerdict.PARTLY -> sharedAddress || main.any { it.verdict == PortVerdict.CLOSED }
+            else -> false
         }
-        val closed = verdict == ReachVerdict.BLOCKED || verdict == ReachVerdict.PARTLY
         return NetworkReach(owner, verdict, if (closed) cause(owner, main, c) else null, closed && !v6 && !c.ipv6Opened && checks.any { it.state.decl.ipv6 }, figures)
     }
 
+    private fun verdict(main: List<PortCheck>, checks: List<PortCheck>, v6: Boolean, sharedAddress: Boolean) = when {
+        main.any { it.verdict == PortVerdict.OPEN } -> ReachVerdict.REACHABLE
+        v6 || checks.any { it.verdict == PortVerdict.OPEN } -> ReachVerdict.PARTLY
+        checks.any { it.verdict == PortVerdict.CLOSED } || sharedAddress -> ReachVerdict.BLOCKED
+        else -> ReachVerdict.UNKNOWN
+    }
+
     /** The surest first: what the test compared, the box's own address, then what the box answered. */
+    // an address problem is everybody's; « the box filters » was only seen on eMule's port
     private fun cause(owner: String, main: List<PortCheck>, c: Context): ReachCause = when {
         c.vpn -> ReachCause.VPN
-        c.tested != null && c.tested != ReachCause.UNKNOWN -> c.tested
+        c.tested in ADDRESS_CAUSES || (owner == TESTED_OWNER && c.tested != null && c.tested != ReachCause.UNKNOWN) -> c.tested!!
         address(c.boxAddress) != null -> address(c.boxAddress)!!
         c.mobile -> ReachCause.MOBILE
         !c.opens(owner) || main.none { it.state.decl.ipv4 } -> ReachCause.NOT_ASKED
         main.any { it.state.publicPort != null } -> ReachCause.BOX_FILTERS
-        main.any { it.state.note != null } -> ReachCause.BOX_REFUSED
+        c.refused(owner) || main.any { it.state.note != null } -> ReachCause.BOX_REFUSED
         else -> ReachCause.UNKNOWN
     }
 

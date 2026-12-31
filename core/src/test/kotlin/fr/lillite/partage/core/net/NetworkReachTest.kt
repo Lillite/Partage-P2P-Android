@@ -49,6 +49,23 @@ class NetworkReachTest {
         assertEquals(ReachCause.UNKNOWN, cause(ctx(), port(tcp, refusals = low)))
     }
 
+    @Test fun nothingIsBlamedBeforeAPortIsKnownToBeClosed() {
+        val r = one(ctx(), port(tcp, public = 4662), port(udp, setOf(Proof.INCOMING_UTP)))
+        assertEquals(ReachVerdict.PARTLY, r.verdict)
+        assertNull(r.cause)
+        assertTrue(r.lines.isEmpty())
+    }
+
+    @Test fun eachNetworkHasItsOwnCause() {
+        val closed = setOf(Refusal.TEST_SERVICE)
+        val live = listOf(port(tcp, refusals = low), port(tcp, refusals = closed, owner = "BitTorrent"))
+        fun causes(c: NetworkReaches.Context) = NetworkReaches.of(live, emptyList(), c).associate { it.owner to it.cause }
+        assertEquals("seen on eMule's port only", mapOf("eMule" to ReachCause.BOX_FILTERS, "BitTorrent" to ReachCause.UNKNOWN), causes(ctx(tested = ReachCause.BOX_FILTERS)))
+        assertEquals("the address is everybody's", setOf<ReachCause?>(ReachCause.CGNAT), causes(ctx(tested = ReachCause.CGNAT)).values.toSet())
+        assertEquals(ReachCause.BOX_REFUSED, causes(ctx().copy(refused = { it == "eMule" }))["eMule"])
+        assertEquals(ReachCause.NOT_ASKED, causes(ctx().copy(opens = { it != "eMule" }))["eMule"])
+    }
+
     /** The outside test stays; what a network said then gives way to what it says now. */
     @Test fun theLastTestCompletesWhatIsKnownNow() {
         val tested = listOf(port(tcp, refusals = setOf(Refusal.TEST_SERVICE)))

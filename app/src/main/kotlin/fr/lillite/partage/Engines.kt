@@ -1406,6 +1406,9 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val context = fr.lillite.partage.core.net.NetworkReaches.Context(
             vpn = vpnUp(), mobile = link == Link.MOBILE, boxAddress = ed2k.state.value.externalAddress,
             ipv6Opened = !v6Wanted || ipv6Firewall.openPorts.isNotEmpty(), tested = report?.block?.let(fr.lillite.partage.networks.PortSignals::cause),
+            // eMule asks the box itself: the port list does not know what it answered
+            opens = { it != "eMule" || s.emule.portMapping },
+            refused = { it == "eMule" && ed2k.state.value.portStatus == fr.lillite.partage.ed2k.PortStatus.CLOSED },
         )
         return fr.lillite.partage.core.net.NetworkReaches.of(live, report?.checks.orEmpty(), context) { owner ->
             if (owner != "eMule") return@of null

@@ -41,6 +41,8 @@ data class NatRendezvous(
     /** When we wait to be dialled ([dial] false): dial all the same after this long without a stream; 0 never. */
     val dialAfterMs: Long = 0,
     val way: JoinWay = JoinWay.SERVER,
+    /** The other one asked for this meeting: if both dial, its stream is the one that stays. */
+    val woken: Boolean = false,
 ) {
     override fun equals(other: Any?) = other is NatRendezvous && peer == other.peer && dial == other.dial && via == other.via
     override fun hashCode() = peer.hashCode() * 31 + via.hashCode()
@@ -101,6 +103,9 @@ class ServerNatT(
     /** A request waits for the key of this server (its address and TCP port): ask it for its status soon. */
     @Volatile var wantKey: (server: InetSocketAddress) -> Unit = {}
 
+    /** A stream to this client is open already: no second introduction. */
+    @Volatile var linked: (peer: InetSocketAddress, userHash: ByteArray?) -> Boolean = { _, _ -> false }
+
     /** What happened, for the diagnostic screen. */
     data class Stats(val requests: Int = 0, val answers: Int = 0, val failures: Int = 0, val wakes: Int = 0, val keepalives: Int = 0,
         /** Lugdunum callbacks and callbacks through other servers: asked, answered. */
@@ -110,6 +115,12 @@ class ServerNatT(
         val foreignAnswers: Int = 0,
     )
     @Volatile var stats = Stats(); private set
+
+    /** A client introduced to us, as [linked] knows it. */
+    private class Met(val peer: InetSocketAddress, val hash: ByteArray?)
+
+    /** An introduction seen at [at]; the reverse requests we may still repeat for it. */
+    private class Seen(val at: Long, var reverses: Int)
 
     private class Pending(val target: Int, val file: ByteArray?, val firstAt: Long, var sentAt: Long, var tries: Int, val callback: Boolean = false)
 
@@ -155,6 +166,9 @@ class ServerNatT(
 
         /** Clients a 0x61 named, and when: their wake-up needs no other way. */
         val informed = LinkedHashMap<Int, Long>()
+
+        /** Who the low IDs we asked for are. */
+        val met = LinkedHashMap<Int, Met>()
         val holePunch get() = flags and ServerConnection.SRV_TCPFLG_LOWID_HOLEPUNCH != 0
         val extension get() = flags and ServerConnection.SRVCAP_HOLEPUNCH_EXT != 0
 
@@ -191,7 +205,10 @@ class ServerNatT(
 
     /** Introductions we did not ask for: at most [ACTIONS_PER_MINUTE], and the same one once in 10 s. */
     private val actions = ArrayDeque<Long>()
-    private val recent = LinkedHashMap<String, Long>()
+    private val recent = LinkedHashMap<String, Seen>()
+
+    /** Who the low IDs of other servers are ("ip:port/low ID"). */
+    private val foreignMet = LinkedHashMap<String, Met>()
     private val random = SecureRandom()
     @Volatile private var foreignTicking = false
 
@@ -221,7 +238,16 @@ class ServerNatT(
         return null
     }
 
-    val active: Boolean get() = udpSend != null && transport != null && udpPort() in 1..65535
+    /** Off too when encryption is required: the uTP stream has none, every introduction would be in vain. */
+    val active: Boolean get() = udpSend != null && transport != null && cryptMode() < 3 && udpPort() in 1..65535
+
+    private fun isLinked(m: Met?) = m != null && linked(m.peer, m.hash)
+
+    private fun <K> LinkedHashMap<K, Met>.note(key: K, m: Met) {
+        remove(key)
+        put(key, m)
+        if (size > 1024) remove(keys.first())
+    }
 
     override fun clientUdpPort(): Int = if (active) udpPort() else 0
 
@@ -293,6 +319,7 @@ class ServerNatT(
             val byCallback = !st.holePunch && st.callsBack(lowId)
             if (!st.holePunch && !byCallback) return false
             if (!isLowId(st.clientId) || !st.isOther(lowId)) return false
+            if (isLinked(st.met[lowId])) return file != null
             if (st.pending.containsKey(lowId)) return true
             val t = now()
             if (t - (st.asked[lowId] ?: (Long.MIN_VALUE / 2)) < ASK_AGAIN_MS) return false
@@ -350,6 +377,7 @@ class ServerNatT(
         val k = keyOf(server)
         val t = now()
         synchronized(servers) {
+            if (isLinked(foreignMet["$k/$lowId"])) return file != null
             if (foreign.containsKey("$k/$lowId")) return true
             val targets = foreignAsked.getOrPut(k) { LinkedHashMap() }
             targets.values.removeIf { t - it >= FOREIGN_WINDOW_MS }
@@ -428,6 +456,7 @@ class ServerNatT(
     /** The other server gave us its client's address and user hash: that client expects us, we dial. */
     private fun onForeignAnswer(server: String, f: Foreign, w: Wake) {
         stats = stats.copy(foreignAnswers = stats.foreignAnswers + 1)
+        synchronized(servers) { foreignMet.note("$server/${f.target}", Met(w.peer, w.hash)) }
         if (!cryptCompatible(w.crypt and 0x07)) return
         hand(
             NatRendezvous(
@@ -464,6 +493,11 @@ class ServerNatT(
             info.peerId?.let { st.pending.remove(it) }
                 ?: st.pending.values.singleOrNull()?.takeIf { info.peerId == null }?.also { st.pending.remove(it.target) }
         }
+        if (mine != null) synchronized(servers) {
+            st.met.note(mine.target, Met(info.peer, info.hash))
+            // the server sends each answer three times: the next ones are not new introductions
+            recent["i:${info.peer}"] = Seen(now(), 0)
+        }
         if (!cryptCompatible(info.peerCrypt)) {
             Journal.d(TAG, "Perçage abandonné : chiffrement incompatible avec ${info.peer}")
             return
@@ -482,12 +516,20 @@ class ServerNatT(
     /** An introduction nobody here asked for: true unless it repeats, or too many came this minute. */
     private fun unasked(what: String): Boolean = synchronized(servers) {
         val t = now()
-        recent.values.removeIf { t - it >= REPEAT_MS }
+        recent.values.removeIf { t - it.at >= REPEAT_MS }
         if (recent.containsKey(what)) return false
         while (actions.isNotEmpty() && t - actions.first() >= 60_000) actions.removeFirst()
         if (actions.size >= ACTIONS_PER_MINUTE) return false
-        recent[what] = t
+        recent[what] = Seen(t, REVERSE_RESENDS)
         actions.addLast(t)
+        true
+    }
+
+    /** May the reverse request of [what] be repeated? Twice at most, or two apps would answer each other forever. */
+    private fun again(what: String): Boolean = synchronized(servers) {
+        val s = recent[what]
+        if (s == null || s.reverses == 0 || now() - s.at < REVERSE_AGAIN_MS) return false
+        s.reverses--
         true
     }
 
@@ -498,15 +540,30 @@ class ServerNatT(
     }
 
     private fun onWake(st: ServerState, wake: Wake) {
-        if (!cryptCompatible(wake.crypt and 0x07)) return
+        if (!cryptCompatible(wake.crypt and 0x07) || answered(st, wake) || linked(wake.peer, wake.hash)) return
+        val what = "w:${wake.requesterId}:${wake.peer}"
+        if (unasked(what)) {
+            woken(st, wake)
+        } else if (!st.extension && again(what)) {
+            // it asks again: our reverse request was lost, or the server's key was not known yet
+            reverse(st, wake)
+        }
+    }
+
+    private fun answered(st: ServerState, wake: Wake): Boolean {
         // the client we asked for asks for us in return: that is Lugdunum's answer, and we dial
         val mine = synchronized(servers) { st.pending[wake.requesterId]?.takeIf { it.callback }?.also { st.pending.remove(it.target) } }
-        if (mine != null) {
-            stats = stats.copy(callbackAnswers = stats.callbackAnswers + 1)
-            handWake(st, wake, file = mine.file, dial = true, via = "rappel NAT ${serverName(st)}")
-            return
+        if (mine == null) return false
+        synchronized(servers) {
+            st.met.note(mine.target, Met(wake.peer, wake.hash))
+            recent["w:${wake.requesterId}:${wake.peer}"] = Seen(now(), 0)
         }
-        if (!unasked("w:${wake.requesterId}:${wake.peer}")) return
+        stats = stats.copy(callbackAnswers = stats.callbackAnswers + 1)
+        handWake(st, wake, file = mine.file, dial = true, via = "rappel NAT ${serverName(st)}")
+        return true
+    }
+
+    private fun woken(st: ServerState, wake: Wake) {
         stats = stats.copy(wakes = stats.wakes + 1)
         // as the target: 0x9F at 0, 0.5 and 1 s so a server that coordinates punches has our fresh port
         if (st.holePunch) for (at in longArrayOf(0, 500, 1_000)) {
@@ -515,7 +572,7 @@ class ServerNatT(
         if (!st.extension) {
             // Lugdunum's callback: the requester learns our address by the reverse request, and dials;
             // one that only waits to be dialled gets our stream a little later.
-            handWake(st, wake, dial = wake.requesterId == 0, dialAfterMs = WAKE_DIAL_MS, via = "rappel NAT ${serverName(st)}")
+            handWake(st, wake, dial = wake.requesterId == 0, woken = true, dialAfterMs = WAKE_DIAL_MS, via = "rappel NAT ${serverName(st)}")
             reverse(st, wake)
             return
         }
@@ -534,7 +591,7 @@ class ServerNatT(
         val at = synchronized(servers) { st.informed[wake.requesterId] }
         if (at != null && now() - at < 2 * WAKE_INFO_MS) return
         reverse(st, wake)
-        handWake(st, wake, dial = true, via = "rappel NAT ${serverName(st)}")
+        handWake(st, wake, dial = true, woken = true, via = "rappel NAT ${serverName(st)}")
     }
 
     private fun reverse(st: ServerState, wake: Wake) {
@@ -542,10 +599,10 @@ class ServerNatT(
         synchronized(servers) { sendCallback(st, wake.requesterId, now(), keep = 0) }
     }
 
-    private fun handWake(st: ServerState, w: Wake, dial: Boolean, via: String, file: ByteArray? = null, dialAfterMs: Long = 0, way: JoinWay = JoinWay.SERVER) = hand(
+    private fun handWake(st: ServerState, w: Wake, dial: Boolean, via: String, file: ByteArray? = null, dialAfterMs: Long = 0, way: JoinWay = JoinWay.SERVER, woken: Boolean = false) = hand(
         NatRendezvous(
             peer = w.peer, peerTcpPort = 0, peerHash = w.hash, fileHash = file, dial = dial, binding = false,
-            peerCrypt = w.crypt and 0x07, ownEndpoint = null, via = via, dialAfterMs = dialAfterMs, way = way,
+            peerCrypt = w.crypt and 0x07, ownEndpoint = null, via = via, dialAfterMs = dialAfterMs, way = way, woken = woken,
         ),
     )
 
@@ -627,6 +684,8 @@ class ServerNatT(
         const val WANT_KEY_EVERY_MS = 5 * 60_000L
         const val ACTIONS_PER_MINUTE = 20
         const val REPEAT_MS = 10_000L
+        const val REVERSE_RESENDS = 2
+        const val REVERSE_AGAIN_MS = 3_000L
         /** Woken by a plain Lugdunum request: dial if the requester did not within this time. */
         const val WAKE_DIAL_MS = 6_000L
         /** A server with the extension names both sides (0x61) within 3 s of a wake-up. */

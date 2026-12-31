@@ -204,8 +204,16 @@ class FakeEd2kServer(
         fun info(to: Login, at: java.net.InetSocketAddress, l: Login, id: Int, role: Int) = synchronized(to.out) {
             send(to.out, 0x61) { put(at.address.address).putShort(l.port.toShort()).putShort(at.port.toShort()).put(ByteArray(16)).put(role.toByte()).putInt(id).put(0) }
         }
-        info(me.value, its, other, target, 0)
-        info(other, mine, me.value, me.key, 1)
+        // ed2k-server sends each answer three times: at once, then after 1.2 and 3 s
+        Thread({
+            for (wait in longArrayOf(0, 1_200, 1_800)) {
+                Thread.sleep(wait)
+                runCatching {
+                    info(me.value, its, other, target, 0)
+                    info(other, mine, me.value, me.key, 1)
+                }
+            }
+        }, "faux-serveur-0x61").apply { isDaemon = true }.start()
     }
 
     fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }

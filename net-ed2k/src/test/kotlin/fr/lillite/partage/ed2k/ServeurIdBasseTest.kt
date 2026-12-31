@@ -44,7 +44,7 @@ class ServeurIdBasseTest {
             dataDir = File(dir, "data"), downloadDir = downloads, serverList = list, bundledNodes = { null },
             options = Ed2kOptions(
                 tcpPort = ServerSocket(0, 1, ip).use { it.localPort }, kadPort = DatagramSocket(0, ip).use { it.localPort },
-                kad = true, portMapping = false,
+                kad = true, portMapping = false, kadLan = true,
             ),
             linksConfig = { LinksConfig(ipv6 = false, natTraversal = true, stunServers = emptyList()) },
             bindAddress = { ip },
@@ -87,5 +87,9 @@ class ServeurIdBasseTest {
         assertArrayEquals(data, File(received, "bloque.bin").readBytes())
         assertTrue(server.punches.isNotEmpty())
         assertEquals("rejoint par le serveur", 1, a.joins()[JoinWay.SERVER]?.joined)
+        // the server's two repeats (up to 3 s later) must not open a second stream
+        Thread.sleep(4_000)
+        assertEquals(JoinCount(asked = 1, joined = 1), a.joins()[JoinWay.SERVER])
+        assertEquals(JoinCount(joined = 1, received = 1), b.joins()[JoinWay.SERVER])
     }
 }

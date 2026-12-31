@@ -57,6 +57,8 @@ class Ed2kBuddy(
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Good buddies are remembered there (TM-2); null: in memory only. */
     private val memory: File? = null,
+    /** Not needed any more, yet the sources we published still name our buddy: it is kept a while (AE-1). */
+    private val hold: () -> Boolean = { false },
 ) : ClientExtension, KadBuddyListener {
 
     private class Pending(val userHash: Hash, val ip: Int, val kadPort: Int, val until: Long, val buddyId: ByteArray? = null)
@@ -73,6 +75,7 @@ class Ed2kBuddy(
     @Volatile private var offersSeen = 0
     @Volatile private var searches = 0
     @Volatile private var huntSince = 0L
+    private var heldSince = 0L
     @Volatile private var lastHunt: Long? = null
     @Volatile private var lastTick = 0L
     @Volatile private var needMs = 0L
@@ -154,12 +157,15 @@ class Ed2kBuddy(
         lastTick = t
         if (!enabled) { huntSince = 0; return }
         if (needBuddy()) {
+            heldSince = 0L
             needMs += since
             if (buddy != null) {
                 withMs += since
                 if (t - buddySince >= GOOD_AFTER) relays.good(buddy?.socketAddress()?.address, buddyKadPort, t)
             } else if (huntSince == 0L) {
-                huntSince = t; searches = 0; lastSearch = 0L
+                huntSince = t
+                // lost soon after it was found (or needed on and off): the pace goes on, no burst of searches
+                if (startsAfresh(lastSearch, t)) { searches = 0; lastSearch = 0L }
             }
             val k = kad()
             val contacts = k?.let { runCatching { it.routingTableSize.left }.getOrDefault(0) } ?: 0
@@ -167,17 +173,23 @@ class Ed2kBuddy(
                 dialNext(s, t)
                 if (k != null && contacts > 0) searchWhenDue(k, t)
             }
-            val cur = buddy
-            if (cur != null && pingDue(lastPing, t)) {
-                lastPing = t
-                s.post { if (!cur.isClosed) cur.send(RawPacket(EMULE, OP_BUDDYPING, ByteArray(0))) }
-            }
+            buddy?.let { ping(s, it, t) }
         } else {
             // Reachable again: no need for a buddy any more.
             huntSince = 0L
             synchronized(hunt) { offers.clear() }
-            buddy?.let { c -> buddy = null; s.post { c.keepAlive = false; c.closeUpload() } }
+            val c = buddy ?: return
+            if (heldSince == 0L) heldSince = t
+            if (hold() && t - heldSince < HOLD) { ping(s, c, t); return }
+            buddy = null
+            s.post { c.keepAlive = false; c.closeUpload() }
         }
+    }
+
+    private fun ping(s: Session, c: PeerConnection, t: Long) {
+        if (!pingDue(lastPing, t)) return
+        lastPing = t
+        s.post { if (!c.isClosed) c.send(RawPacket(EMULE, OP_BUDDYPING, ByteArray(0))) }
     }
 
     private fun searchWhenDue(k: DhtTracker, t: Long) {
@@ -381,6 +393,12 @@ class Ed2kBuddy(
     }
 
     companion object {
+        /** How long the sources that name our buddy stay in Kad. */
+        private const val HOLD = 5 * 3_600_000L
+
+        /** A new hunt at [now], the last search having left at [last]: from the start, or at the pace it had. */
+        internal fun startsAfresh(last: Long, now: Long): Boolean = now - last >= SEARCH_EVERY
+
         /** A ping to our buddy is due at [now], the last one having left at [last]. */
         internal fun pingDue(last: Long, now: Long): Boolean = now - last >= PING_EVERY
 

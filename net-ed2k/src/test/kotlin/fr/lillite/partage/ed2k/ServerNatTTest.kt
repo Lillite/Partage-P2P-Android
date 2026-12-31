@@ -123,7 +123,8 @@ class ServerNatTTest {
         assertArrayEquals(file.value, got[0].fileHash)
         assertTrue(got[0].dial)
         assertTrue(got[0].binding)
-        // an answer for someone else's request: we are the target
+        // later, an answer for someone else's request: we are the target
+        clock[0] += ServerNatT.REPEAT_MS
         n.packet(key, ServerConnection.OP_HOLEPUNCH_INFO, info(30).also { it[24] = 1 })
         assertNull(got[1].fileHash)
         assertFalse(got[1].dial)
@@ -269,6 +270,70 @@ class ServerNatTTest {
         // the server repeats itself: nothing more
         n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
         assertEquals(1, got.size); assertEquals(1, raw.got.size)
+    }
+
+    @Test fun a_lost_reverse_request_is_repeated_twice_at_most() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val raw = Raw(n)
+        val k = n.stateOf(FakeLink())
+        n.login(k, 5, lugdunum, true)
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
+        assertTrue("the key is not known yet", raw.got.isEmpty())
+        n.onServerStatus(access())
+        val answers = (1..9).count { clock[0] += 1_000; val before = raw.got.size; n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77)); raw.got.size > before }
+        assertEquals(ServerNatT.REVERSE_RESENDS, answers)
+        assertEquals("one meeting", 1, got.size)
+        assertTrue(got.single().woken)
+    }
+
+    /** Two apps that both answer must not go on answering each other. */
+    @Test fun the_requester_does_not_answer_a_repeated_answer() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val raw = Raw(n)
+        val k = n.stateOf(FakeLink())
+        n.login(k, 5, lugdunum, true)
+        n.onServerStatus(access())
+        assertTrue(n.ask(k, 77, Hash.random(false)))
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
+        clock[0] += 5_000
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
+        assertEquals(1, raw.got.size)
+        assertEquals(1, got.size)
+        assertFalse(got.single().woken)
+    }
+
+    /** ed2k-server sends each 0x61 three times, and a source comes back in every answer of the servers. */
+    @Test fun a_client_already_joined_is_not_introduced_again() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val link = FakeLink()
+        val k = n.stateOf(link)
+        n.login(k, 5, ServerConnection.SRV_TCPFLG_LOWID_HOLEPUNCH, false)
+        val file = Hash.random(false)
+        assertTrue(n.ask(k, 77, file))
+        repeat(3) { n.packet(k, ServerConnection.OP_HOLEPUNCH_INFO, info(29)); clock[0] += 1_500 }
+        assertEquals("the repeats change nothing", 1, got.size)
+        assertArrayEquals(file.value, got.single().fileHash)
+        var open = true
+        n.linked = { peer, _ -> open && peer == got[0].peer }
+        clock[0] += 3_600_000
+        assertTrue(n.ask(k, 77, file))
+        assertEquals("joined: the server is left alone", 1, link.sent.size)
+        open = false
+        assertTrue(n.ask(k, 77, file))
+        assertEquals(2, link.sent.size)
+    }
+
+    @Test fun nothing_is_asked_when_encryption_is_required() {
+        val n = ServerNatT(userHash = { ByteArray(16) }, udpPort = { 4672 }, cryptMode = { 3 })
+        n.udpSend = { _, _, _, _ -> }
+        n.transport = NatPunchTransport { }
+        assertEquals("not announced to servers", 0, n.clientUdpPort())
     }
 
     @Test fun introductions_nobody_asked_for_are_limited() {

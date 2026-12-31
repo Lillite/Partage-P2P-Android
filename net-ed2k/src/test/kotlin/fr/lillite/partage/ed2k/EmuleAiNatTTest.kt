@@ -281,6 +281,28 @@ class EmuleAiNatTTest {
         assertNotNull(out.poll(15, TimeUnit.SECONDS))
     }
 
+    /** Both dial at once: one stream, whoever has the higher hash, and never a second one while it is open. */
+    @Test fun bothDialAndOneStreamStays() {
+        for (bothAsked in listOf(true, false)) {
+            val net = Net()
+            val streams = java.util.concurrent.LinkedBlockingQueue<UtpConnection>()
+            val na = node(net, a, hashA, met = { c, _, _, _ -> streams += c }, metIn = { c, _ -> streams += c })
+            val nb = node(net, b, hashB, met = { c, _, _, _ -> streams += c }, metIn = { c, _ -> streams += c })
+            na.punch(introduced(b, if (bothAsked) hashB else null, file.value, dial = true))
+            nb.punch(introduced(a, if (bothAsked) hashA else null, if (bothAsked) file.value else null, dial = true).copy(woken = !bothAsked))
+            val one = assertNotNullAndGet(streams.poll(15, TimeUnit.SECONDS))
+            val two = assertNotNullAndGet(streams.poll(5, TimeUnit.SECONDS))
+            flows(one, two)
+            assertNull("no other stream", streams.poll(3, TimeUnit.SECONDS))
+            assertTrue(!one.closed && !two.closed)
+            assertTrue(na.linked(b, null) && nb.linked(a, null))
+            // introduced again (another server, 20 minutes later): it is joined already
+            na.punch(introduced(b, hashB.takeIf { bothAsked }, file.value, dial = true))
+            assertNull(streams.poll(2, TimeUnit.SECONDS))
+            one.close(); two.close()
+        }
+    }
+
     /** TM-10: a source of Kad type 6 is asked over UDP for a meeting when nobody can connect to us. */
     @Test fun asksADirectUdpSourceForAMeeting() {
         val net = Net()

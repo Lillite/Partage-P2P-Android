@@ -1,6 +1,6 @@
 ## 2026-12-31
 # eMule : joindre plus de monde quand les ports sont fermés
-- Deux utilisateurs aux ports fermés peuvent maintenant s'échanger un fichier : un serveur les présente l'un à l'autre, même un serveur où tu n'es pas connecté
+- Deux utilisateurs aux ports fermés peuvent maintenant s'échanger un fichier si l'autre a aussi une appli qui le permet (Partage P2P, eMuleAI) : un serveur les présente l'un à l'autre, même un serveur où tu n'es pas connecté
 - Le relais Kad, qui permet aux autres de te joindre, est trouvé plus vite ; les bons relais sont retenus pour la fois suivante
 - Quand seul le port UDP est ouvert, les autres te joignent directement, sans relais
 - L'ID haute revient d'elle-même quand le port s'ouvre après la connexion au serveur

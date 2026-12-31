@@ -90,6 +90,8 @@ class RelaisKadTest {
         val every = Ed2kBuddy.SEARCH_EVERY
         assertEquals(listOf(0L, 90_000L, 90_000L, 180_000L, every, every), (0..5).map { Ed2kBuddy.searchWait(it, every) })
         assertEquals("tests shorten it", 1_000L, Ed2kBuddy.searchWait(1, 1_000L))
+        assertTrue("first hunt", Ed2kBuddy.startsAfresh(0, 1_000 * every))
+        assertFalse("a relay that drops us at once: no burst of searches", Ed2kBuddy.startsAfresh(1_000 * every, 1_000 * every + 5_000))
     }
 
     @Test fun goodRelaysAreRememberedAndSilentOnesLeftAlone() {
@@ -143,6 +145,20 @@ class RelaisKadTest {
         assertEquals(5000, f.externalUdpPort())
         for (n in 4..9) f.portSeen(n, 6000 + n)
         assertEquals("another port for each: symmetric", 0, f.externalUdpPort())
+        val clock = org.dkf.jed2k.Time.currentCachedTime
+        val real = clock.get()
+        try {
+            clock.set(real + FirewallCheck.SETTLE_MS)
+            f.wrote(20)
+            for (ip in 20..23) f.request(ip)
+            assertFalse("we wrote to one of the four", f.isUdpProven)
+            f.request(24)
+            assertTrue(f.isUdpProven)
+            clock.set(real + FirewallCheck.SETTLE_MS + FirewallCheck.PROOF_MS + 1)
+            assertFalse("two hours old", f.isUdpProven)
+        } finally {
+            clock.set(real)
+        }
         f.networkChanged()
         assertEquals(0, f.externalUdpPort())
     }

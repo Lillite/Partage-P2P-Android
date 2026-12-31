@@ -138,6 +138,9 @@ internal class Ed2kServers(
     private val asks = SourceAsks(asksFile).also { it.load(now()) }
     private val firstRound = FirstRound(asks)
     private var lastAsksSave = 0L
+
+    /** A first round asked servers since the last save: if Android kills the app now, they must not be asked again. */
+    private var roundUnsaved = false
     @Volatile private var lastAnswer = 0L
     private var lastPrune = 0L
     private var lastSave = 0L
@@ -198,14 +201,31 @@ internal class Ed2kServers(
 
     fun wantKey(server: InetSocketAddress) { if (keysWanted.size < 64) keysWanted.add(server) }
 
+    private fun saveAsks(t: Long) {
+        if (t - lastAsksSave <= if (roundUnsaved) ASKS_SAVE_SOON else ASKS_SAVE_EVERY) return
+        lastAsksSave = t
+        roundUnsaved = false
+        asks.save(t)
+    }
+
     private fun askKeys(u: ServerUdp) {
         while (true) {
             val at = keysWanted.poll() ?: return
-            // only servers of our own list, never an address learnt from a peer
-            val e = u.idAt(at)?.let(list::get) ?: list.get("${at.address?.hostAddress}:${at.port}") ?: slots.values.firstOrNull { it.entry.port == at.port && resolved(it.entry) == at.address }?.entry ?: continue
-            u.cryptPing(e)
-            askStatus(e.id)
+            keyServer(u, at)?.let {
+                u.cryptPing(it)
+                askStatus(it.id)
+            }
         }
+    }
+
+    /**
+     * Only a server of our own list, never an address learnt from a peer; and as the peer named it,
+     * not one our rules leave alone (fake, filtered, in quarantine) unless we are logged in there.
+     */
+    private fun keyServer(u: ServerUdp, at: InetSocketAddress): ServerEntry? {
+        val e = u.idAt(at)?.let(list::get) ?: list.get("${at.address?.hostAddress}:${at.port}")
+            ?: slots.values.firstOrNull { it.entry.port == at.port && resolved(it.entry) == at.address }?.entry
+        return e?.takeIf { it.id in slots.keys || list.candidates().any { c -> c.id == it.id } }
     }
 
     private fun resolved(e: ServerEntry) = runCatching { java.net.InetAddress.getByName(e.host) }.getOrNull()
@@ -607,7 +627,7 @@ internal class Ed2kServers(
         } else if (p.udpSources) {
             pingServers(t)
             udpSources(s, t)
-            if (t - lastAsksSave > ASKS_SAVE_EVERY) { lastAsksSave = t; asks.save(t) }
+            saveAsks(t)
             udp?.let(::askKeys)
         }
         if (t - lastPrune > PRUNE_EVERY) {
@@ -716,7 +736,10 @@ internal class Ed2kServers(
         val files = runCatching {
             s.transfers.filter { it.isValid && !it.isPaused && !it.isFinished }.map { FirstRound.File(it.hash.toString(), hashBytes(it.hash), it.size) }
         }.getOrDefault(emptyList())
-        for ((e, some) in firstRound.step(t, files, ::askable, u::filesPerPacket)) u.getSources(e, some.map { it.hash to it.size })
+        for ((e, some) in firstRound.step(t, files, ::askable, u::filesPerPacket)) {
+            u.getSources(e, some.map { it.hash to it.size })
+            roundUnsaved = true
+        }
         val spacing = (UDP_SOURCES_EVERY / maxOf(1, list.servers.value.size)).coerceAtLeast(5_000L)
         if (t - lastUdpSources < spacing) return
         if (udpSourcesQueue.isEmpty()) {
@@ -731,7 +754,12 @@ internal class Ed2kServers(
     }
 
     /** The servers asked for sources by UDP: those that answer, and that we are not logged in to. */
-    private fun askable(): List<ServerEntry> = list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }
+    private fun askable(): List<ServerEntry> {
+        val mine = slots.keys.mapNotNullTo(HashSet()) { udp?.addressOf(it) }
+        // one server may be listed by its name and by its address: asked once
+        return list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }
+            .distinctBy { udp?.addressOf(it.id) ?: it.id }.filter { udp?.addressOf(it.id)?.let(mine::contains) != true }
+    }
 
     /**
      * Global search: the request goes to every server of the list; results arrive as they come.
@@ -829,6 +857,7 @@ internal class Ed2kServers(
         const val PINGS_PER_TICK = 3
         const val UDP_SOURCES_EVERY = 20 * 60_000L
         const val ASKS_SAVE_EVERY = 2 * 60_000L
+        const val ASKS_SAVE_SOON = 10_000L
         const val PRUNE_EVERY = 60 * 60_000L
         const val RETRY_DELAY = 2 * 60_000L
         /** A server is logged in to again after a network change at most once in this time. */
