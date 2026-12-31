@@ -7,6 +7,7 @@ Lit les motifs `panne`, `vrai` et `natif` de relance.yml et rejoue la décision 
 import pathlib
 import re
 import subprocess
+import textwrap
 import unittest
 
 RELANCE = pathlib.Path(__file__).resolve().parent.parent / "workflows" / "relance.yml"
@@ -14,21 +15,19 @@ TEXTE = RELANCE.read_text(encoding="utf-8")
 ESC = "\x1b"
 
 
-def affectations():
-    """Les lignes `panne=`, `vrai=`, `natif=` et `vrai="$vrai|…"` du script, telles qu'écrites."""
-    lignes = [l.strip() for l in TEXTE.splitlines() if re.match(r"^\s*(panne|vrai|natif)=", l)]
-    assert any(l.startswith("natif=") for l in lignes), "motif natif absent de relance.yml"
-    return "\n".join(lignes)
+def bloc_de_classement():
+    """Du motif `panne=` à la fin de la fonction `classer`, tel qu'écrit dans relance.yml."""
+    lignes = TEXTE.splitlines()
+    debut = next(i for i, l in enumerate(lignes) if re.match(r"^\s*panne='", l))
+    fin = next(i for i, l in enumerate(lignes) if l.strip() == "# (fin de classer)")
+    return textwrap.dedent("\n".join(lignes[debut:fin]))
 
 
-# Même suite de tests que le script : script recopié ôté, vrai échec d'abord, panne ensuite.
-DECISION = affectations() + r'''
-set -euo pipefail
+# Le bloc du script lui-même, puis la décision prise par classer, comme dans la boucle des jobs.
+DECISION = "set -euo pipefail\n" + bloc_de_classement() + '''
 journal=$(cat)
-sortie=$(grep -v -e $'\e\[36;1m' -e '##\[group\]Run ' <<<"$journal" || true)
-if grep -Eq "$vrai" <<<"$sortie"; then echo vrai
-elif grep -Eq "$panne" <<<"$sortie"; then echo panne
-else echo autre; fi
+decision=$(classer <<<"$journal")
+echo "${decision%% *}"
 '''
 
 
@@ -93,12 +92,44 @@ class PlantagesNatifs(unittest.TestCase):
                    "2026-12-22T12:19:34Z > Process 'Gradle Test Executor 4' finished with non-zero exit value 134\n")
         self.assertEqual(decider(journal + COUPURE), "vrai")
 
-    def test_les_vrais_echecs_sont_lus_avant_les_pannes(self):
-        i_vrai = TEXTE.index('grep -Eq "$vrai" <<<"$sortie"')
-        i_panne = TEXTE.index('grep -Eq "$panne" <<<"$sortie"')
-        self.assertLess(i_vrai, i_panne)
-        self.assertIn('vrai="$vrai|$natif"', TEXTE)
+    def test_la_boucle_des_jobs_suit_classer(self):
+        self.assertIn('elif decision=$(classer <<<"$journal"); [ "${decision%% *}" = vrai ]; then', TEXTE)
+        self.assertIn('elif [ "${decision%% *}" = panne ]; then', TEXTE)
+        self.assertLess(TEXTE.index('= vrai ]; then'), TEXTE.index('= panne ]; then'))
 
+    def test_emulateur_jamais_pret_avec_le_tampon_crash_du_systeme_reste_une_panne(self):
+        # attendre-android.sh affiche « adb logcat -b crash » après l'échec du démarrage.
+        journal = ("2026-12-31T10:00:00Z L'émulateur n'est jamais devenu prêt après 600 s.\n"
+                   "2026-12-31T10:00:00Z 12-31 09:59:58.123  1234  1234 F libc    : Fatal signal 6 (SIGABRT), "
+                   "code -1 (SI_QUEUE) in tid 1234 (surfaceflinger), pid 1234 (surfaceflinger)\n"
+                   "2026-12-31T10:00:00Z 12-31 09:59:58.456  1299  1299 F DEBUG   : signal 11 (SIGSEGV), code 1\n")
+        self.assertEqual(decider(journal), "panne")
+
+    def test_un_plantage_de_l_appli_dans_logcat_est_un_vrai_echec(self):
+        journal = ("2026-12-31T10:00:00Z 12-31 09:59:58.123  4321  4400 F libc    : Fatal signal 11 (SIGSEGV), "
+                   "code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4400 (Thread-5), pid 4321 (fr.lillite.partage)\n")
+        self.assertEqual(decider(journal + COUPURE), "vrai")
+
+    def test_autres_formes_d_arret_natif(self):
+        for ligne in ["munmap_chunk(): invalid pointer", "realloc(): invalid pointer", "Fatal glibc error: x",
+                      "*** stack smashing detected ***: terminated", "*** buffer overflow detected ***",
+                      "1/3 Test #1: unrar ....***Exception: SegFault  0.1 sec", "Child aborted",
+                      "Segmentation fault (core dumped)", "Aborted (core dumped)", "Illegal instruction",
+                      "==1==ERROR: LeakSanitizer: detected memory leaks", "UndefinedBehaviorSanitizer:DEADLYSIGNAL",
+                      "WARNING: ThreadSanitizer: data race", "fatal runtime error: stack overflow",
+                      "terminate called after throwing an instance of 'std::bad_alloc'",
+                      "##[error]Process completed with exit code 132.", "##[error]Process completed with exit code 136."]:
+            with self.subTest(ligne=ligne):
+                self.assertEqual(decider(COUPURE + ligne + "\n"), "vrai")
+
+    def test_sigbus_et_sigkill_restent_des_pannes_possibles(self):
+        self.assertEqual(decider("##[error]Process completed with exit code 137.\n" + COUPURE), "panne")
+        self.assertEqual(decider("##[error]Process completed with exit code 135.\n" + COUPURE), "panne")
+
+    def test_une_ligne_a_octet_invalide_reste_lue(self):
+        r = subprocess.run(["bash", "-c", DECISION], input=COUPURE.encode() + b"\xff\xfe SIGSEGV (0xb) at pc=0x1\n",
+                           capture_output=True, check=True, env={"LC_ALL": "C.UTF-8", "PATH": "/usr/bin:/bin"})
+        self.assertEqual(r.stdout.decode().strip(), "vrai")
 
 if __name__ == "__main__":
     unittest.main()
