@@ -225,6 +225,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         // CX-61: a port drawn for BitTorrent is never another network's (read at each draw, never while building)
         t.otherNetworksPorts = { otherNetworksPorts() }
         t.chosenProfile = { btSettings().profile }
+        // OPT-16: what is known of each box, by network
+        t.networkKey = ::networkKey
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */

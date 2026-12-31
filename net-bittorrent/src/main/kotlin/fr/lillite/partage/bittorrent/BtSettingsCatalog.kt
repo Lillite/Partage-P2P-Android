@@ -141,6 +141,20 @@ object BtSettingsCatalog {
         num("uploadSlots", S.CONNECTION, "Envois simultanés max. (tous)", "Nombre de pairs à qui on envoie en même temps.", "", 1, 1000, { it.uploadSlots }, { b, v -> b.copy(uploadSlots = v) })
         num("uploadSlotsPerTorrent", S.CONNECTION, "Envois simultanés max. par torrent", "", "", 1, 500, { it.uploadSlotsPerTorrent }, { b, v -> b.copy(uploadSlotsPerTorrent = v) })
         num("connectionsPerSecond", S.CONNECTION, "Nouvelles connexions par seconde", "Vitesse à laquelle on contacte de nouveaux pairs.", "/s", 1, 1000, { it.connectionsPerSecond }, { b, v -> b.copy(connectionsPerSecond = v) })
+        num("connectBurstPerSecond", S.CONNECTION, "Nouvelles connexions par seconde au démarrage",
+            "Vitesse utilisée quand un téléchargement démarre ou manque de pairs, puis retour à la vitesse ordinaire. " +
+                "Mesuré avec 400 sources et 1 000 pairs muets, en 30 s : 780 Mio reçus à 100/s, 988 Mio à 500/s.",
+            "/s", 1, 2000, { it.connectBurstPerSecond }, { b, v -> b.copy(connectBurstPerSecond = v) },
+        )
+        num("unansweredPerTorrent", S.CONNECTION, "Pairs appelés en plus des connexions, par torrent",
+            "Pairs appelés qui n'ont pas encore répondu et ne prennent pas la place des vrais pairs. 0 = ils comptent dans le maximum par torrent.",
+            "", 0, BtSettings.UNANSWERED_MAX, { it.unansweredPerTorrent }, { b, v -> b.copy(unansweredPerTorrent = v) },
+        )
+        bool("protectBox", S.CONNECTION, "Protéger la box",
+            "Appelle moins de pairs dès que la box ne suit plus, pour que tous les appareils de la maison gardent Internet. " +
+                "La limite de chaque box est retenue. Demande la DHT pour s'en rendre compte.",
+            { it.protectBox }, { b, v -> b.copy(protectBox = v) },
+        )
         num("peerConnectTimeout", S.CONNECTION, "Délai de connexion",
             "Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. " +
                 "6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement.",

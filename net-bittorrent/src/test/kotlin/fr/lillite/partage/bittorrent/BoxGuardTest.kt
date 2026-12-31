@@ -1,0 +1,166 @@
+package fr.lillite.partage.bittorrent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** OPT-16: the pace of the calls, in front of a simulated box whose table holds a fixed number of entries. */
+class BoxGuardTest {
+    private val wanted = BoxGuard.Wanted(perSecond = 100, burst = 500, unanswered = 1000, boost = 255, hurry = true)
+
+    /** A box of [size] entries; unanswered calls stay two minutes; [answering] of the nodes answer on a calm line. */
+    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, val dht: Boolean = true) {
+        var now = 1_000_000L
+        var called = 0L
+        var peak = 0
+        var fullSeconds = 0
+        var down = false
+        var pace = BoxGuard.Pace(100, 0, 0)
+        private val entries = ArrayDeque<Pair<Long, Int>>()
+        private var seq = 0L
+        private val random = java.util.Random(7)
+
+        /** [peers]: how many are left to call. */
+        fun second(wanted: BoxGuard.Wanted, peers: Int = 1_000_000) {
+            now += 1000
+            while (entries.isNotEmpty() && now - entries.first().first >= 120_000) entries.removeFirst()
+            val calls = minOf(pace.perSecond, peers)
+            called += calls
+            entries.addLast(now to calls * 2)
+            val used = entries.sumOf { it.second }
+            peak = maxOf(peak, used)
+            val full = used >= size
+            if (full) { fullSeconds++; entries.removeLast(); entries.addLast(now to maxOf(0, calls * 2 - (used - size))) }
+            if (dht) repeat((guard.pingsWanted + 1) / 2) {
+                guard.pingSent(++seq, now)
+                if (!full && !down && random.nextDouble() < answering) guard.pingAnswered(seq)
+            }
+            pace = guard.step(now, called, 0, wanted)
+        }
+    }
+
+    @Test fun aSmallBoxIsReleasedAndItsLimitRemembered() {
+        val guard = BoxGuard()
+        val house = House(1_000, guard)
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(300) { house.second(wanted) }
+        println("OPT-16 : box de 1 000, première fois : pleine ${house.fullSeconds} s, plafond retenu ${guard.memory.ceiling}")
+        assertTrue(guard.memory.ceiling in BoxGuard.MIN_CEILING..1_000)
+        // the next start, on the same network, never fills it
+        val again = House(1_000, BoxGuard(guard.memory))
+        repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(300) { again.second(wanted) }
+        assertEquals(0, again.fullSeconds)
+    }
+
+    @Test fun withoutTheGuardTheSameBoxStaysFull() {
+        val house = House(1_000, BoxGuard())
+        repeat(300) { house.pace = BoxGuard.Pace(100, 0, 0); house.second(wanted); house.pace = BoxGuard.Pace(100, 0, 0) }
+        assertTrue("pleine ${house.fullSeconds} s", house.fullSeconds > 250)
+    }
+
+    @Test fun anOrdinaryBoxIsNeverFilled() {
+        val house = House(16_384, BoxGuard())
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(600) { house.second(wanted) }
+        assertEquals(0, house.fullSeconds)
+        assertTrue("au plus ${BoxGuard.MAX_CAP} : ${house.peak}", house.peak <= BoxGuard.MAX_CAP + 1000)
+    }
+
+    @Test fun aKnownNetworkStartsAtFullPace() {
+        val guard = BoxGuard()
+        val first = House(16_384, guard)
+        repeat(20) { first.second(wanted.copy(hurry = false), peers = 0) }
+        assertTrue("prudent au premier essai : ${first.pace}", first.pace.perSecond <= 200)
+        repeat(60) { first.second(wanted) }
+        assertTrue("déjà prouvé : ${guard.memory}", guard.memory.proven >= 4_000)
+        val again = House(16_384, BoxGuard(guard.memory))
+        repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
+        again.second(wanted)
+        assertEquals(500, again.pace.perSecond)
+        assertEquals(1000, again.pace.unanswered)
+    }
+
+    @Test fun anInternetCutIsNotBlamedOnTheBox() {
+        val guard = BoxGuard()
+        val house = House(100_000, guard)
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(30) { house.second(wanted) }
+        val known = guard.memory
+        house.down = true
+        repeat(20) { house.second(wanted) }
+        assertTrue(guard.saturated)
+        repeat(200) { house.second(wanted) }
+        assertFalse(guard.saturated)
+        assertEquals(0, guard.memory.ceiling)
+        assertTrue(guard.memory.proven >= known.proven)
+    }
+
+    @Test fun aCutWithFewCallsChangesNothing() {
+        val guard = BoxGuard()
+        val house = House(100_000, guard)
+        repeat(30) { house.second(wanted, peers = 0) }
+        house.down = true
+        repeat(30) { house.second(wanted, peers = 0) }
+        assertFalse(guard.saturated)
+        assertEquals(0, guard.memory.ceiling)
+    }
+
+    @Test fun withoutDhtTheOrdinaryPaceStaysAndTheFastOneIsBounded() {
+        val house = House(100_000, BoxGuard(), dht = false)
+        house.second(wanted)
+        assertTrue(house.pace.perSecond in 101..500)
+        repeat(30) { house.second(wanted) }
+        assertEquals(100, house.pace.perSecond)
+    }
+
+    @Test fun seedingAloneKeepsTheOrdinaryPace() {
+        val house = House(100_000, BoxGuard(BoxGuard.Memory(proven = 10_000)))
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        assertEquals(100, house.pace.perSecond)
+    }
+
+    @Test fun aCeilingUsedForLongWithoutASignGoesUp() {
+        val guard = BoxGuard(BoxGuard.Memory(ceiling = 1_000))
+        val house = House(100_000, guard)
+        repeat(1_500) { house.second(wanted) }
+        println("OPT-16 : plafond 1 000 devenu ${guard.memory.ceiling} en 25 min")
+        assertTrue(guard.memory.ceiling in 1_200..2_000)
+    }
+
+    @Test fun aNewSessionStartsItsCountAgain() {
+        val guard = BoxGuard()
+        guard.step(1_000, 5_000, 10, wanted)
+        guard.step(2_000, 5_100, 10, wanted)
+        assertEquals(210, guard.load)
+        guard.step(3_000, 20, 0, wanted)
+        assertEquals(0, guard.load)
+    }
+
+    @Test fun withoutTheProtectionNothingIsHeldBack() {
+        val house = House(1_000, BoxGuard())
+        repeat(20) { house.second(wanted.copy(protect = false)) }
+        assertEquals(BoxGuard.Pace(100, 1000, 255), house.pace)
+        assertFalse(house.guard.saturated)
+    }
+
+    @Test fun eachNetworkKeepsItsOwnBoxAndAnOldCeilingIsForgotten() {
+        val file = java.io.File.createTempFile("box", ".json").apply { delete(); deleteOnExit() }
+        var now = 1_000_000_000_000L
+        val store = BoxMemory(file) { now }
+        store.save("maison", BoxGuard.Memory(ceiling = 600))
+        store.save("travail", BoxGuard.Memory(proven = 5_000))
+        store.save(null, BoxGuard.Memory(proven = 9_000))
+        val read = BoxMemory(file) { now }
+        assertEquals(600, read.of("maison").ceiling)
+        assertEquals(5_000, read.of("travail").proven)
+        assertEquals(BoxGuard.Memory(), read.of("ailleurs"))
+        assertEquals(BoxGuard.Memory(), read.of(null))
+        assertFalse("aucun nom de réseau sur le disque", "maison" in file.readText())
+        now += 8 * 86_400_000L
+        assertEquals(listOf(0, 600), read.of("maison").let { listOf(it.ceiling, it.proven) })
+        file.writeText("{abîmé")
+        assertEquals(BoxGuard.Memory(), BoxMemory(file).of("maison"))
+    }
+}

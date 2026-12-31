@@ -15,6 +15,7 @@ internal fun BtSettings.underCpuLimit(o: CpuOverlay, capDown: Long, capUp: Long)
     fun cap(limit: Int, c: Long) = underCap(limit.toLong(), c).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     return copy(
         connectionsPerSecond = scaled(connectionsPerSecond, o.connectShare),
+        connectBurstPerSecond = scaled(connectBurstPerSecond, o.connectShare),
         // rechecks and hashing go on, on a single thread: a torrent being checked is never stopped (PF-I7)
         hashingThreads = if (o.hashingPaused) 1 else hashingThreads,
         downloadLimit = cap(downloadLimit, capDown),

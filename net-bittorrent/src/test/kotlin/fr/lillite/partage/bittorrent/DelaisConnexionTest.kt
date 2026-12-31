@@ -44,6 +44,28 @@ class DelaisConnexionTest {
         assertEquals(60, BtSettings.preset(BtProfile.MAX_SPEED).copy(peerConnectTimeout = 60).withFasterConnects().peerConnectTimeout)
     }
 
+    /** OPT-17: settings saved before get the fast start of their profile, once, and keep every value chosen by hand. */
+    @Test fun settingsSavedBeforeGetTheFastStartOfTheirProfile() {
+        for (rev in 0..1) for (p in BtProfile.entries) {
+            val preset = BtSettings.preset(p)
+            val old = preset.copy(connectBurstPerSecond = BtSettings().connectBurstPerSecond, unansweredPerTorrent = BtSettings().unansweredPerTorrent, connectRev = rev)
+            assertEquals("$p, révision $rev", preset, old.withFasterConnects())
+        }
+        val saved = BtSettings.preset(BtProfile.MAX_SPEED).copy(connectRev = 1)
+        val slow = saved.copy(connectionsPerSecond = 15).withFasterConnects()
+        assertEquals("un rythme baissé à la main reste", listOf(15, 15, 0), listOf(slow.connectionsPerSecond, slow.connectBurstPerSecond, slow.unansweredPerTorrent))
+        val chosen = saved.copy(peerConnectTimeout = 60, connectionsPerSecond = 900).withFasterConnects()
+        assertEquals(listOf(60, 900, 900), listOf(chosen.peerConnectTimeout, chosen.connectionsPerSecond, chosen.connectBurstPerSecond))
+        val later = saved.withFasterConnects().copy(connectBurstPerSecond = 3, protectBox = false)
+        assertEquals(later, later.withFasterConnects())
+    }
+
+    /** On mobile data the carrier gives few ports: no faster start, and the peers called count too. */
+    @Test fun mobileDataKeepsItsOwnPace() {
+        val mobile = BtSettings.preset(BtProfile.MAX_SPEED).withProfile(BtProfile.MOBILE_DATA)
+        assertEquals(listOf(100, 0), listOf(mobile.connectBurstPerSecond, mobile.unansweredPerTorrent))
+    }
+
     /** One byte in libtorrent: 256 gave no boost at all, 512 neither, 500 gave 244. */
     @Test fun theStartBoostNeverWrapsAround() {
         for ((set, sent) in listOf(0 to 0, 200 to 200, 255 to 255, 256 to 255, 500 to 255, 1000 to 255)) {
