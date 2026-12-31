@@ -5701,7 +5701,9 @@ class TorrentEngine(
     internal fun i2pHttpProxy(): java.net.Proxy? = when {
         settings.proxyType == ProxyType.I2P && settings.proxyHost.isNotBlank() ->
             java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(settings.proxyHost.trim(), BtSettings.I2P_HTTP_PROXY_PORT))
+
         settings.i2pBuiltIn -> java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", BtSettings.I2P_HTTP_PROXY_PORT))
+
         else -> null
     }
 

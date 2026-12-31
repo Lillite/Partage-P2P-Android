@@ -181,7 +181,10 @@ class MesuresReseauxTest {
             val lines = ArrayList<String>()
             val seeds = listOf("dht.biglybt.com", "dht6tunnel.biglybt.com").flatMap { h ->
                 runCatching { InetAddress.getAllByName(h).filterIsInstance<java.net.Inet4Address>().map { h to InetSocketAddress(it, 6881) } }
-                    .getOrElse { lines += "| $h | DNS | — | ${it.javaClass.simpleName} |"; emptyList() }
+                    .getOrElse {
+                        lines += "| $h | DNS | — | ${it.javaClass.simpleName} |"
+                        emptyList()
+                    }
             }
             for (network in listOf(VuzeWire.NETWORK_V4, NETWORK_BIGLYBT)) java.net.DatagramSocket(0).use { sock ->
                 val n = VuzeNode(sock, network)
@@ -242,6 +245,7 @@ class MesuresReseauxTest {
         )
 
         /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
+
         /** BiglyBT's own DHT (DHT.NW_BIGLYBT_MAIN) and its protocol (PROTOCOL_VERSION_BIGLYBT). */
         const val NETWORK_BIGLYBT = 4
         const val VERSION_BIGLYBT = 55
@@ -343,7 +347,10 @@ class MesuresReseauxTest {
         for (m in listOf(1.0, 5.0, 10.0, 20.0, minutes.toDouble()).distinct().filter { it <= minutes }) {
             val x = samples.firstOrNull { it.minute >= m - 0.01 } ?: samples.lastOrNull() ?: continue
             val c = x.catalogue
-            if (c == null) { appendLine("| ${"%.1f".format(x.minute)} | — | — | — | — | — | — | — | — | ${x.i2pDht} |"); continue }
+            if (c == null) {
+                appendLine("| ${"%.1f".format(x.minute)} | — | — | — | — | — | — | — | — | ${x.i2pDht} |")
+                continue
+            }
             appendLine("| ${"%.1f".format(x.minute)} | ${c.trackers} | ${c.trackerTorrents} | ${c.scraped} | ${c.heard} | ${c.asked} | ${c.got} | ${c.added} | ${c.indexed} | ${x.i2pDht} |")
         }
         appendLine()

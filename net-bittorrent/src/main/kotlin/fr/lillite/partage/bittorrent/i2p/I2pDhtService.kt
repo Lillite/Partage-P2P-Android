@@ -161,6 +161,7 @@ class I2pDhtService(
 
     @Volatile var dht: I2pDht? = null
         private set
+
     /** IP-3: info-hashes other I2P nodes ask or announce to ours (the engine gives them to the I2P catalogue). */
     @Volatile var onHeard: ((ByteArray) -> Unit)? = null
 

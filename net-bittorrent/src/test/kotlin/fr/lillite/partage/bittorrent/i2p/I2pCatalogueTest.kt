@@ -110,8 +110,12 @@ class I2pCatalogueTest {
         assertEquals(listOf("http://abc.b32.i2p/s", "http://abc.b32.i2p/scrape"), asked)
         // a long path is never retried, an answer other than « not found » neither
         asked.clear()
-        I2pCatalogue.openShortOrLong({ u -> asked += u; FullScrape.Reply(404, null) }, "http://t.i2p/scrape")
-        val viaProxy = I2pCatalogue.openShortOrLong({ u -> asked += u; FullScrape.Reply(403, null) }, "http://t.i2p/s")
+        fun answering(code: Int): (String) -> FullScrape.Reply = { u ->
+            asked += u
+            FullScrape.Reply(code, null)
+        }
+        I2pCatalogue.openShortOrLong(answering(404), "http://t.i2p/scrape")
+        val viaProxy = I2pCatalogue.openShortOrLong(answering(403), "http://t.i2p/s")
         assertEquals(listOf("http://t.i2p/scrape", "http://t.i2p/s"), asked)
         // an answer that may come from the I2P proxy is a failure (tried again), never a lasting refusal
         assertEquals(503, viaProxy.code)
@@ -131,7 +135,10 @@ class I2pCatalogueTest {
 
     @Test fun aRoundStopsWhenToldTo() {
         val asked = ArrayList<String>()
-        val c = catalogue { url -> asked += url; FullScrape.Reply(200, ByteArrayInputStream(fullScrape(Triple(1, 1, 0)))) }
+        val c = catalogue { url ->
+            asked += url
+            FullScrape.Reply(200, ByteArrayInputStream(fullScrape(Triple(1, 1, 0))))
+        }
         var left = 1
         c.scrapeRound(listOf("http://a.i2p/a", "http://b.i2p/a", "http://c.i2p/a")) { left-- > 0 }
         assertEquals(listOf("http://a.i2p/s"), asked)

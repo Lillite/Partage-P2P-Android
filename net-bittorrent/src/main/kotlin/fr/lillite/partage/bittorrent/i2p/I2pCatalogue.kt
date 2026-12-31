@@ -123,7 +123,10 @@ class I2pCatalogue(
         while (out.size < n) {
             val batch = synchronized(queue) {
                 val best = queue.entries.sortedByDescending { it.value }.take(n - out.size).map { it.key }
-                best.forEach { queue.remove(it); tried[it] = true }
+                for (h in best) {
+                    queue.remove(h)
+                    tried[h] = true
+                }
                 best
             }
             if (batch.isEmpty()) break
