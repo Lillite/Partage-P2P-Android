@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.Constants
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -40,7 +41,7 @@ class DebitEmuleTest {
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
         closers.forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     /** [diskBufferMb] 4 is the smallest setting: 21 buffers. */

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.DhtInitialData
 import org.dkf.jed2k.Utils
 import org.dkf.jed2k.kad.NodeEntry
@@ -38,7 +39,7 @@ class DemarrageAChaudTest {
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
         closers.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {

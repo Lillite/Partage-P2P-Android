@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -64,7 +65,7 @@ class FirstLastTest {
             }
             head to tail
         } finally {
-            seeder.close(); leecher.close(); root.deleteRecursively()
+            seeder.close(); leecher.close(); root.deleteTree()
         }
     }
 

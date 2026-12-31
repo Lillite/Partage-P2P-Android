@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +31,6 @@ class IdentityExportTest {
             val amule = javaClass.getResource("/amule-cryptkey.dat")!!.readText()
             eb.importIdentity("userhash=0123456789abcdef0123456789abcdef\ncryptkey=" + amule.lines().joinToString("") { it.trim() })
             assertEquals("0123456789abcdef0123456789abcdef", eb.userHashHex)
-        } finally { ea.close(); eb.close(); a.deleteRecursively(); b.deleteRecursively() }
+        } finally { ea.close(); eb.close(); a.deleteTree(); b.deleteTree() }
     }
 }

@@ -1,3 +1,5 @@
+import kotlin.io.path.deleteRecursively
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -231,10 +233,12 @@ abstract class DocsOrigines : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
+    // Erased without following any symbolic link (rule checked by verifier-suppressions.py).
+    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
     @TaskAction
     fun run() {
         val dir = outputDir.get().asFile.resolve("documentation")
-        dir.deleteRecursively()
+        runCatching { dir.toPath().deleteRecursively() }
         dir.mkdirs()
         sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
         families.files.forEach { f -> f.copyTo(dir.resolve("origines/${f.name}"), overwrite = true) }

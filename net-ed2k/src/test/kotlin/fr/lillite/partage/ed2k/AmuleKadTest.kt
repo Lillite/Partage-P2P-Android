@@ -4,6 +4,7 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -53,11 +54,11 @@ class AmuleKadTest {
         if (::root.isInitialized) {
             // aMule's logs of the last run, for diagnosis
             runCatching {
-                val keep = File(System.getProperty("java.io.tmpdir"), "amule-kad-last").apply { deleteRecursively(); mkdirs() }
+                val keep = File(System.getProperty("java.io.tmpdir"), "amule-kad-last").apply { deleteTree(); mkdirs() }
                 File(root, "amuled.log").copyTo(File(keep, "amuled.log"), true)
                 File(root, "amule/logfile").copyTo(File(keep, "logfile"), true)
             }
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

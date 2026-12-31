@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -51,10 +52,10 @@ class AmuleSxTest {
         }
         if (::root.isInitialized) {
             runCatching {
-                val keep = File(System.getProperty("java.io.tmpdir"), "amule-sx-last").apply { deleteRecursively(); mkdirs() }
+                val keep = File(System.getProperty("java.io.tmpdir"), "amule-sx-last").apply { deleteTree(); mkdirs() }
                 File(root, "amule/logfile").copyTo(File(keep, "logfile"), true)
             }
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

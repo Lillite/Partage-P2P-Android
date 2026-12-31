@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,7 +20,7 @@ class ReglagesAvantEcouteTest {
     private val root: File = Files.createTempDirectory("reglages-ecoute").toFile()
     private var engine: Ed2kEngine? = null
 
-    @After fun tearDown() { runCatching { engine?.close() }; root.deleteRecursively() }
+    @After fun tearDown() { runCatching { engine?.close() }; root.deleteTree() }
 
     private fun listening(port: Int) = runCatching {
         Socket().use { it.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 200) }

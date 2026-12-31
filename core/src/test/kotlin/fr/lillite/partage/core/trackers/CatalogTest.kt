@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.trackers
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -172,7 +173,7 @@ class CatalogTest {
         assertEquals("telephone", fromLists.origin)
         assertTrue(fromLists.usable.size >= 120)
         assertNotNull(fromLists.sources.firstOrNull { it.id == "ngosang-all" && it.ok })
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun sourcesAreAllHttpsAndUnique() {

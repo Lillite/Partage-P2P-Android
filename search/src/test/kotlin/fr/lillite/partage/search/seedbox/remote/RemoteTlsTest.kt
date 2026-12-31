@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.seedbox.remote
 
+import fr.lillite.partage.core.files.deleteTree
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
@@ -30,7 +31,7 @@ class RemoteTlsTest {
         assertEquals(p.inputStream.bufferedReader().readText(), 0, p.waitFor())
         val store = KeyStore.getInstance("PKCS12").apply { ks.inputStream().use { load(it, "motdepasse".toCharArray()) } }
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, "motdepasse".toCharArray()) }
-        dir.deleteRecursively()
+        dir.deleteTree()
         return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) } to store.getCertificate(alias) as X509Certificate
     }
 

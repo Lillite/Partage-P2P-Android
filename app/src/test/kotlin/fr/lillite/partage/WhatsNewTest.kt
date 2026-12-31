@@ -1,5 +1,6 @@
 package fr.lillite.partage
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -170,7 +171,7 @@ class WhatsNewTest {
             assertEquals(listOf("Base", "A", "B"), WhatsNew.parse(WhatsNew.assembled(dir)).map { it.title })
             assertEquals(listOf("Base EN", "A EN"), WhatsNew.parse(WhatsNew.assembled(dir, english = true)).map { it.title })
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

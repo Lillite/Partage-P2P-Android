@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -143,7 +144,7 @@ class SecurityTest {
             assertTrue(e.ipFilter.blockedCount.get() >= 1)
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

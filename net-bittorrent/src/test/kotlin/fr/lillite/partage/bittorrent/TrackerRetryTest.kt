@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,7 +50,7 @@ class TrackerRetryTest {
             println("BEP 31 : « $body » → prochaine annonce dans $next s ($hits requête(s))")
             next ?: throw AssertionError("le tracker n'a pas été interrogé")
         } finally {
-            engine.close(); server.stop(0); root.deleteRecursively()
+            engine.close(); server.stop(0); root.deleteTree()
         }
     }
 

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
@@ -23,6 +24,6 @@ class FriendsTogetherTest {
             other.join()
             assertEquals(listOf("premier", "deux"), c.friends.value.map { it.shown })
             assertEquals(listOf("premier", "deux"), open().friends.value.map { it.shown })
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 }

@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.player.PlayItems
 import fr.lillite.partage.player.PlayRequests
@@ -52,7 +53,7 @@ class LectureLongueTest {
     fun remettre() {
         instr.runOnMainSync { PlaybackService.current?.stop() }
         app.prefs.update { avant }
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun <T> main(read: () -> T): T {

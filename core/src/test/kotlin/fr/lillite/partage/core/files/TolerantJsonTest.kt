@@ -43,6 +43,6 @@ class TolerantJsonTest {
         assertEquals("a", read!!.first().id)
         json.decodeStored(ListSerializer(Item.serializer()), f.readText(), f) // the next start: not one more copy
         assertEquals(1, dir.listFiles()!!.count { it.name.startsWith("liste.json.illisible-") && it.readText() == f.readText() })
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

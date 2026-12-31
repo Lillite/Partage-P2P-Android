@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.NetGuard
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,7 +78,7 @@ class AdressesEtCoupureTest {
             } finally { e.close() }
         }
         assertTrue(!e.sessionOpen)
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun vp5HeldRequestsReachNoServer() {

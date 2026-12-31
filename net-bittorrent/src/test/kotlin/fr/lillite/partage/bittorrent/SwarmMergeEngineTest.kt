@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,7 +71,7 @@ class SwarmMergeEngineTest {
             assertTrue("faux voisin v2 essayé", e.mergeRefused().none { it.startsWith("$dId:") })
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

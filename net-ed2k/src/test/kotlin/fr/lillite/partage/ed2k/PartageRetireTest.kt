@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,7 +15,7 @@ import java.util.concurrent.TimeUnit
 class PartageRetireTest {
     private val root: File = Files.createTempDirectory("partage-retire").toFile()
 
-    @After fun tearDown() { root.deleteRecursively() }
+    @After fun tearDown() { root.deleteTree() }
 
     private fun waitFor(ok: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + 10_000
