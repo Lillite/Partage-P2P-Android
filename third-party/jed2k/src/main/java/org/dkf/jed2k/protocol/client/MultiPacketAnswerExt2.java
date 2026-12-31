@@ -65,7 +65,7 @@ public class MultiPacketAnswerExt2 implements Serializable, Dispatchable {
                 } else if (op == OP_FILESTATUS) {
                     FileStatusAnswer s = new FileStatusAnswer();
                     s.hash.assign(id.md4);
-                    s.bitfield.get(src);
+                    s.bitfield.getEd2k(src);
                     status = s;
                 } else if (op == OP_AICHFILEHASHANS) {
                     byte[] h = new byte[FileIdentifier.AICH_SIZE];

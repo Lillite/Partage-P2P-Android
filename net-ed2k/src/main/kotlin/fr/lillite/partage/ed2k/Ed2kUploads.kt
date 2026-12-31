@@ -353,11 +353,7 @@ class Ed2kUploads(
     private fun statusBody(c: PeerConnection, f: Served): ByteArray {
         tag(c).lastFile = f.hex
         val have = visibleParts(f, user(c))
-        if (have == null || have.all { it }) return buf(2) { putShort(0) }
-        val bits = ByteArray((have.size + 7) / 8)
-        have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
-        // the count is eMule's (size / part + 1), the bits cover the real parts
-        return buf(2 + bits.size) { putShort(partCount(f.size).toShort()).put(bits) }
+        return partStatus(f.size, have)
     }
 
     /** Intelligent Chunk Selection (eMule mods): the parts we have started, right after the status, as eMuleAI does; only for a file still downloading. */
@@ -603,16 +599,7 @@ class Ed2kUploads(
         w.file = f.hex
         f.entry?.let { e -> e.requests.incrementAndGet(); e.sessionRequests.incrementAndGet(); e.lastRequest = t / 1000 }
         val r = rank(w.user, t).coerceIn(1, 0xFFFF)
-        val have = f.have
-        val bits = if (have == null || have.all { it }) ByteArray(0) else ByteArray((have.size + 7) / 8).also { b ->
-            have.forEachIndexed { i, h -> if (h) b[i / 8] = (b[i / 8].toInt() or (1 shl (i % 8))).toByte() }
-        }
-        val body = if (w.udpVersion > 3) {
-            buf(2 + bits.size + 2) { putShort(if (bits.isEmpty()) 0 else have!!.size.toShort()); put(bits); putShort(r.toShort()) }
-        } else {
-            buf(2) { putShort(r.toShort()) }
-        }
-        udp.sendClientUdp(OP_REASKACK, body, from)
+        udp.sendClientUdp(OP_REASKACK, reaskAnswer(w.udpVersion, f.size, f.have, r), from)
     }
 
     override fun onRequestParts(c: PeerConnection, hash: Hash, begin: LongArray, end: LongArray) {
@@ -1196,6 +1183,23 @@ class Ed2kUploads(
         /** Blocks one client may have waiting: far more than any asks for, few enough to look through. */
         const val MAX_RANGES = 100
         const val SOTN_MIN_CLIENTS = 3
+
+        /**
+         * The parts we have ([have]) of a file of [size] bytes, as eMule reads them: its part count (0: complete;
+         * another count is refused), then the bits of the real parts.
+         */
+        internal fun partStatus(size: Long, have: BooleanArray?): ByteArray {
+            if (have == null || have.all { it }) return buf(2) { putShort(0) }
+            val bits = ByteArray((have.size + 7) / 8)
+            have.forEachIndexed { i, h -> if (h) bits[i / 8] = (bits[i / 8].toInt() or (1 shl (i % 8))).toByte() }
+            return buf(2 + bits.size) { putShort(partCount(size).toShort()).put(bits) }
+        }
+
+        /** OP_REASKACK for a client of UDP version [version]: our parts for the recent ones, then its [rank]. */
+        internal fun reaskAnswer(version: Int, size: Long, have: BooleanArray?, rank: Int): ByteArray {
+            val parts = if (version > 3) partStatus(size, have) else ByteArray(0)
+            return buf(parts.size + 2) { put(parts).putShort(rank.toShort()) }
+        }
 
         /** eMule's part count in a status: size / part + 1 (an empty last part when it divides). */
         fun partCount(size: Long): Int = (size / Ed2kHasher.PART_SIZE + 1).toInt()

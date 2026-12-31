@@ -11,12 +11,12 @@ public class FileStatusAnswer implements Serializable, Dispatchable {
 
     @Override
     public ByteBuffer get(ByteBuffer src) throws JED2KException {
-        return bitfield.get(hash.get(src));
+        return bitfield.getEd2k(hash.get(src));
     }
 
     @Override
     public ByteBuffer put(ByteBuffer dst) throws JED2KException {
-        return bitfield.put(hash.put(dst));
+        return bitfield.putEd2k(hash.put(dst), bitfield.size());
     }
 
     @Override

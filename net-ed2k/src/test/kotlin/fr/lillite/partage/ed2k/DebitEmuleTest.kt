@@ -134,6 +134,19 @@ class DebitEmuleTest {
         assertTrue("dernière réponse : ${known.lastSeen}", known.lastSeen in before - 2_000..System.currentTimeMillis())
     }
 
+    /** ED-92: a source with a part of the file is asked for that part only, and the others for theirs. */
+    @Test fun anIncompleteSourceIsAskedForWhatItHas() {
+        val f = ContenuFactice(2 * Ed2kHasher.PART_SIZE.toInt() + 3 * BLOCK)
+        val first = FausseSource(SOURCE, f, 1, Envoi(has = setOf(0))).also { closers += it }
+        val others = FausseSource(SOURCE, f, 2, Envoi(has = setOf(1, 2))).also { closers += it }
+        val e = engine(32)
+        add(e, f, listOf(first, others))
+        waitForTheFile(e, f, 60_000)
+        fun parts(s: FausseSource) = s.requested.map { it / Ed2kHasher.PART_SIZE.toInt() }.toSet()
+        assertEquals("première source", setOf(0), parts(first))
+        assertEquals("seconde source", setOf(1, 2), parts(others))
+    }
+
     @Test fun aFarSourceIsNotLeftIdle() {
         val f = ContenuFactice(32 * BLOCK)
         val s = source(f, 1, delayMs = 300, rate = 1 shl 20)
