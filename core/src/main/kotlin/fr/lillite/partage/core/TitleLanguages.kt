@@ -38,11 +38,14 @@ object TitleLanguages {
     /** The key of [t]'s language (OE-63). */
     fun of(t: LangTitle): String = key(t.lang, t.region)
 
+    /** IMDb's « XWW » (world), « XEU », « XAS »… are no country: no language. */
+    private fun regionKey(c: String): String = COUNTRY[c] ?: if (c.length == 3 && c.startsWith("x")) UNKNOWN else REGION + c
+
     /** The key of a code as a database wrote it; [region] when the code is a country. */
     fun key(code: String?, region: Boolean = false): String {
         val c = code?.trim()?.lowercase()?.replace('_', '-').orEmpty()
         if (c.isEmpty()) return UNKNOWN
-        if (region) return COUNTRY[c] ?: (REGION + c)
+        if (region) return regionKey(c)
         return when {
             c in ROMAJI_TAGS -> ROMAJI
 
@@ -91,18 +94,19 @@ object TitleLanguages {
 
     /** True when [key] is one of [wanted] (a language picks both of its scripts: « zh » takes « zh-hant »). */
     fun matches(key: String, wanted: Collection<String>): Boolean =
-        key in wanted || (key.startsWith("zh-") && "zh" in wanted)
+        key in wanted || (key.startsWith("zh-") && "zh" in wanted) || (key == "zh" && wanted.any { it.startsWith("zh-") })
 
     /**
      * The titles ticked when the user has not touched them: the chosen one (first) alone for an exact
-     * search (OE-56); otherwise up to [max] of the languages [wanted] (OE-49), the chosen one alone when
-     * none is in them (OE-48), or the first [max] when [wanted] is empty (as before).
+     * search (OE-56); otherwise the chosen one and up to [max] in all of the languages [wanted] (OE-49),
+     * the chosen one alone when none is in them (OE-48), or the first [max] when [wanted] is empty (as before).
      */
     fun defaultTitles(choices: List<TitleChoice>, exact: Boolean, max: Int, wanted: List<String>): List<String> {
         if (choices.isEmpty()) return emptyList()
         if (exact) return listOf(choices.first().text)
         if (wanted.isEmpty()) return choices.take(max).map { it.text }
-        return choices.filter { matches(it.lang, wanted) }.take(max).map { it.text }.ifEmpty { listOf(choices.first().text) }
+        // the chosen title stays: its language is often unknown (no other database gave the same text)
+        return (listOf(choices.first()) + choices.drop(1).filter { matches(it.lang, wanted) }).take(max).map { it.text }
     }
 }
 

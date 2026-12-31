@@ -15,12 +15,23 @@ class NameFilter(val text: String, val regex: Boolean = false) {
     /** Why the expression cannot be used (null when it can, or when it is not an expression). */
     val error: String? = if (!regex || text.isBlank()) null else runCatching { Regex(text) }.exceptionOrNull()?.let { it.message ?: "?" }
 
-    val active: Boolean get() = text.isNotBlank() && error == null
+    /** True once the expression has taken too long on a name: from then on it keeps every name. */
+    @Volatile
+    var tooSlow: Boolean = false
+        private set
+
+    /** Off for a blank text, a broken expression, or words with no letter or digit (« - » asks for nothing). */
+    val active: Boolean get() = text.isNotBlank() && error == null && (regex || ExactMatch.words(text).isNotEmpty())
 
     fun keeps(name: String): Boolean {
-        if (!active) return true
+        if (!active || tooSlow) return true
         val p = pattern ?: return ExactMatch.holds(name, text, fr.lillite.partage.core.ExactSearch(fr.lillite.partage.core.ExactMode.ALL_WORDS))
-        return runCatching { p.containsMatchIn(Deadline(name, System.nanoTime() + BUDGET_MS * 1_000_000)) }.getOrDefault(true)
+        // one name over the budget stops the expression for the whole list: never 20 ms times thousands of names
+        return runCatching { p.containsMatchIn(Deadline(name, System.nanoTime() + BUDGET_MS * 1_000_000)) }
+            .getOrElse {
+                tooSlow = true
+                true
+            }
     }
 
     /** The name, read by the expression, until the time is up (then the reading stops it). */

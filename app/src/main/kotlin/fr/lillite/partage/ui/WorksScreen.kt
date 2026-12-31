@@ -158,8 +158,7 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     fun goAll() {
         // untouched: the view model takes the same defaults, once the titles still coming in have arrived (3 s at most)
         val chosen = picked?.let { p -> choices.filter { it in p }.ifEmpty { listOf(w.title) } }
-        val langs = if (fileLangs) tickedLanguages(withLang, picked ?: defaults).toSet() else emptySet()
-        vm.searchFilesForAll(w, chosen, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0, fileLanguages = langs)
+        vm.searchFilesForAll(w, chosen, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0, filesInTitleLanguages = fileLangs)
         onFiles(); close()
     }
     val dismiss = { vm.stopWorkTitles(); close() }

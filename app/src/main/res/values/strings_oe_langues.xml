@@ -24,7 +24,6 @@
     <string name="oe_langue_toutes">Toutes</string>
     <string name="oe_langue_aucune">Aucune</string>
     <string name="oe_langue_vo">VO</string>
-    <string name="oe_langue_vo_aide">Langue originale de l’œuvre</string>
     <string name="oe_langue_inconnue">langue inconnue</string>
     <string name="oe_langue_romaji">romaji</string>
     <string name="oe_langue_transcription">transcription</string>

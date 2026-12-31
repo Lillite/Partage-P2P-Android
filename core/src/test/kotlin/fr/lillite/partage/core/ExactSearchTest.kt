@@ -150,6 +150,27 @@ class ExactSearchTest {
         val started = System.nanoTime()
         assertTrue(trap.keeps("a".repeat(40)))
         assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+        // the next names are not tried again: thousands of names never cost the budget each
+        assertTrue(trap.tooSlow)
+        val next = System.nanoTime()
+        repeat(5_000) { assertTrue(trap.keeps("a".repeat(40))) }
+        assertTrue((System.nanoTime() - next) / 1_000_000 < 500)
+    }
+
+    @Test
+    fun symbolsAloneAskForNothing() {
+        assertTrue(ExactMatch.holds("Tom.and.Jerry.1940", "&"))
+        assertTrue(ExactMatch.keeps("Tom.and.Jerry.1940", q("-")))
+        assertFalse(NameFilter("-").active)
+        assertTrue(ExactMatch.keeps("Tom.and.Jerry.1940", q("Tom & Jerry NOT trailer")))
+        assertFalse(ExactMatch.keeps("Tom.and.Jerry.trailer", q("Tom & Jerry NOT trailer")))
+    }
+
+    @Test
+    fun ligaturesCountAsTheirLetters() {
+        assertTrue(ExactMatch.holds("Coeur.Battant.2021.FRENCH", "Cœur battant"))
+        assertTrue(ExactMatch.holds("Strasse.2020", "Straße"))
+        assertFalse(ExactMatch.holds("Coeur.Battant.2021", "Cœur battant", ExactSearch(accents = true)))
     }
 }
 

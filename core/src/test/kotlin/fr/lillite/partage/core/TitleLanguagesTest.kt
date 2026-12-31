@@ -96,10 +96,19 @@ class TitleLanguagesTest {
         assertEquals(listOf("L'Attaque des Titans"), TitleLanguages.defaultTitles(c, true, 3, emptyList()))
         // as before when no language is set
         assertEquals(listOf("L'Attaque des Titans", "Attack on Titan"), TitleLanguages.defaultTitles(c, false, 2, emptyList()))
-        // OE-49: the languages of the setting
-        assertEquals(listOf("Attack on Titan", "進撃の巨人"), TitleLanguages.defaultTitles(c, false, 3, listOf("en", "ja")))
+        // OE-49: the chosen title, then the languages of the setting
+        assertEquals(listOf("L'Attaque des Titans", "Attack on Titan", "進撃の巨人"), TitleLanguages.defaultTitles(c, false, 3, listOf("en", "ja")))
+        assertEquals(listOf("L'Attaque des Titans", "進撃の巨人"), TitleLanguages.defaultTitles(c, false, 2, listOf("ja")))
         // OE-48: none in them, the chosen title alone
         assertEquals(listOf("L'Attaque des Titans"), TitleLanguages.defaultTitles(c, false, 3, listOf("ko")))
     }
+
+    @Test
+    fun chineseAndWorldRegions() {
+        assertTrue(TitleLanguages.matches("zh", listOf("zh-hans")))
+        assertTrue(TitleLanguages.matches("zh-hant", listOf("zh")))
+        assertEquals(TitleLanguages.UNKNOWN, TitleLanguages.key("XWW", region = true))
+    }
 }
+
 

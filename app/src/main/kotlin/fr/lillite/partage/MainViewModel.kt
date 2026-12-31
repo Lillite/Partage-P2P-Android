@@ -1291,7 +1291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
         _message.value = appText(R.string.zf_mvm_acces_enregistre, host)
-        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p) }
+        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p, work = it.work, fileLanguages = it.fileLanguages) }
     }
 
     fun forgetSiteAccess(host: String) = fr.lillite.partage.search.SiteAccess.forget(host)
@@ -1587,6 +1587,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         episode: Int = 0,
         exact: fr.lillite.partage.core.ExactSearch? = currentExact(forWork = true),
         fileLanguages: Set<String> = emptySet(),
+        filesInTitleLanguages: Boolean = false,
     ) {
         viewModelScope.launch {
             val titles = if (chosen != null) chosen else {
@@ -1599,10 +1600,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (season > 0) append(" S%02d".format(season))
                 if (season > 0 && episode > 0) append("E%02d".format(episode))
             }
+            // OE-51: the languages of the titles really searched (the defaults may change while the titles come in)
+            val langs = if (!filesInTitleLanguages) fileLanguages else {
+                val all = titleLanguages(work, _workTitles.value.takeIf { workTitlesFor == work })
+                fr.lillite.partage.ui.tickedLanguages(all, titles.toSet()).toSet()
+            }
             val main = titles.firstOrNull() ?: work.title
             search(
                 work.query(withEpisode(main), season, episode, titles.drop(1).map(::withEpisode)).copy(exact = exact), newTab = true,
-                work = work, fileLanguages = fileLanguages,
+                work = work, fileLanguages = langs,
             )
         }
     }

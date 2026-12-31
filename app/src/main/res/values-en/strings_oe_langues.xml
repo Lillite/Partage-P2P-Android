@@ -24,7 +24,6 @@
     <string name="oe_langue_toutes">All</string>
     <string name="oe_langue_aucune">None</string>
     <string name="oe_langue_vo">Original</string>
-    <string name="oe_langue_vo_aide">Original language of the work</string>
     <string name="oe_langue_inconnue">unknown language</string>
     <string name="oe_langue_romaji">romaji</string>
     <string name="oe_langue_transcription">transcription</string>

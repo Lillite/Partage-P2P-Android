@@ -51,7 +51,9 @@ import kotlinx.coroutines.withContext
 internal fun ExactChip(vm: MainViewModel, forWorks: Boolean = true) {
     val on by vm.exactOn.collectAsState()
     val settings by vm.settings.collectAsState()
-    val kind = ExactSearch.of(settings.exactKind) ?: ExactSearch()
+    val stored = ExactSearch.of(settings.exactKind) ?: ExactSearch()
+    // « same title » is for works: elsewhere the search runs as « exact phrase », and the menu says so
+    val kind = if (!forWorks && stored.mode == ExactMode.SAME_TITLE) stored.copy(mode = ExactMode.PHRASE) else stored
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilterChip(
@@ -130,7 +132,7 @@ internal fun both(a: ((MergedHit) -> Boolean)?, b: ((MergedHit) -> Boolean)?): (
 internal fun ExactHiddenLine(vm: MainViewModel, tab: MainViewModel.SearchTab, hits: List<MergedHit>) {
     val q = tab.query.takeIf { it.exact != null } ?: return
     // counted off the main thread: thousands of names may be checked
-    val hidden by produceState(0, tab.id, hits.size, q) { value = withContext(Dispatchers.Default) { ExactMatch.hidden(hits.map { it.title }, q) } }
+    val hidden by produceState(0, tab.id, hits, q) { value = withContext(Dispatchers.Default) { ExactMatch.hidden(hits.map { it.title }, q) } }
     if (hidden == 0 && tab.work == null) return
     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
         if (hidden > 0) {

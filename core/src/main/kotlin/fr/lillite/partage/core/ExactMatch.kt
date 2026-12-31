@@ -59,13 +59,23 @@ object ExactMatch {
      */
     fun words(s: String, o: ExactSearch = ExactSearch(), joinApostrophes: Boolean = false): List<String> {
         var t = if (joinApostrophes) APOSTROPHES.replace(s, "") else s
-        if (!o.accents) t = MARKS.replace(Normalizer.normalize(t, Normalizer.Form.NFD), "")
+        if (!o.accents) t = foldLigatures(MARKS.replace(Normalizer.normalize(t, Normalizer.Form.NFD), ""))
         if (!o.caseSensitive) t = t.lowercase()
         return t.split(SEPARATORS).filter { it.isNotEmpty() }
     }
 
-    /** True when [title] holds [phrase] as [o] asks: in a row, or every word in any order. */
+    /** « Cœur » is written « Coeur » in release names: the ligatures count as their letters when accents are left aside. */
+    private fun foldLigatures(t: String): String =
+        if (t.none { it in LIGATURES }) t else buildString { for (c in t) append(LIGATURES[c] ?: c.toString()) }
+
+    private val LIGATURES = mapOf('œ' to "oe", 'Œ' to "OE", 'æ' to "ae", 'Æ' to "AE", 'ß' to "ss")
+
+    /**
+     * True when [title] holds [phrase] as [o] asks: in a row, or every word in any order. A phrase with
+     * no letter or digit (« & », « - ») asks for nothing: it keeps every title.
+     */
     fun holds(title: String, phrase: String, o: ExactSearch = ExactSearch()): Boolean {
+        if (words(phrase, o).isEmpty() && words(phrase, o, true).isEmpty()) return true
         // apostrophes are kept, dropped or turned into points by the release makers: either way counts
         for (join in listOf(false, true)) {
             val want = words(phrase, o, join)
