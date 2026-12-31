@@ -53,6 +53,12 @@
     <string name="index_taille_choix">Index size</string>
     <string name="index_taille_auto">Automatic (5 million at most)</string>
     <string name="index_taille_millions">%1$d million</string>
-    <string name="index_taille_cout">About %1$s on disk. With today\'s free space, the index can keep %2$s torrents. A search slows down as it grows: about 0.2 s at 1 million, 0.5 s at 5 million, 2.8 s at 20 million, measured on a computer, slower on a phone.</string>
+    <string name="index_taille_cout">About %1$s on disk (estimate of 1,500 bytes per torrent). With today\'s free space, the index can keep %2$s torrents. A search slows down as it grows: about 0.2 s at 1 million, 0.5 s at 5 million, 2.8 s at 20 million, measured on a computer, slower on a phone.</string>
     <string name="index_taille_aide">Beyond 5 million, the index grows while free space allows, never taking the room an import has to leave.</string>
+    <string name="index_taille_reduire_titre">Shrink the index?</string>
+    <string name="index_taille_reduire_ok">Shrink</string>
+    <plurals name="index_taille_reduire">
+        <item quantity="one">The torrent seen longest ago will be removed from the index. Those of imported lists stay.</item>
+        <item quantity="other">The %1$s torrents seen longest ago will be removed from the index. Those of imported lists stay.</item>
+    </plurals>
 </resources>

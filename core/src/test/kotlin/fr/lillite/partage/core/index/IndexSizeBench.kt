@@ -9,6 +9,8 @@ import java.nio.file.Files
  * RS-109: the cost of a big index, in space and in search time (BANC_N torrents, run by hand:
  * BANC_N=20000000 gradle :core:test --tests '*IndexSizeBench*'). Measured on 31 Dec. 2026 on the
  * work machine: 1 million 462 Mo, search 0,17 s ; 5 millions 2,4 Go, 0,5 s ; 20 millions 9,6 Go, 2,8 s.
+ * Short synthetic names of one file, all written as one list: the space is below real torrents
+ * (names, paths), which is why the screen keeps the estimate of RS-99 (1 500 bytes a torrent).
  */
 class IndexSizeBench {
     private val words = listOf(

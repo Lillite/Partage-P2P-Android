@@ -87,8 +87,11 @@ class PartageApp : Application() {
         // RS-109: the size of the index the user chose, with the room imports leave
         prefs.settings.map { Triple(it.indexMaxTorrents, it.importMinFreeGb, it.importFreePercent) }.distinctUntilChanged().onEach { (max, gb, pct) ->
             val t = engines.torrent
-            t.dhtIndex.room = t.defaultImportSpace(gb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, pct.coerceIn(0, IMPORT_PERCENT_MAX))
-            t.dhtIndex.chosen = max.coerceAtLeast(0)
+            val wanted = max.coerceIn(0, INDEX_MAX_TORRENTS_MAX)
+            // published at once (the index is not opened for it: it reads this at its next look)
+            t.indexSize = if (wanted == 0) null else fr.lillite.partage.bittorrent.DhtIndex.SizeChoice(
+                wanted, t.defaultImportSpace(gb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, pct.coerceIn(0, IMPORT_PERCENT_MAX)),
+            )
         }.launchIn(io)
     }
 

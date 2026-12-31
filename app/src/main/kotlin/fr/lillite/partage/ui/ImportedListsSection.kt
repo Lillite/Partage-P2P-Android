@@ -20,7 +20,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,6 +39,9 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.index.ImportHistory
 import fr.lillite.partage.core.index.ListOrigin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -113,19 +118,50 @@ private fun ListRow(o: ListOrigin, enabled: Boolean, onRemove: () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun IndexSizeChoice(vm: MainViewModel, capacity: Int) {
+internal fun IndexSizeChoice(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
+    // a smaller size takes torrents away: asked first, with how many
+    var asked by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // read off the main thread: the index may be busy writing an import
+    val scope = rememberCoroutineScope()
     Text(stringResource(R.string.index_taille_choix), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         INDEX_SIZES.forEach { n ->
             val label = if (n == 0) stringResource(R.string.index_taille_auto) else stringResource(R.string.index_taille_millions, n / MILLION)
-            FilterChip(s.indexMaxTorrents == n, { vm.setIndexMaxTorrents(n) }, { Text(label) }, Modifier.testTag("index-taille-$n"))
+            FilterChip(s.indexMaxTorrents == n, {
+                scope.launch {
+                    val gone = withContext(Dispatchers.IO) { vm.indexSizeEffect(n).second }
+                    if (gone > 0) asked = n to gone else vm.setIndexMaxTorrents(n)
+                }
+            }, { Text(label) }, Modifier.testTag("index-taille-$n"))
         }
+    }
+    asked?.let { (n, gone) ->
+        AlertDialog(
+            onDismissRequest = { asked = null },
+            title = { Text(stringResource(R.string.index_taille_reduire_titre)) },
+            text = { Text(pluralStringResource(R.plurals.index_taille_reduire, gone, Format.count(gone.toLong()))) },
+            confirmButton = {
+                TextButton({
+                    vm.setIndexMaxTorrents(n)
+                    asked = null
+                }, Modifier.testTag("index-taille-confirmer")) { Text(stringResource(R.string.index_taille_reduire_ok)) }
+            },
+            dismissButton = { TextButton({ asked = null }) { Text(stringResource(android.R.string.cancel)) } },
+        )
     }
     val wanted = s.indexMaxTorrents
     if (wanted > 0) {
+        // what the size chosen gives now (not the screen's last reading)
+        val capacity by produceState<Int?>(null, wanted, s.importMinFreeGb, s.importFreePercent) {
+            value = withContext(Dispatchers.IO) { vm.indexSizeEffect(wanted).first }
+        }
         Text(
-            stringResource(R.string.index_taille_cout, Format.size(wanted.toLong() * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT), Format.count(capacity.toLong())),
+            stringResource(
+                R.string.index_taille_cout,
+                Format.size(wanted.toLong() * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT),
+                capacity?.let { Format.count(it.toLong()) } ?: "…",
+            ),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
         )
     }
