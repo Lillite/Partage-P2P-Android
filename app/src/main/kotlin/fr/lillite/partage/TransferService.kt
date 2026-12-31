@@ -364,10 +364,9 @@ class TransferService : LifecycleService() {
         private const val ACTION_ALT_RATES = "debits-alternatifs"
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
 
-        fun start(context: Context) {
-            if (Rescue.active(context)) return
+        /** False when it did not start: rescue page, or Android refused. */
+        fun start(context: Context): Boolean = !Rescue.active(context) &&
             allowed { ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java)) }
-        }
 
         /**
          * Android refuses some starts from the background (after an update, on a phone that restricts the
@@ -377,13 +376,16 @@ class TransferService : LifecycleService() {
             start()
             true
         } catch (e: IllegalStateException) {
-            fr.lillite.partage.core.Journal.w("Service", "Démarrage en arrière-plan refusé par Android : les réseaux démarreront à l'ouverture de l'appli", e)
+            fr.lillite.partage.core.Journal.w("Service", "Demande au service refusée par Android en arrière-plan", e)
             false
         }
 
         /** Même effet que « Tout arrêter » dans la notification (règles automatiques, arrêt quand tout est fini, LC-10 « quitter l'appli »). */
         fun stopAll(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP))
+            if (allowed { ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java).setAction(ACTION_STOP)) }) return
+            // refused by Android: the engines stop all the same
+            val app = context.applicationContext as PartageApp
+            app.io.launch { runCatching { app.engines.stop() } }
         }
     }
 }

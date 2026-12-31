@@ -357,10 +357,10 @@ class PannesAppliTest {
         assertFalse(TransferService.allowed { throw IllegalStateException("startForegroundService() not allowed") })
         assertTrue(TransferService.allowed { })
         val source = SourcesDuDepot.fichiers().first { it.name == "TransferService.kt" }.readText()
-        // every start of the service goes through it, but « Tout arrêter », asked from the screen
+        // every start of the service goes through it
         Regex("startForeground(Service)?\\(").findAll(source).forEach { m ->
             val before = source.substring(maxOf(0, m.range.first - 260), m.range.first)
-            assertTrue(before.takeLast(80), "allowed {" in before || "fun stopAll" in before)
+            assertTrue(before.takeLast(80), "allowed {" in before)
         }
     }
 }

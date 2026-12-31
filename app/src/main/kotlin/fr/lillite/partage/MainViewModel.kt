@@ -979,9 +979,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun ensureRunning() {
-        TransferService.start(app)
-    }
+    fun ensureRunning(): Boolean = TransferService.start(app)
 
     /** Called each time the app comes to the screen: starts the networks if the setting allows it. */
     fun startOnOpen() {
@@ -997,7 +995,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fr.lillite.partage.core.Journal.action("démarrer les réseaux (accueil)")
         // asked for by the user: a passage to another phone still waiting ends
         fr.lillite.partage.automation.Handovers.close(engines)
-        runCatching { ensureRunning() }
+        runCatching { check(ensureRunning()) { appText(R.string.zf_mvm_erreur) } }
             .onFailure { _message.value = appText(R.string.zf_mvm_impossible_demarrer_reseaux) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
     }
 
