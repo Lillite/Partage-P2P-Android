@@ -1342,8 +1342,10 @@ class Community(
     private fun sameClient(r: BrowseRequest, c: PeerConnection): Boolean {
         if (r.conn === c) return true
         if (r.userHash != null && c.remote().handshake && user(c) == r.userHash) return true
-        val ip = ipOf(c) ?: return false
-        return ip == r.ip.ifEmpty { r.host } && (c.remotePoint().port == r.port || (c.hasEndpoint() && c.getEndpoint().port == r.port))
+        // the address we dialled may be one [ipOf] does not vouch for: a client on this very device
+        val asked = r.ip.ifEmpty { r.host }
+        if (asked != ipOf(c) && asked != c.socketAddress()?.address?.hostAddress) return false
+        return c.remotePoint().port == r.port || (c.hasEndpoint() && c.getEndpoint().port == r.port)
     }
 
     /** Ends [r] with [why]: shown in the user's language, written to the journal in French (CF-62). */
