@@ -33,6 +33,7 @@ import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.media.NextUp
 import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
@@ -1186,15 +1187,23 @@ class TorrentEngine(
 
     // ---- Streaming ----
 
+    /** Where file [index] lies, its priority left as it is. */
+    private fun layout(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
+        val h = handle(id) ?: return null
+        val ti = h.torrentFile() ?: return null
+        val fs = ti.files()
+        if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
+        namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+    }
+
     /** Engine side of the stream server: file layout, pieces we have, urgent pieces. */
     val streamSource = object : StreamSource {
         override fun file(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
+            val f = layout(id, index) ?: return null
             val h = handle(id) ?: return null
-            val ti = h.torrentFile() ?: return null
-            val fs = ti.files()
-            if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
+            // a file left out is downloaded once a player really opens it
             if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
-            namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+            f
         }
 
         /**
@@ -1219,13 +1228,12 @@ class TorrentEngine(
 
         override fun want(id: String, first: Int, count: Int): Unit = synchronized(sessionLock) {
             val h = handle(id) ?: return
-            if (h.status().flags().and_(TorrentFlags.PAUSED).non_zero() && !errors.containsKey(id)) resume(id)
             val total = h.torrentFile()?.numPieces() ?: return
-            for (i in 0 until count) {
-                val p = first + i
-                if (p >= total) break
-                if (!h.havePiece(p)) h.setPieceDeadline(p, 300 + i * 150)
-            }
+            val missing = (0 until count).filter { first + it < total && !h.havePiece(first + it) }
+            // nothing to fetch: a paused torrent stays paused
+            if (missing.isEmpty()) return
+            if (h.status().flags().and_(TorrentFlags.PAUSED).non_zero() && !errors.containsKey(id)) resume(id)
+            for (i in missing) h.setPieceDeadline(first + i, 300 + i * 150)
         }
     }
 
@@ -1241,7 +1249,7 @@ class TorrentEngine(
 
     /** Address a video player can open to play file [index] while it downloads. */
     fun streamUrl(id: String, index: Int): String? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         val srv = streamServer ?: synchronized(this) { streamServer ?: StreamServer(streamSource).also { streamServer = it } }
         return srv.url(id, index, f.name)
     }
@@ -1258,18 +1266,29 @@ class TorrentEngine(
     /**
      * LG-32: asks for the parts that let file [index] start at once ([ask]; its start, its end, and
      * the place [resumeShare] it resumes at), behind the urgent pieces of the file playing. True when
-     * they are all there. A paused torrent, or a file the user left out, stays as it is.
+     * its first seconds can be read without asking the network for anything (the stream asks for
+     * what lies ahead of it too). A paused torrent, or a file the user left out, stays as it is.
      */
     fun prepareFile(id: String, index: Int, resumeShare: Double, ask: Boolean): Boolean = synchronized(sessionLock) {
         val h = handle(id) ?: return false
         val fs = h.torrentFile()?.files() ?: return false
         if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return false
         if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) return false
-        val missing = fr.lillite.partage.core.media.NextUp.pieces(fs.fileOffset(index), fs.fileSize(index), fs.pieceLength(), resumeShare).filterNot { h.havePiece(it) }
         if (ask && !h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) {
-            missing.forEachIndexed { i, p -> h.setPieceDeadline(p, 5_000 + i * 500) }
+            NextUp.pieces(fs.fileOffset(index), fs.fileSize(index), fs.pieceLength(), resumeShare).filterNot { h.havePiece(it) }
+                .forEachIndexed { i, p -> h.setPieceDeadline(p, 5_000 + i * 500) }
         }
-        return missing.isEmpty()
+        return NextUp.toLoad(fs.fileOffset(index), fs.fileSize(index), fs.pieceLength()).all { h.havePiece(it) }
+    }
+
+    /** LG-32: what [prepareFile] asked for file [index] is no longer urgent: the file playing needs the network. */
+    fun unprepareFile(id: String, index: Int): Unit = synchronized(sessionLock) {
+        val h = handle(id) ?: return
+        val fs = h.torrentFile()?.files() ?: return
+        if (index !in 0 until fs.numFiles()) return
+        val first = (fs.fileOffset(index) / fs.pieceLength()).toInt()
+        val last = ((fs.fileOffset(index) + maxOf(fs.fileSize(index), 1) - 1) / fs.pieceLength()).toInt()
+        for (p in first..last) if (!h.havePiece(p)) h.resetPieceDeadline(p)
     }
 
     // ---- Torrent creation ----

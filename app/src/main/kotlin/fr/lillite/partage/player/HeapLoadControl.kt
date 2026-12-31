@@ -29,14 +29,21 @@ internal class HeapLoadControl(
     blocks, minBufferMs, minBufferMs, maxBufferMs, maxBufferMs, startMs, startMs, rebufferMs, rebufferMs,
     PlayerMemory.cap(maxHeap).toInt(), false, false, 0, false,
 ) {
-    /** LG-31: the next file is being prepared: the current one leaves it a share, once well ahead itself. */
-    @Volatile var preparing = false
+    /**
+     * LG-31: the media id of the one file that may load ahead (null: none): the current one leaves it
+     * a share, once well ahead itself. Media3 offers whatever follows the file being *loaded*: at the
+     * end of an episode that is the one after the next, whose parts nobody has checked.
+     */
+    @Volatile var allowed: String? = null
+
+    private val period = Timeline.Period()
+    private val window = Timeline.Window()
 
     /** How far ahead the current file was at its last check (playback thread). */
     private var aheadUs = 0L
 
     /** LG-33: the memory lets a second file in (main thread). */
-    fun roomForNext(): Boolean = NextUp.roomy(budget().toLong(), preparing)
+    fun roomForNext(): Boolean = NextUp.roomy(budget().toLong(), allowed != null)
 
     private fun budget(): Int = PlayerMemory.budget(
         held = blocks.totalBytesAllocated.toLong() + blocks.unusedBytesAllocated,
@@ -53,13 +60,15 @@ internal class HeapLoadControl(
         blocks.trim()
         // under half a second ahead playback would stop: only Media3's own limit holds then
         aheadUs = parameters.bufferedDurationUs
-        val mine = if (preparing && aheadUs >= LEAD_US) budget - NextUp.share(budget.toLong()).toInt() else budget
+        val mine = if (allowed != null && aheadUs >= LEAD_US) budget - NextUp.share(budget.toLong()).toInt() else budget
         return asked && (parameters.bufferedDurationUs < LOW_US || blocks.totalBytesAllocated < mine)
     }
 
     /** LG-31: the next file loads only behind a current one well ahead, and inside the same budget. */
     override fun shouldContinuePreloading(playerId: PlayerId, timeline: Timeline, mediaPeriodId: MediaPeriodId, bufferedDurationUs: Long): Boolean =
-        preparing && aheadUs >= LEAD_US && blocks.totalBytesAllocated < budget()
+        allowed != null && allowed == mediaId(timeline, mediaPeriodId) && aheadUs >= LEAD_US && blocks.totalBytesAllocated < budget()
+
+    private fun mediaId(t: Timeline, id: MediaPeriodId): String = t.getWindow(t.getPeriodByUid(id.periodUid, period).windowIndex, window).mediaItem.mediaId
 
     /** A buffer as full as the memory allows starts, even short of the seconds wanted: more will not come. */
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =

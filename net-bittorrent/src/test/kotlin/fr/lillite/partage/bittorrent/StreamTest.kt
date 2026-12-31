@@ -103,6 +103,8 @@ class StreamTest {
             val left = leecher.detail(id)!!.files.first { it.path.endsWith("e3.mkv") }.index
             leecher.setFilePriorities(id, leecher.filePriorities(id).mapIndexed { i, p -> if (i == left) FilePriority.SKIP else p })
             assertFalse("nothing there yet", leecher.prepareFile(id, next, 0.0, ask = true))
+            // LG-32: the address of a file left out does not put it back in the download
+            assertTrue(leecher.streamUrl(id, left) != null)
             assertFalse("a file left out", leecher.prepareFile(id, left, 0.0, ask = true))
             assertEquals(FilePriority.SKIP, leecher.filePriorities(id)[left])
             leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
@@ -111,10 +113,19 @@ class StreamTest {
             leecher.resume(id)
             leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
             leecher.prepareFile(id, next, 0.0, ask = true)
-            waitFor(60) { leecher.prepareFile(id, next, 0.0, ask = false) }
+            // twenty slices of 1 MiB: the first 8 and the last 2
+            waitFor(60) { leecher.fileAvailability(id, next, 20)!!.let { a -> (0..7).all { a[it] } && a[18] && a[19] } }
             // its 10 MiB came before the 30 others: picked by chance, they would only be complete at the very end
             val done = leecher.detail(id)!!.files.filter { it.index != left }.sumOf { (it.progress * it.size).toLong() }
             assertTrue("${done shr 20} MiB of 40 there when the next episode was ready", done < 30L shl 20)
+            // all there, paused again: read through the stream, it stays paused
+            waitFor(60) { leecher.prepareFile(id, next, 0.0, ask = false) }
+            leecher.pause(id)
+            waitFor(20) { leecher.transfers.value.first { it.id == id }.state == TransferState.PAUSED }
+            val c = URI(leecher.streamUrl(id, next)!!).toURL().openConnection() as HttpURLConnection
+            assertArrayEquals(File(season, "e2.mkv").readBytes(), c.inputStream.readBytes())
+            Thread.sleep(1_500)
+            assertEquals(TransferState.PAUSED, leecher.transfers.value.first { it.id == id }.state)
         } finally {
             seeder.close(); leecher.close()
         }

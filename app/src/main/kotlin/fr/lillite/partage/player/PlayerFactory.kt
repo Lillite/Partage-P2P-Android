@@ -71,11 +71,11 @@ object PlayerFactory {
     /** LG-33: the memory lets [player] hold the start of the next file too. */
     fun roomForNext(player: ExoPlayer): Boolean = parts[player]?.load?.roomForNext() == true
 
-    /** LG-31: loads the start of the next file ([on]), or gives its memory back. */
-    fun prepareNext(player: ExoPlayer, on: Boolean) {
+    /** LG-31: loads the start of the next file ([key]), or gives its memory back (null). */
+    fun prepareNext(player: ExoPlayer, key: String?) {
         val load = parts[player]?.load ?: return
-        load.preparing = on
-        player.preloadConfiguration = if (on) ExoPlayer.PreloadConfiguration(NextUp.LOAD_MS * 1_000) else ExoPlayer.PreloadConfiguration.DEFAULT
+        load.allowed = key
+        player.preloadConfiguration = if (key != null) ExoPlayer.PreloadConfiguration(NextUp.LOAD_MS * 1_000) else ExoPlayer.PreloadConfiguration.DEFAULT
     }
 
     /** LG-18: the decoders [player] is using now (MediaCodec names, « ffmpeg… », « libdav1d »). */

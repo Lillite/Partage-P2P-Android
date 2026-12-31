@@ -28,12 +28,17 @@ object Scrub {
     /**
      * LG-28: the picture at [targetMs] can be shown without asking the network for anything:
      * a finished file always; a file still downloading ([stream]) when its slice and the one before
-     * (where the key picture may be) are there. Slices not read yet count as missing.
+     * (where the key picture may be) are there, with what the local stream asks for ahead of each
+     * read ([STREAM_AHEAD]). Slices not read yet count as missing.
      */
-    fun ready(stream: Boolean, slices: BooleanArray, targetMs: Long, durationMs: Long): Boolean {
+    fun ready(stream: Boolean, slices: BooleanArray, targetMs: Long, durationMs: Long, sizeBytes: Long): Boolean {
         if (!stream) return true
-        if (slices.isEmpty() || durationMs <= 0) return false
-        val before = targetMs - durationMs / slices.size
-        return Availability.at(slices, targetMs, durationMs) && Availability.at(slices, before, durationMs)
+        if (slices.isEmpty() || durationMs <= 0 || sizeBytes <= 0) return false
+        val at = (targetMs.coerceIn(0, durationMs) * slices.size / durationMs).toInt().coerceAtMost(slices.size - 1)
+        val ahead = (STREAM_AHEAD * slices.size / sizeBytes).toInt().coerceAtMost(slices.size) + 1
+        return (maxOf(0, at - 1)..minOf(slices.size - 1, at + ahead)).all { slices[it] }
     }
+
+    /** What the local stream asks of the torrent ahead of each read (StreamServer). */
+    private const val STREAM_AHEAD = 32L * 1024 * 1024
 }

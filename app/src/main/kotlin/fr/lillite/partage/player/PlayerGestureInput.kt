@@ -146,7 +146,7 @@ private fun slideTo(sl: Slide, player: ExoPlayer, scrub: Scrubber, o: Overlay, a
 
 /** LG-26 to LG-28: shows the picture at [target] when it is there, and says the time, the gap and what is missing. */
 internal fun aim(scrub: Scrubber, o: Overlay, context: Context, target: Long, from: Long): String {
-    val there = scrub.moveTo(target, o.stream, o.slices)
+    val there = scrub.moveTo(target, o.stream, o.slices, o.size)
     val time = PlayerGestures.clock(target) + "  (" + PlayerGestures.delta(target - from) + ")"
     return if (there) time else time + "\n" + context.getString(R.string.lecteur_partie_absente)
 }

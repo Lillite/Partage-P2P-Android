@@ -38,26 +38,33 @@ class PlayerComfortTest {
     }
 
     @Test fun onlyThePartsAlreadyThereAreShown() {
-        val half = BooleanArray(10) { it < 5 }
-        assertTrue(Scrub.ready(stream = true, slices = half, targetMs = hour / 4, durationMs = hour))
-        assertFalse(Scrub.ready(stream = true, slices = half, targetMs = hour / 2, durationMs = hour))
-        // its slice is there, the one before (where the key picture may be) is not
-        assertFalse(Scrub.ready(stream = true, slices = BooleanArray(10) { it != 2 }, targetMs = hour * 35 / 100, durationMs = hour))
+        fun ready(slices: BooleanArray, share: Int, size: Long = 6_400 * MIB, stream: Boolean = true) =
+            Scrub.ready(stream, slices, hour * share / 100, hour, size)
+        // 100 slices of 64 MiB: the stream's 32 MiB ahead hold in the next one
+        val half = BooleanArray(100) { it < 50 }
+        assertTrue(ready(half, 25))
+        assertTrue(ready(half, 48))
+        assertFalse("the stream would ask for what follows", ready(half, 49))
+        assertFalse(ready(half, 50))
+        assertFalse("the key picture may be before", ready(BooleanArray(100) { it != 34 }, 35))
+        // slices of 16 MiB: two more ahead
+        assertFalse(ready(half, 47, size = 1_600 * MIB))
+        assertTrue(ready(half, 46, size = 1_600 * MIB))
+        assertTrue("the end", ready(BooleanArray(100) { it > 90 }, 100))
         // not read yet: nothing is asked of the network
-        assertFalse(Scrub.ready(stream = true, slices = BooleanArray(0), targetMs = 0, durationMs = hour))
-        assertTrue("a finished file", Scrub.ready(stream = false, slices = BooleanArray(0), targetMs = 0, durationMs = hour))
+        assertFalse(ready(BooleanArray(0), 0))
+        assertTrue("a finished file", ready(BooleanArray(0), 0, stream = false))
     }
 
     // ---- LG-31 to LG-33 ----
 
     @Test fun theNextFileWaitsForMemory() {
-        val mib = 1024L * 1024
-        assertFalse(NextUp.roomy(39 * mib, on = false))
-        assertTrue(NextUp.roomy(40 * mib, on = false))
-        assertTrue("kept", NextUp.roomy(28 * mib, on = true))
-        assertFalse("given back", NextUp.roomy(27 * mib, on = true))
-        assertEquals(16 * mib, NextUp.share(64 * mib))
-        assertEquals(7 * mib, NextUp.share(28 * mib))
+        assertFalse(NextUp.roomy(39 * MIB, on = false))
+        assertTrue(NextUp.roomy(40 * MIB, on = false))
+        assertTrue("kept", NextUp.roomy(28 * MIB, on = true))
+        assertFalse("given back", NextUp.roomy(27 * MIB, on = true))
+        assertEquals(16 * MIB, NextUp.share(64 * MIB))
+        assertEquals(7 * MIB, NextUp.share(28 * MIB))
     }
 
     @Test fun theNextFileWaitsForTheCurrentOne() {
@@ -71,13 +78,18 @@ class PlayerComfortTest {
     }
 
     @Test fun theNextFileAsksForItsStartItsEndAndWhereItResumes() {
-        val mib = 1024L * 1024
         // a file of 1000 MiB beginning 10 MiB into a torrent of 4 MiB pieces
-        val p = NextUp.pieces(10 * mib, 1_000 * mib, (4 * mib).toInt())
+        val p = NextUp.pieces(10 * MIB, 1_000 * MIB, (4 * MIB).toInt())
         assertEquals(listOf(2, 3, 4, 252), p)
-        assertEquals(listOf(127, 128, 129), NextUp.pieces(10 * mib, 1_000 * mib, (4 * mib).toInt(), 0.5) - p.toSet())
+        assertEquals(listOf(127, 128, 129), NextUp.pieces(10 * MIB, 1_000 * MIB, (4 * MIB).toInt(), 0.5) - p.toSet())
         assertEquals("a small file, each piece once", listOf(0), NextUp.pieces(0, 1_000, 16_384, 0.5))
         assertEquals(emptyList<Int>(), NextUp.pieces(0, 0, 16_384))
+    }
+
+    @Test fun theNextFileIsLoadedOnlyWhenNothingIsLeftToAsk() {
+        // 48 MiB from the start and the last 2, in pieces of 4 MiB
+        assertEquals((0..11) + 249, NextUp.toLoad(0, 1_000 * MIB, (4 * MIB).toInt()))
+        assertEquals(listOf(0, 1), NextUp.toLoad(0, 5 * MIB, (4 * MIB).toInt()))
     }
 
     // ---- LG-35 ----
@@ -170,5 +182,6 @@ class PlayerComfortTest {
 
     private companion object {
         const val RATE = 48_000
+        const val MIB = 1024L * 1024
     }
 }

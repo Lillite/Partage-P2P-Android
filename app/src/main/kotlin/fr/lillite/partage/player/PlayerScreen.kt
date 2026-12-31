@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -108,6 +109,7 @@ internal class Overlay {
 
     /** LG-28: the file still comes through the local stream. */
     var stream by mutableStateOf(false)
+    var size by mutableLongStateOf(-1L)
 
     /** LG-15: the list of TVs is open. */
     var tv by mutableStateOf(false)
@@ -151,7 +153,8 @@ internal fun PlayerScreen(
         }
         val state = rememberPlayerState(player)
         var aspect by remember { mutableStateOf(settings.aspect) }
-        val scrub = remember(player) { Scrubber(player) }
+        val context = LocalContext.current
+        val scrub = remember(player) { Scrubber(player) { PlayerSaver.saveNow(context) } }
         DisposableEffect(scrub) { onDispose { scrub.cancel() } }
         Picture(player, settings, aspect, o.zoom, scrub.active)
         if (inPip) return@Box
@@ -432,6 +435,7 @@ private fun Slices(item: PlayItem?, o: Overlay, scrubbing: Boolean) {
     LaunchedEffect(item?.key, item?.uri) {
         o.slices = BooleanArray(0)
         o.stream = item?.downloading == true
+        o.size = item?.sizeBytes ?: -1
     }
     val looked = o.controls || scrubbing
     LaunchedEffect(item?.key, looked) {
@@ -451,6 +455,8 @@ private fun Progress(state: PlayerState, s: PlayerSettings, o: Overlay, scrub: S
     val context = LocalContext.current
     val slices = o.slices
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // the bar gone under the finger (picture in picture): never stay in scrubbing mode
+    DisposableEffect(scrub) { onDispose { if (dragging != null) scrub.cancel() } }
     val d = state.duration.coerceAtLeast(1)
     Column {
         if (slices.isNotEmpty()) {

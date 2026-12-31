@@ -17,7 +17,7 @@ import fr.lillite.partage.core.media.Scrub
  * Main thread.
  */
 @OptIn(UnstableApi::class)
-internal class Scrubber(private val player: ExoPlayer) {
+internal class Scrubber(private val player: ExoPlayer, private val keepPlace: () -> Unit = {}) {
     /** The finger is down: the controls and the time stay on screen. */
     var active by mutableStateOf(false)
         private set
@@ -39,6 +39,8 @@ internal class Scrubber(private val player: ExoPlayer) {
         picture = wanted && player.videoSize.width > 0 && player.duration > 0 && player.isCurrentMediaItemSeekable &&
             player.playbackState != Player.STATE_IDLE
         if (!picture) return
+        // LG-5: the place to resume at is the one before the gesture, not one the finger only passes
+        keepPlace()
         exact = player.seekParameters
         val t = Scrub.tolerance(spanMs) * US_PER_MS
         player.setSeekParameters(SeekParameters(t, t))
@@ -46,17 +48,18 @@ internal class Scrubber(private val player: ExoPlayer) {
     }
 
     /**
-     * The finger is on [targetMs]. Returns false when the part of the file is not there yet: the
+     * The finger is on [targetMs]. Returns false when the part of the file is known to be missing: the
      * picture stays, and nothing is asked of the network before the finger lifts.
      */
-    fun moveTo(targetMs: Long, stream: Boolean, slices: BooleanArray): Boolean {
-        val there = Scrub.ready(stream, slices, targetMs, player.duration)
+    fun moveTo(targetMs: Long, stream: Boolean, slices: BooleanArray, sizeBytes: Long): Boolean {
+        val there = Scrub.ready(stream, slices, targetMs, player.duration, sizeBytes)
         val at = Scrub.shown(targetMs, player.duration)
         if (picture && there && Scrub.moved(shown, at)) {
             shown = at
             player.seekTo(at)
         }
-        return there
+        // not known yet, or no duration: the time alone is said, as before
+        return there || slices.isEmpty() || player.duration <= 0
     }
 
     /** The finger lifts on [targetMs]: playback goes on from there, exactly. */

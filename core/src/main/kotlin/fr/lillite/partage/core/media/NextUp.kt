@@ -15,6 +15,9 @@ object NextUp {
     private const val TAIL = 2 * MIB
     private const val AT_RESUME = 8 * MIB
 
+    /** Read in memory, plus the 32 MiB the local stream asks for ahead of each read. */
+    private const val HEAD_TO_LOAD = 48 * MIB
+
     /** Memory the player must be allowed ([PlayerMemory.budget]) to start preparing, and to keep what is prepared. */
     private const val ROOM_TO_START = 40 * MIB
     private const val ROOM_TO_KEEP = 28 * MIB
@@ -40,12 +43,20 @@ object NextUp {
      */
     fun pieces(offset: Long, size: Long, pieceLength: Int, resumeShare: Double = 0.0): List<Int> {
         if (size <= 0 || pieceLength <= 0) return emptyList()
-        fun span(from: Long, length: Long): IntRange {
-            val a = from.coerceIn(0, size - 1)
-            val b = (a + length - 1).coerceIn(a, size - 1)
-            return ((offset + a) / pieceLength).toInt()..((offset + b) / pieceLength).toInt()
-        }
-        val resume = if (resumeShare > 0) span((size * resumeShare.coerceAtMost(1.0)).toLong(), AT_RESUME) else IntRange.EMPTY
-        return (span(0, HEAD) + span(size - TAIL, TAIL) + resume).distinct()
+        val resume = if (resumeShare > 0) span(offset, size, pieceLength, (size * resumeShare.coerceAtMost(1.0)).toLong(), AT_RESUME) else IntRange.EMPTY
+        return (span(offset, size, pieceLength, 0, HEAD) + span(offset, size, pieceLength, size - TAIL, TAIL) + resume).distinct()
+    }
+
+    /** LG-31: the pieces that must be there before the start of a file still downloading is loaded in memory. */
+    fun toLoad(offset: Long, size: Long, pieceLength: Int): List<Int> {
+        if (size <= 0 || pieceLength <= 0) return emptyList()
+        return (span(offset, size, pieceLength, 0, HEAD_TO_LOAD) + span(offset, size, pieceLength, size - TAIL, TAIL)).distinct()
+    }
+
+    /** The pieces holding [length] bytes of a file from its byte [from]. */
+    private fun span(offset: Long, size: Long, pieceLength: Int, from: Long, length: Long): IntRange {
+        val a = from.coerceIn(0, size - 1)
+        val b = (a + length - 1).coerceIn(a, size - 1)
+        return ((offset + a) / pieceLength).toInt()..((offset + b) / pieceLength).toInt()
     }
 }

@@ -20,6 +20,17 @@ import kotlinx.coroutines.withContext
 internal class NextAhead(private val app: PartageApp) {
     private var asked: String? = null
     private var askedAt = 0L
+    private var askedTorrent: Pair<String, Int>? = null
+    private var last: Answer? = null
+
+    /** What the torrent said, kept a while: reading every part of a file each few seconds costs battery. */
+    private class Answer(val current: String?, val next: String, val position: Long, val at: Long, val ready: Boolean) {
+        /** Recent, and no jump in the file since: a jump may need the network at once. */
+        fun holds(now: Long, time: Long, speed: Float): Boolean {
+            val since = time - at
+            return since < KEEP_MS && now - position in -PAUSE_SLACK_MS..(since * speed).toLong() + JUMP_MS
+        }
+    }
 
     /** Looks at [p] now and prepares, or gives back what was prepared. Main thread. */
     suspend fun look(p: ExoPlayer, s: PlayerSettings) {
@@ -31,7 +42,7 @@ internal class NextAhead(private val app: PartageApp) {
         val ready = next != null && ready(p, next, s)
         // the player may have moved on, or been replaced, while the torrent answered
         if (PlaybackService.current !== p || p.currentMediaItem?.mediaId != current) return
-        PlayerFactory.prepareNext(p, roomy && ready)
+        PlayerFactory.prepareNext(p, next?.key?.takeIf { roomy && ready })
     }
 
     private fun next(p: ExoPlayer, s: PlayerSettings): PlayItem? {
@@ -49,17 +60,28 @@ internal class NextAhead(private val app: PartageApp) {
         val position = p.currentPosition
         val duration = p.duration
         val time = android.os.SystemClock.elapsedRealtime()
+        last?.takeIf { it.current == now?.key && it.next == next.key && it.holds(position, time, p.playbackParameters.speed) }?.let { return it.ready }
         // the deadlines given once are left to run: giving them again would push them back
         val ask = asked != next.key || time - askedAt > ASK_AGAIN_MS
         val answer = withContext(Dispatchers.IO) {
-            runCatching { if (spare(now, position, duration)) app.engines.torrent.prepareFile(id, next.fileIndex, resumeShare(next, s), ask) else null }.getOrNull()
+            runCatching { if (!spare(now, position, duration)) giveUp(now) else app.engines.torrent.prepareFile(id, next.fileIndex, resumeShare(next, s), ask) }.getOrNull()
         }
         // null: nothing was asked, the current file still needs the network
         if (ask && answer != null) {
             asked = next.key
             askedAt = time
+            askedTorrent = id to next.fileIndex
         }
+        last = Answer(now?.key, next.key, position, time, answer == true)
         return answer == true
+    }
+
+    /** The current file needs the network again (a jump into a missing part): what was asked for the next one no longer goes first. */
+    private fun giveUp(now: PlayItem?): Boolean? {
+        askedTorrent?.takeIf { it.second != now?.fileIndex || it.first != now.torrentId }?.let { app.engines.torrent.unprepareFile(it.first, it.second) }
+        askedTorrent = null
+        asked = null
+        return null
     }
 
     /** LG-32: [now] is all there, or far enough ahead. Not on the main thread. */
@@ -77,5 +99,8 @@ internal class NextAhead(private val app: PartageApp) {
 
     private companion object {
         const val ASK_AGAIN_MS = 60_000L
+        const val KEEP_MS = 15_000L
+        const val JUMP_MS = 5_000L
+        const val PAUSE_SLACK_MS = 500L
     }
 }

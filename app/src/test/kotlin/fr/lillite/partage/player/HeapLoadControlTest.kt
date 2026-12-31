@@ -62,19 +62,30 @@ class HeapLoadControlTest {
         assertEquals(PlayerMemory.FLOOR, blocks.unusedBytesAllocated.toLong())
     }
 
-    private fun mayPrepare() = control.shouldContinuePreloading(PlayerId.UNSET, film, MediaPeriodId(film.getUidOfPeriod(0)), 0)
+    private fun mayPrepare(id: String = "suivant"): Boolean {
+        val t = SinglePeriodTimeline(C.TIME_UNSET, true, false, false, null, MediaItem.Builder().setMediaId(id).build())
+        return control.shouldContinuePreloading(PlayerId.UNSET, t, MediaPeriodId(t.getUidOfPeriod(0)), 0)
+    }
+
+    @Test fun theFileAfterTheNextNeverLoads() {
+        // the current file all in memory, Media3 loads the next one itself and offers the third
+        control.allowed = "suivant"
+        control.shouldContinueLoading(state(60_000))
+        assertTrue(mayPrepare())
+        assertFalse(mayPrepare("troisième"))
+    }
 
     @Test fun theNextFileLoadsOnlyBehindACurrentOneWellAhead() {
         control.shouldContinueLoading(state(40_000))
         assertFalse("not asked", mayPrepare())
-        control.preparing = true
+        control.allowed = "suivant"
         assertTrue(mayPrepare())
         control.shouldContinueLoading(state(20_000))
         assertFalse("the current file is short", mayPrepare())
     }
 
     @Test fun theCurrentFileLeavesAShareToTheNextOne() {
-        control.preparing = true
+        control.allowed = "suivant"
         load(50)
         // 64 MiB in all: 48 for the current file once 30 s ahead, the rest for the next one
         assertFalse(control.shouldContinueLoading(state(40_000)))
@@ -87,12 +98,12 @@ class HeapLoadControlTest {
 
     @Test fun aFullHeapGivesTheNextFileUp() {
         assertTrue(control.roomForNext())
-        control.preparing = true
+        control.allowed = "suivant"
         free = 30 * MIB
         assertFalse(control.roomForNext())
         free = 65 * MIB
         assertTrue("kept", control.roomForNext())
-        control.preparing = false
+        control.allowed = null
         assertFalse("not started again", control.roomForNext())
     }
 
