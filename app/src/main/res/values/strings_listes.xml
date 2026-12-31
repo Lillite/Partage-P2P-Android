@@ -121,4 +121,16 @@
         <item quantity="many">Ajouter au catalogue (jusqu\'à %1$d fichiers)</item>
         <item quantity="other">Ajouter au catalogue (jusqu\'à %1$d fichiers)</item>
     </plurals>
+    <!-- RS-105 : catalogue eMule hors ligne -->
+    <string name="catalogue_emule_titre">Catalogue eMule</string>
+    <string name="catalogue_emule_aide">Importez une collection eMule (.emulecollection) ou une liste de liens ed2k (un fichier texte, une page enregistrée) : ses fichiers se cherchent ensuite dans l\'onglet eMule, même hors ligne, et se téléchargent en un geste, avec les sources que donne la liste. Un même fichier de plusieurs listes n\'apparaît qu\'une fois. Les faux connus gardent leur pastille.</string>
+    <string name="catalogue_emule_importer">Importer une collection ou une liste</string>
+    <string name="catalogue_emule_illisible">Le catalogue eMule ne s\'ouvre pas sur ce téléphone</string>
+    <string name="catalogue_emule_fini">%1$d fichiers ajoutés au catalogue eMule, %2$d déjà connus complétés, %3$d lignes illisibles laissées de côté</string>
+    <string name="catalogue_emule_retirer_texte">Les fichiers que seule cette liste donnait sortent du catalogue eMule ; ceux qu\'une autre liste donne restent. Rien n\'est retiré des téléchargements.</string>
+    <plurals name="catalogue_emule_fichiers">
+        <item quantity="one">%1$d fichier</item>
+        <item quantity="many">%1$d fichiers</item>
+        <item quantity="other">%1$d fichiers</item>
+    </plurals>
 </resources>

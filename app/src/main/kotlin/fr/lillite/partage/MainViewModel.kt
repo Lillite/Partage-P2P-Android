@@ -125,6 +125,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun linksState(): fr.lillite.partage.ed2k.LinksState = app.engines.ed2k.linksState()
     suspend fun localIndexSize(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.size }
     fun clearLocalIndex() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.clear() } }
+
+    /** RS-105: the lists of the eMule catalogue, by name (empty while nothing was imported). */
+    suspend fun ed2kCatalogLists(): List<fr.lillite.partage.core.index.Ed2kCatalog.Origin> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.ed2kCatalog()?.origins() }.getOrNull().orEmpty() }
     fun vpnUp(): Boolean = app.engines.vpnUp()
 
     fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
@@ -2090,6 +2094,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runIndexImport(done = ::importDone, inForeground = true) { progress ->
             toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace(), resumeKey, importPause(null)) }
         }
+
+    /**
+     * RS-105: an eMule collection or a list of ed2k links picked at [uri] into the eMule catalogue,
+     * as the list named after the file (picked again, it is the same list: its files merge).
+     */
+    fun importEd2kList(uri: android.net.Uri) = runIndexImport(
+        done = { appText(R.string.catalogue_emule_fini, it, lastEd2kImport?.merged ?: 0, lastEd2kImport?.unreadable ?: 0) },
+        inForeground = true,
+    ) { progress ->
+        val name = pickedName(uri)
+        val catalog = engines.ed2kCatalog(create = true) ?: error(appText(R.string.catalogue_emule_illisible))
+        val tally = fr.lillite.partage.ed2k.Ed2kCatalogImport.Tally()
+        val r = app.contentResolver.openInputStream(uri)!!.use { input ->
+            catalog.importAll(name, fr.lillite.partage.ed2k.Ed2kCatalogImport.rows(input, tally), between = progress)
+        }
+        lastEd2kImport = r.copy(unreadable = r.unreadable + tally.unreadable)
+        r.added
+    }
+
+    /** RS-105: the list [name] out of the eMule catalogue (what another list gives stays). */
+    fun removeEd2kList(name: String) = runIndexImport(
+        running = appText(R.string.listes_retrait_cours, name),
+        done = { app.resources.getQuantityString(R.plurals.listes_retire, it, name, it) },
+    ) { _ -> engines.ed2kCatalog()?.removeOrigin(name) ?: 0 }
+
+    @Volatile private var lastEd2kImport: fr.lillite.partage.core.index.Ed2kCatalog.Imported? = null
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again

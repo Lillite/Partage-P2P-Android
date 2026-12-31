@@ -336,6 +336,20 @@ class Engines(private val context: Context, val prefs: Prefs) {
         return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
     }
 
+    private val ed2kCatalogFile = File(File(context.filesDir, "ed2k"), "catalogue-emule.db")
+    @Volatile private var ed2kCatalogOpen: fr.lillite.partage.core.index.Ed2kCatalog? = null
+
+    /**
+     * RS-105: the eMule catalogue (collections and lists of ed2k links imported), opened at the
+     * first need; null while nothing was ever imported (no file is made by a search), unless [create].
+     */
+    fun ed2kCatalog(create: Boolean = false): fr.lillite.partage.core.index.Ed2kCatalog? = synchronized(ed2kCatalogFile) {
+        ed2kCatalogOpen ?: if (!create && !ed2kCatalogFile.isFile) null else fr.lillite.partage.core.index.Ed2kCatalog.open(ed2kCatalogFile).also { ed2kCatalogOpen = it }
+    }
+
+    /** RS-105: the catalogue searched from the eMule tab, even offline. */
+    val ed2kCatalogSearch = fr.lillite.partage.ed2k.Ed2kCatalogSource { ed2kCatalog() }
+
     val ed2k = Ed2kEngine(
         proxyConfig = ::proxyConfig,
         options = ed2kOptions(),
@@ -2777,6 +2791,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             ed2k.localIndex.enabled = s.emule.localIndex
             if ((mode == "all" || mode == "kad") && s.emule.localIndex) list += ed2k.localIndexSearch
         }
+        // RS-105: the catalogue answers offline too, whatever network is on
+        if (emule && (mode == "all" || mode == "kad")) list += ed2kCatalogSearch
         if (bittorrent || i2p) {
             val web = mutableListOf<Pair<SearchSource, Boolean>>()
             searchWebSources(s, bittorrent, web)
