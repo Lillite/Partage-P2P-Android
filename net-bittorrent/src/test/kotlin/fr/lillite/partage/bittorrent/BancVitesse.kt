@@ -47,7 +47,10 @@ class Essaim(val pieces: Int, options: String) : AutoCloseable {
             val exe = File(Files.createTempDirectory("essaim").toFile(), "essaim")
             val gcc = ProcessBuilder("gcc", "-O2", "-Wall", "-Wextra", "-o", exe.path, File("bancs/essaim.c").path).inheritIO().start()
             check(gcc.waitFor() == 0) { "essaim.c ne se compile pas" }
-            exe.apply { deleteOnExit(); parentFile.deleteOnExit() }
+            // the last asked is the first deleted: the folder is empty by then
+            exe.parentFile.deleteOnExit()
+            exe.deleteOnExit()
+            exe
         }
 
         fun torrentOfZeros(pieces: Int, tracker: String): ByteArray {

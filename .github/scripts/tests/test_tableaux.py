@@ -274,6 +274,16 @@ class Performances(unittest.TestCase):
         self.assertEqual(t[452]["valeurs"]["apk_extension_python_octets"], 21000000)
         self.assertNotIn("apk_universal_octets", t[452]["valeurs"])
 
+    # VT-M4 : chaque mesure des bancs a sa référence, son libellé et le même sens des deux côtés
+    def test_vt_bancs_et_references(self):
+        racine = pathlib.Path(__file__).resolve().parents[3]
+        lignes = [ligne.split("|") for ligne in (racine / "config/vitesse.txt").read_text(encoding="utf-8").splitlines()
+                  if ligne.strip() and not ligne.startswith("#")]
+        references = {c[0].strip(): c[2].strip() for c in lignes}
+        self.assertEqual(set(references), set(T.VITESSE))
+        for cle, signe in references.items():
+            self.assertEqual(T.sens(cle), 1 if signe == "+" else -1, cle)
+
     # TP-2, TP-3, TP-4, TP-6, TP-7 : ajout, rattrapage unique, dégradation, CSV, badges
     def test_tp_chaine_complete(self):
         with tempfile.TemporaryDirectory() as d:

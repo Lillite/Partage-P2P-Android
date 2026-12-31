@@ -83,6 +83,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [VP](#vp) | Cahier « VPN et coupure générale », VP-1 à VP-8 |
+| [VT](#vt) | Cahier « Vitesse de téléchargement au maximum », VT-M1 à VT-M4 (accepté le 31 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -291,6 +292,10 @@ Lignes de cette famille : [origines/VF.md](origines/VF.md).
 ## VP
 
 Lignes de cette famille : [origines/VP.md](origines/VP.md).
+
+## VT
+
+Lignes de cette famille : [origines/VT.md](origines/VT.md).
 
 ## Fonctions écartées
 

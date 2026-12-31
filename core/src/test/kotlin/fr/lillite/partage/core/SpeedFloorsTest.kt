@@ -7,7 +7,14 @@ import org.junit.Test
 
 /** VT-M4: what the speed benches accept and refuse. */
 class SpeedFloorsTest {
-    private val floors = SpeedFloors("# en-tête\n\ndebit | 100 | + | 15\nmontee | 20 | - | 25   # secondes\n")
+    private val floors = SpeedFloors(
+        """
+        # en-tête
+
+        debit | 100 | + | 15
+        montee | 20 | - | 25   # secondes
+        """,
+    )
 
     @Test fun aDropIsRefusedInItsOwnDirection() {
         assertEquals(emptyList<String>(), floors.refused(mapOf("debit" to 85.1, "montee" to 24.9)))
