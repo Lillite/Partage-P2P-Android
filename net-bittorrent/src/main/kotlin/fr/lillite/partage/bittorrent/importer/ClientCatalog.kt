@@ -23,12 +23,11 @@ object ClientCatalog {
             val torrents = names.filter { it.endsWith(".torrent") }.toSet()
             val prefix = if (dir.isEmpty()) "" else "$dir/"
             for (n in names.sorted()) {
-                when {
-                    n in torrents -> yield(prefix + n to { folder.read(prefix + n, TorrentFiles.MAX_SIZE) })
-                    // resume data without a .torrent beside it: its metadata may be inside
-                    isResume(n) && "${n.substringBeforeLast('.')}.torrent" !in torrents ->
-                        yield(prefix + n to { folder.read(prefix + n, TorrentFiles.MAX_SIZE)?.let(::inlineTorrent) })
-                }
+                val path = prefix + n
+                // resume data without a .torrent beside it: its metadata may be inside
+                val inside = isResume(n) && "${n.substringBeforeLast('.')}.torrent" !in torrents
+                if (n in torrents) yield(path to { folder.read(path, TorrentFiles.MAX_SIZE) })
+                if (inside) yield(path to { folder.read(path, TorrentFiles.MAX_SIZE)?.let(::inlineTorrent) })
             }
         }
     }
