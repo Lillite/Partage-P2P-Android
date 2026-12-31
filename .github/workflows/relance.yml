@@ -56,7 +56,7 @@ jobs:
           # Signes d'une panne de l'infrastructure (pas du code).
           panne='The runner has received a shutdown signal|lost communication with the server|Runner .* did not respond|No space left on device|Could not resolve host|Connection reset by peer|Connection timed out|Received status code 429|status code 5[0-9][0-9]|Could not GET .*(429|50[0-9])|Read timed out|Failed to download|unable to access .*github.com|L.émulateur n.est jamais devenu prêt|Timeout waiting for emulator to boot|failed to start the emulator'
           # Signes d'un vrai échec : on ne relance jamais dans ce cas.
-          vrai='tests completed, [0-9]+ failed|There were failing tests|Compilation error|e: file://|Analysis failed|Le singe a fait planter|Seulement [0-9]+ tests sur|tests sur l.émulateur sont bloqués|Aucun test n.a tourné|Tests encore en cours après'
+          vrai='tests completed, [0-9]+ failed|There were failing tests|Compilation error|e: file://|Analysis failed|Le singe a fait planter|Seulement [0-9]+ tests sur|tests sur l.émulateur sont bloqués|tests sur l.émulateur (n.avancent plus|durent depuis plus de)|Android a enregistré un plantage|Plantage enregistré par Android|L.appli n.est plus en vie|La page de secours s.affiche|Aucun test n.a tourné|Tests encore en cours après'
           # Arrêt natif (moteur C++, pont JNI, Rust, JVM) : toujours un vrai échec, même si le journal
           # montre aussi une coupure réseau (fréquente dans les tests pair à pair) ; il est lu avant
           # les pannes. Messages de la glibc, signaux, codes de sortie 132 à 134, 136 et 139 (SIGILL,
@@ -65,13 +65,16 @@ jobs:
           # « corrupted » seul n'y est pas : les tests BitTorrent l'écrivent pour une pièce refusée.
           # Un plantage avec « No space left on device » reste un vrai échec : on préfère regarder
           # une panne de disque à la main que relancer un plantage qui passerait au vert.
-          natif='malloc\(\): |free\(\): |realloc\(\): |munmap_chunk\(\)|double free|corrupted (size|double-linked|top size|unsorted)|malloc_consolidate|Fatal glibc error|\*\*\* (stack smashing|buffer overflow) detected|SIGSEGV|SIGABRT|Fatal signal [0-9]+|Segmentation fault|Aborted \(core dumped\)|Illegal instruction|exit (code|value) (13[2-46]|139)\b|ERROR: (AddressSanitizer|LeakSanitizer)|UndefinedBehaviorSanitizer|WARNING: ThreadSanitizer|\*\*\*Exception: |Child aborted|Subprocess aborted|fatal runtime error:|terminate called after throwing|A fatal error has been detected by the Java Runtime|hs_err_pid[0-9]+\.log'
+          natif='malloc\(\): |free\(\): |realloc\(\): |munmap_chunk\(\)|double free|corrupted (size|double-linked|top size|unsorted)|malloc_consolidate|Fatal glibc error|\*\*\* (stack smashing|buffer overflow) detected|SIGSEGV|SIGABRT|Fatal signal [0-9]+|Segmentation fault|Aborted \(core dumped\)|Illegal instruction|exit (code|value) (13[2-46]|139)\b|ERROR: (AddressSanitizer|LeakSanitizer)|UndefinedBehaviorSanitizer|WARNING: ThreadSanitizer|\*\*\*Exception: |Child aborted|Subprocess aborted|fatal runtime error:|terminate called after throwing|FATAL ERROR in native method|JNI DETECTED ERROR|A fatal error has been detected by the Java Runtime|hs_err_pid[0-9]+\.log'
           # Lignes au format logcat (journaux système de l'émulateur, « 12-31 10:00:00.123  1234  1234
           # F libc : … ») : un processus système qui tombe pendant un démarrage raté n'est pas un
           # plantage de l'appli (l'émulateur reste une panne) ; seule une telle ligne qui nomme
-          # l'appli compte.
-          logcat='[0-9]{2}-[0-9]{2} [0-9:.]+ +[0-9]+ +[0-9]+ [VDIWEF] '
-          appli='fr\.lillite\.partage'
+          # l'appli compte. Android tronque le nom du processus aux 15 derniers caractères
+          # (« lillite.partage », « ite.partage:i2p ») : le motif ne cherche que la fin du nom.
+          # Les signes de panne ne sont jamais lus dans logcat : l'appli peut y écrire « Connection
+          # timed out » sans que la machine de GitHub soit en cause.
+          logcat='[0-9]{2}-[0-9]{2} [0-9:.]+ +[0-9]+ +[0-9]+ [VDIWEFA] '
+          appli='\.partage\b|partage:'
           # classer : journal sur l'entrée, écrit « vrai <signe> », « panne <signe> » ou « autre ».
           # Le journal recopie le script de chaque étape (lignes « ##[group]Run » et lignes en cyan,
           # ESC[36;1m) : un mot de script (« SIGSEGV » dans un commentaire, « find -name
@@ -84,7 +87,7 @@ jobs:
             [ -n "$signe" ] || signe=$(grep -aE "$logcat" <<<"$sortie" | grep -aE "$appli" | grep -aEo "$natif" | head -1 || true)
             [ -n "$signe" ] || signe=$(grep -aEo "$vrai" <<<"$sortie" | head -1 || true)
             if [ -n "$signe" ]; then echo "vrai $signe"; return; fi
-            signe=$(grep -aEo "$panne" <<<"$sortie" | head -1 || true)
+            signe=$(grep -aEv "$logcat" <<<"$sortie" | grep -aEo "$panne" | head -1 || true)
             if [ -n "$signe" ]; then echo "panne $signe"; else echo autre; fi
           }
           # (fin de classer)

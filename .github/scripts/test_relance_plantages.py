@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Relance des robots : un plantage natif n'est jamais relancé, même avec une coupure réseau.
 
-Lit les motifs `panne`, `vrai` et `natif` de relance.yml et rejoue la décision de son script
-(vrai d'abord, puis panne) avec bash et grep -E, comme sur la machine de GitHub.
+Exécute le bloc de relance.yml (motifs `panne`, `vrai`, `natif`, `logcat`, `appli` et fonction
+`classer`) avec bash et grep -E, comme sur la machine de GitHub.
 """
 import pathlib
 import re
@@ -107,8 +107,26 @@ class PlantagesNatifs(unittest.TestCase):
 
     def test_un_plantage_de_l_appli_dans_logcat_est_un_vrai_echec(self):
         journal = ("2026-12-31T10:00:00Z 12-31 09:59:58.123  4321  4400 F libc    : Fatal signal 11 (SIGSEGV), "
-                   "code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4400 (Thread-5), pid 4321 (fr.lillite.partage)\n")
+                   "code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4400 (Thread-5), pid 4321 (lillite.partage)\n")
         self.assertEqual(decider(journal + COUPURE), "vrai")
+        i2p = ("2026-12-31T10:00:00Z 12-31 09:59:58.123  4321  4400 F libc    : Fatal signal 6 (SIGABRT), "
+               "code -1 (SI_QUEUE) in tid 4400 (i2pd), pid 4321 (ite.partage:i2p)\n")
+        self.assertEqual(decider(i2p + COUPURE), "vrai")
+
+    def test_les_messages_de_plantage_des_scripts_d_emulateur(self):
+        for ligne in ["::error::Android a enregistré un plantage de l'appli pendant le parcours.",
+                      "L'appli n'est plus en vie après la mise à jour.", "Plantage enregistré par Android :",
+                      "Les tests sur l'émulateur n'avancent plus depuis 8 min."]:
+            with self.subTest(ligne=ligne):
+                self.assertEqual(decider(COUPURE + ligne + "\n"), "vrai")
+
+    def test_une_panne_ecrite_par_l_appli_dans_logcat_ne_compte_pas(self):
+        journal = ("2026-12-31T10:00:00Z 12-31 09:59:58.123  4321  4400 W Ed2k    : "
+                   "java.net.SocketException: Connection reset by peer\n")
+        self.assertEqual(decider(journal), "autre")
+
+    def test_beaucoup_de_correspondances(self):
+        self.assertEqual(decider(COUPURE * 50000 + "SIGSEGV\n" * 50000), "vrai")
 
     def test_autres_formes_d_arret_natif(self):
         for ligne in ["munmap_chunk(): invalid pointer", "realloc(): invalid pointer", "Fatal glibc error: x",
@@ -130,6 +148,7 @@ class PlantagesNatifs(unittest.TestCase):
         r = subprocess.run(["bash", "-c", DECISION], input=COUPURE.encode() + b"\xff\xfe SIGSEGV (0xb) at pc=0x1\n",
                            capture_output=True, check=True, env={"LC_ALL": "C.UTF-8", "PATH": "/usr/bin:/bin"})
         self.assertEqual(r.stdout.decode().strip(), "vrai")
+
 
 if __name__ == "__main__":
     unittest.main()
