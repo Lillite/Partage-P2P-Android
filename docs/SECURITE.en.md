@@ -173,6 +173,13 @@ site's behaviour.
 
 - **Fixed signature**: every APK is signed with the same key; the built-in update refuses an APK
   signed with another key and checks the fingerprint (ADR 0011).
+- **Isolated signing key**: the build signs with a throwaway key; the real key is read only by the
+  "signature" job of `build.yml`, where no Gradle, plugin or library runs. It checks that the content of
+  each APK has not changed. If GitHub published no checksum for an update, nothing installs by itself:
+  the app says so and the user decides.
+- **Checked libraries**: each file Gradle downloads must have the SHA-256 checksum written in
+  `gradle/verification-metadata.xml`, otherwise the build stops.
+  Only separate analysis tools (CodeQL, dependency graph, SBOM), of which nothing enters the APK, merely warn.
 - **RAR extension**: separate APK (UnRAR licence), signature permission, password never logged,
   the app creates each file (path guards) (ADR 0006).
 - **Python extension** (LD-39, qBittorrent search plugins): separate APK **without the Internet
