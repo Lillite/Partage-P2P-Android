@@ -28,6 +28,7 @@ Robot : `.github/workflows/performances.yml`, à chaque fusion dans `main` (donc
 
 - Démarrage à froid (premier affichage et affichage complet, avec et sans profil de démarrage), fluidité (durée et retard des images), mémoire (Java et totale) : Macrobenchmark sur un émulateur Android 16 de la CI.
 - Débits BitTorrent entre deux moteurs (TCP en lecture parallèle et mono-fil, uTP, vérification des pièces) : `PerformanceTest`.
+- Vitesse BitTorrent contre de faux essaims toujours identiques (`BancVitesseTest`, programme `net-bittorrent/bancs/essaim.c`) : une source rapide mais lointaine, 400 sources, les mêmes parmi 1 000 pairs muets, sources lentes et rapides mêlées, paquets perdus, sources sur téléphone, uTP avec pertes, connexion chiffrée. Chaque mesure a sa référence et sa marge dans `config/vitesse.txt` : une baisse confirmée par une seconde mesure fait échouer le robot. En local : `BANCS_VITESSE=1 ./gradlew :net-bittorrent:testDebugUnitTest --tests '*BancVitesseTest*'` (Linux, `gcc` et le moteur natif nécessaires, environ 5 minutes).
 - Taille de chaque APK publié (lue dans les Releases, historique complet depuis la première) et de la version optimisée R8.
 
 Ces chiffres viennent d'un émulateur et d'une machine partagée, pas d'un vrai téléphone : seules les tendances comptent. Une mesure dégradée de plus de 25 % est signalée (ticket au passage du lundi). Chaque courbe a son tableau de valeurs ; tout l'historique se télécharge en JSONL et CSV.
