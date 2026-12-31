@@ -242,7 +242,7 @@ class Ed2kEngine(
             if (old.absolutePath != v.absolutePath) rememberFolder(old)
             scope.launch(Dispatchers.IO) { runCatching { shared.rescan() } }
         }
-    private val foldersFile = File(dataDir, "dossiers-precedents.txt")
+    private val foldersFile = File(dataDir, FOLDERS_FILE)
 
     /** Free bytes where a folder is (replaced by tests). */
     @Volatile internal var freeSpaceOf: (File) -> Long = { it.usableSpace }
@@ -3719,6 +3719,12 @@ class Ed2kEngine(
     private fun savedFile(id: String): File? = runCatching { File(readParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }
         .getOrNull()?.takeIf(::inOurFolders)
 
+    /** Files of the downloads in progress, from their saved state: eMule may be stopped (PN-5, moving to another phone). */
+    fun savedUnfinishedFiles(): Set<File> = resumeDir.listFiles { f -> f.name.endsWith(".atp") }.orEmpty()
+        .map { it.name.removeSuffix(".atp") }.filter { (metas[it]?.finishedAt ?: 0L) == 0L }
+        .mapNotNull { id -> runCatching { File(savedParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }.getOrNull() }
+        .filterTo(LinkedHashSet()) { it.isFile }
+
     private fun inOurFolders(f: File) = downloadFolders().any { f.canonicalPath.startsWith(it.canonicalPath + File.separator) }
 
     /** The state in [f]; a file full of zeros (power cut) reads too, but is not that of [id]. */
@@ -3868,6 +3874,9 @@ class Ed2kEngine(
     }
 
     companion object {
+        /** Folders that may hold downloads of ours, one a line. */
+        const val FOLDERS_FILE = "dossiers-precedents.txt"
+
         /** Waits before each new try after a write error, the last one for all that follow. */
         private val WRITE_RETRY_MS = longArrayOf(30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 30 * 60_000)
         private const val WRITE_ERROR_FORGOTTEN_MS = 10 * 60_000L

@@ -309,7 +309,7 @@ object Backups {
 
                     name == "reglages.json" -> restoreSettings(context, prefs, Json.parseToJsonElement(String(bytes)) as JsonObject)
 
-                    name.startsWith("transferts/") -> Handovers.placeTransfer(context, engines, name, bytes)
+                    name.startsWith("transferts/") -> HandoverArrival.placeTransfer(context, engines, name, bytes)
 
                     else -> return@runCatching
                 }

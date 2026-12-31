@@ -1,0 +1,8 @@
+## 2026-12-30
+# Changer de téléphone sans rien perdre
+- Le code affiché par l'ancien téléphone reste valable tant que le nouveau reçoit : un long passage n'est plus coupé au bout de 15 minutes
+- Un fichier reçu ne remplace plus un fichier du même nom déjà présent : les deux sont gardés, et le téléchargement reprend avec le sien
+- Les téléchargements eMule en cours passent aussi sur le nouveau téléphone
+- La place libre est vérifiée avant de commencer, et un passage interrompu ne laisse aucun fichier à moitié reçu
+- L'ancien téléphone relance ses téléchargements si le passage n'aboutit pas
+- Un torrent terminé dont les fichiers ne sont pas sur le téléphone attend votre choix au lieu de tout retélécharger
