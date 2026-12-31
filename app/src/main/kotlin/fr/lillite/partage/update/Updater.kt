@@ -433,6 +433,7 @@ class InstallResult : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val app = context.applicationContext as PartageApp
+        if (app.rescue) return
         val extension = intent.getBooleanExtra(Updater.EXTRA_EXTENSION, false)
         val which = intent.getStringExtra(Updater.EXTRA_WHICH)?.let { n -> Updater.Extension.entries.firstOrNull { it.name == n } } ?: Updater.Extension.RAR
         when (status) {

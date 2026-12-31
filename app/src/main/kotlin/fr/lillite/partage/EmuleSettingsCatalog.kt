@@ -155,6 +155,8 @@ object EmuleSettingsCatalog {
         // ---- Sharing and upload ----
         s("shareFolders", P, "Dossiers partagés", "Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien).")
         s("shareSubfolders", P, "Sous-dossiers", "Partager aussi le contenu des sous-dossiers des dossiers partagés.")
+        s("shareHeld", P, "Documents personnels gardés privés", "Dossiers partagés dont les documents personnels (papiers, mots de passe, photos…) ne sont pas partagés. Se choisit en ajoutant un dossier.")
+        s("shareWhole", P, "Dossiers partagés en entier", "Dossiers dont tu as choisi de partager aussi les documents personnels.")
         s("shareExclude", P, "Fichiers exclus", "Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus.")
         s("shareIncomplete", P, "Partager les fichiers en cours", "Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler.")
         s("hashOnlyCharging", P, "Hacher seulement sur chargeur", "Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché.")

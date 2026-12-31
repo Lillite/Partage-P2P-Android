@@ -175,7 +175,9 @@ fun FullBackupScreen(vm: MainViewModel) {
         scope.launch {
             note = withContext(Dispatchers.IO) {
                 runCatching { Backups.exportTo(ctx, vm.engines, vm.settingsStore, uri, pw) }
-                    .fold({ appText(R.string.auto_ecran_sauvegarde_ecrite_garde) }, { appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) })
+                    .fold({ missing ->
+                        if (missing.isEmpty()) appText(R.string.auto_ecran_sauvegarde_ecrite_garde) else appText(R.string.prot_secours_sauvegarde_partielle, Backups.lacks(missing))
+                    }, { appText(R.string.auto_ecran_echec) + (it.message ?: appText(R.string.auto_ecran_erreur)) })
             }
             pw.fill(' '); busy = false
         }

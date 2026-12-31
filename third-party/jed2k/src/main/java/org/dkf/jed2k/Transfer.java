@@ -996,7 +996,7 @@ public class Transfer {
             r.endpoint = p.getEndpoint();
             r.userHash = p.userHash;
             r.cryptOptions = p.cryptOptions;
-            r.sourceFlag = p.getSourceFlag();
+            r.sourceFlag = p.getSourceFlag() | (p.cameToUs ? PeerInfo.INCOMING : 0);
             r.lastSeen = p.lastSeen;
             r.failCount = p.getFailCount();
             r.lowId = p.lowId;

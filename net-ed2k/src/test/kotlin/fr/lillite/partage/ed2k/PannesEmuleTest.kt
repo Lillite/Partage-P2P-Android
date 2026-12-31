@@ -49,10 +49,11 @@ class PannesEmuleTest {
         address: String = "127.0.0.1",
         config: () -> DownloadConfig = { DownloadConfig() },
         free: () -> Long = { 1L shl 40 },
+        own: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { l, _ -> l },
     ) = Ed2kEngine(
         dataDir, folder, serverList = ServerList(File(dataDir, "server.met"), { emptyList() }), bundledNodes = { null },
         options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
-        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config,
+        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config, ownShares = own,
     ).also {
         it.freeSpaceOf = { free() }
         engines += it
@@ -454,5 +455,38 @@ class PannesEmuleTest {
         val again = engine().also { it.start() }
         waitFor("reprise de l'ancienne sauvegarde") { again.dl(id) != null }
         assertEquals("the old state is what makes it download again", 0L, again.dl(id)!!.finishedAt)
+    }
+
+    /** PN-22: written while eMule goes on, so a phone that turns off a moment later loses nothing. */
+    @Test fun everythingIsWrittenWhileEmuleGoesOn() {
+        val e = engine().also { it.start() }
+        val id = import(e, "enregistre.bin", ByteArray(3 * PART.toInt() / 2) { it.toByte() }, complete = 1)
+        waitFor("téléchargement repris") { e.dl(id) != null }
+        val before = data.walkTopDown().filter { it.isFile }.associateWith { it.lastModified() }
+        Thread.sleep(1_100)
+        assertTrue("réponses attendues", e.saveNow(5_000))
+        assertTrue("eMule arrêté", e.status.value.running)
+        assertTrue("rien d'écrit", data.walkTopDown().any { it.isFile && it.lastModified() > (before[it] ?: 0) })
+        assertTrue(File(data, "known.met").isFile)
+    }
+
+    /** CM-3: the app is told which files of its folder it downloaded, a renamed folder included. */
+    @Test fun whatWasDownloadedIsToldFromWhatWasPutThere() {
+        val seen = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        val e = engine(own = { l, mine -> l.onEach { seen[it.name] = mine(it) }.filter(mine) }).also { it.start() }
+        val content = ByteArray(200_000) { it.toByte() }
+        val id = import(e, "telecharge.pdf", content, complete = 1)
+        waitFor("téléchargement fini", detail = { e.dl(id) }) { e.history.value.any { it.name == "telecharge.pdf" } }
+        File(dl, "impots.pdf").writeText("personnel")
+        e.shared.rescan()
+        assertEquals(false, seen["impots.pdf"])
+        assertEquals(true, seen["telecharge.pdf"])
+        waitFor("partage") { e.shared.files.value.map { it.known.name } == listOf("telecharge.pdf") }
+        // the history erased: still a download, never a personal document
+        e.clearFinished()
+        e.clearHistory()
+        e.shared.rescan()
+        assertEquals(true, seen["telecharge.pdf"])
+        assertEquals(listOf("telecharge.pdf"), e.shared.files.value.map { it.known.name })
     }
 }

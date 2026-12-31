@@ -1,0 +1,10 @@
+## 2026-12-31
+# Protections : documents personnels, plantages, batterie et Wi-Fi sans Internet
+- Avant de partager un dossier, l'appli regarde s'il contient des documents personnels (papiers, mots de passe, courriers, photos) et te laisse les garder privés
+- Un dossier déjà partagé qui en contient est signalé dans eMule › Partagés et au Centre de santé ; rien ne change sans ta réponse
+- « Créer un torrent » prévient aussi, et peut les laisser de côté
+- Après un plantage isolé, les torrents reprennent seuls ; ils ne reviennent en pause qu'après un second plantage rapproché
+- Après trois plantages de suite, une page de secours s'ouvre sans rien démarrer : sauvegarde, journal, rapport et deux façons de redémarrer
+- Batterie presque vide ou téléphone qui s'éteint : tout est enregistré avant
+- L'Accueil dit « Connecté, mais sans Internet », avec un bouton vers la page de connexion du Wi-Fi
+- Après une panne, une ligne dit ce qui a repris et ce qui attend
