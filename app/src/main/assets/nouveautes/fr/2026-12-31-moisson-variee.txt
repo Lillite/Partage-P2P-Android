@@ -1,0 +1,5 @@
+## 2026-12-31
+# Moisson eMule plus variée
+- La moisson des serveurs eMule demande un mot différent à chaque serveur, toujours une recherche toutes les 3 minutes au plus par serveur.
+- Les mots cherchés viennent aussi de l'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt.
+- Réglages eMule, « Serveurs moissonnés » : tous par défaut, ou seulement ceux que tu coches.

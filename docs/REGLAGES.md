@@ -374,6 +374,9 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `kadHarvest` | `Boolean` | `false` | personnel | Moisson Kad du Flux | Une recherche Kad de mot fréquent toutes les 20 s au plus, pour remplir le Flux en direct (jamais plus de 3 par minute vers un même nœud, la limite d'eMule). |
 | `serverHarvest` | `Boolean` | `true` | personnel | Moisson des serveurs du Flux | Une recherche de mot fréquent par minute au plus sur le serveur connecté, et une recherche UDP aux serveurs toutes les 3 min ; arrêtée jusqu'au prochain lancement au premier refus d'un serveur. |
 | `harvestMobile` | `Boolean` | `true` | personnel | Moisson aussi en données mobiles | Coupé : la moisson Kad et serveurs attend le Wi-Fi. |
+| `harvestVariedWords` | `Boolean` | `true` | personnel | Mots de moisson variés | Les mots cherchés viennent aussi de l'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt. |
+| `harvestServerRound` | `Boolean` | `true` | personnel | Un mot par serveur | La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus. |
+| `harvestServers` | `List<String>` | `emptyList()` | personnel | Serveurs moissonnés | Tous par défaut. Sinon, seuls les serveurs cochés reçoivent les recherches de moisson ; tes recherches ne changent pas. |
 | `offeredNodesUrls` | `List<String>` | `emptyList()` | interne | Adresses nodes.dat déjà proposées | Adresses par défaut déjà ajoutées à cette installation. |
 | `localIndex` | `Boolean` | `true` | technique | Index Kad local | Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre. |
 | **Downloads and sources** | | | | | |

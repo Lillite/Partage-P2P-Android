@@ -3232,6 +3232,8 @@ class Ed2kEngine(
         onServer = { h -> onServerSeen?.let { f -> runCatching { f(h) } } },
         // RS-74: the semaphore keeps the slot count it was made with; the user keeps 3 of them
         kadInFlightMax = { kadSlotCount - Ed2kHarvest.USER_KAD_SLOTS },
+        roundTargets = { srv.harvestTargets },
+        round = ::harvestRound,
     )
     private var harvestJob: Job? = null
 
@@ -3383,6 +3385,32 @@ class Ed2kEngine(
             harvestGlobalWord = null
         }
         return found.values.toList()
+    }
+
+    /** RS-140: one UDP round of the harvest, a word for each server; the answers by server, each kept only when it holds its word. */
+    private suspend fun harvestRound(words: Map<String, String>): Map<String, List<SearchHit>>? {
+        if (session == null || userGlobalOpen.get() > 0) return null
+        val found = ConcurrentHashMap<String, ConcurrentHashMap<String, SearchHit>>()
+        harvestGlobalWord = words.values.firstOrNull()
+        val handle = runCatching {
+            srv.harvestRound(words.mapValues { serverRequest(SearchQuery(it.value)) }) { id, entries ->
+                val word = words[id] ?: return@harvestRound
+                val mine = found.getOrPut(id) { ConcurrentHashMap() }
+                entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }
+                    .forEach { e -> mine.putIfAbsent(e.hash.toString(), hit(e, NetworkId.ED2K, globalSearch.name)) }
+            }
+        }.getOrNull()
+        if (handle == null) {
+            harvestGlobalWord = null
+            return null
+        }
+        try {
+            delay(GLOBAL_SEARCH_WAIT + words.size * Ed2kServers.GLOBAL_SEND_GAP_MS)
+        } finally {
+            handle.close()
+            harvestGlobalWord = null
+        }
+        return found.mapValues { it.value.values.toList() }
     }
 
     private fun startKad(s: Session) {

@@ -1,0 +1,5 @@
+## 2026-12-31
+# More varied eMule harvest
+- The eMule server harvest asks each server a different word, still one search every 3 minutes at most per server.
+- The words asked also come from the DHT index, the Feed and the works searched; those that bring new files come back sooner.
+- eMule settings, "Harvested servers": all by default, or only the ones you tick.
