@@ -1,0 +1,179 @@
+# OUT-8 : la version qui vient d'être publiée est posée par-dessus deux versions déjà publiées (la
+# précédente et une plus ancienne), sur émulateur Android 9 et 17, comme sur le téléphone d'un
+# utilisateur : même signature, numéro de version plus grand, torrent, réglages et identité eMule
+# gardés, aucun plantage. Les APK sont ceux des releases, optimisés et signés : rien n'est compilé.
+name: Mise à jour par-dessus
+# Le commit ou l'étiquette de la nouvelle version : publier_version.py y retrouve l'essai de la candidate.
+run-name: "Mise à jour par-dessus ${{ github.event.workflow_run.head_sha || inputs.etiquette || github.ref_name }}"
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] code de la branche par défaut seulement ; la release est cherchée par son commit dans NOS releases
+    workflows: ['Compilation et tests']
+    types: [completed]
+    branches: [main]  # jamais de machine prise pour la compilation d'une PR
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: "Étiquette de la nouvelle version (vide : la dernière publiée)"
+        required: false
+        default: ''
+      ancienne:
+        description: "Étiquette de la version de départ (vide : la précédente et une plus ancienne)"
+        required: false
+        default: ''
+  pull_request:
+    # Brouillon : robot lourd sauté ; sur une PR, l'essai porte sur la dernière version publiée.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/mise-a-jour.yml'
+      - '.github/scripts/mise-a-jour-emulateur.sh'
+permissions:
+  contents: read
+concurrency:
+  group: mise-a-jour-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  versions:
+    name: Versions à essayer
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      choix: ${{ steps.choix.outputs.choix }}
+    steps:
+      - name: La nouvelle version et ses versions de départ
+        id: choix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOUVELLE: ${{ inputs.etiquette }}
+          ANCIENNE: ${{ inputs.ancienne }}
+          EVENEMENT: ${{ github.event_name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          # Compilation de main de ce dépôt, poussée ou lancée à la main : la seule qui publie. Même si un de
+          # ses derniers jobs a échoué, une version a pu sortir : c'est la release du commit qui décide.
+          PUBLIEE: ${{ contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository }}
+        run: |
+          if [ "$EVENEMENT" = workflow_run ] && [ "$PUBLIEE" != true ]; then echo "Cette compilation ne publie rien."; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 -I - "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/choix.txt" <<'PY'
+          import json, os, re, sys
+          rs = [r for r in json.load(open(sys.argv[1])) if not r["draft"]]
+          def build(r):
+              m = re.search(r"build\.(\d+)$", r["tag_name"])
+              return int(m[1]) if m else -1
+          def apk(r):
+              return next((a["name"] for a in r["assets"] if a["name"].endswith("-x86_64.apk")), None)
+          rs = sorted((r for r in rs if build(r) >= 0 and apk(r)), key=build, reverse=True)
+          tag, sha, depart = (os.environ.get(k, "") for k in ("NOUVELLE", "SHA", "ANCIENNE"))
+          if tag:
+              n = next((r for r in rs if r["tag_name"] == tag), None) or sys.exit("Version introuvable : " + tag)
+          elif sha:
+              n = next((r for r in rs if r["target_commitish"] == sha), None)
+              if n is None:
+                  sys.exit(0)  # compilation de main sans release (fusions regroupées)
+          else:
+              n = rs[0]
+          # Avant le build 1800 (24 déc. 2026), l'assistant et les écrans que l'essai touche étaient autres.
+          avant = [r for r in rs if 1800 <= build(r) < build(n)]
+          if depart:
+              avant = [r for r in avant if r["tag_name"] == depart] or sys.exit("Version de départ introuvable, trop ancienne ou plus récente : " + depart)
+          if not avant:
+              sys.exit("Aucune version antérieure à mettre à jour.")
+          noms = [x for r in [n] + list({r["tag_name"]: r for r in (avant[:1] + avant[-1:])}.values()) for x in (r["tag_name"], apk(r))]
+          if any(re.search(r"[^A-Za-z0-9._-]", x) for x in noms):
+              sys.exit("Nom inattendu dans : " + repr(noms))
+          print(" ".join(noms))
+          PY
+          [ -s "$RUNNER_TEMP/choix.txt" ] || echo "Aucune version publiée par cette compilation : rien à essayer."
+          cat "$RUNNER_TEMP/choix.txt"
+          echo "choix=$(cat "$RUNNER_TEMP/choix.txt")" >> "$GITHUB_OUTPUT"
+
+  par-dessus:
+    name: Android ${{ matrix.nom }} (API ${{ matrix.api }})
+    needs: versions
+    if: (needs.versions.outputs.choix != '') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 28
+            nom: '9'
+            runner: ubuntu-24.04
+          - api: 37
+            nom: '17'
+            runner: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: APK publiés
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHOIX: ${{ needs.versions.outputs.choix }}
+        run: |
+          apks="$RUNNER_TEMP/apks"
+          mkdir -p "$apks/anciennes"
+          read -ra c <<< "$CHOIX"
+          for ((i = 0; i < ${#c[@]}; i += 2)); do
+            ou=$apks/anciennes/${c[i + 1]}
+            [ "$i" -eq 0 ] && ou=$apks/nouvelle.apk
+            gh release download "${c[i]}" --repo "$GITHUB_REPOSITORY" --pattern "${c[i + 1]}" --output "$ou"
+            echo "${c[i]} : $(sha256sum "$ou")"
+          done
+          echo "apks=$apks" >> "$GITHUB_OUTPUT"
+      - name: Image d'émulateur
+        id: image
+        env:
+          NIVEAU: ${{ matrix.api }}
+        run: .github/scripts/image-emulateur.sh "$NIVEAU" default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Garde du démarrage de l'émulateur (#352)
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
+      - name: Installer, utiliser, mettre à jour
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APKS: ${{ steps.versions.outputs.apks }}
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/mise-a-jour-emulateur.sh
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
+      - name: Écrans et journal
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mise-a-jour-api${{ matrix.api }}
+          path: mise-a-jour/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  signaler:
+    name: Ticket si la mise à jour échoue
+    needs: par-dessus
+    if: (failure() && github.event_name == 'workflow_run') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Mise à jour par-dessus : échec sur une version publiée" "La dernière version publiée ne se pose pas correctement par-dessus une ancienne (données perdues, plantage, ou émulateur en panne : le journal le dit). À régler avant toute version finale."
