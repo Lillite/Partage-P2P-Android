@@ -44,6 +44,8 @@ import fr.lillite.partage.core.media.OpenSubtitles
 import fr.lillite.partage.core.media.OpenSubtitlesHash
 import fr.lillite.partage.core.media.SubtitleNeighbours
 import fr.lillite.partage.search.media.MediaKeys
+import fr.lillite.partage.ui.RowControl
+import fr.lillite.partage.ui.checkRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -196,8 +198,8 @@ internal fun OnlineSubtitlesDialog(player: ExoPlayer, item: PlayItem, keys: Medi
                     found.isNullOrEmpty() -> Text(stringResource(R.string.st_en_ligne_rien))
                 }
                 if (privateTorrent && !noKey) {
-                    Row(Modifier.clickable { byName = !byName }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(byName, { byName = it }, Modifier.testTag("sous-titres-par-nom"))
+                    Row(Modifier.checkRow(byName) { byName = it }.testTag("sous-titres-par-nom"), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(byName, null, RowControl)
                         Text(stringResource(R.string.st_en_ligne_nom_prive), style = MaterialTheme.typography.bodySmall)
                     }
                 }

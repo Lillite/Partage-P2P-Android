@@ -104,7 +104,7 @@ internal fun FeedRulesTab(vm: MainViewModel, model: FeedModel, manageRss: () -> 
                     Text(r.name.ifBlank { appText(R.string.flux_regles_sans_nom) }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(summary(r), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Switch(r.enabled, { model.setRuleEnabled(r.id, it) })
+                Switch(r.enabled, { model.setRuleEnabled(r.id, it) }, Modifier.named(r.name.ifBlank { appText(R.string.flux_regles_sans_nom) }))
                 IconButton({ model.removeRule(r.id) }) { Icon(Icons.Default.Delete, appText(R.string.flux_regles_supprimer_regle)) }
             }
         }
@@ -200,12 +200,12 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
             NumberField(appText(R.string.flux_regles_quota_sans_limite), if (r.quota > 0) r.quota.toString() else "", { r = r.copy(quota = it.toIntOrNull() ?: 0) }, Modifier.weight(1f))
             QuotaPeriod.entries.forEach { q -> FilterChip(r.quotaPeriod == q, { r = r.copy(quotaPeriod = q) }, { Text(q.label) }) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.switchRow(r.skipDuplicates) { r = r.copy(skipDuplicates = it) }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(appText(R.string.flux_regles_pas_de_doublon))
                 Text(appText(R.string.flux_regles_ne_reprend_pas_episode), style = MaterialTheme.typography.labelSmall)
             }
-            Switch(r.skipDuplicates, { r = r.copy(skipDuplicates = it) })
+            Switch(r.skipDuplicates, null, RowControl)
         }
 
         HorizontalDivider()
@@ -227,9 +227,9 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
             FolderField(vm, appText(R.string.flux_rss_dossier), r.folder, { r = r.copy(folder = it) }, emptyLabel = appText(R.string.flux_rss_dossier_defaut), defaultPath = vm.defaultSavePath())
             OutlinedTextField(r.category, { r = r.copy(category = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_categorie_torrent_facultatif)) })
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.switchRow(r.enabled) { r = r.copy(enabled = it) }, verticalAlignment = Alignment.CenterVertically) {
             Text(appText(R.string.flux_regles_regle_active), Modifier.weight(1f))
-            Switch(r.enabled, { r = r.copy(enabled = it) })
+            Switch(r.enabled, null, RowControl)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ model.saveRule(current().copy(name = r.name.ifBlank { r.accept.ifBlank { appText(R.string.flux_rss_regle) } })); model.editRule(null) }) { Text(appText(R.string.flux_rss_enregistrer)) }
@@ -325,9 +325,9 @@ private fun ProfileDialog(start: QualityProfile, save: (QualityProfile) -> Unit,
                     FilterChip(p.cutoff == null, { p = p.copy(cutoff = null) }, { Text(appText(R.string.flux_regles_garder_premiere)) })
                     p.resolutions.forEach { v -> FilterChip(p.cutoff == v, { p = p.copy(cutoff = v) }, { Text(v) }) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(p.properRepack) { p = p.copy(properRepack = it) }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.flux_regles_remplacer_proper_repack), Modifier.weight(1f))
-                    Switch(p.properRepack, { p = p.copy(properRepack = it) })
+                    Switch(p.properRepack, null, RowControl)
                 }
                 OutlinedTextField(if (p.waitHours > 0) p.waitHours.toString() else "", { v -> p = p.copy(waitHours = v.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0) },
                     Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.flux_regles_attendre_meilleure_version)) },

@@ -2017,6 +2017,17 @@ class Engines(private val context: Context, val prefs: Prefs) {
 
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
+    /**
+     * The home network was just opened to the app (Android 17): each network tries again what it
+     * could not do. At first launch the networks start before the user answers (AL-1, AL-2).
+     */
+    fun onLocalNetworkGranted() {
+        if (!started) return
+        runCatching { torrent.reopenNetwork() }.onFailure { Journal.w("Réseau local", "BitTorrent : ${it.message}") }
+        runCatching { ed2k.retryPortMapping() }.onFailure { Journal.w("Réseau local", "eMule : ${it.message}") }
+        applyLanCast()
+    }
+
     /** LanCast only on Wi-Fi, with the setting on and the local network allowed; holds a multicast lock meanwhile. */
     @Synchronized
     private fun applyLanCast() {

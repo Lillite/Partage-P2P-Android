@@ -245,8 +245,8 @@ private fun WipeDialog(vm: MainViewModel, onClose: () -> Unit) {
         text = {
             Column {
                 Text(appText(R.string.diag_protectionscreen_historique_flux_recherches2))
-                Row(Modifier.fillMaxWidth().clickable { files = !files }.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(files, { files = it })
+                Row(Modifier.fillMaxWidth().checkRow(files) { files = it }.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(files, null, RowControl)
                     Text(appText(R.string.diag_protectionscreen_mettre_aussi_fichiers))
                 }
             }

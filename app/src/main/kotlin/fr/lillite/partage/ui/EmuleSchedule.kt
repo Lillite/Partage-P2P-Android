@@ -63,7 +63,7 @@ fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) 
                             Text(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }, style = MaterialTheme.typography.bodyLarge)
                             Text(r.describe(), style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } })
+                        Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } }, Modifier.named(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }))
                         TextButton(onClick = { editing = i }) { Text(appText(R.string.ux_emuleschedule_modifier)) }
                     }
                 }
@@ -115,9 +115,9 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.ux_emuleschedule_nom)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(once) { once = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.ux_emuleschedule_seule_fois_date), Modifier.weight(1f))
-                    Switch(once, { once = it })
+                    Switch(once, null, RowControl)
                 }
                 if (once) OutlinedTextField(date, { date = it }, label = { Text(appText(R.string.ux_emuleschedule_date_aaaa)) }, singleLine = true, isError = day == null)
                 else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -130,9 +130,9 @@ private fun RuleEditor(rule: ScheduleRule, onCancel: () -> Unit, onDelete: (() -
                     OutlinedTextField(end, { end = it }, Modifier.weight(1f), label = { Text(appText(R.string.ux_emuleschedule_a)) }, singleLine = true, isError = en == null)
                 }
                 Text(appText(R.string.ux_emuleschedule_meme_heure_debut), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(pause) { pause = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.ux_emuleschedule_mettre_emule_pause), Modifier.weight(1f))
-                    Switch(pause, { pause = it })
+                    Switch(pause, null, RowControl)
                 }
                 if (!pause) {
                     Text(appText(R.string.ux_emuleschedule_laisse_vide_change), style = MaterialTheme.typography.bodySmall)

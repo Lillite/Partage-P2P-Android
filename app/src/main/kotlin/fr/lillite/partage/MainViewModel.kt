@@ -953,6 +953,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val bt get() = engines.torrent
     fun defaultSavePath(): String = engines.btDownloadDir.absolutePath
 
+    /** AL-4: where eMule downloads really go. */
+    fun emuleSavePath(): String = engines.ed2k.downloadDir.absolutePath
+
     /** Default folders of new downloads, once storage access may have changed. */
     fun refreshFolders() { app.io.launch { runCatching { engines.refreshFolders() } } }
     fun copyMessage(text: String) { _message.value = text }
@@ -1977,7 +1980,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sockets opened before the grant stay blocked: reopen them so UPnP and local peers start working. */
     fun onLocalNetworkGranted() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.reopenNetwork() } }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.onLocalNetworkGranted() } }
     }
 
     val crashes get() = app.crashes
@@ -2751,7 +2754,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.getOrElse { runCatching { engines.downloadRoot.usableSpace }.getOrDefault(0L) }
     fun totalSpace(): Long = runCatching { engines.downloadRoot.totalSpace }.getOrDefault(0L)
 
-    fun finishOnboarding() = update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app), tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
+    /** AL-2: true once the first launch is over: the activity then asks for the permissions still missing, once. */
+    val askPermissions = MutableStateFlow(false)
+
+    /** AL-2: the permissions already answered in the assistant: a refusal there is not asked again when it closes. */
+    val permissionsAnswered = mutableSetOf<String>()
+
+    /**
+     * « Passer » or « Commencer ». AL-1: the first time, the networks start here, as at any other
+     * opening (nothing did before the app was left and opened again). « Revoir l'assistant » on an
+     * app already in use starts nothing and asks nothing: networks stopped by hand stay stopped.
+     */
+    fun finishOnboarding() {
+        val first = fr.lillite.partage.nav.AppTour.ID !in settings.value.tourSeen
+        update { it.copy(onboardingDone = true, newsSeen = WhatsNew.titles(app), tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
+        if (!first) return
+        startOnOpen()
+        askPermissions.value = true
+    }
 
     /** OA-76: the tour of the reorganisation shown (or skipped); « Revoir la visite guidée » shows it again. */
     fun tourDone() = update { it.copy(tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }

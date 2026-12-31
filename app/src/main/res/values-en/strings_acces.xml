@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AL: first launch and accessibility -->
+<resources>
+    <string name="al_etape">Step %1$d of %2$d</string>
+    <string name="al_dossier_bittorrent">BitTorrent: %1$s</string>
+    <string name="al_dossier_emule">eMule: %1$s</string>
+    <string name="al_refusee">Refused: Android no longer shows its request. You can allow it in Android\'s settings, under Permissions.</string>
+    <string name="al_ouvrir_reglages">Open settings</string>
+    <string name="al_afficher_commandes">Show the controls</string>
+    <string name="al_masquer_commandes">Hide the controls</string>
+    <string name="al_couleur_gris">Grey</string>
+    <string name="al_couleur_bleu">Blue</string>
+    <string name="al_couleur_vert">Green</string>
+    <string name="al_couleur_rouge">Red</string>
+    <string name="al_couleur_violet">Purple</string>
+    <string name="al_couleur_orange">Orange</string>
+    <string name="al_couleur_turquoise">Teal</string>
+    <string name="al_couleur_marron">Brown</string>
+    <string name="al_graphique_sources">Last hour. Sources now: %1$d, at most: %2$d. Speed: %3$s now, %4$s at most</string>
+    <string name="al_carte_pieces">Piece map. Received: %1$d. Total: %2$d</string>
+    <string name="al_carte_disponibilite">Availability map. Areas: %1$d. Areas with no source at all: %2$d. Copies in all: %3$s</string>
+    <string name="al_grille_plage">Set a time range</string>
+    <string name="al_grille_de">From (hour)</string>
+    <string name="al_grille_a">To (hour)</string>
+    <string name="al_grille_lendemain">The range ends the next day.</string>
+    <string name="al_grille_poser">Apply: %1$s</string>
+    <string name="al_grille_heures">%1$d:00 to %2$d:00, %3$s</string>
+    <string name="al_stockage">Storage</string>
+    <string name="al_stockage_pourquoi">To save in the phone\'s Download folder. Without it, files stay in the app\'s own folder.</string>
+</resources>

@@ -170,13 +170,13 @@ private fun IrcFeedCard(f: IrcFeed, running: IrcAnnounceClient.State?, onSwitch:
     }
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("irc-annonce-source")) {
         Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.switchRow(f.enabled, onChange = onSwitch).testTag("irc-annonce-active"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(f.title(), style = MaterialTheme.typography.titleSmall)
                     Text(fr.lillite.partage.i18n.appText(R.string.irc_annonces_adresse, f.host, f.port, f.channels.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
                     Text(state, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("irc-annonce-etat"))
                 }
-                Switch(f.enabled, onSwitch, Modifier.testTag("irc-annonce-active"))
+                Switch(f.enabled, null, RowControl)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onEdit, Modifier.testTag("irc-annonce-modifier")) { Text(stringResource(R.string.irc_annonces_modifier)) }
@@ -334,11 +334,11 @@ private fun OptionField(s: AutodlTracker.Setting, kept: String, typed: String?, 
 
 @Composable
 private fun Line(title: String, help: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().switchRow(on, onChange = set).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title)
             Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(on, set)
+        Switch(on, null, RowControl)
     }
 }

@@ -309,7 +309,7 @@ private fun AnonymousSwitch(checked: Boolean, enabled: Boolean, modifier: Modifi
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked, onChange, enabled = enabled)
+        Switch(checked, onChange, Modifier.named(stringResource(R.string.chat_i2p_interrupteur)), enabled = enabled)
     }
 }
 

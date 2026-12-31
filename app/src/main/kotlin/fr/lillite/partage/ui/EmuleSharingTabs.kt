@@ -196,8 +196,9 @@ private fun BatchLinksDialog(files: List<SharedEntry>, close: () -> Unit, copy: 
         text = {
             Column {
                 fr.lillite.partage.core.Links.LinkStyle.entries.forEach { s ->
-                    Row(Modifier.fillMaxWidth().clickable { style = s }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(style == s, { style = s }); Text(s.label)
+                    Row(Modifier.fillMaxWidth().radioRow(style == s) { style = s }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(style == s, null, RowControl)
+                        Text(s.label)
                     }
                 }
                 Row(Modifier.toggleable(aich, role = Role.Checkbox, onValueChange = { aich = it }), verticalAlignment = Alignment.CenterVertically) {
@@ -292,8 +293,8 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 else SpreadBar(spread)
                 Text(appText(R.string.em_emulesharingtabs_priorite_envoi), Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
                 listOf(SharePriority.AUTO, SharePriority.VERY_LOW, SharePriority.LOW, SharePriority.NORMAL, SharePriority.HIGH, SharePriority.RELEASE).forEach { p ->
-                    Row(Modifier.fillMaxWidth().clickable { priority = p }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(priority == p, { priority = p })
+                    Row(Modifier.fillMaxWidth().radioRow(priority == p) { priority = p }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(priority == p, null, RowControl)
                         Column {
                             Text(p.label.replaceFirstChar { it.uppercase() })
                             if (p == SharePriority.AUTO) Text(appText(R.string.em_emulesharingtabs_selon_nombre_clients), style = MaterialTheme.typography.bodySmall)
@@ -303,8 +304,8 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                 }
                 Text(appText(R.string.em_emulesharingtabs_note_mon_commentaire), Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
                 fr.lillite.partage.ed2k.KadNote.RATINGS.forEachIndexed { i, label ->
-                    Row(Modifier.fillMaxWidth().clickable { rating = i }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(rating == i, { rating = i })
+                    Row(Modifier.fillMaxWidth().radioRow(rating == i) { rating = i }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(rating == i, null, RowControl)
                         Text(label)
                     }
                 }

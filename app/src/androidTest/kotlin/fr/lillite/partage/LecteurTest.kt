@@ -2,16 +2,21 @@ package fr.lillite.partage
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -166,6 +171,37 @@ class LecteurTest {
             compose.onNode(hasTestTag("planche-faire")).performClick()
             attendre("planche faite", hasTestTag("planche-image"), 60_000)
             capturer("lecteur-planche-clair")
+        }
+    }
+
+    @Test
+    fun lesCommandesCacheesSeRappellentSansToucherLImage() {
+        // AL-6 : après leurs quelques secondes, les commandes ne revenaient que d'un appui sur l'image,
+        // que TalkBack et le clavier ne voient pas
+        ouvrir().use {
+            instr.runOnMainSync {
+                PlaybackService.current!!.repeatMode = Player.REPEAT_MODE_ONE
+                PlaybackService.current!!.play()
+            }
+            compose.waitUntil(20_000) { main { PlaybackService.current!!.isPlaying } }
+            compose.waitUntil(20_000) {
+                compose.mainClock.advanceTimeBy(5_000)
+                compose.onAllNodes(hasTestTag("lecteur-lecture")).fetchSemanticsNodes().isEmpty()
+            }
+            instr.runOnMainSync { PlaybackService.current!!.pause() }
+            compose.onNode(hasContentDescription(app.getString(R.string.al_afficher_commandes))).performSemanticsAction(SemanticsActions.OnClick)
+            attendre("commandes rappelées", hasTestTag("lecteur-lecture"))
+            // au clavier : une vraie touche (elle sort du mode tactile, où un bouton ne prend pas la main ;
+            // Android peut garder la première pour ce passage)
+            compose.onNode(hasContentDescription(app.getString(R.string.al_masquer_commandes))).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture")).fetchSemanticsNodes().isEmpty() }
+            val prise = (1..2).any {
+                instr.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                runCatching {
+                    compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("lecteur-lecture") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+                }.isSuccess
+            }
+            assertTrue("la touche ne donne pas la main au bouton « Lecture »", prise)
         }
     }
 

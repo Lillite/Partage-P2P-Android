@@ -388,7 +388,8 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             )
             r.result.parts.forEachIndexed { i, w ->
                 Row(Modifier.fillMaxWidth().clickable { openPart = if (openPart == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(true, { choose(parts = s.parts - w.part); if (s.parts.isNotEmpty()) prepare() })
+                    Checkbox(true, { choose(parts = s.parts - w.part)
+                        if (s.parts.isNotEmpty()) prepare() }, Modifier.named(w.part.title))
                     Text("${w.part.title} (${size(w.bytes)})", Modifier.weight(1f))
                     Text(if (openPart == i) appText(R.string.diag_diagnostichub_masquer) else appText(R.string.diag_diagnostichub_lire), color = MaterialTheme.colorScheme.primary)
                 }
@@ -480,12 +481,12 @@ private fun LazyListScope.journalItems(
                 appText(R.string.diag_diagnostichub_appli_note_tout),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().switchRow(settings.detailedLog) { v -> vm.update { it.copy(detailedLog = v) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(appText(R.string.diag_diagnostichub_journal_detaille))
                     Text(appText(R.string.diag_diagnostichub_ajoute_chaque_alerte), style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(settings.detailedLog, { v -> vm.update { it.copy(detailedLog = v) } })
+                Switch(settings.detailedLog, null, RowControl)
             }
             Row {
                 Button(createAll) { Text(appText(R.string.diag_diagnostichub_creer_fichier_diagnostic)) }
@@ -538,7 +539,7 @@ private fun PublicPreviewDialog(bug: BugReport, parts: List<BugReport.Part>, rel
                 )
                 list.forEachIndexed { i, part ->
                     Row(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(part.included, { v -> list = list.toMutableList().also { it[i] = part.copy(included = v) } })
+                        Checkbox(part.included, { v -> list = list.toMutableList().also { it[i] = part.copy(included = v) } }, Modifier.named(part.title))
                         Text(appText(R.string.diag_diagnostichub_kio2, part.title, part.text.length / 1024 + 1), Modifier.weight(1f))
                         Text(if (open == i) appText(R.string.diag_diagnostichub_masquer) else appText(R.string.diag_diagnostichub_lire), color = MaterialTheme.colorScheme.primary)
                     }

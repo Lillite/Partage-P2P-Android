@@ -344,9 +344,9 @@ private fun BatchRenameDialog(vm: MainViewModel, id: String, d: BtDetail, close:
             Column {
                 OutlinedTextField(find, { find = it }, label = { Text(appText(R.string.zf_tdf_chercher)) }, singleLine = true)
                 OutlinedTextField(replace, { replace = it }, label = { Text(appText(R.string.zf_tdf_remplacer)) }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(regex) { regex = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.zf_tdf_expression_reguliere), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Switch(regex, { regex = it })
+                    Switch(regex, null, RowControl)
                 }
                 OutlinedTextField(numbering, { numbering = it }, label = { Text(appText(R.string.zf_tdf_numeroter_episode_vide)) }, singleLine = true)
                 plan.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

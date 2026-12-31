@@ -73,9 +73,9 @@ internal fun MagnetQrDialog(d: BtDetail, close: () -> Unit) {
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (link != null) QrCode(link, Modifier.size(260.dp).testTag("qr-magnet").semantics { contentDescription = appText(R.string.bt_torrentdetailextras_code_lien_magnet) })
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(full) { full = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.bt_torrentdetailextras_tous_trackers), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Switch(full, { full = it })
+                    Switch(full, null, RowControl)
                 }
                 Text(appText(R.string.bt_torrentdetailextras_lien_court_tient), style = MaterialTheme.typography.bodySmall)
             }

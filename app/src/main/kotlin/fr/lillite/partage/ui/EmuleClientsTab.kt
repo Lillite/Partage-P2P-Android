@@ -374,7 +374,7 @@ private fun FriendRow(vm: MainViewModel, f: Friend, onChat: () -> Unit, onEdit: 
                 )
             }
             Text(appText(R.string.em_emuleclientstab_slot_ami), style = MaterialTheme.typography.labelSmall)
-            Switch(f.friendSlot, { vm.setFriendSlot(f.key, it) }, Modifier.padding(start = 4.dp))
+            Switch(f.friendSlot, { vm.setFriendSlot(f.key, it) }, Modifier.padding(start = 4.dp).named(appText(R.string.em_emuleclientstab_slot_ami) + " " + f.shown))
         }
         if (menu) Row {
             TextButton(onChat) { Text(appText(R.string.em_emuleclientstab_message)) }

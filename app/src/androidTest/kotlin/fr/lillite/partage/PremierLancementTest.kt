@@ -2,6 +2,7 @@ package fr.lillite.partage
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -33,7 +34,7 @@ class PremierLancementTest {
     private class PremierLancement : org.junit.rules.ExternalResource() {
         override fun before() {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
-            app.prefs.update { it.copy(onboardingDone = false, newsSeen = emptyList()) }
+            app.prefs.update { it.copy(onboardingDone = false, newsSeen = emptyList(), tourSeen = it.tourSeen - fr.lillite.partage.nav.AppTour.ID) }
         }
     }
 
@@ -46,6 +47,39 @@ class PremierLancementTest {
         compose.waitForIdle()
         assertTrue("« Passer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)
         compose.onNode(hasText("Accueil") and isSelectable() and hasAnyAncestor(hasTestTag("navigation"))).assertIsDisplayed()
+    }
+
+    @Test
+    fun passerDemarreLesReseaux() {
+        // AL-1 : avant, les réseaux restaient arrêtés jusqu'à ce que l'appli soit quittée puis rouverte
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+        val avant = prefs.settings.value
+        app.stopService(android.content.Intent(app, TransferService::class.java))
+        compose.waitUntil(30_000) { !app.engines.started }
+        prefs.update { it.copy(startOnOpen = true, bittorrent = true, ed2k = false, kad = false) }
+        try {
+            compose.onNodeWithText("Passer").performClick()
+            compose.waitUntil(30_000) { app.engines.started }
+        } finally {
+            prefs.update { it.copy(startOnOpen = avant.startOnOpen, bittorrent = avant.bittorrent, ed2k = avant.ed2k, kad = avant.kad) }
+        }
+    }
+
+    @Test
+    fun revoirLAssistantNeRelanceRien() {
+        // Appli déjà utilisée, réseaux arrêtés exprès : « Revoir l'assistant » puis « Passer » ne change rien
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+        prefs.update { it.copy(tourSeen = it.tourSeen + fr.lillite.partage.nav.AppTour.ID) }
+        app.stopService(android.content.Intent(app, TransferService::class.java))
+        compose.waitUntil(30_000) { !app.engines.started }
+        val avant = prefs.settings.value
+        compose.onNodeWithText("Passer").performClick()
+        compose.waitUntil(ATTENTE_MS) { prefs.settings.value.onboardingDone }
+        Thread.sleep(3_000)
+        compose.waitForIdle()
+        assertTrue("les réseaux restent arrêtés", !app.engines.started)
+        val apres = prefs.settings.value
+        assertTrue("aucun réglage changé", apres.copy(onboardingDone = avant.onboardingDone, newsSeen = avant.newsSeen, tourSeen = avant.tourSeen) == avant)
     }
 
     @Test
@@ -91,6 +125,8 @@ class PremierLancementTest {
             compose.waitForIdle()
         }
         assertTrue("au moins les 4 étapes de base", etapes >= 4)
+        // AL-8 : la place de l'étape est dite
+        compose.onNode(hasContentDescription("Étape ${etapes + 1} sur ${etapes + 1}")).assertIsDisplayed()
         compose.onNodeWithText("Commencer").performClick()
         compose.waitForIdle()
         assertTrue("« Commencer » doit marquer l'assistant comme vu", prefs.settings.value.onboardingDone)

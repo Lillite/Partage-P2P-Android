@@ -1,0 +1,6 @@
+## 2026-12-30
+# First launch and accessibility
+- The first time the app opens, the networks start as soon as the wizard closes, even with "Skip"
+- Android asks for its permissions after the wizard, no longer over the welcome screen
+- The screen reader (TalkBack) says the name of every switch, and can bring the video player's controls back
+- BitTorrent scheduler: a time range can also be set without aiming at the grid's small cells

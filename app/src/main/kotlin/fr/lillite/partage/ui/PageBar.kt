@@ -356,9 +356,9 @@ fun PageBarDialog(
                 // OA-15: on a tablet or a wide screen, the rail can show every page
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().switchRow(rail) { rail = it }.padding(top = 4.dp).testTag("rail-tout"), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.oa_rail_tout), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(rail, { rail = it }, Modifier.testTag("rail-tout"))
+                    Switch(rail, null, RowControl)
                 }
             }
         },

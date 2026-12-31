@@ -157,7 +157,7 @@
     <string name="ui_onboarding_emule_kad">eMule: Kad</string>
     <string name="ui_onboarding_reseau_emule_sans">The serverless eMule network, which finds sources even when servers don\'t respond</string>
     <string name="ui_onboarding_vont_fichiers">Where files go</string>
-    <string name="ui_onboarding_telechargements_arrivent_dossier">Downloads go to the app\'s folder, which you can see from a computer connected over USB and from file managers:</string>
+    <string name="ui_onboarding_telechargements_arrivent_dossier">Downloads go to these folders, which you can see from a computer connected over USB and from file managers:</string>
     <string name="ui_onboarding_peux_aussi_faire">You can also have completed eMule files copied to a folder of your choice (Downloads, SD card…).</string>
     <string name="ui_onboarding_choisir_dossier_fichiers">Choose a folder for completed files</string>
     <string name="ui_onboarding_changer_dossier">Change folder</string>
@@ -169,7 +169,7 @@
     <string name="ui_onboarding_reseau_local">Local network</string>
     <string name="ui_onboarding_ouvrir_port_box">To open the port on your router (UPnP) and find devices at home: without it, fewer sources.</string>
     <string name="ui_onboarding_tous_fichiers">All files</string>
-    <string name="ui_onboarding_partager_enregistrer_importe">To share or save anywhere on the phone, not just in the app\'s folder.</string>
+    <string name="ui_onboarding_partager_enregistrer_importe">To share or save anywhere on the phone, not just in Downloads.</string>
     <string name="ui_onboarding_batterie_sans_restriction">Unrestricted battery</string>
     <string name="ui_onboarding_android_coupe_transferts">So Android doesn\'t cut off transfers when the screen is off.</string>
     <string name="ui_onboarding_accordee">" (granted)"</string>

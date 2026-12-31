@@ -196,10 +196,10 @@ fun RiskyServerDialog(name: String, verdict: SafetyVerdict, action: RiskyAction,
                 )
                 Text(appText(R.string.em_emuleserverstable_a_tes_risques), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 Row(
-                    Modifier.fillMaxWidth().clickable { understood = !understood }.testTag("case-risques-compris"),
+                    Modifier.fillMaxWidth().checkRow(understood) { understood = it }.testTag("case-risques-compris"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(understood, { understood = it })
+                    Checkbox(understood, null, RowControl)
                     Text(appText(R.string.em_emuleserverstable_compris))
                 }
             }

@@ -189,9 +189,9 @@ internal fun QbtDetailsDialog(p: QbtPlugin, model: QbtPluginsModel, onClose: () 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 PluginFacts(p)
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.switchRow(p.localNetwork) { model.setLocalNetwork(p, it) }.padding(top = 8.dp).testTag("qbt-reseau-local"), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.qbt_reseau_local), Modifier.weight(1f))
-                    Switch(p.localNetwork, { model.setLocalNetwork(p, it) }, Modifier.testTag("qbt-reseau-local"))
+                    Switch(p.localNetwork, null, RowControl)
                 }
                 Text(stringResource(R.string.qbt_reseau_local_aide), style = MaterialTheme.typography.bodySmall)
             }

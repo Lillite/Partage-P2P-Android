@@ -1,6 +1,5 @@
 package fr.lillite.partage.ui
 
-import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -39,7 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -48,6 +53,9 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
+
+private const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+private const val STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
 
 /** The steps, in order; « eMule » (EM-20) only when eMule (servers or Kad) is on. */
 private enum class Step { NETWORKS, FOLDER, PERMISSIONS, PORT, EMULE, DONE }
@@ -65,6 +73,8 @@ fun OnboardingScreen(vm: MainViewModel) {
     // Two quick taps on « Précédent » run before the button disappears (found by the monkey test): keep the step in range.
     if (step !in steps.indices) step = step.coerceIn(0, steps.size - 1)
     val last = steps.size - 1
+    // AL-8: said by TalkBack when the step opens (a pane's title), and on the progress bar
+    val position = appText(R.string.al_etape, step + 1, steps.size)
     // Drawn in the app's own window, not in a Dialog: a Compose dialog window that receives a key
     // (keyboard, remote, trackball) before its first layout crashes Compose on Android 9
     // (« Cannot obtain node coordinator », found by the monkey test at first launch).
@@ -72,12 +82,12 @@ fun OnboardingScreen(vm: MainViewModel) {
     BackHandler {}
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-            LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth())
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LinearProgressIndicator({ (step + 1f) / steps.size }, Modifier.fillMaxWidth().semantics { contentDescription = position })
+            Column(Modifier.weight(1f).semantics { paneTitle = position }.verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (steps[step.coerceIn(0, steps.size - 1)]) {
                     Step.NETWORKS -> NetworksStep(vm)
                     Step.FOLDER -> FolderStep(vm)
-                    Step.PERMISSIONS -> PermissionsStep()
+                    Step.PERMISSIONS -> PermissionsStep(vm)
                     Step.PORT -> PortStep(vm)
                     Step.EMULE -> EmuleStep(vm)
                     Step.DONE -> DoneStep()
@@ -94,7 +104,7 @@ fun OnboardingScreen(vm: MainViewModel) {
 }
 
 @Composable
-internal fun StepTitle(t: String) = Text(t, style = MaterialTheme.typography.headlineSmall)
+internal fun StepTitle(t: String) = Text(t, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
 @Composable
 internal fun StepText(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,21 +136,47 @@ private fun FolderStep(vm: MainViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setFinishedFolder(it) } }
     StepTitle(appText(R.string.ui_onboarding_vont_fichiers))
     StepText(appText(R.string.ui_onboarding_telechargements_arrivent_dossier))
-    Text(vm.defaultSavePath(), style = MaterialTheme.typography.bodySmall)
+    // read again: the folders change once Android 9 and 10 let the app write to Download
+    val paths by produceState(vm.defaultSavePath() to vm.emuleSavePath()) {
+        while (true) {
+            value = vm.defaultSavePath() to vm.emuleSavePath()
+            delay(1_000)
+        }
+    }
+    if (s.bittorrent) Text(appText(R.string.al_dossier_bittorrent, paths.first), style = MaterialTheme.typography.bodySmall)
+    if (s.ed2k || s.kad) Text(appText(R.string.al_dossier_emule, paths.second), style = MaterialTheme.typography.bodySmall)
+    if (Build.VERSION.SDK_INT < 30) StoragePermission(vm)
     StepText(appText(R.string.ui_onboarding_peux_aussi_faire))
     OutlinedButton({ picker.launch(null) }) { Text(if (s.emule.finishedFolder.isBlank()) appText(R.string.ui_onboarding_choisir_dossier_fichiers) else appText(R.string.ui_onboarding_changer_dossier)) }
     if (s.emule.finishedFolder.isNotBlank()) Text(appText(R.string.ui_onboarding_choisi) + vm.shareFolderLabel(s.emule.finishedFolder), style = MaterialTheme.typography.bodySmall)
 }
 
+/** AL-2: Android 9 and 10 only: without it, downloads stay in the app's own folder. */
 @Composable
-private fun PermissionsStep() {
+private fun StoragePermission(vm: MainViewModel) {
     val ctx = LocalContext.current
+    val asker = rememberAsker(vm)
+    val granted by produceState(false) {
+        while (true) {
+            val now = ctx.checkSelfPermission(STORAGE) == PackageManager.PERMISSION_GRANTED
+            if (now && !value) vm.refreshFolders()
+            value = now
+            delay(1_000)
+        }
+    }
+    Permission(appText(R.string.al_stockage), appText(R.string.al_stockage_pourquoi), granted, STORAGE in asker.blocked) { asker.request(STORAGE) }
+}
+
+@Composable
+private fun PermissionsStep(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val asker = rememberAsker(vm)
     // read again every second: the user comes back from Android's settings screens
     val state by produceState(listOf(false, false, false, false)) {
         while (true) {
             val pm = ctx.getSystemService(PowerManager::class.java)
             value = listOf(
-                Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+                Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
                 LocalNetwork.granted(ctx),
                 hasAllFilesAccess(),
                 pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
@@ -148,15 +184,14 @@ private fun PermissionsStep() {
             delay(1_000)
         }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     StepTitle(appText(R.string.ui_onboarding_autorisations))
     StepText(appText(R.string.ui_onboarding_aucune_obligatoire_voici))
     Permission(
-        appText(R.string.ui_onboarding_notifications), appText(R.string.ui_onboarding_voir_progression_etre), state[0],
-    ) { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        appText(R.string.ui_onboarding_notifications), appText(R.string.ui_onboarding_voir_progression_etre), state[0], NOTIFICATIONS in asker.blocked,
+    ) { if (Build.VERSION.SDK_INT >= 33) asker.request(NOTIFICATIONS) }
     if (LocalNetwork.required()) Permission(
-        appText(R.string.ui_onboarding_reseau_local), appText(R.string.ui_onboarding_ouvrir_port_box), state[1],
-    ) { ask.launch(LocalNetwork.PERMISSION) }
+        appText(R.string.ui_onboarding_reseau_local), appText(R.string.ui_onboarding_ouvrir_port_box), state[1], LocalNetwork.PERMISSION in asker.blocked,
+    ) { asker.request(LocalNetwork.PERMISSION) }
     if (Build.VERSION.SDK_INT >= 30) Permission(
         appText(R.string.ui_onboarding_tous_fichiers), appText(R.string.ui_onboarding_partager_enregistrer_importe), state[2],
     ) { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, ("package:" + ctx.packageName).toUri())) } }
@@ -166,11 +201,16 @@ private fun PermissionsStep() {
 }
 
 @Composable
-private fun Permission(title: String, why: String, granted: Boolean, ask: () -> Unit) {
+private fun Permission(title: String, why: String, granted: Boolean, blocked: Boolean = false, ask: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(title + if (granted) appText(R.string.ui_onboarding_accordee) else "", fontWeight = FontWeight.SemiBold)
+        Text(title + if (granted) appText(R.string.ui_onboarding_accordee) else "", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = FontWeight.SemiBold)
         Text(why, style = MaterialTheme.typography.bodySmall)
-        if (!granted) OutlinedButton(ask, Modifier.padding(top = 4.dp)) { Text(appText(R.string.ui_onboarding_autoriser)) }
+        if (granted) return@Column
+        if (blocked) Text(appText(R.string.al_refusee), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        val label = appText(if (blocked) R.string.al_ouvrir_reglages else R.string.ui_onboarding_autoriser)
+        // AL-8: several buttons say « Autoriser »: TalkBack also says which permission
+        val spoken = appText(R.string.em_libelle_valeur, label, title)
+        OutlinedButton(ask, Modifier.padding(top = 4.dp).semantics { contentDescription = spoken }) { Text(label) }
     }
 }
 
