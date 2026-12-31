@@ -33,6 +33,19 @@ class DhtIndexListsTest {
         dir.deleteRecursively()
     }
 
+    @Test fun rs112TheUnifiedSearchTellsTheListsAndThePastilles() {
+        index.importAll(sequenceOf(listed(1, "Un film 2024 1080p"), listed(2, "Un.film.2024.1080p.WEBRip.x264.exe")), origin = "liste-a.csv")
+        index.importAll(sequenceOf(listed(1, "Un film 2024 1080p")), origin = "liste-b.csv")
+        val hits = ArrayList<fr.lillite.partage.core.SearchHit>()
+        kotlinx.coroutines.runBlocking { DhtIndexSource(index).pager(fr.lillite.partage.core.SearchQuery("film")).next { hits += it } }
+        val first = hits.single { it.id?.key?.endsWith(h(1)) == true }
+        assertTrue(first.check.notes.toString(), first.check.notes.any { "liste-a.csv, liste-b.csv" in it })
+        val suspect = hits.single { it.id?.key?.endsWith(h(2)) == true }
+        assertTrue("pastille montrée, rien écarté", fr.lillite.partage.core.HitMark.SUSPECT in suspect.check.marks)
+        assertTrue(suspect.check.notes.any { "liste-a.csv" in it })
+        assertEquals(mapOf(h(1) to listOf("liste-a.csv", "liste-b.csv")), index.listsOf(listOf(h(1).uppercase(), "f".repeat(40))))
+    }
+
     @Test fun rs96AnUnreadableNameFromAListIsKeptWithItsPastilleButTheDhtRefusesIt() {
         assertEquals(1, index.importAll(sequenceOf(listed(1, "\u0001\u0002????\u0003")), origin = "liste.csv"))
         val kept = index.get(h(1))?.toIndexed() ?: error("introuvable")

@@ -51,6 +51,13 @@ fun DhtEntry.toHits(origin: String): List<SearchHit> {
     return listOf(head.copy(groupKey = key)) + versions.mapNotNull { it.toHit(origin, key) }
 }
 
+/** RS-112: the lists a result came from, as a note of its detail (none: unchanged). */
+fun SearchHit.withLists(lists: List<String>): SearchHit {
+    if (lists.isEmpty()) return this
+    val note = fr.lillite.partage.core.i18n.Texts.get("index.lists", lists.joinToString(", "))
+    return copy(check = check.copy(notes = check.notes + note))
+}
+
 /** RS-58: added to the title of a torrent known by its name only. */
 const val NAME_ONLY = fr.lillite.partage.core.NAME_ONLY_MARK
 
@@ -353,6 +360,9 @@ class DhtIndex(
     /** RS-97: forgets an imported list (its torrents no other list or the DHT gave go); the number taken out. */
     fun removeOrigin(name: String): Int = runCatching { store.removeOrigin(name) }.getOrDefault(0)
 
+    /** RS-112: the lists each of [hashes] came from (empty when the index cannot tell). */
+    fun listsOf(hashes: Collection<String>): Map<String, List<String>> = runCatching { store.originsOfAll(hashes) }.getOrDefault(emptyMap())
+
     /** RS-111: [removeOrigin] asked from the screen, whose failure is told instead of « 0 removed ». */
     fun removeOriginOrFail(name: String): Int = store.removeOrigin(name)
 
@@ -508,7 +518,9 @@ class DhtIndexSource(
         // RS-68: the search's filters (size, kind, sources, extension) applied by the index itself.
         val found = index.search(IndexQuery.of(query), PAGE, page * PAGE)
         runCatching { onShown(found.take(SCRAPED_PER_PAGE).map { it.hash }) }
-        found.flatMap { e -> e.toHits(name) }
+        // RS-112: the lists each result came from, told in its detail (one query for the page)
+        val lists = index.listsOf(found.map { it.hash })
+        found.flatMap { e -> e.toHits(name).map { h -> h.withLists(lists[e.hash.lowercase()].orEmpty()) } }
     }
 
     companion object {
