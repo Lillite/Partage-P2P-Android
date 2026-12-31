@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- VT-T15 : demander le réseau mobile à côté du Wi-Fi (accordée d'office, rien n'est affiché) -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- CF-66 : le nom du Wi-Fi (profil par réseau) ; demandée seulement en ajoutant une règle Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

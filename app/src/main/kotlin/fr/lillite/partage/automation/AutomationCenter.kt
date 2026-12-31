@@ -343,7 +343,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             NetContext.Kind.NONE -> TrafficHistory.Link.OTHER
         }
         val today = LocalDate.now()
-        runCatching { engines.torrent.stats.value.let { traffic.sample(TrafficHistory.Net.BITTORRENT, it.allTimeDownload, it.allTimeUpload, link, today) } }
+        runCatching { engines.torrent.stats.value.let { traffic.sample(TrafficHistory.Net.BITTORRENT, it.allTimeDownload, it.allTimeUpload, link, today, engines.wifiAndMobile.takeCarried()) } }
         runCatching { engines.ed2k.stats.snapshot().total.let { traffic.sample(TrafficHistory.Net.ED2K, it.downloaded, it.uploaded, link, today) } }
     }
 

@@ -49,6 +49,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0025-second-path-over-another-network | +370 / −6 | `second_path.cpp`, `torrent.cpp`, `peer_connection.cpp`, `session_impl.cpp`, `settings_pack.cpp`, `session_stats.cpp` | `SecondReseauTest` (VT-T15) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
@@ -520,6 +521,22 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   announce, in the same lookup, so that the uTP port stays known; IPv6 ones keep the listen port. With `announce_port` at 0, only (1) changes anything.
 - **Check.** `PortSansBoxBtTest`: STUN connections leaving from the listen port, public port received by a
   local tracker and DHT node, uTP announce still there, original port announced again afterwards.
+- **Upstream.** Not proposed.
+
+### 0025-second-path-over-another-network
+
+- **Goal.** VT-T15: download over Wi-Fi and mobile data at the same time.
+- **Patch.** The `second_path` setting ("network families share maximum", empty by default) names a second
+  network. A share of the outgoing TCP connections is tied to it before leaving, one by one
+  (`android_setsocknetwork`; off Android, a local address, for the tests). Nothing else changes: trackers,
+  DHT, uTP, incoming connections, web seeds. Private torrents never use it, nor does a torrent whose
+  files are not known yet or already complete; never with a proxy, a chosen interface, anonymous mode, I2P or SSL, nor towards the local
+  network. When the system refuses, the connection takes the usual way. A peer that does not answer is
+  called again the usual way, without counting as a failure. Emptying the setting closes these connections
+  at once. Counted apart: `peer.second_path_*`, `peer.num_second_path_peers`.
+- **Check.** `SecondReseauTest`: file received over both ways at once, private torrent, magnet whose files are
+  not known yet, chosen interface, anonymous mode, proxy, refusal by the system, peer out of reach, stop, general
+  cut, maximum of connections, counters.
 - **Upstream.** Not proposed.
 
 ## i2pd

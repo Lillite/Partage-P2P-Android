@@ -303,6 +303,12 @@ private val communityItems = listOf(
 
 private val connectionItems = listOf(
     NetItem("link.wifiOnly", Family.CONNECTION, "Wi-Fi uniquement", "Met tout en pause en données mobiles.", listOf("wifiOnly"), app({ it.wifiOnly }, { s, v -> s.copy(wifiOnly = v) }), check = Check.LINK),
+    NetItem(
+        "link.wifiAndMobile", Family.CONNECTION, "Wi-Fi et données mobiles ensemble",
+        "BitTorrent télécharge par le Wi-Fi et par la 4G/5G à la fois. Utilise le forfait mobile, avec une limite par jour et par mois sur sa page. " +
+            "Jamais avec un VPN, à l'étranger ni pour un torrent privé.",
+        listOf("wifiAndMobile", "mobileBesideDayGo", "mobileBesideMonthGo"),
+        app({ it.wifiAndMobile }, { s, v -> s.copy(wifiAndMobile = v) }), listOf("bt"),),
     NetItem("link.poor", Family.CONNECTION, "Connexion instable", "Un téléchargement à la fois, moins de connexions.", listOf("poorLink"), app({ it.poorLink }, { s, v -> s.copy(poorLink = v) })),
     NetItem("link.ipv6Firewall", Family.CONNECTION, "Pare-feu IPv6 de la box", "Demande à la box de laisser entrer les connexions IPv6 (UPnP IGD 2, PCP).", listOf("ipv6Firewall"),
         app({ it.ipv6Firewall }, { s, v -> s.copy(ipv6Firewall = v) }), anyParent = listOf("bt", "ed2k", "kad"), needs = setOf(Need.LOCAL_NETWORK, Need.WIFI), check = Check.IPV6_FIREWALL,),

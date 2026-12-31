@@ -36,6 +36,7 @@ import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.net.OutsideState
 import fr.lillite.partage.core.net.OutsideWays
+import fr.lillite.partage.core.net.SecondPath
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -642,6 +643,30 @@ class TorrentEngine(
         Journal.i(TAG, "Port annoncé : ${if (o.announced > 0) "${o.announced}, public" else "$sessionPort, celui d'écoute"} ; $n torrents réannoncés")
     }
 
+    /** VT-T15: the second network in use; every settings pack carries it. Never given to the anonymous sessions. */
+    @Volatile var secondPath: SecondPath? = null
+        private set
+
+    /** VT-T15: null stops it, and closes at once what went through it. False when the engine cannot take it. */
+    fun useSecondPath(path: SecondPath?): Boolean = synchronized(sessionLock) {
+        if (path == secondPath) return true
+        secondPath = path
+        if (session.isRunning && !silent) session.applySettings(SecondPathSetting.put(SettingsPack(), path))
+        return SecondPathSetting.known
+    }
+
+    /** VT-T15: what went through the second network since the session started. */
+    val secondPathCounts: SecondPathCounts get() = SecondPathCounts.of(insights.counters.value)
+
+    /** VT-T15: BitTorrent has its own way out (proxy, chosen interface, anonymous mode), or no outgoing TCP. */
+    val hasOwnRoute: Boolean
+        get() = settings.let { it.proxyType != ProxyType.NONE || it.networkInterface.isNotBlank() || it.anonymousMode || !it.tcpOutgoing }
+
+    /** VT-T15: a public torrent whose file list is known is downloading in the clear: the second network has work. */
+    fun secondPathHasWork(): Boolean = session.isRunning && !silent && _torrents.value.any {
+        !it.isPrivate && it.anonymousHops == 0 && (it.state == TransferState.DOWNLOADING || it.state == TransferState.STALLED)
+    }
+
     private fun announceAgain(): Int {
         var n = 0
         forEachHandle { h ->
@@ -766,7 +791,7 @@ class TorrentEngine(
         Journal.i(TAG, "Session muette : plus rien ne part jusqu'à l'arrêt")
     }
 
-    private fun silenced(p: SettingsPack): SettingsPack = p
+    private fun silenced(p: SettingsPack): SettingsPack = SecondPathSetting.put(p, null)
         .setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0)
         .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), false)
         .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
@@ -915,6 +940,7 @@ class TorrentEngine(
         val p = settingsPackNow()
         if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
+        SecondPathSetting.put(p, secondPath)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
         return p
     }

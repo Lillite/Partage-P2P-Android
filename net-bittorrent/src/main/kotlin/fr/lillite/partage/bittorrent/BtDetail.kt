@@ -104,7 +104,7 @@ object PeerFlags {
         "K" to Texts.get("bt.btDetail.pairVeutRien"),
     )
 
-    // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002).
+    // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002, SECOND_PATH our patch 0025).
     const val HOLEPUNCHED = 1 shl 15
     const val I2P = 1 shl 16
     const val UTP = 1 shl 17
@@ -112,6 +112,9 @@ object PeerFlags {
     const val RC4 = 1 shl 19
     const val HEADER_ONLY = 1 shl 20
     const val RTC = 1 shl 21
+
+    /** VT-T15: reached through the mobile network beside the Wi-Fi (our patch 0025). */
+    const val SECOND_PATH = 1 shl 22
 
     /** Transport shown for a WebRTC peer, and for a web seed (not a peer). */
     const val WEBTORRENT = "WebTorrent"
@@ -122,6 +125,7 @@ object PeerFlags {
         flags and I2P != 0 -> "I2P"
         flags and RTC != 0 -> WEBTORRENT
         flags and UTP != 0 -> "µTP"
+        flags and SECOND_PATH != 0 -> Texts.get("bt.btDetail.tcpMobile")
         else -> "TCP"
     } + if (flags and HOLEPUNCHED != 0) Texts.get("bt.btDetail.perce") else ""
 

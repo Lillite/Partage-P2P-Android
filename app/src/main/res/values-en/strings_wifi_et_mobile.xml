@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mm_titre">Wi-Fi and mobile data together</string>
+    <string name="mm_resume">BitTorrent downloads over both at once, with a data limit</string>
+    <string name="mm_bouton">Download over Wi-Fi and 4G/5G at once</string>
+    <string name="mm_bouton_aide">For BitTorrent only. Your mobile plan is used, up to the limits below.</string>
+    <string name="mm_debits">Wi-Fi %1$s · mobile data %2$s</string>
+    <string name="mm_utilise">Mobile data used this way: %1$s today, %2$s this month</string>
+    <string name="mm_limites">Mobile data limits</string>
+    <string name="mm_limite_jour">Per day (GB)</string>
+    <string name="mm_limite_mois">Per month (GB)</string>
+    <string name="mm_limites_aide">0: no limit. Once the limit is reached, the download goes on over Wi-Fi alone. It is checked every two seconds, so the limit can be passed by a few seconds of traffic.</string>
+    <string name="mm_gain">Measure the gain</string>
+    <string name="mm_gain_aide">During a download: one minute over Wi-Fi alone, then one minute over both.</string>
+    <string name="mm_gain_arreter">Stop measuring</string>
+    <string name="mm_gain_wifi">Wi-Fi alone… %1$d s left</string>
+    <string name="mm_gain_deux">Both networks… %1$d s left</string>
+    <string name="mm_gain_chiffres">Wi-Fi alone: %1$s. With both: %2$s, of which %3$s over mobile data.</string>
+    <string name="mm_gain_oui">Clear gain: +%1$d%%.</string>
+    <string name="mm_gain_non">No clear gain: you may as well leave this off.</string>
+    <string name="mm_gain_interrompu">Measure interrupted. %1$s</string>
+    <string name="mm_gain_peu">Too little traffic to tell: try again with a widely shared file.</string>
+    <string name="mm_regles">Never used with a VPN, a proxy, abroad, or for a private torrent. Stopped if the phone warms up or the battery falls below 20% while not charging. People reached over mobile data see that network\'s address.</string>
+    <string name="mm_etat_actif">On: both networks are downloading</string>
+    <string name="mm_etat_eteint">Off</string>
+    <string name="mm_etat_coupure">Stopped: the networks are waiting for the VPN to return</string>
+    <string name="mm_etat_vpn">Stopped: a VPN is active</string>
+    <string name="mm_etat_wifi_seul">Stopped: “Wi-Fi only” is on</string>
+    <string name="mm_etat_route">Stopped: BitTorrent uses a proxy, a chosen interface or anonymous mode, or its TCP connections are off</string>
+    <string name="mm_etat_pas_wifi">Waiting for a Wi-Fi network without a data limit</string>
+    <string name="mm_etat_itinerance">Stopped: the phone is abroad (roaming)</string>
+    <string name="mm_etat_jour">Daily limit reached: Wi-Fi alone until tomorrow</string>
+    <string name="mm_etat_mois">Monthly limit reached: Wi-Fi alone until next month</string>
+    <string name="mm_etat_chaud">Stopped: the phone is warming up</string>
+    <string name="mm_etat_batterie">Stopped: battery below 20%, not charging</string>
+    <string name="mm_etat_repos">Five-minute break after heat or a low battery</string>
+    <string name="mm_etat_economiseur">Stopped: Android\'s data saver is on</string>
+    <string name="mm_etat_rien">Ready: no public download in progress</string>
+    <string name="mm_etat_attente">Waiting for the mobile network: check that mobile data is on</string>
+    <string name="mm_notif_titre">Mobile data limit reached</string>
+    <string name="mm_notif_jour">The download goes on over Wi-Fi alone until tomorrow.</string>
+    <string name="mm_notif_mois">The download goes on over Wi-Fi alone until next month.</string>
+</resources>

@@ -29,8 +29,18 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
     private val days = HashMap<Triple<LocalDate, Net, Link>, LongArray>()
     private val last = HashMap<Net, Pair<Long, Long>>()
 
-    /** The engine of [net] now counts [down]/[up] bytes since it ever started. */
-    @Synchronized fun sample(net: Net, down: Long, up: Long, link: Link, today: LocalDate) {
+    private fun add(day: LocalDate, net: Net, link: Link, down: Long, up: Long) {
+        if (down == 0L && up == 0L) return
+        val a = days.getOrPut(Triple(day, net, link)) { LongArray(2) }
+        a[0] += down
+        a[1] += up
+    }
+
+    /**
+     * The engine of [net] now counts [down]/[up] bytes since it ever started. [beside]: what of it went
+     * by the mobile network used beside the Wi-Fi since the reading before (VT-T15).
+     */
+    @Synchronized fun sample(net: Net, down: Long, up: Long, link: Link, today: LocalDate, beside: Total = Total()) {
         val before = last[net]
         last[net] = down to up
         // No baseline yet, or an engine not started (its totals read 0 until it loads them), or a
@@ -40,8 +50,11 @@ class TrafficHistory(private val keepDays: Int = 3 * 366) {
         val dd = down - before.first
         val du = up - before.second
         if (dd == 0L && du == 0L) return
-        val a = days.getOrPut(Triple(today, net, link)) { LongArray(2) }
-        a[0] += dd; a[1] += du
+        // headers are in [beside], not always in the engine's totals: never more than what went through
+        val md = beside.down.coerceIn(0, dd)
+        val mu = beside.up.coerceIn(0, du)
+        add(today, net, link, dd - md, du - mu)
+        add(today, net, Link.MOBILE, md, mu)
         val oldest = today.minusDays(keepDays.toLong())
         if (days.size > 8 * keepDays) days.keys.removeIf { it.first.isBefore(oldest) }
     }

@@ -1,0 +1,6 @@
+## 2026-12-31
+# BitTorrent: Wi-Fi and mobile data together
+- Settings › Wi-Fi and mobile data together: BitTorrent can download over Wi-Fi and 4G or 5G at once; off by default, since your mobile plan is used
+- A daily and a monthly data limit; once reached, the download goes on over Wi-Fi alone and a notification says so
+- Stopped with a VPN, abroad, when the phone warms up or the battery is low; never for a private torrent
+- "Measure the gain" compares one minute over Wi-Fi alone with one minute over both networks

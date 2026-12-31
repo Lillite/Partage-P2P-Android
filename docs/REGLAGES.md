@@ -69,6 +69,9 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `lowBatteryPercent` | `Int` | `0` | Pause every transfer below this battery level when not charging; 0 (« Jamais », the default) turns the rule off. |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
 | `openWithoutBox` | `Boolean` | `true` | TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). |
+| `wifiAndMobile` | `Boolean` | `false` | VT-T15: BitTorrent downloads through the Wi-Fi and the mobile data at the same time. Off: it uses the mobile plan. |
+| `mobileBesideDayGo` | `Int` | `5` | VT-T15: mobile data [wifiAndMobile] may use in a day, in GB; 0: no limit. |
+| `mobileBesideMonthGo` | `Int` | `50` | VT-T15: mobile data [wifiAndMobile] may use in a month, in GB; 0: no limit. |
 | `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
 | `webUi` | `Boolean` | `false` | Remote control page for a computer on the same network. |

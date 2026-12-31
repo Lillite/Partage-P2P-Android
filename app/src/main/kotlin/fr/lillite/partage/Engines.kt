@@ -247,6 +247,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         return pm.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
     }
 
+    /** VT-T15: BitTorrent through the Wi-Fi and the mobile data together; started with the networks. */
+    val wifiAndMobile = fr.lillite.partage.networks.WifiAndMobile(context, prefs.settings, torrent, ::killSwitchReason, ::thermalOk)
+
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
 
@@ -939,6 +942,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     private fun vpnChanged(why: String) {
+        wifiAndMobile.step() // VT-T15: off the mobile data before anything else
         runCatching { torrent.forgetExternalIps() }
         applyKillSwitch()
         // VP-1 to VP-3: what is listened on and announced follows the VPN at once
@@ -1084,6 +1088,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             if (!vpnWatched) {
                 vpnWatched = true
                 watchVpn()
+                wifiAndMobile.start(scope)
                 watchQuotaAndHeat()
                 startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
@@ -2091,6 +2096,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun applyLink(l: Link) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
+        scope.launch(Dispatchers.IO) { wifiAndMobile.step() } // VT-T15: the Wi-Fi left or came back
         torrent.apply(torrentSettings(l))
         // port mapping follows the link at once (no box on mobile data), without a restart
         ed2k.reconfigure(ed2kOptions())

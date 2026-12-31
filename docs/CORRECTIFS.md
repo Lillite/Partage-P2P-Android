@@ -47,6 +47,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0025-second-path-over-another-network | +370 / −6 | `second_path.cpp`, `torrent.cpp`, `peer_connection.cpp`, `session_impl.cpp`, `settings_pack.cpp`, `session_stats.cpp` | `SecondReseauTest` (VT-T15) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
@@ -533,6 +534,22 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   connu ; ceux d'IPv6 gardent le port d'écoute. Avec `announce_port` à 0, seul (1) change.
 - **Vérification.** `PortSansBoxBtTest` : connexions STUN parties du port d'écoute, port public reçu par un
   tracker et par un nœud DHT locaux, annonce uTP toujours présente, port d'origine annoncé à nouveau ensuite.
+- **Amont.** Non proposé.
+
+### 0025-second-path-over-another-network
+
+- **But.** VT-T15 : télécharger par le Wi-Fi et par les données mobiles en même temps.
+- **Correctif.** Le réglage `second_path` (« réseau familles part maximum », vide d'origine) donne un second
+  réseau. Une part des connexions TCP sortantes y est rattachée avant de partir, une par une
+  (`android_setsocknetwork` ; hors d'Android, une adresse locale, pour les tests). Le reste ne change pas :
+  trackers, DHT, uTP, connexions entrantes, sources web. Seulement pour un torrent public dont la liste des
+  fichiers est connue et qui télécharge ; jamais avec un proxy, une interface choisie, le mode anonyme, I2P ou SSL,
+  ni vers le réseau local. Refusée par le système, la connexion suit le chemin habituel. Sans réponse, le
+  pair est rappelé par le chemin habituel, sans être noté en échec. Vider le réglage ferme aussitôt ces
+  connexions. Compteurs à part : `peer.second_path_*`, `peer.num_second_path_peers`.
+- **Vérification.** `SecondReseauTest` : fichier reçu par les deux chemins à la fois, torrent privé, magnet sans
+  liste de fichiers, interface choisie, mode anonyme, proxy, refus du système, pair injoignable, arrêt, coupure
+  générale, maximum de connexions, compteurs.
 - **Amont.** Non proposé.
 
 ## i2pd
