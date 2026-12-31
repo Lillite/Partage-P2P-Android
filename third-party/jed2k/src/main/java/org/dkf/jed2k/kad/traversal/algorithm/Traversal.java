@@ -2,6 +2,7 @@ package org.dkf.jed2k.kad.traversal.algorithm;
 
 import org.dkf.jed2k.Utils;
 import org.dkf.jed2k.exception.JED2KException;
+import org.dkf.jed2k.kad.FirewallCheck;
 import org.dkf.jed2k.kad.NodeImpl;
 import org.dkf.jed2k.kad.traversal.observer.Observer;
 import org.dkf.jed2k.protocol.Endpoint;
@@ -30,6 +31,15 @@ public abstract class Traversal {
     public static final int PREVENT_REQUEST = 1;
     public static final int SHORT_TIMEOUT = 2;
     public static final int MAX_RESULT_COUNT = 100;
+
+    /** AE-1: a node of the Internet says which UDP port of ours it sees. */
+    public void portSeen(final Endpoint from, final int port) {
+        try {
+            if (FirewallCheck.fromInternet(from.toInetSocketAddress().getAddress())) nodeImpl.getFirewall().portSeen(from.getIP(), port);
+        } catch (org.dkf.jed2k.exception.JED2KException e) {
+            log.debug("[traversal] pong from {} not read", from);
+        }
+    }
 
     public Traversal(final NodeImpl ni, final KadId t) {
         assert t != null;

@@ -416,6 +416,7 @@ class Ed2kAich(
 }
 
 /** Several client extensions in one (jed2k takes a single one). */
+@Suppress("TooManyFunctions") // forwards every callback of ClientExtension
 class ClientExtensions(private val all: List<ClientExtension>) : ClientExtension {
     override fun secureIdentLevel(): Int = all.maxOf { it.secureIdentLevel() }
     override fun aichVersion(): Int = all.maxOf { it.aichVersion() }
@@ -434,4 +435,7 @@ class ClientExtensions(private val all: List<ClientExtension>) : ClientExtension
         t: Transfer, userHash: org.dkf.jed2k.protocol.Hash, ip: Int, tcpPort: Int, udpPort: Int,
         buddy: Endpoint?, buddyId: org.dkf.jed2k.protocol.kad.KadId?, cryptOptions: Int,
     ): Boolean = all.any { it.onFirewalledKadSource(t, userHash, ip, tcpPort, udpPort, buddy, buddyId, cryptOptions) }
+
+    override fun onDirectKadSource(t: Transfer, userHash: org.dkf.jed2k.protocol.Hash, ip: Int, udpPort: Int, cryptOptions: Int): Boolean =
+        all.any { it.onDirectKadSource(t, userHash, ip, udpPort, cryptOptions) }
 }
