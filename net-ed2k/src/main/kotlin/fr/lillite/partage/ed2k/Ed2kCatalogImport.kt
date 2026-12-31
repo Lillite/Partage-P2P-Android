@@ -35,7 +35,13 @@ object Ed2kCatalogImport {
         @Volatile var unreadable = 0
     }
 
-    fun rows(input: InputStream, tally: Tally = Tally()): Sequence<Ed2kCatalogEntry> = sequence {
+    /** Most bytes read once a gzip is opened: a « gzip bomb » never keeps the import busy for hours. */
+    const val MAX_UNPACKED = 4L shl 30
+
+    fun rows(input: InputStream, tally: Tally = Tally()): Sequence<Ed2kCatalogEntry> = rowsOf(input, tally, packed = false)
+
+    /** [packed]: already inside a gzip, never opened a second time (a gzip in a gzip, a quine). */
+    private fun rowsOf(input: InputStream, tally: Tally, packed: Boolean): Sequence<Ed2kCatalogEntry> = sequence {
         val stream = BufferedInputStream(input)
         stream.use { s ->
             s.mark(4)
@@ -44,8 +50,8 @@ object Ed2kCatalogImport {
             s.reset()
             val version = if (n == 4) ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).int else -1
             if (n >= 2 && head[0] == GZIP_0 && head[1] == GZIP_1) {
-                // RS-143: an index exported by the app (.txt.gz), or any list compressed with gzip
-                yieldAll(rows(java.util.zip.GZIPInputStream(s, GZIP_BUFFER), tally))
+                // RS-143: an index exported by the app (.txt.gz), or any list compressed with gzip; one level only
+                if (packed) tally.unreadable++ else yieldAll(rowsOf(Capped(java.util.zip.GZIPInputStream(s, GZIP_BUFFER), MAX_UNPACKED), tally, packed = true))
             } else if (version == 1 || version == 2) {
                 val bytes = readUpTo(s, MAX_BINARY)
                 val files = bytes?.let { b -> runCatching { Ed2kCollection.parse(b).files }.getOrNull() }
@@ -119,3 +125,18 @@ object Ed2kCatalogImport {
         }
     }
 }
+
+/** [input] stopped with an error past [max] bytes (said as « too big », never cut silently). */
+internal class Capped(input: InputStream, private val max: Long) : java.io.FilterInputStream(input) {
+    private var read = 0L
+
+    override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it.toLong()) }
+
+    private fun count(n: Long) {
+        read += n
+        if (read > max) throw java.io.IOException("list too big once uncompressed (more than ${max shr 30} GB)")
+    }
+}
+

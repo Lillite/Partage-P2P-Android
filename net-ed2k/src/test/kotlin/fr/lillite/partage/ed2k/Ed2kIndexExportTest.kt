@@ -26,10 +26,12 @@ class Ed2kIndexExportTest {
 
     @Test fun rs143OnlyTheHarvestsFilesGoOutNeverThoseOfTheUsersSearches() {
         val idx = index()
-        (1..2500).forEach { idx.harvested(hit("Moisson $it.mkv", md4(it)), Ed2kStore.Origin.SERVER) }
+        (1..2500).forEach { idx.harvested(hit("$it.mkv", md4(it)), Ed2kStore.Origin.SERVER) }
         idx.harvested(hit("Vu par Kad.avi", md4(9000)), Ed2kStore.Origin.KAD)
-        // a search of the user: this file, and one the harvest also saw, stay at home
-        idx.add(listOf(hit("Ma recherche.mkv", md4(9001)), hit("Moisson 7.mkv", md4(7))))
+        idx.flush()
+        // a search of the user: this file, and one the harvest saw before (in another batch), stay at home
+        // (names without a word the harvest could take from them: that rule is tested on its own below)
+        idx.add(listOf(hit("Recherche.mkv", md4(9001)), hit("7.mkv", md4(7))))
         val out = StringWriter()
         val pages = mutableListOf<Int>()
         val n = idx.exportPublic(out, "2026-12-31") { pages += it }
@@ -43,6 +45,85 @@ class Ed2kIndexExportTest {
         // no address of any source in the file
         assertFalse(out.toString().contains("sources,"))
         assertTrue(out.toString().startsWith("# Partage P2P"))
+    }
+
+    @Test fun rs143AFileFoundByTheUserThenSeenByTheHarvestStaysAtHome() {
+        val idx = index()
+        idx.add(listOf(hit("Trouvé par moi.mkv", md4(1))))
+        idx.flush()
+        idx.harvested(hit("Trouvé par moi.mkv", md4(1)), Ed2kStore.Origin.KAD)
+        idx.harvested(hit("Autre chose.avi", md4(2)), Ed2kStore.Origin.KAD)
+        val out = StringWriter()
+        idx.exportPublic(out, "2026-12-31")
+        assertFalse(md4(1) in out.toString())
+        assertTrue(md4(2) in out.toString())
+    }
+
+    @Test fun rs143AFileNamedWithAWordTakenFromTheUserNeverGoesOut() {
+        val idx = index()
+        // the user searched « kaamelott »: the harvest asks for it, so its answers would tell it
+        idx.add(listOf(hit("Kaamelott Livre I.mkv", md4(1))))
+        idx.harvested(hit("Kaamelott Livre II.mkv", md4(2)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Concert libre.flac", md4(3)), Ed2kStore.Origin.SERVER)
+        // and a work searched (the names the app gives, RS-139)
+        idx.harvested(hit("Dune Part Two.mkv", md4(4)), Ed2kStore.Origin.KAD)
+        val out = StringWriter()
+        assertEquals(1, idx.exportPublic(out, "2026-12-31", alsoPersonal = setOf("Dune")))
+        assertTrue(md4(3) in out.toString())
+        // the fixed words every harvest asks for (« mkv », « flac ») say nothing of the user
+        assertFalse(md4(2) in out.toString() || md4(4) in out.toString())
+    }
+
+    @Test fun rs143NamesComeBackWholeWhateverTheyHold() {
+        val idx = index()
+        val names = listOf("100%25 Pure.mp3", "AC/DC - Live.mp3", "Dit \"oui\" <bis>.avi", "Deux\nlignes.mkv", "Ça & là ed2k.txt")
+        names.forEachIndexed { i, n -> idx.harvested(hit(n, md4(i + 1)), Ed2kStore.Origin.KAD) }
+        val out = StringWriter()
+        idx.exportPublic(out, "2026-12-31")
+        val tally = Ed2kCatalogImport.Tally()
+        val back = Ed2kCatalogImport.rows(out.toString().byteInputStream(), tally).toList().associate { it.md4 to it.name }
+        assertEquals(0, tally.unreadable)
+        assertEquals("100%25 Pure.mp3", back[md4(1)])
+        assertEquals("Dit \"oui\" <bis>.avi", back[md4(3)])
+        assertEquals("Deux lignes.mkv", back[md4(4)])
+        assertEquals("Ça & là ed2k.txt", back[md4(5)])
+        // one link a line: no name runs onto the next
+        assertEquals(names.size, out.toString().lines().count { it.startsWith("ed2k://") })
+        assertTrue(back.containsKey(md4(2)))
+    }
+
+    @Test fun rs143TheAppsWayOfWritingTheGzipIsWhole() {
+        val idx = index()
+        (1..3).forEach { idx.harvested(hit("Libre $it.ogg", md4(it)), Ed2kStore.Origin.KAD) }
+        val raw = ByteArrayOutputStream()
+        // as MainViewModel.exportEd2kIndex: the writer closed, which ends the gzip and the stream under it
+        raw.use { r ->
+            val w = GZIPOutputStream(r, 1 shl 16).bufferedWriter(Charsets.UTF_8)
+            idx.exportPublic(w, "2026-12-31")
+            w.close()
+        }
+        val back = Ed2kCatalogImport.rows(raw.toByteArray().inputStream()).toList()
+        assertEquals(3, back.size)
+    }
+
+    @Test fun rs141AGzipInAGzipIsNeverOpenedTwice() {
+        val inner = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write("ed2k://|file|a|1|${md4(1)}|/\n".toByteArray()) } }
+        val outer = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(inner.toByteArray()) } }
+        val tally = Ed2kCatalogImport.Tally()
+        assertTrue(Ed2kCatalogImport.rows(outer.toByteArray().inputStream(), tally).toList().isEmpty())
+        assertEquals(1, tally.unreadable)
+    }
+
+    @Test fun rs141AListTooBigOnceUncompressedStopsWithAnError() {
+        val capped = Capped(ByteArray(10_000).inputStream(), 4_096)
+        val error = runCatching { capped.readBytes() }.exceptionOrNull()
+        assertTrue(error is java.io.IOException)
+    }
+
+    @Test fun rs141ACutGzipIsAnErrorNotASuccess() {
+        val whole = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { g -> repeat(2000) { i -> g.write("ed2k://|file|f$i|1|${md4(i)}|/\n".toByteArray()) } } }.toByteArray()
+        val cut = whole.copyOf(whole.size / 2)
+        assertTrue(runCatching { Ed2kCatalogImport.rows(cut.inputStream()).toList() }.isFailure)
     }
 
     @Test fun rs143TheExportCompressedIsReadBackByTheCatalogue() {

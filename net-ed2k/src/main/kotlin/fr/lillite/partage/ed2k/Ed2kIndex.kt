@@ -149,14 +149,19 @@ class Ed2kIndex(
 
     /**
      * RS-143: the public part of the index (what the harvest saw, never what the user's searches
-     * brought) written to [out] as ed2k links; the count. Nothing without the base on disk.
+     * brought, nor a file named with a word the harvest took from them or from [alsoPersonal])
+     * written to [out] as ed2k links; the count. Nothing without the base on disk.
      */
-    fun exportPublic(out: java.io.Writer, date: String, between: (Int) -> Unit = {}): Int {
+    fun exportPublic(out: java.io.Writer, date: String, alsoPersonal: Set<String> = emptySet(), between: (Int) -> Unit = {}): Int {
         if (!enabled) return 0
         ensureLoaded()
         flush()
         val st = store ?: return 0
-        return fr.lillite.partage.core.index.Ed2kIndexExport.write(out, date, { after -> st.publicPage(after, fr.lillite.partage.core.index.Ed2kIndexExport.PAGE) }, between)
+        // the words the harvest takes from the user's answers (the fixed ones every list uses say nothing of them)
+        val fromUser = frequentWords() - HarvestWords.FIXED.toSet()
+        val personal = (fromUser + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+        val page = { after: Long -> st.publicPage(after, fr.lillite.partage.core.index.Ed2kIndexExport.PAGE) }
+        return fr.lillite.partage.core.index.Ed2kIndexExport.write(out, date, page, personal, between)
     }
 
     /** Every term must appear in the name; accents and case are ignored. */
@@ -197,7 +202,10 @@ class Ed2kIndex(
 
     private fun queue(p: IndexDisk.Pending) {
         pending.add(p)
-        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.poll() != null) pendingCount.decrementAndGet()
+        // past the limit the oldest harvest file goes, never an answer of the user (its mark keeps it private, RS-143)
+        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.firstOrNull { !it.user }?.let(pending::remove) == true) {
+            pendingCount.decrementAndGet()
+        }
     }
 
     private fun ensureLoaded() {

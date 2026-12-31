@@ -580,10 +580,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         val dht = runCatching { torrent.dhtIndex.newest(HARVEST_NAMES).map { it.name } }.getOrDefault(emptyList())
         val since = System.currentTimeMillis() - HARVEST_FLUX_MS
         val flux = runCatching { flux.store.newest(since).take(HARVEST_NAMES).map { it.title }.toList() }.getOrDefault(emptyList())
-        // the history kept off by the user is never read for the harvest
-        val works = if (!searchHistory.enabled) emptyList() else searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
-        return dht + flux + works
+        return dht + flux + ed2kHarvestNames()
     }
+
+    /**
+     * RS-139, RS-143: the names the harvest takes from the user (the works searched; the history kept
+     * off by the user is never read): files named with their words never go out in an export.
+     */
+    fun ed2kHarvestNames(): List<String> =
+        if (!searchHistory.enabled) emptyList() else searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
 
     /** RS-81: why the harvest is held now (null while it may run). */
     fun harvestLow(e: EmuleSettings = prefs.settings.value.emule): fr.lillite.partage.core.feed.FeedBackground.Low? = when {

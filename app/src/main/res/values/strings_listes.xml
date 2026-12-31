@@ -142,7 +142,14 @@
     </plurals>
     <!-- RS-143: export of the public eMule index -->
     <string name="index_emule_exporter">Exporter l\'index eMule public</string>
-    <string name="index_emule_exporter_aide">Un fichier de liens ed2k des fichiers vus par la moisson, à donner à un autre utilisateur de l\'appli, qui l\'importe ici dans son catalogue, ou à eMule. Les fichiers de tes propres recherches n\'y entrent jamais, ni aucune adresse.</string>
+    <string name="index_emule_exporter_aide">Un fichier de liens ed2k des fichiers vus par la moisson, à donner à un autre utilisateur de l\'appli, qui l\'importe ici dans son catalogue, ou à eMule une fois décompressé. Aucune adresse n\'y entre, ni les fichiers de tes propres recherches, ni ceux dont le nom contient un mot que la moisson a pris dans tes recherches.</string>
+    <string name="index_emule_export_cours">Export de l\'index eMule…</string>
+    <string name="index_emule_export_ouvrir">Ce fichier ne peut pas être écrit</string>
+    <plurals name="index_emule_export_ecrits">
+        <item quantity="one">%1$d fichier écrit…</item>
+        <item quantity="many">%1$d fichiers écrits…</item>
+        <item quantity="other">%1$d fichiers écrits…</item>
+    </plurals>
     <string name="index_emule_export_impossible">Export impossible : %1$s</string>
     <plurals name="index_emule_exporte">
         <item quantity="one">Index eMule public exporté : %1$d fichier.</item>

@@ -47,11 +47,15 @@ internal fun Ed2kCatalogSection(vm: MainViewModel) {
     OutlinedButton({ pick.launch(arrayOf("*/*")) }, Modifier.testTag("catalogue-emule-importer"), enabled = idle) {
         Text(stringResource(R.string.catalogue_emule_importer))
     }
-    // RS-143: the public part of the eMule index, for another user of the app (or eMule)
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri -> if (uri != null) vm.exportEd2kIndex(uri) }
-    Text(stringResource(R.string.index_emule_exporter_aide), style = MaterialTheme.typography.bodySmall)
-    OutlinedButton({ export.launch("index-emule-${java.time.LocalDate.now()}.txt.gz") }, Modifier.testTag("index-emule-exporter"), enabled = idle) {
-        Text(stringResource(R.string.index_emule_exporter))
+    // RS-143: the public part of the eMule index, for another user of the app (or eMule); only with the index on disk
+    var onDisk by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { onDisk = vm.ed2kIndexOnDisk() }
+    if (onDisk) {
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri -> if (uri != null) vm.exportEd2kIndex(uri) }
+        Text(stringResource(R.string.index_emule_exporter_aide), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton({ export.launch("index-emule-${java.time.LocalDate.now()}.txt.gz") }, Modifier.testTag("index-emule-exporter"), enabled = idle) {
+            Text(stringResource(R.string.index_emule_exporter))
+        }
     }
     running?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
     lists?.forEach { o ->
