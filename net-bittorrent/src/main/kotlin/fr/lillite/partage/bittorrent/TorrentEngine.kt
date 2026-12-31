@@ -5986,6 +5986,30 @@ class TorrentEngine(
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
 
+    /** PN-22: writes everything now, the session going on; waits for libtorrent's answers at most [waitMs]. True when all came. */
+    fun saveNow(waitMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        val ids = synchronized(sessionLock) {
+            if (!session.isRunning || silent) return true
+            val asked = ArrayList<String>()
+            forEachHandle(anonymousToo = true) { h ->
+                if (h.needSaveResumeData()) {
+                    asked += idOf(h).also { awaitingResume += it }
+                    h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+                }
+            }
+            asked
+        }
+        while (ids.any { it in awaitingResume } && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        resumeWriter.await(deadline)
+        synchronized(sessionLock) {
+            if (!session.isRunning || silent) return true
+            saveStats()
+            saveSessionState()
+        }
+        return ids.none { it in awaitingResume }
+    }
+
     private fun saveAllResume() {
         forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
     }

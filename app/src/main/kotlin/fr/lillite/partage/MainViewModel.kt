@@ -42,6 +42,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settingsStore get() = app.prefs
     val link get() = app.link
     val transfers: StateFlow<List<TransferInfo>> get() = app.engines.transfers
+    val internet get() = app.internet
+    val resumeNotice get() = app.resumeNotice
     val torrentStatus get() = app.engines.torrentStatus
     val ed2kStatus get() = app.engines.ed2kStatus
     /** Server, ID, Kad, ports and rates for the eMule tab. */
@@ -136,14 +138,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = appText(R.string.zf_mvm_nouvelle_analyse_fichiers)
     }
 
-    /** A folder picked with the system picker: keep read access across reboots, then share it. */
+    /** A folder picked with the system picker: keep read access across reboots, then share it (CM-3: once asked about its personal documents). */
     fun addShareFolder(uri: android.net.Uri) {
-        val r = app.contentResolver
-        runCatching { r.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onFailure { _message.value = appText(R.string.zf_mvm_android_refuse_acces); return }
-        updateEmule { e -> if (uri.toString() in e.shareFolders) e else e.copy(shareFolders = e.shareFolders + uri.toString()) }
-        engines.ed2k.rescanShared()
+        if (!shareQuestions.addFolder(uri)) _message.value = appText(R.string.zf_mvm_android_refuse_acces)
     }
+
+    /** CM-3: asks before personal documents of a folder are shared. */
+    val shareQuestions by lazy { fr.lillite.partage.files.ShareQuestions(app, viewModelScope) }
 
     /** Folder where finished eMule files are copied too (read and write access kept). */
     fun setFinishedFolder(uri: android.net.Uri?) {
@@ -156,7 +157,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeShareFolder(tree: String) {
-        updateEmule { it.copy(shareFolders = it.shareFolders - tree) }
+        updateEmule { fr.lillite.partage.files.ShareQuestions.removed(it, tree) }
         runCatching {
             app.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(tree), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -978,15 +979,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun ensureRunning() {
-        TransferService.start(app)
-    }
+    fun ensureRunning(): Boolean = TransferService.start(app)
 
     /** Called each time the app comes to the screen: starts the networks if the setting allows it. */
     fun startOnOpen() {
         val s = settings.value
-        if (!s.startOnOpen || !s.onboardingDone || engines.started) return
-        if (!s.bittorrent && !s.ed2k && !s.kad) return
+        if (engines.started || !startsOnOpen(s, app.crashes.startMode)) return
         fr.lillite.partage.core.Journal.i("Réseaux", "Démarrage à l'ouverture de l'appli")
         runCatching { ensureRunning() }
             .onFailure { fr.lillite.partage.core.Journal.w("Réseaux", "Démarrage à l'ouverture impossible : ${it.message}") }
@@ -997,7 +995,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fr.lillite.partage.core.Journal.action("démarrer les réseaux (accueil)")
         // asked for by the user: a passage to another phone still waiting ends
         fr.lillite.partage.automation.Handovers.close(engines)
-        runCatching { ensureRunning() }
+        runCatching { check(ensureRunning()) { appText(R.string.zf_mvm_erreur) } }
             .onFailure { _message.value = appText(R.string.zf_mvm_impossible_demarrer_reseaux) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
     }
 
@@ -1999,8 +1997,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Every message shown to the user goes to the log too (errors included).
         viewModelScope.launch { _message.collect { m -> if (m != null) fr.lillite.partage.core.Journal.i("Écran", m) } }
-        if (app.crashes.abnormalExit) {
+        if (app.crashes.startMode == fr.lillite.partage.core.StartMode.CAREFUL) {
             _message.value = appText(R.string.zf_mvm_appli_fermee_brutalement)
+        } else if (app.crashes.startMode == fr.lillite.partage.core.StartMode.OFFLINE) {
+            _message.value = appText(R.string.prot_hors_ligne)
         }
         // The report folder is read off the main thread (PF-C15: it was the first disk read of the
         // screen, StrictMode); the message shows a moment later, unless another one came first.

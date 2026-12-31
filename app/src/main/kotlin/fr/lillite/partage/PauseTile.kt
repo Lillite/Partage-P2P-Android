@@ -9,6 +9,7 @@ class PauseTile : TileService() {
     override fun onStartListening() = render()
 
     override fun onClick() {
+        if (Rescue.active(this)) return
         val e = (application as PartageApp).engines
         if (!e.started) TransferService.start(this)
         val app = application as PartageApp
@@ -19,6 +20,7 @@ class PauseTile : TileService() {
     }
 
     private fun render() {
+        if (Rescue.active(this)) return
         val e = (application as PartageApp).engines
         val tile = qsTile ?: return
         tile.state = when {

@@ -118,6 +118,7 @@ fun EmuleSharedTab(vm: MainViewModel) {
                 }
             }
         }
+        SharePrivacyBanner(vm)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 appText(R.string.em_emulesharingtabs_fichiers, Format.count(files.size.toLong()), Format.size(files.sumOf { it.known.size })) +
