@@ -380,7 +380,9 @@ private fun Controls(
                 }
             }
         }
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        // the time under the finger is written at the same place: the buttons leave it readable
+        val buttons = if (o.hint == null) 1f else 0f
+        Row(Modifier.align(Alignment.Center).graphicsLayer { alpha = buttons }, horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ player.seekToPrevious() }, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, stringResource(R.string.lecteur_precedent), tint = Color.White) }
             IconButton({ step(player, -s.seekSeconds) }) { Icon(Icons.Filled.Replay10, stringResource(R.string.lecteur_reculer, s.seekSeconds), tint = Color.White) }
             IconButton({ if (player.isPlaying) player.pause() else {
