@@ -60,6 +60,8 @@ class RatsDbRowsTest {
     @Test fun rs107ADumpIsToldByItsMagicAndReadWithoutLosingAHash() {
         val bytes = dump((1..1201).map { line(it) })
         assertEquals(DataSetFormats.Kind.RATSDB, DataSetFormats.detect(bytes.copyOf(64)))
+        // the older import (CSV, magnetico) is asked first: it must not take it
+        assertNull(IndexImport.detect(bytes.copyOf(64)))
         val tally = DataSetFormats.Tally()
         val rows = DataSetFormats.read(DataSetFormats.Kind.RATSDB, bytes.inputStream(), now = 1_800_000_000_000, tally = tally).toList()
         // three frames (500, 500, 201), every hash back, lower case, in order
@@ -92,8 +94,9 @@ class RatsDbRowsTest {
         // cut inside the second frame: the first frame whole, the cut counted once, no error
         val t2 = DataSetFormats.Tally()
         val cut = full.copyOf(full.size - 200)
-        val n = RatsDbRows.read(cut.inputStream(), 0, t2).count()
-        assertTrue("$n", n in 500 until 1000)
+        val got = RatsDbRows.read(cut.inputStream(), 0, t2).map { it.hash }.toList()
+        assertTrue("${got.size}", got.size in 500 until 1000)
+        assertTrue(got.containsAll((1..500).map { hash(it) }))
         assertEquals(1, t2.unreadable)
     }
 
@@ -105,9 +108,71 @@ class RatsDbRowsTest {
         try {
             RatsDbRows.read(dump(listOf(line(1)), version = 2).inputStream(), 0, DataSetFormats.Tally()).toList()
             fail("a newer format must be refused")
-        } catch (e: IllegalArgumentException) {
+        } catch (e: DataSetFormats.Refused) {
             assertTrue(e.message!!, e.message!!.contains("format 2"))
         }
+    }
+
+    @Test fun rs107ACutHeaderAndAnOutOfRangeLengthAreRefusedWithAMessage() {
+        val good = dump(listOf(line(1)))
+        for (cut in listOf(9, 13, 20)) {
+            val e = runCatching { RatsDbRows.read(good.copyOf(cut).inputStream(), 0, DataSetFormats.Tally()).toList() }.exceptionOrNull()
+            assertTrue("$cut: $e", e is DataSetFormats.Refused && e.message!!.contains("coupée"))
+        }
+        val huge = good.copyOf()
+        val headerLen = java.nio.ByteBuffer.wrap(good, 11, 4).int
+        java.nio.ByteBuffer.wrap(huge, 15 + headerLen, 4).putInt(Int.MAX_VALUE)
+        val e = runCatching { RatsDbRows.read(huge.inputStream(), 0, DataSetFormats.Tally()).toList() }.exceptionOrNull()
+        assertTrue("$e", e is DataSetFormats.Refused && e.message!!.contains("limite"))
+    }
+
+    @Test fun rs107AFrameTooShortForItsSizeIsCountedAndTheNextRead() {
+        val out = ByteArrayOutputStream()
+        val d = DataOutputStream(out)
+        val body = dump(listOf(line(2)))
+        val headerEnd = 15 + java.nio.ByteBuffer.wrap(body, 11, 4).int
+        d.write(body, 0, headerEnd)
+        // a frame of 3 bytes: no room for qCompress's size
+        d.writeInt(3)
+        d.write(byteArrayOf(1, 2, 3))
+        d.write(body, headerEnd, body.size - headerEnd)
+        val tally = DataSetFormats.Tally()
+        assertEquals(listOf(hash(2)), RatsDbRows.read(out.toByteArray().inputStream(), 0, tally).map { it.hash }.toList())
+        assertEquals(1, tally.unreadable)
+    }
+
+    @Test fun rs107AnEnormousLineIsCountedOnceAndTheOthersKept() {
+        val big = """{"hash":"${hash(9)}","name":"${"x".repeat(RatsDbRows.MAX_LINE + 10)}"}"""
+        val tally = DataSetFormats.Tally()
+        val rows = RatsDbRows.read(dump(listOf(line(1), big, line(3))).inputStream(), 0, tally).toList()
+        assertEquals(listOf(hash(1), hash(3)), rows.map { it.hash })
+        assertEquals(1, tally.unreadable)
+    }
+
+    @Test fun rs107TheOldKeysOfRatsSearchAreReadToo() {
+        val old = """{"hash":"","info_hash":"${hash(5).uppercase()}","name":"Ancien","size":5,"files":0,"filesList":[{"path":"a","size":1},{"path":"b","size":4}]}"""
+        val r = RatsDbRows.read(dump(listOf(old)).inputStream(), 0, DataSetFormats.Tally()).single()
+        assertEquals(hash(5), r.hash)
+        assertEquals(2, r.files)
+        assertEquals(listOf("a", "b"), r.paths)
+    }
+
+    @Test fun rs107AFrameGivingMoreThanItsSizeIsStopped() {
+        // a frame that says 10 plain bytes but inflates to far more: stopped at its own size, counted
+        val plain = (1..50).joinToString("") { line(it) + "\n" }.toByteArray()
+        val c = qCompress(plain)
+        java.nio.ByteBuffer.wrap(c, 0, 4).putInt(10)
+        val body = dump(listOf(line(60)))
+        val headerEnd = 15 + java.nio.ByteBuffer.wrap(body, 11, 4).int
+        val out = ByteArrayOutputStream()
+        val d = DataOutputStream(out)
+        d.write(body, 0, headerEnd)
+        d.writeInt(c.size)
+        d.write(c)
+        d.write(body, headerEnd, body.size - headerEnd)
+        val tally = DataSetFormats.Tally()
+        assertEquals(listOf(hash(60)), RatsDbRows.read(out.toByteArray().inputStream(), 0, tally).map { it.hash }.toList())
+        assertEquals(1, tally.unreadable)
     }
 
     @Test fun rs107ABrokenFrameIsPassedAndTheNextOneRead() {

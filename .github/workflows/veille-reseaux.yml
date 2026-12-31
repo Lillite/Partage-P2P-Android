@@ -12,6 +12,11 @@ on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
+    inputs:
+      magnetdb:
+        description: "Relire aussi MagnetDB (sinon seulement le premier lundi du mois)"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/veille-reseaux.yml'
@@ -52,6 +57,7 @@ jobs:
       - name: Lire les réseaux
         env:
           GH_TOKEN: ${{ github.token }}
+          VEILLE_MAGNETDB: ${{ inputs.magnetdb && '1' || '' }}
         run: |
           python3 -I .github/scripts/veille_reseaux.py > rapport.md
           cat rapport.md >> "$GITHUB_STEP_SUMMARY"

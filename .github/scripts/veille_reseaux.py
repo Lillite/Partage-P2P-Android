@@ -19,6 +19,7 @@ nouveau sont des informations pour le ticket, pas un échec du robot. `selftest`
 décodage et les calculs sans réseau.
 """
 import base64
+import calendar
 import contextlib
 import ipaddress
 import json
@@ -38,7 +39,10 @@ BEPS_CONNUS = os.path.join(RACINE, ".github/veille/beps-connus.txt")
 WS_LISTE = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ws.txt"
 BEP_INDEX = "https://www.bittorrent.org/beps/bep_0000.html"
 TRIBLER = "https://api.github.com/repos/Tribler/tribler/releases/latest"
-MAGNETDB = ("https://api.osf.io/v2/nodes/9eh47/files/osfstorage/", "https://api.osf.io/v2/registrations/9eh47/files/osfstorage/")
+MAGNETDB = ("https://api.osf.io/v2/nodes/9eh47/files/osfstorage/?page%5Bsize%5D=100",
+            "https://api.osf.io/v2/registrations/9eh47/files/osfstorage/?page%5Bsize%5D=100")
+# Pages et dossiers suivis au plus, pour ne jamais tourner sans fin sur une réponse étrange.
+MAGNETDB_PAGES = 20
 MAGNETDB_CONNU = os.path.join(RACINE, ".github/veille/magnetdb-connu.txt")
 AGENT = "Partage-P2P-veille/1"
 
@@ -331,22 +335,59 @@ def tribler(text):
 
 # ---------------------------------------------------------------- MagnetDB (RS-106)
 
-def magnetdb_files(text):
-    """Les fichiers d'une réponse de l'API OSF : (nom, taille, date de modification), triés."""
-    out = []
-    for d in json.loads(text).get("data") or []:
+def clean(text):
+    return " ".join(str(text).split())
+
+
+def magnetdb_page(text, prefix=""):
+    """Une page de l'API OSF : ses fichiers (chemin, taille, date), ses dossiers (chemin, adresse) et la page suivante."""
+    j = json.loads(text)
+    files, folders = [], []
+    for d in j.get("data") or []:
         a = (d or {}).get("attributes") or {}
         name = a.get("name")
-        if not isinstance(name, str) or not name:
+        if not isinstance(name, str) or not name.strip():
+            continue
+        path = prefix + clean(name)
+        if a.get("kind") == "folder":
+            href = (((d.get("relationships") or {}).get("files") or {}).get("links") or {}).get("related") or {}
+            href = href.get("href") if isinstance(href, dict) else href
+            folders.append((path + "/", href if isinstance(href, str) and href.startswith("https://api.osf.io/") else None))
             continue
         size = a.get("size")
-        out.append((name.replace("\t", " "), str(size if isinstance(size, int) else "-"), str(a.get("date_modified") or "-")[:10]))
-    return sorted(out)
+        files.append((path, str(size) if isinstance(size, int) and not isinstance(size, bool) else "-", clean(a.get("date_modified") or "-")[:10]))
+    nxt = (j.get("links") or {}).get("next")
+    return files, folders, nxt if isinstance(nxt, str) and nxt.startswith("https://api.osf.io/") else None
+
+
+def magnetdb_files(text, fetcher=None):
+    """Tous les fichiers, pages suivantes et dossiers compris (au plus MAGNETDB_PAGES lectures), triés."""
+    out, todo, reads = [], [("", None, text)], 0
+    while todo and reads < MAGNETDB_PAGES:
+        prefix, url, body = todo.pop(0)
+        if body is None:
+            if fetcher is None:
+                out.append((prefix, "-", "dossier non lu"))
+                continue
+            body = fetcher(url)
+        reads += 1
+        files, folders, nxt = magnetdb_page(body, prefix)
+        out += files
+        if nxt:
+            todo.append((prefix, nxt, None))
+        for path, href in folders:
+            if href:
+                todo.append((path, href, None))
+            else:
+                out.append((path, "-", "dossier non lu"))
+    for prefix, _, _ in todo:
+        out.append((prefix or "(page suivante)", "-", "non lu, plafond atteint"))
+    return sorted(set(out))
 
 
 def known_magnetdb():
     try:
-        return sorted(tuple(ln.split("\t")[:3]) for ln in read(MAGNETDB_CONNU).splitlines()
+        return sorted(tuple(c.strip() for c in ln.rstrip("\r\n").split("\t")[:3]) for ln in read(MAGNETDB_CONNU).splitlines()
                       if ln.strip() and not ln.startswith("#") and ln.count("\t") >= 2)
     except OSError:
         return []
@@ -362,7 +403,7 @@ def magnetdb_report(fetcher=None):
     last = None
     for url in MAGNETDB:
         try:
-            files = magnetdb_files(fetcher(url))
+            files = magnetdb_files(fetcher(url), fetcher)
             break
         except Exception as e:  # noqa: BLE001 : l'autre adresse de l'API est essayée
             last = e
@@ -382,7 +423,9 @@ def magnetdb_report(fetcher=None):
 
 
 def first_monday(t=None):
-    return time.gmtime(t).tm_mday <= 7
+    """Le premier lundi du mois (le robot ne tourne de lui-même que le lundi ; à la main, VEILLE_MAGNETDB=1)."""
+    g = time.gmtime(t)
+    return g.tm_wday == 0 and g.tm_mday <= 7
 
 
 # ---------------------------------------------------------------- rapport
@@ -501,6 +544,16 @@ def selftest():
                                 {"attributes": {"name": "README.md", "size": 4000, "date_modified": "2025-03-01T10:00:00"}},
                                 {"attributes": {"name": None}}, None]})
     files = magnetdb_files(page)
+    assert magnetdb_files(json.dumps({"data": [{"attributes": {"name": "a\nb", "size": True}}]})) == [("a b", "-", "-")]
+    # pages suivantes et dossiers suivis, plafond tenu
+    p1 = json.dumps({"data": [{"attributes": {"name": "x.zst", "size": 1, "date_modified": "2026-01-01"}},
+                              {"attributes": {"name": "v2", "kind": "folder"}, "relationships": {"files": {"links": {"related": {"href": "https://api.osf.io/v2/f/"}}}}}],
+                     "links": {"next": "https://api.osf.io/v2/p2/"}})
+    pages = {"https://api.osf.io/v2/p2/": json.dumps({"data": [{"attributes": {"name": "y.md", "size": 2}}]}),
+             "https://api.osf.io/v2/f/": json.dumps({"data": [{"attributes": {"name": "z.db", "size": 3}}], "links": {"next": "https://api.osf.io/v2/f/"}})}
+    walked = magnetdb_files(p1, pages.get)
+    assert [f[0] for f in walked if f[2] != "non lu, plafond atteint"] == ["v2/z.db", "x.zst", "y.md"], walked
+    assert any(f[2] == "non lu, plafond atteint" for f in walked), walked
     assert files == [("README.md", "4000", "2025-03-01"), ("magnetdb.tar.zst", "27700000000", "2025-03-01")], files
     assert magnetdb_changes(files, files) == ([], [])
     changed = magnetdb_files(json.dumps({"data": [{"attributes": {"name": "magnetdb-2026.tar.zst", "size": 30000000000, "date_modified": "2026-03-01"}},
@@ -517,7 +570,8 @@ def selftest():
     report = magnetdb_report(fake)
     assert len(calls) == 2 and report[0] == "- 2 fichiers publiés", (calls, report)
     assert known_magnetdb() == sorted(known_magnetdb())
-    assert first_monday(time.mktime((2027, 1, 4, 12, 0, 0, 0, 0, 0))) and not first_monday(time.mktime((2027, 1, 11, 12, 0, 0, 0, 0, 0)))
+    assert first_monday(calendar.timegm((2027, 1, 4, 12, 0, 0))) and not first_monday(calendar.timegm((2027, 1, 11, 12, 0, 0)))
+    assert not first_monday(calendar.timegm((2027, 1, 5, 12, 0, 0)))
     print("auto-test réussi")
 
 
