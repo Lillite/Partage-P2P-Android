@@ -62,6 +62,8 @@ internal class Ed2kServers(
     private val now: () -> Long = System::currentTimeMillis,
     /** Where the last server that gave us a high ID is kept (CX-14); null keeps it in memory only. */
     private val lastHighFile: java.io.File? = null,
+    /** TM-7: what was asked of each server for sources lately is kept there. */
+    asksFile: java.io.File? = null,
 ) {
     /** Last server that gave a high ID, and when (ms): tried first at the next start (CX-14). */
     @Volatile private var lastHighRead = false
@@ -133,6 +135,9 @@ internal class Ed2kServers(
     private val pingAsked = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private var udpSourcesQueue = ArrayDeque<String>()
     private var lastUdpSources = 0L
+    private val asks = SourceAsks(asksFile).also { it.load(now()) }
+    private val firstRound = FirstRound(asks)
+    private var lastAsksSave = 0L
     @Volatile private var lastAnswer = 0L
     private var lastPrune = 0L
     private var lastSave = 0L
@@ -226,6 +231,7 @@ internal class Ed2kServers(
     fun stop() {
         udp?.close(); udp = null
         session = null
+        asks.save(now())
         slots.clear()
         list.save()
     }
@@ -464,6 +470,44 @@ internal class Ed2kServers(
         relogIfLowId()
     }
 
+    /**
+     * TM-8, every second: a low ID while our port is open after all. [portOpen]: Kad's word (null:
+     * unknown), [checkPort] asks Kad again. At most one login in [RETRY_DELAY], as everywhere.
+     */
+    @Synchronized
+    fun retryHighId(portOpen: Boolean?, checkPort: (() -> Unit)?) {
+        val p = primary?.takeIf { it.loggedIn }
+        val t = now()
+        val step = synchronized(highIdRetry) { highIdRetry.step(t, p?.entry?.id, p != null && Ed2kState.isHighId(p.clientId), portOpen, checkPort != null && autoConnect && online()) }
+        when (step) {
+            HighIdRetry.Step.NONE -> return
+            HighIdRetry.Step.CHECK_PORT -> checkPort?.invoke()
+            HighIdRetry.Step.RECONNECT -> {
+                if (p == null || t - maxOf(lastRelog, p.since) < RETRY_DELAY) return
+                lastRelog = t
+                highIdRelogs++
+                relogin(p, "ID basse de ${p.entry.name} alors que Kad atteint notre port : nouvelle connexion pour l'ID haute (essai ${highIdRetry.tried}/${HighIdRetry.MAX_TRIES})")
+            }
+        }
+    }
+
+    private val highIdRetry = HighIdRetry()
+
+    /** TM-8: logins made again because Kad had reached our port. */
+    @Volatile var highIdRelogs = 0
+        private set
+
+    private fun relogin(p: ServerSlot, why: String) {
+        Journal.i(TAG, why)
+        closing += p.entry.id
+        slots.remove(p.entry.id)
+        session?.disconnectFrom()
+        resumeEntry = p.entry
+        connectNext()
+    }
+
+    fun networkChanged() { synchronized(highIdRetry) { highIdRetry.reset() } }
+
     /** The user asked to open the ports again (« Réessayer »): their next opening counts again. */
     @Synchronized
     fun portsReopenedByUser() { portsOpenedAt = 0L }
@@ -483,7 +527,6 @@ internal class Ed2kServers(
      * made after they opened is left alone: its low ID has another cause (double NAT, operator NAT).
      */
     private fun relogIfLowId() {
-        val s = session ?: return
         val p = primary ?: return
         val t = now()
         val opened = portsOpenedAt
@@ -493,12 +536,7 @@ internal class Ed2kServers(
         if (!loggedBeforePorts || !lowId || !allowed) return
         relogsForHighId++
         lastRelog = t
-        Journal.i(TAG, "Ports ouverts après la connexion à ${p.entry.name} (ID basse) : une reconnexion pour l'ID haute")
-        closing += p.entry.id
-        slots.remove(p.entry.id)
-        s.disconnectFrom()
-        resumeEntry = p.entry
-        connectNext()
+        relogin(p, "Ports ouverts après la connexion à ${p.entry.name} (ID basse) : une reconnexion pour l'ID haute")
     }
 
     /**
@@ -569,6 +607,7 @@ internal class Ed2kServers(
         } else if (p.udpSources) {
             pingServers(t)
             udpSources(s, t)
+            if (t - lastAsksSave > ASKS_SAVE_EVERY) { lastAsksSave = t; asks.save(t) }
             udp?.let(::askKeys)
         }
         if (t - lastPrune > PRUNE_EVERY) {
@@ -668,25 +707,32 @@ internal class Ed2kServers(
 
     /**
      * Sources asked of every server by UDP, not only the ones we are logged on to;
-     * each server is asked again after 20 min at the earliest (eMule's pace).
+     * each server is asked again after 20 min at the earliest (eMule's pace). A file just added or
+     * resumed is asked of all of them at once (TM-7, [FirstRound]).
      */
     private fun udpSources(s: Session, t: Long) {
         val u = udp ?: return
+        slots.values.forEach { if (it.loggedIn) asks.loggedIn(it.entry.id, t) }
+        val files = runCatching {
+            s.transfers.filter { it.isValid && !it.isPaused && !it.isFinished }.map { FirstRound.File(it.hash.toString(), hashBytes(it.hash), it.size) }
+        }.getOrDefault(emptyList())
+        for ((e, some) in firstRound.step(t, files, ::askable, u::filesPerPacket)) u.getSources(e, some.map { it.hash to it.size })
         val spacing = (UDP_SOURCES_EVERY / maxOf(1, list.servers.value.size)).coerceAtLeast(5_000L)
         if (t - lastUdpSources < spacing) return
         if (udpSourcesQueue.isEmpty()) {
-            udpSourcesQueue = ArrayDeque(
-                list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }.map { it.id },
-            )
+            udpSourcesQueue = ArrayDeque(askable().map { it.id })
         }
         val id = udpSourcesQueue.removeFirstOrNull() ?: return
         val e = list.get(id) ?: return
-        val files = runCatching {
-            s.transfers.filter { it.isValid && !it.isPaused && !it.isFinished }.map { hashBytes(it.hash) to it.size }
-        }.getOrDefault(emptyList())
         lastUdpSources = t
-        if (files.isNotEmpty()) u.getSources(e, files)
+        val due = files.filter { asks.due(e.id, it.hash, t) }
+        if (due.isEmpty()) return
+        asks.mark(e.id, due.map { it.hash }, t)
+        u.getSources(e, due.map { it.hash to it.size })
     }
+
+    /** The servers asked for sources by UDP: those that answer, and that we are not logged in to. */
+    private fun askable(): List<ServerEntry> = list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }
 
     /**
      * Global search: the request goes to every server of the list; results arrive as they come.
@@ -783,6 +829,7 @@ internal class Ed2kServers(
         const val QUARANTINE_PING_EVERY = 3 * 60_000L
         const val PINGS_PER_TICK = 3
         const val UDP_SOURCES_EVERY = 20 * 60_000L
+        const val ASKS_SAVE_EVERY = 2 * 60_000L
         const val PRUNE_EVERY = 60 * 60_000L
         const val RETRY_DELAY = 2 * 60_000L
         /** A server is logged in to again after a network change at most once in this time. */

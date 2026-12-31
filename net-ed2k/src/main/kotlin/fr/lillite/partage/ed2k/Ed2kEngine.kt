@@ -412,7 +412,7 @@ class Ed2kEngine(
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock)
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"))
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -637,7 +637,8 @@ class Ed2kEngine(
         session = { session },
         kad = { kad },
         open = { kadTcpOpen() },
-        needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true },
+        needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true && !kadDirect() },
+        memory = File(dataDir, "kad_relais.txt"),
         hasFile = { h -> shared.get(h.toString().lowercase()) != null || runCatching { session?.transferHashes()?.contains(h) }.getOrNull() == true },
     )
 
@@ -1295,7 +1296,7 @@ class Ed2kEngine(
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
-        buddy.onOtherClientUdp = emuleAiNatT::onClientUdp
+        buddy.onOtherClientUdp = { op, p, from -> if (op == EmuleAiNatT.OP_DIRECTCALLBACKREQ) onDirectCallback(p, from) else emuleAiNatT.onClientUdp(op, p, from) }
         links.allowed = bind == null
         links.config = linksConfig()
         applyEmuleAiNatT()
@@ -2210,7 +2211,7 @@ class Ed2kEngine(
                     if (portsJustOpened) { portsJustOpened = false; srv.portsOpened() }
                     srv.connectIfIdle()
                 }
-                if (tick % 5 == 0) srv.tick()
+                if (tick % 5 == 0) { srv.tick(); reachTick() }
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
                 // VF-23: the directory is searched once in the background as soon as Kad is ready
@@ -3119,6 +3120,9 @@ class Ed2kEngine(
         followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
         serverNatT.networkChanged()
+        buddy.networkChanged()
+        srv.networkChanged()
+        directUntil = 0
         kad?.let { t -> runCatching { t.networkChanged() } }
     }
 
@@ -3223,8 +3227,63 @@ class Ed2kEngine(
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
         if (kadTcpOpen()) return KadReach.Open
+        // AE-1, eMule's order: asked straight over UDP when that port is open, with no relay to depend on
+        if (kadDirect()) return KadReach.DirectCallback
         // Firewalled: reachable through our buddy's callbacks, else not at all (eMule publishes nothing then).
         return buddy.reach() ?: KadReach.Unreachable
+    }
+
+    /** AE-1: our TCP port is closed and our UDP port open, both proven by Kad nodes. */
+    private fun kadDirect(): Boolean {
+        val t = kad ?: return false
+        return kadTcpFirewalled == true && runCatching { t.isUdpProven }.getOrDefault(false)
+    }
+
+    private val directCallbacks = DirectCallbacks(allowed = { a -> !peerFilter.blocked(a) && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a) })
+    /** Sources published with « ask me over UDP » live five hours in Kad: their readers are answered that long. */
+    @Volatile private var directUntil = 0L
+
+    /** OP_DIRECTCALLBACKREQ: a downloader read our source entry (type 6) and asks us to connect to it. */
+    private fun onDirectCallback(p: ByteArray, from: java.net.InetSocketAddress): Boolean {
+        val s = session ?: return true
+        if (System.currentTimeMillis() > directUntil) return true
+        val r = directCallbacks.read(p, from) ?: return true
+        // it may be as closed as we are (TM-10): it then opens a uTP stream, which we expect meanwhile
+        if (r.options and EmuleAiNatT.CONNECT_OPT_NAT_TRAVERSAL_UTP != 0) emuleAiNatT.onDirectRequest(Hash.fromBytes(r.userHash), from)
+        val crypt = r.options and 0x01 != 0 && security().obfuscation > 0
+        s.post { s.connectForUpload(Endpoint(java.net.InetSocketAddress(r.address, r.tcpPort)), if (crypt) r.userHash else null) }
+        return true
+    }
+
+    private val reachTimes = ReachTimes()
+
+    /** How long we were reachable and how, since the start (AE-1, TM-8). */
+    val reachStats: ReachStats get() = reachTimes.stats
+
+    /** Every second: the measures, and a high ID asked again when the port is open after all (TM-8). */
+    private fun reachTick() {
+        val t = kad
+        val closed = kadTcpFirewalled
+        val server = srv.primary?.takeIf { it.loggedIn }
+        reachTimes.sample(System.currentTimeMillis(), server?.let { Ed2kState.isHighId(it.clientId) }, closed, t != null && kadUdpOpen)
+        if (kadReach() == KadReach.DirectCallback) directUntil = System.currentTimeMillis() + DIRECT_LIFE
+        srv.retryHighId(closed?.not(), t?.let { k -> { k.checkFirewall() } })
+    }
+
+    /** What the diagnostic says of the ways in without an open port (step 2 of the plan). */
+    fun reachReport(): List<String> {
+        fun min(ms: Long) = "${ms / 60_000} min"
+        val r = reachStats
+        val b = buddy.state()
+        val n = serverNatT.stats
+        return listOf(
+            "eMule joignable : ID haute ${min(r.highId)}, ID basse ${min(r.lowId)} (dont ${min(r.lowIdPortOpen)} port ouvert, ${srv.highIdRelogs} reconnexions) ; " +
+                "port TCP fermé ${min(r.tcpClosed)}, dont UDP ouvert ${min(r.tcpClosedUdpOpen)} (${r.directShare} %)",
+            "eMule relais Kad : ${min(b.withMs)} sur ${min(b.needMs)}, dernier trouvé en ${b.lastHuntMs?.let { "${it / 1000} s" } ?: "jamais"}, ${b.offers} offres, ${b.remembered} connus",
+            "eMule clients bloqués rejoints (demandés / rejoints / venus à nous) : " + joins().entries.joinToString { (w, c) -> "$w ${c.asked}/${c.joined}/${c.received}" },
+            "eMule présentations par serveur : ${n.answers}/${n.requests} perçages (${n.failures} refus), ${n.callbackAnswers}/${n.callbacks} rappels, " +
+                "${n.foreignAnswers}/${n.foreign} par un autre serveur, ${n.wakes} réveils ; rappels UDP directs : ${directCallbacks.accepted} (${directCallbacks.refused} refusés)",
+        )
     }
 
     /** Our TCP port is reachable: a server gave us a high ID, or Kad nodes reached it. */
@@ -3233,9 +3292,12 @@ class Ed2kEngine(
         return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false
     }
 
+    /** Our UDP port as others must write it: the one Kad nodes see when the box changes it. */
+    private fun externalKadPort(): Int = kad?.let { runCatching { it.externalUdpPort }.getOrDefault(0) }?.takeIf { it != 0 } ?: options.kadPort
+
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), advertisedTcpPort(), options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
+        return KadMe(userHash(), advertisedTcpPort(), externalKadPort(), emuleAiNatT.options(), kadReach(), links.tags())
     }
 
     /** Called for each file another client publishes at our Kad node (from Kad's thread: keep it short). */
@@ -3909,6 +3971,8 @@ class Ed2kEngine(
     }
 
     companion object {
+        /** AE-1: a source entry lives five hours in Kad. */
+        private const val DIRECT_LIFE = 5 * 3_600_000L
         /** Folders that may hold downloads of ours, one a line. */
         const val FOLDERS_FILE = "dossiers-precedents.txt"
 

@@ -880,13 +880,21 @@ public class DhtTracker extends Thread {
     // ---- buddies and callbacks ----
 
     /** eMule's buddy search; the answers reach {@link #buddyListener}. */
-    public void findBuddy() {
+    public void findBuddy(final boolean elsewhere) {
         commands.add(() -> {
             try {
-                node.findBuddy();
+                node.findBuddy(elsewhere);
             } catch (JED2KException e) {
                 log.debug("[tracker] find buddy failed {}", e);
             }
+        });
+    }
+
+    /** TM-2: asks a node that was a good buddy before to be ours again. */
+    public void askBuddy(final InetSocketAddress node) {
+        commands.add(() -> {
+            Kad2FindBuddyReq req = this.node.buddyRequest();
+            if (req != null) write(req, node);
         });
     }
 
@@ -993,6 +1001,16 @@ public class DhtTracker extends Thread {
 
     public synchronized boolean isUdpOpen() {
         return node.getFirewall().isUdpOpen();
+    }
+
+    /** AE-1: enough nodes wrote to us first for our UDP port to be announced as open. */
+    public synchronized boolean isUdpProven() {
+        return node.getFirewall().isUdpProven();
+    }
+
+    /** Our UDP port as the nodes see it, 0 when unknown. */
+    public synchronized int getExternalUdpPort() {
+        return node.getFirewall().externalUdpPort();
     }
 
     public synchronized boolean isFirewallCheckRunning() {

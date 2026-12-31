@@ -14,6 +14,7 @@ import org.dkf.jed2k.protocol.kad.Kad2FindBuddyReq
 import org.dkf.jed2k.protocol.kad.Kad2FindBuddyRes
 import org.dkf.jed2k.protocol.kad.KadCallbackReq
 import org.dkf.jed2k.protocol.kad.KadId
+import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -27,11 +28,20 @@ data class BuddyState(
     val servedClient: String?,
     val callbacksRelayed: Int,
     val callbacksReceived: Int,
+    /** TM-2: how long we needed a buddy, and had one, since eMule started. */
+    val needMs: Long = 0,
+    val withMs: Long = 0,
+    /** What the last search that ended took, null before the first buddy; the current one's start (0: none). */
+    val lastHuntMs: Long? = null,
+    val huntSince: Long = 0,
+    /** Nodes that offered to be our buddy, and good ones remembered. */
+    val offers: Int = 0,
+    val remembered: Int = 0,
 )
 
 /**
  * eMule's Kad buddies. Firewalled, we look for a buddy (FINDBUDDY search toward our inverted
- * Kad ID), keep a TCP connection to it (OP_BUDDYPING every 4 min), publish it in our source
+ * Kad ID, then elsewhere, TM-2), keep a TCP connection to it (OP_BUDDYPING every 4 min), publish it in our source
  * entries, and connect out when it relays a callback (OP_CALLBACK). Open, we accept to be the
  * buddy of one firewalled client and relay the KADEMLIA_CALLBACK_REQ that downloaders send us.
  */
@@ -45,13 +55,32 @@ class Ed2kBuddy(
     /** We share (or download) this file: a callback for it is worth answering. */
     private val hasFile: (Hash) -> Boolean,
     private val now: () -> Long = { System.currentTimeMillis() },
+    /** Good buddies are remembered there (TM-2); null: in memory only. */
+    private val memory: File? = null,
 ) : ClientExtension, KadBuddyListener {
 
     private class Pending(val userHash: Hash, val ip: Int, val kadPort: Int, val until: Long, val buddyId: ByteArray? = null)
 
+    /** A node that offered to be our buddy: dialled at once, or kept while [MAX_DIALS] others are tried. */
+    private class Offer(val userHash: Hash, val ip: Int, val kadPort: Int, val tcpPort: Int, val crypt: Boolean, val until: Long)
+
+    private val relays = RelayMemory(memory)
+    /** Offers waiting, and connections under way by IP; both under [hunt]. */
+    private val hunt = Any()
+    private val offers = ArrayDeque<Offer>()
+    private val dialling = LinkedHashMap<Int, Pending>()
+    private var lastDial = Long.MIN_VALUE / 2
+    @Volatile private var offersSeen = 0
+    @Volatile private var searches = 0
+    @Volatile private var huntSince = 0L
+    @Volatile private var lastHunt: Long? = null
+    @Volatile private var lastTick = 0L
+    @Volatile private var needMs = 0L
+    @Volatile private var withMs = 0L
+    @Volatile private var buddySince = 0L
+
     @Volatile private var buddy: PeerConnection? = null
     @Volatile private var buddyKadPort = 0
-    @Volatile private var pending: Pending? = null
     @Volatile private var served: PeerConnection? = null
     /** The served client's buddy ID (its Kad ID inverted, as in its sources) and Kad UDP port. */
     @Volatile private var servedId: ByteArray? = null
@@ -102,7 +131,17 @@ class Ed2kBuddy(
         servedClient = where(served),
         callbacksRelayed = relayed,
         callbacksReceived = received,
+        needMs = needMs, withMs = withMs, lastHuntMs = lastHunt, huntSince = huntSince,
+        offers = offersSeen, remembered = relays.size,
     )
+
+    /** Another network: nothing learnt about buddies that did not answer holds, and the search starts afresh. */
+    fun networkChanged() {
+        synchronized(hunt) { offers.clear(); dialling.clear() }
+        relays.forgive()
+        searches = 0
+        lastSearch = 0L
+    }
 
     /** About every second, from the engine loop. */
     fun tick() {
@@ -111,14 +150,30 @@ class Ed2kBuddy(
         val b = buddy
         if (b != null && b.isClosed) buddy = null
         served?.let { if (it.isClosed) served = null }
-        if (!enabled) return
+        val since = (t - lastTick).takeIf { lastTick != 0L && it in 0..60_000 } ?: 0
+        lastTick = t
+        if (!enabled) { huntSince = 0; return }
         if (needBuddy()) {
+            needMs += since
+            if (buddy != null) {
+                withMs += since
+                if (t - buddySince >= GOOD_AFTER) relays.good(buddy?.socketAddress()?.address, buddyKadPort, t)
+            } else if (huntSince == 0L) {
+                huntSince = t; searches = 0; lastSearch = 0L
+            }
             val k = kad()
             val contacts = k?.let { runCatching { it.routingTableSize.left }.getOrDefault(0) } ?: 0
-            if (k != null && contacts > 0 && buddy == null && (pending?.until ?: 0) < t && t - lastSearch > searchEvery) {
-                lastSearch = t
-                k.findBuddy()
-                Journal.debug(TAG) { "Kad : recherche d'un buddy" }
+            if (buddy == null) {
+                dialNext(s, t)
+                val idle = synchronized(hunt) { offers.isEmpty() && dialling.isEmpty() }
+                if (k != null && contacts > 0 && idle && t - lastSearch > searchWait(searches, searchEvery)) {
+                    lastSearch = t
+                    // first those that were good before, then near our inverted ID, then elsewhere each time
+                    if (searches == 0) relays.toAsk(t).forEach { k.askBuddy(it) }
+                    k.findBuddy(searches > 0)
+                    searches++
+                    Journal.debug(TAG) { "Kad : recherche d'un buddy (n° $searches)" }
+                }
             }
             val cur = buddy
             if (cur != null && pingDue(lastPing, t)) {
@@ -127,8 +182,28 @@ class Ed2kBuddy(
             }
         } else {
             // Reachable again: no need for a buddy any more.
+            huntSince = 0L
+            synchronized(hunt) { offers.clear() }
             buddy?.let { c -> buddy = null; s.post { c.keepAlive = false; c.closeUpload() } }
         }
+    }
+
+    /**
+     * TM-2: connects to the nodes that offered, up to [MAX_DIALS] at once and [DIAL_EVERY] apart: one
+     * that never answers used to block the others for a minute. The first that greets us is the buddy.
+     */
+    private fun dialNext(s: Session, t: Long) {
+        val o = synchronized(hunt) {
+            val dead = dialling.values.filter { it.until < t }
+            dead.forEach { dialling.remove(it.ip); relays.aside(it.ip, t) }
+            offers.removeAll { it.until < t }
+            if (offers.isEmpty() || dialling.size >= MAX_DIALS || dialling.isNotEmpty() && t - lastDial < DIAL_EVERY) return
+            val o = offers.removeFirst()
+            dialling[o.ip] = Pending(o.userHash, o.ip, o.kadPort, t + CONNECT_WAIT)
+            lastDial = t
+            o
+        }
+        s.post { s.connectForUpload(Endpoint(o.ip, o.tcpPort), if (o.crypt) o.userHash.value else null) }
     }
 
     // ---- Kad side (Kad thread) ----
@@ -144,13 +219,18 @@ class Ed2kBuddy(
     }
 
     override fun onFindBuddyResponse(res: Kad2FindBuddyRes, from: InetSocketAddress) {
-        if (!enabled || buddy != null || (pending?.until ?: 0) > now() || !needBuddy()) return
+        if (!enabled || buddy != null || !needBuddy()) return
         val s = session() ?: return
+        val t = now()
         val ip = Endpoint.fromInet(from).ip
-        val hash = Hash(res.userId)
-        pending = Pending(hash, ip, from.port, now() + CONNECT_WAIT)
+        if (res.tcpPort !in 1..65535 || relays.isAside(ip, t)) return
         val crypt = res.options >= 0 && (res.options and 0x01) != 0
-        s.post { s.connectForUpload(Endpoint(ip, res.tcpPort), if (crypt) hash.value else null) }
+        synchronized(hunt) {
+            if (ip in dialling || offers.size >= MAX_OFFERS || offers.any { it.ip == ip }) return
+            offers += Offer(Hash(res.userId), ip, from.port, res.tcpPort, crypt, t + OFFER_WAIT)
+            offersSeen++
+        }
+        dialNext(s, t)
     }
 
     override fun onCallbackRequest(req: KadCallbackReq, from: InetSocketAddress) {
@@ -217,16 +297,23 @@ class Ed2kBuddy(
 
     override fun onHelloDone(c: PeerConnection) {
         val hash = c.remote().userHash
-        pending?.let { p ->
-            if (p.userHash == hash) {
-                pending = null
-                buddy = c
-                buddyKadPort = p.kadPort
-                c.keepAlive = true
-                lastPing = now()
-                Journal.i(TAG, "Kad : buddy trouvé (${where(c)})")
-                return
-            }
+        val p = synchronized(hunt) {
+            dialling.values.firstOrNull { it.userHash == hash }?.also { dialling.remove(it.ip) }
+        }
+        if (p != null) {
+            // another one greeted us first: this one is free again for somebody else
+            if (buddy != null) { c.closeUpload(); return }
+            val t = now()
+            synchronized(hunt) { offers.clear() }
+            buddy = c
+            buddyKadPort = p.kadPort
+            buddySince = t
+            c.keepAlive = true
+            lastPing = t
+            if (huntSince != 0L) lastHunt = t - huntSince
+            huntSince = 0L
+            Journal.i(TAG, "Kad : buddy trouvé (${where(c)}) en ${(lastHunt ?: 0) / 1000} s")
+            return
         }
         expected?.let { e ->
             if (e.userHash == hash) {
@@ -279,7 +366,13 @@ class Ed2kBuddy(
     class Relayed(val from: InetSocketAddress, val rest: ByteArray, val rendezvous: ByteArray?)
 
     override fun onDisconnect(c: PeerConnection) {
-        if (c === buddy) { buddy = null; Journal.i(TAG, "Kad : buddy perdu") }
+        if (c === buddy) {
+            buddy = null
+            val t = now()
+            // one that drops us at once would do it again
+            if (t - buddySince < SHORT_LIVED) c.socketAddress()?.let { relays.aside(Endpoint.fromInet(it).ip, t) }
+            Journal.i(TAG, "Kad : buddy perdu après ${(t - buddySince) / 60_000} min")
+        }
         if (c === served) { served = null; servedId = null }
     }
 
@@ -328,5 +421,22 @@ class Ed2kBuddy(
          */
         const val PING_EVERY = 4 * 60_000L
         const val CONNECT_WAIT = 60_000L
+
+        /** TM-2: nodes tried at once, the wait between two, and how long an offer holds. */
+        const val MAX_DIALS = 3
+        const val DIAL_EVERY = 15_000L
+        const val MAX_OFFERS = 8
+        const val OFFER_WAIT = 90_000L
+        /** A buddy kept this long is worth asking again; one lost sooner than [SHORT_LIVED] is not. */
+        const val GOOD_AFTER = 10 * 60_000L
+        const val SHORT_LIVED = 2 * 60_000L
+
+        /** Wait before the search that follows [done] ones: quick at first, then eMule's 5 minutes ([every]). */
+        internal fun searchWait(done: Int, every: Long): Long = when (done) {
+            0 -> 0L
+            1, 2 -> minOf(90_000L, every)
+            3 -> minOf(180_000L, every)
+            else -> every
+        }
     }
 }

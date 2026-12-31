@@ -142,6 +142,10 @@ class ServerUdp(
         }
     }
 
+    /** Files this server takes in one source request. */
+    fun filesPerPacket(s: ServerEntry): Int =
+        if (s.udpFlags and (ServerEntry.UDP_FLAG_EXT_GETSOURCES2 or ServerEntry.UDP_FLAG_EXT_GETSOURCES) != 0L) MAX_FILES_PER_PACKET else 1
+
     /**
      * Asks one server for sources of several files in as few packets as it allows.
      * [files] holds the 16-byte MD4 hash and the size of each file.
