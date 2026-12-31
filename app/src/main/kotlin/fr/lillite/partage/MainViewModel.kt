@@ -2631,6 +2631,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The separate RAR extension (UnRAR): installed, signed by another key, or missing. */
     fun rarExtension(): fr.lillite.partage.files.RarExtension.State = engines.files.rar.state()
     fun installRarExtension() { viewModelScope.launch { app.updater.installExtension() } }
+    fun installRarUnchecked() { viewModelScope.launch { app.updater.installUnchecked(fr.lillite.partage.update.Updater.Extension.RAR) } }
     fun openRarExtensionAbout() { runCatching { app.startActivity(engines.files.rar.aboutIntent()) } }
 
     /** The update window (shown by itself in the app): closed with « Plus tard » until the app is opened again. */

@@ -143,13 +143,13 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
-| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, debug APK signed with the fixed key; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
+| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, APKs signed with the fixed key in a separate job, component list (SBOM) in another; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
 | CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |
 | PR conflicts | `conflits-pr.yml` | push to `main`, end of each “Verdict des robots”, every 30 min (catch-up), by hand | every PR to `main`, drafts included, that `main` has put in conflict gets a comment (one per conflict, marked with the PR head) listing the files changed on both sides, so the thread following it knows at once; then `veille-blocages.py` also reports, once per case and per head, everything that stops: an identifier of `docs/origines/` added by two open PRs (to the newest one only, which changes its number: `python3 .github/scripts/prochain-identifiant.py XX`), a ready PR that is all green and mergeable but still not merged 45 min after its verdict (3 h if its auto-merge is on), a ready PR without conflict where no check has been running for 30 min and no final verdict, a check queued or running for more than 3 h, a red verdict (except “à retester”); after a verdict, only the PR of that commit is read again, to spare the API rate limit; when the latest `main` build fails, is cancelled or runs for more than 3 h, it opens or adds to the issue “Compilation de main arrêtée” and closes it when `main` is green again; fork PRs are left to the maintainer's review; the robot only reads, comments and keeps its own issue, it never merges, reruns nor resolves anything |
 | Dependabot auto-merge | `dependabot-auto.yml` | Dependabot PRs | merge once CI is green: patch versions always (except libtorrent4j), minor except the Android plugin, Kotlin and libtorrent4j, major never (reviewed) |
-| Dependencies | `dependances.yml` | push to `main`, PR to `main` | full graph for Dependabot; refusal of an added library carrying a high or critical vulnerability |
+| Dependencies | `dependances.yml` | push to `main`, PR to `main` | full graph for Dependabot; refusal of an added library carrying a high or critical vulnerability; "a modified library is refused" trial (`essai-empreintes.sh`) |
 | Discord | `discord.yml` | end of "Compilation et tests" on `main` (release published), release published by hand, push to `main`, issue opened, every day at 08:15 UTC | release announcements (FR and EN, checksums) and, in the robots channel, merged PRs, new issues, dashboard regressions; no mentions; nothing without the secrets (see [DISCORD.en.md](DISCORD.en.md)) |
 | Personal data (PR texts) | `donnees-personnelles-textes.yml` | PR opened, edited or updated | same check on the title, description, branch, commit messages and authors, read through the API (no file of the PR is run) |
 | Personal data | `donnees-personnelles.yml` | push to `main`, PR, merge queue, every day | no private name or word (secret `PARTAGE_NOMS_PRIVES`), no personal e-mail address and no "Requested by" line in the files; every day, also re-reads everything already published |
@@ -343,6 +343,15 @@ code makes it fail: it goes in `res/values*/strings_<zone>.xml` and is shown thr
 The privacy check also refuses the person names listed in the `PARTAGE_NOMS_PRIVES` variable
 (optional repository secret in CI); these names are never written in the repository, not even as
 hashes, since a hashed name is recovered by dictionary.
+
+### Library checksums
+
+`gradle/verification-metadata.xml` holds the SHA-256 checksum of each library and plugin Gradle
+downloads; a file missing from the list, or different, stops the build ("Dependency verification
+failed"). After a version change, run `scripts/empreintes.sh` (`rapide` is enough except
+for the Android plugin, Detekt and Kover, which download their tools on the way), read the added lines and put them in the same PR. On a Dependabot PR that touches Gradle,
+`dependances.yml` prepares the file and attaches it as an artifact (`empreintes-gradle`): it then only
+has to be pushed to the PR's branch, which merges as before.
 
 ### Dependabot
 

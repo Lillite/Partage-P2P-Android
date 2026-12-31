@@ -31,7 +31,10 @@ jobs:
           java-version: '25'
       - name: NDK de l'extension RAR (plusieurs essais)
         uses: ./.github/actions/ndk
+      # Ce greffon ne fabrique rien de publié et n'est pas dans la liste des empreintes : simple avertissement.
       - uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          additional-arguments: --dependency-verification lenient
   revue:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -44,3 +47,39 @@ jobs:
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
+  # Bibliothèques de Gradle vérifiées par leur empreinte (gradle/verification-metadata.xml).
+  empreintes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+      - name: Une bibliothèque modifiée est refusée
+        run: .github/scripts/essai-empreintes.sh
+      # Dependabot ne refait pas toujours la liste : le fichier à jour est préparé ici, à relire et à pousser.
+      - name: Liste refaite pour une PR de Dependabot
+        id: liste
+        if: always() && startsWith(github.head_ref, 'dependabot/gradle')
+        run: |
+          scripts/empreintes.sh
+          if git diff --quiet -- gradle/verification-metadata.xml; then exit 0; fi
+          echo "change=oui" >> "$GITHUB_OUTPUT"
+          git diff -- gradle/verification-metadata.xml
+          echo "::error::Empreintes à mettre à jour : artefact « empreintes-gradle », à relire puis à pousser sur la branche (docs/ROBOTS.md)."
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.liste.outputs.change == 'oui'
+        with:
+          name: empreintes-gradle
+          path: gradle/verification-metadata.xml
+          retention-days: 14
