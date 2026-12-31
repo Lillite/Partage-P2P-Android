@@ -23,6 +23,10 @@ object Ed2kCatalogImport {
      */
     private val LINK = Regex("""ed2k://\|file\|(?:(?!ed2k://)[^"<>])+?\|/(?:\|(?:s6=|sources,)[^\s"<>|]+)*(?:\|/)?""", RegexOption.IGNORE_CASE)
 
+    private const val GZIP_0 = 0x1f.toByte()
+    private const val GZIP_1 = 0x8b.toByte()
+    private const val GZIP_BUFFER = 1 shl 16
+
     /** A text read in pieces of at most this many characters (a page on one line is never held whole). */
     private const val MAX_PIECE = 1 shl 20
 
@@ -39,22 +43,29 @@ object Ed2kCatalogImport {
             val n = s.readNBytesCompat(head)
             s.reset()
             val version = if (n == 4) ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).int else -1
-            if (version == 1 || version == 2) {
+            if (n >= 2 && head[0] == GZIP_0 && head[1] == GZIP_1) {
+                // RS-143: an index exported by the app (.txt.gz), or any list compressed with gzip
+                yieldAll(rows(java.util.zip.GZIPInputStream(s, GZIP_BUFFER), tally))
+            } else if (version == 1 || version == 2) {
                 val bytes = readUpTo(s, MAX_BINARY)
                 val files = bytes?.let { b -> runCatching { Ed2kCollection.parse(b).files }.getOrNull() }
                 if (files == null) tally.unreadable++
                 files.orEmpty().forEach { f -> yield(Ed2kCatalogEntry(f.md4, f.name, f.size, f.aich)) }
             } else {
-                for (line in pieces(s.bufferedReader(Charsets.UTF_8))) {
-                    if (!line.contains("ed2k://", ignoreCase = true)) continue
-                    val found = LINK.findAll(line).toList()
-                    if (found.isEmpty()) tally.unreadable++
-                    for (m in found) {
-                        val f = Links.parse(m.value) as? ParsedLink.Ed2kFile
-                        if (f == null) tally.unreadable++ else yield(Ed2kCatalogEntry(f.hash.hex, f.name, f.size, f.aichRoot, f.sources.map { (h, p) -> "$h:$p" }))
-                    }
-                }
+                for (line in pieces(s.bufferedReader(Charsets.UTF_8))) linksOf(line, tally).forEach { yield(it) }
             }
+        }
+    }
+
+    /** The ed2k links of one piece of text; a piece that names one without a readable link counts as unreadable. */
+    private fun linksOf(line: String, tally: Tally): List<Ed2kCatalogEntry> {
+        if (!line.contains("ed2k://", ignoreCase = true)) return emptyList()
+        val found = LINK.findAll(line).toList()
+        if (found.isEmpty()) tally.unreadable++
+        return found.mapNotNull { m ->
+            val f = Links.parse(m.value) as? ParsedLink.Ed2kFile
+            if (f == null) tally.unreadable++
+            f?.let { Ed2kCatalogEntry(it.hash.hex, it.name, it.size, it.aichRoot, it.sources.map { (h, p) -> "$h:$p" }) }
         }
     }
 

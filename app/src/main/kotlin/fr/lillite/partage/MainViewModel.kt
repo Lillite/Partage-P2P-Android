@@ -30,6 +30,9 @@ const val MAX_WORK_TITLES = 30
 /** RS-42: gap between two sources asked when the live feed opens (dozens of indexers behind one Prowlarr). */
 private const val SCREEN_STAGGER_MS = 1_000L
 
+/** RS-143: the gzip buffer of the eMule index export. */
+private const val EXPORT_BUFFER = 1 shl 16
+
 
 /** RS-35: the notes of a search result are asked of Kad again after this (eMule: one notes search per file and 29 min). */
 internal const val NOTES_KEEP_MS = 29 * 60_000L
@@ -2123,6 +2126,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) { _ -> engines.ed2kCatalog()?.removeOrigin(name) ?: 0 }
 
     @Volatile private var lastEd2kImport: fr.lillite.partage.core.index.Ed2kCatalog.Imported? = null
+
+    /**
+     * RS-143: the public part of the eMule index (the harvest's files, never those of the user's
+     * searches) written to [uri] as ed2k links, compressed when its name ends with .gz.
+     */
+    fun exportEd2kIndex(uri: android.net.Uri) = app.io.launch {
+        _message.value = runCatching {
+            val gz = pickedName(uri).endsWith(".gz", ignoreCase = true)
+            val n = app.contentResolver.openOutputStream(uri)?.use { raw ->
+                val packed = if (gz) java.util.zip.GZIPOutputStream(raw, EXPORT_BUFFER) else null
+                val w = (packed ?: raw).bufferedWriter(Charsets.UTF_8)
+                engines.ed2k.localIndex.exportPublic(w, java.time.LocalDate.now().toString()).also {
+                    w.flush()
+                    packed?.finish()
+                }
+            } ?: error(appText(R.string.catalogue_emule_illisible_fichier))
+            app.resources.getQuantityString(R.plurals.index_emule_exporte, n, n)
+        }.getOrElse { appText(R.string.index_emule_export_impossible, it.message ?: it.javaClass.simpleName) }
+    }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again

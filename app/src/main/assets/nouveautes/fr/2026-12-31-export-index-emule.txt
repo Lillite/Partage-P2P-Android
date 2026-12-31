@@ -1,0 +1,5 @@
+## 2026-12-31
+# Exporter l'index eMule
+- Réglages eMule, catalogue : « Exporter l'index eMule public » écrit un fichier de liens ed2k des fichiers vus par la moisson, à donner à un autre utilisateur de l'appli ou à eMule.
+- Les fichiers de tes propres recherches n'y entrent jamais, ni aucune adresse.
+- Le catalogue eMule lit aussi les listes compressées (.gz).

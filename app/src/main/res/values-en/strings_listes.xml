@@ -133,4 +133,12 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
+    <!-- RS-143: export of the public eMule index -->
+    <string name="index_emule_exporter">Export the public eMule index</string>
+    <string name="index_emule_exporter_aide">A file of ed2k links of the files the harvest saw, to give to another user of the app, who imports it here into their catalogue, or to eMule. The files of your own searches never go in, nor any address.</string>
+    <string name="index_emule_export_impossible">Export failed: %1$s</string>
+    <plurals name="index_emule_exporte">
+        <item quantity="one">Public eMule index exported: %1$d file.</item>
+        <item quantity="other">Public eMule index exported: %1$d files.</item>
+    </plurals>
 </resources>
