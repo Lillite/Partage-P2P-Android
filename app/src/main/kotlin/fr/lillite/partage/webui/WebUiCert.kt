@@ -3,6 +3,7 @@ package fr.lillite.partage.webui
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import fr.lillite.partage.bittorrent.web.WebTls
+import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.security.SelfSignedCert
 import kotlinx.serialization.Serializable
@@ -65,12 +66,8 @@ class WebUiCert(
         val now = System.currentTimeMillis()
         require(chain.first().notAfter.time > now) { "Ce certificat a expiré le " + chain.first().notAfter }
         val blob = json.encodeToString(Imported.serializer(), Imported(java.util.Base64.getEncoder().encodeToString(p12), password))
-        val tmp = File(importFile.path + ".tmp")
-        tmp.writeBytes(seal(blob.encodeToByteArray()))
-        if (!tmp.renameTo(importFile)) {
-            importFile.delete()
-            tmp.renameTo(importFile)
-        }
+        val sealed = seal(blob.encodeToByteArray())
+        importFile.writeAtomically(verify = { new -> check(open(new.readBytes()).decodeToString() == blob) { importFile.name } }) { it.write(sealed) }
         current = null
     }
 

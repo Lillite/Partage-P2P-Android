@@ -8,6 +8,7 @@ import fr.lillite.partage.PartageApp
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.writeAtomically
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,7 +130,10 @@ class ExternalCommands : BroadcastReceiver() {
             )
         }
 
-        /** The secret code, or null when none was made yet. */
+        /** A code was made, even if the phone's safe does not open it for now: it is not replaced unasked. */
+        fun hasCode(context: Context): Boolean = file(context).isFile
+
+        /** The secret code, or null when none was made yet (or when the safe does not open it for now). */
         fun code(context: Context): String? = runCatching { file(context).takeIf { it.isFile }?.let { String(sealer.open(it.readBytes())) } }.getOrNull()
 
         /** Makes a new code (the old one stops working at once). */
@@ -137,10 +141,8 @@ class ExternalCommands : BroadcastReceiver() {
             val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
             val r = SecureRandom()
             val c = (1..16).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("").chunked(4).joinToString("-")
-            val f = file(context)
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeBytes(sealer.seal(c.toByteArray()))
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            val sealed = sealer.seal(c.toByteArray())
+            file(context).writeAtomically(verify = { new -> check(String(sealer.open(new.readBytes())) == c) { new.name } }) { it.write(sealed) }
             return c
         }
 

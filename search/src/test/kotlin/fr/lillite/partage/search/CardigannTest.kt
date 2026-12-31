@@ -346,4 +346,13 @@ class CardigannTest {
         // the feed: no words, still a valid request
         assertEquals("https://example.invalid/search/added/1/", src.requests(SearchQuery.RECENT, 0).single().url)
     }
+
+    /** PN-8 : la liste des sites choisis, abîmée, est gardée à côté avant d'être réécrite. */
+    @Test fun aDamagedCatalogueIsKeptAside() {
+        val dir = Files.createTempDirectory("cg").toFile()
+        val damaged = "{'enabled':['a".replace('\'', '"')
+        java.io.File(dir, "catalogue.json").writeText(damaged)
+        CardigannCatalog(dir)
+        assertEquals(damaged, dir.listFiles().orEmpty().single { ".illisible-" in it.name }.readText())
+    }
 }

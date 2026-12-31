@@ -61,14 +61,15 @@ class TransferService : LifecycleService() {
                 .onFailure { fr.lillite.partage.core.Journal.e("Service", "Démarrage des réseaux", it) }
             // Every 2 s while something moves or the screen is on; once a minute when idle with
             // the screen off (NF-06: no wake-up more than once a minute). Periodic jobs go by time.
-            var lastRetry = 0L
-            var lastRss = 0L
-            var lastSaved = System.currentTimeMillis() - 30_000
-            var lastWidget = 0L
+            // PN-10: the time since the phone started, which no change of date moves
+            var lastRetry = -60_000L
+            var lastRss = -60_000L
+            var lastSaved = android.os.SystemClock.elapsedRealtime() - 30_000
+            var lastWidget = -60_000L
             var wasOn = false
             var updates = 0
             while (isActive) {
-                val t = System.currentTimeMillis()
+                val t = android.os.SystemClock.elapsedRealtime()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
                 TURNS.incrementAndGet()

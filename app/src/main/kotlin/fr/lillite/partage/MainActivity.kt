@@ -176,6 +176,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // The « Ajouter le lien copié » tile (CF-73): the clipboard is read when the window gets the focus.
         if (intent?.getBooleanExtra(EXTRA_CLIPBOARD, false) == true) { clipboardAsked = true; return }
         if (intent?.getBooleanExtra(fr.lillite.partage.update.Updater.EXTRA_UPDATE, false) == true) { vm.updateLater(); vm.openSettings("update"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.automation.BackupNotices.EXTRA_BACKUP, false) == true) { vm.openSettings("fullbackup"); return }
+        if (intent?.getBooleanExtra(fr.lillite.partage.files.FolderNotices.EXTRA_FOLDERS, false) == true) { vm.openSettings("app"); return }
         if (intent?.getBooleanExtra(fr.lillite.partage.files.FilePipeline.EXTRA_LIBRARY, false) == true) { vm.openHomePage("fichiers"); return }
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) { shared(intent); return }
         if (intent?.action != Intent.ACTION_VIEW) return

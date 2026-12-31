@@ -1,6 +1,8 @@
 package fr.lillite.partage.search.cardigann
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.security.SealedFile
@@ -80,7 +82,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     /** What the settings screen shows for a site: its definition, or the tracker coded in the app. */
     fun info(id: String): fr.lillite.partage.search.SiteInfo? = NativeTrackers.get(id) ?: definition(id)
 
-    fun isStale(now: Long = System.currentTimeMillis()) = now - _state.value.updatedAt > WEEK_MS
+    fun isStale(now: Long = System.currentTimeMillis()) = Due.passed(_state.value.updatedAt, WEEK_MS, now)
 
     fun setEnabled(id: String, on: Boolean) = update { s ->
         val set = enabledIds(s).toMutableSet()
@@ -129,11 +131,7 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             val text = runCatching { fetchDefinition(id) }
                 .onFailure { Journal.w(TAG, "Définition $id indisponible : ${it.message}") }.getOrNull()
             if (text != null && runCatching { CardigannDefinition.parse(text) }.isSuccess) {
-                defsDir.mkdirs()
-                val f = File(defsDir, "$id.yml")
-                val tmp = File(defsDir, "$id.yml.tmp")
-                tmp.writeText(text)
-                tmp.renameTo(f)
+                File(defsDir, "$id.yml").writeTextAtomically(text, sync = false)
                 parsed.remove(id)
                 ok++
             } else if (File(defsDir, "$id.yml").exists()) ok++
@@ -340,15 +338,13 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             val next = f(_state.value)
             _state.value = next
             runCatching {
-                dir.mkdirs()
-                val tmp = File(dir, "catalogue.json.tmp")
-                tmp.writeText(json.encodeToString(State.serializer(), next))
-                tmp.renameTo(stateFile)
+                stateFile.writeTextAtomically(json.encodeToString(State.serializer(), next))
             }.onFailure { Journal.w(TAG, "Catalogue non enregistré : ${it.message}") }
         }
     }
 
-    private fun load(): State = runCatching { json.decodeFromString(State.serializer(), stateFile.readText()) }.getOrDefault(State())
+    private fun load(): State =
+        runCatching { stateFile.takeIf { it.isFile }?.let { json.decodeStored(State.serializer(), it.readText(), it) } }.getOrNull() ?: State()
 
     companion object {
         private val SECRETS = kotlinx.serialization.builtins.MapSerializer(

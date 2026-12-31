@@ -4,4 +4,26 @@
     <string name="panne_pas_de_place_texte">« %1$s » fait %2$s et il reste %3$s. Le téléchargement commence, puis attendra que de la place se libère.</string>
     <string name="panne_passage_expire">Code fermé : 15 minutes sans signe de l\'autre appareil. Montre un nouveau code pour recommencer.</string>
     <string name="panne_passage_place">Pas assez de place sur ce téléphone : il arrive %1$s et il manque %2$s. Libère de la place, puis relis le code.</string>
+    <string name="panne_sauvegarde_canal">Sauvegarde</string>
+    <string name="panne_sauvegarde_auto">La sauvegarde automatique échoue</string>
+    <string name="panne_sauvegarde_auto_texte">%1$s. Tes réglages et tes listes ne sont plus sauvegardés. Touche pour voir.</string>
+    <string name="panne_sauvegarde_bonne">La sauvegarde automatique fonctionne</string>
+    <string name="panne_sauvegarde_dossier">Aucun dossier de sauvegarde choisi</string>
+    <string name="panne_sauvegarde_mdp">Mot de passe de sauvegarde absent ou illisible : saisis-le de nouveau</string>
+    <string name="panne_restauration_rien">Rien n\'a été changé sur ce téléphone. %1$s</string>
+    <string name="panne_restauration_partielle">Restauration incomplète</string>
+    <string name="panne_restauration_partielle_texte">Éléments non repris (%1$d) : %2$s. Le reste est en place.</string>
+    <string name="panne_restauration_vu">C\'est noté</string>
+    <string name="panne_webui_coffre">ses mots de passe et ses clés, gardés chiffrés, ne s\'ouvrent pas pour l\'instant. L\'appli réessaie seule. Si cela dure, choisis un nouveau mot de passe ci-dessous</string>
+    <string name="panne_abimes">Fichiers abîmés</string>
+    <string name="panne_abimes_texte">%1$s : illisible, mis de côté. L\'appli reprend ce qui se lit encore et repart d\'un fichier neuf.</string>
+    <string name="panne_abimes_aide">Le stockage du téléphone a pu abîmer ces fichiers (coupure brutale, mémoire usée), ou le coffre du téléphone a perdu leur clé. Vérifie les réglages et les listes concernés. Si cela revient, sauvegarde tes données.</string>
+    <string name="panne_copie_ratee">Pas copié dans le dossier choisi : l\'original reste dans les téléchargements</string>
+    <string name="panne_copie_en_cours">Copie en cours…</string>
+    <string name="panne_reessayer">Réessayer la copie</string>
+    <string name="panne_dossier">Dossier de téléchargement inaccessible</string>
+    <string name="panne_dossier_texte">%1$s : impossible d\'écrire dans %2$s</string>
+    <string name="panne_dossier_aide">Les nouveaux téléchargements vont dans le dossier de l\'appli en attendant. Vérifie la carte mémoire et l\'autorisation d\'accès aux fichiers, ou choisis un autre dossier.</string>
+    <string name="panne_dossier_canal">Dossiers de téléchargement</string>
+    <string name="panne_flux_vider">Le Flux est abîmé : il sera effacé au prochain démarrage de l\'appli.</string>
 </resources>

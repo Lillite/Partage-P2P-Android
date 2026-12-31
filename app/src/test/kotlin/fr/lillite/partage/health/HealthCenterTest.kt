@@ -169,4 +169,30 @@ class HealthCenterTest {
         // a red line marks Réglages
         assertTrue(src("MainActivity.kt").contains("Tabs.SETTINGS -> if (health?.light == fr.lillite.partage.health.HealthCenter.Light.RED) 1 else 0"))
     }
+
+    /** PN-3, PN-4: a backup that fails, or a restore that left something out, is in the table until it is over. */
+    @Test fun theBackupsThatFailAreInTheTable() {
+        val failing = fr.lillite.partage.core.backup.BackupState(error = "dossier absent", missing = listOf("fichiers/a.json"))
+        val on = good.copy(backupOn = true, backup = failing)
+        assertEquals(Light.RED, line(on, "backup").light)
+        assertEquals("dossier absent", line(on, "backup").why)
+        assertNotNull(PageRegistry.resolve(line(on, "backup").route!!))
+        val off = line(on.copy(backupOn = false), "backup")
+        assertEquals(Light.ORANGE, off.light)
+        assertTrue(off.why, "a.json" in off.why)
+        val fine = good.copy(backup = fr.lillite.partage.core.backup.BackupState())
+        assertTrue(HealthCenter.lines(fine).none { it.id == "backup" })
+        assertEquals(Light.GREEN, line(fine.copy(backupOn = true), "backup").light)
+    }
+
+    /** PN-6, PN-8, PN-14: a damaged file or a folder out of reach is in the table, and only then. */
+    @Test fun damagedFilesAndFoldersOutOfReachAreSaid() {
+        assertTrue(HealthCenter.lines(good).none { it.id == "damaged" || it.id == "folders" })
+        val bad = good.copy(damaged = listOf("flux.db"), folders = listOf(fr.lillite.partage.files.FolderChoice.Problem("eMule", "/storage/carte", "/appli")))
+        listOf("damaged" to "flux.db", "folders" to "/storage/carte").forEach { (id, said) ->
+            assertEquals(Light.ORANGE, line(bad, id).light)
+            assertTrue(said in line(bad, id).text)
+            assertNotNull(PageRegistry.resolve(line(bad, id).route!!))
+        }
+    }
 }

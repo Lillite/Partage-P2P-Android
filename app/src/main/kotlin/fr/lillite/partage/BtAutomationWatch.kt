@@ -16,6 +16,7 @@ import fr.lillite.partage.bittorrent.QuotaCount
 import fr.lillite.partage.bittorrent.Superseded
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.decodeStored
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
@@ -113,7 +114,8 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
         runCatching { quotaFile.delete() }
     }
 
-    private fun load(): QuotaCount = runCatching { json.decodeFromString(QuotaCount.serializer(), quotaFile.readText()) }.getOrDefault(QuotaCount())
+    private fun load(): QuotaCount =
+        runCatching { quotaFile.takeIf { it.isFile }?.let { json.decodeStored(QuotaCount.serializer(), it.readText(), it) } }.getOrNull() ?: QuotaCount()
 
     private fun charging(): Boolean {
         val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))

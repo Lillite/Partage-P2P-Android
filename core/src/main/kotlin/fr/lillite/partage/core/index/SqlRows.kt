@@ -60,16 +60,17 @@ internal object SqlRows {
         return out
     }
 
-    fun row(st: SQLiteStatement) = IndexedTorrent(
-        hash = st.getText(0), name = st.getText(1), size = st.getLong(2), files = st.getLong(3).toInt(),
-        paths = st.getText(4).split(PATH_SEPARATOR).filter { it.isNotEmpty() }, seen = st.getLong(5),
-        kind = if (st.isNull(6)) null else st.getText(6),
-        seeds = if (st.isNull(7)) null else st.getLong(7).toInt(),
-        peers = if (st.isNull(8)) null else st.getLong(8).toInt(),
-        scraped = if (st.isNull(9)) null else st.getLong(9),
-        first = if (st.isNull(10)) null else st.getLong(10),
-        deadScrapes = st.getLong(11).toInt(),
-        deadSince = if (st.isNull(12)) null else st.getLong(12),
+    /** The torrent read from the columns of [COLUMNS], starting at [at]. */
+    fun row(st: SQLiteStatement, at: Int = 0) = IndexedTorrent(
+        hash = st.getText(at), name = st.getText(at + 1), size = st.getLong(at + 2), files = st.getLong(at + 3).toInt(),
+        paths = st.getText(at + 4).split(PATH_SEPARATOR).filter { it.isNotEmpty() }, seen = st.getLong(at + 5),
+        kind = if (st.isNull(at + 6)) null else st.getText(at + 6),
+        seeds = if (st.isNull(at + 7)) null else st.getLong(at + 7).toInt(),
+        peers = if (st.isNull(at + 8)) null else st.getLong(at + 8).toInt(),
+        scraped = if (st.isNull(at + 9)) null else st.getLong(at + 9),
+        first = if (st.isNull(at + 10)) null else st.getLong(at + 10),
+        deadScrapes = st.getLong(at + 11).toInt(),
+        deadSince = if (st.isNull(at + 12)) null else st.getLong(at + 12),
     )
 
     private fun bindOrNull(st: SQLiteStatement, i: Int, v: Any?) {

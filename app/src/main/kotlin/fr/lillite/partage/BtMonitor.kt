@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.MetricHistory
 import fr.lillite.partage.core.VolumeBook
+import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
@@ -57,8 +58,8 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         scope.launch {
             // read before the first sample, on the same coroutine, so that nothing is added meanwhile
             withContext(Dispatchers.IO) {
-                runCatching { if (settings.btTab.keepGraphs && historyFile.isFile) history.load(historyFile.readText()) }
-                runCatching { if (volumesFile.isFile) volumes.load(volumesFile.readText()) }
+                runCatching { if (settings.btTab.keepGraphs && historyFile.isFile && !history.load(historyFile.readText())) DamagedFiles.copy(historyFile) }
+                runCatching { if (volumesFile.isFile && !volumes.load(volumesFile.readText())) DamagedFiles.copy(volumesFile) }
             }
             var n = 0
             while (isActive) {

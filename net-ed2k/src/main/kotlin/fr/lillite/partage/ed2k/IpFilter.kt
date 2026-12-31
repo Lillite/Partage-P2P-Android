@@ -111,7 +111,10 @@ class IpFilter(private val dir: File) {
         val tmp = File(dir, TMP)
         val usedLevel = level
         val parsed = runCatching {
-            tmp.outputStream().use { out -> unpackTo(packed, out) }
+            tmp.outputStream().use { out ->
+                unpackTo(packed, out)
+                runCatching { out.fd.sync() }
+            }
             tmp.inputStream().use { IpFilterRows.read(it, usedLevel) }
         }.getOrElse {
             tmp.delete()

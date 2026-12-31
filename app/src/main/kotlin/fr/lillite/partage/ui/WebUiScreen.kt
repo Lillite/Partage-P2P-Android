@@ -93,6 +93,7 @@ private fun WebUiState(vm: MainViewModel, mdnsName: String?) {
     val problem = e.webUiProblem
     val line = when {
         !s.webUi -> stringResource(R.string.webui_etat_arret)
+        problem == fr.lillite.partage.webui.WebUiProblem.SECRETS -> problemText(problem, s.webUiPort)
         !e.webUiPasswordSet -> stringResource(R.string.webui_etat_sans_mdp)
         problem != null -> stringResource(R.string.webui_etat_erreur, problemText(problem, s.webUiPort))
         e.webUiRunning -> stringResource(R.string.webui_etat_marche, s.webUiPort, if (s.webUiHttps) "HTTPS" else "HTTP")

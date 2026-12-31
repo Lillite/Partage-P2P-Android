@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.provider.Settings
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import kotlinx.coroutines.CoroutineScope
@@ -83,9 +84,18 @@ class PartageApp : Application() {
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
     }
 
+    /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */
+    private fun countElapsedTime() {
+        fr.lillite.partage.core.Elapsed.source = android.os.SystemClock::elapsedRealtime
+        // with the installation: a backup put back on another phone never passes for the same start
+        runCatching { "${Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)}-${packageManager.getPackageInfo(packageName, 0).firstInstallTime}" }
+            .onSuccess { fr.lillite.partage.core.Elapsed.boot = it }
+    }
+
     /** Everything the app's own process needs, in named steps measured by the CI (cahier PF-H4). */
     private fun start() {
         val sections = fr.lillite.partage.diag.Sections
+        countElapsedTime()
         sections.trace(sections.JOURNAL) {
             // UsableSpace: the log only needs the space really free now, not clearable caches.
             @android.annotation.SuppressLint("UsableSpace") val free = { filesDir.usableSpace }
@@ -108,6 +118,9 @@ class PartageApp : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->
             prefs.settings.map { it.encryptPrivate }.distinctUntilChanged().onEach { fr.lillite.partage.core.security.PrivateStore.sealWrites = it }.launchIn(scope)
         }
+        // PN-3: a restore asked for before this start, put in place before any store reads its file
+        runCatching { fr.lillite.partage.automation.Restores.putFilesBack(this, prefs) }.onFailure { Journal.e("Sauvegarde", "Restauration", it) }
+        fr.lillite.partage.core.security.PrivateStore.sealWrites = prefs.settings.value.encryptPrivate
         Journal.level = if (prefs.settings.value.detailedLog) Journal.Level.DEBUG else Journal.Level.INFO
         // PF-D1: before the engines are built, so their own disk reads on the main thread are noted too.
         fr.lillite.partage.diag.AppWatch.strictModeFor(this, prefs.settings.value.detailedLog)
@@ -116,6 +129,7 @@ class PartageApp : Application() {
         TransferService.readHeld(filesDir)
         io.launch { listOf(TransferService.autoPaused, TransferService.pausedByWidget, TransferService.pausedByRule).forEach { it.warm() } }
         engines = sections.trace(sections.MOTEURS) { Engines(this, prefs) }
+        runCatching { fr.lillite.partage.automation.Restores.putRestBack(this, engines) }.onFailure { Journal.e("Sauvegarde", "Restauration", it) }
         engines.torrent.startPaused = crashes.abnormalExit
         engines.onStartFailure = { name, e -> crashes.record("demarrage-$name", e) }
         startBtWatchers()
@@ -123,7 +137,11 @@ class PartageApp : Application() {
         fr.lillite.partage.diag.AppWatch.install(this)
         updater = fr.lillite.partage.update.Updater(this).also { u -> io.launch { runCatching { u.deleteOldPackages() } } }
         // PN-12: what a passage from another phone left when the app was killed
-        io.launch { fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp) }
+        io.launch {
+            fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp)
+            fr.lillite.partage.automation.Handovers.cleanLeftovers(this@PartageApp)
+            fr.lillite.partage.automation.Backups.cleanScratch(this@PartageApp)
+        }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.

@@ -22,6 +22,8 @@ dependencies {
     implementation(libs.xz)
     // RS-64: the local torrent index on disk, with full-text search (SQLite FTS5 built in, JVM and Android).
     implementation(libs.sqlite.bundled)
+    // PN-15: AES-GCM given piece by piece, for backups bigger than the memory.
+    implementation(libs.bouncycastle.prov)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
 }

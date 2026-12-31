@@ -10,8 +10,8 @@ import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.Arrivals
 import fr.lillite.partage.core.backup.BackupArchive
+import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.Handover
-import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.ed2k.MovedDownloads
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
@@ -48,17 +48,25 @@ object HandoverArrival {
 
     /** Deletes what a passage cut by the end of the app left (PN-12). */
     fun cleanLeftovers(context: Context) {
-        if (!receiving.get()) Arrivals.clean(marker(context))
+        if (receiving.get()) return
+        Arrivals.clean(marker(context))
+        File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
     }
+
+    /** The restore of the passage is ready, whatever happened after: the files received belong to its downloads (PN-3). */
+    fun keepArrived(context: Context) = Arrivals.keepPlaced(marker(context))
+
+    private fun spool(context: Context, n: Int) = File(context.filesDir, "passage/recu-$n").also { it.parentFile?.mkdirs() }
 
     private fun marker(context: Context) = File(context.filesDir, "passage/recus.txt")
 
     /** True when the app must restart: everything was moved here, and put in place by [restore]. */
     internal fun fetch(
         context: Context, engines: Engines, prefs: Prefs, link: String,
-        restore: (Map<String, ByteArray>) -> Unit = { Backups.restore(context, engines, prefs, it) },
+        restore: (BackupContent) -> Unit = { Restores.prepare(context, engines, prefs, it, keepOwn = false) },
     ): Boolean {
         val arrivals = Arrivals(marker(context))
+        val big = LinkedHashMap<String, File>()
         return runCatching {
             val offer = Handover.Offer.parse(link) ?: error("Code QR non reconnu ou hors du réseau local")
             val c = Handover.Client(offer)
@@ -76,7 +84,17 @@ object HandoverArrival {
                         require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
                         val bo = java.io.ByteArrayOutputStream()
                         c.fetch(item, i, bo)
-                        parts = BackupArchive.unzip(bo.toByteArray())
+                        // an earlier version sends the big parts in it
+                        val read = BackupArchive.unzip(bo.toByteArray().inputStream(), Backups.BIG_PARTS::contains) { spool(context, big.size) }
+                        parts = read.parts
+                        big += read.files
+                    }
+
+                    // PN-15: the big parts of the backup come as files
+                    item.name.removePrefix(Handovers.BIG) in Backups.BIG_PARTS -> {
+                        val f = spool(context, big.size)
+                        big[item.name.removePrefix(Handovers.BIG)] = f
+                        c.fetchToFile(item, i, f)
                     }
 
                     item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { (base, to) ->
@@ -93,26 +111,30 @@ object HandoverArrival {
             } else {
                 val placed = arrivals.settle(PartSuffix.SUFFIX, MovedTorrents::isPartsFile)
                 val mine = runCatching { attached(engines, placed, parts) }.onFailure { arrivals.undo() }.getOrThrow()
+                // PN-3: everything of the backup is ready for the next start, or nothing of this phone changed
+                runCatching { restore(BackupContent(mine, big)) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
                 arrivals.done()
-                restore(mine)
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
             }
             offer.mode != "sync"
-        }.also { runCatching { arrivals.clear() } }.getOrElse { e ->
+        }.also {
+            runCatching { arrivals.clear() }
+            big.values.forEach { it.delete() }
+        }.getOrElse { e ->
             Journal.w(TAG, "Passage interrompu", e)
             progress.value = Handovers.Progress("Interrompu", error = e.message ?: e.javaClass.simpleName)
             false
         }
     }
 
-    /** Refuses before the first byte what this phone cannot hold (PN-12). */
+    /** Refuses before the first byte what this phone cannot hold (PN-12). The backup itself is there twice: received, then ready to be put in place. */
     private fun checkRoom(context: Context, engines: Engines, arrivals: Arrivals, items: List<Handover.Item>) {
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
         val sizes = items.groupBy { if (it.name.startsWith("transferts/")) transferTarget(engines, it.name)?.first else context.filesDir }
-        val known = sizes.entries.mapNotNull { (base, list) -> base?.let { it to list.sumOf(Handover.Item::size) } }.toMap()
+        val known = sizes.entries.mapNotNull { (base, list) -> base?.let { it to list.sumOf(Handover.Item::size) * if (it == context.filesDir) 2 else 1 } }.toMap()
         val missing = arrivals.missing(known) { dir -> runCatching { storage.getUuidForPath(dir) }.getOrDefault(dir) }
         if (missing > 0) {
             error(appText(R.string.panne_passage_place, formatSize(context, known.values.sum()), formatSize(context, missing)))
@@ -160,11 +182,5 @@ object HandoverArrival {
         }
         val f = File(base, name.substringAfter('/').substringAfter('/'))
         return (base to f).takeIf { f.canonicalPath.startsWith(base.canonicalPath + File.separator) }
-    }
-
-    /** A transfer file that came inside a backup (small ones only). */
-    fun placeTransfer(context: Context, engines: Engines, name: String, bytes: ByteArray) {
-        val (_, f) = transferTarget(engines, name) ?: return
-        f.writeBytesAtomically(bytes)
     }
 }

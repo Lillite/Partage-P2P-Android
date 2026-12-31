@@ -1,6 +1,7 @@
 package fr.lillite.partage.health
 
 import fr.lillite.partage.R
+import fr.lillite.partage.automation.BackupNotices
 import fr.lillite.partage.bittorrent.BtReach
 import fr.lillite.partage.ed2k.HealthAction
 import fr.lillite.partage.ed2k.HealthLevel
@@ -69,6 +70,14 @@ object HealthCenter {
         val unseenCrashes: Int = 0,
         /** Unread errors of background tasks, after which the app went on. */
         val unseenErrors: Int = 0,
+        /** The scheduled backups are on. */
+        val backupOn: Boolean = false,
+        /** PN-3, PN-4: how the last ones went, null when not known. */
+        val backup: fr.lillite.partage.core.backup.BackupState? = null,
+        /** PN-6, PN-8: the state files found damaged in the last seven days. */
+        val damaged: List<String> = emptyList(),
+        /** PN-14: the download folders that cannot be written to. */
+        val folders: List<fr.lillite.partage.files.FolderChoice.Problem> = emptyList(),
     )
 
     /** The safe repairs of « Tout réparer » (OA-51): none changes a setting, each can be done again. */
@@ -101,7 +110,7 @@ object HealthCenter {
 
     /** OA-50: every line, in the order of the cahier. */
     fun lines(i: Input): List<Line> = with(HealthLines) {
-        listOfNotNull(networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), battery(i), permissions(i), app(i), crashes(i))
+        listOfNotNull(networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.damaged(i), crashes(i))
     }
 
     /** The worst light of the table (green when it is empty). */
@@ -253,5 +262,31 @@ private object HealthLines {
         }
         val help = if (light == Light.GREEN) "" else appText(R.string.rx_healthcenter_envoyer_aide_corriger)
         return Line("crashes", light, appText(R.string.rx_healthcenter_plantages), text, help, "crashes")
+    }
+}
+
+/** The lines about the user's files and the app's own ones: shown only when there is something to say. */
+private object HealthFiles {
+    /** A download folder out of reach: the downloads go to the app's own folder meanwhile. */
+    fun folders(i: Input): Line? = i.folders.takeIf { it.isNotEmpty() }?.let { l ->
+        Line("folders", Light.ORANGE, appText(R.string.panne_dossier), l.joinToString(" ; ") { appText(R.string.panne_dossier_texte, it.network, it.wanted) }, appText(R.string.panne_dossier_aide), "app")
+    }
+
+    /** Only when the user makes backups, or when a restore left something out. */
+    fun backup(i: Input): Line? {
+        val state = i.backup ?: return null
+        val error = state.error.takeIf { i.backupOn }
+        val (light, text, why) = when {
+            error != null -> Triple(Light.RED, appText(R.string.panne_sauvegarde_auto), error)
+            state.missing.isNotEmpty() -> Triple(Light.ORANGE, appText(R.string.panne_restauration_partielle), BackupNotices.missingText(state.missing))
+            i.backupOn -> Triple(Light.GREEN, appText(R.string.panne_sauvegarde_bonne), "")
+            else -> return null
+        }
+        return Line("backup", light, appText(R.string.panne_sauvegarde_canal), text, why, "fullbackup")
+    }
+
+    /** Only when a file was found damaged lately. */
+    fun damaged(i: Input): Line? = i.damaged.takeIf { it.isNotEmpty() }?.let {
+        Line("damaged", Light.ORANGE, appText(R.string.panne_abimes), appText(R.string.panne_abimes_texte, it.joinToString(", ")), appText(R.string.panne_abimes_aide), "fullbackup")
     }
 }

@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.Elapsed
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -11,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** FX-13 (adding a feed with its type and a preview) and FX-15 (health of each feed). */
@@ -117,6 +119,110 @@ class FeedHealthTest {
             a.refresh(now = t + 17 * min, force = true)
             assertEquals(0, a.health(f).failures)
             assertEquals("lu : son rythme normal", a.intervalMinutes(f).toLong(), a.waitMinutes(f, t + 17 * min))
+        }
+    }
+
+    /**
+     * PN-10 : l'heure du téléphone a reculé : un flux public est relu tout de suite, au lieu d'attendre
+     * l'ancienne date ; un flux privé attend son délai entier, compté de maintenant, jamais moins.
+     */
+    @Test fun aClockSetBackDoesNotStopTheFeeds() = runBlocking {
+        MockWebServer().use { server ->
+            repeat(6) { server.enqueue(MockResponse.Builder().body(rss).build()) }
+            server.start()
+            val a = RssAutomation(File(Files.createTempDirectory("heure").toFile(), "rss.json"), OkHttpClient())
+            val min = 60_000L
+            val later = System.currentTimeMillis()
+            val year = 365L * 24 * 60 * min
+            val public = a.addFeed(server.url("/public.xml").toString(), "Public", refreshMinutes = 5)
+            a.refresh(now = later)
+            assertEquals(0, a.waitMinutes(public, later - year))
+            a.refresh(now = later - year)
+            assertEquals("relu tout de suite", 2, server.requestCount)
+        }
+    }
+
+    /** PN-10 : l'heure qui change, dans un sens puis dans l'autre, ne fait jamais relire un flux privé avant son délai. */
+    @Test fun aChangeOfDateNeverAsksAPrivateFeedSooner() = runBlocking {
+        MockWebServer().use { server ->
+            repeat(4) { server.enqueue(MockResponse.Builder().body(rss).build()) }
+            server.start()
+            val file = File(Files.createTempDirectory("heure").toFile(), "rss.json")
+            val a = RssAutomation(file, OkHttpClient()).apply { initSecrets({ it }, { it }) }
+            val min = 60_000L
+            val now = System.currentTimeMillis()
+            val year = 365L * 24 * 60 * min
+            val f = a.addFeed(server.url("/prive.xml").toString(), "Privé", refreshMinutes = 60, account = true)
+            val wait = a.intervalMinutes(f) * min
+            a.refresh(now = now, elapsed = 0)
+            assertEquals(1, server.requestCount)
+            a.refresh(now = now - year, elapsed = min)
+            a.refresh(now = now + year, elapsed = 2 * min)
+            a.refresh(now = now + wait, elapsed = wait - min)
+            assertEquals("la date ne compte pas", 1, server.requestCount)
+            assertEquals(1L, a.waitMinutes(f, now + year, wait - min))
+            a.refresh(now = now - year, elapsed = wait)
+            assertEquals(2, server.requestCount)
+
+            // l'appli redémarre, l'heure recule, puis elle est corrigée
+            a.refresh(now = now, elapsed = 2 * wait)
+            assertEquals(3, server.requestCount)
+            val b = RssAutomation(file, OkHttpClient()).apply { initSecrets({ it }, { it }) }
+            b.refresh(now = now - year, elapsed = 0)
+            b.refresh(now = now + wait, elapsed = wait - min)
+            assertEquals("un délai entier, compté de maintenant", 3, server.requestCount)
+            b.refresh(now = now - year, elapsed = wait)
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    /** PN-10 : la pause demandée par un site dure ce qu'elle doit, quoi que fasse l'heure du téléphone. */
+    @Test fun aSitePauseIgnoresAChangeOfDate() {
+        val site = "essai-heure"
+        val now = System.currentTimeMillis()
+        val year = 365L * 24 * 3_600_000
+        SitePolicy.failed(site, careful = true, IOException("HTTP 429"), now, elapsed = 0)
+        for (date in listOf(now, now - year, now + year)) {
+            assertEquals(30, SitePolicy.pausedMinutes(site, date, elapsed = 0))
+            assertEquals(1, SitePolicy.pausedMinutes(site, date, elapsed = 29 * 60_000L))
+            assertEquals(0, SitePolicy.pausedMinutes(site, date, elapsed = 30 * 60_000L))
+        }
+    }
+
+    /** PN-10 : une pause écrite par une horloge fausse ne dure pas un an après un redémarrage. */
+    @Test fun aSavedPauseNeverLastsMoreThanTheLongest() {
+        val site = "essai-an-" + System.nanoTime()
+        val f = File(Files.createTempDirectory("pauses").toFile(), "pauses.tsv")
+        f.writeText(listOf(site, System.currentTimeMillis() + 365L * 24 * 3_600_000, 1).joinToString("\t", postfix = "\n"))
+        SitePolicy.persistTo(f)
+        assertEquals(24 * 60, SitePolicy.pausedMinutes(site))
+        val saved = f.readLines().single { it.startsWith(site) }.split('\t')
+        assertTrue("la fin corrigée est écrite : pas 24 h de plus à chaque démarrage", saved[1].toLong() <= System.currentTimeMillis() + SitePolicy.MAX_COOLDOWN_MS)
+    }
+
+    /** PN-10 : l'appli redémarre après un changement de date : la pause et le délai restent ceux du temps écoulé. */
+    @Test fun aChangeOfDateThenARestartNeverAsksSooner() = runBlocking {
+        val dir = Files.createTempDirectory("redemarrage").toFile()
+        val site = "essai-redemarrage-" + System.nanoTime()
+        val end = Elapsed.source() + 20 * 60_000L
+        // l'heure dit que la pause est finie depuis longtemps, le temps écoulé dit qu'il reste 20 min
+        File(dir, "p.tsv").writeText(listOf(site, 1_000, 1, end, Elapsed.boot).joinToString("\t", postfix = "\n"))
+        SitePolicy.persistTo(File(dir, "p.tsv"))
+        assertEquals(20, SitePolicy.pausedMinutes(site))
+        MockWebServer().use { server ->
+            repeat(2) { server.enqueue(MockResponse.Builder().body(rss).build()) }
+            server.start()
+            val min = 60_000L
+            val now = System.currentTimeMillis()
+            val a = RssAutomation(File(dir, "rss.json"), OkHttpClient()).apply { initSecrets({ it }, { it }) }
+            val f = a.addFeed(server.url("/prive.xml").toString(), "Privé", refreshMinutes = 60, account = true)
+            val wait = a.intervalMinutes(f) * min
+            a.refresh(now = now, elapsed = min)
+            val b = RssAutomation(File(dir, "rss.json"), OkHttpClient()).apply { initSecrets({ it }, { it }) }
+            b.refresh(now = now + 24 * 60 * min, elapsed = 5 * min)
+            assertEquals("5 min après, quelle que soit la date", 1, server.requestCount)
+            b.refresh(now = now - 24 * 60 * min, elapsed = 2 * min + wait)
+            assertEquals(2, server.requestCount)
         }
     }
 }

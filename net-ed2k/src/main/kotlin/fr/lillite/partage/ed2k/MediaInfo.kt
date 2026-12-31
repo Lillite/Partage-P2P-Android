@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -63,9 +64,7 @@ class MediaInfoStore(dataDir: File) {
 
     private fun save() {
         runCatching {
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(map.entries.joinToString("") { (k, v) -> listOf(k, v.lengthSec, v.bitrateKbps, v.codec, v.artist, v.album, v.title).joinToString("\t") + "\n" })
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeTextAtomically(map.entries.joinToString("") { (k, v) -> listOf(k, v.lengthSec, v.bitrateKbps, v.codec, v.artist, v.album, v.title).joinToString("\t") + "\n" })
             dirty = false
         }.onFailure { Journal.w("eMule", "media.tsv non enregistré : ${it.message}") }
     }

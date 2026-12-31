@@ -4,7 +4,11 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.Due
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.sql.BaseRepair
+import fr.lillite.partage.core.sql.RowRescue
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -191,13 +195,16 @@ internal class FeedDb private constructor(
         return delete("received < ? AND favorite = 0 AND later = 0", listOf(limit))
     }
 
-    @Synchronized override fun clear() {
-        transaction {
-            db.execSQL("DELETE FROM seen")
-            db.execSQL("DELETE FROM items")
+    @Synchronized override fun clear(): Boolean {
+        val done = BaseRepair.empty(file) {
+            transaction {
+                db.execSQL("DELETE FROM seen")
+                db.execSQL("DELETE FROM items")
+            }
         }
-        count = 0
+        if (done) count = 0
         version++
+        return done
     }
 
     @Synchronized override fun remove(key: String): Boolean = delete("key = ?", listOf(key)) > 0
@@ -311,6 +318,33 @@ internal class FeedDb private constructor(
             log.delete()
             knownLog.delete()
         }
+    }
+
+    /** PN-6: what still reads of a damaged base, merged into this one; not finished (no room), it is done again at the next start. */
+    @Synchronized private fun takeBack() {
+        BaseRepair.pending(file).forEachIndexed { n, old ->
+            check(RowRescue.fits(old)) { "il manque de la place" }
+            takeBack(old, first = n == 0)
+        }
+    }
+
+    private fun takeBack(old: File, first: Boolean) {
+        val before = count
+        var whole = true
+        BaseRepair.reading(old) { from ->
+            Converter(db, LOG_JSON, merging = true).use { into ->
+                into.batch {
+                    // emptied by the user: only what was already announced is kept
+                    if (!BaseRepair.wasEmptied(old)) whole = RowRescue.each(from, "items", ITEM_COLUMNS, { item(it, 1) }) { into.item(it) }
+                    RowRescue.texts(from, "known", "key") { into.known(it) }
+                }
+            }
+        }
+        count = long("SELECT count(*) FROM items").toInt()
+        version++
+        if (!whole && BaseRepair.again(old)) return Journal.w("Flux", "Flux abîmé : ${count - before} publications reprises, une partie ne se lit pas encore")
+        BaseRepair.done(file, old, keep = !BaseRepair.wasEmptied(old), last = first)
+        Journal.w("Flux", "Flux abîmé réparé : ${count - before} publications reprises, $count en tout")
     }
 
     private fun metaOf(name: String): Map<String, Long> {
@@ -672,16 +706,19 @@ internal class FeedDb private constructor(
             val base = baseOf(log)
             base.parentFile?.mkdirs()
             val knownLog = File(log.path + FeedStore.KNOWN_SUFFIX)
-            val toConvert = !base.exists() && (log.exists() || knownLog.exists())
-            if (toConvert && !firstConversion(log, knownLog, base, clock())) return@runCatching null
-            val db = BundledSQLiteDriver().open(base.path)
-            val store = runCatching { FeedDb(base, db, clock) }.onFailure { runCatching { db.close() } }.getOrThrow()
+            val store = BaseRepair.open(base) {
+                val toConvert = !base.exists() && (log.exists() || knownLog.exists())
+                if (toConvert && !firstConversion(log, knownLog, base, clock())) return@runCatching null
+                val db = BaseRepair.watched(base, BundledSQLiteDriver().open(base.path))
+                runCatching { FeedDb(base, db, clock) }.onFailure { runCatching { db.close() } }.getOrThrow()
+            }
             // a merge that fails (no room) is done again at the next start: the base serves meanwhile
             val fallback = fallbackOf(log)
             runCatching { store.mergeLog(log, knownLog, MAIN_LOG) }
             runCatching { store.mergeLog(fallback, File(fallback.path + FeedStore.KNOWN_SUFFIX), FALLBACK_LOG) }
+            runCatching { store.takeBack() }.onFailure { Journal.w("Flux", "Flux abîmé pas encore repris : ${it.message}") }
             store
-        }.getOrNull()
+        }.onFailure { Journal.w("Flux", "Base du Flux non ouverte : ${it.message}") }.getOrNull()
 
         /**
          * The first conversion, unless it failed lately on this same log (no room): tried again
@@ -691,7 +728,7 @@ internal class FeedDb private constructor(
             val failed = File(base.path + FAILED_SUFFIX)
             val mark = "${log.length()}:${log.lastModified()}"
             val last = runCatching { failed.readText().split(' ') }.getOrNull()?.takeIf { it.size == 2 && it[0] == mark }
-            if (last != null && now - (last[1].toLongOrNull() ?: 0L) < FeedStore.DAY_MS) return false
+            if (last != null && !Due.passed(last[1].toLongOrNull() ?: 0L, FeedStore.DAY_MS, now)) return false
             val done = runCatching { convert(log, knownLog, base, now) }.getOrDefault(false)
             if (done) failed.delete() else runCatching { failed.writeTextAtomically("$mark $now", sync = false) }
             return done
@@ -809,13 +846,17 @@ internal class FeedDb private constructor(
              * Each line of the log from byte [from] (the start of a line), then each known key,
              * [CONVERTED_PER_TRANSACTION] by transaction.
              */
+            fun copy(log: File?, from: Long, knownLog: File) = batch {
+                lines(log, from)
+                if (knownLog.exists()) knownLog.forEachLine { if (it.isNotBlank()) known(it) }
+            }
+
             // any failure, an Error too, undoes the batch before going on up
             @Suppress("TooGenericExceptionCaught")
-            fun copy(log: File?, from: Long, knownLog: File) {
+            fun batch(block: () -> Unit) {
                 db.execSQL("BEGIN IMMEDIATE")
                 try {
-                    lines(log, from)
-                    if (knownLog.exists()) knownLog.forEachLine { if (it.isNotBlank()) known(it) }
+                    block()
                     db.execSQL("COMMIT")
                 } catch (t: Throwable) {
                     // the batch under way undone; the batches before stay (merging them again changes nothing)
@@ -841,7 +882,7 @@ internal class FeedDb private constructor(
                 }
             }
 
-            private fun item(line: FeedItem) {
+            fun item(line: FeedItem) {
                 val i = if (merging) withCurrent(line) else line
                 upsert.reset()
                 upsert.bindText(1, i.key)
@@ -887,7 +928,7 @@ internal class FeedDb private constructor(
                 )
             }
 
-            private fun known(key: String) {
+            fun known(key: String) {
                 addKnown.reset()
                 addKnown.bindText(1, key)
                 addKnown.step()

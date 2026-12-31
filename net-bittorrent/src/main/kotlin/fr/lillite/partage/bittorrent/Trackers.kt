@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.readUpTo
 import java.io.File
@@ -60,7 +61,7 @@ object Trackers {
 
     /** Refreshes [cache] at most once a day; returns the best list available. */
     fun load(cache: File, url: String = LIST_URL, builtInList: List<String> = builtIn, minimum: Int = 5, proxy: java.net.Proxy? = java.net.Proxy.NO_PROXY): List<String> {
-        val fresh = cache.isFile && System.currentTimeMillis() - cache.lastModified() < 24 * 3600_000L
+        val fresh = cache.isFile && !Due.passed(cache.lastModified(), 24 * 3600_000L)
         // proxy null: the BitTorrent proxy cannot carry it, nothing is downloaded (the cache is used)
         if (!fresh && proxy != null) runCatching {
             require(url.startsWith("https://")) { "HTTPS obligatoire" }

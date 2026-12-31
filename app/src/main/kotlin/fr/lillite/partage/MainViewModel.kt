@@ -2545,6 +2545,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val trashItems get() = engines.files.trash.items
     val extracting get() = engines.files.work
     val verdicts get() = engines.files.verdicts
+
+    /** PN-13: the finished files not copied to the user's folder, by path. */
+    val failedCopies get() = FinishedFiles.failedCopies(app).list
+
+    /** Those being copied now. */
+    val runningCopies get() = FinishedFiles.failedCopies(app).running
+
+    // in the app's own scope: a copy of several GB goes on when the page is left
+    fun retryCopy(path: String) {
+        app.io.launch { runCatching { FinishedFiles.retryCopy(app, path, settings.value.emule.finishedFolder) } }
+    }
     val schedules get() = engines.schedules.list
 
     suspend fun library(): List<fr.lillite.partage.files.Library.Item> =

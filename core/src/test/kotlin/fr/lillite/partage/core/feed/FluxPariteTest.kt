@@ -321,11 +321,12 @@ class FluxPariteTest {
     @Test fun aBaseThatDoesNotOpenIsKeptAndWhatComesGoesElsewhere() {
         val file = File(dir.root, "flux.jsonl")
         val base = FeedDb.baseOf(file)
-        base.writeText("pas une base")
+        // ni abîmée ni absente : elle ne s'ouvre pas pour l'instant (PN-6 répare une base abîmée)
+        assertTrue(base.mkdirs())
         val store = FeedStore(file, clock)
         assertTrue(!store.onDisk)
         store.add(items(Random(23), 40))
-        assertEquals("la base n'est pas touchée", "pas une base", base.readText())
+        assertEquals("la base n'est pas touchée", true, base.isDirectory)
         assertTrue("l'ancien journal n'est pas écrit", !file.exists())
         assertTrue(FeedDb.fallbackOf(file).exists())
     }

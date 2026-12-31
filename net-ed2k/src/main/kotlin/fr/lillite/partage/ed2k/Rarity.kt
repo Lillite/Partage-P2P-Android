@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -82,9 +83,7 @@ class Rarity(
         if (!dirty) return
         dirty = false
         runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(known.entries.joinToString("") { "${it.key}\t${it.value.sources}\t${it.value.checkedAt}\n" })
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            file.writeTextAtomically(known.entries.joinToString("") { "${it.key}\t${it.value.sources}\t${it.value.checkedAt}\n" })
         }
     }
 }
