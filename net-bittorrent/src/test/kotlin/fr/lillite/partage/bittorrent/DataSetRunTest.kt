@@ -27,9 +27,10 @@ class DataSetRunTest {
     }
 
     @Test fun rs95ARefusedOrUnknownFileGivesItsOwnReason() {
-        val zstd = DataSetRun(scratch())
-        assertEquals(0, zstd.rows(byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0).inputStream()).count())
-        assertTrue(runCatching { zstd.requireSomethingRead(0) }.exceptionOrNull() is DataSetArchive.Unsupported)
+        // a 7z archive (zstd is read since RS-98)
+        val sevenZ = DataSetRun(scratch())
+        assertEquals(0, sevenZ.rows(byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c, 0, 4).inputStream()).count())
+        assertTrue(runCatching { sevenZ.requireSomethingRead(0) }.exceptionOrNull() is DataSetArchive.Unsupported)
         val text = DataSetRun(scratch())
         assertEquals(0, text.rows("bonjour".byteInputStream()).count())
         assertTrue(runCatching { text.requireSomethingRead(0) }.exceptionOrNull()!!.message!!.startsWith("Format inconnu"))

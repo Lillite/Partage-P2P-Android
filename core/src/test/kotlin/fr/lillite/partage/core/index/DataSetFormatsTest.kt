@@ -207,14 +207,41 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         assertEquals(listOf(h(11), hash, h(12), h(11)), hashes)
     }
 
-    @Test fun rs95ZstdAnd7zAreRefusedWithTheirReason() {
-        val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0)
-        val e1 = runCatching { DataSetArchive.entries(zstd.inputStream()).toList() }.exceptionOrNull() as DataSetArchive.Unsupported
-        assertEquals(DataSetArchive.Layer.ZSTD, e1.layer)
+    @Test fun rs95SevenZIsRefusedWithItsReason() {
         val sevenZ = byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c, 0, 4)
         val e2 = runCatching { DataSetArchive.entries(sevenZ.inputStream()).toList() }.exceptionOrNull() as DataSetArchive.Unsupported
         assertEquals(DataSetArchive.Layer.SEVEN_Z, e2.layer)
         assertEquals("un fichier simple passe tel quel", listOf(""), DataSetArchive.entries("bonjour".byteInputStream()).map { it.path }.toList())
+    }
+
+    @Test fun rs98ZstdIsReadFrameAfterFrameEvenInsideATar() {
+        assertTrue("décodeur chargé sur la machine de test", ZstdDecoder.available)
+        val csv = listOf("infohash;name;size_bytes", "${h(31)};Un;1", "${h(32)};Deux;2").joinToString("\n") + "\n"
+        val half = csv.length / 2
+        // two frames, one after the other (as zstd writes when files are joined)
+        val frames = com.github.luben.zstd.Zstd.compress(csv.take(half).toByteArray()) + com.github.luben.zstd.Zstd.compress(csv.drop(half).toByteArray())
+        val read = DataSetArchive.entries(frames.inputStream()).single().input.readBytes().toString(Charsets.UTF_8)
+        assertEquals(csv, read)
+        // a .tar.zst of two lists
+        val tar = java.io.ByteArrayOutputStream().also { b ->
+            org.apache.commons.compress.archivers.tar.TarArchiveOutputStream(b).use { t ->
+                listOf("a.csv" to csv, "b.txt" to "magnet:?xt=urn:btih:${h(33)}&dn=Trois\n").forEach { (name, text) ->
+                    val bytes = text.toByteArray()
+                    t.putArchiveEntry(org.apache.commons.compress.archivers.tar.TarArchiveEntry(name).apply { size = bytes.size.toLong() })
+                    t.write(bytes)
+                    t.closeArchiveEntry()
+                }
+            }
+        }.toByteArray()
+        val tarZst = com.github.luben.zstd.Zstd.compress(tar, 19)
+        assertEquals(listOf("a.csv", "b.txt"), DataSetArchive.entries(tarZst.inputStream()).map { it.path.also { _ -> it.input.readBytes() } }.toList())
+    }
+
+    @Test fun rs98ACutZstdFileFailsInsteadOfGivingHalfALine() {
+        val whole = com.github.luben.zstd.Zstd.compress("x".repeat(100_000).toByteArray())
+        val cut = whole.copyOf(whole.size / 2)
+        val failed = runCatching { DataSetArchive.entries(cut.inputStream()).single().input.readBytes() }.exceptionOrNull()
+        assertTrue("coupé : une erreur, pas une fin silencieuse ($failed)", failed is java.io.IOException)
     }
 
     @Test fun rs94CsvRowsMarkedPrivateStayOutAndBadRowsAreCounted() {
@@ -234,12 +261,12 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
     }
 
     @Test fun rs95ARefusedFileInsideAnArchiveLetsTheNextOnesThrough() {
-        val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0, 0)
+        val sevenZ = byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c, 0, 4)
         val csv = "infohash;name\n${h(24)};Après\n".toByteArray()
-        val got = DataSetArchive.entries(gz(tar("a.csv.zst" to zstd, "b.csv" to csv)).inputStream()).map { e ->
+        val got = DataSetArchive.entries(gz(tar("a.7z" to sevenZ, "b.csv" to csv)).inputStream()).map { e ->
             e.path to (e.refused?.layer ?: IndexImport.csv(e.input).single().hash)
         }.toList()
-        assertEquals(listOf("a.csv.zst" to DataSetArchive.Layer.ZSTD, "b.csv" to h(24)), got)
+        assertEquals(listOf("a.7z" to DataSetArchive.Layer.SEVEN_Z, "b.csv" to h(24)), got)
     }
 
     @Test fun rs95ConcatenatedGzipPaddingAndDepthAreHandled() {
