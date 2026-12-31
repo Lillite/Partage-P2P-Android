@@ -107,7 +107,12 @@ class AdressesEtCoupureTest {
             e.start()
             assertThrows(java.net.BindException::class.java) { DatagramSocket(tcp + 4).close() }
             e.mute()
-            DatagramSocket(tcp + 4).close()
+            // the port is free once the thread that was reading it has left
+            val end = System.currentTimeMillis() + 5_000
+            while (runCatching { DatagramSocket(tcp + 4).close() }.isFailure) {
+                assertTrue("le canal UDP des serveurs est resté ouvert", System.currentTimeMillis() < end)
+                Thread.sleep(20)
+            }
         } finally { e.close() }
         root.deleteTree()
     }
