@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.backup
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.files.takesPlaceOf
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
@@ -130,7 +131,7 @@ class StagedRestore(
     fun clear() {
         // the marker first: a folder half deleted is never taken for a restore to do
         if (marker.exists() && !marker.delete()) return
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun plan(): Plan = runCatching { Json.decodeFromString<Plan>(marker.readText()) }.getOrDefault(Plan())

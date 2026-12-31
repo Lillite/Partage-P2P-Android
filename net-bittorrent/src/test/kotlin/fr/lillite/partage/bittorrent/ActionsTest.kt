@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -98,7 +99,7 @@ class ActionsTest {
             assertFalse("used once", leecher.startPaused)
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

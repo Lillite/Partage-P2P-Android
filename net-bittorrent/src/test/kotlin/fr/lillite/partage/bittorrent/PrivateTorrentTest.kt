@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class PrivateTorrentTest {
 
     @After fun tearDown() {
         engine.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun torrent(name: String, private: Boolean, tracker: String?): ByteArray {

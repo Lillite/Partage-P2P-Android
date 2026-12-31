@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.crypt.UdpObfuscation
 import org.dkf.jed2k.kad.DhtTracker
 import org.dkf.jed2k.kad.IndexedImpl
@@ -343,7 +344,7 @@ class KadVersionTest {
         val old = req.forVersion(8)
         assertNull(Tag.getTagById(Tag.TAG_KADAICHHASHPUB, old.sources.first().info))
         assertNotNull("la requête partagée reste entière", Tag.getTagById(Tag.TAG_KADAICHHASHPUB, req.sources.first().info))
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     // ---- review fixes ----

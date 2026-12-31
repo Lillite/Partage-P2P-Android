@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,7 +15,7 @@ class ServerTrustTest {
 
     private fun withList(block: (ServerList) -> Unit) {
         val dir = Files.createTempDirectory("trust").toFile()
-        try { block(ServerList(File(dir, "server.met"), { emptyList() }, now = { clock })) } finally { dir.deleteRecursively() }
+        try { block(ServerList(File(dir, "server.met"), { emptyList() }, now = { clock })) } finally { dir.deleteTree() }
     }
 
     private fun status(users: Long, files: Long) = ServerUdpStatus(
@@ -118,6 +119,6 @@ class ServerTrustTest {
             val b = ServerList(f, { emptyList() }, now = { clock })
             val e = b.servers.also { b.ensureLoaded() }.value.single { it.id == "8.8.4.4:4661" }
             assertEquals(ServerOrigin.SERVER, e.origin); assertEquals(1, e.answers); assertTrue(e.forced)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EDONKEY
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EMULE
 import org.dkf.jed2k.DhtInitialData
@@ -47,7 +48,7 @@ class KadTcpOpcodesTest {
     @After fun tearDown() {
         closing.forEach { runCatching { it.close() } }
         engines.forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     private fun freeTcp(): Int = ServerSocket().use { s -> s.bind(InetSocketAddress(US, 0)).let { s.localPort } }

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,7 +61,11 @@ class StartTest {
             waitFor(120, state) { leecher.transfers.value.any { it.id == id && it.progress > 0f } }
             (System.nanoTime() - t0) / 1_000_000
         } finally {
-            seeder.close(); leecher.close(); fillers.forEach { it.close() }; hole.close(); root.deleteRecursively()
+            seeder.close()
+            leecher.close()
+            fillers.forEach { it.close() }
+            hole.close()
+            root.deleteTree()
         }
     }
 

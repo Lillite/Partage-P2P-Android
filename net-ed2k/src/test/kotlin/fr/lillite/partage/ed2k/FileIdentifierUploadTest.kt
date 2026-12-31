@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EDONKEY
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EMULE
 import fr.lillite.partage.ed2k.EmuleWire.Companion.ident
@@ -344,7 +345,7 @@ class FileIdentifierUploadTest {
         @JvmStatic
         fun stop() {
             if (::engine.isInitialized) runCatching { engine.close() }
-            if (::root.isInitialized) root.deleteRecursively()
+            if (::root.isInitialized) root.deleteTree()
         }
     }
 }

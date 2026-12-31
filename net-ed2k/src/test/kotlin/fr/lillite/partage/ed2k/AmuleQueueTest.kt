@@ -2,6 +2,14 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
+import org.dkf.jed2k.QueuedSources
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -10,13 +18,6 @@ import java.net.ServerSocket
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import org.dkf.jed2k.QueuedSources
-import org.junit.After
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
-import org.junit.Test
 
 /**
  * Waiting in a real aMule's queue: aMule has two upload slots (40 Ko/s, 20 Ko/s a slot); B and
@@ -43,7 +44,7 @@ class AmuleQueueTest {
         assumeTrue("aMule absent : test ignoré", have("amuled") && have("amulecmd"))
         assumeTrue("adresses 10.77.0.1-4 absentes : test ignoré", listOf(AMULE, "10.77.0.2", "10.77.0.3", "10.77.0.4").all { bindable(it) })
         top = Files.createTempDirectory("amule-queue").toFile()
-        keepDir.deleteRecursively()
+        keepDir.deleteTree()
         keepDir.mkdirs()
         root = top
         QueuedSources.REASK = 20_000
@@ -55,7 +56,7 @@ class AmuleQueueTest {
         stopAll()
         if (::root.isInitialized) {
             runCatching { File(root, "amule/logfile").copyTo(File(keepDir, "logfile"), true) }
-            top.deleteRecursively()
+            top.deleteTree()
         }
     }
 

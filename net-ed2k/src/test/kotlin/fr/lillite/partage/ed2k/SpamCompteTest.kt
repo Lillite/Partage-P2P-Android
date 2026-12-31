@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -46,7 +47,7 @@ class SpamCompteTest {
         }
         engines.forEach { runCatching { it.close() } }
         reader?.join(5_000)
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     private fun engine(name: String, address: String, security: SecurityConfig = SecurityConfig()): Pair<Ed2kEngine, Int> {

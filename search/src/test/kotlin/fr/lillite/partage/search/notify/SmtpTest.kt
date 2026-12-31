@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.notify
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,7 +34,7 @@ class SmtpTest {
             "-storepass", "motdepasse", "-keypass", "motdepasse",
         ).redirectErrorStream(true).start()
         assertEquals(p.inputStream.bufferedReader().readText(), 0, p.waitFor())
-        return KeyStore.getInstance("PKCS12").apply { ks.inputStream().use { load(it, "motdepasse".toCharArray()) } }.also { dir.deleteRecursively() }
+        return KeyStore.getInstance("PKCS12").apply { ks.inputStream().use { load(it, "motdepasse".toCharArray()) } }.also { dir.deleteTree() }
     }
 
     private fun serverCtx(ks: KeyStore) = SSLContext.getInstance("TLS").apply {

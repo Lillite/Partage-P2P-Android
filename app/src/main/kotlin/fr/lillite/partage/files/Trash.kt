@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.decodeKeepingTheRest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,7 +66,7 @@ class Trash(
     /** Erased for good, with the hidden folder that held it once it is empty. */
     private fun wipe(item: Item) {
         val f = place(item)
-        f.deleteRecursively()
+        f.deleteTree()
         if (item.at.isNotEmpty()) f.parentFile?.delete()
     }
 

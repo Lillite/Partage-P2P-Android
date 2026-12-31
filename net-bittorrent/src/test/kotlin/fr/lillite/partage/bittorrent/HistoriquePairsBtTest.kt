@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.PeerSpeedMemory
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -75,7 +76,10 @@ class HistoriquePairsBtTest {
                 if (got) ms else null
             } finally { leecher.close() }
         } finally {
-            seeder.close(); fillers.forEach { it.close() }; hole.close(); root.deleteRecursively()
+            seeder.close()
+            fillers.forEach { it.close() }
+            hole.close()
+            root.deleteTree()
         }
     }
 
@@ -118,7 +122,8 @@ class HistoriquePairsBtTest {
             assertTrue("rien du torrent privé sur le disque", !saved.contains(privId))
         } finally {
             if (!closed) leecher.close()
-            seeder.close(); root.deleteRecursively()
+            seeder.close()
+            root.deleteTree()
         }
     }
 
@@ -139,7 +144,8 @@ class HistoriquePairsBtTest {
             waitFor(20, "torrent ajouté") { e.transfers.value.any { it.id == id } }
             Thread.sleep(1_000)
             assertEquals(0, e.rememberedConnects)
-        } finally { e.close(); root.deleteRecursively() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 }
 

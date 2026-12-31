@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.OutsideFailure
 import fr.lillite.partage.core.net.OutsidePort
 import fr.lillite.partage.core.net.OutsideState
@@ -31,7 +32,7 @@ class PortSansBoxTest {
 
     @After fun tearDown() {
         closers.asReversed().forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun daemon(run: () -> Unit) = Thread { runCatching(run) }.apply {

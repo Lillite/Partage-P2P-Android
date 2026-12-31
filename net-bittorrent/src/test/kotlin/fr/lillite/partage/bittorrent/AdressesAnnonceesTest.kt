@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.NetGuard
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -75,7 +76,7 @@ class AdressesAnnonceesTest {
             return block(e, id)
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

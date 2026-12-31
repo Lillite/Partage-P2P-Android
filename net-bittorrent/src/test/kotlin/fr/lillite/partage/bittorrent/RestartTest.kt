@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -51,7 +52,9 @@ class RestartTest {
             waitFor(120) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(swarm.payload, File(leechDl, "video.bin").readBytes())
         } finally {
-            seeder.close(); leecher.close(); root.deleteRecursively()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 
@@ -90,7 +93,9 @@ class RestartTest {
             assertTrue(saved > 0.3f)
             assertArrayEquals(swarm.payload, File(leechDl, "video.bin").readBytes())
         } finally {
-            seeder.close(); leecher.close(); root.deleteRecursively()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 

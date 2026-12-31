@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.chat.MessageState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +35,7 @@ class IdentiteContactTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     private fun engine(name: String, address: String, identity: String? = null, signs: Boolean = true, away: String = ""): Pair<Ed2kEngine, Int> {

@@ -10,6 +10,7 @@ import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.Handover
 import fr.lillite.partage.core.backup.OfferNames
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
@@ -229,11 +230,11 @@ object Handovers {
     private fun sentFolder(context: Context) = File(context.filesDir, "passage/envoi")
 
     private fun clearSent() {
-        sent?.deleteRecursively()
+        sent?.deleteTree()
     }
 
     /** Deletes the copies made for an offer that the end of the app cut. */
-    fun cleanLeftovers(context: Context) = synchronized(networks) { if (server == null) sentFolder(context).deleteRecursively() }
+    fun cleanLeftovers(context: Context) = synchronized(networks) { if (server == null) sentFolder(context).deleteTree() }
 
     /** Under [networks]. */
     private fun startAgain(engines: Engines) {

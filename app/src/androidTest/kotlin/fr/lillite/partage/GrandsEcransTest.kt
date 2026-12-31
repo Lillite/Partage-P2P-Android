@@ -46,6 +46,7 @@ import androidx.window.testing.layout.FoldingFeature
 import androidx.window.testing.layout.TestWindowLayoutInfo
 import androidx.window.testing.layout.WindowLayoutInfoPublisherRule
 import fr.lillite.partage.bittorrent.CreateRequest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ui.Hinge
 import fr.lillite.partage.ui.ListDetailLayout
 import fr.lillite.partage.ui.TorrentsScreen
@@ -115,7 +116,7 @@ class GrandsEcransTest {
     /** One torrent of two small files, seeded at once, in the list. */
     private fun unTorrent(): String {
         val racine = File(ctx.cacheDir, "lot-l9/Album de test").apply {
-            deleteRecursively()
+            deleteTree()
             mkdirs()
         }
         listOf("01 Ouverture.flac", "02 Final.flac").forEach { p -> File(racine, p).writeBytes(ByteArray(1_300_000) { (it * 7 + p.length).toByte() }) }

@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.dkf.jed2k.protocol.Hash
 import org.junit.After
@@ -27,7 +28,7 @@ class PartageLinksTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }

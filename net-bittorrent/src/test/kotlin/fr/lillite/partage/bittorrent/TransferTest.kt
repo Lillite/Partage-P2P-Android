@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -56,7 +57,7 @@ class TransferTest {
             waitFor(60) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -96,7 +97,7 @@ class TransferTest {
             }
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

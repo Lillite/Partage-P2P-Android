@@ -9,6 +9,7 @@ import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -35,7 +36,7 @@ class MesuresActifsEmulateurTest {
         assumeTrue("banc RS-92 sur Android : seulement avec l'argument mesures=1", args.getString("mesures") == "1")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(context.cacheDir, "mesure-actifs").apply {
-            deleteRecursively()
+            deleteTree()
             mkdirs()
         }
         val s = BtSettings(
@@ -62,7 +63,7 @@ class MesuresActifsEmulateurTest {
             }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val table = table(steps)
         // the workflow reads these lines in the log; the file goes to the test's additional output

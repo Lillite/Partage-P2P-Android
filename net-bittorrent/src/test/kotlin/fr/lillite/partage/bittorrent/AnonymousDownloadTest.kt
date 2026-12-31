@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.tribler.Ipv8PrivateKey
 import fr.lillite.partage.tribler.TriblerNode
 import fr.lillite.partage.tribler.TunnelOptions
@@ -122,7 +123,7 @@ class AnonymousDownloadTest {
             proc.outputStream.close()
             proc.waitFor(10, TimeUnit.SECONDS)
             proc.destroyForcibly()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

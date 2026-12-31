@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,7 +72,7 @@ class ServerSourcesTest {
             assertEquals(2, list.import(gzip(ServerMet.write(sample))))
             assertEquals(1, list.import("ed2k://|server|85.17.116.222|6082|/".toByteArray()))
             assertEquals(3, list.servers.value.count { it.origin != ServerOrigin.RISKY })
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun newDefaultListsAreOfferedOnceInPlace() {
@@ -117,6 +118,6 @@ class ServerSourcesTest {
             runCatching { f.replace("<html>404</html>".toByteArray(), "b") }
             assertEquals(1, f.size)
             assertEquals("a", f.info().source)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

@@ -2,16 +2,9 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.Links
-import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.SearchQuery
-import java.io.File
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.nio.file.Files
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
+import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -21,6 +14,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /**
  * Kad against a real aMule: three nodes on a private network made of loopback aliases
@@ -53,11 +54,12 @@ class AmuleKadTest {
         if (::root.isInitialized) {
             // aMule's logs of the last run, for diagnosis
             runCatching {
-                val keep = File(System.getProperty("java.io.tmpdir"), "amule-kad-last").apply { deleteRecursively(); mkdirs() }
+                val keep = File(System.getProperty("java.io.tmpdir"), "amule-kad-last").apply { deleteTree()
+                    mkdirs() }
                 File(root, "amuled.log").copyTo(File(keep, "amuled.log"), true)
                 File(root, "amule/logfile").copyTo(File(keep, "logfile"), true)
             }
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

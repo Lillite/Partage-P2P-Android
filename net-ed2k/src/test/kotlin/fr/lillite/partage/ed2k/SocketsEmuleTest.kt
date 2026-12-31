@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.ServerConnection
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +26,7 @@ class SocketsEmuleTest {
         for (c in closers) {
             try { c.close() } catch (_: Exception) { }
         }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {

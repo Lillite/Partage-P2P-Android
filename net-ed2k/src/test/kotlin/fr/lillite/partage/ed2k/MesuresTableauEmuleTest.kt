@@ -4,6 +4,7 @@ import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -81,7 +82,7 @@ class MesuresTableauEmuleTest {
             System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

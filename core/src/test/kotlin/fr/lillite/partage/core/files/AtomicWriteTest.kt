@@ -13,7 +13,7 @@ import java.nio.file.Files
 class AtomicWriteTest {
     private val dir: File = Files.createTempDirectory("atomique").toFile()
 
-    @After fun tearDown() { dir.deleteRecursively() }
+    @After fun tearDown() { dir.deleteTree() }
 
     @Test fun writesAndReplaces() {
         val f = File(dir, "sous/etat")

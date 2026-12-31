@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.SharedIndex
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -18,7 +19,8 @@ class IndexExchangeTest {
     private val root: File = Files.createTempDirectory("index").toFile()
     private val engines = mutableListOf<Ed2kEngine>()
 
-    @After fun tearDown() { engines.forEach { runCatching { it.close() } }; root.deleteRecursively() }
+    @After fun tearDown() { engines.forEach { runCatching { it.close() } }
+        root.deleteTree() }
 
     private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }
 

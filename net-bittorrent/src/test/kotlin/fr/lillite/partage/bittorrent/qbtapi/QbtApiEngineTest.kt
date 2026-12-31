@@ -10,6 +10,7 @@ import fr.lillite.partage.bittorrent.web.WebServer
 import fr.lillite.partage.bittorrent.web.WebTestKit
 import fr.lillite.partage.bittorrent.web.WebTestKit.CRLF
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -59,7 +60,7 @@ class QbtApiEngineTest {
     @After fun down() {
         server.close()
         engine.stop()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun login(pass: String): String {

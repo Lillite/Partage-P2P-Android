@@ -6,6 +6,7 @@ import fr.lillite.partage.automation.BackupNotices
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.automation.Restores
 import fr.lillite.partage.core.backup.BackupContent
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +26,7 @@ class RestaurationTest {
 
     @After fun tearDown() {
         mine.delete()
-        folder.deleteRecursively()
+        folder.deleteTree()
         BackupNotices.missingSeen(app)
     }
 
