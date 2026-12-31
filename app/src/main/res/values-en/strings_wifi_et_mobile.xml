@@ -20,7 +20,7 @@
     <string name="mm_gain_non">No clear gain: you may as well leave this off.</string>
     <string name="mm_gain_interrompu">Measure interrupted. %1$s</string>
     <string name="mm_gain_peu">Too little traffic to tell: try again with a widely shared file.</string>
-    <string name="mm_regles">Never used with a VPN, a proxy, abroad, or for a private torrent. Stopped if the phone warms up or the battery falls below 20% while not charging. People reached over mobile data see that network\'s address.</string>
+    <string name="mm_regles" formatted="false">Never used with a VPN, a proxy, abroad, or for a private torrent. Stopped if the phone warms up or the battery falls below 20% while not charging. People reached over mobile data see that network\'s address.</string>
     <string name="mm_etat_actif">On: both networks are downloading</string>
     <string name="mm_etat_eteint">Off</string>
     <string name="mm_etat_coupure">Stopped: the networks are waiting for the VPN to return</string>
@@ -32,7 +32,7 @@
     <string name="mm_etat_jour">Daily limit reached: Wi-Fi alone until tomorrow</string>
     <string name="mm_etat_mois">Monthly limit reached: Wi-Fi alone until next month</string>
     <string name="mm_etat_chaud">Stopped: the phone is warming up</string>
-    <string name="mm_etat_batterie">Stopped: battery below 20%, not charging</string>
+    <string name="mm_etat_batterie" formatted="false">Stopped: battery below 20%, not charging</string>
     <string name="mm_etat_repos">Five-minute break after heat or a low battery</string>
     <string name="mm_etat_economiseur">Stopped: Android\'s data saver is on</string>
     <string name="mm_etat_rien">Ready: no public download in progress</string>

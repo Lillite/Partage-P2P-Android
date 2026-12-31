@@ -20,10 +20,10 @@
     <string name="mm_gain_non">Pas de gain net : autant laisser la fonction éteinte.</string>
     <string name="mm_gain_interrompu">Mesure interrompue. %1$s</string>
     <string name="mm_gain_peu">Trop peu de débit pour conclure : recommence avec un fichier très partagé.</string>
-    <string name="mm_regles">Jamais utilisé avec un VPN, un proxy, à l\'étranger, ni pour un torrent privé. Arrêté si le téléphone chauffe ou si la batterie passe sous 20 % hors charge. Les personnes jointes par le réseau mobile voient l\'adresse de ce réseau.</string>
+    <string name="mm_regles" formatted="false">Jamais utilisé avec un VPN, un proxy, à l\'étranger, ni pour un torrent privé. Arrêté si le téléphone chauffe ou si la batterie passe sous 20 % hors charge. Les personnes jointes par le réseau mobile voient l\'adresse de ce réseau.</string>
     <string name="mm_etat_actif">En service : les deux réseaux téléchargent</string>
     <string name="mm_etat_eteint">Éteint</string>
-    <string name="mm_etat_coupure">Coupé : les réseaux attendent le retour du VPN</string>
+    <string name="mm_etat_coupure">Coupé : réseaux arrêtés jusqu\'au retour du VPN</string>
     <string name="mm_etat_vpn">Coupé : un VPN est actif</string>
     <string name="mm_etat_wifi_seul">Coupé : « Wi-Fi uniquement » est activé</string>
     <string name="mm_etat_route">Coupé : BitTorrent passe par un proxy, une interface choisie ou le mode anonyme, ou ses connexions TCP sont désactivées</string>
@@ -32,7 +32,7 @@
     <string name="mm_etat_jour">Limite du jour atteinte : suite en Wi-Fi seul jusqu\'à demain</string>
     <string name="mm_etat_mois">Limite du mois atteinte : suite en Wi-Fi seul jusqu\'au mois prochain</string>
     <string name="mm_etat_chaud">Coupé : le téléphone chauffe</string>
-    <string name="mm_etat_batterie">Coupé : batterie sous 20 %, hors charge</string>
+    <string name="mm_etat_batterie" formatted="false">Coupé : batterie sous 20 %, hors charge</string>
     <string name="mm_etat_repos">Pause de cinq minutes après la chaleur ou la batterie faible</string>
     <string name="mm_etat_economiseur">Coupé : l\'économiseur de données d\'Android est activé</string>
     <string name="mm_etat_rien">Prêt : aucun téléchargement public en cours</string>
