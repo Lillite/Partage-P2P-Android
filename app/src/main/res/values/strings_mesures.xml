@@ -25,8 +25,8 @@
     <string name="mesure_range">Suppression de l\'essai…</string>
     <string name="mesure_res_connexion">Connexion : au moins %1$s (le site d\'Ubuntu peut être plus lent qu\'elle)</string>
     <string name="mesure_res_torrent">BitTorrent : %1$s au mieux, %2$s en moyenne, départ compris</string>
-    <string name="mesure_res_depart">Pleine vitesse atteinte en %1$d s, %2$d pairs connectés</string>
-    <string name="mesure_res_pairs">%1$d pairs connectés</string>
+    <string name="mesure_res_depart">Pleine vitesse atteinte en %1$d s. Pairs connectés : %2$d</string>
+    <string name="mesure_res_pairs">Pairs connectés : %1$d</string>
     <string name="mesure_verdict_bon">BitTorrent utilise presque toute la connexion : l\'appli ne la freine pas.</string>
     <string name="mesure_verdict_part">BitTorrent atteint %1$d %% de la connexion mesurée. Ce qui freinait : %2$s</string>
     <string name="mesure_verdict_part_seul">BitTorrent atteint %1$d %% de la connexion mesurée.</string>

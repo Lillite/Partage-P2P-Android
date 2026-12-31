@@ -165,8 +165,10 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         // own key: « trackers » is the public trackers page, which used to win both entries
         SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { go(null) }
         "keepalive" -> KeepAliveScreen(vm)
+
         // OPT-19, OPT-20: the storage and the connection, measured on demand
         "mesures" -> SpeedMeasureScreen(vm)
+
         "update" -> UpdateScreen(vm)
         "news" -> NewsHistoryScreen(vm.newsFresh)
         "wishes" -> WishlistScreen(vm)

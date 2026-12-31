@@ -18,7 +18,10 @@ import java.util.concurrent.Executors
 class LineSpeedTest {
     private val ranges = CopyOnWriteArrayList<String>()
     private val pool = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
-    private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply { executor = pool; start() }
+    private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+        executor = pool
+        start()
+    }
     private val site = "http://127.0.0.1:${server.address.port}/"
 
     @After fun stop() {
@@ -36,7 +39,15 @@ class LineSpeedTest {
     private fun slowFile() = server.createContext("/f.iso") { x ->
         ranges += x.requestHeaders.getFirst("Range")
         x.sendResponseHeaders(206, 0)
-        runCatching { x.responseBody.use { out -> repeat(1_000) { out.write(ByteArray(64 * 1024)); out.flush(); Thread.sleep(62) } } }
+        runCatching {
+            x.responseBody.use { out ->
+                repeat(1_000) {
+                    out.write(ByteArray(64 * 1024))
+                    out.flush()
+                    Thread.sleep(62)
+                }
+            }
+        }
     }
 
     @Test fun severalPartsAtOnceAddUp() {
