@@ -37,24 +37,65 @@ internal object TorrentFileRows {
         val name = info?.let { (Bencoding.text(it["name.utf-8"]) ?: Bencoding.text(it["name"]))?.trim() }.orEmpty()
         return when {
             info == null || raw == null || name.isEmpty() -> null.also { tally.unreadable++ }
+
             (info["private"] as? Long) == 1L -> null.also { tally.privates++ }
-            !info.containsKey("pieces") -> null.also { tally.v2Only++ }
+
+            // RS-114: a v2 torrent alone is kept under its v2 hash (SHA-256 of the info dictionary)
+            !info.containsKey("pieces") -> build(info, raw, name, top.values["creation date"] as? Long, now, v2 = true).also { tally.v2Only++ }
+
             else -> build(info, raw, name, top.values["creation date"] as? Long, now)
         }
     }
 
-    private fun build(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long): IndexedTorrent {
-        val hash = MessageDigest.getInstance("SHA-1").digest(raw).joinToString("") { "%02x".format(it) }
+    private fun build(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long, v2: Boolean = false): IndexedTorrent {
+        val hash = MessageDigest.getInstance(if (v2) "SHA-256" else "SHA-1").digest(raw).joinToString("") { "%02x".format(it) }
+        val (size, count, paths) = if (v2) v2Content(info, name) else v1Content(info, name)
+        val created = creation?.takeIf { it > 0 }?.let { it * 1000 }?.coerceAtMost(now)
+        return IndexedTorrent(
+            hash = hash, name = name, size = size.coerceAtLeast(0), files = count, paths = paths,
+            seen = created ?: now, kind = Classifier.classify(name).kind.name, published = created,
+        )
+    }
+
+    /** Total size, number of files and first paths of a v1 info dictionary. */
+    private fun v1Content(info: Map<*, *>, name: String): Triple<Long, Int, List<String>> {
         val files = (info["files"] as? List<*>)?.mapNotNull { it as? Map<*, *> }
         val size = files?.sumOf { (it["length"] as? Long) ?: 0L } ?: ((info["length"] as? Long) ?: 0L)
         val paths = files?.take(MAX_PATHS)?.map { f ->
             ((f["path.utf-8"] ?: f["path"]) as? List<*>)?.mapNotNull { Bencoding.text(it) }?.joinToString("/").orEmpty()
         }?.filter { it.isNotEmpty() } ?: listOf(name)
-        val created = creation?.takeIf { it > 0 }?.let { it * 1000 }?.coerceAtMost(now)
-        return IndexedTorrent(
-            hash = hash, name = name, size = size.coerceAtLeast(0), files = files?.size ?: 1, paths = paths,
-            seen = created ?: now, kind = Classifier.classify(name).kind.name, published = created,
-        )
+        return Triple(size, files?.size ?: 1, paths)
+    }
+
+    /** RS-114: the same for a v2 one. */
+    private fun v2Content(info: Map<*, *>, name: String): Triple<Long, Int, List<String>> {
+        val tree = (info["file tree"] as? Map<*, *>)?.let { v2Files(it) }.orEmpty()
+        return Triple(tree.sumOf { it.second }, tree.size.coerceAtLeast(1), tree.take(MAX_PATHS).map { it.first }.ifEmpty { listOf(name) })
+    }
+
+    /**
+     * RS-114: the files of a v2 « file tree » (BEP 52): each path with its length; the single file
+     * of a one-file torrent is its own name. Walked to a bounded depth, every file counted.
+     */
+    private fun v2Files(tree: Map<*, *>): List<Pair<String, Long>> {
+        val out = ArrayList<Pair<String, Long>>()
+        fun walk(node: Map<*, *>, path: List<String>, depth: Int) {
+            // keys come as ISO-8859-1 (every byte kept): the path is their UTF-8
+            val children = node.entries.mapNotNull { (k, v) ->
+                val key = (k as? String)?.toByteArray(Charsets.ISO_8859_1)?.toString(Charsets.UTF_8)
+                val child = v as? Map<*, *>
+                if (key == null || child == null) null else key to child
+            }
+            for ((key, child) in children) {
+                if (key.isEmpty()) {
+                    out += path.joinToString("/") to ((child["length"] as? Long) ?: 0L).coerceAtLeast(0)
+                } else if (depth < MAX_DEPTH) {
+                    walk(child, path + key, depth + 1)
+                }
+            }
+        }
+        walk(tree, emptyList(), 0)
+        return out
     }
 
     /** At most [max] bytes of [input], or null when it holds more (not a .torrent then). */
@@ -69,6 +110,8 @@ internal object TorrentFileRows {
         return if (out.size() > max) null else out.toByteArray()
     }
 
+    /** RS-114: folders a v2 file tree is walked into, at most. */
+    private const val MAX_DEPTH = 32
     private const val MAX_PATHS = 20
     private const val MAX_TORRENT_BYTES = 10 * 1024 * 1024
     private const val BUFFER = 1 shl 16

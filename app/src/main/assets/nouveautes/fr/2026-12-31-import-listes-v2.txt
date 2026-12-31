@@ -1,0 +1,3 @@
+## 2026-12-31
+# Listes de torrents importées : BitTorrent v2
+- Un torrent BitTorrent v2 seul (lien « btmh » ou fichier .torrent v2) est maintenant gardé dans l'index au lieu d'être laissé de côté, et se télécharge depuis ses résultats

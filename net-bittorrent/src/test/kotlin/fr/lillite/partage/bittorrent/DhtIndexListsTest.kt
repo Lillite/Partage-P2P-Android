@@ -92,4 +92,15 @@ class DhtIndexListsTest {
         assertTrue(h(3) in index)
         assertEquals(listOf("B"), index.origins().map { it.name })
     }
+
+    @Test fun rs114AV2OnlyMagnetIsImportedThenFoundWithItsBtmhLink() {
+        val v2 = "ab".repeat(32)
+        assertEquals(1, index.importAll(sequenceOf(IndexedTorrent(v2, "Film en v2 seul", 1_000_000_000, 0)), origin = "v2.txt"))
+        val hit = index.search(fr.lillite.partage.core.index.IndexQuery("film v2")).single().toHit("DHT") ?: error("aucun résultat")
+        assertTrue(hit.link.startsWith("magnet:?xt=urn:btmh:1220$v2&dn="))
+        assertEquals("pas d'identité v1", null, hit.id)
+        assertEquals("jamais donné aux autres utilisateurs", emptyList<Any>(), index.shared("film", 10, 0))
+        // the DHT and a backup never bring one (no list)
+        assertEquals(0, index.importAll(sequenceOf(IndexedTorrent("cd".repeat(32), "Autre v2", 1, 0))))
+    }
 }

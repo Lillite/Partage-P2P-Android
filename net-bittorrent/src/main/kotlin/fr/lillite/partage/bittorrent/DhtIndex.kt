@@ -23,11 +23,15 @@ import java.io.File
  * is shown with (RS-62), null alone.
  */
 fun DhtEntry.toHit(origin: String, group: String? = null): SearchHit? {
-    val id = Links.btih(hash) ?: return null
+    // RS-114: a v2 hash alone (64 hex, from an imported list) has no v1 identity: shown with its « btmh » magnet
+    val v2 = fr.lillite.partage.core.index.isV2Hash(hash) && hash.all { it in '0'..'9' || it in 'a'..'f' }
+    val id = Links.btih(hash)
+    if (id == null && !v2) return null
+    val xt = if (v2) "urn:btmh:1220$hash" else "urn:btih:$hash"
     return SearchHit(
         // RS-58: a torrent known by its name alone (no file list yet, even with a size given) says so.
         title = if (files == 0) "$name$NAME_ONLY" else name, size = size, network = NetworkId.BITTORRENT, origin = origin, id = id,
-        link = "magnet:?xt=urn:btih:$hash&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
+        link = "magnet:?xt=$xt&dn=" + java.net.URLEncoder.encode(name, "UTF-8"),
         // RS-10: the swarm read from the DHT (BEP 33), 0 until the first scrape
         sources = (seeds ?: 0) + (peers ?: 0), completeSources = seeds ?: 0,
         check = fr.lillite.partage.core.index.IndexQuality.hitCheck(toIndexed()),
@@ -201,7 +205,8 @@ class DhtIndex(
     /** A torrent of an import as the index keeps it; null when refused (bad hash, banned name, or unreadable outside a list). */
     private fun prepared(t: IndexedTorrent, seen: Long, lenient: Boolean, refused: MutableSet<String>): IndexedTorrent? {
         val h = t.hash.lowercase()
-        if (h.length != 40) return null
+        // RS-114: a v1 hash, or a v2 one (64) that only an imported list gives
+        if (h.length != 40 && !(h.length == 64 && lenient)) return null
         val quality = fr.lillite.partage.core.index.IndexQuality
         val cleaned = quality.cleanName(t.name)
         val allPaths = t.paths.mapNotNull { quality.cleanName(it) }
@@ -249,7 +254,8 @@ class DhtIndex(
     fun shared(text: String, limit: Int, offset: Int): List<fr.lillite.partage.core.SharedIndex.Entry> =
         // RS-31/RS-58: only torrents whose metadata was read, never the user's own; filtered by the
         // store itself, so pages keep their size and offsets stay right.
-        search(IndexQuery(text, withFiles = true, excluded = own.snapshot()), limit, offset).map {
+        // RS-114: v2 hashes stay on the phone (other users' versions read v1 hashes only)
+        search(IndexQuery(text, withFiles = true, excluded = own.snapshot()), limit, offset).filter { it.hash.length == 40 }.map {
             fr.lillite.partage.core.SharedIndex.Entry(it.hash, it.name, it.size, it.files, it.kind, it.paths.take(3), it.seeds, it.seen)
         }
 

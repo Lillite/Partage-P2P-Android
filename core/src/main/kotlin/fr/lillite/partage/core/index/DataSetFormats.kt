@@ -60,7 +60,7 @@ object DataSetFormats {
         }
     }
 
-    /** One magnet link: null without a usable v1 hash or name. */
+    /** One magnet link: null without a usable hash or name; RS-114: a v2 hash alone is kept (a hybrid keeps its v1). */
     fun magnet(link: String, now: Long = System.currentTimeMillis(), tally: Tally = Tally()): IndexedTorrent? {
         val params = link.substringAfter('?').split('&').mapNotNull { p ->
             val k = p.substringBefore('=', "")
@@ -68,8 +68,11 @@ object DataSetFormats {
         }
         val xts = params.filter { it.first == "xt" }.map { it.second }
         val v1 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btih:", ignoreCase = true) }?.let { IndexImport.hashOf(it.substring(9)) } }
-        if (v1 == null) {
-            if (xts.any { it.startsWith("urn:btmh:", ignoreCase = true) }) tally.v2Only++ else tally.unreadable++
+            ?.takeIf { !isV2Hash(it) }
+        val v2 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btmh:1220", ignoreCase = true) }?.let(IndexImport::hashOf) }
+        val hash = v1 ?: v2
+        if (hash == null) {
+            tally.unreadable++
             return null
         }
         val name = params.firstOrNull { it.first == "dn" }?.second?.trim().orEmpty()
@@ -77,8 +80,9 @@ object DataSetFormats {
             tally.unreadable++
             return null
         }
+        if (v1 == null) tally.v2Only++
         return IndexedTorrent(
-            hash = v1, name = name, size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+            hash = hash, name = name, size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
             files = 0, seen = now, kind = Classifier.classify(name).kind.name,
         )
     }

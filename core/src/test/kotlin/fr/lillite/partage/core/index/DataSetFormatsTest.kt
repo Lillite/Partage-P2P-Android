@@ -55,7 +55,9 @@ class DataSetFormatsTest {
         ).joinToString("\n")
         val tally = DataSetFormats.Tally()
         val got = DataSetFormats.magnets(text.byteInputStream(), now = 5L, tally = tally).toList()
-        assertEquals(listOf(h(7), IndexImport.hashOf(b32)), got.map { it.hash })
+        // RS-114: the v2 hash alone is kept, counted apart
+        assertEquals(listOf(h(7), IndexImport.hashOf(b32), "ab".repeat(32)), got.map { it.hash })
+        assertEquals("v2 seul", got[2].name)
         assertEquals("« + » vaut une espace, comme pour libtorrent", "Big Buck Bunny", got[0].name)
         assertEquals(263420L, got[0].size)
         assertEquals(1, tally.v2Only)
@@ -76,10 +78,10 @@ class DataSetFormatsTest {
         assertEquals(listOf("S01/e1.mkv", "S01/e2.mkv"), t2.paths)
     }
 
-    @Test fun rs94PrivateAndV2OnlyTorrentsStayOutAndAreCounted() {
+    @Test fun rs94PrivateTorrentsStayOutAndV2OnlyOnesAreCounted() {
         val tally = DataSetFormats.Tally()
         assertTrue(DataSetFormats.torrent(torrentFile("privé", private = true).first.inputStream(), tally = tally).toList().isEmpty())
-        assertTrue(DataSetFormats.torrent(torrentFile("v2", v2Only = true).first.inputStream(), tally = tally).toList().isEmpty())
+        assertEquals(1, DataSetFormats.torrent(torrentFile("v2", v2Only = true).first.inputStream(), tally = tally).toList().size)
         assertTrue(DataSetFormats.torrent("d4:infoi1ee".byteInputStream(), tally = tally).toList().isEmpty())
         assertEquals(1, tally.privates)
         assertEquals(1, tally.v2Only)
@@ -242,5 +244,38 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         repeat(8) { i -> nest = tar("n$i.tar" to nest) }
         val deep = DataSetArchive.entries(nest.inputStream()).single()
         assertEquals("une archive trop emboîtée s'arrête", DataSetArchive.Layer.TAR, deep.refused?.layer)
+    }
+
+    @Test fun rs114AV2OnlyTorrentIsKeptUnderItsSha256WithItsFileTree() {
+        fun leaf(length: Long) = mapOf("" to mapOf("length" to length, "pieces root" to ByteArray(32)))
+
+        // keys are written as ISO-8859-1 (byte for byte): a UTF-8 path is given as its bytes
+        fun key(s: String) = String(s.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        val tree = mapOf(
+            "Saison 1" to mapOf(key("é1.mkv") to leaf(10L), key("é2.mkv") to leaf(20L)),
+            "lisez-moi.txt" to leaf(3L),
+        )
+        val info = linkedMapOf<String, Any>(
+            "file tree" to tree, "meta version" to 2L, "name" to Bencoding.utf8("Série v2"), "piece length" to 16384L,
+        )
+        val infoBytes = Bencoding.encode(info)
+        val top = Bencoding.encode(mapOf("info" to Bencoding.Raw(infoBytes), "piece layers" to emptyMap<String, Any>()))
+        val tally = DataSetFormats.Tally()
+        val t = DataSetFormats.torrent(top.inputStream(), tally = tally).single()
+        assertEquals(hex(MessageDigest.getInstance("SHA-256").digest(infoBytes)), t.hash)
+        assertTrue(isV2Hash(t.hash))
+        assertEquals(33L, t.size)
+        assertEquals(3, t.files)
+        assertEquals(setOf("Saison 1/é1.mkv", "Saison 1/é2.mkv", "lisez-moi.txt"), t.paths.toSet())
+        assertEquals(1, tally.v2Only)
+    }
+
+    @Test fun rs114V2HashesAreReadInListsToo() {
+        val v2 = "cd".repeat(32)
+        assertEquals(v2, IndexImport.hashOf(v2.uppercase()))
+        assertEquals(v2, IndexImport.hashOf("urn:btmh:1220$v2"))
+        assertEquals(null, IndexImport.hashOf("0".repeat(64)))
+        val hybrid = DataSetFormats.magnet("magnet:?xt=urn:btih:${h(3)}&xt=urn:btmh:1220$v2&dn=hybride")!!
+        assertEquals("un hybride garde son v1", h(3), hybrid.hash)
     }
 }
