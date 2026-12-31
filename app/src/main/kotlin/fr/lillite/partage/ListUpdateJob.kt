@@ -29,6 +29,8 @@ object ImportGate {
  * on Wi-Fi (unmetered) and charging only. The server is asked « only if it changed »: an unchanged
  * list is not read again and nothing is written. Android may stop a job after some minutes: the
  * import then resumes at its line next time (RS-99).
+ *
+ * RS-101: the same job harvests Internet Archive when it is on (from where it stopped, at its page).
  */
 class ListUpdateJob : JobService() {
     /** Android asked the job to end: the import under way stops at its next look (every 10 000 rows), its line kept. */
@@ -62,7 +64,7 @@ class ListUpdateJob : JobService() {
     companion object {
         private const val ID = 6_992
 
-        /** RS-103: (re)scheduled at each start of the app and when the pace changes; removed when it is 0. */
+        /** RS-103, RS-101: (re)scheduled at each start of the app and when the pace or the harvest changes; removed when the pace is 0 and the harvest off. */
         fun schedule(context: Context, everyDays: Int, archive: Boolean = false) {
             val js = context.getSystemService(JobScheduler::class.java) ?: return
             // RS-101: the same daily job harvests Internet Archive when it is on
@@ -123,7 +125,7 @@ class ListUpdateJob : JobService() {
             val engine = app.engines.torrent
             val space = engine.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX))
             val at = System.currentTimeMillis()
-            runCatching { engine.harvestArchive(s.archiveCollections, stopped = stopped, space = space) }
+            runCatching { engine.harvestArchive(s.archiveCollections, pause = fr.lillite.partage.bittorrent.ImportPause({ null }, stopped = stopped), space = space) }
                 .onSuccess { Journal.i("Index", "Moisson d'Internet Archive : $it torrents ajoutés") }
                 .onFailure {
                     if (it is java.util.concurrent.CancellationException) return

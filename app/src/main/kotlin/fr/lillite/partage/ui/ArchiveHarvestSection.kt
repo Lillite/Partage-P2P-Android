@@ -16,7 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +48,7 @@ internal fun ArchiveHarvestSection(vm: MainViewModel, running: String?) {
             FilterChip(c in s.archiveCollections, { vm.toggleArchiveCollection(c) }, { Text(c) }, Modifier.testTag("ia-collection-$c"))
         }
     }
-    var other by remember { mutableStateOf("") }
+    var other by rememberSaveable { mutableStateOf("") }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(other, { other = it.trim() }, Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.ia_autre_collection)) })
         TextButton({
@@ -56,7 +56,12 @@ internal fun ArchiveHarvestSection(vm: MainViewModel, running: String?) {
             other = ""
         }, enabled = other.isNotEmpty()) { Text(stringResource(R.string.ia_ajouter)) }
     }
-    OutlinedButton({ vm.harvestArchiveNow() }, enabled = running == null, modifier = Modifier.testTag("ia-maintenant")) {
-        Text(stringResource(R.string.ia_maintenant))
+    val harvesting by vm.archiveRunning.collectAsState()
+    if (harvesting) {
+        OutlinedButton({ vm.stopArchiveHarvest() }, Modifier.testTag("ia-arreter")) { Text(stringResource(R.string.ia_arreter)) }
+    } else {
+        OutlinedButton({ vm.harvestArchiveNow() }, enabled = running == null, modifier = Modifier.testTag("ia-maintenant")) {
+            Text(stringResource(R.string.ia_maintenant))
+        }
     }
 }

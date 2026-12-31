@@ -77,4 +77,6 @@
         <item quantity="one">Moisson finie : %1$d torrent ajouté</item>
         <item quantity="other">Moisson finie : %1$d torrents ajoutés</item>
     </plurals>
+    <string name="ia_arreter">Arrêter la moisson</string>
+    <string name="ia_moisson_arretee">Moisson arrêtée : elle reprendra à sa page la prochaine fois</string>
 </resources>

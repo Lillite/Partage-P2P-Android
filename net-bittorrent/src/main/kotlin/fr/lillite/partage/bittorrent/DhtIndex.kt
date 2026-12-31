@@ -43,13 +43,13 @@ fun DhtEntry.toHit(origin: String, group: String? = null): SearchHit? {
  * RS-62: the entry and its other versions as results shown together: all of them carry the key of
  * the first (its hash's key), so a site's result of that hash joins them too.
  */
-fun DhtEntry.toHits(origin: String, listsOf: (String) -> List<String> = { emptyList() }): List<SearchHit> {
-    val head = toHit(origin)?.withLists(listsOf(hash)) ?: return emptyList()
+fun DhtEntry.toHits(origin: String, linkOf: (String) -> String? = { null }, listsOf: (String) -> List<String> = { emptyList() }): List<SearchHit> {
+    val head = toHit(origin)?.withLists(listsOf(hash))?.withLink(linkOf(hash)) ?: return emptyList()
     if (versions.isEmpty()) return listOf(head)
     // RS-114: a v2 head alone has no v1 key: the first v1 among its versions gives it, else its v2 hash
     val key = head.id?.key ?: versions.firstNotNullOfOrNull { Links.btih(it.hash)?.key } ?: "btmh:$hash"
     // RS-112: each version with its own lists (another torrent, from the DHT or another list)
-    return listOf(head.copy(groupKey = key)) + versions.mapNotNull { v -> v.toHit(origin, key)?.withLists(listsOf(v.hash)) }
+    return listOf(head.copy(groupKey = key)) + versions.mapNotNull { v -> v.toHit(origin, key)?.withLists(listsOf(v.hash))?.withLink(linkOf(v.hash)) }
 }
 
 /** RS-112: the lists a result came from, as a note of its detail (none: unchanged). */
@@ -58,6 +58,12 @@ fun SearchHit.withLists(lists: List<String>): SearchHit {
     val note = fr.lillite.partage.core.i18n.Texts.get(if (lists.size == 1) "index.list" else "index.lists", lists.joinToString(", "))
     return copy(check = check.copy(notes = check.notes + note))
 }
+
+/**
+ * RS-101: a result whose exact .torrent a list gave downloads from it (its metadata and web seeds
+ * at once, no peer needed); its id keeps the hash, so its magnet stays known.
+ */
+fun SearchHit.withLink(torrent: String?): SearchHit = if (torrent == null) this else copy(link = torrent)
 
 /** RS-58: added to the title of a torrent known by its name only. */
 const val NAME_ONLY = fr.lillite.partage.core.NAME_ONLY_MARK
@@ -399,6 +405,12 @@ class DhtIndex(
     /** RS-97: forgets an imported list (its torrents no other list or the DHT gave go); the number taken out. */
     fun removeOrigin(name: String): Int = runCatching { store.removeOrigin(name) }.getOrDefault(0)
 
+    /** RS-101: keeps the exact .torrent of each hash a list gave. */
+    fun putLinks(links: Map<String, String>) = runCatching { store.putLinks(links) }.getOrDefault(Unit)
+
+    /** RS-101: the .torrent kept for each of [hashes]. */
+    fun linksOf(hashes: Collection<String>): Map<String, String> = runCatching { store.linksOfAll(hashes) }.getOrDefault(emptyMap())
+
     /** RS-112: the lists each of [hashes] came from (empty when the index cannot tell). */
     fun listsOf(hashes: Collection<String>): Map<String, List<String>> = runCatching { store.originsOfAll(hashes) }.getOrDefault(emptyMap())
 
@@ -572,8 +584,11 @@ class DhtIndexSource(
         val found = index.search(IndexQuery.of(query), PAGE, page * PAGE)
         runCatching { onShown(found.take(SCRAPED_PER_PAGE).map { it.hash }) }
         // RS-112: the lists each result came from, told in its detail (one query for the page)
-        val lists = index.listsOf(found.flatMap { e -> listOf(e.hash) + e.versions.map { it.hash } })
-        found.flatMap { e -> e.toHits(name) { h -> lists[h.lowercase()].orEmpty() } }
+        val hashes = found.flatMap { e -> listOf(e.hash) + e.versions.map { it.hash } }
+        val lists = index.listsOf(hashes)
+        // RS-101: the exact .torrent some lists give (Internet Archive)
+        val links = index.linksOf(hashes)
+        found.flatMap { e -> e.toHits(name, { h -> links[h.lowercase()] }) { h -> lists[h.lowercase()].orEmpty() } }
     }
 
     companion object {

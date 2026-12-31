@@ -5258,46 +5258,33 @@ class TorrentEngine(
     private val archiveState by lazy { fr.lillite.partage.core.index.ArchiveState(File(dataDir, ARCHIVE_STATE)) }
 
     /**
-     * RS-101: harvests the Internet Archive [collections] (on Wi-Fi only, one call a second at
-     * most, through the side proxy when one is set): each page enters the index under the list
-     * « Internet Archive », with its pastilles, within the room an import leaves ([space]). It
-     * stops at the next page once [stopped] says so (a [java.util.concurrent.CancellationException]),
-     * and goes on there next time. Returns the torrents added; the pass is told in the history.
+     * RS-101: harvests the Internet Archive [collections] (on Wi-Fi only, looked at before each
+     * call; one call a second at most; through the side proxy when one is set, never around it):
+     * each page enters the index under the list « Internet Archive », with its pastilles and the
+     * item's exact .torrent, within the room an import leaves ([space], looked at before each page).
+     * [pause] waits while the user's battery rule holds and ends it as a cancel once stopped; the
+     * harvest goes on at its page next time. A collection that fails is told and the next one goes
+     * on; the first failure is thrown at the end. Returns the torrents added; told in the history.
      */
     fun harvestArchive(
         collections: List<String>,
-        stopped: () -> Boolean = { false },
+        pause: ImportPause = ImportPause.NEVER,
         onProgress: (Int) -> Unit = {},
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
         get: ((String) -> String)? = null,
+        metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
     ): Int {
-        if (get == null && runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : la moisson d'Internet Archive attend le Wi-Fi")
-        val proxy = if (get == null) settings.sideProxy() else null
-        val read: (String) -> String = get ?: { url -> ArchiveFetch.read(url) { NetGuard.open(it, proxy) } }
-        val origin = fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN
-        val ia = fr.lillite.partage.core.index.ArchiveHarvest(read, archiveState)
-        val at = System.currentTimeMillis()
-        var added = 0
-        var read0 = 0
-        var stoppedForSpace = false
-        val stats = DhtIndex.ImportStats()
-        for (c in collections.filter { fr.lillite.partage.core.index.ArchiveHarvest.validCollection(it) }.distinct()) {
-            for (page in ia.pages(c)) {
-                if (stopped()) throw java.util.concurrent.CancellationException("moisson arrêtée")
-                added += dhtIndex.importAll(page.torrents.asSequence(), origin = origin, space = space, stats = stats)
-                stats.writeFailure?.let { throw it }
-                read0 += page.torrents.size
-                runCatching { onProgress(read0) }
-                if (stats.stoppedForSpace) {
-                    stoppedForSpace = true
-                    break
-                }
-            }
-            if (stoppedForSpace) break
+        if (metered()) error(ArchivePass.WIFI)
+        val read: (String) -> String = get ?: run {
+            val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : moisson impossible")
+            val reader: (String) -> String = { url -> ArchiveFetch.read(url) { NetGuard.open(it, proxy) } }
+            reader
         }
-        importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, added, stoppedForSpace = stoppedForSpace))
-        return added
+        return ArchivePass(dhtIndex, archiveState, importHistory).run(collections, read, pause, onProgress, space, metered)
     }
+
+    /** RS-101: the list « Internet Archive » removed: its harvest starts again from the beginning. */
+    fun forgetArchiveHarvest() = archiveState.clear()
 
     /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
     fun fetchTorrentFile(url: String): ByteArray {

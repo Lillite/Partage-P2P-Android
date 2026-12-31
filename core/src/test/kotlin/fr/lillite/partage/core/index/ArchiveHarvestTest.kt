@@ -75,10 +75,11 @@ class ArchiveHarvestTest {
         assertEquals(1, again.size)
         val done = ArchiveState(state).of("etree")
         assertNull(done.cursor)
-        assertEquals("depuis le jour où la passe a commencé", ArchiveHarvest.day(day), done.since)
+        val weekBefore = ArchiveHarvest.day(day - 7 * 86_400_000L)
+        assertEquals("une semaine avant le jour où la passe a commencé", weekBefore, done.since)
         fake.calls.clear()
         ArchiveHarvest(fake::get, ArchiveState(state), clock = { day }, sleep = {}).pages("etree").toList()
-        assertTrue(fake.calls[0], fake.calls[0].contains("addeddate:[${ArchiveHarvest.day(day)} TO null]"))
+        assertTrue(fake.calls[0], fake.calls[0].contains("addeddate:[$weekBefore TO *]"))
     }
 
     @Test fun rs101AnErrorOfTheApiAndABadCollectionNameAreRefused() {
@@ -87,8 +88,24 @@ class ArchiveHarvestTest {
         assertTrue(ArchiveHarvest.validCollection("opensource_movies"))
         assertTrue(runCatching { ArchiveHarvest.url("x&y", null, null) }.isFailure)
         // a field given as a list
-        val p = ArchiveHarvest.parse("""{"items":[{"identifier":["z"],"btih":["${"c".repeat(40)}"],"mediatype":"audio","title":"LibriVox book"}]}""", 0)
-        assertEquals("AUDIOBOOK", p.torrents.single().kind)
+        val p = ArchiveHarvest.parse("""{"items":[{"identifier":["z"],"btih":["${"c".repeat(40)}"],"mediatype":"audio","title":"Les Misérables"}]}""", 0, "librivoxaudio")
+        assertEquals("le titre ne le dit pas : la collection", "AUDIOBOOK", p.torrents.single().kind)
         assertNull(p.cursor)
+        assertEquals("https://archive.org/download/z/z_archive.torrent", p.links["c".repeat(40)])
+        assertEquals("MUSIC", ArchiveHarvest.parse("""{"items":[{"identifier":"gd1977","btih":"${"d".repeat(40)}","mediatype":"etree"}]}""", 0, "etree").torrents.single().kind)
+    }
+
+    @Test fun rs101ARefusedCursorStartsThePassAgainAndAStopSpendsNoCall() {
+        val state = File(dir, "x.json")
+        ArchiveState(state).put("etree", ArchiveState.Mark(cursor = "vieux", since = "2026-01-01", passStarted = "2026-12-01"))
+        val fake = FakeArchive(mapOf(null to page(listOf(item("a", "1".repeat(40))), null)))
+        assertTrue(runCatching { ArchiveHarvest(fake::get, ArchiveState(state), sleep = {}).pages("etree").toList() }.isFailure)
+        val after = ArchiveState(state).of("etree")
+        assertNull("curseur oublié", after.cursor)
+        assertEquals("2026-01-01", after.since)
+        assertEquals(1, ArchiveHarvest(fake::get, ArchiveState(state), sleep = {}).pages("etree").count())
+        fake.calls.clear()
+        assertTrue(runCatching { ArchiveHarvest(fake::get, ArchiveState(state), sleep = {}).pages("etree") { true }.toList() }.exceptionOrNull() is java.util.concurrent.CancellationException)
+        assertEquals(0, fake.calls.size)
     }
 }

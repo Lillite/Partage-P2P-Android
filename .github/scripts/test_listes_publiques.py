@@ -86,6 +86,10 @@ class TestListesPubliques(unittest.TestCase):
         self.assertIn("btih", detail)
         ok, _ = lp.sonde_archive(lambda u: "pas du json")
         self.assertFalse(ok)
+        refus = lambda u: json.dumps({"error": "bad query"}) if "addeddate" in u else json.dumps({"items": [{"btih": h}]})
+        ok, detail = lp.sonde_archive(refus)
+        self.assertFalse(ok)
+        self.assertIn("addeddate", detail)
 
 
 if __name__ == "__main__":

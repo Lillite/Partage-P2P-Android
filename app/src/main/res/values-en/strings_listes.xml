@@ -73,4 +73,6 @@
         <item quantity="one">Harvest done: %1$d torrent added</item>
         <item quantity="other">Harvest done: %1$d torrents added</item>
     </plurals>
+    <string name="ia_arreter">Stop the harvest</string>
+    <string name="ia_moisson_arretee">Harvest stopped: it will go on at its page next time</string>
 </resources>

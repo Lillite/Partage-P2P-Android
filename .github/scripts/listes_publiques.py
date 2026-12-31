@@ -81,12 +81,18 @@ def lire(url, delai=60):
         return r.read().decode("utf-8")
 
 
+ARCHIVE_DEPUIS = ARCHIVE + "%20AND%20addeddate%3A%5B2020-01-01%20TO%20*%5D"
+
+
 def sonde_archive(lecteur=lire):
-    """RS-101 : (vrai si l'API de moisson d'Internet Archive donne encore l'empreinte btih, détail)."""
+    """RS-101 : (vrai si l'API de moisson d'Internet Archive donne encore l'empreinte btih, et accepte la requête des nouveautés, détail)."""
     try:
         reponse = json.loads(lecteur(ARCHIVE))
+        depuis = json.loads(lecteur(ARCHIVE_DEPUIS))
     except (urllib.error.URLError, OSError, ValueError) as e:
         return False, f"injoignable ou illisible ({getattr(e, 'reason', e)})"
+    if depuis.get("error") or "items" not in depuis:
+        return False, f"requête des nouveautés (addeddate) refusée : {depuis.get('error', 'sans items')}"
     elements = reponse.get("items") or []
     avec = sum(1 for i in elements if BTIH.match(str(i.get("btih", ""))))
     if not elements:
