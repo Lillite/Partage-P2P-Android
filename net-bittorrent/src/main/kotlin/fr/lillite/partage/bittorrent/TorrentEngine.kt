@@ -1097,6 +1097,7 @@ class TorrentEngine(
     private var pingNodes: List<org.libtorrent4j.UdpEndpoint> = emptyList()
     private var pingNodesAt = 0L
     private var pingTurn = 0
+
     @Volatile private var pingResponseHeld: Any? = null
 
     /**
@@ -1136,6 +1137,7 @@ class TorrentEngine(
     /** The network [boxGuard] watches, "" when unknown; null = to be read again. */
     private var boxNetwork: String? = null
     private var boxGuard = BoxGuard()
+
     @Volatile private var boxPace: BoxGuard.Pace? = null
 
     /** Pings answered since the last step: the alerts' thread never waits for [sessionLock]. */
