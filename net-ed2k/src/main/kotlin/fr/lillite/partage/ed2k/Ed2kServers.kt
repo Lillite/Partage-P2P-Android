@@ -135,7 +135,10 @@ internal class Ed2kServers(
     private val pingAsked = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private var udpSourcesQueue = ArrayDeque<String>()
     private var lastUdpSources = 0L
-    private val asks = SourceAsks(asksFile).also { it.load(now()) }
+    private val asks = SourceAsks(asksFile).also { a ->
+        a.load(now())
+        a.alias = ::addressId
+    }
     private val firstRound = FirstRound(asks)
     private var lastAsksSave = 0L
 
@@ -201,6 +204,10 @@ internal class Ed2kServers(
 
     fun wantKey(server: InetSocketAddress) { if (keysWanted.size < 64) keysWanted.add(server) }
 
+    /** "ip:port" of a server listed by its name, once it was written to. */
+    private fun addressId(id: String): String? =
+        if (id.first().isDigit()) null else udp?.addressOf(id)?.let { "${it.address.hostAddress}:${it.port}" }
+
     private fun saveAsks(t: Long) {
         if (t - lastAsksSave <= if (roundUnsaved) ASKS_SAVE_SOON else ASKS_SAVE_EVERY) return
         lastAsksSave = t
@@ -225,8 +232,11 @@ internal class Ed2kServers(
     private fun keyServer(u: ServerUdp, at: InetSocketAddress): ServerEntry? {
         val e = u.idAt(at)?.let(list::get) ?: list.get("${at.address?.hostAddress}:${at.port}")
             ?: slots.values.firstOrNull { it.entry.port == at.port && resolved(it.entry) == at.address }?.entry
-        return e?.takeIf { it.id in slots.keys || list.candidates().any { c -> c.id == it.id } }
+        return e?.takeIf { usable(it.id) }
     }
+
+    /** Logged in there, or a server our rules let us use. */
+    private fun usable(id: String) = id in slots.keys || list.candidates().any { it.id == id }
 
     private fun resolved(e: ServerEntry) = runCatching { java.net.InetAddress.getByName(e.host) }.getOrNull()
 
@@ -810,7 +820,7 @@ internal class Ed2kServers(
             lastPing.computeIfPresent(serverId) { _, at -> -kotlin.math.abs(at) }
             list.onStatus(serverId, status)
             if (status.udpKey != 0L) {
-                udp?.addressOf(serverId)?.let { onAccess(ServerUdpAccess(it, status.udpKey.toInt(), status.udpObfuscationPort, status.udpFlags)) }
+                udp?.addressOf(serverId)?.takeIf { usable(serverId) }?.let { onAccess(ServerUdpAccess(it, status.udpKey.toInt(), status.udpObfuscationPort, status.udpFlags)) }
             }
         }
 

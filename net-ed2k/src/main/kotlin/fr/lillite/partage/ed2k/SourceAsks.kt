@@ -23,6 +23,11 @@ class SourceAsks(private val file: File?) {
     private val tcpAt = HashMap<String, Long>()
     private var dirty = false
 
+    /** Another name of the same server (its address, once known): what was asked under one counts for both. */
+    var alias: (server: String) -> String? = { null }
+
+    private fun names(server: String) = setOfNotNull(server, alias(server))
+
     private fun key(hash: ByteArray) = ByteBuffer.wrap(hash).long
 
     @Synchronized
@@ -78,11 +83,13 @@ class SourceAsks(private val file: File?) {
     }
 
     @Synchronized
-    fun loggedIn(server: String, now: Long) { tcpAt[server] = now }
+    fun loggedIn(server: String, now: Long) { names(server).forEach { tcpAt[it] = now } }
 
     /** May this server be asked for [hash] now? */
     @Synchronized
-    fun due(server: String, hash: ByteArray, now: Long): Boolean {
+    fun due(server: String, hash: ByteArray, now: Long): Boolean = names(server).all { dueAs(it, hash, now) }
+
+    private fun dueAs(server: String, hash: ByteArray, now: Long): Boolean {
         if (now - (tcpAt[server] ?: return dueUdp(server, hash, now)) < AGAIN) return false
         return dueUdp(server, hash, now)
     }
@@ -94,14 +101,16 @@ class SourceAsks(private val file: File?) {
 
     /** Time since the last source request to this server is long enough for the first round. */
     @Synchronized
-    fun rested(server: String, now: Long): Boolean = packetAt[server]?.let { now - it >= PACKET_GAP || it > now } ?: true
+    fun rested(server: String, now: Long): Boolean = names(server).all { n -> packetAt[n]?.let { now - it >= PACKET_GAP || it > now } ?: true }
 
     @Synchronized
     fun mark(server: String, hashes: List<ByteArray>, now: Long) {
         if (hashes.isEmpty()) return
-        val m = asked.getOrPut(server) { HashMap() }
-        hashes.forEach { m[key(it)] = now }
-        packetAt[server] = now
+        for (n in names(server)) {
+            val m = asked.getOrPut(n) { HashMap() }
+            hashes.forEach { m[key(it)] = now }
+            packetAt[n] = now
+        }
         dirty = true
     }
 

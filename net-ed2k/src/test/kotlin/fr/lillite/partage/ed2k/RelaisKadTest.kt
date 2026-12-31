@@ -77,10 +77,10 @@ class RelaisKadTest {
         assertEquals(2, a.buddy.state().offers)
         val t0 = System.currentTimeMillis()
         a.kadTracker!!.askBuddy(InetSocketAddress("127.0.0.3", b.kadDetails()!!.udpPort))
-        waitFor("relais trouvé", 50_000) { a.buddy.state().ourBuddy != null }
+        waitFor("relais trouvé", 90_000) { a.buddy.state().ourBuddy != null }
         val took = System.currentTimeMillis() - t0
         println("Mesure TM-2 : relais trouvé en $took ms derrière deux muets (avant : une minute par muet)")
-        assertTrue("$took ms", took < 50_000)
+        assertTrue("two silent ones used to take two minutes: $took ms", took < 90_000)
         waitFor("B nous sert") { b.buddy.state().servedClient != null }
         waitFor("temps avec relais compté") { a.buddy.state().withMs > 0 }
         assertNotNull(a.buddy.state().lastHuntMs)

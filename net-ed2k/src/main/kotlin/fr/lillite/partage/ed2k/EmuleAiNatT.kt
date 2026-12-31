@@ -103,6 +103,9 @@ class EmuleAiNatT(
     ) {
         /** The source punched towards us: its real port is known. */
         @Volatile var heard: Boolean = false
+
+        /** Its user hash: the server's word, else its own (it says it just before its SYN). */
+        @Volatile var peer: Hash? = user
     }
 
     /** Target side: a rendezvous relayed by our buddy, waiting for the requester's SYN. */
@@ -253,7 +256,7 @@ class EmuleAiNatT(
         sendCaps(to, a.user ?: NO_HASH, a.file ?: NO_HASH, ack = false)
         utp.connect(to, timeoutMs = (a.until - clock()).coerceAtLeast(5_000)) { c ->
             if (c == null) return@connect
-            if (a.done) { c.close(); return@connect }
+            if (late(a)) { c.close(); return@connect }
             a.done = true
             remember(a.key, c)
             attempts.remove(a.key, a)
@@ -289,7 +292,7 @@ class EmuleAiNatT(
 
     /** Meets the client a server introduced: we punch towards it, and open the uTP stream or wait for its own. */
     override fun punch(r: NatRendezvous) {
-        if (!enabled || !allowed(r.peer.address) || linked(r.peer, r.peerHash)) return
+        if (!usable() || !allowed(r.peer.address) || linked(r.peer, r.peerHash)) return
         if (r.peerCrypt and 0x04 != 0) {
             Journal.debug(TAG) { "NAT-T : ${r.peer} exige le chiffrement, que ce transport n'a pas" }
             return
@@ -310,12 +313,17 @@ class EmuleAiNatT(
     /** A server that does not know the client's user hash says zeros. */
     private fun named(hash: ByteArray?) = hash?.takeIf { h -> h.size == 16 && h.any { it != 0.toByte() } }?.let { Hash.fromBytes(it) }
 
+    /** The stream has no encryption: nothing to try when the user requires it. */
+    private fun usable() = enabled && cryptOptions() and 0x04 == 0
+
     private fun allowed(ip: InetAddress) = ip is Inet4Address && !blocked(ip) && outside(ip)
 
     private fun dial(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay, yields: Boolean) {
         val now = clock()
         attempts[key]?.let { if (it.until > now && !it.done) { tryPort(it, peer.port); return } }
         if (attempts.size >= MAX_PENDING) return
+        // from now on its own stream is judged by [acceptWhileDialling], so that one only stays
+        expects.remove(key)
         val a = Attempt(key, user, file, peer.address, now + ATTEMPT_MS, way = way, yields = yields)
         attempts[key] = a
         train(peer) { !a.done && attempts[key] === a }
@@ -361,7 +369,7 @@ class EmuleAiNatT(
     fun direct(user: Hash, file: Hash, at: InetSocketAddress, cryptOptions: Int): Boolean {
         // it speaks uTP NAT traversal, and does not require the encryption this transport has not
         val speaks = cryptOptions >= 0 && cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP != 0 && cryptOptions and 0x04 == 0
-        if (!enabled || !speaks || !firewalled()) return false
+        if (!usable() || !speaks || !firewalled()) return false
         val key = hex(user)
         if (running(key) || isLinked(key)) return true
         val body = if (blocked(at.address) || attempts.size >= MAX_PENDING) null else directRequest()
@@ -369,6 +377,9 @@ class EmuleAiNatT(
         ask(key, user, file, at, body)
         return true
     }
+
+    /** Another stream to this client came first. */
+    private fun late(a: Attempt) = a.done || (a.way != JoinWay.KAD_RELAY && isLinked(a.key))
 
     /** Its stream is there, and about to be known as [joined]. */
     private fun opening(key: String) = expects[key]?.taken == true || attempts[key]?.done == true
@@ -389,7 +400,7 @@ class EmuleAiNatT(
 
     /** TM-10, the other side: a client nobody can connect to asks us for a meeting; it dials. */
     fun onDirectRequest(user: Hash, from: InetSocketAddress) {
-        if (!enabled || blocked(from.address)) return
+        if (!usable() || blocked(from.address)) return
         received++
         counters.received(JoinWay.DIRECT_UDP)
         await(hex(user), user, null, from, JoinWay.DIRECT_UDP, 0)
@@ -460,14 +471,16 @@ class EmuleAiNatT(
     }
 
     /**
-     * Both sides dial: one stream only must stay. The one that was asked for the meeting takes the
-     * other's; when both asked, the one with the higher user hash does. The other keeps its own.
+     * Both sides dial: one stream only must stay, and both must choose the same. The one with the
+     * higher user hash takes the other's stream, the other keeps its own. Without the other's hash
+     * (its frame was lost), the one that was asked for the meeting takes it.
      */
     private fun acceptWhileDialling(from: InetSocketAddress, now: Long): ((UtpConnection) -> Unit)? {
         val a = attempts.values.firstOrNull { a ->
             !a.done && a.until > now && a.way != JoinWay.KAD_RELAY && a.ip == from.address && a.ports.any { kotlin.math.abs(it - from.port) <= PORT_WINDOW }
         } ?: return null
-        if (!a.yields && (a.user == null || hex(a.user) >= hex(Hash.fromBytes(userHash())))) return null
+        val takes = a.peer?.let { hex(it) < hex(Hash.fromBytes(userHash())) } ?: a.yields
+        if (!takes) return null
         a.done = true
         return { c ->
             opened++
@@ -505,6 +518,7 @@ class EmuleAiNatT(
         val a = attempts[hex(senderHash)]?.takeIf { !it.done && it.ip == from.address } ?: attemptAt(from.address)
         val e = expects[hex(senderHash)] ?: expects.values.firstOrNull { it.ip == from.address }
         if (a == null && e == null) return
+        if (a != null && a.peer == null) a.peer = senderHash
         if (!ack) sendCaps(from, senderHash, Hash.fromBytes(file), ack = true)
         // The source answers from its NAT's mapping towards us: knock there too.
         if (a != null && from.port != 0) tryPort(a, from.port)

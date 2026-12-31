@@ -29,6 +29,16 @@ class PremierTourSourcesTest {
         }
     }
 
+    @Test fun aServerListedTwiceIsAskedOnce() {
+        val asks = SourceAsks(null)
+        asks.alias = { if (it == "nom.example:4661") "198.51.100.7:4661" else null }
+        val h = ByteArray(16) { 9 }
+        asks.mark("nom.example:4661", listOf(h), 1_000)
+        assertFalse(asks.due("198.51.100.7:4661", h, 2_000))
+        assertFalse(asks.rested("198.51.100.7:4661", 2_000))
+        assertTrue(asks.due("198.51.100.8:4661", h, 2_000))
+    }
+
     @Test fun aNewFileIsAskedOfEveryServerWithinSeconds() {
         val r = Run()
         r.run(20, files(3), servers)
