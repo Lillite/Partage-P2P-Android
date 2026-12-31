@@ -200,7 +200,7 @@ class DhtIndex(
         val clean = torrents.takeWhile { count.next() }.mapNotNull { t ->
             if (count.passedOver()) {
                 // RS-96: a banned copy read before the cut is still taken out at the end
-                if (banned(t)) refused += t.hash.lowercase()
+                if (refused.size < REFUSED_MAX && banned(t)) refused += t.hash.lowercase()
                 return@mapNotNull null
             }
             prepared(t, if (keepDates) t.seen else now, lenient = origin != null, refused)
@@ -249,7 +249,7 @@ class DhtIndex(
 
     /**
      * RS-99: the rows of one [importAll]: progress, free space looked at, rows passed over, and the
-     * rows surely written (a list's chunks of [fr.lillite.partage.core.index.SqliteTorrentStore.IMPORT_CHUNK]
+     * rows surely written (right for a list only: an import without one never resumes) (a list's chunks of [fr.lillite.partage.core.index.SqliteTorrentStore.IMPORT_CHUNK]
      * kept rows are written once full: the chunk before a row is written when that row is asked for).
      */
     private class ImportCount(
@@ -286,7 +286,8 @@ class DhtIndex(
 
         fun finish(failure: Throwable?, v2: Int) {
             stats?.apply {
-                read = this@ImportCount.read.toLong()
+                // the row that stopped it for space was not read
+                read = (if (stopped) this@ImportCount.read - 1 else this@ImportCount.read).toLong()
                 // read to its end or stopped for space: every row read was written (the one that stopped it was not)
                 written = if (failure == null) (if (stopped) this@ImportCount.read - 1 else this@ImportCount.read).toLong() else this@ImportCount.written.toLong()
                 stoppedForSpace = stopped
@@ -338,6 +339,9 @@ class DhtIndex(
 
     /** RS-97: the lists a torrent came from. */
     fun originsOf(hash: String): List<String> = runCatching { store.originsOf(hash.lowercase()) }.getOrDefault(emptyList())
+
+    /** RS-99: the list [name] is in the index; null when the index cannot answer. */
+    fun hasOrigin(name: String): Boolean? = runCatching { store.hasOrigin(name) }.getOrNull()
 
     /** RS-97: forgets an imported list (its torrents no other list or the DHT gave go); the number taken out. */
     fun removeOrigin(name: String): Int = runCatching { store.removeOrigin(name) }.getOrDefault(0)

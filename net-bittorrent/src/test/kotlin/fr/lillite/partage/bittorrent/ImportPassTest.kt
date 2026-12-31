@@ -80,6 +80,36 @@ class ImportPassTest {
         // the index can no longer write (closed, as a full or broken base would refuse)
         val failed = runCatching { pass(key).part(rows(40_000)) }.exceptionOrNull()
         assertTrue("$failed", failed is IllegalStateException)
+        // the index could not tell whether its list is there: the resume is kept as it was
+        assertEquals(30_000, resumeOf(key))
+    }
+
+    /** A store whose writes fail at a given kept row (a full disk mid-way), and that counts what it is given to write. */
+    private class FailingStore(private val real: SqliteTorrentStore, var failAt: Int = -1) : fr.lillite.partage.core.index.TorrentStore by real {
+        var given = 0
+
+        override fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int): Int =
+            real.mergeAll(ts.onEach { if (++given == failAt) throw java.io.IOException("disque plein") }, origin, room)
+    }
+
+    @Test fun rs99AFailedWriteResumesAfterTheLastChunkWrittenAndNeverWritesTwice() {
+        val failing = FailingStore(store, failAt = 5_001)
+        val idx = DhtIndex(File(dir, "f.jsonl"), disk = failing)
+        val key = ImportResume.keyOf("liste.csv", 21, 22)!!
+        // one row in three refused (bad hash): kept rows are not read rows
+        val mixed = (1..30_000).asSequence().map { i -> if (i % 3 == 0) IndexedTorrent("mauvais", "x", 1, 1) else IndexedTorrent(h(i), "Ligne $i", 1, 1) }
+        val first = ImportPass(idx, File(dir, "reprise.txt"), key, null, "liste.csv", {})
+        assertTrue(runCatching { first.part(mixed) }.exceptionOrNull() is IllegalStateException)
+        // chunks 1 and 2 (4 000 kept rows) are written; the 4 000th kept row is read row 6 000 - 1 = 5 999
+        assertEquals(4_000, store.size)
+        assertEquals(5_999, resumeOf(key))
+        failing.failAt = -1
+        failing.given = 0
+        val second = ImportPass(idx, File(dir, "reprise.txt"), key, null, "liste.csv", {})
+        assertEquals(5_999, second.skip)
+        second.part(mixed)
+        assertEquals("rien d'écrit deux fois", 20_000 - 4_000, failing.given)
+        assertEquals(20_000, store.size)
     }
 
     @Test fun rs99AResumeIsForgottenOnceItsListIsGone() {
@@ -142,6 +172,7 @@ class ImportPassTest {
             val withDht = rows(20_000).onEach { if (it.hash.endsWith("00")) small.add(DhtEntry(h(900_000 + ++dht), "Moisson $dht", 1, 1)) }
             assertEquals(20_000, p.part(withDht))
             assertTrue((1..20_000).all { h(it) in small })
+            assertTrue("la moisson DHT n'est pas rognée pendant l'import", (1..dht).all { h(900_000 + it) in small })
             // and once done, the index's own trimming leaves the list whole
             small.keepWithinCapacity()
             assertTrue(small.size >= 20_000)

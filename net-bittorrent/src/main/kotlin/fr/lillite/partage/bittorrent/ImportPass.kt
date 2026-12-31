@@ -24,11 +24,20 @@ internal class ImportPass(
     /** Only a list resumes (its rows are written chunk by chunk, each one known). */
     private val key = key?.takeIf { origin != null }
 
+    /** What the resume says of this file, whether or not its list is still there. */
+    private val saved: Long = this.key?.let(resume::skipFor) ?: 0L
+
+    /** Its list is in the index; null when the index cannot answer. */
+    private val listThere: Boolean? = if (this.key == null || saved == 0L) false else origin?.let(index::hasOrigin)
+
     /**
      * Rows of an earlier cut of the same file, passed over; none if its list is no longer in the
      * index (the index emptied or restored, the list removed): it is all read again.
      */
-    val skip: Long = this.key?.takeIf { index.origins().any { it.name == origin } }?.let(resume::skipFor) ?: 0L
+    val skip: Long = if (listThere == true) saved else 0L
+
+    /** Never saved below: what is written, or what was saved when the index could not tell. */
+    private val floor: Long = if (listThere == null) saved else skip
 
     /** Rows read before the current part (the text lists, then each base). */
     private var before = 0L
@@ -47,7 +56,7 @@ internal class ImportPass(
     }
 
     private fun save(rows: Long) {
-        key?.let { resume.save(it, maxOf(rows, skip)) }
+        key?.let { resume.save(it, maxOf(rows, floor)) }
     }
 
     /** Reads [rows]; [keepDates] for an index exported by the app (RS-71). */

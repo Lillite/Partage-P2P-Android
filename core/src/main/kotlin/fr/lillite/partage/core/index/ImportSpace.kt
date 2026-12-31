@@ -105,11 +105,11 @@ class ImportResume(private val file: File) {
     companion object {
         /**
          * Names a file: the same file picked again resumes, another one starts from its first row.
-         * Null when neither its size nor its date is known (a key made of unknowns would take
-         * another file for it); [head], its first bytes, tells apart two files alike otherwise.
+         * Null when neither its size, its date nor its first bytes [head] are known (a key made of
+         * unknowns would take another file for it); [head] tells apart two files alike otherwise.
          */
         fun keyOf(name: String, size: Long, modified: Long, head: ByteArray = ByteArray(0)): String? {
-            if (size <= 0 && modified <= 0) return null
+            if (size <= 0 && modified <= 0 && head.isEmpty()) return null
             val print = if (head.isEmpty()) "" else java.security.MessageDigest.getInstance("SHA-256").digest(head).joinToString("") { "%02x".format(it) }.take(16)
             return "$name|$size|$modified|$print".replace('\n', ' ')
         }

@@ -1789,14 +1789,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val lent = java.io.File("/proc/self/fd/${it.fd}")
             val torrents = fr.lillite.partage.core.index.ImportBase.torrentsIn(lent)
             if (torrents != null) {
-                // RS-99: the count is exact before the start, and so is the room it takes
-                val bytes = torrents * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
-                val told = if (space.short(bytes)) appText(R.string.zf_mvm_import_estimation_trop, torrents, bytesText(bytes), bytesText(space.floor))
-                else appText(R.string.zf_mvm_import_estimation, torrents, bytesText(bytes))
+                // RS-99: the count is exact before the start, and so is the room it takes (what an earlier cut wrote aside)
+                val rest = (torrents - engines.torrent.importResumeAt(key, name)).coerceAtLeast(0)
+                val bytes = rest * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+                val told = if (space.short(bytes)) appText(R.string.zf_mvm_import_estimation_trop, rest, bytesText(bytes), bytesText(space.floor))
+                else appText(R.string.zf_mvm_import_estimation, rest, bytesText(bytes))
                 return engines.torrent.importBaseInPlace(lent, { read -> importRowsProgress(read, torrents, told) }, name, key, space)
             }
         }
-        fr.lillite.partage.core.Journal.w("Index", "Base SQLite illisible sur place (verrou WAL, ou fichier non prêté par le système) : copiée avant d'être lue")
+        fr.lillite.partage.core.Journal.w("Index", "Base SQLite non lue sur place (fichier non prêté ou chemin refusé par le système, base en mode WAL, ou sans table de torrents) : copiée avant d'être lue")
         if (size > 0 && space.short(size)) error(appText(R.string.zf_mvm_import_place_copie, bytesText(size), bytesText(space.floor)))
         return null
     }
@@ -1810,7 +1811,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun bytesText(bytes: Long): String = android.text.format.Formatter.formatFileSize(app, bytes)
 
     /**
-     * RS-99: where an import is, in lines and in bytes of the file; once 2 000 lines are read, what
+     * RS-99: where an import is, in lines and in bytes of the file; once 10 000 lines are read, what
      * the whole import should take, and whether the free space is enough.
      */
     private fun importProgress(read: Int, readBytes: Long, total: Long, space: fr.lillite.partage.core.index.ImportSpace?) {
@@ -1843,7 +1844,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
-    fun importTorrentsCsv() = runIndexImport { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
+    fun importTorrentsCsv() = runIndexImport(done = ::importDone) { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
     suspend fun indexCounts(): fr.lillite.partage.core.index.IndexCounts =
