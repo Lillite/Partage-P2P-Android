@@ -28,8 +28,12 @@ import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
 import fr.lillite.partage.core.net.MethodMemory
 import fr.lillite.partage.core.net.NetGuard
+import fr.lillite.partage.core.net.OutsidePort
+import fr.lillite.partage.core.net.OutsideState
+import fr.lillite.partage.core.net.OutsideWays
 import fr.lillite.partage.core.net.PortMapper
 import fr.lillite.partage.core.net.PortMapping
+import fr.lillite.partage.core.net.SharedPort
 import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +156,8 @@ data class Ed2kOptions(
     val serverKeepAlive: Boolean = true,
     /** Seconds between pings of the server: a link silent for 1.5 times as long is dropped (dead link seen). */
     val serverPingSeconds: Int = 60,
+    /** TM-11: a TCP port no box can open (mobile data, two boxes) is opened through the operator's own address translation. */
+    val openWithoutBox: Boolean = false,
 ) {
     /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
     val udpPort: Int get() = tcpPort + 4
@@ -228,6 +234,8 @@ class Ed2kEngine(
     private val serverClock: () -> Long = System::currentTimeMillis,
     /** CX-41: the ports were moved because the kept ones were taken on the phone (TCP, UDP): kept from now on. */
     private val onPortsMoved: (Int, Int) -> Unit = { _, _ -> },
+    /** TM-11: STUN servers and outside test, null: the port is never opened without the box. */
+    private val outsideWays: OutsideWays? = null,
 ) : TransferEngine {
     /**
      * Folder of new downloads (the user can change it). Downloads in progress stay where they are
@@ -317,6 +325,7 @@ class Ed2kEngine(
         // CX-31: another set of methods or another lease: asked again at once, the rules of a
         // method now off are closed first (same job, so the close never removes a new rule)
         else if (session != null) mappingSettingsChanged(o, cur)
+        applyOutside()
     }
 
     /** CX-31: another set of methods or another lease, port mapping still on (part of [reconfigure]). */
@@ -678,6 +687,7 @@ class Ed2kEngine(
     fun mute() {
         val s = session ?: return
         muted = true
+        outside?.stop()
         s.mute()
         kad?.abort()
     }
@@ -1283,7 +1293,10 @@ class Ed2kEngine(
         uploads.sessionRef = s
         s.uploadHandler = uploads
         steps.mark("bannis, crédits et file d'attente")
+        s.onListening = java.util.function.Consumer { l -> SharedPort.allow(l); listener = l }
+        s.onIncoming = java.util.function.Consumer { a -> if (outside?.port != null && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a)) outsideIncoming.incrementAndGet() }
         s.start()
+        applyOutside()
         startPortsAndKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         steps.mark("session et Kad")
@@ -1328,6 +1341,7 @@ class Ed2kEngine(
     override fun stop() {
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
+        outside?.stop()
         // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
         lostServer = null
         lastServer = null
@@ -1381,6 +1395,7 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
+        listener = null
         lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
@@ -2388,7 +2403,8 @@ class Ed2kEngine(
             portStatus = portStatus(),
             portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
-            externalTcpPort = mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            externalTcpPort = outside?.port ?: mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            outside = outside?.state ?: OutsideState.Idle,
             externalUdpPorts = mappings.values.filter { it.protocol == MapProtocol.UDP }.associate { it.internalPort to it.externalPort },
             portsConfirmed = mappings.isNotEmpty() && mappings.values.all { it.confirmed },
             transfers = _transfers.value.size,
@@ -2919,12 +2935,45 @@ class Ed2kEngine(
      * local network (LanCast, the links of this phone).
      */
     internal fun advertisedTcpPort(): Int {
+        outside?.port?.let { return it }
         mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort?.takeIf { it in 1..65535 }?.let { return it }
         // ports being asked again (box restart, retry, new settings): the last public port stays
         // announced until the box answers, never a passing fall back to the local one
         val last = advertisedTcp
         val asking = mappingJob?.isActive == true || mappedFor == null
         return if (last > 0 && options.portMapping && asking) last else options.tcpPort
+    }
+
+    /** TM-11: the socket eMule listens on, null while it does not. */
+    @Volatile private var listener: java.nio.channels.ServerSocketChannel? = null
+
+    /** TM-11: clients that came in from the Internet while the port was open without the box. */
+    private val outsideIncoming = java.util.concurrent.atomic.AtomicLong()
+
+    private val outside: OutsidePort? = outsideWays?.let { w ->
+        OutsidePort(
+            "eMule",
+            object : OutsidePort.How {
+                // a proxy carries our connections: the way in would not be the one of the outgoing ones
+                override fun localPort() = listener?.takeIf { it.isOpen && !muted && !proxyConfig().enabled }?.socket()?.localPort?.takeIf { it > 0 }
+                override fun bind() = session?.bindAddress
+                override fun reachable(): Boolean? {
+                    val server = srv.primary?.takeIf { it.loggedIn }?.let { Ed2kState.isHighId(it.clientId) }
+                    val kad = kadTcpFirewalled?.not()
+                    return if (server == true || kad == true) true else server ?: kad
+                }
+                override fun servers() = w.servers
+                override fun ours() = OutsidePort.ownAddresses()
+                override fun test(port: Int) = w.test(port)
+            },
+            { Journal.i(TAG, it) }, w.times,
+        )
+    }
+
+    /** TM-11: on or off as the setting says, while eMule runs. */
+    private fun applyOutside() {
+        val o = outside ?: return
+        if (session != null && !muted && options.openWithoutBox) o.start() else o.stop()
     }
 
     /** CX-34: public port each moved local port got last time, asked first at the next opening. */
@@ -2949,6 +2998,7 @@ class Ed2kEngine(
             advertisedTcp = port
             s.setAdvertisedPort(if (port == options.tcpPort) 0 else port)
             kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), port)
+            if (outside?.port != null) kad?.checkFirewall() // Kad tries the new port now, not in an hour
             if (!first || port != options.tcpPort) {
                 advertisedChangedAt = serverClock()
                 Journal.i(TAG, "Port public TCP $port" + (if (port != options.tcpPort) " (port local ${options.tcpPort})" else "") + " annoncé aux serveurs, aux pairs et à Kad")
@@ -3122,6 +3172,7 @@ class Ed2kEngine(
         lanCast.networkChanged()
         followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
+        outside?.networkChanged()
         serverNatT.networkChanged()
         buddy.networkChanged()
         srv.networkChanged()
@@ -3289,13 +3340,13 @@ class Ed2kEngine(
             "eMule clients bloqués rejoints (demandés / rejoints / venus à nous) : " + joins().entries.joinToString { (w, c) -> "$w ${c.asked}/${c.joined}/${c.received}" },
             "eMule présentations par serveur : ${n.answers}/${n.requests} perçages (${n.failures} refus), ${n.callbackAnswers}/${n.callbacks} rappels, " +
                 "${n.foreignAnswers}/${n.foreign} par un autre serveur, ${n.wakes} réveils ; rappels UDP directs : ${directCallbacks.accepted} (${directCallbacks.refused} refusés)",
-        )
+        ) + listOfNotNull(outside?.takeIf { options.openWithoutBox }?.let { "eMule " + it.report(outsideIncoming.get()) })
     }
 
     /** Our TCP port is reachable: a server gave us a high ID, or Kad nodes reached it. */
     private fun kadTcpOpen(): Boolean {
         val s = session ?: return false
-        return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false
+        return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false || outside?.port != null
     }
 
     /** Our UDP port as others must write it: the one Kad nodes see when the box changes it. */

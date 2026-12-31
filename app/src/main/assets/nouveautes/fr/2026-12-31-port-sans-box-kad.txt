@@ -1,0 +1,5 @@
+## 2026-12-31
+# Port ouvert en 4G ou 5G et Kad plus grand
+- En données mobiles ou derrière deux box, eMule et BitTorrent essaient d'ouvrir leur port sans la box, puis le font tester depuis Internet ; si l'opérateur le permet, les autres peuvent se connecter à vous
+- Réglages › Tous les réseaux › Connexion : « Ouvrir le port sans la box », activé d'origine
+- eMule : le carnet d'adresses Kad garde trois à quatre fois plus de contacts, rangés comme dans eMule

@@ -97,6 +97,18 @@ sealed interface OutsideState {
     data class Failed(val why: OutsideFailure) : OutsideState
 }
 
+/**
+ * What the opening of a port without the box goes through, the same for every network of the app:
+ * the STUN servers over TCP, and [test], the outside test of a port (null when it has no answer).
+ */
+class OutsideWays(
+    val servers: List<String> = OutsidePort.STUN_TCP,
+    val times: OutsidePort.Times = OutsidePort.Times(),
+    /** Left to the box to open the port by itself, before a network that hears nothing of it has it tested. */
+    val settleMs: Long = 45_000,
+    val test: (Int) -> Boolean?,
+)
+
 enum class OutsideFailure {
     /** This Android cannot share the listening port. */
     NOT_SUPPORTED,
@@ -195,6 +207,17 @@ class OutsidePort(
 
     /** Lost in a row, without staying open for [Times.recheckMs] in between. */
     private var lost = 0
+
+    /** For the diagnostic, with the connections that came in meanwhile. No address in it. */
+    fun report(incoming: Long): String {
+        val now = when (val s = state) {
+            OutsideState.Idle -> "sans objet (port déjà ouvert, ou pas encore jugé fermé)"
+            OutsideState.Trying -> "essai en cours"
+            is OutsideState.Open -> "ouvert (${s.port})"
+            is OutsideState.Failed -> "impossible (${s.why})"
+        }
+        return "port public sans la box : $now ; ouvert $opened fois, ${openMs / 60_000} min, $incoming connexions entrantes"
+    }
 
     val running: Boolean @Synchronized get() = worker != null
 
@@ -379,6 +402,11 @@ class OutsidePort(
     }.distinct()
 
     companion object {
+        /** The addresses of this phone, on every interface. */
+        fun ownAddresses(): Set<InetAddress> = runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().asSequence().flatMap { it.inetAddresses.asSequence() }.toSet()
+        }.getOrDefault(emptySet())
+
         /** Public STUN servers that answer over TCP (the ones openMule uses). */
         val STUN_TCP = listOf("turn.cloudflare.com:3478", "stunserver2025.stunprotocol.org:3478", "stun.antisip.com:3478", "stun.voipia.net:3478")
         private const val TESTS = 3

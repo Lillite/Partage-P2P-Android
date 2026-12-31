@@ -1,0 +1,86 @@
+diff --git a/src/bt_peer_connection.cpp b/src/bt_peer_connection.cpp
+index b6d5b7a..aa33239 100644
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -2481,7 +2481,13 @@ namespace {
+ 			auto const port = m_ses.listen_port(
+ 				t->is_ssl_torrent() ? aux::transport::ssl : aux::transport::plaintext
+ 				, local_endpoint().address());
+-			if (port != 0) handshake["p"] = port;
++			// Partage P2P (TM-11): peers get the port others reach us on, as the
++			// trackers do. On the local network, the listen port stays right.
++			int const announce_port = m_settings.get_int(settings_pack::announce_port);
++			bool const outside = announce_port != 0 && port != 0
++				&& !t->is_ssl_torrent() && !t->is_i2p()
++				&& remote().address().is_v4() && !aux::is_local(remote().address());
++			if (port != 0) handshake["p"] = outside ? announce_port : int(port);
+ 		}
+ 
+ 		// only send the port in case we bade the connection
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index 4729405..5624e5c 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -1316,7 +1316,23 @@ namespace {
+ #endif
+ 			req.ssl_ctx = &m_ssl_ctx;
+ #endif
+-		if (const auto announce_port = std::uint16_t(m_settings.get_int(settings_pack::announce_port)))
++		// Partage P2P (TM-11): the announced port is the one others reach over
++		// plain TCP and IPv4. It means nothing in I2P, where no port of ours is
++		// given, over IPv6, where no address is translated, nor for the SSL
++		// listen port.
++		bool plaintext = true;
++#if TORRENT_USE_I2P
++		if (req.kind & tracker_request::i2p) plaintext = false;
++#endif
++#if TORRENT_USE_SSL && defined TORRENT_SSL_PEERS
++		if (use_ssl) plaintext = false;
++#endif
++		if (auto const from = req.outgoing_socket.get())
++		{
++			if (from->local_endpoint.address().is_v6()) plaintext = false;
++		}
++		const auto announce_port = std::uint16_t(m_settings.get_int(settings_pack::announce_port));
++		if (announce_port && plaintext)
+ 		{
+ 			req.listen_port = announce_port;
+ 		}
+@@ -1839,6 +1855,18 @@ retry:
+ 				ret->sock.reset();
+ 				return ret;
+ 			}
++#if !defined TORRENT_WINDOWS && defined SO_REUSEPORT
++			{
++				// Partage P2P (TM-11): the app keeps connections to STUN servers
++				// from this very port, to open it where no router can be asked.
++				// Set only once bound: a port already taken is still refused.
++				// Best effort, errors are ignored.
++				int const on = 1;
++				::setsockopt(ret->sock->native_handle(), SOL_SOCKET, SO_REUSEPORT
++					, &on, sizeof(on));
++			}
++#endif
++
+ 			ret->local_endpoint = ret->sock->local_endpoint(ec);
+ 			last_op = operation_t::getname;
+ 			if (ec)
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index 9b0de63..32faa0e 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -3092,6 +3092,14 @@ aux::vector<download_priority_t, piece_index_t> file_to_piece_prio(
+ 		{
+ 			m_ses.dht()->announce(ih, announce_port, flags
+ 				, std::bind(&torrent::on_dht_announce_response_disp, self, v, _1));
++			// Partage P2P (TM-11): the announced port is a TCP one. The port our
++			// DHT packets come from is still announced beside it, for uTP.
++			if (announce_port && !is_ssl_torrent()
++				&& settings().get_bool(settings_pack::enable_incoming_utp))
++			{
++				m_ses.dht()->announce(ih, 0, flags | dht::announce::implied_port
++					, std::bind(&torrent::on_dht_announce_response_disp, self, v, _1));
++			}
+ 		});
+ 	}
+ 
