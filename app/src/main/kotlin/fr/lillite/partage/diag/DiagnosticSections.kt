@@ -110,6 +110,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
                 e.ed2k.reachReport().forEach(w)
             }
         }
+        runCatching { e.reachability().forEach { r -> w("Joignable : " + (listOf(r.title) + r.lines).joinToString(" · ") { it.text() }) } }
         runCatching { e.currentPortReport()?.let { w("Type de NAT au dernier test des ports : ${it.nat}") } }
     }
 
