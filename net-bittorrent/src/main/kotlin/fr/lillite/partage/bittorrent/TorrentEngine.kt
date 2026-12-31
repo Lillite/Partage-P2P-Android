@@ -1137,7 +1137,7 @@ class TorrentEngine(
     }
     /** Limit set by [AutoUpload] and applied now, in bytes/s; 0 = none. */
     @Volatile var autoUploadApplied = 0
-        private set
+        internal set
     private val pingSent = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     private val pingTimes = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, Int>>()
     private var pingSeq = 1L
