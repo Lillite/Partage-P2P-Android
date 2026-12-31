@@ -37,7 +37,9 @@ object IndexImport {
             val header = r.readLine()?.removePrefix("﻿") ?: return@use
             val sep = Csv.delimiterOf(header)
             val cols = Columns.of(Csv.split(header, sep)) ?: return@use
-            for (fields in generateSequence { Csv.record(r, sep) }) cols.read(fields, now, tally)?.let { yield(it) }
+            for (fields in generateSequence { Csv.record(r, sep) }) {
+                if (fields.any { it.isNotBlank() }) cols.read(fields, now, tally)?.let { yield(it) }
+            }
         }
     }
 

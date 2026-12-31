@@ -3,12 +3,12 @@ package fr.lillite.partage.core.index
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
 
 /**
  * RS-95: a list of torrents may come compressed or packed, several times over (a .tar.gz of CSV
@@ -66,8 +66,9 @@ object DataSetArchive {
         }
     }
 
+    /** Archives count too, so that a zip holding itself ends. */
     private fun refusal(layer: Layer?, depth: Int): Unsupported? = when {
-        layer == null || layer == Layer.ZIP || layer == Layer.TAR -> null
+        layer == null -> null
         depth >= MAX_DEPTH -> Unsupported(layer, "Plus de $MAX_DEPTH couches de compression : fichier refusé")
         layer == Layer.ZSTD || layer == Layer.SEVEN_Z -> Unsupported(layer, reason(layer))
         else -> null
@@ -90,11 +91,11 @@ object DataSetArchive {
     }
 
     /**
-     * The stream inside a compression layer (gzip, bzip2 or xz, several members each). For gzip,
-     * java.util.zip reads concatenated members and, as before RS-95, tolerates padding after the last one.
+     * The stream inside a compression layer (gzip, bzip2 or xz, several members each, all read even
+     * when the stream says nothing is available yet).
      */
     private fun unpack(layer: Layer, input: InputStream): InputStream = when (layer) {
-        Layer.GZIP -> GZIPInputStream(input, BUFFER)
+        Layer.GZIP -> GzipMembers(buffered(input))
         Layer.BZIP2 -> BZip2CompressorInputStream(input, true)
         else -> XZCompressorInputStream(input, true)
     }
@@ -118,6 +119,33 @@ object DataSetArchive {
         }
         input.reset()
         return head.copyOf(n)
+    }
+
+    /**
+     * The members of a gzip file one after the other: each is read alone by commons-compress (which
+     * leaves [input] just after its end), and the next starts only on gzip's magic bytes. Anything
+     * else after a member (zeros, padding) ends the stream, as java.util.zip did before RS-95, and
+     * nothing depends on what the stream says is available.
+     */
+    private class GzipMembers(private val input: BufferedInputStream) : InputStream() {
+        private var member: InputStream? = GzipCompressorInputStream(input, false)
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            var n = -1
+            while (n < 0) {
+                val m = member ?: return -1
+                n = m.read(b, off, len)
+                if (n < 0) member = if (starts(peek(input, 2), 0x1f, 0x8b)) GzipCompressorInputStream(input, false) else null
+            }
+            return n
+        }
+
+        override fun close() = input.close()
     }
 
     /** An entry's stream whose close leaves the archive open (the next entries are still to come). */

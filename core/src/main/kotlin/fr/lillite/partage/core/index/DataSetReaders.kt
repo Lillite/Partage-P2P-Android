@@ -106,7 +106,7 @@ internal object JsonRows {
     private fun objectsOf(v: JsonElement): List<JsonObject> {
         val o = v as? JsonObject ?: return emptyList()
         if (HASH_KEYS.any { it in o }) return listOf(o)
-        val inner = o.values.flatMap { (it as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty() }
+        val inner = o.values.flatMap { v -> (v as? JsonArray)?.filterIsInstance<JsonObject>()?.filter { r -> HASH_KEYS.any { it in r } }.orEmpty() }
         return inner.ifEmpty { listOf(o) }
     }
 

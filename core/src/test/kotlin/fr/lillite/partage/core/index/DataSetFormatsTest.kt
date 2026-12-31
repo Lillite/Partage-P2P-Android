@@ -227,4 +227,20 @@ COPY public.torrent_files (info_hash, index, path, size) FROM stdin;
         }.toList()
         assertEquals(listOf("a.csv.zst" to DataSetArchive.Layer.ZSTD, "b.csv" to h(24)), got)
     }
+
+    @Test fun rs95ConcatenatedGzipPaddingAndDepthAreHandled() {
+        val a = "infohash;name\n${h(25)};Un\n".toByteArray()
+        val b = "${h(26)};Deux\n".toByteArray()
+        val padded = gz(a) + gz(b) + ByteArray(512)
+        val trickle = object : java.io.FilterInputStream(padded.inputStream()) {
+            override fun available() = 0
+            override fun read(buf: ByteArray, off: Int, len: Int) = super.read(buf, off, minOf(len, 7))
+        }
+        val e = DataSetArchive.entries(trickle).single()
+        assertEquals("deux membres lus, bourrage final toléré", listOf(h(25), h(26)), IndexImport.csv(e.input).map { it.hash }.toList())
+        var nest = a
+        repeat(8) { i -> nest = tar("n$i.tar" to nest) }
+        val deep = DataSetArchive.entries(nest.inputStream()).single()
+        assertEquals("une archive trop emboîtée s'arrête", DataSetArchive.Layer.TAR, deep.refused?.layer)
+    }
 }
