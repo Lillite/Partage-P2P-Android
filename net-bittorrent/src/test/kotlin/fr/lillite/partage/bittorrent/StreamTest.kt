@@ -89,7 +89,7 @@ class StreamTest {
         val root = Files.createTempDirectory("suite").toFile()
         val seedDl = File(root, "seed/dl").apply { mkdirs() }
         val season = File(seedDl, "saison").apply { mkdirs() }
-        for (n in 1..3) File(season, "e$n.mkv").writeBytes(Random(n).nextBytes(20 shl 20))
+        for (n in 1..3) File(season, "e$n.mkv").writeBytes(Random(n).nextBytes((if (n == 1) 80 else 20) shl 20))
         val torrent = TorrentBuilder().path(season).pieceSize(256 * 1024).generate().entry().bencode()
         val opts = { p: Int -> BtSettings(listenPort = p, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, limitLanPeers = true) }
         val seeder = TorrentEngine(File(root, "seed/data"), seedDl, opts(seedPort))
@@ -115,9 +115,12 @@ class StreamTest {
             leecher.prepareFile(id, next, 0.0, ask = true)
             // twenty slices of 1 MiB: the first 8 and the last 2
             waitFor(60) { leecher.fileAvailability(id, next, 20)!!.let { a -> (0..7).all { a[it] } && a[18] && a[19] } }
-            // its 10 MiB came before the 30 others: picked by chance, they would only be complete at the very end
+            // its 10 MiB came before the 90 others: picked by chance, they would only be complete at the very end
             val done = leecher.detail(id)!!.files.filter { it.index != left }.sumOf { (it.progress * it.size).toLong() }
-            assertTrue("${done shr 20} MiB of 40 there when the next episode was ready", done < 30L shl 20)
+            assertTrue("${done shr 20} MiB of 100 there when the next episode was ready", done < 30L shl 20)
+            // given up, then asked again: back to its own priority, and still complete in the end
+            leecher.unprepareFile(id, next, -1)
+            leecher.setFilePriorities(id, leecher.filePriorities(id).mapIndexed { i, p -> if (i == next) FilePriority.MAX else p })
             // all there, paused again: read through the stream, it stays paused
             waitFor(60) { leecher.prepareFile(id, next, 0.0, ask = false) }
             leecher.pause(id)

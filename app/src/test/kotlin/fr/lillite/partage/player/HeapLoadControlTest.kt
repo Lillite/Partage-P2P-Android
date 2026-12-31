@@ -67,6 +67,14 @@ class HeapLoadControlTest {
         return control.shouldContinuePreloading(PlayerId.UNSET, t, MediaPeriodId(t.getUidOfPeriod(0)), 0)
     }
 
+    @Test fun aMovingFingerReadsLittleAhead() {
+        control.scrubbing = true
+        assertTrue(control.shouldContinueLoading(state(4_000)))
+        assertFalse(control.shouldContinueLoading(state(5_000)))
+        control.scrubbing = false
+        assertTrue(control.shouldContinueLoading(state(5_000)))
+    }
+
     @Test fun theFileAfterTheNextNeverLoads() {
         // the current file all in memory, Media3 loads the next one itself and offers the third
         control.allowed = "suivant"

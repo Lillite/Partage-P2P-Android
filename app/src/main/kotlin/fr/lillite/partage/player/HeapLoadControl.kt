@@ -36,6 +36,9 @@ internal class HeapLoadControl(
      */
     @Volatile var allowed: String? = null
 
+    /** LG-28: a finger moves through the file: only what the picture needs is read, not what follows it. */
+    @Volatile var scrubbing = false
+
     private val period = Timeline.Period()
     private val window = Timeline.Window()
 
@@ -61,6 +64,7 @@ internal class HeapLoadControl(
         // under half a second ahead playback would stop: only Media3's own limit holds then
         aheadUs = parameters.bufferedDurationUs
         val mine = if (allowed != null && aheadUs >= LEAD_US) budget - NextUp.share(budget.toLong()).toInt() else budget
+        if (scrubbing && aheadUs >= SCRUB_US) return false
         return asked && (parameters.bufferedDurationUs < LOW_US || blocks.totalBytesAllocated < mine)
     }
 
@@ -76,6 +80,7 @@ internal class HeapLoadControl(
 
     private companion object {
         const val LOW_US = 500_000L
+        const val SCRUB_US = 5_000_000L
         const val LEAD_US = NextUp.LEAD_IN_MEMORY_MS * 1_000
     }
 }

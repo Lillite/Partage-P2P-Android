@@ -39,6 +39,11 @@ internal class NextAhead(private val app: PartageApp) {
         val current = p.currentMediaItem?.mediaId
         val next = next(p, s)
         val roomy = PlayerFactory.roomForNext(p)
+        // asked for a file that is neither next nor playing any more: it must not go before what is
+        askedTorrent?.let { a ->
+            val playing = PlayerSaver.items[current]
+            if (a != next?.place && a != playing?.place) withContext(Dispatchers.IO) { runCatching { giveUp(playing) } }
+        }
         val ready = next != null && ready(p, next, s)
         // the player may have moved on, or been replaced, while the torrent answered
         if (PlaybackService.current !== p || p.currentMediaItem?.mediaId != current) return
@@ -78,7 +83,7 @@ internal class NextAhead(private val app: PartageApp) {
 
     /** The current file needs the network again (a jump into a missing part): what was asked for the next one no longer goes first. */
     private fun giveUp(now: PlayItem?): Boolean? {
-        askedTorrent?.takeIf { it.second != now?.fileIndex || it.first != now.torrentId }?.let { app.engines.torrent.unprepareFile(it.first, it.second) }
+        askedTorrent?.takeIf { it != now?.place }?.let { app.engines.torrent.unprepareFile(it.first, it.second, if (now?.torrentId == it.first) now.fileIndex else -1) }
         askedTorrent = null
         asked = null
         return null
@@ -90,6 +95,8 @@ internal class NextAhead(private val app: PartageApp) {
         if (id == null || !now.downloading) return true
         return NextUp.spare(app.engines.torrent.fileAvailability(id, now.fileIndex) ?: BooleanArray(0), position, duration)
     }
+
+    private val PlayItem.place: Pair<String, Int>? get() = torrentId?.let { it to fileIndex }
 
     /** Where [next] resumes, as a share of its length (0: from its start). Not on the main thread. */
     private fun resumeShare(next: PlayItem, s: PlayerSettings): Double {

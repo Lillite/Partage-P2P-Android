@@ -71,6 +71,12 @@ object PlayerFactory {
     /** LG-33: the memory lets [player] hold the start of the next file too. */
     fun roomForNext(player: ExoPlayer): Boolean = parts[player]?.load?.roomForNext() == true
 
+    /** LG-26, LG-28: Media3's scrubbing mode, reading little ahead while it lasts. */
+    fun scrub(player: ExoPlayer, on: Boolean) {
+        parts[player]?.load?.scrubbing = on
+        player.isScrubbingModeEnabled = on
+    }
+
     /** LG-31: loads the start of the next file ([key]), or gives its memory back (null). */
     fun prepareNext(player: ExoPlayer, key: String?) {
         val load = parts[player]?.load ?: return

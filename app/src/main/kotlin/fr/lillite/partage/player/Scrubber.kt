@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import fr.lillite.partage.core.media.Availability
 import fr.lillite.partage.core.media.Scrub
 
 /**
@@ -44,7 +45,7 @@ internal class Scrubber(private val player: ExoPlayer, private val keepPlace: ()
         exact = player.seekParameters
         val t = Scrub.tolerance(spanMs) * US_PER_MS
         player.setSeekParameters(SeekParameters(t, t))
-        player.isScrubbingModeEnabled = true
+        PlayerFactory.scrub(player, true)
     }
 
     /**
@@ -52,14 +53,14 @@ internal class Scrubber(private val player: ExoPlayer, private val keepPlace: ()
      * picture stays, and nothing is asked of the network before the finger lifts.
      */
     fun moveTo(targetMs: Long, stream: Boolean, slices: BooleanArray, sizeBytes: Long): Boolean {
-        val there = Scrub.ready(stream, slices, targetMs, player.duration, sizeBytes)
+        val showable = Scrub.ready(stream, slices, targetMs, player.duration, sizeBytes)
         val at = Scrub.shown(targetMs, player.duration)
-        if (picture && there && Scrub.moved(shown, at)) {
+        if (picture && showable && Scrub.moved(shown, at)) {
             shown = at
             player.seekTo(at)
         }
-        // not known yet, or no duration: the time alone is said, as before
-        return there || slices.isEmpty() || player.duration <= 0
+        // parts not known yet, or no duration: nothing is said to be missing
+        return !stream || Availability.at(slices, targetMs, player.duration)
     }
 
     /** The finger lifts on [targetMs]: playback goes on from there, exactly. */
@@ -82,7 +83,7 @@ internal class Scrubber(private val player: ExoPlayer, private val keepPlace: ()
         if (!picture) return
         picture = false
         player.setSeekParameters(exact)
-        player.isScrubbingModeEnabled = false
+        PlayerFactory.scrub(player, false)
     }
 
     private companion object {

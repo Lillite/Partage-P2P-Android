@@ -1259,7 +1259,7 @@ class TorrentEngine(
      * progress bar of the built-in player; null when the torrent or the file is unknown.
      */
     fun fileAvailability(id: String, index: Int, buckets: Int = 200): BooleanArray? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
     }
 
@@ -1281,14 +1281,22 @@ class TorrentEngine(
         return NextUp.toLoad(fs.fileOffset(index), fs.fileSize(index), fs.pieceLength()).all { h.havePiece(it) }
     }
 
-    /** LG-32: what [prepareFile] asked for file [index] is no longer urgent: the file playing needs the network. */
-    fun unprepareFile(id: String, index: Int): Unit = synchronized(sessionLock) {
+    /**
+     * LG-32: what [prepareFile] asked for file [index] is no longer urgent: its pieces go back to the
+     * priority of the file, except those shared with file [playing] (-1: none).
+     */
+    fun unprepareFile(id: String, index: Int, playing: Int): Unit = synchronized(sessionLock) {
         val h = handle(id) ?: return
         val fs = h.torrentFile()?.files() ?: return
         if (index !in 0 until fs.numFiles()) return
-        val first = (fs.fileOffset(index) / fs.pieceLength()).toInt()
-        val last = ((fs.fileOffset(index) + maxOf(fs.fileSize(index), 1) - 1) / fs.pieceLength()).toInt()
-        for (p in first..last) if (!h.havePiece(p)) h.resetPieceDeadline(p)
+        fun pieces(i: Int) = (fs.fileOffset(i) / fs.pieceLength()).toInt()..((fs.fileOffset(i) + maxOf(fs.fileSize(i), 1) - 1) / fs.pieceLength()).toInt()
+        val kept = if (playing in 0 until fs.numFiles()) pieces(playing) else IntRange.EMPTY
+        val priority = h.filePriority(index)
+        for (p in pieces(index)) if (p !in kept && !h.havePiece(p)) {
+            h.resetPieceDeadline(p)
+            // libtorrent leaves a piece whose deadline is taken back at its lowest priority
+            h.piecePriority(p, priority)
+        }
     }
 
     // ---- Torrent creation ----
