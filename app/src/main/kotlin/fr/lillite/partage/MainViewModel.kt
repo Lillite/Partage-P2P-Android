@@ -2086,9 +2086,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * RS-113: the torrents another client keeps in [folder] into the catalogue, as the list [origin]
      * (« qBittorrent », « Transmission »…): shown on the « Listes importées » screen, removed in one go.
      */
-    fun catalogClientFolder(folder: fr.lillite.partage.bittorrent.importer.ImportFolder, origin: String) =
-        runIndexImport(done = ::importDone) { progress ->
-            toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace()) }
+    fun catalogClientFolder(folder: fr.lillite.partage.bittorrent.importer.ImportFolder, origin: String, resumeKey: String?) =
+        runIndexImport(done = ::importDone, inForeground = true) { progress ->
+            toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace(), resumeKey, importPause(null)) }
         }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */

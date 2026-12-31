@@ -15,8 +15,11 @@ import fr.lillite.partage.core.i18n.Texts
 object LibtorrentResumeImport {
     const val DELUGE_RESUME = "torrents.fastresume"
 
-    /** Deluge keeps them all in one file: room for many thousands of torrents. */
-    private const val MAX_DELUGE = 256 * 1024 * 1024
+    /** Deluge keeps them all in one file: room for many thousands of torrents, within a phone's memory. */
+    private const val MAX_DELUGE = 64 * 1024 * 1024
+
+    /** Deluge's copy of the file before its last write, read when the file itself is damaged. */
+    const val DELUGE_BACKUP = "$DELUGE_RESUME.bak"
 
     private val HASH = Regex("[0-9a-fA-F]{40}")
 
@@ -35,29 +38,40 @@ object LibtorrentResumeImport {
             val resume = folder.read(name, TorrentFiles.MAX_SIZE)
             if (resume == null) problems += ImportProblem(name, Texts.get("torrent.file.tooBig")) else take(name, resume, folder.read("$stem.torrent", TorrentFiles.MAX_SIZE))
         }
-        if (DELUGE_RESUME in names) deluge(folder, problems, take)
+        if (DELUGE_RESUME in names || DELUGE_BACKUP in names) deluge(folder, problems, take)
         return ImportScan(torrents.sortedWith(compareBy({ it.addedAt }, { it.origin })), problems)
     }
 
-    /** Deluge's one file: a dictionary of hash to resume data (bencoded text in Deluge 2, a dictionary in some older ones). */
+    /** Deluge's one file: each torrent's resume data by its hash (bencoded text, as Deluge writes it). */
     private fun deluge(folder: ImportFolder, problems: MutableList<ImportProblem>, take: (String, ByteArray, ByteArray?) -> Unit) {
-        val all = folder.read(DELUGE_RESUME, MAX_DELUGE)
-        val top = runCatching { all?.let { Bencoding.decode(it) as? Map<*, *> } }.getOrNull()
-        if (top == null) {
-            problems += ImportProblem(DELUGE_RESUME, Texts.get("torrent.file.invalid"))
+        val read = readDeluge(folder, "")
+        if (read.error != null) {
+            problems += ImportProblem(DELUGE_RESUME, read.error)
             return
         }
-        top.entries.sortedBy { it.key.toString() }.forEach { (key, value) ->
+        read.bad.forEach { problems += ImportProblem("$DELUGE_RESUME:$it", Texts.get("torrent.file.invalid")) }
+        read.resumes.toSortedMap().forEach { (hash, resume) -> take("$DELUGE_RESUME:$hash", resume, folder.read("$hash.torrent", TorrentFiles.MAX_SIZE)) }
+    }
+
+    /** RS-113: the resume data of Deluge's file in the folder [prefix] (« » or « state/ »), by lowercase hash; empty when unreadable. */
+    fun delugeResumes(folder: ImportFolder, prefix: String): Map<String, ByteArray> = readDeluge(folder, prefix).resumes
+
+    private class DelugeRead(val resumes: Map<String, ByteArray>, val bad: List<String> = emptyList(), val error: String? = null)
+
+    private fun readDeluge(folder: ImportFolder, prefix: String): DelugeRead {
+        val names = runCatching { folder.list(prefix.removeSuffix("/")) }.getOrDefault(emptyList())
+        // the file itself, else Deluge's copy of it (what Deluge reads too when the file is damaged)
+        val tries = listOf(DELUGE_RESUME, DELUGE_BACKUP).filter { it in names }
+        val read = tries.map { name -> folder.read(prefix + name, MAX_DELUGE) }
+        val top = read.firstNotNullOfOrNull { bytes -> bytes?.let { runCatching { Bencoding.decode(it) as? Map<*, *> }.getOrNull() } }
+            ?: return DelugeRead(emptyMap(), error = Texts.get(if (read.any { it == null }) "torrent.file.tooBig" else "torrent.file.invalid"))
+        val resumes = HashMap<String, ByteArray>()
+        val bad = ArrayList<String>()
+        top.forEach { (key, value) ->
             val hash = key.toString().takeIf { HASH.matches(it) }?.lowercase()
-            val resume = when (value) {
-                is ByteArray -> value
-                is Map<*, *> -> runCatching { Bencoding.encode(value) }.getOrNull()
-                else -> null
-            }
-            when {
-                hash == null || resume == null -> problems += ImportProblem("$DELUGE_RESUME:$key", Texts.get("torrent.file.invalid"))
-                else -> take("$DELUGE_RESUME:$hash", resume, folder.read("$hash.torrent", TorrentFiles.MAX_SIZE))
-            }
+            // Deluge writes each resume data as bencoded text; anything else is not read (never encoded again)
+            if (hash != null && value is ByteArray) resumes[hash] = value else bad += key.toString()
         }
+        return DelugeRead(resumes, bad.sorted())
     }
 }

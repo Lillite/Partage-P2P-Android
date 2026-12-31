@@ -31,11 +31,12 @@ class LibtorrentResumeImportTest {
         File(dir, "${id(a)}.torrent").writeBytes(a)
         File(dir, "${id(b)}.torrent").writeBytes(b)
         val ra = resume("/home/u/Téléchargements", paused = true, added = 2_000)
-        // Deluge 2 keeps each torrent's resume data as bencoded text; some older ones as a dictionary
+        // Deluge keeps each torrent's resume data as bencoded text; anything else is told, never encoded again
         val all = Bencoding.encode(mapOf(
             id(a) to ra,
-            id(b) to Bencoding.decode(resume("/media/disque", paused = false, added = 1_000)),
+            id(b) to resume("/media/disque", paused = false, added = 1_000),
             "pas-une-empreinte" to ra,
+            "0".repeat(40) to Bencoding.decode(ra),
         ))
         File(dir, LibtorrentResumeImport.DELUGE_RESUME).writeBytes(all)
         val scan = LibtorrentResumeImport.scan(DiskImportFolder(dir))
@@ -48,7 +49,7 @@ class LibtorrentResumeImportTest {
         // the pieces it had come with it: libtorrent's own resume data, byte for byte
         assertArrayEquals(ra, alpha.libtorrentResume)
         assertEquals("/media/disque", scan.torrents[0].savePath)
-        assertEquals(1, scan.problems.size)
+        assertEquals(2, scan.problems.size)
     }
 
     @Test fun rs113ResumeFilesAreReadWithTheirTorrentOrTheMetadataInside() {
@@ -76,5 +77,16 @@ class LibtorrentResumeImportTest {
         val scan = LibtorrentResumeImport.scan(DiskImportFolder(dir))
         assertEquals(listOf(id(a)), scan.torrents.map { id(it.torrentBytes) })
         assertEquals(listOf(LibtorrentResumeImport.DELUGE_RESUME), scan.problems.map { it.origin })
+    }
+
+    @Test fun rs113DelugesBackupIsReadWhenItsFileIsDamaged() {
+        val dir = tmp.newFolder("state")
+        val a = torrent("Sauvé par la copie")
+        File(dir, "${id(a)}.torrent").writeBytes(a)
+        File(dir, LibtorrentResumeImport.DELUGE_RESUME).writeBytes("d3:abc".toByteArray())
+        File(dir, LibtorrentResumeImport.DELUGE_BACKUP).writeBytes(Bencoding.encode(mapOf(id(a) to resume("/dl", paused = false, added = 1))))
+        val scan = LibtorrentResumeImport.scan(DiskImportFolder(dir))
+        assertEquals(listOf(id(a)), scan.torrents.map { id(it.torrentBytes) })
+        assertTrue(scan.problems.isEmpty())
     }
 }

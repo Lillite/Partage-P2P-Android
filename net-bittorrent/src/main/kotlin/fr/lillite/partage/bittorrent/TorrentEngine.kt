@@ -5190,9 +5190,12 @@ class TorrentEngine(
         origin: String,
         onProgress: (Int) -> Unit = {},
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** Names the folder: chosen again after a cut (no room, a stop), the import resumes at its file. */
+        resumeKey: String? = null,
+        pause: ImportPause = ImportPause.NEVER,
     ): Int {
         val tally = fr.lillite.partage.core.index.DataSetFormats.Tally()
-        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), null, space, origin, onProgress)
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space, origin, onProgress, pause)
         return recorded(origin) {
             val added = pass.part(fr.lillite.partage.bittorrent.importer.ClientCatalog.rows(folder, System.currentTimeMillis(), tally))
             lastImport = pass.report(added, tally.privates, tally.unreadable, 0)

@@ -204,7 +204,16 @@ object PageRegistry {
         // RS-72: the torrents index as a whole (contents, protection, freshness, browse, export)
         add(route("index", "Index des torrents", Place(S), Place(BT, "Outils"), keywords = listOf("index", "dht", "hors ligne", "exporter", "importer", "morts", "suspects")))
         // LF-1..7: lists of other clients brought in or sent out, a .torrent edited
-        add(route("bt-import", "Importer et exporter la liste", Place(S), Place(BT, "Outils"), keywords = listOf("qbittorrent", "transmission", "µtorrent", "utorrent", "bt_backup", "resume.dat", "migrer", "exporter", "zip")))
+        add(
+            route(
+                "bt-import", "Importer et exporter la liste", Place(S), Place(BT, "Outils"),
+                keywords = listOf(
+                    "qbittorrent", "transmission", "µtorrent", "utorrent", "bt_backup", "resume.dat", "migrer", "exporter", "zip",
+                    // RS-113
+                    "deluge", "libtorrent", "fastresume", "catalogue",
+                ),
+            ),
+        )
         add(route("bt-edit", "Modifier un .torrent", Place(S), Place(BT, "Outils"), keywords = listOf("éditeur", "trackers", "commentaire", "web seeds", "privé", "source")))
         add(
             route(

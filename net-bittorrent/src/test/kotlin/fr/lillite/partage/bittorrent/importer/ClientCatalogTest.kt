@@ -20,8 +20,14 @@ class ClientCatalogTest {
         return i
     }
 
-    private fun torrent(name: String, private: Boolean = false, announce: String = "udp://tracker.example:1337/announce"): ByteArray =
-        Bencoding.encode(mapOf("announce" to announce, "info" to info(name, private)))
+    private fun torrent(name: String, private: Boolean = false, announce: String? = "udp://tracker.example:1337/announce"): ByteArray =
+        Bencoding.encode(if (announce == null) mapOf("info" to info(name, private)) else mapOf("announce" to announce, "info" to info(name, private)))
+
+    /** A private tracker's address: its personal key gives it away (no real site). */
+    private val keyed = "https://tracker.example/announce?passkey=0123456789abcdef0123"
+
+    private fun resumeWith(trackers: List<String>, extra: Map<String, Any> = emptyMap()) =
+        Bencoding.encode(mapOf("save_path" to "/dl", "trackers" to trackers.map { listOf(it) }) + extra)
 
     private fun id(t: ByteArray) = TorrentFiles.inspect(t).v1Hash!!
 
@@ -95,7 +101,7 @@ class ClientCatalogTest {
         val tally = DataSetFormats.Tally()
         val rows = ClientCatalog.rows(DiskImportFolder(dir), tally = tally).toList()
         assertEquals(listOf(id(good)), rows.map { it.hash })
-        assertTrue(tally.unreadable >= 1)
+        assertEquals(1, tally.unreadable)
     }
 
     @Test fun rs113TheFilesAreCountedWithoutBeingRead() {
@@ -115,5 +121,69 @@ class ClientCatalogTest {
         // a, b, c, and d (resume data that may hold metadata); Deluge's one file and the rest are not torrents
         assertEquals(4, ClientCatalog.files(counting).count())
         assertEquals(0, reads)
+    }
+
+    @Test fun rs113QbittorrentKeepsTheTrackersInItsResumeDataAndAPrivateOneStaysOut() {
+        // qBittorrent 4.4+: the .torrent holds « info » alone, the trackers are in the .fastresume
+        val dir = tmp.newFolder("BT_backup")
+        val open = torrent("Ouvert", announce = null)
+        val hidden = torrent("Tracker privé sans drapeau", announce = null)
+        write(dir, "${id(open)}.torrent", open)
+        write(dir, "${id(open)}.fastresume", resumeWith(listOf("udp://tracker.example:1337/announce")))
+        write(dir, "${id(hidden)}.torrent", hidden)
+        write(dir, "${id(hidden)}.fastresume", resumeWith(listOf(keyed)))
+        // and an older one, its « info » inside resume data that also names the private tracker
+        val inside = torrent("Dans la reprise, privé", announce = null)
+        val raw = Bencoding.decodeSpanned(inside).raw("info")!!
+        write(dir, "ancien.fastresume", resumeWith(listOf(keyed), mapOf("info" to Bencoding.Raw(raw))))
+        val tally = DataSetFormats.Tally()
+        val rows = ClientCatalog.rows(DiskImportFolder(dir), tally = tally).toList()
+        assertEquals(listOf(id(open)), rows.map { it.hash })
+        assertEquals(2, tally.privates)
+    }
+
+    @Test fun rs113DelugeKeepsTheTrackersInItsOneFileAndAPrivateOneStaysOut() {
+        val state = tmp.newFolder("state")
+        val open = torrent("Ouvert", announce = null)
+        val hidden = torrent("Privé chez Deluge", announce = null)
+        write(state, "${id(open)}.torrent", open)
+        write(state, "${id(hidden)}.torrent", hidden)
+        write(state, LibtorrentResumeImport.DELUGE_RESUME, Bencoding.encode(mapOf(
+            id(open) to resumeWith(listOf("udp://tracker.example:1337/announce")),
+            id(hidden) to resumeWith(listOf(keyed)),
+        )))
+        val tally = DataSetFormats.Tally()
+        val rows = ClientCatalog.rows(DiskImportFolder(state), tally = tally).toList()
+        assertEquals(listOf(id(open)), rows.map { it.hash })
+        assertEquals(1, tally.privates)
+    }
+
+    @Test fun rs113TrackersAddedKeepTheTorrentsHash() {
+        val t = torrent("Même empreinte", announce = null)
+        val with = ClientCatalog.withTrackers(t, resumeWith(listOf("udp://a.example:1/announce", "udp://b.example:2/announce")))
+        assertEquals(id(t), id(with))
+        val tiers = (Bencoding.decode(with) as Map<*, *>)["announce-list"] as List<*>
+        assertEquals(2, tiers.size)
+    }
+
+    @Test fun rs113DamagedResumeDataIsCountedUnreadable() {
+        val dir = tmp.newFolder("BT_backup")
+        write(dir, "abime.fastresume", "d4:info".toByteArray())
+        val tally = DataSetFormats.Tally()
+        assertEquals(0, ClientCatalog.rows(DiskImportFolder(dir), tally = tally).count())
+        assertEquals(1, tally.unreadable)
+    }
+
+    @Test fun rs113TheListIsNamedAfterTheClientTheFolderComesFrom() {
+        fun folder(vararg files: String) = tmp.newFolder().also { d -> files.forEach { write(d, it, "x".toByteArray()) } }.let(::DiskImportFolder)
+        val chosen = ImportClient.QBITTORRENT
+        assertEquals(ClientCatalog.DELUGE, ClientCatalog.originOf(folder("state/torrents.fastresume", "state/a.torrent"), chosen))
+        assertEquals(ClientCatalog.DELUGE, ClientCatalog.originOf(folder("torrents.fastresume.bak"), chosen))
+        assertEquals(ClientCatalog.UTORRENT, ClientCatalog.originOf(folder("resume.dat", "a.torrent"), chosen))
+        assertEquals(ClientCatalog.QBITTORRENT, ClientCatalog.originOf(folder("BT_backup/a.fastresume"), ImportClient.TRANSMISSION))
+        assertEquals(ClientCatalog.TRANSMISSION, ClientCatalog.originOf(folder("resume/a.resume", "torrents/a.torrent"), chosen))
+        assertEquals(ClientCatalog.LIBTORRENT, ClientCatalog.originOf(folder("a.resume"), ImportClient.LIBTORRENT))
+        // nothing tells: the client chosen, by a name that is the same in every language
+        assertEquals(ClientCatalog.TRANSMISSION, ClientCatalog.originOf(folder("a.torrent"), ImportClient.TRANSMISSION))
     }
 }

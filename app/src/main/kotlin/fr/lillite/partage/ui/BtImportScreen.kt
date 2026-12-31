@@ -98,10 +98,16 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
     var catalogFiles by mutableStateOf(0)
         private set
 
+    /** RS-113: the list the folder becomes, by what it holds (the client chosen when nothing tells). */
+    var catalogOrigin by mutableStateOf(ClientCatalog.QBITTORRENT)
+        private set
+
     /** RS-113: the folder's torrents into the catalogue (the index), under the client's name; nothing downloaded. */
-    fun catalog(vm: MainViewModel, origin: String) {
+    fun catalog(vm: MainViewModel) {
         val source = zip ?: folderPath?.let { DiskImportFolder(File(it)) } ?: return
-        vm.catalogClientFolder(source, origin)
+        // the same folder chosen again after a cut resumes at its file
+        val key = fr.lillite.partage.core.index.ImportResume.keyOf("$catalogOrigin|${folderPath ?: "zip"}", catalogFiles.toLong(), 0L)
+        vm.catalogClientFolder(source, catalogOrigin, key)
     }
 
     fun choose(c: ImportClient) {
@@ -157,6 +163,7 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
         reading = true
         viewModelScope.launch {
             var counted = 0
+            var origin = ClientCatalog.nameOf(c)
             val (read, shown) = withContext(Dispatchers.IO) {
                 val r = runCatching {
                     when (c) {
@@ -168,12 +175,14 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
                 }.getOrElse { ImportScan(emptyList(), listOf(fr.lillite.partage.bittorrent.importer.ImportProblem("", it.message ?: it.javaClass.simpleName))) }
                 // RS-113: what the catalogue would read there (names only: nothing is read yet)
                 counted = runCatching { ClientCatalog.files(source).count() }.getOrDefault(0)
+                origin = runCatching { ClientCatalog.originOf(source, c) }.getOrDefault(origin)
                 r to r.torrents.associate { t -> t.origin to t.name.ifBlank { runCatching { TorrentFiles.inspect(t.torrentBytes).name }.getOrDefault(t.origin) } }
             }
             // a later choice already started its own reading
             if (g == generation) {
                 names = shown
                 catalogFiles = counted
+                catalogOrigin = origin
                 scan = read
                 reading = false
             }
@@ -404,9 +413,8 @@ private fun clientHint(c: ImportClient) = when (c) {
 private fun CatalogChoice(vm: MainViewModel, m: BtImportModel) {
     if (m.catalogFiles == 0) return
     val running by vm.indexImport.collectAsState()
-    val origin = stringResource(clientName(m.client))
-    Text(stringResource(R.string.lf_catalogue_aide), style = MaterialTheme.typography.bodySmall)
-    OutlinedButton({ m.catalog(vm, origin) }, Modifier.testTag("import-catalogue"), enabled = running == null) {
+    Text(stringResource(R.string.lf_catalogue_aide, m.catalogOrigin), style = MaterialTheme.typography.bodySmall)
+    OutlinedButton({ m.catalog(vm) }, Modifier.testTag("import-catalogue"), enabled = running == null) {
         Text(pluralStringResource(R.plurals.lf_catalogue_ajouter, m.catalogFiles, m.catalogFiles))
     }
     running?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
