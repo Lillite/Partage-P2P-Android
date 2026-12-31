@@ -88,4 +88,18 @@ class TitleLanguagesTest {
         val b = Work("Parasite", WorkKind.MOVIE, year = 2019, ids = WorkIds(tmdb = 1), originalLanguage = "ko", sources = setOf("B"))
         assertEquals("ko", WorkMerger.merge(listOf(a, b)).single().originalLanguage)
     }
+
+    @Test
+    fun defaultTitlesFollowTheLanguagesAndTheExactSearch() {
+        val c = listOf(TitleChoice("L'Attaque des Titans", "fr"), TitleChoice("Attack on Titan", "en"), TitleChoice("進撃の巨人", "ja"))
+        // OE-56: exact, the chosen title alone
+        assertEquals(listOf("L'Attaque des Titans"), TitleLanguages.defaultTitles(c, true, 3, emptyList()))
+        // as before when no language is set
+        assertEquals(listOf("L'Attaque des Titans", "Attack on Titan"), TitleLanguages.defaultTitles(c, false, 2, emptyList()))
+        // OE-49: the languages of the setting
+        assertEquals(listOf("Attack on Titan", "進撃の巨人"), TitleLanguages.defaultTitles(c, false, 3, listOf("en", "ja")))
+        // OE-48: none in them, the chosen title alone
+        assertEquals(listOf("L'Attaque des Titans"), TitleLanguages.defaultTitles(c, false, 3, listOf("ko")))
+    }
 }
+

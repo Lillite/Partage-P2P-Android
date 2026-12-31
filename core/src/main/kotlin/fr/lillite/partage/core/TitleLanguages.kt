@@ -92,4 +92,17 @@ object TitleLanguages {
     /** True when [key] is one of [wanted] (a language picks both of its scripts: « zh » takes « zh-hant »). */
     fun matches(key: String, wanted: Collection<String>): Boolean =
         key in wanted || (key.startsWith("zh-") && "zh" in wanted)
+
+    /**
+     * The titles ticked when the user has not touched them: the chosen one (first) alone for an exact
+     * search (OE-56); otherwise up to [max] of the languages [wanted] (OE-49), the chosen one alone when
+     * none is in them (OE-48), or the first [max] when [wanted] is empty (as before).
+     */
+    fun defaultTitles(choices: List<TitleChoice>, exact: Boolean, max: Int, wanted: List<String>): List<String> {
+        if (choices.isEmpty()) return emptyList()
+        if (exact) return listOf(choices.first().text)
+        if (wanted.isEmpty()) return choices.take(max).map { it.text }
+        return choices.filter { matches(it.lang, wanted) }.take(max).map { it.text }.ifEmpty { listOf(choices.first().text) }
+    }
 }
+

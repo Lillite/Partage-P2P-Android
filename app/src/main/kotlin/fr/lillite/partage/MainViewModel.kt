@@ -1567,15 +1567,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * (OE-59); otherwise those of the languages of the setting (OE-49), the chosen one alone when none
      * is in them (OE-48), or the first ones of the setting when it names no language (as before).
      */
-    fun defaultTitles(choices: List<fr.lillite.partage.core.TitleChoice>, exact: Boolean): List<String> {
-        if (choices.isEmpty()) return emptyList()
-        if (exact) return listOf(choices.first().text)
-        val n = settings.value.workTitles.coerceIn(1, MAX_WORK_TITLES)
-        val wanted = settings.value.workLanguages
-        if (wanted.isEmpty()) return choices.take(n).map { it.text }
-        return choices.filter { fr.lillite.partage.core.TitleLanguages.matches(it.lang, wanted) }.take(n).map { it.text }
-            .ifEmpty { listOf(choices.first().text) }
-    }
+    fun defaultTitles(choices: List<fr.lillite.partage.core.TitleChoice>, exact: Boolean): List<String> =
+        fr.lillite.partage.core.TitleLanguages.defaultTitles(
+            choices, exact, settings.value.workTitles.coerceIn(1, MAX_WORK_TITLES), settings.value.workLanguages,
+        )
 
     /** OE-49: the languages ticked by default on a work's card, in order (empty: every language). */
     fun setWorkLanguages(keys: List<String>) = app.prefs.update { it.copy(workLanguages = keys.distinct()) }
