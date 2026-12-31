@@ -252,11 +252,18 @@ abstract class Community(
     }
 }
 
-/** LH-2: py-ipv8 3.2's bootstrap servers (configuration.py), by address and by name. */
+/**
+ * LH-2: py-ipv8 3.2's bootstrap servers (configuration.py), by address and by name. The seven
+ * 131.180.27.x addresses of that file were added on 31 Dec. 2026: all thirteen answered an
+ * introduction request from a GitHub machine that day.
+ */
 object Bootstrap {
     val ADDRESSES = listOf(
         "130.161.119.206" to 6421, "130.161.119.206" to 6422, "130.161.119.215" to 6525,
         "130.161.119.215" to 6526, "130.161.119.201" to 6527, "130.161.119.201" to 6528,
+        "131.180.27.155" to 6423, "131.180.27.156" to 6424, "131.180.27.161" to 6427,
+        "131.180.27.161" to 6521, "131.180.27.161" to 6522, "131.180.27.162" to 6523,
+        "131.180.27.162" to 6524,
     )
     val NAMES = listOf(
         "dispersy1.tribler.org" to 6421, "dispersy1.st.tudelft.nl" to 6421, "dispersy2.tribler.org" to 6422,
