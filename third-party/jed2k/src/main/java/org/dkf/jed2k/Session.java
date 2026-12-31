@@ -264,6 +264,14 @@ public class Session extends Thread {
                         }
                         // firewalled source reachable over UDP: OP_DIRECTCALLBACKREQ to its Kad port
                         if (sourceType == 6 && ip != 0 && sourceUPort != 0 && dht != null) {
+                            if (ext != null) {
+                                try {
+                                    // TM-10: nobody can connect to us either: a meeting over UDP instead
+                                    if (ext.onDirectKadSource(transfer, new Hash(target), ip, sourceUPort, cryptOptions)) continue;
+                                } catch (RuntimeException e) {
+                                    log.warn("[session] extension on direct kad source {}", e.toString());
+                                }
+                            }
                             {
                                 if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
                                 session.hashCallbacks.put(new Hash(target), transfer.getHash());
@@ -1444,6 +1452,32 @@ public class Session extends Thread {
         return false;
     }
 
+    /**
+     * TM-1: the same when nobody can connect to us either: the server introduces the two of us (hole
+     * punch), whether we are logged in there or not. Session thread.
+     */
+    public boolean requestUploadPunch(Endpoint server, int lowId) {
+        final ServerNatTHook natt = serverNatT;
+        if (natt == null || server == null || server.getIP() == 0 || !Utils.isLowId(lowId) || lowId == 0) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHandshakeCompleted()) {
+                return sc.getClientId() != 0 && Utils.isLowId(sc.getClientId()) && natt.lowToLowUpload(sc, lowId);
+            }
+        }
+        return natt.foreignLowId(server, lowId, null);
+    }
+
+    /** TM-1: the client [user] will connect to us, and we want [file] from it. Any thread. */
+    public void expectCallback(final Hash user, final Hash file) {
+        commands.add(() -> {
+            if (hashCallbacks.size() >= 500) hashCallbacks.clear();
+            hashCallbacks.put(user, file);
+        });
+    }
+
     /** LowID to LowID NAT traversal through servers that coordinate it; null: off. */
     public volatile ServerNatTHook serverNatT = null;
     /** eMule Qt's IPv6 extension on the server link; null: off. */
@@ -1485,7 +1519,9 @@ public class Session extends Thread {
                 return sc.lowToLow(lowId, h);
             }
         }
-        return false;
+        // TM-1: on another server, which may introduce us all the same
+        final ServerNatTHook natt = serverNatT;
+        return natt != null && natt.foreignLowId(server, lowId, h);
     }
 
     /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */

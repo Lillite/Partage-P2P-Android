@@ -26,6 +26,10 @@ public class FirewallCheck {
     /** No node could be asked (network just changed, table empty): try again soon. */
     public static final long RECHECK_EMPTY_MS = 30_000;
     public static final int NODES = 4;
+    /** AE-1: nodes that wrote to us first, within [PROOF_MS], and the wait before counting them. */
+    public static final int PROOFS = 4;
+    public static final long PROOF_MS = 2 * 3600_000;
+    public static final long SETTLE_MS = 5 * 60_000;
 
     private final Map<Integer, Long> asked = new HashMap<>();
     private final Set<Integer> acks = new HashSet<>();
@@ -41,6 +45,12 @@ public class FirewallCheck {
         protected boolean removeEldestEntry(Map.Entry<Integer, Boolean> e) { return size() > 20_000; }
     };
     private final Set<Integer> unsolicited = new HashSet<>();
+
+    /** AE-1: the same, but only from [SETTLE_MS] after the start or a new network, with the time. */
+    private final Map<Integer, Long> settled = new HashMap<>();
+    /** AE-1: our UDP port as each node sees it (KADEMLIA2_PONG), latest last. */
+    private final LinkedHashMap<Integer, Integer> portSeen = new LinkedHashMap<>();
+    private long since = Time.currentTime();
 
     private Boolean forced = null;
 
@@ -128,6 +138,9 @@ public class FirewallCheck {
     public void networkChanged() {
         tcpFirewalled = forced;
         unsolicited.clear();
+        settled.clear();
+        portSeen.clear();
+        since = Time.currentTime();
         // a check under way asked the old network's nodes: the next one starts afresh
         started = 0;
         finished = 0;
@@ -137,7 +150,41 @@ public class FirewallCheck {
 
     /** A request (not a response) came from this address. */
     public void request(int ip) {
-        if (!contacted.containsKey(ip) && unsolicited.size() < 64) unsolicited.add(ip);
+        if (contacted.containsKey(ip)) return;
+        if (unsolicited.size() < 64) unsolicited.add(ip);
+        long now = Time.currentTime();
+        if (now - since < SETTLE_MS) return;
+        if (settled.size() >= 256) settled.values().removeIf(t -> now - t > PROOF_MS);
+        if (settled.size() < 256) settled.put(ip, now);
+    }
+
+    /**
+     * AE-1: sure enough to tell everybody to write to our UDP port. Stricter than {@link #isUdpOpen}:
+     * just after a start, nodes written to before it still pass a NAT that is closed to the others.
+     */
+    public boolean isUdpProven() {
+        long now = Time.currentTime();
+        int n = 0;
+        for (long t : settled.values()) if (now - t <= PROOF_MS && ++n >= PROOFS) return true;
+        return false;
+    }
+
+    /** KADEMLIA2_PONG: a node says which UDP port of ours it sees. */
+    public void portSeen(int ip, int port) {
+        if (port <= 0 || port > 65535) return;
+        portSeen.remove(ip);
+        portSeen.put(ip, port);
+        if (portSeen.size() > 9) portSeen.remove(portSeen.keySet().iterator().next());
+    }
+
+    /** The UDP port most of the last nodes see (3 at least), 0 when unknown or different for each (symmetric NAT). */
+    public int externalUdpPort() {
+        Map<Integer, Integer> votes = new HashMap<>();
+        for (int p : portSeen.values()) votes.merge(p, 1, Integer::sum);
+        for (Map.Entry<Integer, Integer> e : votes.entrySet()) {
+            if (e.getValue() >= 3 && e.getValue() * 2 > portSeen.size()) return e.getKey();
+        }
+        return 0;
     }
 
     /** null while unknown. */

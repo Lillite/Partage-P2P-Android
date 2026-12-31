@@ -61,10 +61,12 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
 import fr.lillite.partage.core.DiagnosticFile.Preset
+import fr.lillite.partage.core.DiagnosticPeriod.Kind
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.diag.BugReport
 import fr.lillite.partage.diag.DiagnosticExport
 import fr.lillite.partage.diag.DiagnosticJob
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,10 +106,20 @@ data class CrashRow(val file: File, val title: String, val summary: String)
  * Plantages set them (« Signaler un bug », « Signaler ce plantage ») and the part « Créer le
  * fichier » shows them.
  */
-class ComposerState(parts: Set<Part>, clean: Boolean, gzip: Boolean, crash: File? = null) {
+@Suppress("LongParameterList") // the choices of the page, one by one
+class ComposerState(
+    parts: Set<Part>,
+    clean: Boolean,
+    gzip: Boolean,
+    crash: File? = null,
+    span: DiagnosticExport.Span = DiagnosticExport.Span(),
+    split: Long = DiagnosticFile.SPLIT_DEFAULT,
+) {
     var parts by mutableStateOf(parts)
     var clean by mutableStateOf(clean)
     var gzip by mutableStateOf(gzip)
+    var span by mutableStateOf(span)
+    var split by mutableStateOf(split)
     var description by mutableStateOf("")
 
     /** null = every crash report (the last 10). */
@@ -117,14 +129,30 @@ class ComposerState(parts: Set<Part>, clean: Boolean, gzip: Boolean, crash: File
     var message by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
 
+    /** Takes a preset; a bug report covers the last 24 hours, « Tout » the whole journal (JD-41). */
+    fun preset(p: Preset) {
+        parts = p.parts
+        span = spanFor(p)
+        ready = null
+    }
+
+    fun spanFor(p: Preset): DiagnosticExport.Span = when (p) {
+        Preset.BUG -> DiagnosticExport.Span(Kind.DAY)
+        Preset.ALL -> DiagnosticExport.Span()
+        else -> span
+    }
+
     companion object {
         /** The choices and the text typed survive a rotation (the file itself is prepared again). */
         val Saver = listSaver<ComposerState, Any>(
-            save = { listOf(it.parts.joinToString(",") { p -> p.id }, it.clean, it.gzip, it.description, it.crash?.path ?: "") },
+            save = { listOf(it.parts.joinToString(",") { p -> p.id }, it.clean, it.gzip, it.description, it.crash?.path ?: "", it.span.kind.id, it.span.from, it.span.to, it.split) },
             restore = { v ->
                 ComposerState(
                     Part.parse((v[0] as String).split(',').filter { it.isNotEmpty() }), v[1] as Boolean, v[2] as Boolean,
                     (v[4] as String).takeIf { it.isNotEmpty() }?.let(::File),
+                    // a state kept by an older version has no period
+                    DiagnosticExport.Span(Kind.entries.firstOrNull { it.id == v.getOrNull(5) } ?: Kind.ALL, v.getOrNull(6) as? Long ?: 0, v.getOrNull(7) as? Long ?: 0),
+                    v.getOrNull(8) as? Long ?: DiagnosticFile.SPLIT_DEFAULT,
                 ).also { it.description = v[3] as String }
             },
         )
@@ -140,8 +168,11 @@ class ComposerState(parts: Set<Part>, clean: Boolean, gzip: Boolean, crash: File
 fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
     val settings by vm.settings.collectAsState()
     val state = rememberSaveable(saver = ComposerState.Saver) {
-        ComposerState(DiagnosticFile.Part.parse(settings.diagnosticParts), settings.diagnosticClean, settings.diagnosticGzip).also {
-            if (start == "bug") it.parts = Preset.BUG.parts
+        ComposerState(
+            DiagnosticFile.Part.parse(settings.diagnosticParts), settings.diagnosticClean, settings.diagnosticGzip,
+            span = DiagnosticExport.Span(Kind.remembered(settings.diagnosticPeriod)), split = DiagnosticFile.splitOf(settings.diagnosticSplit),
+        ).also {
+            if (start == "bug") it.preset(Preset.BUG)
         }
     }
     var open by rememberSaveable { mutableStateOf(HubPart.entries.map { it.name }.toSet()) }
@@ -174,6 +205,9 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
         return 0
     }
     fun go(p: HubPart) { open = open + p.name; scope.launch { list.animateScrollToItem(indexOf(p)) } }
+
+    /** While a file is being made its choices are kept: a report asked from below is not taken, and the page says so. */
+    fun free(): Boolean = !DiagnosticJob.state.value.running.also { if (it) state.message = appText(R.string.diag_periode_fichier_en_cours) }
     // once the crash reports are read: their number moves the parts below them
     LaunchedEffect(crashes != null) { if (crashes != null) hubFocus(start).takeIf { it != HubPart.CREATE }?.let { go(it) } }
 
@@ -190,13 +224,13 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
 
             hubHeader(HubPart.CRASHES, open) { open = it }
             if (HubPart.CRASHES.name in open) crashItems(vm, crashes, { reload++ }) { row ->
-                state.parts = Preset.BUG.parts; state.crash = row.file; state.ready = null
+                if (free()) { state.preset(Preset.BUG); state.crash = row.file }
                 go(HubPart.CREATE)
             }
 
             hubHeader(HubPart.HEALTH, open) { open = it }
             if (HubPart.HEALTH.name in open) healthContent(anomalies) {
-                state.parts = Preset.BUG.parts; state.crash = null; state.ready = null
+                if (free()) { state.preset(Preset.BUG); state.crash = null }
                 go(HubPart.CREATE)
             }
             // LC-18: write speed of the download folders (BitTorrent, incomplete folder)
@@ -211,7 +245,7 @@ fun DiagnosticHubScreen(vm: MainViewModel, start: String) {
 
             hubHeader(HubPart.JOURNAL, open) { open = it }
             if (HubPart.JOURNAL.name in open) journalItems(vm, lines, filtered, { filtered = it }, { detail = it }, { lines = emptyList() }) {
-                state.parts = Preset.ALL.parts; state.ready = null
+                if (free()) state.preset(Preset.ALL)
                 go(HubPart.CREATE)
             }
         }
@@ -245,10 +279,12 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     val bug = remember { vm.bugReport() }
     var openPart by remember { mutableIntStateOf(-1) }
 
-    fun choice() = DiagnosticExport.Choice(s.parts, s.clean, s.gzip, s.description, s.crash)
-    fun choose(parts: Set<Part> = s.parts, clean: Boolean = s.clean, gzip: Boolean = s.gzip) {
-        s.parts = parts; s.clean = clean; s.gzip = gzip; s.ready = null; s.saved = null
-        if (!fromCrashOffer) vm.updateUiOnly { it.copy(diagnosticParts = parts.sortedBy { p -> p.ordinal }.mapTo(LinkedHashSet()) { p -> p.id }, diagnosticClean = clean, diagnosticGzip = gzip) }
+    fun choice() = DiagnosticExport.Choice(s.parts, s.clean, s.gzip, s.description, s.crash, s.span, s.split)
+    fun choose(parts: Set<Part> = s.parts, clean: Boolean = s.clean, gzip: Boolean = s.gzip, span: DiagnosticExport.Span = s.span, split: Long = s.split) {
+        s.parts = parts; s.clean = clean; s.gzip = gzip; s.span = span; s.split = split; s.ready = null; s.saved = null
+        if (!fromCrashOffer) vm.updateUiOnly { it.copy(diagnosticParts = parts.sortedBy { p -> p.ordinal }.mapTo(LinkedHashSet()) { p -> p.id },
+            diagnosticClean = clean, diagnosticGzip = gzip, diagnosticPeriod = Kind.remembered(span.kind.id).id, diagnosticSplit = split,
+        ) }
     }
     // JD-33: the file is made by the app, not by this page: leaving it or turning the phone does
     // not stop it, and the page takes the file back when it is ready for the choice shown
@@ -264,11 +300,13 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             s.gzip = c.gzip
             s.description = c.description
             s.crash = c.crash
+            s.span = c.span
+            s.split = c.split
         }
     }
     LaunchedEffect(job.running, job.ready, job.error) {
         if (job.running || job.choice == null) return@LaunchedEffect
-        job.ready?.let { r -> if (r.file.isFile) s.ready = r }
+        job.ready?.let { r -> if (r.files.all { it.isFile }) s.ready = r }
         job.error?.let { e -> if (e !is java.util.concurrent.CancellationException) s.message = appText(R.string.diag_diagnostichub_fichier_impossible_creer, e.message ?: e.javaClass.simpleName) }
         DiagnosticJob.taken(job.choice)
     }
@@ -279,7 +317,12 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     }
     fun handled() { if (fromCrashOffer) vm.crashes.reportHandled() }
     fun saved(r: Result<DiagnosticExport.Saved>) {
-        r.onSuccess { s.saved = it; s.message = appText(R.string.diag_diagnostichub_enregistre, it.where); handled() }
+        r.onSuccess {
+            val n = it.uris.size
+            s.saved = it
+            s.message = if (n == 1) appText(R.string.diag_diagnostichub_enregistre, it.where) else appPlural(R.plurals.diag_morceaux_enregistres, n, n, it.where)
+            handled()
+        }
             .onFailure { s.message = appText(R.string.diag_diagnostichub_enregistrement_impossible, it.message ?: it.javaClass.simpleName) }
     }
     val pickPlain = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -287,6 +330,10 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
     }
     val pickGz = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
         val r = s.ready; if (uri != null && r != null) scope.launch { saved(runCatching { withContext(Dispatchers.IO) { export.saveTo(r, uri) } }) }
+    }
+    // JD-46: several pieces go to a folder, picked the same way
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val r = s.ready; if (uri != null && r != null) scope.launch { saved(runCatching { withContext(Dispatchers.IO) { export.saveToFolder(r, uri) } }) }
     }
     var pendingPublic by remember { mutableStateOf<Pair<Boolean, List<BugReport.Part>>?>(null) }
     fun askPublic(relay: Boolean) {
@@ -316,8 +363,19 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
         }
     }
-    fun pick(r: DiagnosticExport.Ready) = runCatching { if (r.gzip) pickGz.launch(r.name) else pickPlain.launch(r.name) }
+    fun pick(r: DiagnosticExport.Ready) = runCatching { if (r.files.size > 1) pickFolder.launch(null) else if (r.gzip) pickGz.launch(r.name) else pickPlain.launch(r.name) }
         .onFailure { s.message = appText(R.string.diag_diagnostichub_selecteur_fichiers_android) }
+
+    /** The file, all its pieces or the one chosen, through the share menu (JD-18, JD-46). */
+    suspend fun shareOut(r: DiagnosticExport.Ready, files: List<File>) {
+        runCatching { withContext(Dispatchers.IO) { export.outgoing(r) } }
+            .onSuccess {
+                runCatching { DiagnosticExport.shareUris(ctx, files.map { DiagnosticExport.uriOf(ctx, it) }, r.mime, appText(R.string.diag_diagnostichub_partage_titre)) }
+                Journal.action("diagnostic partagé")
+                handled()
+            }
+            .onFailure { s.message = appText(R.string.diag_diagnostichub_partage_impossible, it.message) }
+    }
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("composer")) {
         Text(
@@ -326,7 +384,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         )
         FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val current = Preset.of(s.parts)
-            Preset.entries.forEach { p -> FilterChip(current == p, { choose(parts = p.parts) }, { Text(p.label) }, enabled = !preparing) }
+            Preset.entries.forEach { p -> FilterChip(current == p, { choose(parts = p.parts, span = s.spanFor(p)) }, { Text(p.label) }, enabled = !preparing) }
         }
         Part.entries.forEach { p ->
             Row(
@@ -353,6 +411,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 crashes.forEach { c -> FilterChip(s.crash == c.file, { pickCrash(c.file) }, { Text(c.title) }, enabled = !preparing) }
             }
         }
+        PeriodRow(s.span, enabled = !preparing) { choose(span = it) }
         if (fromCrashOffer && s.crash != null) Text(appText(R.string.diag_diagnostichub_rapport_dernier_plantage), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth().toggleable(s.clean, enabled = !preparing, role = Role.Switch, onValueChange = { choose(clean = it) }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -372,11 +431,12 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             }
             Switch(s.gzip, null, enabled = !preparing)
         }
+        SplitRow(s.split, enabled = !preparing) { choose(split = it) }
 
         val r = s.ready
         if (r == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ prepare() }, enabled = !s.busy && !preparing && s.parts.isNotEmpty()) {
+                Button({ prepare() }, enabled = !s.busy && !preparing && s.parts.isNotEmpty() && s.span.valid()) {
                     Text(if (preparing) appText(R.string.diag_diagnostichub_preparation) else appText(R.string.diag_diagnostichub_preparer_fichier))
                 }
                 if (s.parts.isEmpty()) Text(appText(R.string.diag_diagnostichub_coche_moins_partie), Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
@@ -386,6 +446,11 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
             Text(appText(R.string.diag_diagnostichub_fichier_pret_touche, r.name, size(r.result.bytes), if (r.gzip) appText(R.string.diag_diagnostichub_avant_compression) else ""),
                 Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium,
             )
+            if (r.empty) EmptyPeriod {
+                choose(span = DiagnosticExport.Span())
+                prepare()
+            }
+            if (r.files.size > 1) PiecesList(r) { f -> scope.launch { shareOut(r, listOf(f)) } }
             r.result.parts.forEachIndexed { i, w ->
                 Row(Modifier.fillMaxWidth().clickable { openPart = if (openPart == i) -1 else i }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(true, { choose(parts = s.parts - w.part)
@@ -409,11 +474,7 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
                 }, enabled = !s.busy) { Text(appText(R.string.diag_diagnostichub_enregistrer_telechargements)) }
                 OutlinedButton({ pick(r) }, enabled = !s.busy) { Text(appText(R.string.diag_diagnostichub_choisir_enregistrer)) }
                 OutlinedButton({
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { export.outgoing(r) } }
-                            .onSuccess { f -> runCatching { DiagnosticExport.share(ctx, f, r.mime, appText(R.string.diag_diagnostichub_partage_titre)) }; Journal.action("diagnostic partagé"); handled() }
-                            .onFailure { s.message = appText(R.string.diag_diagnostichub_partage_impossible, it.message) }
-                    }
+                    scope.launch { shareOut(r, r.files) }
                 }, enabled = !s.busy) { Text(appText(R.string.diag_diagnostichub_partager)) }
                 val publicOk = s.parts.any { it in DiagnosticFile.PUBLIC_PARTS }
                 // JD-19: what goes public is shown exactly, before anything leaves (JR-52)
@@ -430,8 +491,13 @@ fun DiagnosticComposer(vm: MainViewModel, s: ComposerState, crashes: List<CrashR
         s.message?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary) }
         s.saved?.let { sv ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton({ runCatching { DiagnosticExport.open(ctx, sv.uri, s.ready?.mime ?: "text/plain") }.onFailure { s.message = appText(R.string.diag_diagnostichub_aucune_appli_ouvrir) } }) { Text(appText(R.string.diag_diagnostichub_ouvrir)) }
-                TextButton({ runCatching { DiagnosticExport.shareUri(ctx, sv.uri, s.ready?.mime ?: "text/plain") } }) { Text(appText(R.string.diag_diagnostichub_partager_fichier)) }
+                // several pieces: each one opens from the list above
+                if (sv.uris.size == 1) TextButton({
+                    runCatching { DiagnosticExport.open(ctx, sv.uri, s.ready?.mime ?: "text/plain") }.onFailure { s.message = appText(R.string.diag_diagnostichub_aucune_appli_ouvrir) }
+                }) { Text(appText(R.string.diag_diagnostichub_ouvrir)) }
+                TextButton({ runCatching { DiagnosticExport.shareUris(ctx, sv.uris, s.ready?.mime ?: "text/plain", appText(R.string.diag_diagnostichub_partage_titre)) } }) {
+                    Text(if (sv.uris.size == 1) appText(R.string.diag_diagnostichub_partager_fichier) else appText(R.string.diag_morceaux_partager_tous))
+                }
             }
         }
     }
@@ -460,7 +526,7 @@ private fun PreparingProgress(job: DiagnosticJob.State) {
     }
 }
 
-private fun size(b: Long) = if (b < 1024 * 1024) appText(R.string.diag_diagnostichub_kio, b / 1024 + 1) else appText(R.string.diag_diagnostichub_mio, "%.1f".format(b / 1048576.0))
+internal fun size(b: Long) = if (b < 1024 * 1024) appText(R.string.diag_diagnostichub_kio, b / 1024 + 1) else appText(R.string.diag_diagnostichub_mio, "%.1f".format(b / 1048576.0))
 
 /** « Journal en direct » (JD-25): detailed log, filters, detail of a line, clearing. */
 @Suppress("LongParameterList") // the page's state and its callbacks, like a Composable's
@@ -561,7 +627,7 @@ private fun PublicPreviewDialog(bug: BugReport, parts: List<BugReport.Part>, rel
 @Composable
 fun DiagnosticDialog(vm: MainViewModel, crash: File?, close: () -> Unit) {
     val settings by vm.settings.collectAsState()
-    val state = remember { ComposerState(Preset.BUG.parts, clean = true, gzip = settings.diagnosticGzip, crash = crash) }
+    val state = remember { ComposerState(Preset.BUG.parts, clean = true, gzip = settings.diagnosticGzip, crash = crash, span = DiagnosticExport.Span(Kind.DAY), split = DiagnosticFile.splitOf(settings.diagnosticSplit)) }
     var crashes by remember { mutableStateOf<List<CrashRow>>(emptyList()) }
     LaunchedEffect(Unit) { crashes = withContext(Dispatchers.IO) { crashRows(vm) }; Journal.action("signaler un bug" + if (crash != null) " (après un plantage)" else "") }
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {

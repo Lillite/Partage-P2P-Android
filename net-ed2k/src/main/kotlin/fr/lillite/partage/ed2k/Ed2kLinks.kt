@@ -239,10 +239,25 @@ class Ed2kLinks(
         session()?.addPeer(file, Endpoint.fromInet(at), PEER_DHT, userHash.getValue(), 0)
     }
 
+    /**
+     * TM-1, TM-10: a uTP stream to a client met through a server or straight over UDP: a source of
+     * [file], or (null) a client that downloads from us. [userHash] null: its hello says who it is.
+     */
+    fun bridgeMet(stream: PeerStream, userHash: Hash?, file: Hash?, server: Boolean) {
+        val at = bridge.outgoing(stream.kind, stream.remote, userHash?.toString()?.lowercase(), stream, open = { null }) ?: return
+        val s = session() ?: return
+        val to = Endpoint.fromInet(at)
+        if (file != null) {
+            s.addPeer(file, to, if (server) PEER_SERVER else PEER_DHT, userHash?.getValue(), 0)
+        } else {
+            s.post { s.connectForUpload(to, null) }
+        }
+    }
+
     /** A uTP stream from an eMuleAI that asked through our buddy: to jed2k's listening port. */
-    fun bridgeIncoming(stream: PeerStream, userHash: Hash, overKad: Boolean = false) {
+    fun bridgeIncoming(stream: PeerStream, userHash: Hash?, overKad: Boolean = false) {
         if ((!allowed && !overKad) || blocked(InetAddress.getByName(stream.remote.substringBeforeLast(':')))) { stream.close(); return }
-        bridge.incoming(stream, jed2kAddress(), userHash.toString().lowercase())
+        bridge.incoming(stream, jed2kAddress(), userHash?.toString()?.lowercase())
     }
 
     /** Our IPv6 that other clients can dial (we listen there), or null. */

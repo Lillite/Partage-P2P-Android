@@ -1369,17 +1369,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             val nat = natKind()
             Journal.i("Réseaux", "Type de NAT : $nat")
             val emule = ed2k.state.value
-            val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
-            val i2p = i2pRouterState()?.status
-            val i2pFresh = android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS
             var block: fr.lillite.partage.ed2k.PortBlock? = null
-            fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, { d ->
-                when (d.owner) {
-                    "eMule" -> fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
-                    "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(d, i2p, i2pFresh)
-                    else -> fr.lillite.partage.core.net.PortChecks.Signals()
-                }
-            }) { port ->
+            fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, ::portSignals) { port ->
                 val (ip, open, detail) = fr.lillite.partage.ed2k.PortTest.tcp(port)
                 // CX-55: the cause of a closed port of eMule (CGNAT, VPN, double NAT…), read once
                 if (open == false && block == null && port == (emule.externalTcpPort ?: emule.ports.tcp)) {
@@ -1390,6 +1381,44 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 r.forEach { Journal.i("Réseaux", "Test des ports : " + it.line().text()) }
                 if (gen == inboundGen) _portReport.value = PortReport(r, block, System.currentTimeMillis(), gen, nat)
             }
+        }
+    }
+
+    /** What each network says of one of its ports right now. */
+    private fun portSignals(d: fr.lillite.partage.core.net.PortDecl): fr.lillite.partage.core.net.PortChecks.Signals = when (d.owner) {
+        "eMule" -> {
+            val emule = ed2k.state.value
+            val kad = if (emule.kad == null) null else fr.lillite.partage.networks.PortSignals.Kad(ed2k.kadTcpFirewalled, ed2k.kadUdpOpen)
+            fr.lillite.partage.networks.PortSignals.emule(d, emule, kad)
+        }
+        "I2P" -> fr.lillite.partage.networks.PortSignals.i2p(
+            d, i2pRouterState()?.status, android.os.SystemClock.elapsedRealtime() - networkChangedAt >= I2P_RETEST_MS,
+        )
+        else -> fr.lillite.partage.core.net.PortChecks.Signals()
+    }
+
+    /**
+     * BD-8, VT-R1: each network reachable or not and why, from what is known now and the last port
+     * test on this network. Asks nobody: neither the box nor the test service.
+     */
+    fun reachability(): List<fr.lillite.partage.core.net.NetworkReach> {
+        if (!started) return emptyList()
+        val report = currentPortReport()
+        val live = fr.lillite.partage.core.net.PortChecks.check(checkedPorts(), inbound, ::portSignals) { null }
+        val s = prefs.settings.value
+        val v6Wanted = s.ipv6Firewall && onBoxNetwork && defaultNetworkAddresses().any { it is java.net.Inet6Address && !it.isLinkLocalAddress && !it.isSiteLocalAddress }
+        val context = fr.lillite.partage.core.net.NetworkReaches.Context(
+            vpn = vpnUp(), mobile = link == Link.MOBILE, boxAddress = ed2k.state.value.externalAddress,
+            ipv6Opened = !v6Wanted || ipv6Firewall.openPorts.isNotEmpty(), tested = report?.block?.let(fr.lillite.partage.networks.PortSignals::cause),
+            // eMule asks the box itself: the port list does not know what it answered
+            opens = { it != "eMule" || s.emule.portMapping },
+            refused = { it == "eMule" && ed2k.state.value.portStatus == fr.lillite.partage.ed2k.PortStatus.CLOSED },
+        )
+        return fr.lillite.partage.core.net.NetworkReaches.of(live, report?.checks.orEmpty(), context) { owner ->
+            if (owner != "eMule") return@of null
+            val j = ed2k.joins().values
+            val tried = j.sumOf { it.asked + it.received }
+            if (tried == 0) null else fr.lillite.partage.core.i18n.Msg("reach.figures.emule", j.sumOf { it.joined }, tried)
         }
     }
 

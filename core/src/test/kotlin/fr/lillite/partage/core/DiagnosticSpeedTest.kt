@@ -67,4 +67,73 @@ class DiagnosticSpeedTest {
             assertFalse(l, Regex("""Secret \d+|Torrent \d+ Saison|\d+\.\d+\.\d+\.\d+:\d{2,5}|tracker\.example7\.org""").containsMatchIn(l.replace("0.0.0.0:0", "")))
         }
     }
+
+    /** Sept jours de journal : un fichier par demi-journée, écrits il y a [jours] à zéro jour. */
+    private fun semaine(maintenant: Long): List<java.io.File> {
+        val dossier = java.nio.file.Files.createTempDirectory("journal-semaine").toFile().apply { deleteOnExit() }
+        return List(14) { d ->
+            val fin = maintenant - (13 - d) * 12 * 3_600_000L
+            val lignes = 3_000
+            val f = java.io.File(dossier, "journal-$d.log")
+            f.bufferedWriter().use { w ->
+                journal(lignes).forEachIndexed { i, l ->
+                    val t = fin - (lignes - 1 - i) * 12 * 3_600_000L / lignes
+                    w.write(l.replaceFirst(Regex(""","t":\d+"""), ""","t":$t""") + "\n")
+                }
+            }
+            f.setLastModified(fin)
+            f.deleteOnExit()
+            f
+        }
+    }
+
+    private fun exporte(fichiers: List<java.io.File>, periode: DiagnosticPeriod, limite: Long, lus: (Long) -> Unit = {}): Pair<Long, Long> {
+        val cleaner = ReportScrubber(names)
+        val mask = PrivateMask(listOf("tracker.example7.org"))
+        val filtre = { l: String -> mask.mask(l.removePrefix(JournalExport.CLEANED)) }
+        var evenements = 0L
+        val debut = System.nanoTime()
+        val section = DiagnosticFile.Section(DiagnosticFile.Part.JOURNAL, filtered = true) { w ->
+            evenements = JournalExport(periode, cleaner, filtre, progress = { _, total -> lus(total) }, threads = 1).write(fichiers, w)
+        }
+        DiagnosticFile.writePieces(limite, true, { "h" }, listOf(section), setOf(DiagnosticFile.Part.JOURNAL), { it }) { java.io.OutputStream.nullOutputStream() }
+        return evenements to (System.nanoTime() - debut) / 1_000
+    }
+
+    /** JD-38 : « Dernière heure » n'ouvre pas les fichiers d'avant, et l'avancement ne compte que ceux qu'il lit. */
+    @Test fun lastHourSkipsOldFiles() {
+        val maintenant = 1_797_000_000_000L
+        val fichiers = semaine(maintenant)
+        // un vieux fichier illisible ferait échouer la lecture s'il était ouvert
+        val vieux = java.io.File(fichiers[0].parentFile, "journal-abime.log.gz").apply {
+            writeText("pas un gzip")
+            setLastModified(maintenant - 5 * 24 * 3_600_000L)
+            deleteOnExit()
+        }
+        var total = -1L
+        val (evenements, _) = exporte(fichiers + vieux, DiagnosticPeriod.of(DiagnosticPeriod.Kind.HOUR, maintenant, 0), 0) { total = it }
+        assertEquals("un douzième du dernier fichier, bords compris", 251L, evenements)
+        assertEquals(fichiers.last().length(), total)
+    }
+
+    /**
+     * JD-47 : la dernière heure sort au moins dix fois plus vite que sept jours, et le découpage ne coûte
+     * presque rien. L'objectif du cahier est 5 % ; le test laisse 25 % pour une machine chargée et
+     * affiche la mesure exacte.
+     */
+    @Test fun periodAndSplitKeepSpeed() {
+        val maintenant = 1_797_000_000_000L
+        val fichiers = semaine(maintenant)
+        exporte(fichiers, DiagnosticPeriod.ALL, 0) // mise en route
+        val entier = ArrayList<Long>()
+        val coupe = ArrayList<Long>()
+        repeat(4) {
+            entier += exporte(fichiers, DiagnosticPeriod.ALL, 0).second
+            coupe += exporte(fichiers, DiagnosticPeriod.ALL, 300_000).second
+        }
+        val heure = List(3) { exporte(fichiers, DiagnosticPeriod.of(DiagnosticPeriod.Kind.HOUR, maintenant, 0), 0).second }.min()
+        println("Mesure JD-47 : intégralité ${entier.min() / 1000} ms, découpée ${coupe.min() / 1000} ms (${(coupe.min() - entier.min()) * 100 / entier.min()} %), dernière heure ${heure / 1000} ms")
+        assertTrue("découpage trop lent : ${coupe.min()} contre ${entier.min()} µs", coupe.min() < entier.min() * 125 / 100)
+        assertTrue("dernière heure trop lente : $heure contre ${entier.min()} µs", heure * 10 <= entier.min())
+    }
 }
