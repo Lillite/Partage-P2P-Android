@@ -407,8 +407,6 @@ class Ed2kEngine(
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
-
-    @Volatile private var startedAt = 0L
     private val survival by lazy { SourceSurvival(File(dataDir, "sources-suivi")) }
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     private val kadFile = File(dataDir, "kad.state")
@@ -1261,7 +1259,6 @@ class Ed2kEngine(
         val s = Session(st)
         val bind = bindAddress()
         boundTo = bind?.hostAddress // before the session is seen open: the app compares it with the VPN's address
-        startedAt = t0
         session = s
         rsaKey = runCatching { identityStore.loadOrCreate() }
             .onFailure { Journal.w(TAG, "Clé d'identification sécurisée indisponible", it) }.getOrNull()
@@ -2226,8 +2223,6 @@ class Ed2kEngine(
         val h = handle(id) ?: return emptyList()
         return h.with { t ->
             val total = t.numPieces()
-            val now = System.currentTimeMillis()
-            val running = org.dkf.jed2k.Time.currentTimeHiRes()
             t.sources().map { r ->
                 val ip = Utils.int2Address(r.endpoint.ip).hostAddress
                 SourceInfo(
@@ -2251,7 +2246,7 @@ class Ed2kEngine(
                     a4af = r.a4af,
                     failures = r.failCount,
                     lastSeen = r.lastSeen,
-                    reached = answeredAt(r.lastSeen, now, running) >= startedAt,
+                    reached = r.answered,
                 )
             }
         }.orEmpty()

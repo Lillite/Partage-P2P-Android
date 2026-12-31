@@ -1186,7 +1186,7 @@ public class PeerConnection extends Connection {
         availabilityCounted = false;
         Peer peer = getPeer();
         if (peer != null) {
-            peer.lastSeen = Time.currentTime();
+            peer.answers();
             peer.parts = remotePieces;
             peer.clientName = remotePeerInfo.modName;
             peer.software = software();

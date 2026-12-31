@@ -23,7 +23,7 @@ class SourceSurvivalTest {
         private val said = HashMap<String, SourceSurvival.Sighting>()
 
         fun answer(address: String) {
-            said[address] = SourceSurvival.Sighting(running)
+            said[address] = SourceSurvival.Sighting(at)
         }
 
         fun known(address: String) {
@@ -145,7 +145,7 @@ class SourceSurvivalTest {
         assertEquals(1 to 0, r.age(3))
     }
 
-    /** The machine's running time stops while the phone sleeps: the date worked out of it moves, the source did not answer. */
+    /** The machine's running time stops while the phone sleeps: the silence goes on by the calendar. */
     @Test fun aSleepingPhoneMakesNoAnswer() {
         val r = Run(start)
         r.answer("1.1.1.1:1")
@@ -166,7 +166,7 @@ class SourceSurvivalTest {
     @Test fun anOpenConnectionIsNotSilent() {
         val s = SourceSurvival(folder.root)
         fun during(looks: IntRange, connected: Boolean) = looks.forEach { i ->
-            s.look("f", mapOf("1.1.1.1:1" to SourceSurvival.Sighting(awake, connected)), start + i * STEP, awake + i * STEP, active = true)
+            s.look("f", mapOf("1.1.1.1:1" to SourceSurvival.Sighting(start, connected)), start + i * STEP, awake + i * STEP, active = true)
         }
         // open for two days, then closed: the silence starts there
         during(0..576, connected = true)
@@ -206,15 +206,6 @@ class SourceSurvivalTest {
         )
         val tally = SourceTally.of(listOf(source(1, true, SourceOrigin.SERVER, SourceOrigin.KAD), source(2, false, SourceOrigin.KAD), source(3, true, SourceOrigin.KAD), source(1, false, SourceOrigin.KAD)))
         assertEquals(listOf(SourceTally(SourceOrigin.SERVER, 1, 1, 0, 0), SourceTally(SourceOrigin.KAD, 3, 2, 2, 1)), tally)
-    }
-
-    /** jed2k dates what answers now by the machine's running time, and what it read back by the calendar. */
-    @Test fun bothClocksGiveTheSameDate() {
-        val now = System.currentTimeMillis()
-        val running = org.dkf.jed2k.Time.currentTimeHiRes()
-        assertEquals(now - 60_000, answeredAt(running - 60_000, now, running))
-        assertEquals(now - 60_000, answeredAt(now - 60_000, now, running))
-        assertEquals(0, answeredAt(0, now, running))
     }
 
     private companion object {
