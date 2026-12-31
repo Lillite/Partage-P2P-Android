@@ -11,10 +11,8 @@ import org.libtorrent4j.TorrentBuilder
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
@@ -170,8 +168,9 @@ class DemarrageRapideTest {
 
     /** Patch 0021: the peers a tracker names are not all asked at the same instant if they are DHT nodes. */
     @Test fun peersAreAskedForTheDhtLittleByLittle() {
-        // libtorrent's DHT leaves from the machine's own address, which cannot reach 127.0.0.1
-        val own = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.first { it is Inet4Address && !it.isLoopbackAddress }
+        // libtorrent's DHT leaves from the address that has the default route, which reaches neither 127.0.0.1
+        // nor a Docker bridge; a connected UDP socket tells which one it is, without sending anything
+        val own = DatagramSocket().apply { connect(InetSocketAddress("198.51.100.1", 9)) }.use { it.localAddress }
         val sockets = (1..300).map { DatagramSocket(0, own).also { s -> toClose += s } }
         val pinged = AtomicInteger()
         val url = tracker { sockets.map { own.hostAddress!! to it.localPort } }
