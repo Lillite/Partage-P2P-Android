@@ -390,7 +390,7 @@ class Ed2kEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("eMule"))
 
     @Volatile private var session: Session? = null
-    private var kad: DhtTracker? = null
+    @Volatile private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
     private val kadPeers = KadPeerBootstrap({ kad })
     /**
@@ -693,9 +693,10 @@ class Ed2kEngine(
         val s = session ?: return
         muted = true
         outside?.stop()
-        links.cut() // before the clients: their ends would go out by it
-        s.mute()
+        // before the clients: their ends would go out by these sockets
+        links.cut()
         kad?.abort()
+        s.mute()
     }
 
     /** eMuleAI's NAT traversal between low IDs (rendezvous through Kad buddies, uTP). */

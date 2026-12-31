@@ -51,8 +51,12 @@ object BackupNotices {
         if (missing.isEmpty()) nm?.cancel(ID_PARTIAL) else notify(context, ID_PARTIAL, appText(R.string.prot_sauvegarde_incomplete), appText(R.string.prot_secours_sauvegarde_partielle, now))
     }
 
+    /** The restore goes on at the next start: what is changed until then may be replaced. */
+    internal fun restoreWaits(context: Context) = notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
+
     internal fun restored(context: Context, missing: List<String>) {
         file(context).restored(missing)
+        if (missing.isEmpty()) context.getSystemService(NotificationManager::class.java)?.cancel(ID_MISSING)
         if (missing.isNotEmpty()) notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), missingText(missing))
     }
 

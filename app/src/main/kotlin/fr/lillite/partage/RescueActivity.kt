@@ -82,7 +82,7 @@ class RescueActivity : FragmentActivity() { // the app lock asks its question on
     /** Where a corrected version is: the app's own update does not run here. */
     private fun openVersions() {
         val page = Uri.parse("https://github.com/${BuildConfig.DEPOT}/releases")
-        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, page)) }
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, page)) }.onFailure { message.value = page.toString() } // no browser: the address, to type elsewhere
     }
 
     /** The log and the crash reports, without what names people or files. */

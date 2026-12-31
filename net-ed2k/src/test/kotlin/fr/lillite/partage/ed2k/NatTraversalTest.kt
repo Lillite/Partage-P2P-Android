@@ -60,7 +60,7 @@ class NatTraversalTest {
         assertNull(Ipv6Link.parse("2a01:e0a:1::5:4662"))
     }
 
-    /** VP-4: cut, nothing goes out any more: no question to the STUN server, no end to the other side; [NatTraversal.close] after it is harmless. */
+    /** VP-4: cut, nothing goes out any more: not even the end of a stream; [NatTraversal.close] after it is harmless. */
     @Test fun cutSaysNothingMore() {
         val got = ArrayBlockingQueue<UdpStream>(1)
         val a = nat(1)
@@ -74,8 +74,8 @@ class NatTraversalTest {
         java.net.DatagramSocket(port, lo).close() // free at once
         sa.close()
         a.close()
-        Thread.sleep(1_500)
-        assertTrue("b a reçu une fin", !sb.closed && b.connections == 1)
+        val end = java.util.concurrent.CompletableFuture.supplyAsync { sb.input.read() }
+        org.junit.Assert.assertThrows("b a reçu une fin", java.util.concurrent.TimeoutException::class.java) { end.get(2, TimeUnit.SECONDS) }
         // the same without the cut: the end arrives
         val c = nat(3)
         val sc = c.connect(addr(b), 10_000)!!

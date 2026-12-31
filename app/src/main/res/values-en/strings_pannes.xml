@@ -13,6 +13,7 @@
     <string name="panne_restauration_rien">Nothing was changed on this phone. %1$s</string>
     <string name="panne_restauration_partielle">Incomplete restore</string>
     <string name="panne_restauration_partielle_texte">Items not put back (%1$d): %2$s. Everything else is in place.</string>
+    <string name="panne_restauration_attend">The restore will finish the next time the app opens. If the storage is full, free some space, then close and reopen the app.</string>
     <string name="panne_restauration_vu">Got it</string>
     <string name="panne_webui_coffre">its passwords and keys, kept encrypted, do not open for now. The app tries again by itself. If it lasts, choose a new password below</string>
     <string name="panne_abimes">Damaged files</string>

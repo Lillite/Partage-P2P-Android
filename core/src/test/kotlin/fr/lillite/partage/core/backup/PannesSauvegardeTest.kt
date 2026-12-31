@@ -294,6 +294,27 @@ class PannesSauvegardeTest {
         assertEquals(setOf("illisible", "a.json", "dir/b.json"), never.finish()!!.toSet())
     }
 
+    /** No room even to note what failed: the file stays aside, and is told once there is room. */
+    @Test fun aFailureThatCannotBeNotedIsNotForgotten() {
+        val root = phone()
+        prepare(root).ready()
+        File(root, "a.json").delete()
+        File(root, "a.json/plein").mkdirs()
+        val marker = File(root, StagedRestore.FOLDER + "/pret.json")
+        val plan = marker.readBytes()
+        // nothing can be written at its place any more
+        assertThrows(java.io.IOException::class.java) {
+            staged(root).placeFiles { if (marker.isFile && marker.delete()) File(marker, "plein").mkdirs() }
+        }
+        File(marker, "plein").delete()
+        marker.delete()
+        marker.writeBytes(plan)
+        val next = staged(root)
+        next.placeFiles()
+        assertTrue(next.give("secrets") { })
+        assertEquals(setOf("illisible", "a.json"), next.finish()!!.toSet())
+    }
+
     @Test fun nothingIsWrittenOutsideTheApp() {
         assertThrows(IllegalArgumentException::class.java) { staged(phone()).file("../x") { } }
     }

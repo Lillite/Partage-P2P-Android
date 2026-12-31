@@ -37,7 +37,7 @@ public class DhtTracker extends Thread {
     private volatile DatagramChannel channel = null;
     private SelectionKey key = null;
     private int listenPort;
-    private boolean aborted = false;
+    private volatile boolean aborted = false;
     private long lastTick = Time.currentTimeHiRes();
     private ByteBuffer incomingBuffer = null;
     private ByteBuffer outgoingBuffer = null;
@@ -253,6 +253,7 @@ public class DhtTracker extends Thread {
 
             while (!aborted && !interrupted()) {
                 int channelCount = selector.select(1000);
+                if (aborted) break; // no last round: its packets would still go out
                 // TODO - do not update global time here when we work in main session scope
                 Time.updateCachedTime();
                 tick(channelCount);
@@ -633,6 +634,13 @@ public class DhtTracker extends Thread {
     public synchronized void abort() {
         if (aborted) return;
         aborted = true;
+        // closed here and not by the thread, which may wait a second more: nothing goes out after this
+        try {
+            if (channel != null) channel.close();
+        } catch (IOException e) {
+            log.error("[tracker] datagram channel close error {}", e);
+        }
+        if (selector != null) selector.wakeup();
     }
 
     public synchronized boolean isAborted() {

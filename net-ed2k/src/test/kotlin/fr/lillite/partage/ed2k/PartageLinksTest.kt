@@ -74,13 +74,14 @@ class PartageLinksTest {
         val dir = File(root, "d").apply { mkdirs() }
         val kadPort = freeUdp()
         var engine: Ed2kEngine? = null
+        var cutInKad = true
         val e = Ed2kEngine(
             dataDir = File(dir, "data"), downloadDir = File(dir, "recus"),
             serverList = ServerList(File(dir, "data/server.met"), { emptyList() }), bundledNodes = { null },
             options = Ed2kOptions(tcpPort = freeTcp(), kadPort = kadPort, kad = true, portMapping = false),
             linksConfig = { LinksConfig(ipv6 = false, natTraversal = false) },
             kadConfig = {
-                if (Thread.currentThread().stackTrace.any { it.methodName == "startKad" }) engine!!.mute()
+                if (cutInKad && Thread.currentThread().stackTrace.any { it.methodName == "startKad" }) engine!!.mute()
                 KadConfig()
             },
         )
@@ -88,7 +89,17 @@ class PartageLinksTest {
         engines += e
         e.start()
         assertTrue(e.muted)
-        waitFor("port de Kad fermé", 5_000) { runCatching { DatagramSocket(kadPort).close() }.isSuccess }
+        fun free() = runCatching { DatagramSocket(kadPort).close() }.isSuccess
+        waitFor("port de Kad fermé", 5_000) { free() }
+        Thread.sleep(1_500) // not only before it opened
+        assertTrue("Kad ouvert malgré la coupure", free())
+        // muted while it runs: closed at once, not at its next round
+        cutInKad = false
+        e.stop()
+        e.start()
+        waitFor("Kad ouvert", 10_000) { !free() }
+        e.mute()
+        waitFor("port de Kad fermé aussitôt", 500) { free() } // its thread is woken; a round lasts one second
     }
 
     @Test fun downloadsThroughNatTraversal() = runBlocking {

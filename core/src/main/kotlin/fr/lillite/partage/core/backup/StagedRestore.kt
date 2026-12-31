@@ -87,8 +87,9 @@ class StagedRestore(
             }.onFailure { Journal.w(TAG, "Fichier non remis en place : $rel (${it.message})") }.isFailure
         }
         if (failed.isEmpty()) return
-        failed.keys.forEach { File(dir, it).delete() }
+        // noted first: without the room to write it, they stay here for the next start and are not forgotten
         marker.writeTextAtomically(Json.encodeToString(plan.copy(files = plan.files - failed.keys, missing = plan.missing + failed.values)))
+        failed.keys.forEach { File(dir, it).delete() }
     }
 
     /**
