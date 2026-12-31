@@ -23,7 +23,7 @@ internal object SecondPathSetting {
     fun put(p: SettingsPack, path: SecondPath?): SettingsPack = if (number < 0) p else p.setString(number, path?.setting.orEmpty())
 }
 
-/** VT-T15: what the second network carried (M10): bytes with their TCP/IP headers, connections tried, made, refused by Android. */
+/** VT-T15: what the second network carried (M10): bytes with their TCP/IP headers, connections open, tried, made, refused by Android. */
 data class SecondPathCounts(
     val received: Long = 0,
     val sent: Long = 0,
@@ -42,7 +42,7 @@ data class SecondPathCounts(
         fun of(counters: Map<String, Long>): SecondPathCounts {
             fun n(name: String) = counters[name] ?: 0L
             return SecondPathCounts(
-                n("peer.second_path_recv_bytes"), n("peer.second_path_sent_bytes"), n("peer.num_second_path_peers").toInt(),
+                n("peer.second_path_recv_bytes"), n("peer.second_path_sent_bytes"), n("peer.num_second_path_connected").toInt(),
                 n("peer.second_path_attempts"), n("peer.second_path_connected"), n("peer.second_path_refused"),
                 n("net.recv_bytes") + n("net.recv_ip_overhead_bytes"), n("peer.num_peers_connected").toInt(),
             )

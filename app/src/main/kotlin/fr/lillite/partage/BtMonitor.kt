@@ -48,6 +48,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     private val finishWatch = fr.lillite.partage.bittorrent.FinishWatch()
     private var lastDown = -1L
     private var lastUp = -1L
+    private var besideSeen = fr.lillite.partage.core.stats.TrafficHistory.Total()
 
     fun start() {
         // Units of the whole app (LA-21).
@@ -78,10 +79,12 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         val s = engines.torrent.stats.value
         val c = engines.torrent.insights.counters.value
         val running = engines.torrent.status.value.running
+        val beside = engines.wifiAndMobile.carried
         // Volumes from the session totals: a restart of the session starts them again from 0.
         if (lastDown in 0..s.sessionDownload && lastUp in 0..s.sessionUpload) {
-            volumes.add(now, s.sessionDownload - lastDown, s.sessionUpload - lastUp, link() == Link.MOBILE)
+            volumes.addBoth(now, s.sessionDownload - lastDown, s.sessionUpload - lastUp, link() == Link.MOBILE, beside.down - besideSeen.down, beside.up - besideSeen.up)
         }
+        besideSeen = beside
         lastDown = s.sessionDownload; lastUp = s.sessionUpload
         if (!running) return
         history.add(now, listOf(

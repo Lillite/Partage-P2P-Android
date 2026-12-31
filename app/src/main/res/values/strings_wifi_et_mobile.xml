@@ -40,4 +40,9 @@
     <string name="mm_notif_titre">Limite de données mobiles atteinte</string>
     <string name="mm_notif_jour">Le téléchargement continue en Wi-Fi seul jusqu\'à demain.</string>
     <string name="mm_notif_mois">Le téléchargement continue en Wi-Fi seul jusqu\'au mois prochain.</string>
+    <string name="mm_etat_quota">Quota mensuel de données mobiles de BitTorrent atteint : suite en Wi-Fi seul</string>
+    <string name="mm_etat_personne">Personne ne répond par les données mobiles : nouvel essai dans quelques minutes</string>
+    <string name="mm_etat_panne">Coupé : Android n\'a pas répondu, nouvel essai dans quelques secondes</string>
+    <string name="mm_gain_mobile_peu">Trop peu de personnes jointes par le réseau mobile pour conclure : recommence avec un fichier très partagé.</string>
+    <string name="mm_notif_quota">BitTorrent continue en Wi-Fi seul jusqu\'au %1$s.</string>
 </resources>

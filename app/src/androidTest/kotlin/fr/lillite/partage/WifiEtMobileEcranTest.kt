@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,11 +32,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.net.MobileBudget
 import fr.lillite.partage.core.net.PathGain
+import fr.lillite.partage.core.net.SecondPath
 import fr.lillite.partage.core.net.SecondPathHold
 import fr.lillite.partage.core.net.SecondPathState
+import fr.lillite.partage.networks.WifiAndMobile
 import fr.lillite.partage.ui.WifiAndMobilePage
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +88,11 @@ class WifiEtMobileEcranTest {
         assertTrue(reglages.wifiAndMobile)
         compose.onNode(hasTestTag("limite-jour") and hasSetTextAction()).performTextReplacement("12")
         compose.onNode(hasTestTag("limite-mois") and hasSetTextAction()).performTextReplacement("")
+        // the first is taken on leaving it, the second changes nothing and shows its limit again
+        compose.onNode(hasTestTag("limite-jour") and hasSetTextAction()).performImeAction()
+        compose.waitUntil(5_000) { reglages.mobileBesideDayGo == 12 }
+        compose.onNode(hasTestTag("limite-mois") and hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
         assertEquals(12 to 50, reglages.mobileBesideDayGo to reglages.mobileBesideMonthGo)
     }
 
@@ -101,6 +111,19 @@ class WifiEtMobileEcranTest {
         compose.waitForIdle()
         compose.onNodeWithTag("wifi-et-mobile-etat").assertTextEquals(app.getString(R.string.mm_etat_vpn))
         compose.onNode(hasText(app.getString(R.string.mm_gain)) and androidx.compose.ui.test.hasClickAction()).assertIsNotEnabled()
+    }
+
+    /** P2: with a VPN on the phone, a step leaves the mobile data and says why; the VPN gone, that reason is gone. */
+    @Test fun unVpnCoupeToutDeSuite() {
+        var vpn = true
+        val ici = WifiAndMobile(app, MutableStateFlow(UserSettings(wifiAndMobile = true)), app.engines.torrent, { null }, { true }, { false }) { vpn }
+        app.engines.torrent.useSecondPath(SecondPath("1"))
+        ici.step()
+        assertNull(app.engines.torrent.secondPath)
+        assertEquals(SecondPathHold.VPN, ici.state.value.hold)
+        vpn = false
+        ici.step()
+        assertFalse(ici.state.value.hold == SecondPathHold.VPN)
     }
 
     /** The real parts on a real Android: reading the phone's networks and asking for the mobile one never crashes. */

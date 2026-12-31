@@ -40,6 +40,7 @@ class WifiAndMobileTextTest {
             assertTrue(gainText(PathGain.State.Done(1_000_000, both, 200_000))!!.endsWith("Pas de gain net : autant laisser la fonction éteinte."))
         }
         assertTrue(gainText(PathGain.State.Stopped(SecondPathHold.VPN))!!.endsWith("Coupé : un VPN est actif"))
+        assertTrue(gainText(PathGain.State.Stopped(null, fewMobile = true)) != gainText(PathGain.State.Stopped(null)))
         assertTrue(gainText(PathGain.State.Running(true, 41_200))!!.contains("42 s"))
     }
 
@@ -49,10 +50,9 @@ class WifiAndMobileTextTest {
         assertTrue(item.isOn(UserSettings(wifiAndMobile = true)))
     }
 
-    /** P2: a VPN is looked at in every step, and a step is taken as soon as one changes. Android code: read from the sources. */
+    /** P2: a step is taken as soon as a VPN changes, first of all (Android calls this: read from the source). What a step then does: WifiEtMobileEcranTest. */
     @Test fun aVpnIsLookedAtBeforeAnythingElse() {
         val main = File("src/main/kotlin/fr/lillite/partage")
-        assertTrue(File(main, "networks/WifiAndMobile.kt").readText().contains("vpn = anyVpn()"))
         val changed = File(main, "Engines.kt").readText().substringAfter("private fun vpnChanged(why: String) {\n").trimStart()
         assertTrue(changed.startsWith("wifiAndMobile.step()"))
     }

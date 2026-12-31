@@ -9,7 +9,7 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
     sealed interface State {
         data object Idle : State
 
-        /** [both]: the second minute. */
+        /** [both]: the second minute; [leftMs]: until the end of this one. */
         data class Running(val both: Boolean, val leftMs: Long) : State
 
         /** Mean rates in bytes per second. */
@@ -18,8 +18,8 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
             val gain: Int? get() = if (wifiRate <= 0) null else ((bothRate - wifiRate) * 100 / wifiRate).toInt()
         }
 
-        /** [why] null: too little was received to say anything. */
-        data class Stopped(val why: SecondPathHold?) : State
+        /** [why] null: too little was received to say anything, or ([fewMobile]) too few people answered through the second network. */
+        data class Stopped(val why: SecondPathHold?, val fewMobile: Boolean = false) : State
     }
 
     @Volatile var state: State = State.Idle
@@ -33,20 +33,22 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
     private var markTotal = 0L
     private var markMobile = 0L
     private var wifiRate = 0L
+    private var mobilePeers = 0L
+    private var looks = 0
 
     @Synchronized fun start(now: Long) {
         phaseAt = now
         markAt = null
-        state = State.Running(both = false, leftMs = phaseMs * 2)
+        state = State.Running(both = false, leftMs = phaseMs)
     }
 
     @Synchronized fun cancel() { state = State.Idle }
 
     /**
-     * [total]: every byte received; [mobile]: those by the second network. [hold]: what keeps it from
+     * [total]: every byte received; [mobile]: those by the second network, with [peers] connected. [hold]: what keeps it from
      * running, [wifiAlone] left out; [NO_MOBILE][SecondPathHold.NO_MOBILE] while it is only being asked for.
      */
-    @Synchronized fun step(now: Long, total: Long, mobile: Long, hold: SecondPathHold?) {
+    @Synchronized fun step(now: Long, total: Long, mobile: Long, hold: SecondPathHold?, peers: Int) {
         val running = state as? State.Running ?: return
         val waiting = hold == SecondPathHold.NO_MOBILE && now - phaseAt < if (running.both) settleMs else Long.MAX_VALUE
         if (hold != null && !waiting) {
@@ -58,6 +60,10 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
             state = State.Stopped(null)
             return
         }
+        if (markAt != null) {
+            mobilePeers += peers
+            looks++
+        }
         advance(running, now, total, mobile)
     }
 
@@ -67,9 +73,11 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
             markAt = now
             markTotal = total
             markMobile = mobile
+            mobilePeers = 0
+            looks = 0
         }
         if (spent < phaseMs) {
-            state = running.copy(leftMs = phaseMs - spent + if (running.both) 0 else phaseMs)
+            state = running.copy(leftMs = phaseMs - spent)
             return
         }
         val ms = (now - (markAt ?: now)).coerceAtLeast(1)
@@ -80,12 +88,19 @@ class PathGain(private val phaseMs: Long = 60_000L, private val settleMs: Long =
             markAt = null
             state = State.Running(both = true, leftMs = phaseMs)
         } else {
-            state = if (wifiRate + rate < LEAST) State.Stopped(null) else State.Done(wifiRate, rate, (mobile - markMobile) * 1000 / ms)
+            state = when {
+                wifiRate + rate < LEAST -> State.Stopped(null)
+                mobilePeers < looks.toLong() * FEW_PEERS -> State.Stopped(null, fewMobile = true)
+                else -> State.Done(wifiRate, rate, (mobile - markMobile) * 1000 / ms)
+            }
         }
     }
 
     companion object {
         /** Below 50 kB/s in all, the sources are measured, not the networks. */
         private const val LEAST = 50_000L
+
+        /** On average during the second minute: with fewer, the second network was hardly tried. */
+        private const val FEW_PEERS = 3
     }
 }

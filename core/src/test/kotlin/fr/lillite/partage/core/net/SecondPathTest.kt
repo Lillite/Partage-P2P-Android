@@ -24,13 +24,14 @@ class SecondPathTest {
             SecondPathHold.ROAMING to ready.copy(roaming = true),
             SecondPathHold.DAY_LIMIT to ready.copy(dayFull = true),
             SecondPathHold.MONTH_LIMIT to ready.copy(monthFull = true),
+            SecondPathHold.QUOTA to ready.copy(quotaFull = true),
             SecondPathHold.HOT to ready.copy(hot = true),
             SecondPathHold.BATTERY to ready.copy(batteryPercent = 19),
             SecondPathHold.DATA_SAVER to ready.copy(dataSaver = true),
             SecondPathHold.NOTHING to ready.copy(work = false),
         )
         cases.forEach { (hold, facts) -> assertEquals(hold, facts.hold()) }
-        assertEquals("toutes les raisons sauf celles posées ailleurs", SecondPathHold.entries.toSet() - SecondPathHold.RESTING - SecondPathHold.NO_MOBILE, cases.keys)
+        assertEquals("toutes les raisons sauf celles posées ailleurs", SecondPathHold.entries.toSet() - SecondPathHold.RESTING - SecondPathHold.NO_PEER - SecondPathHold.NO_MOBILE - SecondPathHold.TROUBLE, cases.keys)
     }
 
     @Test fun aVpnWinsOverEverythingThatFollows() {
@@ -61,6 +62,8 @@ class SecondPathTest {
     @Test fun theEngineSettingSaysTheNetworkItsAddressesAndTheCap() {
         assertEquals("4311812 46 50 200", SecondPath("4311812").setting)
         assertEquals("7 6 20 200", SecondPath("7", v4 = false, share = 20).setting)
+        assertEquals("en repos", "7 46 0 200 10.1.2.3,2a01::5 2a02:1::9", SecondPath("7", share = 0, own = listOf("10.1.2.3", "2a01::5"), near = listOf("2a02:1::9")).setting)
+        assertEquals("7 46 50 200 - 2a02:1::9", SecondPath("7", near = listOf("2a02:1::9")).setting)
         assertEquals("", SecondPath("7", v4 = false, v6 = false).setting)
         assertEquals("", SecondPath("").setting)
     }
@@ -123,7 +126,7 @@ class SecondPathTest {
     }
 
     /** [wifi] and [mobile] in bytes per second, one step a second; [hold] by second. */
-    private fun measure(wifi: Long, mobile: Long, hold: (Int) -> SecondPathHold? = { null }): PathGain.State {
+    private fun measure(wifi: Long, mobile: Long, peers: Int = 20, hold: (Int) -> SecondPathHold? = { null }): PathGain.State {
         val g = PathGain(phaseMs = 60_000, settleMs = 15_000)
         g.start(0)
         assertTrue(g.wifiAlone)
@@ -135,7 +138,7 @@ class SecondPathTest {
                 total += mobile
                 second += mobile
             }
-            g.step(t * 1_000L, total, second, hold(t))
+            g.step(t * 1_000L, total, second, hold(t), if (g.wifiAlone) 0 else peers)
         }
         return g.state
     }
@@ -157,11 +160,37 @@ class SecondPathTest {
         assertEquals(PathGain.State.Stopped(SecondPathHold.NO_MOBILE), measure(1_000_000, 9) { SecondPathHold.NO_MOBILE })
     }
 
+    /** Hardly anybody was reached through the mobile data: nothing is concluded. */
+    @Test fun tooFewMobilePeersConcludeNothing() = assertEquals(PathGain.State.Stopped(null, fewMobile = true), measure(1_000_000, 5, peers = 2))
+
+    @Test fun eachMinuteCountsDownOnItsOwn() {
+        val g = PathGain()
+        g.start(0)
+        g.step(20_000, 1, 0, null, 0)
+        assertEquals(PathGain.State.Running(false, 40_000), g.state)
+        g.step(60_000, 1, 0, null, 0)
+        g.step(70_000, 1, 0, null, 0)
+        assertEquals(PathGain.State.Running(true, 50_000), g.state)
+    }
+
+    /** P9: nobody answers for three minutes, the network is given back for ten. */
+    @Test fun nobodyAnsweringGivesItBackForAWhile() {
+        val p = SecondPathPatience(waitMs = 100, pauseMs = 1_000)
+        assertFalse(p.step(0, true, 0) || p.step(90, true, 0) || p.step(95, true, 1) || p.step(100, true, 0))
+        assertFalse("compté depuis la dernière personne", p.step(199, true, 0))
+        assertTrue(p.step(200, true, 0) && p.step(1_199, false, 0))
+        assertFalse(p.step(1_200, false, 0))
+        p.step(1_300, true, 0)
+        assertTrue(p.step(1_400, true, 0))
+        p.forget()
+        assertFalse(p.step(1_401, true, 0))
+    }
+
     @Test fun anEngineRestartEndsTheMeasure() {
         val g = PathGain()
         g.start(0)
-        g.step(16_000, 5_000_000, 0, null)
-        g.step(17_000, 10, 0, null)
+        g.step(16_000, 5_000_000, 0, null, 0)
+        g.step(17_000, 10, 0, null, 0)
         assertEquals(PathGain.State.Stopped(null), g.state)
     }
 }

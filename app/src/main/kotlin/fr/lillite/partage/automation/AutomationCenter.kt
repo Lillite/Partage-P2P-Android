@@ -336,6 +336,9 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     /** Read from its file by [start], off the main thread. */
     val traffic = TrafficHistory()
 
+    /** VT-T15: what the mobile data beside the Wi-Fi had carried at the last sample. */
+    private var besideSeen = TrafficHistory.Total()
+
     private fun sampleTraffic() {
         val link = when (netContext.kind) {
             NetContext.Kind.WIFI, NetContext.Kind.ETHERNET -> TrafficHistory.Link.WIFI
@@ -343,7 +346,10 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             NetContext.Kind.NONE -> TrafficHistory.Link.OTHER
         }
         val today = LocalDate.now()
-        runCatching { engines.torrent.stats.value.let { traffic.sample(TrafficHistory.Net.BITTORRENT, it.allTimeDownload, it.allTimeUpload, link, today, engines.wifiAndMobile.takeCarried()) } }
+        val carried = engines.wifiAndMobile.carried
+        val beside = TrafficHistory.Total(carried.down - besideSeen.down, carried.up - besideSeen.up)
+        besideSeen = carried
+        runCatching { engines.torrent.stats.value.let { traffic.sample(TrafficHistory.Net.BITTORRENT, it.allTimeDownload, it.allTimeUpload, link, today, beside) } }
         runCatching { engines.ed2k.stats.snapshot().total.let { traffic.sample(TrafficHistory.Net.ED2K, it.downloaded, it.uploaded, link, today) } }
     }
 

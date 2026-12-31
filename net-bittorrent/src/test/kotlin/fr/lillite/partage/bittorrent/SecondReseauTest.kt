@@ -297,6 +297,82 @@ class SecondReseauTest {
         assertTrue("$most à la fois", most in 1..3)
     }
 
+    /** M10: the bytes of an earlier connection to someone called again belong to the network they came by, even when the socket is refused. */
+    @Test fun whatCameBeforeIsNotCountedAgain() {
+        val size = 32 * 1024 * 1024
+        val torrent = torrent(size)
+        val port = seed("source", "127.1.0.1", torrent, size)
+        // nobody comes in: the source, left, would otherwise call back first
+        val e = engine("client", quiet.copy(downloadLimit = 4_000_000, limitLanPeers = true, utpOutgoing = false, utpIncoming = false, tcpIncoming = false, minReconnectSeconds = 1))
+        val id = runBlocking { e.addTorrentBytes(torrent) }
+        e.connectPeer(id, "127.1.0.1", port)
+        waitFor("quelques Mo par le réseau habituel") { e.torrents.value.any { it.wantedDone > 6_000_000 } }
+        // a network that is not on this machine: every socket is refused
+        e.useSecondPath(mobile.copy(network = "10.255.255.1", share = 99))
+        e.pause(id)
+        waitFor("coupé") { e.torrents.value.any { it.peers == 0 } }
+        e.resume(id)
+        e.connectPeer(id, "127.1.0.1", port)
+        waitFor("refusé") { e.secondPathCounts.refused > 0 }
+        waitFor("compteurs") { e.torrents.value.any { it.wantedDone > 9_000_000 } }
+        assertEquals("${e.secondPathCounts}", 0, e.secondPathCounts.used)
+        assertEquals(0, e.secondPathCounts.peers)
+    }
+
+    /** M11: whoever is only being called is not one of the network's connections. */
+    @Test fun someoneWhoDoesNotAnswerIsNotCountedAsConnected() {
+        val (e, all) = calls(12)
+        waitFor("compteurs") { e.secondPathCounts.connected > 0 }
+        waitFor("autant que d'appels ouverts") { e.secondPathCounts.peers == all.sumOf { c -> c.open.count { it == MOBILE } } }
+        val none = engine("seul", path = mobile.copy(share = 99))
+        val id = runBlocking { none.addTorrentBytes(torrent(300_000)) }
+        none.connectPeer(id, "127.1.0.99", TestPorts.free())
+        waitFor("essayé") { none.secondPathCounts.attempts > 0 }
+        assertEquals(0, none.secondPathCounts.peers)
+    }
+
+    /** E3: with every place taken, the least useful connections of the usual network make room. */
+    @Test fun whenEveryPlaceIsTakenTheSecondNetworkGetsSome() {
+        val all = (1..12).map { Callee(it) }
+        val e = engine("appelant", quiet.copy(connectionsPerTorrent = 6))
+        runBlocking { e.addTorrentBytes(torrent(300_000, tracker = tracker(all.map { it.peer }))) }
+        waitFor("toutes les places prises") { all.sumOf { it.open.size } >= 6 }
+        assertTrue(all.none { MOBILE in it.open })
+        assertTrue(e.useSecondPath(mobile))
+        waitFor("une place pour le second réseau", 60) { all.any { MOBILE in it.open } }
+    }
+
+    /** M1: only the connections we make go through it; whoever knocks there is turned away. */
+    @Test fun nobodyComesInThroughIt() {
+        val e = engine("appele", path = mobile.copy(own = listOf(HOME)))
+        runBlocking { e.addTorrentBytes(torrent(300_000)) }
+        val port = TestPorts.listening(e)
+        fun knock(): Int = Socket(HOME, port).use {
+            it.soTimeout = 2_000
+            runCatching { it.getInputStream().read() }.getOrDefault(-2)
+        }
+        assertEquals("fermé aussitôt", -1, knock())
+        e.useSecondPath(mobile.copy(own = listOf("10.9.9.9")))
+        Thread.sleep(500)
+        assertEquals("laissé ouvert, en attente", -2, knock())
+        e.useSecondPath(mobile.copy(share = 0, own = listOf(HOME)))
+        Thread.sleep(500)
+        assertEquals("au repos aussi", -1, knock())
+    }
+
+    /** P2: a VPN does not wait for whatever holds the engine. */
+    @Test fun leavingItDoesNotWaitForTheEngine() {
+        val (e, all) = calls(12)
+        waitFor("par le second réseau") { all.any { MOBILE in it.open } }
+        val lock = TorrentEngine::class.java.getDeclaredField("sessionLock").apply { isAccessible = true }.get(e)
+        synchronized(lock) {
+            val t = thread { e.dropSecondPath() }
+            waitFor("fermées pendant que le moteur est occupé", 3) { all.none { MOBILE in it.open } }
+            t.join(1_000)
+            assertFalse(t.isAlive)
+        }
+    }
+
     private companion object {
         const val HOME = "127.0.0.1"
         const val MOBILE = "127.0.0.2"

@@ -248,7 +248,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     /** VT-T15: BitTorrent through the Wi-Fi and the mobile data together; started with the networks. */
-    val wifiAndMobile = fr.lillite.partage.networks.WifiAndMobile(context, prefs.settings, torrent, ::killSwitchReason, ::thermalOk)
+    val wifiAndMobile = fr.lillite.partage.networks.WifiAndMobile(context, prefs.settings, torrent, ::killSwitchReason, ::thermalOk, { mobileQuotaFull() })
+
+    /** LD-16: said by [BtAutomationWatch], which counts it. */
+    @Volatile var mobileQuotaFull: () -> Boolean = { false }
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null

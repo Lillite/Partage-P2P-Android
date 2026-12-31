@@ -10,6 +10,7 @@ interface SecondPathEngine {
     data class Counts(
         val received: Long = 0,
         val sent: Long = 0,
+        /** Connected through the second network, those being called left out, like [totalPeers]. */
         val peers: Int = 0,
         val refused: Long = 0,
         val totalReceived: Long = 0,
@@ -66,6 +67,9 @@ class SecondPathPilot(
     private val rest: SecondPathRest = SecondPathRest(),
     private val share: PathShare = PathShare(),
     private val gain: PathGain = PathGain(),
+    private val patience: SecondPathPatience = SecondPathPatience(),
+    /** Told once when a step fails, until one succeeds. */
+    private val trouble: (Throwable) -> Unit = {},
 ) {
     private class Sample(val at: Long, val total: Long, val mobile: Long)
 
@@ -75,19 +79,42 @@ class SecondPathPilot(
     private var last = SecondPathEngine.Counts()
     private val samples = ArrayDeque<Sample>()
     private var network: String? = null
-    private var carriedDown = 0L
-    private var carriedUp = 0L
+    private var failed = false
+    private var used = false
 
+    /**
+     * Received and sent by the second network since the app started: never goes back, whatever the
+     * engine does. The history of the traffic, the volumes and the monthly quota each follow it.
+     */
+    @Volatile var carried: Pair<Long, Long> = 0L to 0L
+        private set
+
+    /** A rule that cannot be read is a rule that holds: never the mobile data by mistake. */
     @Synchronized fun step() {
+        val broken = runCatching(::decideAndApply).exceptionOrNull()
+        if (broken == null) {
+            failed = false
+            return
+        }
+        runCatching { engine.use(null) }
+        runCatching { mobile.release() }
+        gain.cancel()
+        _state.value = _state.value.copy(hold = SecondPathHold.TROUBLE, wifiRate = 0, mobileRate = 0, peers = 0, gain = gain.state)
+        if (!failed) trouble(broken)
+        failed = true
+    }
+
+    private fun decideAndApply() {
         val now = clock()
         val counts = engine.counts
         count(counts)
         val (wifiRate, mobileRate) = rates(now, counts)
-        val hold = decide(now)
-        gain.step(now, counts.totalReceived, counts.received, hold)
-        val path = if (hold == null && !gain.wifiAlone) mobile.path else null
-        follow(path, now, wifiRate, mobileRate, counts)
-        engine.use(path?.copy(share = share.share))
+        val hold = decide(now, counts)
+        gain.step(now, counts.totalReceived, counts.received, hold, counts.peers)
+        val path = if (hold == null) mobile.path else null
+        if (!gain.wifiAlone) follow(path, now, wifiRate, mobileRate, counts)
+        engine.use(path?.copy(share = if (gain.wifiAlone) 0 else share.share))
+        used = path != null && !gain.wifiAlone
         if (hold != null && hold != SecondPathHold.NO_MOBILE) mobile.release()
         warn(hold)
         _state.value = SecondPathState(hold, wifiRate, mobileRate, counts.peers, counts.refused, share.share, budget.now(), gain.state)
@@ -95,6 +122,7 @@ class SecondPathPilot(
 
     /** E3: the state says how it goes; false when something keeps the mobile network out. */
     @Synchronized fun measure(): Boolean {
+        patience.forget()
         step()
         if (_state.value.hold.let { it != null && it != SecondPathHold.NO_MOBILE }) return false
         gain.start(clock())
@@ -107,18 +135,16 @@ class SecondPathPilot(
         step()
     }
 
-    /** Received and sent by the mobile network since the last call, for the history of the traffic. */
-    @Synchronized fun takeCarried(): Pair<Long, Long> = (carriedDown to carriedUp).also {
-        carriedDown = 0
-        carriedUp = 0
-    }
-
-    private fun decide(now: Long): SecondPathHold? {
+    private fun decide(now: Long, counts: SecondPathEngine.Counts): SecondPathHold? {
         val (day, month) = limits()
         val hold = facts().copy(dayFull = budget.dayFull(day), monthFull = budget.monthFull(month)).hold()
         if (hold == SecondPathHold.OFF) rest.forget()
         val held = rest.step(hold, now)
-        if (held != null) return held
+        if (held != null) {
+            patience.forget()
+            return held
+        }
+        if (patience.step(now, used, counts.peers)) return SecondPathHold.NO_PEER
         mobile.request()
         return if (mobile.path == null) SecondPathHold.NO_MOBILE else null
     }
@@ -132,8 +158,8 @@ class SecondPathPilot(
             last = c
             return
         }
-        carriedDown += if (used < before) c.received else c.received - last.received
-        carriedUp += if (used < before) c.sent else c.sent - last.sent
+        val from = if (used < before) SecondPathEngine.Counts() else last
+        carried = carried.first + c.received - from.received to carried.second + c.sent - from.sent
         last = c
         save(budget.add(more), notices.saved())
     }

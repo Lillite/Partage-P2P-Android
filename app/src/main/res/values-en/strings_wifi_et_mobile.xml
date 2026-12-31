@@ -40,4 +40,9 @@
     <string name="mm_notif_titre">Mobile data limit reached</string>
     <string name="mm_notif_jour">The download goes on over Wi-Fi alone until tomorrow.</string>
     <string name="mm_notif_mois">The download goes on over Wi-Fi alone until next month.</string>
+    <string name="mm_etat_quota">BitTorrent\'s monthly mobile data quota is reached: Wi-Fi alone</string>
+    <string name="mm_etat_personne">Nobody answers over mobile data: next try in a few minutes</string>
+    <string name="mm_etat_panne">Stopped: Android did not answer, next try in a few seconds</string>
+    <string name="mm_gain_mobile_peu">Too few people reached over mobile data to tell: try again with a widely shared file.</string>
+    <string name="mm_notif_quota">BitTorrent goes on over Wi-Fi alone until %1$s.</string>
 </resources>

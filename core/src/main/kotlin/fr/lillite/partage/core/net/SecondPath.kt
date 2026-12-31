@@ -8,26 +8,34 @@ data class SecondPath(
     val network: String,
     val v4: Boolean = true,
     val v6: Boolean = true,
-    /** Percent of the outgoing connections that try it. */
+    /** Percent of the outgoing connections that try it; 0: it rests, but [own] still holds. */
     val share: Int = PathShare.START,
     val maxConnections: Int = MAX_CONNECTIONS,
+    /** The phone's addresses on that network: nobody comes in there. */
+    val own: List<String> = emptyList(),
+    /** Its IPv6 addresses on the usual network: their prefix is the home, whatever public addresses it has. */
+    val near: List<String> = emptyList(),
 ) {
     /** The engine's setting; empty when no address family is there. */
     val setting: String
         get() {
             val families = (if (v4) "4" else "") + (if (v6) "6" else "")
-            return if (families.isEmpty() || network.isBlank()) "" else "$network $families ${share.coerceIn(1, 99)} ${maxConnections.coerceAtLeast(1)}"
+            if (families.isEmpty() || network.isBlank()) return ""
+            val addresses = if (own.isEmpty() && near.isEmpty()) "" else " ${list(own)} ${list(near)}"
+            return "$network $families ${share.coerceIn(0, 99)} ${maxConnections.coerceAtLeast(1)}$addresses"
         }
 
     companion object {
         /** A mobile operator shares its ports among its customers: never the thousands a box can carry. */
         const val MAX_CONNECTIONS = 200
+
+        private fun list(addresses: List<String>) = addresses.joinToString(",").ifEmpty { "-" }
     }
 }
 
 /** Why the second network is not used, the most serious first: the first true one is shown. */
 enum class SecondPathHold {
-    OFF, KILL_SWITCH, VPN, WIFI_ONLY, OWN_ROUTE, NO_WIFI, ROAMING, DAY_LIMIT, MONTH_LIMIT, HOT, BATTERY, RESTING, DATA_SAVER, NOTHING, NO_MOBILE;
+    OFF, KILL_SWITCH, VPN, WIFI_ONLY, OWN_ROUTE, NO_WIFI, ROAMING, DAY_LIMIT, MONTH_LIMIT, QUOTA, HOT, BATTERY, RESTING, DATA_SAVER, NOTHING, NO_PEER, NO_MOBILE, TROUBLE;
 
     /** What costs the phone, not a rule: comes back only after a rest (P11). */
     val needsRest: Boolean get() = this == HOT || this == BATTERY
@@ -48,11 +56,13 @@ data class SecondPathFacts(
     val roaming: Boolean = false,
     val dayFull: Boolean = false,
     val monthFull: Boolean = false,
+    /** LD-16: the monthly quota BitTorrent already has on mobile data. */
+    val quotaFull: Boolean = false,
     val hot: Boolean = false,
     val batteryPercent: Int = 100,
     val charging: Boolean = false,
     val dataSaver: Boolean = false,
-    /** A public torrent, its file list known, is downloading. */
+    /** A torrent the engine lets through it is downloading. */
     val work: Boolean = true,
 ) {
     /** Everything but the mobile network itself, which is only asked for when this says null. */
@@ -72,6 +82,7 @@ data class SecondPathFacts(
             SecondPathHold.ROAMING to { it.roaming },
             SecondPathHold.DAY_LIMIT to { it.dayFull },
             SecondPathHold.MONTH_LIMIT to { it.monthFull },
+            SecondPathHold.QUOTA to { it.quotaFull },
             SecondPathHold.HOT to { it.hot },
             SecondPathHold.BATTERY to { !it.charging && it.batteryPercent in 0 until LOW_BATTERY },
             SecondPathHold.DATA_SAVER to { it.dataSaver },
@@ -100,6 +111,33 @@ class SecondPathRest(private val restMs: Long = REST_MS) {
 
     companion object {
         const val REST_MS = 5 * 60_000L
+    }
+}
+
+/** P9: the network is given back when nobody answers through it, and tried again later. */
+class SecondPathPatience(private val waitMs: Long = 3 * 60_000L, private val pauseMs: Long = 10 * 60_000L) {
+    private var aloneSince: Long? = null
+    private var until: Long? = null
+
+    /** [peers]: connected through it; [used]: the engine has it now. True: leave it for the moment. */
+    @Synchronized fun step(now: Long, used: Boolean, peers: Int): Boolean {
+        until?.let { if (now < it) return true }
+        until = null
+        if (!used || peers > 0) {
+            aloneSince = null
+            return false
+        }
+        val since = aloneSince ?: now.also { aloneSince = it }
+        if (now - since < waitMs) return false
+        aloneSince = null
+        until = now + pauseMs
+        return true
+    }
+
+    /** Another download, another network, or a measure asked for: worth trying at once. */
+    @Synchronized fun forget() {
+        aloneSince = null
+        until = null
     }
 }
 

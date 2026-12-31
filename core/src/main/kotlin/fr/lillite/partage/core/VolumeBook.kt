@@ -36,6 +36,15 @@ class VolumeBook(private val days: Int = 90, private val months: Int = 24, priva
         while (byMonth.size > months) byMonth.pollFirstEntry()
     }
 
+    /**
+     * VT-T15: [down] and [up] in all, [besideDown] and [besideUp] of them by the mobile data beside the
+     * usual network. These have their TCP/IP headers, the totals may not: the usual network never goes below 0.
+     */
+    fun addBoth(now: Long, down: Long, up: Long, mobile: Boolean, besideDown: Long, besideUp: Long) {
+        add(now, down - besideDown.coerceAtLeast(0), up - besideUp.coerceAtLeast(0), mobile)
+        add(now, besideDown, besideUp, true)
+    }
+
     /** « 2026-12-10 » and « 2026-12 » for [now] in the phone's time zone. */
     fun keys(now: Long): Pair<String, String> {
         val c = Calendar.getInstance(zone()).apply { timeInMillis = now }
