@@ -11,13 +11,15 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import fr.lillite.partage.core.media.Decoding
+import fr.lillite.partage.core.media.NextUp
 import fr.lillite.partage.core.media.PlayerSettings
 
 /** LG-1, LG-3, LG-10: the ExoPlayer the settings describe. */
 @OptIn(UnstableApi::class)
 object PlayerFactory {
     fun create(context: Context, s: PlayerSettings, appLanguage: String): ExoPlayer {
-        val renderers = DefaultRenderersFactory(context)
+        val voice = VoiceAudioProcessor()
+        val renderers = SoundRenderers(context, voice)
             // the software decoders of the extensions (FFmpeg audio, dav1d, lot 6c) after the phone's
             // own, or before them when asked; a MediaCodec decoder that fails falls back to the next one
             .setExtensionRendererMode(
@@ -49,7 +51,31 @@ object PlayerFactory {
         player.setPlaybackSpeed(s.speedPercent / 100f)
         ass?.let { AssSupport.attach(player, it) }
         player.addAnalyticsListener(DecoderNames(player))
+        parts[player] = Parts(load, voice)
+        sound(player, s)
         return player
+    }
+
+    /** What the settings change in a living player, beside the player itself. */
+    private class Parts(val load: HeapLoadControl, val voice: VoiceAudioProcessor)
+
+    /** Main thread only, like the players themselves. */
+    private val parts = HashMap<androidx.media3.common.Player, Parts>()
+
+    /** LG-35, LG-36: the voices and the silences as [s] says, at once. */
+    fun sound(player: ExoPlayer, s: PlayerSettings) {
+        parts[player]?.voice?.boost = s.voiceBoost
+        player.skipSilenceEnabled = s.skipSilence
+    }
+
+    /** LG-33: the memory lets [player] hold the start of the next file too. */
+    fun roomForNext(player: ExoPlayer): Boolean = parts[player]?.load?.roomForNext() == true
+
+    /** LG-31: loads the start of the next file ([on]), or gives its memory back. */
+    fun prepareNext(player: ExoPlayer, on: Boolean) {
+        val load = parts[player]?.load ?: return
+        load.preparing = on
+        player.preloadConfiguration = if (on) ExoPlayer.PreloadConfiguration(NextUp.LOAD_MS * 1_000) else ExoPlayer.PreloadConfiguration.DEFAULT
     }
 
     /** LG-18: the decoders [player] is using now (MediaCodec names, « ffmpeg… », « libdav1d »). */
@@ -80,6 +106,7 @@ object PlayerFactory {
         player.release()
         AssSupport.release(player)
         synchronized(names) { names.remove(player) }
+        parts.remove(player)
     }
 
     /** LG-3: the preferred languages, and subtitles on or off. */

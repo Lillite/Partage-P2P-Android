@@ -1,10 +1,14 @@
 package fr.lillite.partage.player
 
 import androidx.annotation.OptIn
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import fr.lillite.partage.core.media.NextUp
 import fr.lillite.partage.core.media.PlayerMemory
 
 /**
@@ -25,6 +29,15 @@ internal class HeapLoadControl(
     blocks, minBufferMs, minBufferMs, maxBufferMs, maxBufferMs, startMs, startMs, rebufferMs, rebufferMs,
     PlayerMemory.cap(maxHeap).toInt(), false, false, 0, false,
 ) {
+    /** LG-31: the next file is being prepared: the current one leaves it a share, once well ahead itself. */
+    @Volatile var preparing = false
+
+    /** How far ahead the current file was at its last check (playback thread). */
+    private var aheadUs = 0L
+
+    /** LG-33: the memory lets a second file in (main thread). */
+    fun roomForNext(): Boolean = NextUp.roomy(budget().toLong(), preparing)
+
     private fun budget(): Int = PlayerMemory.budget(
         held = blocks.totalBytesAllocated.toLong() + blocks.unusedBytesAllocated,
         free = room(),
@@ -39,8 +52,14 @@ internal class HeapLoadControl(
         // the allocator only lets go by itself when that size falls, not when blocks are played
         blocks.trim()
         // under half a second ahead playback would stop: only Media3's own limit holds then
-        return asked && (parameters.bufferedDurationUs < LOW_US || blocks.totalBytesAllocated < budget)
+        aheadUs = parameters.bufferedDurationUs
+        val mine = if (preparing && aheadUs >= LEAD_US) budget - NextUp.share(budget.toLong()).toInt() else budget
+        return asked && (parameters.bufferedDurationUs < LOW_US || blocks.totalBytesAllocated < mine)
     }
+
+    /** LG-31: the next file loads only behind a current one well ahead, and inside the same budget. */
+    override fun shouldContinuePreloading(playerId: PlayerId, timeline: Timeline, mediaPeriodId: MediaPeriodId, bufferedDurationUs: Long): Boolean =
+        preparing && aheadUs >= LEAD_US && blocks.totalBytesAllocated < budget()
 
     /** A buffer as full as the memory allows starts, even short of the seconds wanted: more will not come. */
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
@@ -48,5 +67,6 @@ internal class HeapLoadControl(
 
     private companion object {
         const val LOW_US = 500_000L
+        const val LEAD_US = NextUp.LEAD_IN_MEMORY_MS * 1_000
     }
 }

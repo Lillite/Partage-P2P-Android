@@ -37,6 +37,9 @@ data class PlayItem(
 ) {
     val isVideo: Boolean get() = SubtitleNeighbours.isVideo(title) || mime?.startsWith("video/") == true
     val isStream: Boolean get() = torrentId != null
+
+    /** Read through the local stream: parts of it may still be missing (a finished torrent file is read from disk). */
+    val downloading: Boolean get() = torrentId != null && uri.startsWith("http")
 }
 
 /** Builds the queues the player opens (LG-4 subtitles found next to the film, LG-5 files that follow). */

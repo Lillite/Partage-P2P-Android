@@ -38,6 +38,7 @@ import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.media.Languages
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.Rotation
+import fr.lillite.partage.core.media.VoiceBoost
 
 /** LG-10: Réglages › Lecteur, one page for BitTorrent, eMule and « Mes fichiers ». */
 @Composable
@@ -55,11 +56,16 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
         Steps(R.string.lecteur_r_saut, p.seekSeconds, PlayerSettings.MIN_SEEK, PlayerSettings.MAX_SEEK, 5, "s") { v -> set { it.copy(seekSeconds = v) } }
         Value(R.string.lecteur_r_vitesse, speedLabel(p.speedPercent / 100f)) { choose = Pick.SPEED }
         Toggle(R.string.lecteur_r_suivant, R.string.lecteur_r_suivant_aide, p.playNext) { v -> set { it.copy(playNext = v) } }
+        if (p.playNext) Toggle(R.string.lecteur_r_preparer, R.string.lecteur_r_preparer_aide, p.prepareNext) { v -> set { it.copy(prepareNext = v) } }
         Toggle(R.string.lecteur_r_reprise, R.string.lecteur_r_reprise_aide, p.resume) { v -> set { it.copy(resume = v) } }
         if (p.resume) Toggle(R.string.lecteur_r_reprise_seule, R.string.lecteur_r_reprise_seule_aide, p.resumeWithoutAsking) { v -> set { it.copy(resumeWithoutAsking = v) } }
         Toggle(R.string.lecteur_r_arriere_plan, R.string.lecteur_r_arriere_plan_aide, p.backgroundAudio) { v -> set { it.copy(backgroundAudio = v) } }
         Toggle(R.string.lecteur_r_pip, R.string.lecteur_r_pip_aide, p.pictureInPicture) { v -> set { it.copy(pictureInPicture = v) } }
         Toggle(R.string.lecteur_r_ecran, R.string.lecteur_r_ecran_aide, p.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
+        HorizontalDivider()
+        Header(R.string.lecteur_r_section_son)
+        Value(R.string.lecteur_r_voix, stringResource(voiceName(p.voiceBoost)), R.string.lecteur_r_voix_aide) { choose = Pick.VOICE }
+        Toggle(R.string.lecteur_r_silences, R.string.lecteur_r_silences_aide, p.skipSilence) { v -> set { it.copy(skipSilence = v) } }
         HorizontalDivider()
         Header(R.string.lecteur_r_section_langues)
         LanguageField(R.string.lecteur_r_langues_audio, p.audioLanguages) { l -> set { it.copy(audioLanguages = l) } }
@@ -82,6 +88,7 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
         HorizontalDivider()
         Header(R.string.lecteur_r_section_image)
         Toggle(R.string.lecteur_r_gestes, R.string.lecteur_r_gestes_aide, p.gestures) { v -> set { it.copy(gestures = v) } }
+        Toggle(R.string.lecteur_r_image_doigt, R.string.lecteur_r_image_doigt_aide, p.scrubPicture) { v -> set { it.copy(scrubPicture = v) } }
         Value(R.string.lecteur_r_format, stringResource(aspectRes(p.aspect))) { choose = Pick.ASPECT }
         Value(R.string.lecteur_r_rotation, stringResource(rotationName(p.rotation))) { choose = Pick.ROTATION }
     }
@@ -89,6 +96,7 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
         Pick.DEFAULT -> Choose(R.string.lecteur_r_defaut, DefaultPlayer.entries, p.defaultPlayer, { stringResource(defaultName(it)) }, { choose = null }) { v -> set { it.copy(defaultPlayer = v) } }
         Pick.DECODING -> Choose(R.string.lecteur_r_decodage, Decoding.entries, p.decoding, { stringResource(decodingName(it)) }, { choose = null }) { v -> set { it.copy(decoding = v) } }
         Pick.SPEED -> Choose(R.string.lecteur_r_vitesse, PlayerSettings.SPEEDS, p.speedPercent, { speedLabel(it / 100f) }, { choose = null }) { v -> set { it.copy(speedPercent = v) } }
+        Pick.VOICE -> Choose(R.string.lecteur_r_voix, VoiceBoost.entries, p.voiceBoost, { stringResource(voiceName(it)) }, { choose = null }) { v -> set { it.copy(voiceBoost = v) } }
         Pick.ASPECT -> Choose(R.string.lecteur_r_format, Aspect.entries, p.aspect, { stringResource(aspectRes(it)) }, { choose = null }) { v -> set { it.copy(aspect = v) } }
         Pick.ROTATION -> Choose(R.string.lecteur_r_rotation, Rotation.entries, p.rotation, { stringResource(rotationName(it)) }, { choose = null }) { v -> set { it.copy(rotation = v) } }
         Pick.COLOR -> Choose(R.string.lecteur_r_st_couleur, COLORS, p.subtitleColor, { stringResource(colorName(it)) }, { choose = null }) { v -> set { it.copy(subtitleColor = v) } }
@@ -96,7 +104,7 @@ fun PlayerSettingsScreen(vm: MainViewModel) {
     }
 }
 
-private enum class Pick { DEFAULT, DECODING, SPEED, ASPECT, ROTATION, COLOR }
+private enum class Pick { DEFAULT, DECODING, SPEED, ASPECT, ROTATION, COLOR, VOICE }
 
 private val COLORS = listOf(0xFFFFFFFF, 0xFFFFEB3B, 0xFF00E5FF, 0xFF76FF03)
 
@@ -142,10 +150,11 @@ private fun Toggle(title: Int, help: Int, value: Boolean, onChange: (Boolean) ->
 }
 
 @Composable
-private fun Value(title: Int, value: String, onClick: () -> Unit) {
+private fun Value(title: Int, value: String, help: Int? = null, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
         Text(value, style = MaterialTheme.typography.bodySmall)
+        help?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     }
 }
 

@@ -23,32 +23,38 @@ import androidx.media3.exoplayer.ExoPlayer
 import fr.lillite.partage.R
 import fr.lillite.partage.core.media.PlayerGestures
 import fr.lillite.partage.core.media.PlayerSettings
+import fr.lillite.partage.core.media.Scrub
 
 /** LG-6: swipes seek, set the brightness (left) and the volume (right); double tap jumps; pinch zooms. */
 @Composable
-internal fun Gestures(player: ExoPlayer, s: PlayerSettings, o: Overlay) {
+internal fun Gestures(player: ExoPlayer, s: PlayerSettings, o: Overlay, scrub: Scrubber) {
     val context = LocalContext.current
     val slop = with(LocalDensity.current) { PlayerGestures.SLOP_DP.dp.toPx() }
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(o.locked) {
+            .pointerInput(o.locked, player, s) {
                 detectTapGestures(
                     onTap = { o.controls = !o.controls },
                     onDoubleTap = { p -> if (!o.locked) doubleTap(player, s, o, PlayerGestures.tap(p.x, size.width.toFloat())) },
                 )
             }
             // one handler for swipes and pinches: two fingers zoom, one finger slides once past the slop
-            .pointerInput(o.locked) {
+            .pointerInput(o.locked, player, s.scrubPicture) {
                 if (o.locked) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slide = Slide(down.position, player.currentPosition)
-                    do {
+                    try { do {
                         val ev = awaitPointerEvent()
                         val pressed = ev.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
-                            slide.pinched = true
+                            if (!slide.pinched) {
+                                // LG-29: a second finger gives the move up
+                                slide.pinched = true
+                                if (scrub.active) o.hint = null
+                                scrub.cancel()
+                            }
                             val z = ev.calculateZoom()
                             if (z != 1f) o.zoom = PlayerGestures.zoom(o.zoom, z)
                             ev.changes.forEach { it.consume() }
@@ -58,15 +64,19 @@ internal fun Gestures(player: ExoPlayer, s: PlayerSettings, o: Overlay) {
                             if (slide.axis == PlayerGestures.Axis.NONE) {
                                 slide.axis = PlayerGestures.axis(slide.start.x, size.width.toFloat(), slide.moved.x, slide.moved.y, slop)
                                 slide.level = startLevel(slide.axis, audio, context)
+                                if (slide.axis == PlayerGestures.Axis.SEEK) scrub.begin(Scrub.swipeSpan(player.duration), s.scrubPicture)
                             }
                             if (slide.axis != PlayerGestures.Axis.NONE) {
                                 c.consume()
-                                o.hint = slideTo(slide, player, audio, context, size.width.toFloat(), size.height.toFloat())
+                                o.hint = slideTo(slide, player, scrub, o, audio, context, size.width.toFloat(), size.height.toFloat())
                             }
                         }
                     } while (ev.changes.any { it.pressed })
                     if (!slide.pinched && slide.axis == PlayerGestures.Axis.SEEK) {
-                        player.seekTo(PlayerGestures.seekTarget(slide.from, player.duration.coerceAtLeast(0), slide.moved.x, size.width.toFloat()))
+                        scrub.end(PlayerGestures.seekTarget(slide.from, player.duration.coerceAtLeast(0), slide.moved.x, size.width.toFloat()))
+                    } } finally {
+                        // the screen left under the finger: never stay in scrubbing mode
+                        scrub.cancel()
                     }
                 }
             },
@@ -109,11 +119,11 @@ private fun startLevel(axis: PlayerGestures.Axis, audio: AudioManager, context: 
     else -> 0f
 }
 
-/** Applies a swipe as it goes and says what it set. The seek itself waits for the finger to lift. */
-private fun slideTo(sl: Slide, player: ExoPlayer, audio: AudioManager, context: Context, w: Float, h: Float): String? = when (sl.axis) {
+/** Applies a swipe as it goes and says what it set. The exact seek waits for the finger to lift; the picture follows (LG-26). */
+private fun slideTo(sl: Slide, player: ExoPlayer, scrub: Scrubber, o: Overlay, audio: AudioManager, context: Context, w: Float, h: Float): String? = when (sl.axis) {
     PlayerGestures.Axis.SEEK -> {
         val t = PlayerGestures.seekTarget(sl.from, player.duration.coerceAtLeast(0), sl.moved.x, w)
-        PlayerGestures.clock(t) + "  (" + PlayerGestures.delta(t - sl.from) + ")"
+        aim(scrub, o, context, t, sl.from)
     }
 
     PlayerGestures.Axis.VOLUME -> {
@@ -130,6 +140,13 @@ private fun slideTo(sl: Slide, player: ExoPlayer, audio: AudioManager, context: 
     }
 
     PlayerGestures.Axis.NONE -> null
+}
+
+/** LG-26 to LG-28: shows the picture at [target] when it is there, and says the time, the gap and what is missing. */
+internal fun aim(scrub: Scrubber, o: Overlay, context: Context, target: Long, from: Long): String {
+    val there = scrub.moveTo(target, o.stream, o.slices)
+    val time = PlayerGestures.clock(target) + "  (" + PlayerGestures.delta(target - from) + ")"
+    return if (there) time else time + "\n" + context.getString(R.string.lecteur_partie_absente)
 }
 
 private fun brightness(context: Context): Float {

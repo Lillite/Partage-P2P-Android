@@ -1255,6 +1255,23 @@ class TorrentEngine(
         return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
     }
 
+    /**
+     * LG-32: asks for the parts that let file [index] start at once ([ask]; its start, its end, and
+     * the place [resumeShare] it resumes at), behind the urgent pieces of the file playing. True when
+     * they are all there. A paused torrent, or a file the user left out, stays as it is.
+     */
+    fun prepareFile(id: String, index: Int, resumeShare: Double, ask: Boolean): Boolean = synchronized(sessionLock) {
+        val h = handle(id) ?: return false
+        val fs = h.torrentFile()?.files() ?: return false
+        if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return false
+        if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) return false
+        val missing = fr.lillite.partage.core.media.NextUp.pieces(fs.fileOffset(index), fs.fileSize(index), fs.pieceLength(), resumeShare).filterNot { h.havePiece(it) }
+        if (ask && !h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) {
+            missing.forEachIndexed { i, p -> h.setPieceDeadline(p, 5_000 + i * 500) }
+        }
+        return missing.isEmpty()
+    }
+
     // ---- Torrent creation ----
 
     /**

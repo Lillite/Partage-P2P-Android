@@ -49,6 +49,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -102,6 +103,12 @@ internal class Overlay {
     var hint by mutableStateOf<String?>(null)
     var zoom by mutableFloatStateOf(1f)
 
+    /** LG-2: the parts of the file already there (empty: a local file, or not read yet). */
+    var slices by mutableStateOf(BooleanArray(0))
+
+    /** LG-28: the file still comes through the local stream. */
+    var stream by mutableStateOf(false)
+
     /** LG-15: the list of TVs is open. */
     var tv by mutableStateOf(false)
 
@@ -144,26 +151,31 @@ internal fun PlayerScreen(
         }
         val state = rememberPlayerState(player)
         var aspect by remember { mutableStateOf(settings.aspect) }
-        Picture(player, settings, aspect, o.zoom)
+        val scrub = remember(player) { Scrubber(player) }
+        DisposableEffect(scrub) { onDispose { scrub.cancel() } }
+        Picture(player, settings, aspect, o.zoom, scrub.active)
         if (inPip) return@Box
-        if (settings.gestures) Gestures(player, settings, o)
+        val current = items.firstOrNull { it.key == state.mediaId }
+        Slices(current, o, scrub.active)
+        if (settings.gestures) Gestures(player, settings, o, scrub)
         else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { o.controls = !o.controls }) })
         val spoken = rememberTouchExploration()
-        LaunchedEffect(o.controls, state.playing, spoken, o.keys) {
+        LaunchedEffect(o.controls, state.playing, spoken, o.keys, scrub.active) {
             // AL-6: with a screen reader the controls stay: finding them again takes longer than their few seconds
-            if (o.controls && state.playing && !spoken) {
+            // LG-27: nor under a finger still moving along the bar
+            if (o.controls && state.playing && !spoken && !scrub.active) {
                 delay(HIDE_MS)
                 o.controls = false
             }
         }
         o.hint?.let { h ->
             Text(h, Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(16.dp), color = Color.White)
-            LaunchedEffect(h) {
+            LaunchedEffect(h, scrub.active) {
+                if (scrub.active) return@LaunchedEffect
                 delay(HINT_MS)
                 o.hint = null
             }
         }
-        val current = items.firstOrNull { it.key == state.mediaId }
         LaunchedEffect(openTv) {
             if (openTv) {
                 o.tv = true
@@ -173,7 +185,7 @@ internal fun PlayerScreen(
         if (tvCasting(player, current, o)) return@Box
         if (!o.locked) ControlsSwitch(o)
         resume?.let { r -> ResumeChip(r, onResume) }
-        Missing(player, current)
+        if (!scrub.active) Missing(player, current)
         state.error?.let { e ->
             Text(
                 stringResource(R.string.lecteur_erreur, e),
@@ -192,7 +204,7 @@ internal fun PlayerScreen(
         }
         AnimatedVisibility(o.controls, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Controls(
-                player, state, settings, current, items, o,
+                player, state, settings, current, items, o, scrub,
                 aspect = aspect, onAspect = {
                     aspect = it
                     o.zoom = 1f
@@ -225,7 +237,7 @@ private fun ResumeChip(r: ResumeOffer, onResume: (Boolean) -> Unit) {
 /** The picture and the subtitles, drawn by Media3's PlayerView (no controls of its own). */
 @OptIn(UnstableApi::class)
 @Composable
-private fun Picture(player: ExoPlayer, s: PlayerSettings, aspect: Aspect, zoom: Float) {
+private fun Picture(player: ExoPlayer, s: PlayerSettings, aspect: Aspect, zoom: Float, scrubbing: Boolean) {
     AndroidView(
         factory = { c ->
             PlayerView(c).apply {
@@ -237,6 +249,8 @@ private fun Picture(player: ExoPlayer, s: PlayerSettings, aspect: Aspect, zoom: 
         },
         update = { v ->
             if (v.player !== player) v.player = player
+            // each place the finger passes loads for an instant: no waiting circle over the pictures
+            v.setShowBuffering(if (scrubbing) PlayerView.SHOW_BUFFERING_NEVER else PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             v.resizeMode = when (aspect) {
                 Aspect.FIT, Aspect.RATIO_16_9, Aspect.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                 Aspect.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -307,6 +321,7 @@ private fun Controls(
     item: PlayItem?,
     items: List<PlayItem>,
     o: Overlay,
+    scrub: Scrubber,
     aspect: Aspect,
     onAspect: (Aspect) -> Unit,
     onOutside: (PlayItem, String?) -> Unit,
@@ -379,7 +394,7 @@ private fun Controls(
             IconButton({ player.seekToNextMediaItem() }, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, stringResource(R.string.lecteur_suivant), tint = Color.White) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Progress(player, state, item)
+            Progress(state, s, o, scrub)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(PlayerGestures.clock(state.position) + " / " + PlayerGestures.clock(state.duration), color = Color.White)
                 Spacer(Modifier.weight(1f))
@@ -410,20 +425,31 @@ private fun Controls(
     menu?.let { m -> PlayerMenus(m, player, s, item, items, onOutside) { menu = null } }
 }
 
-/** The progress bar; under it, for a file still downloading, the parts already there (LG-2). */
+/** LG-2, LG-28: which parts of a torrent's file are there, read again while someone looks at them. */
 @Composable
-private fun Progress(player: ExoPlayer, state: PlayerState, item: PlayItem?) {
+private fun Slices(item: PlayItem?, o: Overlay, scrubbing: Boolean) {
     val context = LocalContext.current
-    var slices by remember(item?.key) { mutableStateOf(BooleanArray(0)) }
-    if (item?.torrentId != null) {
-        LaunchedEffect(item.key) {
-            val bt = (context.applicationContext as PartageApp).engines.torrent
-            while (true) {
-                slices = withContext(Dispatchers.IO) { runCatching { bt.fileAvailability(item.torrentId, item.fileIndex) }.getOrNull() } ?: BooleanArray(0)
-                delay(AVAILABILITY_MS)
-            }
+    LaunchedEffect(item?.key, item?.uri) {
+        o.slices = BooleanArray(0)
+        o.stream = item?.downloading == true
+    }
+    val looked = o.controls || scrubbing
+    LaunchedEffect(item?.key, looked) {
+        val id = item?.torrentId ?: return@LaunchedEffect
+        if (!looked) return@LaunchedEffect
+        val bt = (context.applicationContext as PartageApp).engines.torrent
+        while (true) {
+            o.slices = withContext(Dispatchers.IO) { runCatching { bt.fileAvailability(id, item.fileIndex) }.getOrNull() } ?: BooleanArray(0)
+            delay(AVAILABILITY_MS)
         }
     }
+}
+
+/** The progress bar; under it, for a file still downloading, the parts already there (LG-2). */
+@Composable
+private fun Progress(state: PlayerState, s: PlayerSettings, o: Overlay, scrub: Scrubber) {
+    val context = LocalContext.current
+    val slices = o.slices
     var dragging by remember { mutableStateOf<Float?>(null) }
     val d = state.duration.coerceAtLeast(1)
     Column {
@@ -438,9 +464,14 @@ private fun Progress(player: ExoPlayer, state: PlayerState, item: PlayItem?) {
         }
         Slider(
             value = dragging ?: (state.position.toFloat() / d).coerceIn(0f, 1f),
-            onValueChange = { dragging = it },
+            onValueChange = {
+                // LG-27: the picture follows the finger here as it does on the picture itself
+                if (dragging == null) scrub.begin(state.duration, s.scrubPicture)
+                dragging = it
+                o.hint = aim(scrub, o, context, (it * d).toLong(), scrub.origin)
+            },
             onValueChangeFinished = {
-                dragging?.let { player.seekTo((it * d).toLong()) }
+                dragging?.let { scrub.end((it * d).toLong()) }
                 dragging = null
             },
             modifier = Modifier.fillMaxWidth().testTag("lecteur-progression"),
