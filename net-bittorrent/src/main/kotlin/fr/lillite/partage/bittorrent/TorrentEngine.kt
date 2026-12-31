@@ -610,6 +610,7 @@ class TorrentEngine(
         dhtSavedEarly = false; portRedrawn = false; startGen++
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
+        forgetBox()
         loadBootstrapRecord()
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
@@ -927,7 +928,7 @@ class TorrentEngine(
         // the automatic upload limit measured on the old network is lifted at once, not left as it was
         val hadLimit = autoUploadApplied != 0
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
-        boxNetwork = null // another box: its own memory, read at the next step
+        forgetBox()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
         // rather than left to the default argument of libtorrent's reopen_network_sockets.
@@ -1152,14 +1153,15 @@ class TorrentEngine(
     internal fun appliedSetting(name: String): String = RawSettings.valueOf(session.settings(), RawSettings.all.first { it.name == name })
 
     /** The user's settings with the pace [BoxGuard] allows now. */
-    private fun paced(s: BtSettings): BtSettings = boxPace?.let {
-        s.copy(connectionsPerSecond = it.perSecond, unansweredPerTorrent = it.unanswered, torrentConnectBoost = it.boost)
-    } ?: s
+    private fun paced(s: BtSettings): BtSettings {
+        val pace = boxPace
+        return s.copy(connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost)
+    }
 
     /** A download wants peers and more of them could help: its line is not full yet. */
     private fun hurry(): Boolean {
         val limit = settings.downloadLimit
-        val lineFull = autoUpload.limit != 0 || autoUpload.holding || (limit > 0 && session.downloadRate() >= limit * 0.9)
+        val lineFull = autoUpload.holding || (limit > 0 && session.downloadRate() >= limit * 0.9)
         return !lineFull && _torrents.value.any { it.state == TransferState.DOWNLOADING || it.state == TransferState.STALLED || it.state == TransferState.METADATA }
     }
 
@@ -1169,14 +1171,14 @@ class TorrentEngine(
             boxNetwork = network
             boxGuard = BoxGuard(boxMemory.of(network.ifEmpty { null }))
         }
-        while (true) boxGuard.pingAnswered(boxAnswers.poll() ?: break)
+        while (true) boxGuard.nodes.answered(boxAnswers.poll() ?: break)
         val c = insights.counters.value
         val called = (c["peer.connection_attempts"] ?: return) + (c["peer.boost_connection_attempts"] ?: 0)
         val s = settings
         val wasSaturated = boxGuard.saturated
         val next = boxGuard.step(
             now, called, (c["peer.num_peers_connected"] ?: 0).toInt(),
-            BoxGuard.Wanted(s.connectionsPerSecond, s.connectBurstPerSecond, s.unansweredPerTorrent, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox),
+            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox),
         )
         if (boxGuard.saturated != wasSaturated) {
             Journal.i(TAG, if (wasSaturated) "Box : elle répond de nouveau, les appels reprennent" else "Box saturée (environ ${boxGuard.load} connexions) : appels de pairs suspendus, plafond ${boxGuard.memory.ceiling}")
@@ -1184,12 +1186,11 @@ class TorrentEngine(
         boxMemory.save(boxNetwork?.ifEmpty { null }, boxGuard.memory)
         if (next == boxPace) return
         boxPace = next
-        // only these three: the whole set is built from them too (settingsPackNow)
+        // only these two: the whole set is built from them too (settingsPackNow)
         val pack = SettingsPack()
         val forced = s.rawOverrides.keys
         fun put(name: String, v: Int) { if (name !in forced) RawSettings.apply(pack, name, v.toString()) }
         put("connection_speed", next.perSecond)
-        put(BtSettings.HALF_OPEN, next.unanswered)
         put("torrent_connect_boost", next.boost)
         session.applySettings(pack)
     }
@@ -1225,16 +1226,34 @@ class TorrentEngine(
             pingsSentCount++
             query(node, seq, if (guarded) "find_node" else "ping")
         }
-        if (guarded) repeat(boxGuard.pingsWanted) {
+        if (guarded) pingForBox(now)
+    }
+
+    /** The questions [boxGuard] wants answered: nodes it knows, then new ones. */
+    private fun pingForBox(now: Long) {
+        for (node in witnesses.take(boxGuard.witnessesWanted, now)) {
+            val seq = pingSeq++
+            boxGuard.nodes.askedAgain(seq, now)
+            query(node, seq, "ping")
+        }
+        repeat(boxGuard.pingsWanted) {
             val node = freshNodes.take() ?: return
             val seq = pingSeq++
-            boxGuard.pingSent(seq, now)
+            boxGuard.nodes.asked(seq, now)
             query(org.libtorrent4j.UdpEndpoint(node.host, node.port), seq, "ping")
         }
     }
 
     /** Nodes named by others and not asked by us yet: a ping to one is a new connection for the box (OPT-16). */
     private val freshNodes = FreshNodes()
+    private val witnesses = BoxWitnesses<org.libtorrent4j.UdpEndpoint>()
+
+    /** Another network or another session: its own box, read at the next step, and the user's own pace until then. */
+    private fun forgetBox() {
+        boxNetwork = null
+        boxPace = null
+        witnesses.clear()
+    }
 
     private fun query(node: org.libtorrent4j.UdpEndpoint, seq: Long, q: String) {
         val e = org.libtorrent4j.swig.entry()
@@ -1242,6 +1261,7 @@ class TorrentEngine(
         val a = org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t)
         if (q == "find_node") a.set("target", Vectors.bytes2byte_vector(kotlin.random.Random.nextBytes(20)))
         e.set("a", a)
+        if (settings.protectBox) witnesses.asked(seq, node)
         session.swig().dht_direct_request(node.swig(), e, seq)
     }
 
@@ -1250,6 +1270,7 @@ class TorrentEngine(
         val response = a.response()
         // A timeout comes back as an empty answer: no round trip to count.
         if (!isAnswer(response.swig())) return
+        witnesses.answered(a.userdata(), System.nanoTime() / 1_000_000)
         if (sent == null) {
             boxAnswers += a.userdata()
             return
@@ -3423,8 +3444,8 @@ class TorrentEngine(
     /** OPT-18: what holds this download back now (diagnostic); null when there is no speed to explain. */
     fun brake(id: String): SpeedBrake? = withHandle(id) { h -> runCatching { brakeOf(id, h, h.status()) }.getOrNull() }
 
-    /** Whether [settings]' download limit is the processor limiter's, not the user's (told by the app). */
-    @Volatile var processorLimits: () -> Boolean = { false }
+    /** The download cap the processor limiter lays over the user's limits, in bytes/s, 0 = none (told by the app). */
+    @Volatile var processorCap: () -> Long = { 0 }
 
     /** Lines about the speed for the report: numbers and causes only, no name. */
     fun speedReport(): List<String> = buildList {
@@ -3443,14 +3464,18 @@ class TorrentEngine(
         val peers = h.peerInfo()
         // the flags of peer_info: 1 = it has what we want, 8 = it refuses for now
         val useful = peers.filter { it.flags() and 1 != 0 }
+        val tunnels = anonymous.isAnonymous(id)
         return SpeedBrake.of(
             SpeedBrake.Facts(
                 state = stateOf(st, id),
                 downRate = st.downloadPayloadRate().toLong(),
                 activeSeconds = st.activeDuration(),
-                limits = downloadLimitsOn(id, h, st.downloadRate().toLong()),
-                boxSaturated = boxSaturated,
-                waitingForDisk = (c["peer.num_peers_down_disk"] ?: 0).toInt(),
+                queued = st.flags().let { it.and_(TorrentFlags.PAUSED).non_zero() && it.and_(TorrentFlags.AUTO_MANAGED).non_zero() },
+                limits = downloadLimitsOn(id, h, st.downloadRate().toLong(), peers.filter { it.flags() and UTP_PEER != 0 }.sumOf { it.downSpeed().toLong() }),
+                // the box, the storage counters and the peers of the anonymous sessions are not these
+                tunnels = tunnels,
+                boxSaturated = boxSaturated && !tunnels,
+                waitingForDisk = if (tunnels) 0 else (c["peer.num_peers_down_disk"] ?: 0).toInt(),
                 senders = (c["peer.num_peers_down_requests"] ?: 0).toInt(),
                 hot = !runCatching { thermalOk() }.getOrDefault(true),
                 lineFull = autoUpload.holding,
@@ -3463,25 +3488,29 @@ class TorrentEngine(
     }
 
     /** Every download limit that applies to a torrent, with the setting it comes from. */
-    private fun downloadLimitsOn(id: String, h: TorrentHandle, rate: Long): List<SpeedBrake.Limit> = buildList {
+    private fun downloadLimitsOn(id: String, h: TorrentHandle, rate: Long, utpRate: Long): List<SpeedBrake.Limit> = buildList {
         val own = ownLimits[id]?.first ?: h.downloadLimit
         add(SpeedBrake.Limit(SpeedBrake.Cause.TORRENT_LIMIT, own.toLong(), rate))
         if (id in shared) add(SpeedBrake.Limit(SpeedBrake.Cause.GROUP_LIMIT, h.downloadLimit.toLong(), rate))
-        val all = session.downloadRate()
+        // the anonymous sessions and the clear one have an equal share of the general limits each
+        val sessions = anonymousSessionsSeen + 1
+        val all = if (anonymous.isAnonymous(id)) anonymous.rates().first / maxOf(1, anonymousSessionsSeen) else session.downloadRate()
+        val utp = settings.automation.utpDownloadLimit.toLong()
+        if (utpRate * 2 >= rate) add(SpeedBrake.Limit(SpeedBrake.Cause.UTP_LIMIT, utp, utpRate))
         val alt = altNow()
         val general = (if (alt) settings.altDownloadLimit else settings.downloadLimit).toLong()
         val cause = when {
-            runCatching { processorLimits() }.getOrDefault(false) -> SpeedBrake.Cause.PROCESSOR
+            general > 0 && general == runCatching { processorCap() }.getOrDefault(0) -> SpeedBrake.Cause.PROCESSOR
             alt -> SpeedBrake.Cause.ALT_LIMIT
             else -> SpeedBrake.Cause.GENERAL_LIMIT
         }
-        add(SpeedBrake.Limit(cause, general, all))
+        add(SpeedBrake.Limit(cause, general, all * sessions))
         val automated = automationLimits(general.toInt(), 0).first.toLong()
         if (automated > 0 && automated != general) {
             val network = settings.automation.network.decide(phone, general.toInt(), 0).reason
             // 1 byte/s: « envoi seul » of the week grid, nothing comes in at all
             val held = if (automated == 1L) SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, 1, 1, Texts.get("bt.btAutomation.envoiSeul")) else
-                SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, automated, all, network.ifBlank { Texts.get("bt.btAutomation.limitesReduites") })
+                SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, automated, all * sessions, network.ifBlank { Texts.get("bt.btAutomation.limitesReduites") })
             add(held)
         }
     }
@@ -8200,6 +8229,9 @@ private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
+
+/** libtorrent's peer_info::utp_socket. */
+private const val UTP_PEER = 1 shl 17
 
 /** Whether a torrent runs, and in or out of the queue. */
 private val RUN_FLAGS = TorrentFlags.PAUSED.or_(TorrentFlags.AUTO_MANAGED)

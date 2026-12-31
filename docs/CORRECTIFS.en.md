@@ -46,7 +46,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
 | libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
-| libtorrent 0022-unanswered-connections-apart | +34 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds` (OPT-17) |
+| libtorrent 0022-unanswered-connections-apart | +41 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
@@ -476,7 +476,8 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
 - **Patch.** The record is read before closing, and the peer is called over TCP right away if it still
   can be (the torrent's places and the general limit are respected).
 - **Check.** `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce`: first data from a peer without
-  µTP in about 2 s.
+  µTP lost among 150 silent ones, at 5 calls per second, in 2 to 3 s; without the patch, 36 to 58 s, since
+  it waits for its turn to come again.
 - **Upstream.** Not proposed.
 
 ### 0021-pace-dht-pings-to-peers
@@ -496,7 +497,8 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   do not count in that maximum. 0, the engine's value, keeps the original behaviour. The maximum still
   holds for connected peers, and the general limit still counts everything.
 - **Check.** `DemarrageRapideTest`: `silentPeersNoLongerHoldEveryPlace` (150 silent peers for 40 places,
-  first data in about 1 s) and `theMaximumPerTorrentStillHolds`.
+  first data in about 1 s), `theMaximumPerTorrentStillHolds` and `theMaximumHoldsWhenPeersCallUsToo`
+  (the maximum also holds when peers call us).
 - **Upstream.** Not proposed.
 
 ### 0023-one-connect-boost-for-all-torrents

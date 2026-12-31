@@ -2,5 +2,5 @@
 # BitTorrent : un départ plus rapide, une box protégée
 - Un téléchargement atteint sa pleine vitesse plus vite, surtout quand beaucoup de pairs ne répondent plus
 - Si la box ne suit plus, l'appli contacte moins de pairs, pour que les autres appareils de la maison gardent Internet ; la limite de chaque box est retenue
-- La fiche d'un torrent dit ce qui freine le téléchargement : une limite, le stockage, la connexion, la box ou les sources
+- La fiche d'un torrent dit ce qui freine le téléchargement : une limite, le stockage, la file, la connexion, la box ou les sources
 - Trois nouveaux réglages dans Connexion : vitesse au démarrage, pairs appelés en plus, protection de la box

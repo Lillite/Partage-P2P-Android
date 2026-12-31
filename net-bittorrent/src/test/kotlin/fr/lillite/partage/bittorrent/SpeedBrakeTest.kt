@@ -26,7 +26,9 @@ class SpeedBrakeTest {
 
     @Test fun eachCauseIsNamed() {
         assertEquals(Cause.SOURCES, cause(busy))
-        assertEquals(Cause.QUEUE, cause(busy.copy(state = TransferState.QUEUED)))
+        assertEquals(Cause.QUEUE, cause(busy.copy(state = TransferState.PAUSED, queued = true)))
+        assertEquals(Cause.NO_STORAGE, cause(busy.copy(state = TransferState.QUEUED)))
+        assertEquals(Cause.TUNNELS, cause(busy.copy(tunnels = true)))
         assertEquals(Cause.BOX, cause(busy.copy(boxSaturated = true)))
         assertEquals(Cause.STORAGE, cause(busy.copy(waitingForDisk = 8)))
         assertEquals(Cause.LINE, cause(busy.copy(lineFull = true)))
@@ -43,6 +45,25 @@ class SpeedBrakeTest {
         val own = Limit(Cause.TORRENT_LIMIT, 1_050_000, 1_000_000)
         assertEquals(Cause.TORRENT_LIMIT, cause(busy.copy(limits = listOf(far, own), boxSaturated = true)))
         assertEquals(Cause.ALT_LIMIT, cause(busy.copy(limits = listOf(own, Limit(Cause.ALT_LIMIT, 1_000_000, 990_000)))))
+    }
+
+    /** What holds the whole session back says nothing of a torrent that has nobody to receive from. */
+    @Test fun aTorrentWithoutPeersIsNotBlamedOnTheOthers() {
+        val general = Limit(Cause.GENERAL_LIMIT, 1_000_000, 1_000_000)
+        val alone = Facts(TransferState.STALLED, 0, 60, limits = listOf(general), waitingForDisk = 9, senders = 9, lineFull = true, hot = true)
+        assertEquals(Cause.NO_PEER, cause(alone))
+        assertEquals(Cause.NOBODY_HAS_IT, cause(alone.copy(connected = 4)))
+        assertEquals("rien ne passe pour personne", Cause.AUTOMATION_LIMIT, cause(alone.copy(limits = listOf(Limit(Cause.AUTOMATION_LIMIT, 1, 1)))))
+        assertEquals(Cause.UTP_LIMIT, cause(busy.copy(limits = listOf(Limit(Cause.UTP_LIMIT, 1_000_000, 990_000)))))
+    }
+
+    @Test fun theReportGivesNoReasonInAnotherLanguage() {
+        val was = Texts.locale
+        try {
+            Texts.locale = Locale.ENGLISH
+            val said = SpeedBrake(Cause.AUTOMATION_LIMIT, listOf("1 MB/s", "mobile data")).french
+            assertTrue(said, "mobile data" !in said && "limite automatique" in said)
+        } finally { Texts.locale = was }
     }
 
     @Test fun aFewWaitingForTheStorageIsNotABrake() = assertEquals(Cause.SOURCES, cause(busy.copy(waitingForDisk = 2)))
@@ -105,9 +126,9 @@ class SpeedBrakeTest {
     @Test fun theLimitsAreNamedAsTheyAreSet() {
         val (e, id) = pair(quiet, quiet.copy(downloadLimit = 300 * 1024))
         expect(e, id, Cause.GENERAL_LIMIT)
-        e.processorLimits = { true }
+        e.processorCap = { 300L * 1024 }
         expect(e, id, Cause.PROCESSOR)
-        e.processorLimits = { false }
+        e.processorCap = { 0 }
         e.setLimits(id, 100 * 1024, 0)
         expect(e, id, Cause.TORRENT_LIMIT)
         val report = e.speedReport().joinToString("\n")
@@ -125,6 +146,21 @@ class SpeedBrakeTest {
         expect(e, id, Cause.SOURCES)
         e.thermalOk = { false }
         expect(e, id, Cause.HEAT)
+    }
+
+    @Test fun theQueueIsNamed() {
+        val (e, id) = pair(quiet, quiet.copy(queueing = true, activeDownloads = 1, activeLimit = 1), connect = false)
+        waitFor("premier torrent actif") { e.brake(id)?.cause == Cause.NO_PEER || e.brake(id)?.cause == Cause.STARTING }
+        val second = "%040x".format(77)
+        runBlocking { e.add(Links.parse("magnet:?xt=urn:btih:$second")!!) }
+        expect(e, second, Cause.QUEUE)
+        runBlocking { e.pause(second) }
+        waitFor("en pause par l'utilisateur") { e.brake(second) == null }
+    }
+
+    @Test fun theMicroTransportLimitIsNamed() {
+        val (e, id) = pair(quiet, quiet.copy(tcpOutgoing = false, tcpIncoming = false, automation = BtAutomationSettings(utpDownloadLimit = 200 * 1024)))
+        expect(e, id, Cause.UTP_LIMIT)
     }
 
     @Test fun aloneThereIsNoPeer() {

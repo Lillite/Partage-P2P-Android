@@ -121,7 +121,7 @@ data class BtSettings(
      * OPT-17: peers called but silent so far that do not count in [connectionsPerTorrent], so that
      * the dead ones do not keep the live ones out; 0 = they all count (libtorrent's own way).
      */
-    val unansweredPerTorrent: Int = 400,
+    val unansweredPerTorrent: Int = 200,
     /** OPT-16: fewer calls as soon as the box stops answering ([BoxGuard]). */
     val protectBox: Boolean = true,
     /**
@@ -623,11 +623,35 @@ data class BtSettings(
         if (connectRev < 1) return withShorterDelays().copy(connectRev = 1).withFasterConnects()
         val base = preset(profile)
         return copy(
-            // a pace lowered by hand is meant to spare the box: the start is not faster than it
-            connectBurstPerSecond = if (connectionsPerSecond < base.connectionsPerSecond) connectionsPerSecond else maxOf(base.connectBurstPerSecond, connectionsPerSecond),
-            unansweredPerTorrent = if (connectionsPerSecond < base.connectionsPerSecond) 0 else base.unansweredPerTorrent,
+            // values lowered by hand are followed too, now and later: [effectiveBurst], [effectiveUnanswered]
+            connectBurstPerSecond = base.connectBurstPerSecond,
+            unansweredPerTorrent = base.unansweredPerTorrent,
             connectRev = CONNECT_REV,
         )
+    }
+
+    /**
+     * [connectBurstPerSecond] as used: a pace lowered by hand is meant to spare the box, so the start
+     * is not faster than it as long as the start's own value was left alone.
+     */
+    val effectiveBurst: Int get() {
+        val base = presetBeforeRs92(profile)
+        return if (connectBurstPerSecond == base.connectBurstPerSecond && connectionsPerSecond < base.connectionsPerSecond) connectionsPerSecond else connectBurstPerSecond
+    }
+
+    /**
+     * [unansweredPerTorrent] as used: left alone, it shrinks with the connections lowered by hand; and one
+     * torrent never fills [connectionsLimit] with silent peers, which would leave the others none.
+     */
+    val effectiveUnanswered: Int get() {
+        val base = presetBeforeRs92(profile)
+        val share = minOf(1.0, connectionsPerTorrent.toDouble() / base.connectionsPerTorrent, connectionsLimit.toDouble() / base.connectionsLimit)
+        val wanted = when {
+            unansweredPerTorrent != base.unansweredPerTorrent -> unansweredPerTorrent
+            connectionsPerSecond < base.connectionsPerSecond -> 0
+            else -> (unansweredPerTorrent * share).toInt()
+        }
+        return wanted.coerceAtMost((connectionsLimit - connectionsPerTorrent).coerceAtLeast(0))
     }
 
     private fun withShorterDelays(): BtSettings {

@@ -1,8 +1,8 @@
 diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
-index 3b3ca95..ab66b06 100644
+index 3b3ca95..bc1692a 100644
 --- a/include/libtorrent/aux_/torrent.hpp
 +++ b/include/libtorrent/aux_/torrent.hpp
-@@ -824,6 +824,11 @@ namespace libtorrent::aux {
+@@ -824,6 +824,13 @@ namespace libtorrent::aux {
  
  		// the number of peers that belong to this torrent
  		int num_peers() const { return int(m_connections.size() - m_peers_to_disconnect.size()); }
@@ -11,24 +11,30 @@ index 3b3ca95..ab66b06 100644
 +		// as there are no more of them than ``half_open_limit`` (0, the default:
 +		// they always take one)
 +		int occupied_slots() const;
++		// the peers that are not waiting for an answer to our connection
++		int num_connected_peers() const { return num_peers() - int(m_num_connecting); }
  		int num_seeds() const;
  		int num_downloaders() const;
  
 diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
-index db9cf9d..f63a541 100644
+index db9cf9d..1713d50 100644
 --- a/src/peer_connection.cpp
 +++ b/src/peer_connection.cpp
-@@ -6457,6 +6457,14 @@ namespace {
+@@ -6457,6 +6457,18 @@ namespace {
  		m_connected = true;
  		m_counters.inc_stats_counter(counters::num_peers_connected);
  
 +		// this peer was called without holding a connection slot (see
-+		// torrent::occupied_slots()), and others took the last ones meanwhile
-+		if (t && t->occupied_slots() > t->max_connections())
++		// torrent::occupied_slots()), and others took the last ones meanwhile.
++		// Only the peers that answered are compared: one that did is never
++		// turned away for others that may never
++		if (t && t->num_connected_peers() > t->max_connections())
 +		{
 +			disconnect(errors::too_many_connections, operation_t::bittorrent);
 +			return;
 +		}
++		// it holds a slot from now on
++		if (t) t->update_want_peers();
 +
  		if (m_disconnecting) return;
  		m_last_receive.set(m_connect, aux::time_now());
@@ -48,10 +54,25 @@ index 6d00dd9..d3e0db4 100644
  		SET(connections_slack, 10, nullptr),
  		SET(utp_target_delay, 100, nullptr),
 diff --git a/src/torrent.cpp b/src/torrent.cpp
-index cfe8ab4..13598d5 100644
+index cfe8ab4..527aff3 100644
 --- a/src/torrent.cpp
 +++ b/src/torrent.cpp
-@@ -6962,7 +6962,7 @@ namespace {
+@@ -1975,11 +1975,14 @@ aux::vector<download_priority_t, piece_index_t> file_to_piece_prio(
+ 
+ 	peer_connection* torrent::find_lowest_ranking_peer() const
+ 	{
++		bool const all_apart = occupied_slots() == num_connected_peers();
+ 		auto lowest_rank = end();
+ 		for (auto i = begin(); i != end(); ++i)
+ 		{
+ 			// disconnecting peers don't count
+ 			if ((*i)->is_disconnecting()) continue;
++			// nor do those that hold no slot: closing one would free none
++			if (all_apart && (*i)->is_connecting()) continue;
+ 			if (lowest_rank == end() || (*lowest_rank)->peer_rank() > (*i)->peer_rank())
+ 				lowest_rank = i;
+ 		}
+@@ -6962,7 +6965,7 @@ namespace {
  		TORRENT_ASSERT(!web->resolving);
  		if (web->resolving) return;
  
@@ -60,7 +81,7 @@ index cfe8ab4..13598d5 100644
  			|| m_ses.num_connections() >= settings().get_int(settings_pack::connections_limit))
  			return;
  
-@@ -7166,7 +7166,7 @@ namespace {
+@@ -7166,7 +7169,7 @@ namespace {
  			return;
  		}
  
@@ -69,7 +90,7 @@ index cfe8ab4..13598d5 100644
  			|| m_ses.num_connections() >= settings().get_int(settings_pack::connections_limit))
  			return;
  
-@@ -7290,7 +7290,7 @@ namespace {
+@@ -7290,7 +7293,7 @@ namespace {
  			return;
  		}
  
@@ -78,7 +99,7 @@ index cfe8ab4..13598d5 100644
  			|| m_ses.num_connections() >= settings().get_int(settings_pack::connections_limit))
  			return;
  
-@@ -8742,13 +8742,14 @@ namespace {
+@@ -8742,13 +8745,14 @@ namespace {
  
  		bool maybe_replace_peer = false;
  
@@ -91,11 +112,11 @@ index cfe8ab4..13598d5 100644
  			// connection through.
 -			if (m_num_connecting > m_max_connections / 10)
 +			// (only those that hold a slot: see occupied_slots())
-+			if (occupied_slots() - (num_peers() - int(m_num_connecting)) > int(m_max_connections / 10))
++			if (occupied_slots() - num_connected_peers() > int(m_max_connections / 10))
  			{
  				// find one of the connecting peers and disconnect it
  				// find any peer that's connecting (i.e. a half-open TCP connection)
-@@ -8973,7 +8974,7 @@ namespace {
+@@ -8973,7 +8977,7 @@ namespace {
  	bool torrent::want_peers() const
  	{
  		// if all our connection slots are taken, we can't connect to more
@@ -104,7 +125,7 @@ index cfe8ab4..13598d5 100644
  
  		// if we're paused, obviously we're not connecting to peers
  		if (is_paused() || m_abort || m_graceful_pause_mode) return false;
-@@ -9988,7 +9989,7 @@ namespace {
+@@ -9988,7 +9992,7 @@ namespace {
  			debug_log("*** set-max-connections: %d", m_max_connections);
  #endif
  
@@ -113,7 +134,7 @@ index cfe8ab4..13598d5 100644
  		{
  			disconnect_peers(num_peers() - m_max_connections
  				, errors::too_many_connections);
-@@ -11205,7 +11206,7 @@ namespace {
+@@ -11205,7 +11209,7 @@ namespace {
  		if (m_web_seeds.empty()
  			|| is_finished()
  			|| !m_files_checked
@@ -122,7 +143,7 @@ index cfe8ab4..13598d5 100644
  			|| m_ses.num_connections() >= settings().get_int(settings_pack::connections_limit))
  		{
  			return;
-@@ -12035,6 +12036,16 @@ namespace {
+@@ -12035,6 +12039,16 @@ namespace {
  		return true;
  	}
  

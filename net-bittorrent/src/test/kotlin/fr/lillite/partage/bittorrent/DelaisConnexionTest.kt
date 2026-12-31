@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.libtorrent4j.swig.settings_pack.int_types
 
@@ -53,9 +54,9 @@ class DelaisConnexionTest {
         }
         val saved = BtSettings.preset(BtProfile.MAX_SPEED).copy(connectRev = 1)
         val slow = saved.copy(connectionsPerSecond = 15).withFasterConnects()
-        assertEquals("un rythme baissé à la main reste", listOf(15, 15, 0), listOf(slow.connectionsPerSecond, slow.connectBurstPerSecond, slow.unansweredPerTorrent))
+        assertEquals("un rythme baissé à la main reste", listOf(15, 15, 0), listOf(slow.connectionsPerSecond, slow.effectiveBurst, slow.effectiveUnanswered))
         val chosen = saved.copy(peerConnectTimeout = 60, connectionsPerSecond = 900).withFasterConnects()
-        assertEquals(listOf(60, 900, 900), listOf(chosen.peerConnectTimeout, chosen.connectionsPerSecond, chosen.connectBurstPerSecond))
+        assertEquals(listOf(60, 900), listOf(chosen.peerConnectTimeout, chosen.connectionsPerSecond))
         val later = saved.withFasterConnects().copy(connectBurstPerSecond = 3, protectBox = false)
         assertEquals(later, later.withFasterConnects())
     }
@@ -63,7 +64,7 @@ class DelaisConnexionTest {
     /** On mobile data the carrier gives few ports: no faster start, and the peers called count too. */
     @Test fun mobileDataKeepsItsOwnPace() {
         val mobile = BtSettings.preset(BtProfile.MAX_SPEED).withProfile(BtProfile.MOBILE_DATA)
-        assertEquals(listOf(100, 0), listOf(mobile.connectBurstPerSecond, mobile.unansweredPerTorrent))
+        assertEquals(listOf(100, 0), listOf(mobile.effectiveBurst, mobile.effectiveUnanswered))
     }
 
     /** One byte in libtorrent: 256 gave no boost at all, 512 neither, 500 gave 244. */
@@ -72,5 +73,18 @@ class DelaisConnexionTest {
             val pack = BtSettings(torrentConnectBoost = set).toSettingsPack()
             assertEquals("réglage $set", sent, pack.getInteger(int_types.torrent_connect_boost.swigValue()))
         }
+    }
+
+    /** OPT-17: values lowered by hand after the migration are followed by the fast start, unless its own were chosen too. */
+    @Test fun theFastStartFollowsWhatWasLowered() {
+        val max = BtSettings.preset(BtProfile.MAX_SPEED)
+        assertEquals(listOf(500, 1000), listOf(max.effectiveBurst, max.effectiveUnanswered))
+        assertEquals(listOf(20, 0), max.copy(connectionsPerSecond = 20).let { listOf(it.effectiveBurst, it.effectiveUnanswered) })
+        assertEquals(200, max.copy(connectionsPerTorrent = 100).effectiveUnanswered)
+        assertEquals(300, max.copy(connectionsLimit = 600, connectionsPerTorrent = 300).effectiveUnanswered)
+        assertEquals(listOf(90, 50), max.copy(connectionsPerSecond = 20, connectBurstPerSecond = 90, unansweredPerTorrent = 50).let { listOf(it.effectiveBurst, it.effectiveUnanswered) })
+        val balanced = BtSettings.preset(BtProfile.BALANCED)
+        assertTrue("les autres torrents gardent de la place", balanced.connectionsPerTorrent + balanced.effectiveUnanswered < balanced.connectionsLimit)
+        assertEquals("un torrent seul ne prend pas tout", 0, max.copy(connectionsLimit = 500).effectiveUnanswered)
     }
 }

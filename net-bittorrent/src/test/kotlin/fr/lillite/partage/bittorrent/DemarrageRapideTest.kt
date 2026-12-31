@@ -93,10 +93,12 @@ class DemarrageRapideTest {
         return "http://127.0.0.1:${http.address.port}/announce"
     }
 
-    /** Patch 0020: a peer that ignores µTP is called over TCP as soon as µTP gives up, not a minute later. */
+    /** Patch 0020: a peer that ignores µTP is called over TCP as soon as µTP gives up, not when its turn comes again after all the others. */
     @Test fun aPeerWithoutUtpIsCalledOverTcpAtOnce() {
         val (seeder, id) = seed(quiet.copy(utpIncoming = false))
-        val ms = firstData(engine("leech", quiet), id, listOf("127.0.0.1:${TestPorts.listening(seeder)}"))
+        val dead = silentPeers(150, silentPort()).map { "${it.first}:${it.second}" }
+        val slow = quiet.copy(connectionsPerSecond = 5, connectBurstPerSecond = 5, torrentConnectBoost = 200)
+        val ms = firstData(engine("leech", slow), id, dead + "127.0.0.1:${TestPorts.listening(seeder)}")
         println("OPT-17 : pair sans µTP, premières données après $ms ms")
         assertTrue("$ms ms", ms < 10_000)
     }
@@ -105,7 +107,7 @@ class DemarrageRapideTest {
     @Test fun silentPeersNoLongerHoldEveryPlace() {
         val (seeder, id) = seed(quiet)
         val dead = silentPeers(150, silentPort()).map { "${it.first}:${it.second}" }
-        val s = quiet.copy(utpOutgoing = false, connectionsPerTorrent = 40, peerConnectTimeout = 15)
+        val s = quiet.copy(utpOutgoing = false, connectionsPerTorrent = 40, unansweredPerTorrent = 400, peerConnectTimeout = 15)
         val real = "127.0.0.1:${TestPorts.listening(seeder)}"
         val ms = firstData(engine("leech", s), id, dead + real)
         println("OPT-17 : 150 pairs muets pour 40 places, premières données après $ms ms")
@@ -125,6 +127,28 @@ class DemarrageRapideTest {
             Thread.sleep(100)
         }
         assertTrue("$most pairs connectés pour 3 places", most in 1..3)
+    }
+
+    /** Patch 0022: peers that call us meanwhile do not go past the maximum either, however many silent ones are waited for. */
+    @Test fun theMaximumHoldsWhenPeersCallUsToo() {
+        val (seeder, id) = seed(quiet)
+        val dead = silentPeers(100, silentPort()).map { "${it.first}:${it.second}" }
+        val few = quiet.copy(utpOutgoing = false, connectionsPerTorrent = 3, unansweredPerTorrent = 150, multipleConnectionsPerIp = true, downloadLimit = 64 * 1024, limitLanPeers = true, peerConnectTimeout = 60)
+        val mine = engine("leech", few)
+        firstData(mine, id, dead + "127.0.0.1:${TestPorts.listening(seeder)}")
+        val me = "127.0.0.1:${TestPorts.listening(mine)}"
+        (1..8).map { engine("autre$it", quiet) }.forEach { firstData(it, id, listOf("127.0.0.1:${TestPorts.listening(seeder)}", me)) }
+        var over = 0
+        var pending = 0L
+        repeat(40) {
+            val c = mine.insights.counters.value
+            if ((c["peer.num_peers_connected"] ?: 0) > 3) over++
+            pending = maxOf(pending, c["peer.num_peers_half_open"] ?: 0)
+            Thread.sleep(100)
+        }
+        assertTrue("des pairs muets attendus en même temps : $pending", pending > 20)
+        // one may still be closing while the one that takes its place is let in
+        assertTrue("au-dessus de 3 pairs $over fois sur 40", over < 20)
     }
 
     /** Patch 0023: torrents that start together share one burst of calls. */

@@ -44,7 +44,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
 | libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
-| libtorrent 0022-unanswered-connections-apart | +34 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds` (OPT-17) |
+| libtorrent 0022-unanswered-connections-apart | +41 / −9 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
@@ -487,7 +487,8 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
 - **Correctif.** La fiche est lue avant la fermeture, et le pair est rappelé en TCP dans la foulée s'il
   peut encore l'être (places du torrent et limite générale respectées).
 - **Vérification.** `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` : premières données d'un
-  pair sans µTP en 2 s environ.
+  pair sans µTP perdu parmi 150 pairs muets, à 5 appels par seconde, en 2 à 3 s ; sans le correctif,
+  36 à 58 s, car il attend que son tour revienne.
 - **Amont.** Non proposé.
 
 ### 0021-pace-dht-pings-to-peers
@@ -508,7 +509,8 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   qui ne comptent pas dans ce maximum. 0, la valeur du moteur, garde le comportement d'origine. Le
   maximum reste vrai pour les pairs connectés, et la limite générale compte toujours tout.
 - **Vérification.** `DemarrageRapideTest` : `silentPeersNoLongerHoldEveryPlace` (150 pairs muets pour
-  40 places, premières données en 1 s environ) et `theMaximumPerTorrentStillHolds`.
+  40 places, premières données en 1 s environ), `theMaximumPerTorrentStillHolds` et
+  `theMaximumHoldsWhenPeersCallUsToo` (le maximum tient aussi quand les pairs nous appellent).
 - **Amont.** Non proposé.
 
 ### 0023-one-connect-boost-for-all-torrents

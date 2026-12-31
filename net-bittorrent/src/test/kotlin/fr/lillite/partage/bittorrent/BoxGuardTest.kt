@@ -7,19 +7,21 @@ import org.junit.Test
 
 /** OPT-16: the pace of the calls, in front of a simulated box whose table holds a fixed number of entries. */
 class BoxGuardTest {
-    private val wanted = BoxGuard.Wanted(perSecond = 100, burst = 500, unanswered = 1000, boost = 255, hurry = true)
+    private val wanted = BoxGuard.Wanted(perSecond = 100, burst = 500, boost = 255, hurry = true)
 
     /** A box of [size] entries; unanswered calls stay two minutes; [answering] of the nodes answer on a calm line. */
-    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, val dht: Boolean = true) {
+    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, var dht: Boolean = true, seed: Long = 7) {
         var now = 1_000_000L
         var called = 0L
         var peak = 0
         var fullSeconds = 0
+        var pings = 0
         var down = false
-        var pace = BoxGuard.Pace(100, 0, 0)
+        var pace = BoxGuard.Pace(100, 0)
         private val entries = ArrayDeque<Pair<Long, Int>>()
         private var seq = 0L
-        private val random = java.util.Random(7)
+        private val known = BoxWitnesses<Long>()
+        private val random = java.util.Random(seed)
 
         /** [peers]: how many are left to call. */
         fun second(wanted: BoxGuard.Wanted, peers: Int = 1_000_000) {
@@ -37,8 +39,22 @@ class BoxGuardTest {
                 entries.addLast(now to maxOf(0, calls * 2 - (used - size)))
             }
             if (dht) repeat((guard.pingsWanted + 1) / 2) {
-                guard.pingSent(++seq, now)
-                if (!full && !down && random.nextDouble() < answering) guard.pingAnswered(seq)
+                pings++
+                guard.nodes.asked(++seq, now)
+                if (!full && !down && random.nextDouble() < answering) {
+                    guard.nodes.answered(seq)
+                    known.asked(seq, seq)
+                    known.answered(seq, now)
+                }
+            }
+            // their entries are already in the table: a full one does not silence them, a cut line does
+            known.take((guard.witnessesWanted + 1) / 2, now).forEach {
+                guard.nodes.askedAgain(++seq, now)
+                known.asked(seq, it)
+                if (!down && random.nextDouble() < 0.95) {
+                    guard.nodes.answered(seq)
+                    known.answered(seq, now)
+                }
             }
             pace = guard.step(now, called, 0, wanted)
         }
@@ -50,7 +66,7 @@ class BoxGuardTest {
         repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
         repeat(300) { house.second(wanted) }
         println("OPT-16 : box de 1 000, première fois : pleine ${house.fullSeconds} s, plafond retenu ${guard.memory.ceiling}")
-        assertTrue(guard.memory.ceiling in BoxGuard.MIN_CEILING..1_000)
+        assertTrue("de la place pour le reste de la maison", guard.memory.ceiling in BoxGuard.MIN_CEILING..700)
         // the next start, on the same network, never fills it
         val again = House(1_000, BoxGuard(guard.memory))
         repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
@@ -61,7 +77,7 @@ class BoxGuardTest {
     @Test fun withoutTheGuardTheSameBoxStaysFull() {
         val house = House(1_000, BoxGuard())
         repeat(300) {
-            house.pace = BoxGuard.Pace(100, 0, 0)
+            house.pace = BoxGuard.Pace(100, 0)
             house.second(wanted)
         }
         assertTrue("pleine ${house.fullSeconds} s", house.fullSeconds > 250)
@@ -86,22 +102,78 @@ class BoxGuardTest {
         repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
         again.second(wanted)
         assertEquals(500, again.pace.perSecond)
-        assertEquals(1000, again.pace.unanswered)
     }
 
+    /** Short or long, a cut is not the box's doing: nothing is remembered, and the calls go on once the line is back. */
     @Test fun anInternetCutIsNotBlamedOnTheBox() {
+        for (seconds in listOf(4, 8, 10, 15, 20, 30, 45, 60, 100, 170, 175, 300)) {
+            val guard = BoxGuard()
+            val house = House(100_000, guard)
+            repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+            repeat(30) { house.second(wanted) }
+            val known = guard.memory
+            house.down = true
+            repeat(seconds) {
+                house.second(wanted)
+                assertFalse("coupure de $seconds s", guard.saturated)
+            }
+            if (seconds in 15..100) assertEquals("aucun appel pendant la coupure", 0, house.pace.perSecond)
+            house.down = false
+            var called = 0
+            repeat(130) {
+                house.second(wanted)
+                called += house.pace.perSecond
+                assertFalse("après $seconds s", guard.saturated)
+            }
+            assertTrue("reprise après $seconds s : $called", called > 1_000)
+            assertEquals(0, guard.memory.ceiling)
+            assertTrue(guard.memory.proven >= known.proven)
+        }
+    }
+
+    /** The DHT turned off in the middle of a doubt must not stop the calls for ever. */
+    @Test fun aDoubtNobodyCanSettleEnds() {
         val guard = BoxGuard()
         val house = House(100_000, guard)
         repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
         repeat(30) { house.second(wanted) }
-        val known = guard.memory
         house.down = true
-        repeat(20) { house.second(wanted) }
-        assertTrue(guard.saturated)
-        repeat(200) { house.second(wanted) }
+        repeat(9) { house.second(wanted) }
+        assertEquals(0, house.pace.perSecond)
+        house.dht = false
+        repeat(40) { house.second(wanted) }
         assertFalse(guard.saturated)
-        assertEquals(0, guard.memory.ceiling)
-        assertTrue(guard.memory.proven >= known.proven)
+        assertTrue("${house.pace}", house.pace.perSecond > 0)
+    }
+
+    /** Lines where only half of the nodes answer are common: chance alone must not stop the calls. */
+    @Test fun aLineWithFewAnswersIsNotTakenForAFullBox() {
+        for (seed in 1L..20L) {
+            val guard = BoxGuard()
+            val house = House(1_000_000, guard, answering = 0.5, seed = seed)
+            repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+            repeat(900) {
+                house.second(wanted)
+                assertFalse("tirage $seed", guard.saturated)
+            }
+            assertEquals(0, guard.memory.ceiling)
+        }
+    }
+
+    /** Too few answers to tell anything: the pings, each an entry in the box's table, do not go on for ever. */
+    @Test fun aBlindLineIsNotPingedForEver() {
+        val house = House(100_000, BoxGuard(), answering = 0.2)
+        repeat(1_200) { house.second(wanted) }
+        assertTrue("${house.pings} questions en 20 min", house.pings < 400)
+        assertTrue(house.pace.perSecond >= 100)
+    }
+
+    /** A healthy box used for long is asked a little more each time: the ordinary pace is never held back for good. */
+    @Test fun aHealthyBoxEndsUpWithoutALimit() {
+        val house = House(1_000_000, BoxGuard())
+        repeat(4 * 3600) { house.second(wanted) }
+        println("OPT-16 : après 4 h, au plus ${house.guard.memory.top}, rythme ${house.pace.perSecond}/s")
+        assertEquals(100, house.pace.perSecond)
     }
 
     @Test fun aCutWithFewCallsChangesNothing() {
@@ -148,7 +220,7 @@ class BoxGuardTest {
     @Test fun withoutTheProtectionNothingIsHeldBack() {
         val house = House(1_000, BoxGuard())
         repeat(20) { house.second(wanted.copy(protect = false)) }
-        assertEquals(BoxGuard.Pace(100, 1000, 255), house.pace)
+        assertEquals(BoxGuard.Pace(100, 255), house.pace)
         assertFalse(house.guard.saturated)
     }
 

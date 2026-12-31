@@ -142,12 +142,12 @@ object BtSettingsCatalog {
         num("uploadSlotsPerTorrent", S.CONNECTION, "Envois simultanés max. par torrent", "", "", 1, 500, { it.uploadSlotsPerTorrent }, { b, v -> b.copy(uploadSlotsPerTorrent = v) })
         num("connectionsPerSecond", S.CONNECTION, "Nouvelles connexions par seconde", "Vitesse à laquelle on contacte de nouveaux pairs.", "/s", 1, 1000, { it.connectionsPerSecond }, { b, v -> b.copy(connectionsPerSecond = v) })
         num("connectBurstPerSecond", S.CONNECTION, "Nouvelles connexions par seconde au démarrage",
-            "Vitesse utilisée quand un téléchargement démarre ou manque de pairs, puis retour à la vitesse ordinaire. " +
+            "Vitesse utilisée quand un téléchargement démarre ou manque de pairs, puis retour à la vitesse ordinaire. Tant que cette valeur n'est pas changée, elle suit une vitesse ordinaire baissée. " +
                 "Mesuré avec 400 sources et 1 000 pairs muets, en 30 s : 780 Mio reçus à 100/s, 988 Mio à 500/s.",
             "/s", 1, 2000, { it.connectBurstPerSecond }, { b, v -> b.copy(connectBurstPerSecond = v) },
         )
         num("unansweredPerTorrent", S.CONNECTION, "Pairs appelés en plus des connexions, par torrent",
-            "Pairs appelés qui n'ont pas encore répondu et ne prennent pas la place des vrais pairs. 0 = ils comptent dans le maximum par torrent.",
+            "Pairs appelés qui n'ont pas encore répondu et ne prennent pas la place des vrais pairs. 0 = ils comptent dans le maximum par torrent. Tant que cette valeur n'est pas changée, elle baisse avec les autres limites de connexions.",
             "", 0, BtSettings.UNANSWERED_MAX, { it.unansweredPerTorrent }, { b, v -> b.copy(unansweredPerTorrent = v) },
         )
         bool("protectBox", S.CONNECTION, "Protéger la box",
