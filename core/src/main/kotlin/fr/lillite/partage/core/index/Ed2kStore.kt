@@ -49,14 +49,33 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     val count: Int get() = synchronized(lock) { rows.toInt() }
 
-    /** Files per origin bit (for the diagnostic and the index page). */
-    fun countsByOrigin(): Map<Int, Int> = synchronized(lock) {
-        listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED).associateWith { bit ->
-            db.prepare("SELECT count(*) FROM files WHERE origins & ? != 0").use { st ->
-                st.bindLong(1, bit.toLong())
-                if (st.step()) st.getLong(0).toInt() else 0
+    /**
+     * RS-145: files per origin bit, and what came in each of the last hours (hour 0 = the last hour):
+     * per origin bit ([perHour]; a file counts for each way it came) and in all ([hourTotals]).
+     */
+    data class Stats(val byOrigin: Map<Int, Int>, val perHour: List<Map<Int, Int>>, val hourTotals: List<Int>)
+
+    /** RS-138, RS-145: [Stats] at [now], over [hours] hours; two queries, each one pass over the files. */
+    fun stats(now: Long, hours: Int = HOURS): Stats = synchronized(lock) {
+        val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED)
+        val byOrigin = HashMap<Int, Int>()
+        db.prepare("SELECT origins, count(*) FROM files GROUP BY origins").use { st ->
+            while (st.step()) bits.filter { st.getLong(0).toInt() and it != 0 }.forEach { byOrigin.merge(it, st.getLong(1).toInt(), Int::plus) }
+        }
+        val perHour = List(hours) { HashMap<Int, Int>() }
+        val totals = IntArray(hours)
+        db.prepare("SELECT (? - first) / ?, origins, count(*) FROM files WHERE first > ? GROUP BY 1, 2").use { st ->
+            st.bindLong(1, now)
+            st.bindLong(2, HOUR_MS)
+            st.bindLong(3, now - hours * HOUR_MS)
+            while (st.step()) {
+                val h = st.getLong(0).toInt().coerceAtLeast(0)
+                if (h >= hours) continue
+                totals[h] += st.getLong(2).toInt()
+                bits.filter { st.getLong(1).toInt() and it != 0 }.forEach { perHour[h].merge(it, st.getLong(2).toInt(), Int::plus) }
             }
         }
+        Stats(bits.associateWith { byOrigin[it] ?: 0 }, perHour, totals.toList())
     }
 
     /**
@@ -260,6 +279,10 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         private fun weightOf(f: Ed2kStoredFile): Long = f.sources.coerceAtLeast(0).toLong() + 2L * f.complete.coerceAtLeast(0)
 
         private const val COLUMNS = "md4, name, size, sources, complete, seen, first, origins, user"
+
+        /** RS-145: the hours of [stats]. */
+        const val HOURS = 24
+        private const val HOUR_MS = 3_600_000L
         private const val TRIGRAM = 3
         private const val CHUNK = 2_000
         private const val KEEP_PERCENT = 95
@@ -312,6 +335,8 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_rank ON files(sources DESC, seen DESC)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_user ON files(user, seen)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_keep ON files(user, weight, seen)")
+                // RS-145: what came in the last hours, read without a pass over every file
+                db.execSQL("CREATE INDEX IF NOT EXISTS files_first ON files(first)")
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(norm, content='', contentless_delete=1, tokenize='trigram')")
                 db.execSQL("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
                 // the base answers, or it is damaged

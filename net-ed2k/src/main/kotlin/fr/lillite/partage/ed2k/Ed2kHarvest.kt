@@ -86,6 +86,11 @@ class HarvestWords(
     @Synchronized
     fun yieldOf(word: String): Double? = tally[word]?.let { it.fresh.toDouble() / it.asked }
 
+    /** RS-145: the [n] words that brought the most new files a search (searched at least once). */
+    @Synchronized
+    fun best(n: Int): List<Pair<String, Double>> =
+        tally.entries.filter { it.value.asked > 0 }.map { it.key to it.value.fresh.toDouble() / it.value.asked }.sortedByDescending { it.second }.take(n)
+
     private fun refill(found: List<String>, varied: Boolean) {
         turns++
         val fixed = FIXED + (year downTo year - YEARS).map { it.toString() }
@@ -348,6 +353,9 @@ class Ed2kHarvest(
     /** RS-140, RS-149: the servers of the UDP round. */
     val serverRound = HarvestRound(clock)
 
+    /** RS-150: what each server brought. */
+    val serverYields = ServerYields(clock)
+
     /** RS-77, RS-78: what other clients publish at our node. */
     val node = NodePublishes(onKad, clock) { config().let { it.kad && !it.held } }
     val unnamed: UnnamedHashes get() = node.unnamed
@@ -470,13 +478,16 @@ class Ed2kHarvest(
             // a mute server kept the user's search waiting: never again this launch
             muteServer = server
             tcpOff = "serveur $server muet après une recherche de moisson"
+            serverYields.refused(server, "muet après une recherche de moisson")
             Journal.w(TAG, "Moisson TCP arrêtée sur ce serveur jusqu'au prochain lancement : $tcpOff")
             return
         }
         pace.tcpRan()
         tcpServer = server
         tcpAt = clock()
-        servers.told(word, hits)
+        val fresh = hits.count(seen::add)
+        serverYields.answered(server, hits.size, fresh)
+        servers.told(word, hits, fresh = fresh)
     }
 
     /**
@@ -502,11 +513,14 @@ class Ed2kHarvest(
         pace.udpRan()
         serverRound.sent(asked.keys)
         val answers = r(asked) ?: return
-        serverRound.answered(asked.keys, answers.keys)
+        serverRound.answered(asked.keys, answers.keys).forEach { serverYields.refused(it, "muet ${HarvestRound.SILENT_ROUNDS} rondes de suite : de côté 24 h") }
+        val mine = answers.entries.filter { it.key in asked }
+        // RS-150: each server's new files, counted once (the first server to bring a file has it)
+        val fresh = HashSet<String>()
+        mine.forEach { (id, hits) -> serverYields.answered(id, hits.size, hits.count { h -> seen.add(h).also { new -> if (new) fresh += h.link } }) }
         // a word asked of several servers (one word for all) is told once, with all its answers
-        val byWord = answers.entries.filter { it.key in asked }
-            .groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
-        asked.values.toSet().forEach { servers.told(it, byWord[it].orEmpty(), count = false) }
+        val byWord = mine.groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
+        asked.values.toSet().forEach { w -> byWord[w].orEmpty().let { hits -> servers.told(w, hits, count = false, fresh = hits.count { it.link in fresh }) } }
         servers.searches++
     }
 
@@ -515,10 +529,11 @@ class Ed2kHarvest(
         var searches = 0L
         var files = 0L
 
-        fun told(word: String, hits: List<SearchHit>, count: Boolean = true) {
+        /** [fresh]: the new files already counted (RS-150), else counted here. */
+        fun told(word: String, hits: List<SearchHit>, count: Boolean = true, fresh: Int? = null) {
             if (count) searches++
             files += hits.size
-            words.told(word, hits.count(seen::add))
+            words.told(word, fresh ?: hits.count(seen::add))
             hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
         }
     }
@@ -537,6 +552,7 @@ class Ed2kHarvest(
         }
         if (why != null) {
             refused = why
+            tcpServer?.let { serverYields.refused(it, why) }
             Journal.w(TAG, "Moisson des serveurs arrêtée jusqu'au prochain lancement : $why")
         }
         if (now - tcpAt > WATCH_MS) tcpServer = null
