@@ -22,12 +22,12 @@ class Ed2kIndexDiskTest {
 
     private fun dir() = Files.createTempDirectory("rs137").toFile()
 
-    @Test fun rs137TheOldTextFileIsTakenInWholeAndKeptAside() {
+    private fun line(vararg f: Any) = f.joinToString(9.toChar().toString()) + 10.toChar()
+
+    @Test fun rs137TheJournalIsTakenInWholeThenOnlyWhatFollows() {
         val d = dir()
         val tsv = File(d, "index-emule.tsv")
-
         // the old index's own lines, a file seen twice (its latest line wins)
-        fun line(vararg f: Any) = f.joinToString(9.toChar().toString()) + 10.toChar()
         tsv.writeText(
             (1..3000).joinToString("") { line(md4(it), 1000 + it, it, 0, 1_700_000_000_000 + it, "Vieux fichier $it.avi") } +
                 line(md4(5), 1005, 99, 7, 1_800_000_000_000, "Vieux fichier 5 renommé.avi"),
@@ -39,10 +39,65 @@ class Ed2kIndexDiskTest {
         assertEquals(md4(5), five.md4)
         assertEquals(99, five.sources)
         assertEquals(7, five.complete)
+        // the journal stays (the backup saves it); the user's next answers go on it
+        assertTrue(tsv.isFile)
+        idx.add(listOf(hit("Nouveau venu.mkv", md4(9000))))
+        assertEquals(3001, idx.size)
+        // lines written while the base was not there (another session, a restore) are taken in at the next start
+        tsv.appendText(line(md4(9001), 10, 1, 0, 1_800_000_000_001, "Ecrit sans la base.avi"))
+        val again = Ed2kIndex(tsv)
+        assertEquals(3002, again.size)
+        assertEquals(listOf(md4(9001)), again.search("sans la base").map { it.md4 })
+    }
+
+    @Test fun rs137ARestoredJournalIsTakenInWholeEvenWhenTheBaseKnewAnother() {
+        val d = dir()
+        val tsv = File(d, "index-emule.tsv")
+        Ed2kIndex(tsv).apply {
+            add(listOf(hit("Avant la sauvegarde.avi", md4(1))))
+            flush()
+        }
+        // the journal of another phone comes back from a backup: another start, another length
+        tsv.writeText(line(md4(2), 10, 1, 0, 1_800_000_000_000, "Restaure.avi") + line(md4(3), 10, 1, 0, 1_800_000_000_000, "Restaure aussi.avi"))
+        val idx = Ed2kIndex(tsv)
+        assertEquals(setOf(md4(1), md4(2), md4(3)), idx.search("a", limit = 10).map { it.md4 }.toSet())
+    }
+
+    @Test fun rs137EmptyingGivesTheRoomBackAndForgetsTheJournal() {
+        val d = dir()
+        val tsv = File(d, "index-emule.tsv")
+        val idx = Ed2kIndex(tsv)
+        idx.add((1..50).map { hit("Fichier $it", md4(it)) })
+        idx.harvested(hit("Moisson", md4(99)), Ed2kStore.Origin.SERVER)
+        assertEquals(51, idx.size)
+        idx.harvested(hit("Encore", md4(100)), Ed2kStore.Origin.KAD)
+        idx.clear()
+        assertEquals(0, idx.size)
         assertFalse(tsv.exists())
-        assertTrue(File(d, "index-emule.tsv.repris").isFile)
-        // read once only: a new start does not take it twice, and finds the same
-        assertEquals(3000, Ed2kIndex(tsv).size)
+        assertEquals(0, Ed2kIndex(tsv).size)
+        // still works after
+        idx.add(listOf(hit("Après", md4(7))))
+        assertEquals(1, idx.size)
+    }
+
+    @Test fun rs137OffNothingIsKept() {
+        val idx = Ed2kIndex(File(dir(), "index-emule.tsv"))
+        idx.enabled = false
+        idx.add(listOf(hit("Ignoré", md4(1))))
+        idx.harvested(hit("Ignoré aussi", md4(2)), Ed2kStore.Origin.SERVER)
+        idx.enabled = true
+        assertEquals(0, idx.size)
+    }
+
+    @Test fun rs137ADamagedBaseIsPutAsideAndANewOneMade() {
+        val d = dir()
+        val tsv = File(d, "index-emule.tsv")
+        File(d, "index-emule.db").writeText("pas une base SQLite, abîmée")
+        tsv.writeText(line(md4(1), 10, 1, 0, 1_800_000_000_000, "Gardé.avi"))
+        val idx = Ed2kIndex(tsv)
+        assertTrue(idx.onDisk)
+        assertEquals(1, idx.size)
+        assertTrue(File(d, "index-emule.db.abimee").isFile)
     }
 
     @Test fun rs137SearchStillFindsAWordInsideANameAndShortTerms() {
@@ -65,9 +120,8 @@ class Ed2kIndexDiskTest {
         idx.harvested(hit("Concert orchestre symphonique.flac", md4(2)), Ed2kStore.Origin.SERVER)
         idx.harvested(hit("Concert orchestre symphonique.flac", md4(2)), Ed2kStore.Origin.KAD)
         idx.harvested(hit("Documentaire nature sauvage.mkv", md4(1)), Ed2kStore.Origin.PUBLISHED)
-        // queued only, written by flush
-        assertEquals(1, idx.size)
-        assertEquals(1, idx.flush())
+        // the user's answer and the harvest's file, written together
+        assertEquals(2, idx.flush())
         assertEquals(2, idx.size)
         assertEquals(listOf(md4(2)), idx.search("orchestre").map { it.md4 })
         val by = idx.countsByOrigin()
@@ -83,6 +137,10 @@ class Ed2kIndexDiskTest {
         idx.enabled = false
         idx.harvested(hit("Ignoré.avi", md4(3)), Ed2kStore.Origin.SERVER)
         assertEquals(0, idx.flush())
+        idx.enabled = true
+        // queued only until written
+        idx.harvested(hit("En attente.avi", md4(4)), Ed2kStore.Origin.SERVER)
+        assertTrue(idx.search("attente").isNotEmpty())
     }
 
     @Test fun rs137PastItsCapacityTheUsersFilesAndTheBestSourcedStay() {
@@ -94,5 +152,8 @@ class Ed2kIndexDiskTest {
         // every file the user's searches brought is kept, and the well sourced harvest too
         assertEquals(20, idx.search("cherche par moi", limit = 100).size)
         assertEquals((100..400).filter { it % 50 == 0 }.map { md4(it) }.toSet(), idx.search("moisson", limit = 200).filter { it.sources == 500 }.map { it.md4 }.toSet())
+        // what was dropped is no longer found by its words either (the trigram rows went with it)
+        assertEquals(idx.size - 20, idx.search("moisson", limit = 500).size)
+        assertEquals(idx.size, idx.search("o", limit = 500).size)
     }
 }

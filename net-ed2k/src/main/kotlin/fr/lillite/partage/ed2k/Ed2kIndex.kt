@@ -31,11 +31,14 @@ data class Ed2kIndexEntry(
  * phone, so a later search finds them even offline, like the local DHT index of BitTorrent.
  *
  * RS-137: kept in SQLite ([Ed2kStore], `index-emule.db` beside [file]), up to 10 % of the free
- * space (200 000 to 5 million files, [IndexRanking.capacity]); the old text file is taken in whole
- * at the first start, then kept renamed (`.repris`), never deleted. RS-138: what the harvest (Kad,
- * servers) and the files published at our Kad node bring are kept too ([harvested], written by
- * [flush]), with the way each came. When SQLite cannot open, the old in-memory index is used as
- * before: one tab-separated line per file (md4, size, sources, complete, seen, name); the newest
+ * space (200 000 to 5 million files, [IndexRanking.capacity]). The text file stays the journal of
+ * the answers the user's searches brought (one tab-separated line per file: md4, size, sources,
+ * complete, seen, name; written again from the base past [maxEntries] lines): it is what the
+ * app's backup copies (never the live base), and what the base takes in at its start, from where
+ * it last stopped (all of it after a restore or a session without SQLite). RS-138: what the harvest
+ * (Kad, servers) and the files published at our Kad node bring are kept too ([harvested]), with the
+ * way each came. Every write goes through [flush] (the app calls it every few seconds), never on the
+ * caller's thread. When SQLite cannot open, the old in-memory index is used as before: the newest
  * answer of a file replaces the older one; past [maxEntries], the oldest go first.
  */
 class Ed2kIndex(
@@ -56,91 +59,88 @@ class Ed2kIndex(
     private val capacityOf: () -> Int = capacity ?: CachedCapacity(dbFile)
     @Volatile private var store: Ed2kStore? = null
 
-    /** RS-138: files of the harvest waiting for [flush] (bounded: the oldest go when it is full). */
-    private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<SearchHit, Int>>()
+    /** RS-138: files waiting for [flush] (bounded: the oldest go when it is full). */
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<IndexDisk.Pending>()
     private val pendingCount = java.util.concurrent.atomic.AtomicInteger()
 
     /** Whether the index is on disk (SQLite opened), false when it is the old in-memory one. */
-    val onDisk: Boolean get() { ensureLoaded(); return store != null }
+    val onDisk: Boolean get() {
+        ensureLoaded()
+        return store != null
+    }
 
     val size: Int get() {
         ensureLoaded()
+        flush()
         return store?.count ?: entries.size
     }
 
     /** RS-138: files per way they came ([Ed2kStore.Origin] bits); empty for the in-memory index. */
     fun countsByOrigin(): Map<Int, Int> {
         ensureLoaded()
-        return store?.countsByOrigin().orEmpty()
+        flush()
+        return store?.let { st -> runCatching { st.countsByOrigin() }.getOrNull() }.orEmpty()
     }
 
-    /** Records search answers; one write for the batch. */
+    /** Records search answers; one write for the batch (on disk: the journal line now, the base at [flush]). */
     fun add(hits: List<SearchHit>) {
         if (!enabled || hits.isEmpty()) return
         ensureLoaded()
         val now = System.currentTimeMillis()
-        val fresh = hits.mapNotNull { h ->
-            val md4 = (h.id as? ContentId.Ed2kHash)?.hex?.lowercase() ?: return@mapNotNull null
-            if (h.title.isBlank() || h.size <= 0) return@mapNotNull null
-            Ed2kIndexEntry(md4, h.title.take(300), h.size, h.sources, h.completeSources, now)
-        }.distinctBy { it.md4 }
+        val fresh = hits.mapNotNull { IndexDisk.entryOf(it, now) }.distinctBy { it.md4 }
         if (fresh.isEmpty()) return
-        store?.let { st ->
-            runCatching { st.put(fresh.map { IndexDisk.stored(it, Ed2kStore.Origin.USER, user = true) }) }
-            return
-        }
         synchronized(this) {
-            fresh.forEach { e -> entries[e.md4] = e to Ed2kStore.normOf(e.name) }
+            if (store != null) fresh.forEach { queue(IndexDisk.Pending(it, Ed2kStore.Origin.USER, user = true)) }
+            else fresh.forEach { e -> entries[e.md4] = e to Ed2kStore.normOf(e.name) }
             runCatching {
                 file.parentFile?.mkdirs()
-                file.appendText(fresh.joinToString("") { line(it) })
+                file.appendText(fresh.joinToString("") { IndexDisk.line(it) })
             }
             appended += fresh.size
             // Replaced entries leave old lines behind: rewrite when the file holds too many.
-            if (entries.size > maxEntries || appended > maxEntries / 2) compact()
+            if (store == null && (entries.size > maxEntries || appended > maxEntries / 2)) compact()
         }
     }
 
     /**
      * RS-138: one file the harvest or another client brought ([origin], an [Ed2kStore.Origin] bit):
-     * only queued, never written on the caller's thread (Kad's own); [flush] writes them. Kept only
+     * only queued, never written on the caller's thread (Kad's own); [flush] writes it. Kept only
      * when the index is on disk: the in-memory index stays what the user's searches brought.
      */
     fun harvested(hit: SearchHit, origin: Int) {
         if (!enabled) return
-        pending.add(hit to origin)
-        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.poll() != null) pendingCount.decrementAndGet()
+        IndexDisk.entryOf(hit, System.currentTimeMillis())?.let { queue(IndexDisk.Pending(it, origin, user = false)) }
     }
 
-    /** RS-138: writes the queued files of the harvest in one transaction; the count of new files. */
-    fun flush(): Int {
-        val batch = ArrayList<Pair<SearchHit, Int>>()
+    /** Writes the queued files in one transaction (their ways of coming joined); the count of new files. */
+    fun flush(): Int = synchronized(this) {
+        val batch = ArrayList<IndexDisk.Pending>()
         while (true) {
             val e = pending.poll() ?: break
             pendingCount.decrementAndGet()
             batch += e
         }
-        if (!enabled || batch.isEmpty()) return 0
+        if (!enabled || batch.isEmpty()) return@synchronized 0
         ensureLoaded()
-        val st = store ?: return 0
-        val now = System.currentTimeMillis()
-        val files = batch.mapNotNull { (h, origin) -> IndexDisk.entryOf(h, now)?.let { IndexDisk.stored(it, origin, user = false) } }
-            // one row per file: its ways of coming joined
-            .groupBy { it.md4 }.map { (_, same) -> same.last().copy(origins = same.fold(0) { o, f -> o or f.origins }) }
-        return runCatching { st.put(files) }.getOrDefault(0)
+        val st = store ?: return@synchronized 0
+        val added = runCatching { st.put(IndexDisk.joined(batch)) }.getOrDefault(0)
+        // RS-137: the journal is written again from the base when it holds too many lines
+        if (appended > maxEntries / 2) runCatching { IndexDisk.rewriteJournal(st, file, maxEntries * 9 / 10) }.onSuccess { appended = 0 }
+        added
     }
 
     /**
      * RS-74: the [limit] words most often found in the names of the index (accents and case left
      * out, 3 letters at least, numbers of fewer than 4 digits and words common to every language
-     * left out): what the Kad harvest asks for first.
+     * left out): what the Kad harvest asks for first. RS-137: on disk, only the names the user's
+     * searches brought (the harvest never feeds on itself).
      */
     fun frequentWords(limit: Int = 200): List<String> {
         if (!enabled) return emptyList()
         ensureLoaded()
         val counts = HashMap<String, Int>()
-        // RS-137: on disk, only the names the user's searches brought (the harvest never feeds on itself)
-        val names = store?.let { st -> runCatching { st.userNames(WORD_NAMES) }.getOrDefault(emptyList()) } ?: entries.values.map { it.second }
+        val names = store?.let { st -> runCatching { st.userFiles(WORD_NAMES).map { Ed2kStore.normOf(it.name) } }.getOrDefault(emptyList()) }
+            ?: entries.values.map { it.second }
         for (t in names) {
             t.split(' ').toSet().filter(::harvestWord).forEach { w -> counts.merge(w, 1, Int::plus) }
         }
@@ -153,6 +153,7 @@ class Ed2kIndex(
         if (terms.isEmpty()) return emptyList()
         ensureLoaded()
         store?.let { st ->
+            flush()
             return runCatching { st.search(terms, limit, offset).map { Ed2kIndexEntry(it.md4, it.name, it.size, it.sources, it.complete, it.seen) } }
                 .getOrDefault(emptyList())
         }
@@ -165,21 +166,34 @@ class Ed2kIndex(
             .toList()
     }
 
+    /** Empties the index; on disk the base is deleted (its room given back) and made again empty. */
     fun clear() = synchronized(this) {
+        ensureLoaded()
         entries.clear()
         appended = 0
         pending.clear()
         pendingCount.set(0)
-        store?.let { st -> runCatching { st.clear() } }
+        store?.let { st ->
+            runCatching { st.close() }
+            Ed2kStore.delete(dbFile)
+            store = Ed2kStore.open(dbFile, capacityOf)
+        }
         file.delete()
+        // the journal of an earlier version of this index, put aside when it was taken in
+        File(file.path + ".repris").delete()
+    }
+
+    private fun queue(p: IndexDisk.Pending) {
+        pending.add(p)
+        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.poll() != null) pendingCount.decrementAndGet()
     }
 
     private fun ensureLoaded() {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
-            // RS-137: SQLite first; the old text file is taken in once, then kept aside
-            store = if (inMemory) null else Ed2kStore.open(dbFile, capacityOf)?.also { st -> IndexDisk.migrate(st, file, ::parse) }
+            // RS-137: SQLite first; then the journal, from where the base last stopped
+            store = if (inMemory) null else Ed2kStore.open(dbFile, capacityOf)?.also { st -> runCatching { IndexDisk.merge(st, file, ::parse) } }
             if (store != null) {
                 loaded = true
                 return
@@ -220,25 +234,15 @@ class Ed2kIndex(
         val keep = entries.values.map { it.first }.sortedByDescending { it.seen }.take(maxEntries * 9 / 10)
         val keys = keep.mapTo(HashSet()) { it.md4 }
         entries.keys.retainAll(keys)
-        runCatching {
-            file.writeAtomically { out ->
-                val w = out.bufferedWriter()
-                keep.forEach { w.write(line(it)) }
-                w.flush()
-            }
-        }
+        runCatching { IndexDisk.writeJournal(file, keep) }
         appended = keep.size
     }
-
-    private fun line(e: Ed2kIndexEntry) =
-        "${e.md4}\t${e.size}\t${e.sources}\t${e.complete}\t${e.seen}\t${e.name.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')}\n"
 
     private fun parse(l: String): Ed2kIndexEntry? {
         val f = l.split('\t', limit = 6)
         if (f.size < 6 || f[0].length != 32) return null
         return Ed2kIndexEntry(f[0], f[5], f[1].toLongOrNull() ?: return null, f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 0, f[4].toLongOrNull() ?: 0)
     }
-
 
     private companion object {
         const val MAX_PENDING = 20_000
@@ -251,16 +255,65 @@ class Ed2kIndex(
 private object IndexDisk {
     const val MD4_HEX = 32
     const val MAX_NAME = 300
+    const val HEAD = 4096
+    const val TAB = '\t'
+    const val NL = '\n'
 
-    /** The old text file into SQLite, whole (its latest line of a file wins), then renamed `.repris`; never deleted. */
-    fun migrate(st: Ed2kStore, file: File, parse: (String) -> Ed2kIndexEntry?) {
-        if (st.migrated()) return
-        val ok = runCatching {
-            val rows = if (file.isFile) file.useLines { lines -> lines.mapNotNull(parse).toList() } else emptyList()
-            // the old index came from the user's searches only
-            st.migrate(rows.asSequence().map { stored(it, Ed2kStore.Origin.USER, user = true) })
-        }.isSuccess
-        if (ok && file.isFile) file.renameTo(File(file.path + ".repris"))
+    /** One file waiting to be written: [e] as it came, by [origin], at [Ed2kIndexEntry.seen]. */
+    class Pending(val e: Ed2kIndexEntry, val origin: Int, val user: Boolean)
+
+    /** One row per file: the last answer, every way it came, the user's mark if any brought it. */
+    fun joined(batch: List<Pending>): List<Ed2kStoredFile> = batch.groupBy { it.e.md4 }.map { (_, same) ->
+        val last = same.last().e
+        Ed2kStoredFile(
+            last.md4, last.name, last.size, last.sources, last.complete, last.seen, same.minOf { it.e.seen },
+            same.fold(0) { o, p -> o or p.origin }, same.any { it.user },
+        )
+    }
+
+    /**
+     * RS-137: the journal into the base from where it last stopped ([Ed2kStore.merged]: its first
+     * bytes and its length then); all of it when it is new, restored, written again or shorter.
+     */
+    fun merge(st: Ed2kStore, file: File, parse: (String) -> Ed2kIndexEntry?) {
+        if (!file.isFile) return
+        val len = file.length()
+        val head = headOf(file)
+        val from = resumeAt(st.merged(), head, len)
+        if (from == len) return
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            raf.seek(from)
+            val rows = java.io.FileInputStream(raf.fd).bufferedReader(Charsets.UTF_8).lineSequence()
+            st.merge(rows.mapNotNull(parse).map { stored(it, Ed2kStore.Origin.USER, user = true) }, "$head:$len")
+        }
+    }
+
+    /** Where the last taking-in stopped, when the journal is still the same file grown since; 0 otherwise. */
+    private fun resumeAt(mark: String?, head: String, len: Long): Long {
+        val parts = mark?.split(':')?.takeIf { it.size == 2 && it[0] == head } ?: return 0L
+        return parts[1].toLongOrNull()?.takeIf { it <= len } ?: 0L
+    }
+
+    /** RS-137: the journal written again from the user's files of the base, newest [keep]. */
+    fun rewriteJournal(st: Ed2kStore, file: File, keep: Int) {
+        writeJournal(file, st.userFiles(keep).map { Ed2kIndexEntry(it.md4, it.name, it.size, it.sources, it.complete, it.seen) })
+        // written again: taken in whole at the next start (idempotent)
+    }
+
+    fun writeJournal(file: File, rows: List<Ed2kIndexEntry>) = file.writeAtomically { out ->
+        val w = out.bufferedWriter()
+        rows.forEach { w.write(line(it)) }
+        w.flush()
+    }
+
+    fun line(e: Ed2kIndexEntry) =
+        listOf(e.md4, e.size, e.sources, e.complete, e.seen, e.name.replace(TAB, ' ').replace(NL, ' ').replace('\r', ' ')).joinToString(TAB.toString()) + NL
+
+    private fun headOf(file: File): String {
+        val b = ByteArray(HEAD)
+        val n = file.inputStream().use { it.read(b) }.coerceAtLeast(0)
+        val md = java.security.MessageDigest.getInstance("SHA-256").digest(b.copyOf(n))
+        return md.take(8).joinToString("") { "%02x".format(it) }
     }
 
     fun entryOf(h: SearchHit, now: Long): Ed2kIndexEntry? {

@@ -36,6 +36,9 @@ data class Ed2kStoredFile(
 class Ed2kStore private constructor(private val db: SQLiteConnection, private val capacity: () -> Int) : AutoCloseable {
     private val lock = Any()
 
+    /** Kept in memory: a count(*) reads the whole table, far too often at 5 million rows. */
+    private var rows = StoreSql.scalar(db, "SELECT count(*) FROM files")
+
     /** RS-138: how a file came; a file keeps every way it came. */
     object Origin {
         const val USER = 1
@@ -44,7 +47,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         const val PUBLISHED = 8
     }
 
-    val count: Int get() = synchronized(lock) { StoreSql.scalar(db, "SELECT count(*) FROM files").toInt() }
+    val count: Int get() = synchronized(lock) { rows.toInt() }
 
     /** Files per origin bit (for the diagnostic and the index page). */
     fun countsByOrigin(): Map<Int, Int> = synchronized(lock) {
@@ -67,6 +70,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         transaction {
             for (f in files) if (upsert(f)) added++
         }
+        rows += added
         prune()
         added
     }
@@ -74,14 +78,16 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     /**
      * The files whose (lowered, accent-free) name contains every term of [norms], most sources
      * first then the most recent; [limit] from [offset]. Terms of three letters or more go through
-     * the trigram index, shorter ones are checked on the name.
+     * the trigram index (at most [CANDIDATES] of its rows are looked at), shorter ones are checked
+     * on the name; terms all shorter than three letters go down the files by rank, up to [limit].
      */
     fun search(norms: List<String>, limit: Int, offset: Int = 0): List<Ed2kStoredFile> = synchronized(lock) {
         val terms = norms.filter { it.isNotEmpty() }.distinct()
         if (terms.isEmpty()) return@synchronized emptyList()
-        val long = terms.filter { it.length >= TRIGRAM }
+        val long = terms.filter { it.codePointCount(0, it.length) >= TRIGRAM }
         val where = buildString {
-            if (long.isNotEmpty()) append("id IN (SELECT rowid FROM words WHERE words MATCH ?) AND ")
+            // bounded: a very common trigram (« avi », « 720 ») would otherwise sort millions of rows
+            if (long.isNotEmpty()) append("id IN (SELECT rowid FROM words WHERE words MATCH ? LIMIT $CANDIDATES) AND ")
             append(terms.joinToString(" AND ") { "norm LIKE ? ESCAPE '\\'" })
         }
         db.prepare("SELECT $COLUMNS FROM files WHERE $where ORDER BY sources DESC, seen DESC LIMIT ? OFFSET ?").use { st ->
@@ -95,30 +101,41 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     }
 
     /**
-     * RS-74: the lowered names of the files the user's own searches brought, newest first,
-     * at most [limit]: what the harvest takes its words from, so that it never feeds on itself.
+     * RS-74, RS-137: the files the user's own searches brought, newest first, at most [limit]: the
+     * harvest takes its words from their names only (so that it never feeds on itself), and the
+     * text journal of the index is written again from them.
      */
-    fun userNames(limit: Int): List<String> = synchronized(lock) {
-        db.prepare("SELECT norm FROM files WHERE user = 1 ORDER BY seen DESC LIMIT ?").use { st ->
+    fun userFiles(limit: Int): List<Ed2kStoredFile> = synchronized(lock) {
+        db.prepare("SELECT $COLUMNS FROM files WHERE user = 1 ORDER BY seen DESC LIMIT ?").use { st ->
             st.bindLong(1, limit.toLong())
-            buildList { while (st.step()) add(st.getText(0)) }
+            StoreSql.rows(st)
         }
     }
 
+    /** Every file out (the caller deletes the files of the base for their room: see [Ed2kStore.delete]). */
     fun clear() = synchronized(lock) {
         transaction {
             db.execSQL("DELETE FROM files")
             db.execSQL("DELETE FROM words")
         }
+        rows = 0
     }
 
-    /** RS-137: whether the old text file was already taken in (once, on the first start). */
-    fun migrated(): Boolean = synchronized(lock) { StoreSql.meta(db, MIGRATED) != null }
+    /** RS-137: what was last taken in of the text journal of the user's answers ([mark]), null when never. */
+    fun merged(): String? = synchronized(lock) { StoreSql.meta(db, MERGED) }
 
-    /** RS-137: [files] of the old text file taken in, then marked so it is never read twice. */
-    fun migrate(files: Sequence<Ed2kStoredFile>) = synchronized(lock) {
-        files.chunked(CHUNK).forEach { chunk -> transaction { chunk.forEach { upsert(it) } } }
-        db.execSQL("INSERT OR REPLACE INTO meta(k, v) VALUES ('$MIGRATED', '1')")
+    /** RS-137: [files] of the text journal taken in, then [mark] kept (so the same bytes are never read twice). */
+    fun merge(files: Sequence<Ed2kStoredFile>, mark: String) = synchronized(lock) {
+        files.chunked(CHUNK).forEach { chunk ->
+            var added = 0
+            transaction { chunk.forEach { if (upsert(it)) added++ } }
+            rows += added
+        }
+        db.prepare("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)").use { st ->
+            st.bindText(1, MERGED)
+            st.bindText(2, mark)
+            st.step()
+        }
         prune()
     }
 
@@ -131,7 +148,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
         val norm = normOf(f.name)
         if (old == null) {
-            db.prepare("INSERT INTO files(md4, name, norm, size, sources, complete, seen, first, origins, user) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").use { st ->
+            db.prepare("INSERT INTO files(md4, name, norm, size, sources, complete, seen, first, origins, user, weight) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").use { st ->
                 st.bindText(1, f.md4)
                 st.bindText(2, f.name)
                 st.bindText(3, norm)
@@ -142,12 +159,13 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
                 st.bindLong(8, minOf(f.first, f.seen))
                 st.bindLong(9, f.origins.toLong())
                 st.bindLong(10, if (f.user) 1 else 0)
+                st.bindLong(11, weightOf(f))
                 st.step()
             }
             StoreSql.words(db, StoreSql.scalar(db, "SELECT last_insert_rowid()"), norm)
             return true
         }
-        db.prepare("UPDATE files SET name = ?, norm = ?, size = ?, sources = ?, complete = ?, seen = max(seen, ?), first = ?, origins = ?, user = ? WHERE id = ?").use { st ->
+        db.prepare("UPDATE files SET name = ?, norm = ?, size = ?, sources = ?, complete = ?, seen = max(seen, ?), first = ?, origins = ?, user = ?, weight = ? WHERE id = ?").use { st ->
             st.bindText(1, f.name)
             st.bindText(2, norm)
             st.bindLong(3, f.size)
@@ -157,7 +175,8 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
             st.bindLong(7, minOf(old.first, f.first, f.seen))
             st.bindLong(8, (old.origins or f.origins).toLong())
             st.bindLong(9, if (old.user || f.user) 1 else 0)
-            st.bindLong(10, old.id)
+            st.bindLong(10, weightOf(f))
+            st.bindLong(11, old.id)
             st.step()
         }
         if (norm != old.norm) {
@@ -171,22 +190,32 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     }
 
 
-    /** Past the capacity, down to 95 % of it, in the order of the class comment. */
+    /**
+     * Past the capacity, down to 95 % of it, in the order of the class comment (index files_keep:
+     * no sort of the table), [CHUNK_DROP] files per transaction so that the journal stays small.
+     */
     private fun prune() {
-        val cap = capacity().coerceAtLeast(1)
-        val n = StoreSql.scalar(db, "SELECT count(*) FROM files")
-        if (n <= cap) return
-        val drop = n - cap * KEEP_PERCENT / 100
-        transaction {
-            db.execSQL("CREATE TEMP TABLE IF NOT EXISTS gone(id INTEGER PRIMARY KEY)")
-            db.execSQL("DELETE FROM gone")
-            db.prepare("INSERT INTO gone SELECT id FROM files ORDER BY user ASC, sources + 2 * complete ASC, seen ASC LIMIT ?").use { st ->
-                st.bindLong(1, drop)
-                st.step()
+        val cap = capacity().coerceAtLeast(1).toLong()
+        if (rows <= cap) return
+        var drop = rows - cap * KEEP_PERCENT / 100
+        db.execSQL("CREATE TEMP TABLE IF NOT EXISTS gone(id INTEGER PRIMARY KEY)")
+        while (drop > 0) {
+            val n = minOf(drop, CHUNK_DROP)
+            var gone = 0L
+            transaction {
+                db.execSQL("DELETE FROM gone")
+                db.prepare("INSERT INTO gone SELECT id FROM files ORDER BY user ASC, weight ASC, seen ASC LIMIT ?").use { st ->
+                    st.bindLong(1, n)
+                    st.step()
+                }
+                gone = StoreSql.scalar(db, "SELECT count(*) FROM gone")
+                db.execSQL("DELETE FROM words WHERE rowid IN (SELECT id FROM gone)")
+                db.execSQL("DELETE FROM files WHERE id IN (SELECT id FROM gone)")
+                db.execSQL("DELETE FROM gone")
             }
-            db.execSQL("DELETE FROM words WHERE rowid IN (SELECT id FROM gone)")
-            db.execSQL("DELETE FROM files WHERE id IN (SELECT id FROM gone)")
-            db.execSQL("DELETE FROM gone")
+            if (gone == 0L) break
+            rows -= gone
+            drop -= gone
         }
     }
 
@@ -204,11 +233,18 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     private class Old(val id: Long, val norm: String, val first: Long, val origins: Int, val user: Boolean)
 
     companion object {
+        /** Many sources, and complete ones twice: kept before the poorly sourced when the index is full. */
+        private fun weightOf(f: Ed2kStoredFile): Long = f.sources.coerceAtLeast(0).toLong() + 2L * f.complete.coerceAtLeast(0)
+
         private const val COLUMNS = "md4, name, size, sources, complete, seen, first, origins, user"
         private const val TRIGRAM = 3
         private const val CHUNK = 2_000
         private const val KEEP_PERCENT = 95
-        private const val MIGRATED = "tsv-repris"
+        private const val MERGED = "journal-repris"
+        private const val CHUNK_DROP = 10_000L
+
+        /** Rows of the trigram index looked at, at most, for one search. */
+        const val CANDIDATES = 20_000
 
         /** About what one file takes on disk (row, trigrams of its name, index): for [IndexRanking.capacity]. */
         const val BYTES_PER_FILE = 1_200L
@@ -224,26 +260,47 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
          * The index in [file], made if it is not there; null when SQLite cannot open it (the old
          * in-memory index is then kept). [capacity] is asked at each write (it follows the free space).
          */
-        fun open(file: File, capacity: () -> Int): Ed2kStore? = runCatching {
+        fun open(file: File, capacity: () -> Int): Ed2kStore? = openOnce(file, capacity) ?: run {
+            // a damaged base is put aside (never deleted) and a new one made, rather than the in-memory index for ever
+            if (!file.exists()) return@run null
+            val aside = File(file.path + ".abimee")
+            if (!file.renameTo(aside)) return@run null
+            listOf("-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
+            openOnce(file, capacity)
+        }
+
+        /** Deletes the base and its journal files (after [close]): « empty the index » gives its room back. */
+        fun delete(file: File) {
+            listOf("", "-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
+        }
+
+        private fun openOnce(file: File, capacity: () -> Int): Ed2kStore? = runCatching {
             file.parentFile?.mkdirs()
             val db = BundledSQLiteDriver().open(file.path)
             try {
                 db.execSQL("PRAGMA journal_mode=WAL")
+                db.execSQL("PRAGMA synchronous=NORMAL")
+                db.execSQL("PRAGMA journal_size_limit=$JOURNAL_LIMIT")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, md4 TEXT NOT NULL UNIQUE, name TEXT NOT NULL, norm TEXT NOT NULL, " +
                         "size INTEGER NOT NULL, sources INTEGER NOT NULL, complete INTEGER NOT NULL, seen INTEGER NOT NULL, first INTEGER NOT NULL, " +
-                        "origins INTEGER NOT NULL, user INTEGER NOT NULL)",
+                        "origins INTEGER NOT NULL, user INTEGER NOT NULL, weight INTEGER NOT NULL)",
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_rank ON files(sources DESC, seen DESC)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_user ON files(user, seen)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS files_keep ON files(user, weight, seen)")
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(norm, content='', contentless_delete=1, tokenize='trigram')")
                 db.execSQL("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+                // the base answers, or it is damaged
+                StoreSql.scalar(db, "SELECT count(*) FROM meta")
                 Ed2kStore(db, capacity)
             } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
                 db.close()
                 throw t
             }
         }.getOrNull()
+
+        private const val JOURNAL_LIMIT = 64L * 1024 * 1024
     }
 }
 
