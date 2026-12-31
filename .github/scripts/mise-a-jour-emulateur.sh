@@ -15,6 +15,7 @@ echec() {
   echo "::error::$1"
   echecs=$((echecs + 1))
   adb exec-out screencap -p < /dev/null > "$sortie/echec-$echecs.png" 2>/dev/null || true
+  echo "Textes à l'écran au dernier relevé : $(grep -oE 'text="[^"]+"' "$sortie/ecran.xml" 2>/dev/null | cut -c6- | head -40 | tr '\n' ' ')"
 }
 
 # `adb install` peut rester bloqué sans fin (vu sur Android 9) : borné, un seul nouvel essai sur blocage.
@@ -118,6 +119,10 @@ adb shell svc wifi disable < /dev/null >/dev/null 2>&1 || true
 adb shell svc data disable < /dev/null >/dev/null 2>&1 || true
 adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
 [ "$(adb shell id -u < /dev/null | tr -d '\r')" = 0 ] || { echo "::error::adb root refusé : les fichiers de l'appli ne peuvent pas être comparés."; exit 1; }
+
+# L'écran d'origine de l'émulateur (320 x 640 points) ne laisse aucune place à la liste des torrents :
+# taille d'un téléphone courant (411 x 914 points).
+adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null; sleep 3
 
 essai() { # ancien APK
   local ancien=$1 titre; titre=$(basename "$ancien" .apk)
