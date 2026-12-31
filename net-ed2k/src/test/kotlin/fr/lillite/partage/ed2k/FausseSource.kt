@@ -90,7 +90,7 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
             while (!server.isClosed) {
                 val s = runCatching { server.accept() }.getOrNull() ?: break
                 sockets += s
-                Thread { runCatching { serve(Link(s)) } }.apply { isDaemon = true }.start()
+                Thread { Link(s).let { l -> runCatching { serve(l) }.also { l.due.add(END) } } }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
     }
@@ -162,6 +162,7 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         while (true) {
             val from = System.currentTimeMillis()
             val d = l.due.take()
+            if (d === END) return
             if (left.getAndDecrement() <= 0) continue
             pause((d.at - System.currentTimeMillis()) * 1_000_000)
             if (sent.isNotEmpty()) idleMs += System.currentTimeMillis() - from
@@ -235,5 +236,8 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
 
     private companion object {
         const val PACKET = 10_240
+
+        /** The connection is over: its sending thread ends too, else it would keep the whole file in memory. */
+        val END = Due(0, 0, 0)
     }
 }

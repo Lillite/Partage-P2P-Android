@@ -51,7 +51,7 @@ tasks.withType<Test>().configureEach {
             excludeClasses.add("fr.lillite.partage.ed2k.Comparaison*")
         }
     }
-    // Bancs de vitesse : fichiers de 190 Mo gardés en mémoire, résultats dans le journal, jamais « à jour »
+    // Bancs de vitesse : fichiers de 780 Mo gardés en mémoire, résultats dans le journal, jamais « à jour »
     if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") {
         maxHeapSize = "2g"
         testLogging.showStandardStreams = true

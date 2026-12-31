@@ -31,8 +31,8 @@ vt_bt_chiffre_part_du_clair    | 50   | + | 30
 # eMule (BancVitesseEmuleTest) : débit du premier bloc demandé au dernier reçu ; « _en_double_pct » :
 # blocs envoyés plus d'une fois. Sans limite, la vitesse dépend de la machine : marge plus large.
 vt_ed2k_lointaine_moyenne_mio_s      | 11.6 | + | 20
-vt_ed2k_rapides_moyenne_mio_s        | 350  | + | 35
-vt_ed2k_petits_tampons_moyenne_mio_s | 400  | + | 35
+vt_ed2k_rapides_moyenne_mio_s        | 350  | + | 50
+vt_ed2k_petits_tampons_moyenne_mio_s | 400  | + | 50
 vt_ed2k_egales_moyenne_mio_s         | 8.9  | + | 15
 vt_ed2k_egales_en_double_pct         | 1    | - | 100
 vt_ed2k_melange_moyenne_mio_s        | 9.3  | + | 15
