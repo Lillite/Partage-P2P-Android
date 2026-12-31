@@ -24,7 +24,7 @@ import fr.lillite.partage.i18n.appText
 @Composable
 fun messagesHeld(): Boolean {
     val lockedNow by LockState.locked.collectAsState()
-    return false && lockedNow && LocalLockMode.current == LockMode.MESSAGES
+    return lockedNow && LocalLockMode.current == LockMode.MESSAGES
 }
 
 /** Messages inside a page of the app (chat room, IRC): not drawn while they are locked; what was typed comes back. */
