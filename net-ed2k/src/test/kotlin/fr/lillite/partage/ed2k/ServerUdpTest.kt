@@ -110,4 +110,35 @@ class ServerUdpTest {
             assertEquals(null, events.poll(500, TimeUnit.MILLISECONDS))
         }
     }
+
+    /** TM-1: the obfuscated status request, whose answer always holds the server's key; and its low IDs. */
+    @Test fun obfuscatedPingGivesTheKeyAndLowIdSourcesAreKept() {
+        // the TCP port + 12 this time
+        val srv = DatagramSocket(0, InetAddress.getLoopbackAddress()).apply { soTimeout = 5_000 }
+        val entry = ServerEntry("Faux", "127.0.0.1", srv.localPort - 12, udpFlags = 0x7BB)
+        val low = LinkedBlockingQueue<List<Int>>()
+        val l = object : ServerUdpListener by listener {
+            override fun onLowIdSources(serverId: String, hash: ByteArray, lowIds: List<Int>) { low += lowIds }
+        }
+        ServerUdp(0, l).use { udp ->
+            udp.cryptPing(entry)
+            val (req, from) = srv.next()
+            assertTrue(req.limit() in 4..19)
+            val challenge = req.int
+            val b = ByteBuffer.allocate(46).order(ByteOrder.LITTLE_ENDIAN)
+            b.put(0xE3.toByte()).put(0x97.toByte()).putInt(challenge).putInt(1).putInt(2).putInt(3).putInt(4).putInt(5)
+                .putInt(0x1007BB).putInt(6).putShort(4730).putShort(4731).putInt(0x12345678)
+            val d = org.dkf.jed2k.crypt.UdpObfuscation.encryptFromServer(b.array(), challenge, java.util.Random(2))
+            srv.send(DatagramPacket(d, d.size, from))
+            @Suppress("UNCHECKED_CAST")
+            val (id, st) = events.poll(5, TimeUnit.SECONDS) as Pair<String, ServerUdpStatus>
+            assertEquals(entry.id, id)
+            assertEquals(0x12345678L, st.udpKey); assertEquals(4730, st.udpObfuscationPort)
+            assertEquals(InetSocketAddress("127.0.0.1", entry.port), udp.addressOf(entry.id))
+            // a source with a low ID, given by the same server
+            srv.reply(from, 0x9B) { put(ByteArray(16) { 7 }).put(1).putInt(77).putShort(4662) }
+            assertEquals(listOf(77), low.poll(5, TimeUnit.SECONDS))
+        }
+        srv.close()
+    }
 }

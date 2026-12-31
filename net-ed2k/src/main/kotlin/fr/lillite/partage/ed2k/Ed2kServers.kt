@@ -184,6 +184,27 @@ internal class Ed2kServers(
     /** IPv6 sources from servers' UDP answers (eMule Qt's extension), dialled directly. */
     @Volatile var ipv6Sources: ((hash: ByteArray, sources: List<InetSocketAddress>) -> Unit)? = null
 
+    /** TM-1: a server's status answer gave its key for our address, or low ID sources only it can introduce. */
+    @Volatile var onAccess: (ServerUdpAccess) -> Unit = {}
+    @Volatile var lowIdSources: ((server: InetSocketAddress, hash: ByteArray, lowIds: List<Int>) -> Unit)? = null
+
+    /** TM-1: servers whose key a NAT callback waits for (asked at the next tick, obfuscated then plain). */
+    private val keysWanted = java.util.concurrent.ConcurrentLinkedQueue<InetSocketAddress>()
+
+    fun wantKey(server: InetSocketAddress) { if (keysWanted.size < 64) keysWanted.add(server) }
+
+    private fun askKeys(u: ServerUdp) {
+        while (true) {
+            val at = keysWanted.poll() ?: return
+            // only servers of our own list, never an address learnt from a peer
+            val e = u.idAt(at)?.let(list::get) ?: list.get("${at.address?.hostAddress}:${at.port}") ?: slots.values.firstOrNull { it.entry.port == at.port && resolved(it.entry) == at.address }?.entry ?: continue
+            u.cryptPing(e)
+            askStatus(e.id)
+        }
+    }
+
+    private fun resolved(e: ServerEntry) = runCatching { java.net.InetAddress.getByName(e.host) }.getOrNull()
+
     val secondaries: List<ServerSlot> get() = slots.values.filter { !it.primary }.sortedBy { it.entry.name.lowercase() }
     /** Last messages of the servers (MOTD, warnings), newest last. */
     val serverMessages: List<String> get() = messages.toList()
@@ -548,6 +569,7 @@ internal class Ed2kServers(
         } else if (p.udpSources) {
             pingServers(t)
             udpSources(s, t)
+            udp?.let(::askKeys)
         }
         if (t - lastPrune > PRUNE_EVERY) {
             lastPrune = t
@@ -714,6 +736,9 @@ internal class Ed2kServers(
             // that answers was then never asked for sources by UDP
             lastPing.computeIfPresent(serverId) { _, at -> -kotlin.math.abs(at) }
             list.onStatus(serverId, status)
+            if (status.udpKey != 0L) {
+                udp?.addressOf(serverId)?.let { onAccess(ServerUdpAccess(it, status.udpKey.toInt(), status.udpObfuscationPort, status.udpFlags)) }
+            }
         }
 
         override fun onDescription(serverId: String, name: String?, description: String?, version: String?) {
@@ -723,6 +748,11 @@ internal class Ed2kServers(
         override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
             udpSearchAnswerers[serverId] = now()
             searchListeners.forEach { it(serverId, entries) }
+        }
+
+        override fun onLowIdSources(serverId: String, hash: ByteArray, lowIds: List<Int>) {
+            val at = udp?.addressOf(serverId) ?: return
+            lowIdSources?.invoke(at, hash, lowIds)
         }
 
         override fun onSourcesV6(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {

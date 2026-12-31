@@ -53,6 +53,12 @@ public interface ClientExtension {
                                           int cryptOptions) { return false; }
 
     /**
+     * TM-10: a firewalled Kad source whose UDP port is open (type 6), before jed2k asks it to
+     * connect to us (OP_DIRECTCALLBACKREQ). Return true when the application reaches it itself.
+     */
+    default boolean onDirectKadSource(Transfer t, org.dkf.jed2k.protocol.Hash userHash, int ip, int udpPort, int cryptOptions) { return false; }
+
+    /**
      * A downloaded piece failed its MD4 check. Return true to take over (AICH): the data stays
      * on disk until {@link Transfer#repairPiece} or {@link Transfer#restorePieceFully} is called.
      * [writers] tells who sent each block (null where unknown).

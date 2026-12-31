@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import org.dkf.jed2k.ServerConnection
+import org.dkf.jed2k.crypt.UdpObfuscation
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.server.CallbackRequestIncoming
 import org.dkf.jed2k.protocol.server.IdChange
@@ -184,5 +185,148 @@ class ServerNatTTest {
         val old = CallbackRequestIncoming()
         old.get(ByteBuffer.wrap(cb.copyOf(6)).order(ByteOrder.LITTLE_ENDIAN), 6)
         assertNull(old.userHash)
+    }
+
+    // ---- TM-1: Lugdunum's callback, and clients of servers where we are not logged in ----
+
+    private val server = InetSocketAddress(InetAddress.getByAddress(byteArrayOf(1, 2, 3, 4)), 4661)
+    private val lugdunum = ServerConnection.SRVCAP_NATTRAVERSAL
+    private val key = 0x5A17C0DE
+
+    private inner class Raw(n: ServerNatT) {
+        /** What the server reads (decrypted), and where it was sent. */
+        val got = mutableListOf<Pair<ByteArray, InetSocketAddress>>()
+        val wanted = mutableListOf<InetSocketAddress>()
+        init {
+            n.rawSend = { d, to -> got += UdpObfuscation.decryptToServer(d, d.size, key)!! to to }
+            n.wantKey = { wanted += it }
+        }
+        fun u32(i: Int, at: Int) = ByteBuffer.wrap(got[i].first).order(ByteOrder.LITTLE_ENDIAN).getInt(at)
+    }
+
+    private fun access(flags: Long = ServerUdpAccess.UDP_FLAG_FOREIGN_CALLBACK, at: InetSocketAddress = server) = ServerUdpAccess(at, key, 4673, flags)
+
+    private fun wake(id: Int, crypt: Int = 0, hash: ByteArray? = null): ByteArray =
+        ByteBuffer.allocate(11 + (hash?.size ?: 0)).order(ByteOrder.LITTLE_ENDIAN)
+            .put(byteArrayOf(5, 6, 7, 8)).putShort(40000.toShort()).putInt(id).put(crypt.toByte()).also { b -> hash?.let(b::put) }.array()
+
+    private fun fromServer(op: Byte, body: ByteArray, k: Int = key) =
+        UdpObfuscation.encryptFromServer(byteArrayOf(0xE3.toByte(), op) + body, k, java.util.Random(4))!!
+
+    @Test fun server_way_obfuscation_reads_back_in_its_own_direction_only() {
+        val plain = ByteArray(27) { it.toByte() }
+        val up = UdpObfuscation.encryptToServer(plain, key, java.util.Random(1))!!
+        assertArrayEquals(plain, UdpObfuscation.decryptToServer(up, up.size, key))
+        assertNull(UdpObfuscation.decryptFromServer(up, up.size, key))
+        assertNull(UdpObfuscation.decryptToServer(up, up.size, key + 1))
+        assertNull(UdpObfuscation.encryptToServer(plain, 0, java.util.Random(1)))
+    }
+
+    @Test fun lugdunum_callback_waits_for_the_key_then_the_answer_makes_us_dial() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val raw = Raw(n)
+        val link = FakeLink()
+        val k = n.stateOf(link)
+        n.login(k, 5, lugdunum, true)
+        assertEquals("its key is asked at login", listOf(server), raw.wanted)
+        val file = Hash.random(false)
+        assertFalse("an even low ID does not read callbacks", n.ask(k, 78, file))
+        assertTrue(n.ask(k, 77, file))
+        assertTrue("nothing without the key", raw.got.isEmpty())
+        n.onServerStatus(access(flags = 0))
+        clock[0] += 1_000; n.tick(k, clock[0])
+        val (d, to) = raw.got.single()
+        assertEquals(4673, to.port)
+        assertEquals(10, d.size)
+        assertEquals(ServerNatT.OP_NAT_CALLBACKREQUEST, d[1])
+        assertEquals(77, raw.u32(0, 2)); assertEquals("we say our ID there", 5, raw.u32(0, 6))
+        assertTrue("0x60 is not for Lugdunum", link.sent.isEmpty())
+        // the other asks for us in return, over TCP or UDP: that is its address
+        assertTrue(n.onServerDatagram(fromServer(ServerNatT.OP_NAT_CALLBACKREQUESTED_UDP, wake(77)), InetSocketAddress(server.address, 4673)))
+        val r = got.single()
+        assertTrue(r.dial)
+        assertArrayEquals(file.value, r.fileHash)
+        assertEquals(JoinWay.SERVER, r.way)
+        assertEquals(1, n.stats.callbackAnswers)
+        clock[0] += 60_000; n.tick(k, clock[0])
+        assertEquals("answered: not asked again", 1, raw.got.size)
+    }
+
+    @Test fun woken_through_lugdunum_we_punch_and_ask_for_the_other_in_return() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val raw = Raw(n)
+        val k = n.stateOf(FakeLink())
+        n.login(k, 5, lugdunum, true)
+        n.onServerStatus(access())
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
+        assertFalse(got.single().dial)
+        assertEquals("dials all the same if the other does not", ServerNatT.WAKE_DIAL_MS, got.single().dialAfterMs)
+        assertEquals(77, raw.u32(0, 2))
+        // the server repeats itself: nothing more
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(77))
+        assertEquals(1, got.size); assertEquals(1, raw.got.size)
+    }
+
+    @Test fun introductions_nobody_asked_for_are_limited() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val k = n.stateOf(FakeLink())
+        n.login(k, 5, lugdunum, true)
+        for (i in 1..200) { n.packet(k, ServerConnection.OP_NATT_WAKE, wake(100 + 2 * i)) }
+        assertEquals(ServerNatT.ACTIONS_PER_MINUTE, got.size)
+        clock[0] += 61_000
+        n.packet(k, ServerConnection.OP_NATT_WAKE, wake(9))
+        assertEquals(ServerNatT.ACTIONS_PER_MINUTE + 1, got.size)
+    }
+
+    @Test fun a_client_of_another_server_is_introduced_by_that_server() {
+        val clock = longArrayOf(1_000_000)
+        val got = mutableListOf<NatRendezvous>()
+        val n = natt(clock, mutableListOf(), got)
+        val raw = Raw(n)
+        val file = Hash.random(false)
+        assertFalse("no key yet", n.askForeign(server, 77, file))
+        assertEquals(listOf(server), raw.wanted)
+        n.onServerStatus(access(flags = 0))
+        assertFalse("the server does not offer it", n.askForeign(server, 77, file))
+        n.onServerStatus(access())
+        assertTrue(n.askForeign(server, 77, file))
+        val d = raw.got.single().first
+        assertEquals(27, d.size)
+        assertEquals(77, raw.u32(0, 2)); assertEquals("no ID of ours there", 0, raw.u32(0, 6))
+        assertArrayEquals(ByteArray(16) { 0x20 }, d.copyOfRange(11, 27))
+        val hash = ByteArray(16) { 0x33 }
+        val answer = fromServer(ServerNatT.OP_NAT_CALLBACKREQUESTED_UDP, wake(77, 0x81, hash))
+        assertFalse("not from another address", n.onServerDatagram(answer, InetSocketAddress(InetAddress.getByAddress(byteArrayOf(9, 9, 9, 9)), 4673)))
+        assertTrue(n.onServerDatagram(answer, InetSocketAddress(server.address, 4673)))
+        val r = got.single()
+        assertTrue(r.dial)
+        assertArrayEquals(hash, r.peerHash); assertArrayEquals(file.value, r.fileHash)
+        assertEquals(JoinWay.OTHER_SERVER, r.way)
+        n.foreignTick(clock[0] + 6_000)
+        assertEquals("answered: not asked again", 1, raw.got.size)
+        assertFalse("the same client is not asked twice", n.askForeign(server, 77, file))
+    }
+
+    @Test fun other_servers_are_never_asked_more_than_they_accept() {
+        val clock = longArrayOf(1_000_000)
+        val n = natt(clock, mutableListOf(), mutableListOf())
+        val raw = Raw(n)
+        n.onServerStatus(access())
+        val f = Hash.random(false)
+        assertEquals("a burst", ServerNatT.FOREIGN_BURST, (1..50).count { n.askForeign(server, 2 * it + 1, f) })
+        var all = ServerNatT.FOREIGN_BURST
+        for (s in 1..300) { clock[0] += 1_000; if (n.askForeign(server, 1001 + 2 * s, f)) all++ }
+        assertEquals("clients in 10 minutes", ServerNatT.FOREIGN_TARGETS, all)
+        assertEquals("each said once, resends apart", all, raw.got.size)
+        // another network: the keys were for the old address
+        n.networkChanged()
+        clock[0] += 700_000
+        assertFalse(n.askForeign(server, 5, f))
     }
 }

@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.net.WhileOpen
+import org.dkf.jed2k.crypt.UdpObfuscation
 import org.dkf.jed2k.protocol.SearchEntry
 import org.dkf.jed2k.protocol.server.SharedFileEntry
 import org.dkf.jed2k.protocol.server.search.SearchRequest
@@ -36,6 +37,8 @@ interface ServerUdpListener {
     fun onDescription(serverId: String, name: String?, description: String?, version: String?) {}
     fun onSearchResults(serverId: String, entries: List<SearchEntry>) {}
     fun onSources(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {}
+    /** TM-1: sources that answer has with a low ID on that server: only it can introduce us to them. */
+    fun onLowIdSources(serverId: String, hash: ByteArray, lowIds: List<Int>) {}
     /** Sources given by IPv6 (eMule Qt's extension), dialled directly. */
     fun onSourcesV6(serverId: String, hash: ByteArray, sources: List<InetSocketAddress>) {}
 }
@@ -45,7 +48,8 @@ interface ServerUdpListener {
  * of every server in the list, search on all of them at once, and sources asked of
  * all of them, not only the connected one. A server listens on its TCP port + 4.
  *
- * Plain (not obfuscated) packets: obfuscated server UDP comes with the identity step.
+ * Plain (not obfuscated) packets, except the obfuscated status request ([cryptPing], TM-1): the
+ * only one Lugdunum's servers answer with the key their NAT callback needs.
  */
 class ServerUdp(
     port: Int,
@@ -64,6 +68,8 @@ class ServerUdp(
     /** Challenge of the last status request → server id and time sent. */
     private val pings = ConcurrentHashMap<Long, Pair<String, Long>>()
     private val descs = ConcurrentHashMap<Long, String>()
+    /** TM-1: obfuscated status requests under way: server id → the challenge its answer is keyed with. */
+    private val cryptPings = ConcurrentHashMap<String, Int>()
     @Volatile private var closed = false
 
     val localPort: Int get() = socket.localPort
@@ -77,6 +83,39 @@ class ServerUdp(
         send(s, OP_GLOBSERVSTATREQ, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(challenge.toInt()).array())
         // Forget old challenges so a server that never answers cannot grow the map.
         if (pings.size > 2_000) pings.entries.removeIf { now() - it.value.second > 120_000 }
+    }
+
+    /**
+     * TM-1: eMule's obfuscated status request (TCP port + 12): a challenge and up to 15 random
+     * bytes; the answer comes encrypted with that challenge and always holds the server's UDP key.
+     */
+    fun cryptPing(s: ServerEntry) {
+        if (closed) return
+        val address = runCatching { InetAddress.getByName(s.host) }.getOrNull() ?: return
+        val udpPort = s.port + 12
+        if (udpPort > 65535) return
+        var challenge: Int
+        do { challenge = random.nextInt() } while (challenge == 0)
+        val data = ByteArray(4 + random.nextInt(16)).also { random.nextBytes(it) }
+        ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(challenge)
+        byAddress["${address.hostAddress}:$udpPort"] = s.id
+        cryptPings[s.id] = challenge
+        pings[challenge.toLong() and 0xFFFFFFFFL] = s.id to now()
+        try {
+            socket.send(DatagramPacket(data, data.size, address, udpPort))
+        } catch (e: Exception) {
+            Journal.debug(TAG) { "Envoi UDP vers ${s.id} impossible : ${e.message}" }
+        }
+    }
+
+    /** The server we know at this address and TCP port (names of the list are resolved when written to), or null. */
+    fun idAt(server: InetSocketAddress): String? = byAddress["${server.address?.hostAddress}:${server.port + 4}"]
+
+    /** Where a server of the list was last written to, with its TCP port. */
+    fun addressOf(id: String): InetSocketAddress? {
+        val port = id.substringAfterLast(':').toIntOrNull() ?: return null
+        val at = byAddress.entries.firstOrNull { it.value == id }?.key ?: return null
+        return InetSocketAddress(InetAddress.getByName(at.substringBeforeLast(':')), port)
     }
 
     /** Asks for name, description and version (OP_SERVER_DESC_REQ). */
@@ -155,7 +194,14 @@ class ServerUdp(
             val from = "${p.address.hostAddress}:${p.port}"
             val id = byAddress[from] ?: continue // only servers we wrote to
             try {
-                handle(id, ByteBuffer.wrap(p.data, p.offset, p.length).order(ByteOrder.LITTLE_ENDIAN))
+                val plain = if (p.length > 0 && (p.data[p.offset].toInt() and 0xFF) != OP_EDONKEYPROT) {
+                    // only the answer to our obfuscated status request comes encrypted here
+                    val raw = p.data.copyOfRange(p.offset, p.offset + p.length)
+                    cryptPings[id]?.let { UdpObfuscation.decryptFromServer(raw, raw.size, it) } ?: continue
+                } else {
+                    p.data.copyOfRange(p.offset, p.offset + p.length)
+                }
+                handle(id, ByteBuffer.wrap(plain).order(ByteOrder.LITTLE_ENDIAN))
             } catch (e: Exception) {
                 Journal.debug(TAG) { "Paquet UDP illisible de $id : ${e.message}" }
             }
@@ -180,6 +226,7 @@ class ServerUdp(
                     val n = b.get().toInt() and 0xFF
                     val out = ArrayList<InetSocketAddress>(n)
                     val v6 = ArrayList<InetSocketAddress>()
+                    val low = ArrayList<Int>()
                     repeat(n) {
                         if (b.remaining() < 6) return@repeat
                         val ip = ByteArray(4).also { b.get(it) }
@@ -192,10 +239,15 @@ class ServerUdp(
                             if (port != 0) v6 += InetSocketAddress(InetAddress.getByAddress(a), port)
                             return@repeat
                         }
-                        // ID basse (last byte 0 in this order): reachable only by a TCP callback.
-                        if (ip[3].toInt() != 0 && port != 0) out += InetSocketAddress(InetAddress.getByAddress(ip), port)
+                        // ID basse (last byte 0 in this order): reachable only through that server.
+                        if (ip[3].toInt() != 0) {
+                            if (port != 0) out += InetSocketAddress(InetAddress.getByAddress(ip), port)
+                        } else {
+                            low += ByteBuffer.wrap(ip).order(ByteOrder.LITTLE_ENDIAN).int
+                        }
                     }
                     listener.onSources(id, hash, out)
+                    if (low.isNotEmpty()) listener.onLowIdSources(id, hash, low)
                     if (v6.isNotEmpty()) listener.onSourcesV6(id, hash, v6)
                 }
                 else -> return

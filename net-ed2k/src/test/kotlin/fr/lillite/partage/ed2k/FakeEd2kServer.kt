@@ -32,7 +32,13 @@ class FakeEd2kServer(
     private val plainSources: Boolean = false,
     /** 0: a free port; else this one (a server back where it was). */
     port: Int = 0,
+    /** Introduces two low IDs (TM-1): 0x60 answered, 0x9F read on the TCP port + 4. */
+    private val holePunch: Boolean = false,
 ) : AutoCloseable {
+    /** Where each low ID's 0x9F came from, by address; and the punches asked (requester, target). */
+    val udpEndpoints = ConcurrentHashMap<InetAddress, java.net.InetSocketAddress>()
+    val punches = CopyOnWriteArrayList<Pair<Int, Int>>()
+    private var udp: java.net.DatagramSocket? = null
     /** Searches (0x16) and « more » requests (0x21) received. */
     val searches = java.util.concurrent.atomic.AtomicInteger()
     val moreRequests = java.util.concurrent.atomic.AtomicInteger()
@@ -70,6 +76,16 @@ class FakeEd2kServer(
     @Volatile private var closed = false
 
     init {
+        if (holePunch) {
+            val s = java.net.DatagramSocket(java.net.InetSocketAddress(bind, server.localPort + 4)).also { udp = it }
+            Thread({
+                while (!closed) {
+                    val p = java.net.DatagramPacket(ByteArray(2048), 2048)
+                    runCatching { s.receive(p) }.onFailure { return@Thread }
+                    if (p.length >= 18 && p.data[0] == 0xE3.toByte() && p.data[1] == 0x9F.toByte()) udpEndpoints[p.address] = java.net.InetSocketAddress(p.address, p.port)
+                }
+            }, "fake-$name-udp").apply { isDaemon = true; start() }
+        }
         Thread({
             while (!closed) {
                 val c = runCatching { server.accept() }.getOrNull() ?: break
@@ -136,7 +152,7 @@ class FakeEd2kServer(
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)
                     send(out, 0x38) { val m = "Bienvenue sur $name".toByteArray(); putShort(m.size.toShort()).put(m) }
-                    send(out, 0x40) { putInt(id).putInt(if (obfuscatedSourceHash != null) 0x400 else 0).putInt(0) } // OP_IDCHANGE, high ID
+                    send(out, 0x40) { putInt(id).putInt((if (obfuscatedSourceHash != null) 0x400 else 0) or (if (holePunch) 0x121000 else 0)).putInt(0) } // OP_IDCHANGE, high ID
                     send(out, 0x34) { putInt(1234).putInt(56789) } // OP_SERVERSTATUS
                     announce?.let { a -> send(out, 0x32) { put(1).put(a).putShort(4661) } } // OP_SERVERLIST
                 }
@@ -169,14 +185,32 @@ class FakeEd2kServer(
 
                 0x1C -> callback(out, ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int)
 
+                0x60 -> if (holePunch) punch(out, ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int)
+
                 else -> Unit
             }
         }
     }
 
+    /** ed2k-server's hole punch: 0x37 to the target, then 0x61 to both (30 bytes, the requester dials). */
+    private fun punch(out: OutputStream, target: Int) {
+        val me = logged.entries.firstOrNull { it.value.out === out } ?: return
+        punches += me.key to target
+        val other = logged[target]
+        val mine = udpEndpoints[me.value.ip]
+        val its = other?.let { udpEndpoints[it.ip] }
+        if (other == null || mine == null || its == null) { synchronized(out) { send(out, 0x62) { putInt(target).put(2) } }; return }
+        synchronized(other.out) { send(other.out, 0x37) { put(mine.address.address).putShort(mine.port.toShort()).putInt(me.key).put(0) } }
+        fun info(to: Login, at: java.net.InetSocketAddress, l: Login, id: Int, role: Int) = synchronized(to.out) {
+            send(to.out, 0x61) { put(at.address.address).putShort(l.port.toShort()).putShort(at.port.toShort()).put(ByteArray(16)).put(role.toByte()).putInt(id).put(0) }
+        }
+        info(me.value, its, other, target, 0)
+        info(other, mine, me.value, me.key, 1)
+    }
+
     fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }
 
-    override fun close() { closed = true; runCatching { server.close() }; dropClients() }
+    override fun close() { closed = true; runCatching { server.close() }; runCatching { udp?.close() }; dropClients() }
 
     /** OP_CALLBACKREQUEST <ID 4>: tell that low ID to connect to the asker. */
     private fun callback(out: OutputStream, id: Int) {

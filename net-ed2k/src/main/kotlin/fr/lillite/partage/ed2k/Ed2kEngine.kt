@@ -383,12 +383,14 @@ class Ed2kEngine(
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
     private val kadPeers = KadPeerBootstrap({ kad })
     /**
-     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum). Silent until the
-     * UDP punch transport is connected ([ServerNatT.udpSend], [ServerNatT.transport]).
+     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum), over the uTP of
+     * [emuleAiNatT] (TM-1). Silent while Kad, whose socket it uses, or NAT traversal is off.
      */
     val serverNatT = ServerNatT(
         userHash = { session?.settings?.userAgent?.value },
-        udpPort = { if (kad?.isUdpOpen == true) session?.kadPort ?: 0 else 0 },
+        // a port nobody can reach is precisely the case this is for: no « open port » condition here.
+        // Through a proxy the server would see its address, not ours.
+        udpPort = { if (kad != null && emuleAiNatT.enabled && session?.proxy == null) session?.kadPort ?: 0 else 0 },
         cryptMode = { session?.obfuscationMode ?: 0 },
     )
     private var kadId: KadId? = null
@@ -690,7 +692,33 @@ class Ed2kEngine(
         blocked = { a -> peerFilter.blocked(a) },
         onOutgoing = { c, user, file -> links.bridgeSource(c, user, file, overKad = true) },
         onIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
+        onMet = { c, user, file, way -> links.bridgeMet(c, user, file, server = way == JoinWay.SERVER || way == JoinWay.OTHER_SERVER) },
+        onAwaited = { user, file -> session?.expectCallback(user, file) },
+        onMetIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
+        directRequest = ::directRequest,
     )
+
+    /** OP_DIRECTCALLBACKREQ's content: our TCP port, user hash and options, uTP NAT traversal said. */
+    private fun directRequest(): ByteArray? {
+        val s = session ?: return null
+        return ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(s.advertisedPort.toShort()).put(userHash().getValue(), 0, 16).put(emuleAiNatT.options().toByte()).array()
+    }
+
+    /** What each way of joining a client nobody can connect to gave since the start (TM-1). */
+    fun joins(): Map<JoinWay, JoinCount> = emuleAiNatT.counters.snapshot()
+
+    init {
+        serverNatT.udpSend = { _, op, p, to -> kad?.sendServerUdpNow(op, p, to) }
+        serverNatT.rawSend = { d, to -> kad?.sendRawNow(d, to) }
+        serverNatT.transport = NatPunchTransport { r -> emuleAiNatT.punch(r) }
+        serverNatT.wantKey = { srv.wantKey(it) }
+        srv.onAccess = serverNatT::onServerStatus
+        srv.lowIdSources = { at, hash, ids ->
+            val file = Hash.fromBytes(hash)
+            ids.forEach { serverNatT.askForeign(at, it, file) }
+        }
+    }
 
     /**
      * eMule Qt's IPv6 extension on servers (SE-18): our IPv6 in the login, IPv6 sources dialled
@@ -3090,6 +3118,7 @@ class Ed2kEngine(
         lanCast.networkChanged()
         followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
+        serverNatT.networkChanged()
         kad?.let { t -> runCatching { t.networkChanged() } }
     }
 
@@ -3408,6 +3437,7 @@ class Ed2kEngine(
         t.publishNoteListener = java.util.function.BiConsumer { id, note ->
             runCatching { harvest.node.notePublished(id.toString(), note.fileSize, noteName(note) ?: "") }
         }
+        t.serverDatagramHandler = DhtTracker.ServerDatagramHandler { d, from -> serverNatT.onServerDatagram(d, from) }
         t.natFrameHandler = DhtTracker.NatFrameHandler { type, payload, from -> emuleAiNatT.onNatFrame(type, payload, from) }
         t.guard.isAllowLan = options.kadLan
         t.guard.setBlocked { a -> peerFilter.blocked(a) }

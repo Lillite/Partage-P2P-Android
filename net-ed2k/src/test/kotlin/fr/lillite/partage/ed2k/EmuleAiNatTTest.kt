@@ -43,6 +43,8 @@ class EmuleAiNatTTest {
         val opened = ConcurrentHashMap.newKeySet<String>()
         val udp = CopyOnWriteArrayList<Triple<InetSocketAddress, Byte, ByteArray>>()
         val buddyAt = InetSocketAddress(InetAddress.getByName("198.51.100.50"), 4672)
+        /** OP_DIRECTCALLBACKREQ that got in. */
+        @Volatile var onRequest: (ByteArray, InetSocketAddress) -> Unit = { _, _ -> }
 
         fun send(from: InetSocketAddress, to: InetSocketAddress, deliver: (EmuleAiNatT) -> Unit) {
             opened += "$from>${to.address.hostAddress}"
@@ -53,11 +55,13 @@ class EmuleAiNatTTest {
         }
     }
 
-    private fun node(net: Net, me: InetSocketAddress, hash: ByteArray, onOut: (UtpConnection) -> Unit = {}, onIn: (UtpConnection, Hash) -> Unit = { _, _ -> }): EmuleAiNatT {
+    private fun node(net: Net, me: InetSocketAddress, hash: ByteArray, onOut: (UtpConnection) -> Unit = {}, onIn: (UtpConnection, Hash) -> Unit = { _, _ -> },
+        met: (UtpConnection, Hash?, Hash?, JoinWay) -> Unit = { _, _, _, _ -> }, metIn: (UtpConnection, Hash?) -> Unit = { _, _ -> },
+    ): EmuleAiNatT {
         val n = EmuleAiNatT(
             sendClientUdp = { op, p, to ->
                 if (to == net.buddyAt) net.udp += Triple(me, op, p)
-                net.send(me, to) { it.onClientUdp(op, p, me) }
+                net.send(me, to) { if (op == EmuleAiNatT.OP_DIRECTCALLBACKREQ) net.onRequest(p, me) else it.onClientUdp(op, p, me) }
                 true
             },
             sendFrame = { type, p, to -> net.send(me, to) { it.onNatFrame(type, p, me) }; true },
@@ -69,6 +73,9 @@ class EmuleAiNatTTest {
             blocked = { false },
             onOutgoing = { c, _, _ -> onOut(c) },
             onIncoming = onIn,
+            onMet = met,
+            onMetIncoming = metIn,
+            directRequest = { byteArrayOf(0x36, 0x12) + hash + 0x83.toByte() },
         )
         net.nodes[me] = n
         closers += { n.close() }
@@ -228,6 +235,65 @@ class EmuleAiNatTTest {
         while (at < 3) at += cb.input.read(got, at, 3 - at)
         assertArrayEquals(byteArrayOf(0xE3.toByte(), 7, 7), got)
         assertEquals(2, na.get().state().opened)
+    }
+
+    private val a = InetSocketAddress(InetAddress.getByName("203.0.113.1"), 4672)
+    private val b = InetSocketAddress(InetAddress.getByName("203.0.113.2"), 5672)
+
+    private fun introduced(peer: InetSocketAddress, hash: ByteArray?, file: ByteArray?, dial: Boolean, after: Long = 0) =
+        NatRendezvous(peer, 0, hash, file, dial, true, 0, null, "essai", dialAfterMs = after)
+
+    private fun flows(one: UtpConnection, two: UtpConnection) {
+        one.output.write(byteArrayOf(0xE3.toByte(), 1, 2)); one.output.flush()
+        val got = ByteArray(3)
+        var at = 0
+        while (at < 3) at += two.input.read(got, at, 3 - at)
+        assertArrayEquals(byteArrayOf(0xE3.toByte(), 1, 2), got)
+    }
+
+    /** TM-1: a server gave each side the other's address; one opens the stream, the other waits. */
+    @Test fun introducedByAServer() {
+        val net = Net()
+        val out = java.util.concurrent.LinkedBlockingQueue<Triple<UtpConnection, Hash?, Hash?>>()
+        val inc = java.util.concurrent.LinkedBlockingQueue<UtpConnection>()
+        val na = node(net, a, hashA, met = { c, u, f, w -> assertEquals(JoinWay.SERVER, w); out += Triple(c, u, f) })
+        val nb = node(net, b, hashB, metIn = { c, _ -> inc += c })
+        nb.punch(introduced(a, null, null, dial = false))
+        na.punch(introduced(b, hashB, file.value, dial = true))
+        val o = assertNotNullAndGet(out.poll(15, TimeUnit.SECONDS))
+        val i = assertNotNullAndGet(inc.poll(5, TimeUnit.SECONDS))
+        assertEquals(file, o.third); assertEquals(Hash.fromBytes(hashB), o.second)
+        flows(o.first, i)
+        assertEquals(JoinCount(asked = 1, joined = 1), na.counters.snapshot()[JoinWay.SERVER])
+        assertEquals(JoinCount(joined = 1, received = 1), nb.counters.snapshot()[JoinWay.SERVER])
+    }
+
+    /** TM-1: both sides only wait (Lugdunum's callback towards a passive client): ours ends up dialling. */
+    @Test fun dialsWhenTheOtherOnlyWaits() {
+        val net = Net()
+        val out = java.util.concurrent.LinkedBlockingQueue<UtpConnection>()
+        val na = node(net, a, hashA, met = { c, _, f, _ -> assertNull("it downloads from us", f); out += c })
+        val nb = node(net, b, hashB)
+        nb.punch(introduced(a, null, null, dial = false))
+        na.punch(introduced(b, null, null, dial = false, after = 500))
+        assertNotNull(out.poll(15, TimeUnit.SECONDS))
+    }
+
+    /** TM-10: a source of Kad type 6 is asked over UDP for a meeting when nobody can connect to us. */
+    @Test fun asksADirectUdpSourceForAMeeting() {
+        val net = Net()
+        // B's UDP port is open: everything gets in
+        net.opened += "$b>${a.address.hostAddress}"
+        val out = java.util.concurrent.LinkedBlockingQueue<UtpConnection>()
+        val inc = java.util.concurrent.LinkedBlockingQueue<UtpConnection>()
+        val na = node(net, a, hashA, met = { c, _, _, w -> assertEquals(JoinWay.DIRECT_UDP, w); out += c })
+        val nb = node(net, b, hashB, metIn = { c, _ -> inc += c })
+        net.onRequest = { p, from -> nb.onDirectRequest(Hash.fromBytes(p.copyOfRange(2, 18)), from) }
+        assertTrue("without the NAT-T bit: eMule's ordinary callback", !na.direct(Hash.fromBytes(hashB), file, b, 0x03))
+        assertTrue("it requires encryption", !na.direct(Hash.fromBytes(hashB), file, b, 0x87))
+        assertTrue(na.direct(Hash.fromBytes(hashB), file, b, 0x83))
+        val o = assertNotNullAndGet(out.poll(15, TimeUnit.SECONDS))
+        flows(o, assertNotNullAndGet(inc.poll(5, TimeUnit.SECONDS)))
     }
 
     private fun <T> assertNotNullAndGet(v: T?): T { assertNotNull(v); return v!! }

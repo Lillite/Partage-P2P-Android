@@ -62,14 +62,31 @@ class EmuleAiNatT(
     /** A uTP stream from a client that asked through our buddy: hand it to jed2k. */
     private val onIncoming: (UtpConnection, userHash: Hash) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
-) : ClientExtension {
+    /**
+     * TM-1, TM-10: a uTP stream we opened to a client met without a Kad relay: [file] is what we want
+     * from it, null when it is the one that downloads from us; [userHash] null when nobody named it.
+     */
+    private val onMet: (UtpConnection, userHash: Hash?, file: Hash?, way: JoinWay) -> Unit = { c, u, f, _ -> if (u != null && f != null) onOutgoing(c, u, f) else c.close() },
+    /** The client [userHash] will open the stream itself, and we want [file] from it. */
+    private val onAwaited: (userHash: Hash, file: Hash) -> Unit = { _, _ -> },
+    /** A uTP stream from a client met without a Kad relay ([userHash] null when nobody named it). */
+    private val onMetIncoming: (UtpConnection, userHash: Hash?) -> Unit = { c, u -> if (u != null) onIncoming(c, u) else c.close() },
+    /** TM-10: asks a UDP-open source straight for a meeting (OP_DIRECTCALLBACKREQ content). */
+    private val directRequest: () -> ByteArray? = { null },
+) : ClientExtension, NatPunchTransport {
+
+    /** What each way of meeting gave (diagnostic). */
+    val counters = JoinCounters()
 
     @Volatile var enabled = true
 
     /** Requester side: one rendezvous per source (user hash, hex). */
     private class Attempt(
-        val user: Hash,
-        val file: Hash,
+        val key: String,
+        /** Null when the server did not name the client. */
+        val user: Hash?,
+        /** Null when the client downloads from us. */
+        val file: Hash?,
         val ip: InetAddress,
         val until: Long,
         /** Ports tried on [ip]; a new one (hole punch, hint) gets its own uTP SYN. */
@@ -77,10 +94,17 @@ class EmuleAiNatT(
         @Volatile var done: Boolean = false,
         /** New streams opened after the source reset one it had not taken yet. */
         @Volatile var resets: Int = 0,
-    )
+        val way: JoinWay = JoinWay.KAD_RELAY,
+    ) {
+        /** The source punched towards us: its real port is known. */
+        @Volatile var heard: Boolean = false
+    }
 
     /** Target side: a rendezvous relayed by our buddy, waiting for the requester's SYN. */
-    private class Expect(val user: Hash, val ip: InetAddress, val port: Int, val hintIp: InetAddress?, val hintPort: Int, val until: Long)
+    private class Expect(
+        val key: String, val user: Hash?, val ip: InetAddress, val port: Int, val hintIp: InetAddress?, val hintPort: Int, val until: Long,
+        val way: JoinWay = JoinWay.KAD_RELAY,
+    )
 
     private val attempts = ConcurrentHashMap<String, Attempt>()
     private val expects = ConcurrentHashMap<String, Expect>()
@@ -166,9 +190,10 @@ class EmuleAiNatT(
         val key = hex(user)
         val now = clock()
         attempts[key]?.let { if (it.until > now) return true }
-        val a = Attempt(user, file, target.address, now + ATTEMPT_MS)
+        val a = Attempt(key, user, file, target.address, now + ATTEMPT_MS)
         attempts[key] = a
         requested++
+        counters.asked(JoinWay.KAD_RELAY)
         val b = ByteBuffer.allocate(16 + 16 + 1 + 16 + 1 + 16 + 7).order(ByteOrder.LITTLE_ENDIAN)
         b.put(buddyId, 0, 16)
         b.put(ByteArray(16)) // null hash: eMuleAI's marker of a custom payload
@@ -201,16 +226,19 @@ class EmuleAiNatT(
         // a source (or someone spoofing it) punching from many ports gets a few attempts, no more
         if (a.ports.size >= MAX_PORTS || !a.ports.add(port)) return
         val to = InetSocketAddress(a.ip, port)
-        sendCaps(to, a.user, a.file, ack = false)
+        sendCaps(to, a.user ?: NO_HASH, a.file ?: NO_HASH, ack = false)
         utp.connect(to, timeoutMs = (a.until - clock()).coerceAtLeast(5_000)) { c ->
             if (c == null) return@connect
             if (a.done) { c.close(); return@connect }
             a.done = true
-            attempts.remove(hex(a.user), a)
+            attempts.remove(a.key, a)
             opened++
+            counters.joined(a.way)
             c.whenReset = { retryAfterReset(a, port, c) }
-            Journal.i(TAG, "NAT-T eMuleAI : connexion uTP ouverte vers ${to.address.hostAddress}:${to.port}")
-            runCatching { onOutgoing(c, a.user, a.file) }.onFailure { c.close() }
+            Journal.i(TAG, "NAT-T : connexion uTP ouverte vers ${to.address.hostAddress}:${to.port} (${a.way})")
+            runCatching {
+                if (a.way == JoinWay.KAD_RELAY && a.user != null && a.file != null) onOutgoing(c, a.user, a.file) else onMet(c, a.user, a.file, a.way)
+            }.onFailure { c.close() }
         }
         ensureTicking()
     }
@@ -225,12 +253,104 @@ class EmuleAiNatT(
         a.resets++
         a.done = false
         a.ports.remove(port)
-        attempts.putIfAbsent(hex(a.user), a)
+        attempts.putIfAbsent(a.key, a)
         Journal.d(TAG, "NAT-T eMuleAI : flux uTP refusé avant le rendez-vous, nouvel essai (${a.resets}/$MAX_RESETS)")
         timer.schedule({ tryPort(a, port) }, RESET_RETRY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun attemptAt(ip: InetAddress): Attempt? = attempts.values.firstOrNull { !it.done && it.ip == ip }
+
+    // ---- introduced by a server (TM-1), or asked straight over UDP (TM-10, AE-1) ----
+
+    /** Meets the client a server introduced: we punch towards it, and open the uTP stream or wait for its own. */
+    override fun punch(r: NatRendezvous) {
+        if (!enabled || r.peer.address !is Inet4Address || blocked(r.peer.address)) return
+        if (r.peerCrypt and 0x04 != 0) {
+            Journal.debug(TAG) { "NAT-T : ${r.peer} exige le chiffrement, que ce transport n'a pas" }
+            return
+        }
+        val user = r.peerHash?.takeIf { h -> h.size == 16 && h.any { it != 0.toByte() } }?.let { Hash.fromBytes(it) }
+        val file = r.fileHash?.let { Hash.fromBytes(it) }
+        // the bare endpoint names a client the server did not: found again when its hash comes later
+        val key = user?.let(::hex) ?: "@${r.peer.address.hostAddress}:${r.peer.port}"
+        if (file != null) counters.asked(r.way) else counters.received(r.way)
+        Journal.d(TAG, "NAT-T : rencontre avec ${r.peer.address.hostAddress}:${r.peer.port} par ${r.via}" + if (r.dial) "" else ", en attente")
+        if (r.dial) { dial(key, user, file, r.peer, r.way); return }
+        await(key, user, file, r.peer, r.way, r.dialAfterMs)
+    }
+
+    private fun dial(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay) {
+        val now = clock()
+        attempts[key]?.let { if (it.until > now && !it.done) { tryPort(it, peer.port); return } }
+        if (attempts.size >= MAX_PENDING) return
+        val a = Attempt(key, user, file, peer.address, now + ATTEMPT_MS, way = way)
+        attempts[key] = a
+        train(peer) { !a.done && attempts[key] === a }
+        timer.schedule({ tryPort(a, peer.port) }, DIAL_DELAY_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun await(key: String, user: Hash?, file: Hash?, peer: InetSocketAddress, way: JoinWay, dialAfterMs: Long) {
+        if (expects.size >= MAX_PENDING) return
+        // our own dial to it runs already: a second stream would only compete with it
+        if (attempts[key]?.let { !it.done && it.until > clock() } == true) return
+        val e = Expect(key, user, peer.address, peer.port, null, 0, clock() + EXPECT_MS, way)
+        expects[key] = e
+        if (user != null && file != null) onAwaited(user, file)
+        sendCaps(peer, user ?: NO_HASH, file ?: NO_HASH, ack = false)
+        train(peer) { expects[key] === e }
+        if (dialAfterMs > 0) {
+            timer.schedule({ if (expects.remove(key, e)) dial(key, user, file, peer, way) }, dialAfterMs, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /**
+     * Hole punches as the other clients time them: five in half a second, the nearby ports once a
+     * second in when the other side is still silent (NATs that shift ports), then one every 5 s so
+     * that our NAT stays open while [wanted].
+     */
+    private fun train(peer: InetSocketAddress, wanted: () -> Boolean) {
+        punch(peer, 1)
+        for (i in 1..4) timer.schedule({ if (wanted()) punch(peer, 1) }, i * 100L, TimeUnit.MILLISECONDS)
+        timer.schedule({ if (wanted() && attemptAt(peer.address)?.heard != true) sweepPorts(peer, SWEEP) }, 1_000, TimeUnit.MILLISECONDS)
+        for (s in 5L..30L step 5L) timer.schedule({ if (wanted()) punch(peer, 1) }, s, TimeUnit.SECONDS)
+    }
+
+    /**
+     * TM-10: a source whose TCP port is closed but whose UDP port is open (Kad type 6), while ours is
+     * closed too: eMule's direct callback would make it dial a port nothing reaches. It is asked for
+     * a meeting instead (the NAT-T bit of the options), then dialled over uTP.
+     */
+    override fun onDirectKadSource(t: Transfer, userHash: Hash, ip: Int, udpPort: Int, cryptOptions: Int): Boolean {
+        val at = runCatching { Endpoint(ip, udpPort).toInetSocketAddress() }.getOrNull() ?: return false
+        return direct(userHash, t.hash, at, cryptOptions)
+    }
+
+    fun direct(user: Hash, file: Hash, at: InetSocketAddress, cryptOptions: Int): Boolean {
+        if (!enabled || !firewalled() || blocked(at.address) || cryptOptions < 0) return false
+        if (cryptOptions and CONNECT_OPT_NAT_TRAVERSAL_UTP == 0 || cryptOptions and 0x04 != 0) return false
+        val body = directRequest() ?: return false
+        val key = hex(user)
+        if (attempts[key]?.let { !it.done && it.until > clock() } == true) return true
+        if (attempts.size >= MAX_PENDING) return false
+        val a = Attempt(key, user, file, at.address, clock() + ATTEMPT_MS, way = JoinWay.DIRECT_UDP)
+        attempts[key] = a
+        requested++
+        counters.asked(JoinWay.DIRECT_UDP)
+        for (i in 0L..2L) {
+            timer.schedule({ if (!a.done && !a.heard && attempts[key] === a) sendClientUdp(OP_DIRECTCALLBACKREQ, body, at) }, i * DIRECT_EVERY_MS, TimeUnit.MILLISECONDS)
+        }
+        train(at) { !a.done && attempts[key] === a }
+        timer.schedule({ tryPort(a, at.port) }, 1_000, TimeUnit.MILLISECONDS)
+        return true
+    }
+
+    /** TM-10, the other side: a client nobody can connect to asks us for a meeting; it dials. */
+    fun onDirectRequest(user: Hash, from: InetSocketAddress) {
+        if (!enabled || blocked(from.address)) return
+        received++
+        counters.received(JoinWay.DIRECT_UDP)
+        await(hex(user), user, null, from, JoinWay.DIRECT_UDP, 0)
+    }
 
     // ---- target: our buddy relayed an eMuleAI's rendezvous ----
 
@@ -256,7 +376,8 @@ class EmuleAiNatT(
         if (hintIp != null && blocked(hintIp)) hintIp = null
         val userHash = Hash.fromBytes(user)
         received++
-        expects[hex(userHash)] = Expect(userHash, observed.address, observed.port, hintIp, hintPort, clock() + EXPECT_MS)
+        counters.received(JoinWay.KAD_RELAY)
+        expects[hex(userHash)] = Expect(hex(userHash), userHash, observed.address, observed.port, hintIp, hintPort, clock() + EXPECT_MS)
         Journal.d(TAG, "NAT-T eMuleAI : un client demande un rendez-vous (${observed.address.hostAddress}:${observed.port})")
         val fileHash = Hash.fromBytes(file)
         sendCaps(observed, userHash, fileHash, ack = false)
@@ -284,11 +405,12 @@ class EmuleAiNatT(
         val e = expects.values.firstOrNull { it.until > now && it.ip == from.address && kotlin.math.abs(it.port - from.port) <= PORT_WINDOW }
             ?: expects.values.firstOrNull { it.until > now && it.hintIp == from.address && kotlin.math.abs(it.hintPort - from.port) <= PORT_WINDOW }
             ?: return null
-        expects.remove(hex(e.user), e)
+        expects.remove(e.key, e)
         return { c ->
             opened++
-            Journal.i(TAG, "NAT-T eMuleAI : connexion uTP reçue de ${from.address.hostAddress}:${from.port}")
-            onIncoming(c, e.user)
+            counters.joined(e.way)
+            Journal.i(TAG, "NAT-T : connexion uTP reçue de ${from.address.hostAddress}:${from.port} (${e.way})")
+            if (e.way == JoinWay.KAD_RELAY && e.user != null) onIncoming(c, e.user) else onMetIncoming(c, e.user)
         }
     }
 
@@ -339,7 +461,7 @@ class EmuleAiNatT(
         when (opcode) {
             OP_HOLEPUNCH -> {
                 // Opens NATs; from a source we try to reach, its port is the one to knock on.
-                attemptAt(from.address)?.let { tryPort(it, from.port) }
+                attemptAt(from.address)?.let { it.heard = true; tryPort(it, from.port) }
                 return true
             }
             OP_NATT_ENDPOINT_HINT -> {
@@ -363,6 +485,13 @@ class EmuleAiNatT(
         private const val TAG = "eMule client"
         const val OP_REASKCALLBACKUDP: Byte = 0x94.toByte()
         const val OP_REASKCALLBACKTCP: Byte = 0x9A.toByte()
+        const val OP_DIRECTCALLBACKREQ: Byte = 0x95.toByte()
+        private val NO_HASH: Hash = Hash.fromBytes(ByteArray(16))
+        /** Meetings under way at once, each way. */
+        const val MAX_PENDING = 64
+        /** Let the other side's first punches leave before we knock. */
+        const val DIAL_DELAY_MS = 300L
+        const val DIRECT_EVERY_MS = 2_000L
         const val OP_RENDEZVOUS: Byte = 0xA0.toByte()
         const val OP_HOLEPUNCH: Byte = 0xA1.toByte()
         const val OP_NATT_ENDPOINT_HINT: Byte = 0xAA.toByte()
