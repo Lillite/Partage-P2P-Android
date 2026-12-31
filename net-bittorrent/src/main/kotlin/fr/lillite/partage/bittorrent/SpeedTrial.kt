@@ -1,9 +1,12 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.SpeedCurve
+import fr.lillite.partage.core.TransferState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -26,17 +29,34 @@ class SpeedTrial(private val engine: TorrentEngine) {
     /** The torrent of the trial is already in the user's list: it is theirs, nothing is done to it. */
     class AlreadyThere : IllegalStateException()
 
-    /** Downloads [torrent] into [folder] (one of its own) and follows it; [progress] gets the speed so far. */
+    /** BitTorrent stopped, or the trial was paused (by the user or a setting): what was received says nothing of the speed. */
+    class Interrupted : IllegalStateException()
+
+    /** Throws [AlreadyThere] when [torrent] is in the list: to ask before anything is received. */
+    fun check(torrent: ByteArray) {
+        val id = engine.preview(torrent).id
+        if (engine.torrents.value.any { it.id == id }) throw AlreadyThere()
+    }
+
+    /**
+     * Downloads [torrent] into [folder] (one of its own) and follows it. [progress] gets the speed so far
+     * twice a second; what it throws ends the trial.
+     */
     suspend fun run(torrent: ByteArray, folder: File, plan: Plan, progress: (SpeedCurve) -> Unit = {}): Result {
-        val added = engine.addTorrentBytesEx(
-            torrent,
-            AddOptions(
-                savePath = folder.absolutePath, topOfQueue = true, keepPlace = true, trial = true,
-                stopCondition = StopCondition.NONE, endAction = EndAction.NOTHING,
-            ),
-        )
+        withContext(Dispatchers.IO) { check(torrent) }
+        // never cancelled halfway: added and not known here, it would download on for good
+        val added = withContext(NonCancellable) {
+            engine.addTorrentBytesEx(
+                torrent,
+                AddOptions(
+                    savePath = folder.absolutePath, topOfQueue = true, keepPlace = true, trial = true,
+                    stopCondition = StopCondition.NONE, endAction = EndAction.NOTHING,
+                ),
+            )
+        }
         if (added.duplicate) throw AlreadyThere()
         try {
+            currentCoroutineContext().ensureActive()
             return follow(added.id, plan, progress)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { remove(added.id, folder) }
@@ -47,15 +67,16 @@ class SpeedTrial(private val engine: TorrentEngine) {
         val curve = SpeedCurve()
         val brakes = ArrayList<SpeedBrake>()
         val start = System.nanoTime()
-        var forced = false
+        var forcedAt = -1L
         while (true) {
             val ms = (System.nanoTime() - start) / 1_000_000
             val got = withContext(Dispatchers.IO) { engine.receivedBy(id) }
             // the add is done in the background: out of the queue as soon as it is there
-            if (got != null && !forced) {
+            if (got != null && forcedAt < 0) {
                 withContext(Dispatchers.IO) { engine.forceStart(id) }
-                forced = true
+                forcedAt = ms
             }
+            if (forcedAt >= 0 && (got == null || engine.isAllPaused || (ms - forcedAt > SETTLED_MS && paused(id)))) throw Interrupted()
             curve.add(ms, got ?: 0)
             progress(curve)
             withContext(Dispatchers.IO) { engine.brake(id) }?.let { brakes += it }
@@ -64,6 +85,9 @@ class SpeedTrial(private val engine: TorrentEngine) {
         }
         return Result(curve, mostOften(brakes), engine.torrents.value.firstOrNull { it.id == id }?.peers ?: 0)
     }
+
+    /** Out of the queue since [TorrentEngine.forceStart]: only the user or a setting pauses it. */
+    private fun paused(id: String) = engine.torrents.value.any { it.id == id && it.state == TransferState.PAUSED }
 
     private fun remove(id: String, folder: File) {
         engine.remove(id, deleteFiles = true)
@@ -76,7 +100,10 @@ class SpeedTrial(private val engine: TorrentEngine) {
 
     companion object {
         private const val LOOK_MS = 500L
-        private const val REMOVE_LOOKS = 20
+        private const val REMOVE_LOOKS = 40
+
+        /** The list is refreshed once a second: older states are left out. */
+        private const val SETTLED_MS = 3_000L
 
         private const val MIB = 1L shl 20
         private const val GIB = 1L shl 30

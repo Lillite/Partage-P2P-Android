@@ -10,8 +10,8 @@
     <string name="mesure_ecriture">Writing: %1$d%%</string>
     <string name="mesure_verification">Checking: %1$d%%</string>
     <string name="mesure_ecrit">Writing: %1$s on average, %2$s at its slowest</string>
-    <string name="mesure_verifie">Checking of the pieces: %1$s</string>
-    <string name="mesure_verifie_memoire">Checking of the pieces: %1$s, read from the phone\'s memory (no large older file in this folder): this only tells the speed of the processor</string>
+    <string name="mesure_verifie">Piece check: %1$s</string>
+    <string name="mesure_verifie_memoire">Piece check: %1$s, read from the phone\'s memory (no large older file in this folder): this only tells the speed of the processor</string>
     <string name="mesure_date">Measured on %1$s</string>
     <string name="mesure_stockage_suit">The storage keeps up: it writes faster than the measured connection (%1$s).</string>
     <string name="mesure_stockage_freine">The storage is slower than the measured connection (%1$s): it is what limits your downloads. Choose the internal storage or a faster card.</string>
@@ -40,4 +40,8 @@
     <string name="mesure_echec">The measure did not succeed: %1$s</string>
     <string name="mesure_arrete">Measure stopped, nothing is kept.</string>
     <string name="mesure_fiche_mesuree">Storage measured: %1$s at its slowest</string>
+    <string name="mesure_arret_en_cours">Stopping…</string>
+    <string name="mesure_retenu">Transfers are paused or held by a setting (Wi-Fi only, charger or battery): the trial would tell nothing true.</string>
+    <string name="mesure_reseau_change">The trial stopped: the phone moved to mobile data. Nothing is kept.</string>
+    <string name="mesure_interrompu">The trial could not finish: BitTorrent stopped or was paused. Nothing is kept.</string>
 </resources>

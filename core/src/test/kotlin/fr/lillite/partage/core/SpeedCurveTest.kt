@@ -17,7 +17,7 @@ class SpeedCurveTest {
         assertEquals(730, c.bytes)
         assertEquals(81, c.average)
         assertEquals(100, c.best())
-        assertEquals("première période de 5 s à 90 %", 7_000L, c.rampUp())
+        assertEquals("début de la première période de 5 s à 90 %", 2_000L, c.rampUp())
     }
 
     @Test fun aShortTrialGivesItsAverage() {

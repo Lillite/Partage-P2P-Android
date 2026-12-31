@@ -128,11 +128,99 @@ class SpeedTrialTest {
         me.close()
         assertTrue(file.exists())
         val again = engine("moi")
-        waitFor("fichier retiré") { !file.exists() }
+        waitFor("fichier et dossier retirés") { !folder.exists() }
         Thread.sleep(1_500)
         assertTrue(again.torrents.value.isEmpty())
         assertNull(again.receivedBy(id))
         assertTrue(again.history.entries.value.isEmpty())
+    }
+
+    /** Stopped while the torrent is being added: it is added all the same, so it has to be removed. */
+    @Test fun cancelledDuringTheAddItIsRemovedToo() {
+        val data = torrent()
+        val me = engine("moi")
+        runBlocking {
+            repeat(8) { i ->
+                val job = launch(Dispatchers.IO) { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(60_000, Long.MAX_VALUE)) }
+                delay(i * 4L)
+                job.cancelAndJoin()
+            }
+        }
+        Thread.sleep(2_500)
+        assertTrue(me.torrents.value.isEmpty())
+        assertFalse(folder.exists())
+    }
+
+    @Test fun pausedItGivesNoFalseResult() {
+        val data = torrent()
+        val me = engine("moi")
+        val id = me.preview(data).id
+        listOf({ me.pause(id) }, { me.pauseAll() }).forEach { pause ->
+            thread(isDaemon = true) {
+                while (me.receivedBy(id) == null) Thread.sleep(50)
+                Thread.sleep(1_000)
+                pause()
+            }
+            assertThrows(SpeedTrial.Interrupted::class.java) { runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(30_000, Long.MAX_VALUE)) } }
+            waitFor("retiré de la liste") { me.torrents.value.isEmpty() }
+        }
+    }
+
+    /** Its end would take the files of the user's add with it: said, and possible right after. */
+    @Test fun theUserCannotAddItDuringTheTrialButCanAfter() {
+        val data = torrent()
+        val me = engine("moi")
+        val id = me.preview(data).id
+        runBlocking {
+            val job = launch(Dispatchers.IO) { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(60_000, Long.MAX_VALUE)) }
+            while (me.receivedBy(id) == null) delay(50)
+            assertTrue(me.isTrial(id))
+            val said = runCatching { me.addTorrentBytes(data) }.exceptionOrNull()?.message.orEmpty()
+            assertTrue(said, "essai de vitesse" in said)
+            job.cancelAndJoin()
+        }
+        waitFor("retiré de la liste") { me.torrents.value.isEmpty() }
+        runBlocking { me.addTorrentBytes(data) }
+        assertFalse("un vrai téléchargement", me.isTrial(id))
+        waitFor("ajouté") { me.torrents.value.any { it.id == id } }
+        val again = restarted(me)
+        waitFor("gardé au redémarrage") { again.torrents.value.any { it.id == id } }
+    }
+
+    @Test fun theLineOfAFormerDownloadIsLeftAsItWas() {
+        val data = torrent()
+        val me = engine("moi")
+        val id = runBlocking { me.addTorrentBytes(data) }
+        waitFor("ajouté") { me.torrents.value.any { it.id == id } }
+        me.remove(id, true)
+        waitFor("retiré") { me.torrents.value.isEmpty() }
+        val line = me.history.entries.value.single()
+        runBlocking { SpeedTrial(me).run(data, folder, SpeedTrial.Plan(1_500, Long.MAX_VALUE)) }
+        assertEquals(line, me.history.entries.value.single())
+    }
+
+    private fun restarted(e: TorrentEngine): TorrentEngine {
+        engines -= e
+        e.close()
+        return engine("moi")
+    }
+
+    /** The resume data damaged as well: the names of its files are known elsewhere. */
+    @Test fun cutShortWithDamagedResumeDataItIsStillRemoved() {
+        val data = torrent()
+        val me = engine("moi")
+        seedTo(me, data)
+        val id = runBlocking { me.addTorrentBytes(data, AddOptions(savePath = folder.absolutePath, keepPlace = true, trial = true)) }
+        fun resume() = File(root, "moi/data").walk().firstOrNull { it.name == "$id.resume" }
+        waitFor("fichier commencé") { File(folder, "image.iso").length() > 0 && resume() != null }
+        engines -= me
+        me.close()
+        resume()!!.writeText("abîmé")
+        val again = engine("moi")
+        waitFor("dossier retiré") { !folder.exists() }
+        Thread.sleep(1_500)
+        assertTrue(again.torrents.value.isEmpty())
+        assertNull(resume())
     }
 
     @Test fun theVolumeFollowsTheLinkAndTheRoom() {

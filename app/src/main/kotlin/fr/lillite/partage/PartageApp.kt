@@ -176,6 +176,7 @@ class PartageApp : Application() {
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))
         // PF-C15: the sites' definitions shipped in the app are read now, off the main thread.
         io.launch { runCatching { engines.sites.warm() } }
+        io.launch { runCatching { StorageMeasures.cleanLeft(this@PartageApp) } }
         watchUpdates()
         // Icon shortcuts (CF-74): tabs and the last conversations, kept up to date.
         CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Appli")).let { scope ->

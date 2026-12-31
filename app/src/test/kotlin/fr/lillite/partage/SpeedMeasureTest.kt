@@ -31,6 +31,14 @@ class SpeedMeasureTest {
         assertEquals(0, trial(0, 10))
     }
 
+    /** Otherwise the end of a trial would stop the app, or run the rules of « tout est terminé ». */
+    @Test fun theEndOfATrialIsNotTheEndOfTheDownloads() {
+        val center = File("src/main/kotlin/fr/lillite/partage/automation/AutomationCenter.kt").readText()
+        listOf("private fun checkStopWhenDone()", "private fun checkAllDone()").forEach {
+            assertTrue(it, center.substringAfter(it).substringBefore("\n    }\n").contains("engines.ownTransfers()"))
+        }
+    }
+
     @Test fun thePageOfATorrentHeldBackByItsStorageLeadsHere() {
         fun ui(name: String) = File("src/main/kotlin/fr/lillite/partage/ui/$name").readText()
         assertTrue(ui("TorrentDetailScreen.kt").contains("StorageBrakeNote(d.brake, t.savePath, measure)"))

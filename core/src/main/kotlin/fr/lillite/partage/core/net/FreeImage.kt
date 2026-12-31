@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -41,7 +42,7 @@ data class FreeImage(val name: String, val iso: String, val torrent: ByteArray) 
                 } ?: continue
                 return FreeImage(name, folder + name, get("$folder$name.torrent", TORRENT_MAX))
             }
-            throw failure ?: IOException("aucune image libre trouvée sur ${URL(site).host}")
+            throw failure ?: IOException(Texts.get("net.speed.noImage", URL(site).host))
         }
 
         private fun get(url: String, max: Int): ByteArray {
@@ -58,7 +59,7 @@ data class FreeImage(val name: String, val iso: String, val torrent: ByteArray) 
                         val n = input.read(buffer)
                         if (n < 0) break
                         out.write(buffer, 0, n)
-                        if (out.size() > max) throw IOException("réponse trop grande de ${URL(url).host}")
+                        if (out.size() > max) throw IOException(Texts.get("net.speed.tooLarge", URL(url).host))
                     }
                 }
                 return out.toByteArray()

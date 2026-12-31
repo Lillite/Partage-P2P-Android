@@ -54,6 +54,15 @@ class LineSpeedTest {
         assertNull(LineSpeed.measure(site + "f.iso", 1000, 60_000, Long.MAX_VALUE, goOn = { false }))
     }
 
+    @Test fun whatTheFollowerThrowsStopsTheReception() {
+        slowFile()
+        val stop = IllegalStateException("réseau changé")
+        assertEquals(stop, assertThrows(IllegalStateException::class.java) { LineSpeed.measure(site + "f.iso", 1000, 60_000, Long.MAX_VALUE) { throw stop } })
+        val end = System.currentTimeMillis() + 5_000
+        while (Thread.getAllStackTraces().keys.any { it.name.startsWith("debit-") } && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertTrue(Thread.getAllStackTraces().keys.none { it.name.startsWith("debit-") })
+    }
+
     @Test fun aRefusalIsAnErrorNotASpeed() {
         page("/absent", ByteArray(0), 404)
         assertThrows(IOException::class.java) { LineSpeed.measure(site + "absent", 1000, 5_000, 1000) }

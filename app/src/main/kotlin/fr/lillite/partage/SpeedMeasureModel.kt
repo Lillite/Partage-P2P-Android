@@ -21,6 +21,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -42,6 +44,7 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
         data class Line(val rate: Long) : Step
         data class Torrent(val rate: Long, val share: Float) : Step
         data object Removing : Step
+        data object Stopping : Step
     }
 
     /** What the last trial gave; [line] and [best] in bytes per second. */
@@ -63,27 +66,41 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
     /** Why the last measure gave nothing. */
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    private val _folder = MutableStateFlow(app.engines.btFolder().absolutePath)
+    private val _folder = MutableStateFlow(app.engines.btDownloadDir.absolutePath)
     val folder: StateFlow<String> = _folder.asStateFlow()
 
-    private val _storage = MutableStateFlow(StorageMeasures.of(app, _folder.value))
+    private val _storage = MutableStateFlow<StorageBench.Result?>(null)
 
     /** The last measure of [folder]. */
     val storage: StateFlow<StorageBench.Result?> = _storage.asStateFlow()
 
     private var job: Job? = null
 
+    init { choose(_folder.value) }
+
     fun choose(path: String) {
         _folder.value = path
-        _storage.value = StorageMeasures.of(app, path)
+        _storage.value = null
+        viewModelScope.launch {
+            val known = withContext(Dispatchers.IO) { StorageMeasures.of(app, path) }
+            if (_folder.value == path) _storage.value = known
+        }
     }
 
-    fun stop() { job?.cancel() }
+    fun stop() {
+        job?.cancel()
+        tell(Step.Stopping)
+    }
+
+    /** Nothing said by a measure being stopped hides that it is. */
+    private fun tell(step: Step) {
+        if (job?.isActive == true) _step.value = step else _step.update { if (it == null) null else Step.Stopping }
+    }
 
     val metered: Boolean get() = app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** Other downloads share the line and the storage. */
-    fun othersRunning(): Boolean = app.engines.transfers.value.any { it.state == TransferState.DOWNLOADING }
+    val othersRunning = app.engines.transfers.map { app.engines.ownTransfers().any { it.state == TransferState.DOWNLOADING } }
 
     /** What a trial may receive in all on this link: the connection measured first, then the torrent. */
     fun volume(metered: Boolean): Long = lineBytes(metered) + (SpeedTrial.plan(metered, Long.MAX_VALUE, 0)?.maxBytes ?: 0)
@@ -92,9 +109,11 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
         val dir = File(_folder.value)
         val result = withContext(Dispatchers.IO) {
             val bytes = StorageBench.size(engine.freeSpace(dir.path), keepFree()) ?: throw Told(appText(R.string.mesure_pas_de_place))
-            StorageBench.measure(dir, bytes, goOn = { isActive }) { step, share ->
-                val percent = (share * 100).toInt()
-                _step.value = if (step == StorageBench.Step.WRITING) Step.Writing(percent) else Step.Checking(percent)
+            StorageMeasures.during(app, dir) {
+                StorageBench.measure(dir, bytes, goOn = { isActive }) { step, share ->
+                    val percent = (share * 100).toInt()
+                    tell(if (step == StorageBench.Step.WRITING) Step.Writing(percent) else Step.Checking(percent))
+                }
             }
         } ?: return@start
         StorageMeasures.keep(app, dir.path, result)
@@ -104,22 +123,33 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
 
     fun tryTorrent() = start {
         if (!engine.isRunning) throw Told(appText(R.string.mesure_bt_arrete))
+        if (app.engines.held.value != null || engine.isAllPaused) throw Told(appText(R.string.mesure_retenu))
         val metered = metered
-        val root = app.engines.btFolder()
+        // agreed for Wi-Fi: not to be spent on a data plan
+        fun sameLink() { if (!metered && this@SpeedMeasureModel.metered) throw Told(appText(R.string.mesure_reseau_change)) }
+        val root = app.engines.btDownloadDir
         val plan = withContext(Dispatchers.IO) { SpeedTrial.plan(metered, engine.freeSpace(root.path), keepFree()) }
             ?: throw Told(appText(R.string.mesure_pas_de_place))
-        _step.value = Step.Looking
+        tell(Step.Looking)
         val image = runInterruptible(Dispatchers.IO) { FreeImage.find() }
-        val size = withContext(Dispatchers.IO) { engine.preview(image.torrent).totalSize }
-        _step.value = Step.Line(0)
+        val size = withContext(Dispatchers.IO) {
+            SpeedTrial(engine).check(image.torrent)
+            engine.preview(image.torrent).totalSize
+        }
+        tell(Step.Line(0))
         val line = withContext(Dispatchers.IO) {
-            LineSpeed.measure(image.iso, size, LINE_MS, lineBytes(metered), goOn = { isActive }) { _step.value = Step.Line(it.best(SHORT_MS)) }
+            LineSpeed.measure(image.iso, size, LINE_MS, lineBytes(metered), goOn = { isActive }) {
+                sameLink()
+                tell(Step.Line(it.best(SHORT_MS)))
+            }
         } ?: return@start
         ensureActive()
-        _step.value = Step.Torrent(0, 0f)
+        if (!engine.isRunning) throw Told(appText(R.string.mesure_bt_arrete))
+        tell(Step.Torrent(0, 0f))
         val r = SpeedTrial(engine).run(image.torrent, File(root, FOLDER), plan) { c ->
+            sameLink()
             val share = maxOf(c.millis.toFloat() / plan.millis, c.bytes.toFloat() / plan.maxBytes).coerceAtMost(1f)
-            _step.value = if (share < 1f) Step.Torrent(c.best(SHORT_MS), share) else Step.Removing
+            tell(if (share < 1f) Step.Torrent(c.best(SHORT_MS), share) else Step.Removing)
         }
         val t = Trial(
             line.best(SHORT_MS), r.curve.best(), r.curve.average, r.curve.rampUp()?.let { (it / 1000).toInt() }, r.peers, r.brake?.text,
@@ -143,6 +173,9 @@ class SpeedMeasureModel(application: Application) : AndroidViewModel(application
             } catch (e: SpeedTrial.AlreadyThere) {
                 Journal.i(TAG, "Essai de vitesse : torrent déjà dans la liste (${e.javaClass.simpleName})")
                 _message.value = appText(R.string.mesure_deja)
+            } catch (e: SpeedTrial.Interrupted) {
+                Journal.i(TAG, "Essai de vitesse interrompu : BitTorrent arrêté ou en pause (${e.javaClass.simpleName})")
+                _message.value = appText(R.string.mesure_interrompu)
             } catch (e: Told) {
                 _message.value = e.message
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // network, storage or engine: said, never a crash
@@ -177,6 +210,20 @@ object StorageMeasures {
     private const val NAME = "mesures-stockage"
     private const val PARTS = 6
     private const val KEPT = 20
+
+    /** Folder being measured, so that a test file left by an app killed meanwhile goes at the next start. */
+    private fun running(c: Context) = c.getSharedPreferences("mesures-en-cours", Context.MODE_PRIVATE)
+
+    fun <T> during(c: Context, dir: File, measure: () -> T): T {
+        running(c).edit(commit = true) { putBoolean(dir.path, true) }
+        return measure().also { running(c).edit { remove(dir.path) } }
+    }
+
+    /** At the start of the app. A folder that is away keeps its mark. */
+    fun cleanLeft(c: Context) = running(c).all.keys.map(::File).filter { it.isDirectory }.forEach { dir ->
+        StorageBench.clean(dir)
+        running(c).edit { remove(dir.path) }
+    }
 
     private fun prefs(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 

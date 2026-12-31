@@ -24,7 +24,7 @@ class SpeedCurve {
     @Synchronized
     fun best(windowMs: Long = WINDOW_MS): Long = windows(windowMs).maxOfOrNull { it.second } ?: average
 
-    /** Milliseconds from the start to the end of the first [windowMs] at 90 % of the best speed; null when nothing came. */
+    /** Milliseconds from the start to the beginning of the first [windowMs] at 90 % of the best speed; null when nothing came. */
     @Synchronized
     fun rampUp(windowMs: Long = WINDOW_MS): Long? {
         val best = best(windowMs)
@@ -32,14 +32,14 @@ class SpeedCurve {
         return windows(windowMs).firstOrNull { it.second >= best * NEARLY }?.first
     }
 
-    /** End of each window, counted from the start, and its speed. */
+    /** Beginning of each window, counted from the start, and its speed. */
     private fun windows(windowMs: Long): List<Pair<Long, Long>> {
         val first = points.firstOrNull() ?: return emptyList()
         var from = 0
         return points.indices.mapNotNull { to ->
             while (from + 1 < to && points[to].ms - points[from + 1].ms >= windowMs) from++
             val span = points[to].ms - points[from].ms
-            if (span < windowMs) null else points[to].ms - first.ms to rate(points[to].bytes - points[from].bytes, span)
+            if (span < windowMs) null else points[from].ms - first.ms to rate(points[to].bytes - points[from].bytes, span)
         }
     }
 

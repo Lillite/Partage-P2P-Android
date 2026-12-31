@@ -38,7 +38,8 @@ class StorageBenchTest {
 
     @Test fun readsAnOldFileOfTheFolderWithoutTouchingIt() {
         val old = File(tmp.newFolder("sous"), "ancien.iso")
-        RandomAccessFile(old, "rw").use { it.setLength(80L shl 20) }
+        val some = kotlin.random.Random(1).nextBytes(1 shl 20)
+        old.outputStream().use { out -> repeat(80) { out.write(some) } }
         old.setLastModified(System.currentTimeMillis() - 3_600_000)
         val date = old.lastModified()
         assertTrue(StorageBench.measure(tmp.root, StorageBench.STEP)!!.checkedFromStorage)
@@ -46,6 +47,17 @@ class StorageBenchTest {
         assertEquals(date, old.lastModified())
         old.setLastModified(System.currentTimeMillis())
         assertFalse("tout juste écrit", StorageBench.measure(tmp.root, StorageBench.STEP)!!.checkedFromStorage)
+    }
+
+    /** A paused download is a large old file too, but nothing of it is on the storage. */
+    @Test fun aFileFullOfHolesIsNotTakenForTheStorage() {
+        val hole = File(tmp.root, "en-pause.iso")
+        RandomAccessFile(hole, "rw").use { it.setLength(80L shl 20) }
+        hole.setLastModified(System.currentTimeMillis() - 3_600_000)
+        val r = StorageBench.measure(tmp.root, StorageBench.STEP)!!
+        assertFalse(r.checkedFromStorage)
+        assertTrue("$r", r.checkRate > 0)
+        assertEquals(80L shl 20, hole.length())
     }
 
     @Test fun stoppedOnDemandInEitherStep() {

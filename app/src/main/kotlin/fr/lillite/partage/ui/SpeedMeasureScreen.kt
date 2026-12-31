@@ -47,9 +47,11 @@ fun SpeedMeasureScreen(vm: MainViewModel, m: SpeedMeasureModel = viewModel()) {
     val storage by m.storage.collectAsState()
     val trial by m.trial.collectAsState()
     val message by m.message.collectAsState()
+    val others by m.othersRunning.collectAsState(false)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         message?.let { Text(it, Modifier.padding(bottom = 8.dp).testTag("mesure-message"), color = MaterialTheme.colorScheme.error) }
-        if (m.othersRunning()) Note(appText(R.string.mesure_autres))
+        if (others) Note(appText(R.string.mesure_autres))
+        if (step == Step.Stopping) Running(step, m::stop)
         Part(appText(R.string.mesure_stockage)) {
             Note(appText(R.string.mesure_stockage_note, Format.size(StorageBench.WANTED)))
             if (step == null) {
@@ -74,7 +76,7 @@ private fun TrialPart(m: SpeedMeasureModel, step: Step?, trial: SpeedMeasureMode
     Note(appText(R.string.mesure_essai_note, Format.size(m.volume(metered))))
     if (step == null) {
         Button({ if (m.metered) asking = true else m.tryTorrent() }, Modifier.padding(top = 8.dp)) { Text(appText(R.string.mesure_lancer_essai)) }
-    } else if (step !is Step.Writing && step !is Step.Checking) {
+    } else if (step !is Step.Writing && step !is Step.Checking && step !is Step.Stopping) {
         Running(step, m::stop)
     }
     trial?.let { TrialResult(it) }
@@ -117,6 +119,7 @@ private fun Running(step: Step?, stop: () -> Unit) {
             is Step.Line -> appText(R.string.mesure_connexion, Format.rate(step.rate))
             is Step.Torrent -> appText(R.string.mesure_telecharge, Format.rate(step.rate))
             Step.Removing -> appText(R.string.mesure_range)
+            Step.Stopping -> appText(R.string.mesure_arret_en_cours)
             else -> appText(R.string.mesure_cherche)
         },
         Modifier.padding(top = 8.dp),
@@ -129,7 +132,7 @@ private fun Running(step: Step?, stop: () -> Unit) {
     }
     val bar = Modifier.fillMaxWidth().padding(vertical = 8.dp)
     if (share == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ share }, bar)
-    OutlinedButton(stop) { Text(appText(R.string.mesure_arreter)) }
+    OutlinedButton(stop, enabled = step != Step.Stopping && step != Step.Removing) { Text(appText(R.string.mesure_arreter)) }
 }
 
 /** [line]: the connection of the last trial, in bytes per second, null when it was not measured. */

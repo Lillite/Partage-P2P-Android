@@ -1,9 +1,11 @@
 package fr.lillite.partage.core.net
 
 import fr.lillite.partage.core.SpeedCurve
+import fr.lillite.partage.core.i18n.Texts
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -21,7 +23,7 @@ object LineSpeed {
     private const val BUFFER = 64 * 1024
 
     /**
-     * Receives from [url] (a file of [size] bytes) for [millis] at most, and [maxBytes] at most.
+     * Receives from [url] (a file of [size] bytes) for [millis] at most, and [maxBytes] at most; what [progress] throws stops it.
      * Null when [goOn] said no; an [IOException] when nothing at all could be received.
      */
     fun measure(url: String, size: Long, millis: Long, maxBytes: Long, goOn: () -> Boolean = { true }, progress: (SpeedCurve) -> Unit = {}): SpeedCurve? {
@@ -29,24 +31,30 @@ object LineSpeed {
         val failure = AtomicReference<IOException>()
         val start = System.nanoTime()
         fun elapsed() = (System.nanoTime() - start) / 1_000_000
-        fun over() = elapsed() >= millis || received.get() >= maxBytes || !goOn()
+        val left = AtomicBoolean()
+        fun over() = left.get() || elapsed() >= millis || received.get() >= maxBytes || !goOn()
         val curve = SpeedCurve().apply { add(0, 0) }
         val parts = (0 until CONNECTIONS).map { i ->
             thread(name = "debit-$i", isDaemon = true) {
                 try {
                     receive(url, i * PART % maxOf(1, size - PART), received, ::over)
-                } catch (e: IOException) {
-                    failure.compareAndSet(null, e)
+                } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a connection cut from another thread: never the app
+                    failure.compareAndSet(null, e as? IOException ?: IOException(e))
                 }
             }
         }
-        while (!over() && parts.any { it.isAlive }) {
-            Thread.sleep(LOOK_MS)
-            curve.add(elapsed(), received.get())
-            progress(curve)
+        try {
+            while (!over() && parts.any { it.isAlive }) {
+                Thread.sleep(LOOK_MS)
+                curve.add(elapsed(), received.get())
+                progress(curve)
+            }
+        } finally {
+            // what [progress] throws ends the reception too
+            left.set(true)
         }
         if (!goOn()) return null
-        if (received.get() == 0L) throw failure.get() ?: IOException("aucune donnée reçue de ${URL(url).host}")
+        if (received.get() == 0L) throw failure.get() ?: IOException(Texts.get("net.speed.nothing", URL(url).host))
         return curve
     }
 
@@ -59,12 +67,12 @@ object LineSpeed {
             c.setRequestProperty("Range", "bytes=$from-")
             if (c.responseCode != HttpURLConnection.HTTP_PARTIAL && c.responseCode != HttpURLConnection.HTTP_OK) throw IOException("HTTP ${c.responseCode}")
             val buffer = ByteArray(BUFFER)
-            c.inputStream.use { input ->
-                while (!over()) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    received.addAndGet(n.toLong())
-                }
+            // not closed by itself: closing would first read on what was never asked for; the disconnection ends it
+            val input = c.inputStream
+            while (!over()) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                received.addAndGet(n.toLong())
             }
         } finally {
             c.disconnect()

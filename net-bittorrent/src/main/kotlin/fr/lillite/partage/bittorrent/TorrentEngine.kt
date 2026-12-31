@@ -2634,11 +2634,50 @@ class TorrentEngine(
     private fun addParams(atp: add_torrent_params, opts0: AddOptions = AddOptions(), torrentBytes: ByteArray? = null): AddResult {
         // LC-2, LC-3, LC-4, LC-5, LC-9: rules, category folder, incomplete folder, exclusions and suffix
         val (opts, finalPath, suffix) = organizeAdd(atp, opts0)
+        trialFirst(atp, opts)
         // taken before the add: the history keeps the torrent's own trackers, not the ones we add
         val hash = atp.info_hashes.get_best().to_hex()
         val entry = runCatching { historyEntry(hash, atp, opts) }.getOrNull()
         // written before the add, so that its first alerts already see it (LC-11); kept as it was for a duplicate
         return synchronized(addLock) { addLocked(atp, opts, hash, entry, finalPath, suffix, torrentBytes) }
+            .also { if (opts.trial && it.duplicate) trials -= idsOf(atp) }
+    }
+
+    /** OPT-20: the torrents a speed trial added in this run, told apart from the user's own ([isTrial]). */
+    private val trials = ConcurrentHashMap.newKeySet<String>()
+
+    /** Whether [id] is (or was a moment ago) a speed trial: it is no work of the user's, nothing is to wait for it nor to follow its end. */
+    fun isTrial(id: String): Boolean = id in trials
+
+    /** A torrent under trial is about to go with its files: adding it for good waits for that, or it would go too. */
+    private fun trialFirst(atp: add_torrent_params, opts: AddOptions) {
+        val ids = idsOf(atp)
+        if (opts.trial) {
+            trials += ids
+            return
+        }
+        val listed = synchronized(sessionLock) { isListed(ids) }
+        check(!listed || ids.none { meta[it].trialFiles.isNotEmpty() }) { Texts.get("bt.trial.running") }
+        trials -= ids
+    }
+
+    /**
+     * OPT-20: a speed trial the app was stopped in the middle of goes with its files: it is no download of
+     * the user's. Its mark only goes once its files have: a card taken out is cleaned when it is back.
+     */
+    private fun clearCutTrials() = meta.idsWhere { it.trialFiles.isNotEmpty() }.forEach { id ->
+        runCatching {
+            val files = meta[id].trialFiles.map(::File)
+            val folder = files.first().parentFile ?: return@forEach
+            val ids = savedTorrent(File(resumeDir, "$id.resume"))?.ids.orEmpty() + id
+            synchronized(resumeLock) { resumeWriter.forget(ids) }
+            anonymous.forget(id)
+            if (!StorageReach.reachable(folder)) return@forEach
+            StoppedRemoval.delete(folder, files + ids.map { File(folder, ".$it.parts") })
+            folder.delete() // refused unless empty
+            if (files.none { it.exists() }) forgetTorrent(id)
+            Journal.i(TAG, "Essai de vitesse interrompu : retiré")
+        }.onFailure { Journal.w(TAG, "Essai de vitesse interrompu : non retiré", it) }
     }
 
     /** Two adds of the same torrent at once (watched folder and the user): one after the other. */
@@ -2655,7 +2694,7 @@ class TorrentEngine(
                 category = opts.category, tags = opts.tags, addedAt = System.currentTimeMillis(),
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
-                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, trial = opts.trial,
+                endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, trialFiles = if (opts.trial) filesOf(atp, opts.savePath.orEmpty()).toList() else emptyList(),
                 heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
@@ -3989,7 +4028,7 @@ class TorrentEngine(
         val wipe = deleteFiles && own != null && !meta[id].inPlace && !sharedWhileStopped(own, ids) && !usedInSession(own)
         if (deleteFiles && !wipe) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
         Journal.i(TAG, "Suppression de $id, hors session" + if (wipe) ", avec les fichiers" else "")
-        runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
+        if (meta[id].trialFiles.isEmpty()) runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id)) }
         synchronized(resumeLock) { resumeWriter.forget(ids) }
         if (wipe && own != null) StoppedRemoval.delete(own.folder, own.files.map(::File) + ids.map { File(own.folder, ".$it.parts") })
         anonymous.forget(id)
@@ -4067,6 +4106,8 @@ class TorrentEngine(
 
     /** The history keeps its .torrent, its totals and, unless they go with it ([wipe]), the files it leaves. */
     private fun noteRemoval(id: String, h: TorrentHandle, wipe: Boolean) {
+        // OPT-20: a trial of a torrent once downloaded for real changes nothing to its line
+        if (meta[id].trialFiles.isNotEmpty()) return
         runCatching {
             val st = runCatching { h.status() }.getOrNull()
             val left = if (wipe || meta[id].inPlace) emptyList() else runCatching { filesLeftBy(id, h) }.getOrDefault(emptyList())
@@ -6139,8 +6180,7 @@ class TorrentEngine(
         private set
 
     private fun restoreTorrents() {
-        // OPT-20: a speed trial the app was stopped in the middle of goes with its files, it is no download of the user's
-        meta.idsWhere { it.trial }.forEach { id -> runCatching { removeSaved(id, deleteFiles = true) }.onFailure { Journal.w(TAG, "Essai de vitesse non retiré", it) } }
+        clearCutTrials()
         val files = resumeDir.listFiles { f -> f.name.endsWith(".resume") } ?: emptyArray()
         val safe = startPaused
         startPaused = false

@@ -55,12 +55,21 @@ object StorageBench {
         val file = File(dir, "$PREFIX${System.nanoTime()}$SUFFIX")
         try {
             val steps = write(file, bytes, goOn, now) { progress(Step.WRITING, it) } ?: return null
-            val old = settledFile(dir)
-            val check = check(old ?: file, bytes, goOn, now) { progress(Step.CHECKING, it) } ?: return null
+            val tell = { share: Float -> progress(Step.CHECKING, share) }
+            // a file of the user that cannot be read, or mostly holes (a download not finished), says nothing: ours then
+            val old = settledFile(dir)?.let {
+                try {
+                    check(it, bytes, goOn, now, tell)
+                } catch (_: IOException) {
+                    HOLES
+                }
+            }
+            val check = if (old == HOLES || old == null) check(file, bytes, goOn, now, tell) else old
+            if (check == null || !goOn()) return null
             return Result(
                 writeRate = SpeedCurve.rate(bytes * MILLION, steps.sum()),
                 slowestRate = SpeedCurve.rate(STEP * MILLION, steps.max()),
-                checkRate = check, checkedFromStorage = old != null, bytes = bytes, at = System.currentTimeMillis(),
+                checkRate = check, checkedFromStorage = check == old, bytes = bytes, at = System.currentTimeMillis(),
             )
         } finally {
             file.delete()
@@ -90,12 +99,13 @@ object StorageBench {
         }
     }
 
-    /** Bytes per second read and hashed, as a check of the pieces does. */
+    /** Bytes per second read and hashed, as a check of the pieces does; [HOLES] when most of it was never written. */
     private fun check(file: File, bytes: Long, goOn: () -> Boolean, now: () -> Long, progress: (Float) -> Unit): Long? {
         val sha1 = MessageDigest.getInstance("SHA-1")
         val buffer = ByteArray(MIB.toInt())
         val wanted = minOf(bytes, file.length())
         var done = 0L
+        var empty = 0L
         val start = now()
         file.inputStream().use { input ->
             while (done < wanted) {
@@ -104,10 +114,12 @@ object StorageBench {
                 if (n < 0) break
                 sha1.update(buffer, 0, n)
                 done += n
+                if (buffer[0] == ZERO && buffer[n / 2] == ZERO && buffer[n - 1] == ZERO) empty += n
                 progress(done.toFloat() / wanted)
             }
         }
         sha1.digest()
+        if (empty * 2 > done) return HOLES
         return SpeedCurve.rate(done * MILLION, (now() - start).coerceAtLeast(1))
     }
 
@@ -123,4 +135,8 @@ object StorageBench {
 
     /** [SpeedCurve.rate] counts in milliseconds, the clock here in nanoseconds. */
     private const val MILLION = 1_000_000L
+
+    private const val ZERO: Byte = 0
+
+    private const val HOLES = -1L
 }

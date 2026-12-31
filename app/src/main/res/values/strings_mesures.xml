@@ -40,4 +40,8 @@
     <string name="mesure_echec">La mesure n\'a pas abouti : %1$s</string>
     <string name="mesure_arrete">Mesure arrêtée, rien n\'est gardé.</string>
     <string name="mesure_fiche_mesuree">Stockage mesuré : %1$s au plus lent</string>
+    <string name="mesure_arret_en_cours">Arrêt en cours…</string>
+    <string name="mesure_retenu">Les transferts sont en pause ou retenus par un réglage (Wi-Fi uniquement, chargeur ou batterie) : l\'essai ne dirait rien de juste.</string>
+    <string name="mesure_reseau_change">L\'essai s\'est arrêté : le téléphone est passé sur les données mobiles. Rien n\'est gardé.</string>
+    <string name="mesure_interrompu">L\'essai n\'a pas pu finir : BitTorrent s\'est arrêté ou a été mis en pause. Rien n\'est gardé.</string>
 </resources>
