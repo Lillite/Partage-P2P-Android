@@ -19,6 +19,7 @@ class MessageActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra(EXTRA_CHAT) ?: return
         val app = context.applicationContext as? PartageApp ?: return
+        if (app.rescue) return
         val community = runCatching { app.engines.ed2k.community }.getOrNull() ?: return
         val pending = goAsync()
         Thread {

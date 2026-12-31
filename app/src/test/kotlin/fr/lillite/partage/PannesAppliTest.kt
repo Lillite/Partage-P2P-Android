@@ -293,4 +293,15 @@ class PannesAppliTest {
         assertTrue("elapsedRealtime" in loop)
         assertFalse("currentTimeMillis" in loop)
     }
+
+    /** PN-21: what counts in the crashes in a row; the phone or the user stopping the app never does. */
+    @Test fun runsThatEndedBadly() {
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_CRASH, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_CRASH_NATIVE, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_ANR, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_OTHER, 0, "MemoryLimiter:AnonSwap"))
+        listOf(ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXIT_SELF, ApplicationExitInfo.REASON_OTHER)
+            .forEach { assertFalse(CrashReports.isFailure(it, 0, null)) }
+        assertFalse(CrashReports.isFailure(ApplicationExitInfo.REASON_SIGNALED, 9, null))
+    }
 }

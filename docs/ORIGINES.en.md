@@ -75,6 +75,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 | JR | Log and bug detection, JR-1 to JR-62 |
 | FX | Feeds tab, FX-1 to FX-27 |
 | BB | Configurable bottom bar and More button, BB-1 to BB-7 |
+| CM | "Comparison with the best clients", CM-3 |
 | CT | "Create a torrent from the Torrents tab", CT-1 to CT-23 |
 | SV | Less safe eMule servers and the server table, SV-1 to SV-29 |
 | JD | One tab for logs, crashes and reports, JD-1 to JD-30 |

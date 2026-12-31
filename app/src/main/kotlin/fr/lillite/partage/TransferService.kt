@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -32,11 +33,21 @@ class TransferService : LifecycleService() {
     /** Transfers already paused during the current hold (see [update]). */
     private val pausedThisHold = mutableSetOf<Pair<fr.lillite.partage.core.NetworkId, String>>()
 
+    /** PN-21: started again by Android after a third crash in a row: it stops at once. */
+    private val rescue by lazy { Rescue.active(this) }
+
     override fun onCreate() {
-        running = true
         super.onCreate()
         val app = application as PartageApp
         channel()
+        if (rescue) {
+            // Android asks every service started this way to show its notification, even one that stops
+            ServiceCompat.startForeground(this, ID, build(appText(R.string.prot_secours_titre)),
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+            stopSelf()
+            return
+        }
+        running = true
         ServiceCompat.startForeground(this, ID, build("Démarrage des réseaux…"),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partage:transferts")
@@ -72,6 +83,7 @@ class TransferService : LifecycleService() {
                 val t = android.os.SystemClock.elapsedRealtime()
                 runCatching { update(app) }.onFailure { if (updates % 30 == 0) fr.lillite.partage.core.Journal.e("Service", "Mise à jour", it) }
                 updates++
+                runCatching { app.resumeNotice.look() }
                 TURNS.incrementAndGet()
                 if (t - lastRetry >= 60_000) { lastRetry = t; launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.retryFailed() }; runCatching { app.engines.syncIpv6Firewall() } } }
                 if (t - lastRss >= 60_000 && rssRunning.compareAndSet(false, true)) { lastRss = t; launch(kotlinx.coroutines.Dispatchers.IO) { try { runCatching { app.engines.checkRss() } } finally { rssRunning.set(false) } } } // each feed keeps its own interval
@@ -95,6 +107,7 @@ class TransferService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (rescue) return START_NOT_STICKY
         if (intent?.action == ACTION_ALT_RATES) {
             val app = application as PartageApp
             app.prefs.update { it.copy(emule = it.emule.copy(altRates = !it.emule.altRates)) }
@@ -121,6 +134,7 @@ class TransferService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (rescue) return super.onDestroy()
         running = false
         fr.lillite.partage.core.Journal.i("Service", "Service arrêté")
         runCatching { TransferNotifications.cancelAll(this) }
@@ -215,6 +229,7 @@ class TransferService : LifecycleService() {
         val up = list.sumOf { it.upRate }
         val plain = when {
             wifiOnlyBlocked -> "En pause : $blockedBy"
+            app.internet.state.value != null -> appText(R.string.prot_sans_internet)
             active.isEmpty() -> "Aucun téléchargement en cours"
             else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
         }
@@ -342,6 +357,7 @@ class TransferService : LifecycleService() {
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
 
         fun start(context: Context) {
+            if (Rescue.active(context)) return
             ContextCompat.startForegroundService(context, Intent(context, TransferService::class.java))
         }
 

@@ -28,7 +28,8 @@ object Widgets {
         PendingIntent.getActivity(context, code, Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply(extra),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    internal fun ids(context: Context, c: Class<*>): IntArray = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, c))
+    /** None on the rescue page (PN-21): the widgets keep their last look. */
+    internal fun ids(context: Context, c: Class<*>): IntArray = if (Rescue.active(context)) intArrayOf() else AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, c))
 }
 
 class TransfersWidget : AppWidgetProvider() {

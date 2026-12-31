@@ -346,7 +346,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
         bundledNodes = { runCatching { context.assets.open("nodes.dat").use { it.readBytes() } }.getOrNull() },
         gateway = ::gateway,
         localNetworkAllowed = { LocalNetwork.granted(context) },
-        extraShares = { prefs.settings.value.emule.let { e -> safShares.list(e.shareFolders, e.shareSubfolders, shareExclude()) } },
+        extraShares = { prefs.settings.value.emule.let { e -> shareGuard.folders { safShares.list(e.shareFolders, e.shareSubfolders, shareExclude(), it) } } },
+        ownShares = { files, downloaded -> shareGuard.downloads(files, downloaded) },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
         uploadConfig = ::uploadConfig,
@@ -1007,7 +1008,14 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** The passage ended; true when the networks ran before it, or were asked for since. */
     @Synchronized fun releaseAfterPassage(): Boolean = (passage ?: false).also { passage = null }
 
+    /** PN-21: opened for the rescue page only, to save what they hold: nothing starts. */
+    @Volatile var rescue = false
+
+    /** PN-29: told each time the networks start or stop as asked. */
+    @Volatile var onRunning: (Boolean) -> Unit = {}
+
     @Synchronized fun start() {
+        if (rescue) return
         startCpuLoop()
         if (started || waitsForPassage()) return
         startingThread = Thread.currentThread(); startingSince = System.currentTimeMillis()
@@ -1058,6 +1066,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
                     BackgroundErrors.guarded("eMule", "filtre IP et pays") { if (ed2k.status.value.running) { updateIpFilterIfDue(); updateGeoIpIfDue() } } } }
             }
             started = true
+            onRunning(true)
             Journal.i("Réseaux", "Démarrage terminé en ${System.currentTimeMillis() - startingSince} ms")
             runCatching { applyWebUi() }.onFailure { Journal.e("Réseaux", "Interface web", it) }
             // the call made before the engines started found started = false and did nothing:
@@ -1521,6 +1530,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
         if (!started) return
         Journal.i("Réseaux", "Arrêt de tous les réseaux")
         started = false
+        onRunning(false)
         autoPortJob?.cancel()
         runCatching { webUi?.close() }; webUi = null
         runCatching { torrent.stop() }
@@ -3908,7 +3918,13 @@ class Engines(private val context: Context, val prefs: Prefs) {
     /** Server use for the current network, from the eMule settings. */
     val safShares = SafShares(context)
 
-    private fun shareExclude(): List<String> =
+    /** CM-3: holds the personal documents of the shared folders back, and says what is shared or held. */
+    val shareGuard = fr.lillite.partage.files.ShareGuard { place ->
+        val e = prefs.settings.value.emule
+        fr.lillite.partage.files.ShareGuard.choiceOf(place, e.shareHeld, e.shareWhole)
+    }
+
+    internal fun shareExclude(): List<String> =
         fr.lillite.partage.ed2k.ShareScan.DEFAULT_EXCLUDE + prefs.settings.value.emule.shareExclude
 
     /** Upload settings for the current link: limits and upload itself differ on mobile data. */

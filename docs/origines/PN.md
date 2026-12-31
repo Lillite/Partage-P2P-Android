@@ -1,6 +1,6 @@
 # Famille PN de docs/ORIGINES.md
 
-Cahier « Résistance aux pannes », défauts PN-1 à PN-17 (stabilisation, accepté le 30 déc. 2026).
+Cahier « Résistance aux pannes », défauts PN-1 à PN-17 (stabilisation, accepté le 30 déc. 2026) et protections PN-20 à PN-23 et PN-29 (31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -21,3 +21,8 @@ Cahier « Résistance aux pannes », défauts PN-1 à PN-17 (stabilisation, acce
 | PN-15 |Grosse sauvegarde écrite et relue par morceaux, format inchangé (AES-GCM de Bouncy Castle) | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (BackupArchive, GcmStream) | — | Réimplémentation | Fait, PR 421 (PannesSauvegardeTest) |
 | PN-16 |Une ancienne sauvegarde ne fait plus reculer les téléchargements déjà sur le téléphone | Nouveau (conçu pour Partage P2P) | — | — | — | — | net-ed2k, net-bittorrent, app (Restores) | — | Réimplémentation | Fait, PR 421 (PannesEmuleTest, RestoresTest) |
 | PN-17 |Un torrent terminé dont les fichiers sont absents attend l’utilisateur au lieu de tout retélécharger | Nouveau (conçu pour Partage P2P) | — | libtorrent | — | — | net-bittorrent | — | Réimplémentation | Fait, PR 412 (PannesBitTorrentTest) |
+| PN-20 |Un plantage isolé ne met plus les torrents en pause ; la pause générale est gardée pour un second plantage rapproché | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (CrashStreak), app (CrashReports) | — | Réimplémentation | Fait, PR NUM (ApresUnePanneTest, essai-secours.sh) |
+| PN-21 |Démarrage de secours après trois plantages de suite : rien ne démarre, page avec le journal, la sauvegarde, le rapport et deux façons de redémarrer | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (CrashStreak), app (RescueActivity, Rescue) | — | Réimplémentation | Fait, PR NUM (ApresUnePanneTest, PannesAppliTest, ProtectionsEcranTest, essai-secours.sh) |
+| PN-22 |Tout est enregistré quand la batterie devient critique ou que le téléphone s’éteint, sans rien arrêter | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (BatteryAlarm), app (EmergencySave), net-bittorrent, net-ed2k | — | Réimplémentation | Fait, PR NUM (ApresUnePanneTest, PannesEmuleTest, PannesBitTorrentTest, ProtectionsEcranTest) |
+| PN-23 |« Connecté, mais sans Internet », avec un bouton vers la page de connexion du Wi-Fi | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (InternetCheck), app (InternetWatch, HealthCenter) | — | Réimplémentation | Fait, PR NUM (ApresUnePanneTest, HealthCenterTest, ProtectionsEcranTest) |
+| PN-29 |Compte rendu d’une ligne après une panne : ce qui a repris, ce qui attend et pourquoi | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (ResumeReport), app (ResumeNotice) | — | Réimplémentation | Fait, PR NUM (ApresUnePanneTest, HealthCenterTest, ProtectionsEcranTest) |

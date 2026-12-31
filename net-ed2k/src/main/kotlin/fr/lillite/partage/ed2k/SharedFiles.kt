@@ -106,6 +106,9 @@ class SharedFiles(
     private val queuedPaths = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var running = false
     @Volatile private var dirty = false
+    /** Paths the last scan allowed: a file taken out while it waits or is being hashed is never shared (CM-3). */
+    private var allowed: Set<String> = emptySet()
+    private val liveLock = Any()
     private var worker: Thread? = null
 
     private val _files = MutableStateFlow<List<SharedEntry>>(emptyList())
@@ -151,8 +154,11 @@ class SharedFiles(
             live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
         }
         val changed = live.keys != byHash.keys
-        byHash.keys.retainAll(live.keys)
-        byHash.putAll(live)
+        synchronized(liveLock) {
+            allowed = sources.mapTo(HashSet()) { it.path }
+            byHash.keys.retainAll(live.keys)
+            byHash.putAll(live)
+        }
         publish()
         if (changed) onChange()
     }
@@ -272,6 +278,11 @@ class SharedFiles(
     private fun hashLoop() {
         while (running) {
             val src = try { queue.take() } catch (_: InterruptedException) { return }
+            if (!stillAllowed(src)) {
+                queuedPaths.remove(src.path)
+                if (queue.isEmpty()) _hashing.value = null
+                continue
+            }
             if (!hashAllowed()) {
                 queue.addFirst(src)
                 _hashing.value = HashingState(src.name, 0, src.size, queue.size, paused = true)
@@ -293,7 +304,7 @@ class SharedFiles(
                 val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0)
                 cache[src.path] = k
                 if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
-                byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
+                synchronized(liveLock) { if (src.path in allowed) byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src)) }
                 if (importedStats.isNotEmpty()) byHash[k.md4Hex]?.let { applyImported(it) }
                 byHash[k.md4Hex]?.let { applyPendingNote(it) }
                 dirty = true
@@ -309,6 +320,8 @@ class SharedFiles(
             if (queue.isEmpty()) { _hashing.value = null; save() }
         }
     }
+
+    private fun stillAllowed(src: ShareSource) = synchronized(liveLock) { src.path in allowed }
 
     private fun requeue(src: ShareSource, front: Boolean = false) {
         queuedPaths.add(src.path)

@@ -125,7 +125,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
      * so applying a profile never empties the shared folders nor moves the ports (as EmuleProfiles).
      */
     private val localNames = setOf(
-        "shareFolders", "finishedFolder", "tcpPort", "udpPort", "vpnInterface", "powerShare", "proxyPassword",
+        "shareFolders", "shareHeld", "shareWhole", "finishedFolder", "tcpPort", "udpPort", "vpnInterface", "powerShare", "proxyPassword",
         "listenPort", "networkInterface", "btFolder", "emuleFolder", "backupFolder",
     )
     private fun isLocal(path: String) = path.substringAfterLast('.') in localNames || isState(path)

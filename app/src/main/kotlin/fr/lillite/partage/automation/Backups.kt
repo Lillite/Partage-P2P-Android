@@ -101,18 +101,23 @@ object Backups {
 
     /** Everything a backup holds. Its big parts are files of [scratch], deleted when it is closed. */
     @Synchronized
-    fun collect(context: Context, engines: Engines, prefs: Prefs, scratch: File = scratch(context)): BackupContent {
+    fun collect(context: Context, engines: Engines?, prefs: Prefs, scratch: File = scratch(context)): BackupContent {
         val out = LinkedHashMap<String, ByteArray>()
         val big = LinkedHashMap<String, File>()
         out["reglages.json"] = prefs.toJson(prefs.settings.value).toString().toByteArray()
         appFiles(context.filesDir, out)
         scratch.mkdirs()
+        // PN-21: from the rescue page the engines may not open: what they alone can give is left out
+        if (engines != null) engineParts(context, engines, out, big, scratch) else Journal.w(TAG, "Sauvegarde sans les moteurs : ni Flux, ni index, ni identité eMule")
+        runCatching { seedboxes(context)?.let { out["secrets/seedbox.json"] = it } }
+        return BackupContent(out, big)
+    }
+
+    private fun engineParts(context: Context, engines: Engines, out: MutableMap<String, ByteArray>, big: MutableMap<String, File>, scratch: File) {
         fluxParts(context, engines, out, big, scratch)
         runCatching { indexPart(context, engines, scratch)?.let { big[INDEX_PART] = it } }.onFailure { Journal.w(TAG, "Index des torrents non sauvegardé", it) }
         runCatching { out["emule-identite.txt"] = engines.ed2k.exportIdentity().toByteArray() }
-        runCatching { seedboxes(context)?.let { out["secrets/seedbox.json"] = it } }
         runCatching { engines.fileKeys.virusTotal?.let { out["secrets/virustotal.txt"] = it.toByteArray() } }
-        return BackupContent(out, big)
     }
 
     /** The files of the app, opened when they are sealed: another phone has other keys. */
@@ -271,7 +276,7 @@ object Backups {
 
     // ---- CF-63: one file, by hand ----
 
-    fun exportTo(context: Context, engines: Engines, prefs: Prefs, uri: Uri, password: CharArray) {
+    fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray) {
         collect(context, engines, prefs).use { content ->
             // whole and encrypted before the file chosen, maybe a good backup, is emptied
             val ready = File.createTempFile("export", ".tmp", scratch(context))

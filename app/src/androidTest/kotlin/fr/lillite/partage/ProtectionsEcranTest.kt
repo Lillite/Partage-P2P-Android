@@ -1,0 +1,152 @@
+package fr.lillite.partage
+
+import android.graphics.Bitmap
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
+import fr.lillite.partage.core.ResumeReport
+import fr.lillite.partage.core.StartMode
+import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.PersonalFiles
+import fr.lillite.partage.core.net.NoInternet
+import fr.lillite.partage.files.ShareGuard
+import fr.lillite.partage.files.ShareQuestions
+import fr.lillite.partage.health.EmergencySave
+import fr.lillite.partage.ui.CreatePrivacyWarning
+import fr.lillite.partage.ui.NoInternetCard
+import fr.lillite.partage.ui.RescueScreen
+import fr.lillite.partage.ui.ResumeCard
+import fr.lillite.partage.ui.SharePrivacyBanner
+import fr.lillite.partage.ui.SharePrivacyDialog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+/** CM-3, PN-21 to PN-23, PN-29 on a real Android: the windows, their buttons, and their captures. */
+@RunWith(AndroidJUnit4::class)
+class ProtectionsEcranTest {
+    private val compose = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(AutorisationsAccordees()).around(AssistantDejaVu()).around(compose)
+
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as PartageApp
+    private var rendu = 0
+
+    private fun montrer(sombre: Boolean, contenu: @Composable () -> Unit) {
+        val k = ++rendu
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                key(k) { MaterialTheme(colorScheme = if (sombre) darkColorScheme() else lightColorScheme()) { Surface { contenu() } } }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun capturer(nom: String, quoi: SemanticsMatcher = isRoot()) {
+        val image = compose.onAllNodes(quoi).onFirst().captureToImage().asAndroidBitmap()
+        assertTrue("capture vide : $nom", image.width > 0 && image.height > 0)
+        TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val trouves = PersonalFiles.find(sequenceOf("RIB.pdf" to "", "coffre.kdbx" to "", "IMG_20260101.jpg" to "DCIM"))
+
+    @Test fun laQuestionAvantDePartagerDesDocumentsPersonnels() {
+        val reponses = mutableListOf<String>()
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) { SharePrivacyDialog(ShareQuestions.Ask(ShareQuestions.Why.NEW_FOLDER, setOf("a"), trouves), { reponses += "$it" }, { reponses += "annuler" }) }
+            capturer("partage-documents-personnels-$nom", isDialog())
+        }
+        compose.onNode(hasText("coffre.kdbx", substring = true)).assertExists()
+        compose.onNodeWithTag("partage-sans").performClick()
+        compose.onNodeWithTag("partage-tout").performClick()
+        assertEquals(listOf("false", "true"), reponses)
+    }
+
+    @Test fun lesBandeauxDuPartageEtDeLaCreation() {
+        val vus = mutableListOf<Set<String>>()
+        val places = mapOf("a" to ShareGuard.Place(ShareGuard.Choice.UNDECIDED, trouves))
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SharePrivacyBanner(places) { vus += it.keys }
+                    SharePrivacyBanner(places.mapValues { it.value.copy(choice = ShareGuard.Choice.HELD) }) { }
+                    CreatePrivacyWarning(listOf("/d/film.mkv", "/d/RIB.pdf")) { vus += it }
+                }
+            }
+            capturer("bandeaux-documents-personnels-$nom")
+        }
+        compose.onNode(hasText(app.getString(R.string.prot_choisir))).performClick()
+        compose.onNode(hasText(app.getString(R.string.prot_creer_sans))).performClick()
+        assertEquals(listOf(setOf("a"), setOf("/d/RIB.pdf")), vus)
+    }
+
+    @Test fun sansInternetEtApresUnePanne() {
+        var lu = false
+        val r = ResumeReport.of(ResumeReport.Cause.CRASH, 0, List(5) { TransferState.DOWNLOADING }, started = true, online = true, careful = 2, held = 0)
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NoInternetCard(NoInternet.LOGIN)
+                    ResumeCard(r) { lu = true }
+                }
+            }
+            capturer("sans-internet-et-apres-panne-$nom")
+        }
+        compose.onNode(hasText(app.getString(R.string.prot_page_connexion))).assertExists()
+        compose.onNode(hasText(app.getString(R.string.panne_restauration_vu))).performClick()
+        assertTrue(lu)
+    }
+
+    @Test fun laPageDeSecours() {
+        val choix = mutableListOf<StartMode>()
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) { RescueScreen(null, false, { "java.lang.IllegalStateException: essai" }, {}, { _, _ -> }, { choix += it }) }
+            capturer("page-de-secours-$nom")
+        }
+        compose.onNodeWithTag("secours-rapport").performScrollTo().performClick()
+        compose.onNode(hasText("IllegalStateException", substring = true)).assertExists()
+        // a backup needs its password twice
+        compose.onNodeWithTag("secours-sauvegarde").performScrollTo().performClick()
+        val suite = compose.onNode(hasText(app.getString(R.string.prot_secours_choisir_endroit)))
+        assertTrue(SemanticsProperties.Disabled in suite.fetchSemanticsNode().config)
+        compose.onNode(hasText(app.getString(R.string.prot_annuler))).performClick()
+        compose.onNodeWithTag("secours-hors-ligne").performScrollTo().performClick()
+        compose.onNode(hasTestTag("secours-pause")).performScrollTo().performClick()
+        assertEquals(listOf(StartMode.OFFLINE, StartMode.CAREFUL), choix)
+    }
+
+    @Test fun toutEstEnregistreSansRienArreter() {
+        val marchait = app.engines.started
+        assertTrue(EmergencySave(app).now("essai"))
+        assertEquals(marchait, app.engines.started)
+    }
+}

@@ -22,6 +22,11 @@ class BtShortcutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as PartageApp
+        if (app.rescue) {
+            startActivity(android.content.Intent(this, RescueActivity::class.java))
+            finish()
+            return
+        }
         when (intent?.action) {
             ACTION_MAGNET -> {
                 BtRequests.paste.value = true
