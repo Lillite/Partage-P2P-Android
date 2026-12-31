@@ -8,6 +8,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fichier=gradle/verification-metadata.xml
+# Un cache Gradle neuf : une description (.pom, .module) déjà lue depuis le cache n'est pas notée par
+# Gradle, et la liste serait refusée sur une machine neuve comme celles de la CI.
+GRADLE_USER_HOME=$(mktemp -d)
+export GRADLE_USER_HOME
+trap './gradlew --stop >/dev/null 2>&1 || true; rm -rf "$GRADLE_USER_HOME"' EXIT
 ecrire=(./gradlew --write-verification-metadata sha256 --no-configuration-cache)
 if [ "${1:-}" = rapide ]; then
   "${ecrire[@]}" -Pcouverture help
