@@ -81,6 +81,37 @@ class AdressesEtCoupureTest {
         root.deleteTree()
     }
 
+    /** VP-4: the questions asked to all the servers go by UDP: nothing leaves once held, and the cut closes the channel. */
+    @Test fun vp4TheServersUdpIsCutToo() {
+        DatagramSocket(0, ip("127.0.0.1")).use { server ->
+            server.soTimeout = 500
+            val entry = ServerEntry("Faux", "127.0.0.1", server.localPort - 4, udpFlags = 0x7BB)
+            ServerUdp(0, object : ServerUdpListener {}).use { udp ->
+                udp.ping(entry)
+                server.receive(DatagramPacket(ByteArray(64), 64))
+                NetGuard.blocked = { "en attente" }
+                udp.ping(entry)
+                udp.cryptPing(entry)
+                udp.getSources(entry, listOf(ByteArray(16) to 5L))
+                assertThrows(SocketTimeoutException::class.java) { server.receive(DatagramPacket(ByteArray(64), 64)) }
+                NetGuard.blocked = null
+            }
+        }
+        val root = java.nio.file.Files.createTempDirectory("coupure-udp").toFile()
+        val tcp = ServerSocket(0).use { it.localPort }
+        val e = Ed2kEngine(
+            java.io.File(root, "data"), java.io.File(root, "dl"), serverList = ServerList(java.io.File(root, "server.met"), { emptyList() }), bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = tcp, kad = false, portMapping = false),
+        )
+        try {
+            e.start()
+            assertThrows(java.net.BindException::class.java) { DatagramSocket(tcp + 4).close() }
+            e.mute()
+            DatagramSocket(tcp + 4).close()
+        } finally { e.close() }
+        root.deleteTree()
+    }
+
     @Test fun vp5HeldRequestsReachNoServer() {
         NetGuard.blocked = { "en attente" }
         ServerSocket(0, 5, ip("127.0.0.1")).use { web ->

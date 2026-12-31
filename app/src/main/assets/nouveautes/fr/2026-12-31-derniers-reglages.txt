@@ -9,3 +9,5 @@
 - Créer un torrent d'un dossier de dizaines de milliers de fichiers ne ferme plus l'appli
 - eMule vérifie mieux l'identité des contacts avant les échanges qui leur sont réservés
 - La dernière sauvegarde planifiée complète est toujours gardée, même si les suivantes sont incomplètes
+- eMule : ouvrir le lien d'un téléchargement en cours pendant un démarrage ne le fait plus repartir de zéro
+- eMule : une pièce jointe reçue par message reste entre vous et la personne qui l'a envoyée

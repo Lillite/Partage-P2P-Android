@@ -568,9 +568,10 @@ class Ed2kEngine(
 
     private val MAX_FORBIDDEN = 500
     /** Files of a full backup (configuration only: small, and nothing that a new phone could not use). */
-    private val BACKUP_FILES = listOf(
+    private val backupNames = listOf(
         "amis.txt", "clients.met", "known.met", "fakes.txt", "notes-clients.tsv", "notes-en-cours.tsv", "bans.tsv",
         "categories.properties", "history.tsv", "server.met", "stats.txt", "aich-trusted.tsv",
+        "fichiers-prives.tsv", // without it, files for some people only would come back open to all
     )
     private val GRAPH_POINTS = 360
     /** Enforce Ratio never holds the download below this (a start needs some data to share). */
@@ -686,6 +687,9 @@ class Ed2kEngine(
         return muted
     }
 
+    /** End of a start that was muted under way: the servers' UDP channel opened after the cut. */
+    private fun cutIfHeld() { if (mutedIfHeld()) srv.cutUdp() }
+
     /** VP-4: servers, clients and Kad closed at once, ahead of [stop], which then saves what it must. Never waits. */
     fun mute() {
         val s = session ?: return
@@ -693,6 +697,7 @@ class Ed2kEngine(
         outside?.stop()
         // before the clients: their ends would go out by these sockets
         links.cut()
+        srv.cutUdp()
         kad?.abort()
         s.mute()
     }
@@ -1311,6 +1316,7 @@ class Ed2kEngine(
         noteFolder(downloadDir)
         loadDownloadsState()
         restoreTransfers(s)
+        restored = s
         steps.mark("téléchargements repris")
         serverList.ensureLoaded()
         applySecurity()
@@ -1334,7 +1340,7 @@ class Ed2kEngine(
         srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
         harvestJob = scope.launch { harvest.run() }
-        mutedIfHeld()
+        cutIfHeld()
         steps.mark("partage et serveurs")
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms" + steps.slow()?.let { " (étapes lentes : $it)" }.orEmpty())
     }
@@ -1349,6 +1355,7 @@ class Ed2kEngine(
     override fun stop() {
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
+        restored = null
         outside?.stop()
         // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
         lostServer = null
@@ -1462,8 +1469,9 @@ class Ed2kEngine(
 
     /** Adds a download with the add screen's choices (category, priority, paused, order). */
     suspend fun add(link: ParsedLink, opts: AddOptions): String = withContext(Dispatchers.IO) {
-        val s = session ?: error("eMule n'est pas démarré")
         val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
+        checkSize(f.size)
+        val s = restoredSession()
         val hash = Hash.fromString(f.hash.hex.uppercase())
         removalDone(s, hash)
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
@@ -1561,6 +1569,21 @@ class Ed2kEngine(
         errors.remove(id)
         writeErrors.remove(id)
     }
+
+    /** The session whose downloads are all back: null while eMule starts or stops. */
+    @Volatile private var restored: Session? = null
+
+    /**
+     * The session, once its downloads are back in it: a file added while eMule starts or stops would
+     * look new, and start again from nothing over what was already received.
+     */
+    private suspend fun restoredSession(): Session {
+        withTimeoutOrNull(RESTORE_WAIT_MS) { while (session != null && restored !== session) delay(50) }
+        return restored ?: error("eMule n'est pas démarré")
+    }
+
+    /** eMule's own limit: a larger size, from a link or a message, is not that of a file. */
+    private fun checkSize(size: Long) = require(size in 1..MAX_FILE_SIZE) { "Taille de fichier impossible pour eMule" }
 
     /** A file just removed leaves the session a moment later: taken back at once, it would be removed again. */
     private suspend fun removalDone(s: Session, hash: Hash) {
@@ -2117,8 +2140,9 @@ class Ed2kEngine(
 
     /** Imports an eMule / aMule download in progress: [met] is NNN.part.met, [data] the NNN.part already copied here. */
     suspend fun importPart(met: ByteArray, data: File, opts: AddOptions = AddOptions()): String = withContext(Dispatchers.IO) {
-        val s = session ?: error("eMule n'est pas démarré")
         val pm = PartMet.parse(met)
+        checkSize(pm.size)
+        val s = restoredSession()
         val id = pm.hashHex
         val hash = Hash.fromString(id.uppercase())
         removalDone(s, hash)
@@ -2552,6 +2576,9 @@ class Ed2kEngine(
     /** Fetches an attachment from the one who sent it (it is a source from the start). */
     suspend fun downloadAttachment(host: String, port: Int, a: fr.lillite.partage.core.chat.Attachment): String {
         val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 && host.isNotBlank()) host to port else null), null)
+        // sent to us, not to everybody: never published nor served, unless it was already ours
+        val md4 = link.hash.hex
+        if (shared.get(md4) == null && md4 !in ownDownloads()) community.privateFiles.allow(md4, emptyList())
         return add(link, AddOptions())
     }
 
@@ -2612,7 +2639,7 @@ class Ed2kEngine(
             org.dkf.jed2k.OfferedFile(Hash.fromString(k.md4Hex.uppercase()), k.size, k.name, fileType(k.name), true)
         }
         val partial = if (!uploads.config.shareIncomplete) emptyList() else runCatching {
-            s.transfers.filter { it.isValid && !it.isFinished && it.status.totalDone > 0 }.map {
+            s.transfers.filter { it.isValid && !it.isFinished && it.status.totalDone > 0 && !community.privateFiles.isPrivate(it.hash.toString()) }.map {
                 org.dkf.jed2k.OfferedFile(it.hash, it.size, it.file?.name ?: it.hash.toString(), fileType(it.file?.name ?: ""), false)
             }
         }.getOrDefault(emptyList())
@@ -2671,7 +2698,7 @@ class Ed2kEngine(
         val out = LinkedHashMap<String, ByteArray>()
         // Files sealed with this phone's Keystore key (CF-80) go out opened: another phone, or this
         // one after a reinstall, has another key; the next save seals them again there.
-        BACKUP_FILES.forEach { n ->
+        backupNames.forEach { n ->
             File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { f ->
                 val bytes = if (fr.lillite.partage.core.security.PrivateStore.isSealed(f)) fr.lillite.partage.core.security.PrivateStore.readBytes(f) else f.readBytes()
                 bytes?.let { out[n] = it }
@@ -2688,7 +2715,7 @@ class Ed2kEngine(
         files.forEach { (name, bytes) ->
             when {
                 name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
-                name in BACKUP_FILES -> {
+                name in backupNames -> {
                     File(dataDir, name).writeBytesAtomically(bytes)
                     n++
                 }
@@ -4040,7 +4067,7 @@ class Ed2kEngine(
             val atp = File(resumeDir, b.name.removeSuffix(".bak") + ".atp")
             if (!atp.isFile) b.renameTo(atp)
         }
-        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.forEach { restoreTransfer(s, it) }
+        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.filterNot(::droppedAsImpossible)?.forEach { restoreTransfer(s, it) }
         scope.launch(Dispatchers.IO) { runCatching { deleteCutCopies() } }
     }
 
@@ -4052,6 +4079,18 @@ class Ed2kEngine(
         if (!c.saveSources) return
         val saved = sourceSaver.load(id, c.savedMaxAgeHours * 3_600_000L)
         if (saved.isNotEmpty()) h.with { t -> t.loadSources(saved) }
+    }
+
+    /** A size saved by an earlier version that no file has: nothing was received of it. */
+    private fun droppedAsImpossible(f: File): Boolean {
+        val id = f.name.removeSuffix(".atp")
+        val size = runCatching { readParams(f, id).size.toLong() }.getOrNull() ?: return false
+        if (size <= MAX_FILE_SIZE) return false
+        Journal.w(TAG, "Téléchargement d'une taille impossible retiré : ${Journal.hidden(metas[id]?.name ?: id)}")
+        forgetResume(id)
+        metas.remove(id)
+        store.delete(id)
+        return true
     }
 
     /** [waiting]: it was [unreachable] until now. */
@@ -4438,6 +4477,13 @@ class Ed2kEngine(
 }
 
 private const val TAG = "eMule"
+
+/** eMule's own limit (256 GiB). */
+private const val MAX_FILE_SIZE = 0x4000000000L
+
+/** Longest wait for the downloads to be back after a start. */
+private const val RESTORE_WAIT_MS = 60_000L
+
 /** Below this free space with downloads running, the user is warned. */
 private const val LOW_DISK = 2L * 1024 * 1024 * 1024
 

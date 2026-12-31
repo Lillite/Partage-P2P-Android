@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -51,10 +52,11 @@ class PannesEmuleTest {
         config: () -> DownloadConfig = { DownloadConfig() },
         free: () -> Long = { 1L shl 40 },
         own: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { l, _ -> l },
+        security: () -> SecurityConfig = { SecurityConfig() },
     ) = Ed2kEngine(
         dataDir, folder, serverList = ServerList(File(dataDir, "server.met"), { emptyList() }), bundledNodes = { null },
         options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
-        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config, ownShares = own,
+        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config, ownShares = own, security = security,
     ).also {
         it.freeSpaceOf = { free() }
         engines += it
@@ -337,6 +339,45 @@ class PannesEmuleTest {
         val part = import(e, "importe.bin", content(PART.toInt() + 500_000), 1)
         e.remove(part, true)
         assertEquals(part, import(e, "importe.bin", content(PART.toInt() + 500_000), 1))
+    }
+
+    /** The link of a download in progress, opened while eMule starts: what was received stays. */
+    @Test fun aLinkOpenedDuringTheStartKeepsTheProgress() {
+        val e = engine()
+        e.start()
+        val bytes = content(PART.toInt() + 500_000)
+        val id = import(e, "avance.bin", bytes, 1)
+        waitFor("import") { (e.dl(id)?.done ?: 0) >= PART }
+        e.stop()
+        // the protections are read before the downloads come back: a slow phone
+        val again = engine(security = { SecurityConfig().also { Thread.sleep(1_500) } })
+        val start = Thread { again.start() }.apply { start() }
+        while (!again.sessionOpen) Thread.onSpinWait()
+        val same = ParsedLink.Ed2kFile(ContentId.Ed2kHash(id), "avance.bin", bytes.size.toLong(), emptyList(), null)
+        assertEquals(id, runBlocking { again.add(same) })
+        start.join()
+        waitFor("repris", detail = { again.downloads.value }) { (again.dl(id)?.done ?: 0) >= PART }
+        assertEquals(1, dl.walkTopDown().count { it.isFile })
+    }
+
+    /** A size no file has, from a link or a state saved by an earlier version: refused, never opened. */
+    @Test fun anImpossibleSizeIsRefused() {
+        val huge = 200L shl 40
+        val e = engine()
+        e.start()
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { e.add(link("enorme.bin", 11, huge)) } }
+        val id = runBlocking { e.add(link("normal.bin", 12)) }
+        e.stop()
+        val states = data.walkTopDown().first { it.name == "$id.atp" }.parentFile
+        val hash = org.dkf.jed2k.protocol.Hash.fromString("%032X".format(13))
+        val atp = org.dkf.jed2k.AddTransferParams(hash, 1, huge, File(dl, "enorme.bin"), false)
+        val state = java.nio.ByteBuffer.allocate(atp.bytesCount()).order(java.nio.ByteOrder.LITTLE_ENDIAN).also { atp.put(it) }.array()
+        val saved = File(states, "%032x.atp".format(13)).apply { writeBytes(state) }
+        val again = engine()
+        again.start()
+        waitFor("normal repris") { again.dl(id) != null }
+        assertEquals(null, again.dl("%032x".format(13)))
+        assertFalse(saved.exists())
     }
 
     // ---- the app's own files ----

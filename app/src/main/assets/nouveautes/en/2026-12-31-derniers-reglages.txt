@@ -9,3 +9,5 @@
 - Creating a torrent from a folder of tens of thousands of files no longer closes the app
 - eMule checks the identity of contacts better before exchanges meant for them
 - The last complete scheduled backup is always kept, even when the next ones are incomplete
+- eMule: opening the link of a download in progress while it starts no longer restarts it from zero
+- eMule: a file received by message stays between you and the person who sent it
