@@ -1,0 +1,5 @@
+## 2026-12-31
+# Import de listes de torrents : tous les formats courants
+- « Choisir un fichier » (BitTorrent › Statistiques › Jeux de données publics) lit maintenant aussi les listes de liens magnet, les fichiers .torrent, les exports JSON de bitmagnet, l'index RSS d'Academic Torrents, les sauvegardes PostgreSQL et les CSV de The Pirate Bay
+- Les archives sont ouvertes toutes seules, même emboîtées : .gz, .bz2, .xz, .zip, .tar
+- Un torrent privé n'entre jamais dans l'index public

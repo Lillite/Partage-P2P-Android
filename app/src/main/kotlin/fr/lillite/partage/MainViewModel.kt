@@ -1749,9 +1749,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _indexImport = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val indexImport: kotlinx.coroutines.flow.StateFlow<String?> = _indexImport
 
-    /** RS-30: imports a data set the user picked (torrents-csv, CSV with a header, magnetico database). */
-    fun importIndex(uri: android.net.Uri) = runIndexImport { progress ->
+    /** RS-30, RS-94: imports a data set the user picked (every format of DataSetFormats and IndexImport, archives included). */
+    fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone) { progress ->
         app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress) }
+    }
+
+    /** RS-94: the end of an import, with what was left aside when anything was. */
+    private fun importDone(added: Int): String {
+        val done = appText(R.string.zf_mvm_import_termine_torrents, added)
+        val r = engines.torrent.lastImport ?: return done
+        return if (r.privates + r.v2Only + r.unreadable + r.unknownFiles == 0) done
+        else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.v2Only, r.unreadable, r.unknownFiles)
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */

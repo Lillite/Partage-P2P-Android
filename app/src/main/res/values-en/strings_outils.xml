@@ -137,7 +137,7 @@
     <string name="outils_ecran_donnes_scrape_complet">Given by the trackers\' full scrape</string>
     <string name="outils_ecran_gardes_leur_nom">Kept by their name only / completed since</string>
     <string name="outils_ecran_jeux_donnees_publics">Public datasets</string>
-    <string name="outils_ecran_ajoute_coup_millions">Adds millions of torrents to the index at once, to search offline right now. Formats read: torrents-csv file, CSV with a header (for example a bitmagnet export), magnetico SQLite database, gzipped or not. Forbidden names are left out as always. Downloading torrents-csv is heavy (several hundred MB): on Wi-Fi preferably.</string>
+    <string name="outils_ecran_ajoute_coup_millions">Adds millions of torrents to the index at once, to search offline right now. Formats read: torrents-csv file, CSV with a header (for example a bitmagnet export or a dump of The Pirate Bay), magnetico SQLite database, magnet links one per line, .torrent files, JSON (bitmagnet, apibay), Academic Torrents\' RSS, PostgreSQL dump; compressed or packed in an archive (.gz, .bz2, .xz, .zip, .tar, even nested) or not. A private torrent never enters the public index. Forbidden names are left out as always. Downloading torrents-csv is heavy (several hundred MB): on Wi-Fi preferably.</string>
     <string name="outils_ecran_choisir_fichier">Choose a file</string>
     <string name="outils_ecran_telecharger_torrents_csv">Download torrents-csv</string>
     <string name="outils_ecran_poignee_refusee">handshake refused</string>

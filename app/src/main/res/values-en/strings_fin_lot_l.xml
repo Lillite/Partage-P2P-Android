@@ -143,6 +143,7 @@
     <string name="zf_mvm_kad_contact_interroge">Kad: contact %1$s:%2$s queried</string>
     <string name="zf_mvm_import_cours">Importing…</string>
     <string name="zf_mvm_import_termine_torrents">Import done: %1$s torrents added to the index</string>
+    <string name="zf_mvm_import_laisses_cote">%1$s. Left aside: %2$d private torrents (never in the public index), %3$d BitTorrent v2 only, %4$d unreadable lines, %5$d files of an unknown format</string>
     <string name="zf_mvm_import_cours_torrents">Importing: %1$s torrents read</string>
     <string name="zf_mvm_test_pare_feu">Kad firewall test started</string>
     <string name="zf_mvm_appli_fermee_brutalement">The app closed abruptly last time: the running torrents are paused again. Resume them from the BitTorrent tab. Report in Settings › Health center › Log, crashes and reports</string>

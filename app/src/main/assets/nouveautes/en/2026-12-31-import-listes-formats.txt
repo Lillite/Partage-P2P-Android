@@ -1,0 +1,5 @@
+## 2026-12-31
+# Torrent list import: every common format
+- "Choose a file" (BitTorrent › Statistics › Public datasets) now also reads lists of magnet links, .torrent files, bitmagnet's JSON exports, Academic Torrents' RSS index, PostgreSQL dumps and The Pirate Bay's CSV files
+- Archives are opened by themselves, even nested: .gz, .bz2, .xz, .zip, .tar
+- A private torrent never enters the public index

@@ -1,0 +1,249 @@
+package fr.lillite.partage.core.index
+
+import fr.lillite.partage.core.Bencoding
+import fr.lillite.partage.core.Classifier
+import fr.lillite.partage.core.index.DataSetFormats.Tally
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.DecodeSequenceMode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeToSequence
+import java.io.BufferedReader
+import java.io.InputStream
+import java.security.MessageDigest
+
+/** RS-94: a .torrent file: its v1 hash (SHA-1 of the info dictionary), name, size and first file paths. */
+internal object TorrentFileRows {
+    fun read(input: InputStream, now: Long, tally: Tally): Sequence<IndexedTorrent> = sequence {
+        val bytes = input.use { readUpTo(it, MAX_TORRENT_BYTES) }
+        if (bytes == null) tally.unreadable++
+        val t = bytes?.let { b ->
+            runCatching { torrentOf(b, now, tally) }.getOrElse {
+                tally.unreadable++
+                null
+            }
+        }
+        if (t != null) yield(t)
+    }
+
+    /** Null for a torrent kept out, each counted by its reason (private, v2 only, unreadable). */
+    private fun torrentOf(bytes: ByteArray, now: Long, tally: Tally): IndexedTorrent? {
+        val top = Bencoding.decodeSpanned(bytes)
+        val info = top.values["info"] as? Map<*, *>
+        val raw = top.raw("info")
+        val name = info?.let { (Bencoding.text(it["name.utf-8"]) ?: Bencoding.text(it["name"]))?.trim() }.orEmpty()
+        return when {
+            info == null || raw == null || name.isEmpty() -> null.also { tally.unreadable++ }
+            (info["private"] as? Long) == 1L -> null.also { tally.privates++ }
+            !info.containsKey("pieces") -> null.also { tally.v2Only++ }
+            else -> build(info, raw, name, top.values["creation date"] as? Long, now)
+        }
+    }
+
+    private fun build(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long): IndexedTorrent {
+        val hash = MessageDigest.getInstance("SHA-1").digest(raw).joinToString("") { "%02x".format(it) }
+        val files = (info["files"] as? List<*>)?.mapNotNull { it as? Map<*, *> }
+        val size = files?.sumOf { (it["length"] as? Long) ?: 0L } ?: ((info["length"] as? Long) ?: 0L)
+        val paths = files?.take(MAX_PATHS)?.map { f ->
+            ((f["path.utf-8"] ?: f["path"]) as? List<*>)?.mapNotNull { Bencoding.text(it) }?.joinToString("/").orEmpty()
+        }?.filter { it.isNotEmpty() } ?: listOf(name)
+        val created = creation?.takeIf { it > 0 }?.let { it * 1000 }?.coerceAtMost(now)
+        return IndexedTorrent(
+            hash = hash, name = name, size = size.coerceAtLeast(0), files = files?.size ?: 1, paths = paths,
+            seen = created ?: now, kind = Classifier.classify(name).kind.name,
+        )
+    }
+
+    /** At most [max] bytes of [input], or null when it holds more (not a .torrent then). */
+    private fun readUpTo(input: InputStream, max: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(BUFFER)
+        var n = input.read(buf)
+        while (n >= 0 && out.size() <= max) {
+            out.write(buf, 0, n)
+            n = input.read(buf)
+        }
+        return if (out.size() > max) null else out.toByteArray()
+    }
+
+    private const val MAX_PATHS = 20
+    private const val MAX_TORRENT_BYTES = 10 * 1024 * 1024
+    private const val BUFFER = 1 shl 16
+}
+
+/**
+ * RS-94: JSON lines or one array of objects: bitmagnet's import records (`infoHash`, `name`, `size`,
+ * `publishedAt`, `contentType`, `source`), apibay's answers (`info_hash`, `name`, `size`, `added`,
+ * `seeders`, `leechers`, `num_files`, numbers as text) and any tool with the same field names.
+ */
+internal object JsonRows {
+    @OptIn(ExperimentalSerializationApi::class)
+    fun read(input: InputStream, now: Long, tally: Tally): Sequence<IndexedTorrent> = sequence {
+        input.use { s ->
+            val rows = JSON.decodeToSequence<JsonElement>(s, DecodeSequenceMode.AUTO_DETECT).iterator()
+            var next = next(rows, tally)
+            while (next != null) {
+                (next as? JsonObject)?.let { row(it, now, tally) }?.let { yield(it) }
+                next = next(rows, tally)
+            }
+        }
+    }
+
+    /** The next value, or null at the end or at broken JSON (counted, the rest of the file is then lost). */
+    private fun next(rows: Iterator<JsonElement>, tally: Tally): JsonElement? = runCatching { if (rows.hasNext()) rows.next() else null }
+        .getOrElse {
+            tally.unreadable++
+            null
+        }
+
+    private fun row(o: JsonObject, now: Long, tally: Tally): IndexedTorrent? {
+        fun text(vararg keys: String): String? = keys.firstNotNullOfOrNull { k -> (o[k] as? JsonPrimitive)?.takeIf { it.isString || it.content != "null" }?.content }
+        val hash = text("infoHash", "info_hash", "infohash", "hash", "btih")?.let(IndexImport::hashOf)
+        val name = text("name", "title")?.trim().orEmpty()
+        val private = text("private", "is_private")?.lowercase() in setOf("true", "1", "t")
+        if (private) tally.privates++ else if (hash == null || name.isEmpty()) tally.unreadable++
+        if (private || hash == null || name.isEmpty()) return null
+        val seeds = text("seeders", "seeds")?.toIntOrNull()?.coerceAtLeast(0)
+        return IndexedTorrent(
+            hash = hash, name = name, size = text("size", "total_size", "size_bytes", "length")?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+            files = 0, seen = text("publishedAt", "published_at", "added", "created_at", "created", "discovered_on")?.let(IndexImport::timeOf)?.coerceAtMost(now) ?: now,
+            kind = Classifier.classify(name).kind.name, seeds = seeds,
+            peers = text("leechers", "peers")?.toIntOrNull()?.coerceAtLeast(0),
+            scraped = if (seeds == null) null else now,
+        )
+    }
+
+    private val JSON = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+}
+
+/** RS-94: Academic Torrents' `database.xml`: one `<item>` per torrent (`title`, `infohash`, `size`, `pubDate`). */
+internal object RssRows {
+    fun read(input: InputStream, now: Long, tally: Tally): Sequence<IndexedTorrent> = sequence {
+        input.bufferedReader(Charsets.UTF_8).use { r ->
+            for (item in generateSequence { nextItem(r) }) {
+                val hash = tag(item, "infohash")?.let(IndexImport::hashOf)
+                val name = tag(item, "title")?.trim().orEmpty()
+                if (hash == null || name.isEmpty()) tally.unreadable++
+                else yield(
+                    IndexedTorrent(
+                        hash = hash, name = name, size = tag(item, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+                        files = 0, seen = tag(item, "pubDate")?.let(::rfc822)?.coerceAtMost(now) ?: now,
+                        kind = Classifier.classify(name).kind.name,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** The text of the next `<item>…</item>`, at most [MAX_ITEM_CHARS] long; null at the end. */
+    private fun nextItem(r: BufferedReader): String? {
+        val window = StringBuilder()
+        var inside = false
+        while (true) {
+            val c = r.read()
+            if (c < 0) return null
+            window.append(c.toChar())
+            if (!inside) {
+                if (window.endsWith("<item>") || window.endsWith("<item ")) {
+                    inside = true
+                    window.setLength(0)
+                } else if (window.length > ITEM_TAG_WINDOW) {
+                    window.delete(0, window.length - ITEM_TAG_WINDOW)
+                }
+            } else if (window.endsWith("</item>")) {
+                return window.substring(0, window.length - "</item>".length)
+            } else if (window.length > MAX_ITEM_CHARS) {
+                // a broken file: drop this item and look for the next one
+                inside = false
+                window.setLength(0)
+            }
+        }
+    }
+
+    private fun tag(item: String, name: String): String? {
+        val m = Regex("""<$name(?:\s[^>]*)?>([\s\S]*?)</$name>""", RegexOption.IGNORE_CASE).find(item) ?: return null
+        val v = m.groupValues[1].trim()
+        val text = if (v.startsWith("<![CDATA[") && v.endsWith("]]>")) v.substring(9, v.length - 3) else unescapeXml(v)
+        return text.ifEmpty { null }
+    }
+
+    private fun unescapeXml(s: String): String = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+        .replace(Regex("&#(x?)([0-9a-fA-F]+);")) { m -> runCatching { String(Character.toChars(m.groupValues[2].toInt(if (m.groupValues[1].isEmpty()) 10 else 16))) }.getOrDefault("") }
+        .replace("&amp;", "&")
+
+    private fun rfc822(s: String): Long? = runCatching {
+        java.time.ZonedDateTime.parse(s.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+    }.getOrNull() ?: IndexImport.timeOf(s)
+
+    private const val MAX_ITEM_CHARS = 64 * 1024
+    private const val ITEM_TAG_WINDOW = 16
+}
+
+/**
+ * RS-94: a PostgreSQL text dump: the rows of each `COPY <table> (<columns>) FROM stdin;` block whose
+ * columns hold an info-hash and a name (bitmagnet's `torrents`, magnetico's), until `\.`. A
+ * `private` column set to true keeps the row out.
+ */
+internal object PgDumpRows {
+    fun read(input: InputStream, now: Long, tally: Tally): Sequence<IndexedTorrent> = sequence {
+        input.bufferedReader(Charsets.UTF_8).use { r ->
+            var cols: IndexImport.Columns? = null
+            var privateAt = -1
+            for (line in r.lineSequence()) {
+                val c = cols
+                when {
+                    c == null -> DataSetFormats.PG_COPY.find(line)?.let { m ->
+                        val names = m.groupValues[1].split(',').map { it.trim().trim('"') }
+                        cols = IndexImport.Columns.of(names)
+                        privateAt = names.indexOfFirst { it.equals("private", ignoreCase = true) }
+                    }
+
+                    line == "\\." -> cols = null
+
+                    else -> row(c, line, privateAt, now, tally)?.let { yield(it) }
+                }
+            }
+        }
+    }
+
+    private fun row(c: IndexImport.Columns, line: String, privateAt: Int, now: Long, tally: Tally): IndexedTorrent? {
+        val fields = line.split('\t').map(::unescapeCopy)
+        if (privateAt >= 0 && fields.getOrNull(privateAt) == "t") {
+            tally.privates++
+            return null
+        }
+        return c.torrent(fields, now) ?: null.also { tally.unreadable++ }
+    }
+
+    /** A field of COPY's text form: `\N` is null (read as empty), backslash escapes undone; a bytea stays `\x…`. */
+    private fun unescapeCopy(f: String): String {
+        if (f == "\\N") return ""
+        if (f.startsWith("\\\\x")) return f.substring(1)
+        if (!f.contains('\\')) return f
+        val out = StringBuilder(f.length)
+        var i = 0
+        while (i < f.length) {
+            val ch = f[i]
+            if (ch == '\\' && i + 1 < f.length) {
+                out.append(
+                    when (val n = f[i + 1]) {
+                        't' -> '\t'
+                        'n' -> '\n'
+                        'r' -> '\r'
+                        else -> n
+                    },
+                )
+                i += 2
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
+    }
+}

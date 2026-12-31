@@ -164,4 +164,33 @@ class IndexCoverageTest {
         val refused = runCatching { e.importDataSet("bonjour\n".byteInputStream(), File(root, "s.db")) }
         assertTrue(refused.exceptionOrNull()!!.message!!.startsWith("Format inconnu"))
     }
+
+    /**
+     * RS-94, RS-95: a gzipped zip holding magnet links and a JSON export is read in one go; a private
+     * torrent stays out and is counted; a zstd archive is refused with its own reason.
+     */
+    @Test fun rs94rs95ArchivesOfEveryFormatAreImported() {
+        val e = engine()
+        val magnets = "magnet:?xt=urn:btih:${h(40)}&dn=Lien+un\nmagnet:?xt=urn:btih:${h(41)}&dn=Lien+deux\n".toByteArray()
+        val json = """{"infoHash":"${h(42)}","name":"Export","size":5}
+{"infoHash":"${h(43)}","name":"Prive","size":5,"private":true}
+""".toByteArray()
+        val zip = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.ZipOutputStream(o).use { z ->
+                for ((n, b) in listOf("liens.txt" to magnets, "export.jsonl" to json)) {
+                    z.putNextEntry(java.util.zip.ZipEntry(n))
+                    z.write(b)
+                    z.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val gz = java.io.ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(zip) } }.toByteArray()
+        assertEquals(3, e.importDataSet(gz.inputStream(), File(root, "scratch.db")))
+        assertEquals("Lien+un", e.dhtIndex.get(h(40))!!.name)
+        assertNull("torrent privé jamais dans l'index public", e.dhtIndex.get(h(43)))
+        assertEquals(1, e.lastImport!!.privates)
+        val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0, 0)
+        val refused = runCatching { e.importDataSet(zstd.inputStream(), File(root, "z.db")) }.exceptionOrNull()
+        assertTrue(refused is fr.lillite.partage.core.index.DataSetArchive.Unsupported)
+    }
 }

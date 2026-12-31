@@ -152,12 +152,13 @@ object IndexImport {
 
     private fun columnsOf(db: SQLiteConnection, table: String): Set<String> = SqlRows.columns(db, table)
 
-    /** A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), or 20 raw bytes; null otherwise. */
+    /** A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), base 64 (RS-94: 27 or 28 with its « = »), or 20 raw bytes; null otherwise. */
     fun hashOf(raw: String): String? {
         val s = raw.trim().removePrefix("\\x").removePrefix("urn:btih:")
         return when {
             s.length == 40 && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } -> s.lowercase()
             s.length == 32 -> base32(s.uppercase())
+            (s.length == 28 && s.endsWith("=")) || s.length == 27 -> base64Hash(s)
             else -> null
         }?.takeIf { it != "0".repeat(40) }
     }
@@ -187,14 +188,11 @@ object IndexImport {
         val s = raw.trim()
         if (s.isEmpty()) return null
         s.toLongOrNull()?.let { return (if (it < SECONDS_LIMIT) it * 1000 else it).takeIf { ms -> ms > 0 } }
-        if (Regex("""\d{4}-\d{2}-\d{2}""").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-        val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
-        return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
-            ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+        return englishDate(s) ?: isoTime(s)
     }
 
     /** Where each wanted column is in a CSV header (names of torrents-csv, bitmagnet, magnetico and others). */
-    private class Columns(private val at: Map<String, Int>) {
+    internal class Columns(private val at: Map<String, Int>) {
         fun torrent(f: List<String>, now: Long): IndexedTorrent? {
             val hash = get(f, "hash")?.let(::hashOf) ?: return null
             val name = get(f, "name")?.trim().orEmpty()
@@ -215,12 +213,13 @@ object IndexImport {
 
         companion object {
             private val ALIASES = mapOf(
-                "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1"),
+                // RS-94: « hash(b64) », « #added » and « size(bytes) » head The Pirate Bay's dumps
+                "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1", "hash(b64)"),
                 "name" to listOf("name", "title"),
-                "size" to listOf("size_bytes", "size", "total_size", "length"),
+                "size" to listOf("size_bytes", "size", "total_size", "length", "size(bytes)"),
                 "seeds" to listOf("seeders", "seeds", "complete", "n_seeders"),
                 "peers" to listOf("leechers", "peers", "incomplete", "n_leechers"),
-                "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published"),
+                "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published", "#added", "added", "dt"),
                 "scraped" to listOf("scraped_date", "scraped_at", "updated_on", "updated_at"),
             )
 
@@ -282,4 +281,33 @@ object IndexImport {
 
     /** Below this, a number is seconds since 1970 (year 2286); above, milliseconds. */
     private const val SECONDS_LIMIT = 10_000_000_000L
+}
+
+/** RS-94: a hash in base 64 (The Pirate Bay's dumps), with or without its padding. */
+private fun base64Hash(s: String): String? = runCatching { java.util.Base64.getDecoder().decode(s.trimEnd('=') + "=") }.getOrNull()
+    ?.let(IndexImport::hashOf)
+
+private val ENGLISH_DATE = Regex("""\d{4}-[A-Za-z]{3}-\d{2}( \d{2}:\d{2}(:\d{2})?)?""")
+
+/** RS-94: « 2008-Dec-17 08:12:18 », the dates of The Pirate Bay's dumps (always in English, UTC). */
+private fun englishDate(s: String): Long? {
+    if (!ENGLISH_DATE.matches(s)) return null
+    val pattern = when {
+        s.length > 17 -> "yyyy-MMM-dd HH:mm:ss"
+        s.length > 11 -> "yyyy-MMM-dd HH:mm"
+        else -> "yyyy-MMM-dd"
+    }
+    val f = java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH)
+    return runCatching {
+        if (s.length > 11) LocalDateTime.parse(s, f).toInstant(ZoneOffset.UTC).toEpochMilli()
+        else java.time.LocalDate.parse(s, f).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+/** An ISO day, or an ISO time with or without its zone. */
+private fun isoTime(s: String): Long? {
+    if (Regex("""\d{4}-\d{2}-\d{2}""").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+    val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
+    return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
 }

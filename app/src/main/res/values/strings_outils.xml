@@ -137,7 +137,7 @@
     <string name="outils_ecran_donnes_scrape_complet">Donnés par le scrape complet des trackers</string>
     <string name="outils_ecran_gardes_leur_nom">Gardés par leur nom seulement / complétés depuis</string>
     <string name="outils_ecran_jeux_donnees_publics">Jeux de données publics</string>
-    <string name="outils_ecran_ajoute_coup_millions">Ajoute d\'un coup des millions de torrents à l\'index, pour chercher hors ligne dès maintenant. Formats lus : fichier torrents-csv, CSV avec en-tête (par exemple un export bitmagnet), base SQLite de magnetico, compressés en .gz ou non. Les noms interdits sont écartés comme toujours. Le téléchargement de torrents-csv est lourd (plusieurs centaines de Mo) : en Wi-Fi de préférence.</string>
+    <string name="outils_ecran_ajoute_coup_millions">Ajoute d\'un coup des millions de torrents à l\'index, pour chercher hors ligne dès maintenant. Formats lus : fichier torrents-csv, CSV avec en-tête (par exemple un export bitmagnet ou une sauvegarde de The Pirate Bay), base SQLite de magnetico, liens magnet un par ligne, fichiers .torrent, JSON (bitmagnet, apibay), RSS d\'Academic Torrents, sauvegarde PostgreSQL ; compressés ou rangés dans une archive (.gz, .bz2, .xz, .zip, .tar, même emboîtés) ou non. Un torrent privé n\'entre jamais dans l\'index public. Les noms interdits sont écartés comme toujours. Le téléchargement de torrents-csv est lourd (plusieurs centaines de Mo) : en Wi-Fi de préférence.</string>
     <string name="outils_ecran_choisir_fichier">Choisir un fichier</string>
     <string name="outils_ecran_telecharger_torrents_csv">Télécharger torrents-csv</string>
     <string name="outils_ecran_poignee_refusee">poignée refusée</string>
