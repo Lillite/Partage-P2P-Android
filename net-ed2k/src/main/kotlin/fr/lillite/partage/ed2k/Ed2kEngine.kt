@@ -3913,12 +3913,15 @@ class Ed2kEngine(
         /**
          * Where Kad finds contacts when it has none (eMule sources report, 9 Dec. 2026):
          * eMule Security (updated almost daily, aMule's default), then Emule-Mods.it (by hand,
-         * older, but a few live contacts are enough to join Kad).
+         * older, but a few live contacts are enough to join Kad), then the emule_helper project's
+         * copy on GitHub (May 2023: 8 of its 175 contacts still answered a Kad ping on
+         * 31 Dec. 2026; last resort, always reachable).
          */
         val DEFAULT_NODES_URLS = listOf(
             NODES_URL,
             "http://upd.emule-security.org/nodes.dat",
             "https://emulemods.altervista.org/download/nodes.dat",
+            "https://raw.githubusercontent.com/chenjia404/emule_helper/master/config/nodes.dat",
         )
 
         /**

@@ -266,6 +266,7 @@ envoyée à ces sites.
 | XIU2/TrackersListCollection | [github.com/XIU2/TrackersListCollection](https://github.com/XIU2/TrackersListCollection) | à confirmer | trackers publics (et miroirs jsDelivr) | idem |
 | DeSireFire/animeTrackerList | [github.com/DeSireFire/animeTrackerList](https://github.com/DeSireFire/animeTrackerList) | à confirmer | trackers publics (anime) | idem |
 | Tunglies/TrackersList | [github.com/Tunglies/TrackersList](https://github.com/Tunglies/TrackersList) | à confirmer | trackers publics | idem |
+| lighting9999/tracker-project | [github.com/lighting9999/tracker-project](https://github.com/lighting9999/tracker-project) | à confirmer | trackers publics (vérifiés et tous) | idem |
 | adysec/tracker | [github.com/adysec/tracker](https://github.com/adysec/tracker) | à confirmer | trackers publics | idem |
 | hezhijie0327/Trackerslist | [github.com/hezhijie0327/Trackerslist](https://github.com/hezhijie0327/Trackerslist) | à confirmer | trackers publics | idem |
 | 1265578519/OpenTracker | [github.com/1265578519/OpenTracker](https://github.com/1265578519/OpenTracker) | à confirmer | trackers publics | idem |
@@ -274,8 +275,8 @@ envoyée à ces sites.
 | Prowlarr/Indexers | [github.com/Prowlarr/Indexers](https://github.com/Prowlarr/Indexers) | GPL-3.0 (à confirmer) | définitions Cardigann publiques (téléchargées, jamais embarquées sauf six sites publics dans `search/src/main/resources/cardigann`) | moteur de recherche Cardigann ; robot `veille-trackers-prives.yml` |
 | Jackett (définitions) | [github.com/Jackett/Jackett](https://github.com/Jackett/Jackett) | GPL-2.0 | définitions Cardigann de secours | moteur Cardigann |
 | eMule Security | [upd.emule-security.org](https://upd.emule-security.org/server.met) | conditions du site | server.met, nodes.dat, ipfilter | sources eD2k/Kad, filtre IP |
-| Annuaires de serveurs eD2k | shortypower.org, gruk.org, emuling.gitlab.io, [telemacore.github.io/ed2k-server-list](https://telemacore.github.io/ed2k-server-list/servers.json) | conditions des sites | server.met, liste de serveurs | sources eD2k (`docs/serveurs-emule.md`, robot `veille-sources-emule.yml`) |
-| Listes nodes.dat | emulemods.altervista.org, nodes-dat.com | conditions des sites | contacts Kad d'amorçage | Kad |
+| Annuaires de serveurs eD2k | shortypower.org, gruk.org, emuling.gitlab.io, ed2k.sharing-devils.to, [telemacore.github.io/ed2k-server-list](https://telemacore.github.io/ed2k-server-list/servers.json) | conditions des sites | server.met, liste de serveurs | sources eD2k (`docs/serveurs-emule.md`, robot `veille-sources-emule.yml`) |
+| Listes nodes.dat | emulemods.altervista.org, nodes-dat.com, [chenjia404/emule_helper](https://github.com/chenjia404/emule_helper) | conditions des sites | contacts Kad d'amorçage | Kad |
 | DavidMoore/ipfilter | [github.com/DavidMoore/ipfilter](https://github.com/DavidMoore/ipfilter) | à confirmer | liste de filtrage IP | filtre IP |
 | DB-IP Lite | [db-ip.com/db/lite.php](https://db-ip.com/db/lite.php) | CC BY 4.0 | pays par adresse IP | drapeaux des pairs et des sources |
 | IMDb Non-Commercial Datasets | [developer.imdb.com/non-commercial-datasets](https://developer.imdb.com/non-commercial-datasets/) | usage personnel et non commercial | `title.basics` (titres) et `title.akas` (tous les titres par pays et langue), option coupée par défaut, Wi-Fi seulement | recherche par œuvre (RE, OE-25) |
