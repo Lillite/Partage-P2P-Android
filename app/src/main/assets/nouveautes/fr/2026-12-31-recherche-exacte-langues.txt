@@ -1,0 +1,6 @@
+## 2026-12-31
+# Recherche : langue des titres et recherche exacte
+- Sur la fiche d'une œuvre, chaque titre montre sa langue ; les puces « Langues de recherche » (Toutes, Aucune, VO, une par langue) choisissent les titres envoyés aux réseaux
+- Les langues cochées par défaut se règlent dans Œuvres › Bases de médias, dans l'ordre voulu ; une option ne garde que les fichiers dans ces langues
+- Nouvelle puce « Exacte », à allumer ou éteindre à chaque recherche : seulement les termes saisis, en suite exacte ou tous les mots, et pour une œuvre le même titre ; accents et majuscules au choix
+- Les résultats écartés se voient sur place, sans nouvelle recherche ; nouveau filtre « Les noms doivent contenir »
