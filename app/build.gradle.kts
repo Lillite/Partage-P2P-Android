@@ -238,7 +238,7 @@ abstract class DocsOrigines : DefaultTask() {
     @TaskAction
     fun run() {
         val dir = outputDir.get().asFile.resolve("documentation")
-        runCatching { dir.toPath().deleteRecursively() }
+        dir.toPath().deleteRecursively()
         dir.mkdirs()
         sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
         families.files.forEach { f -> f.copyTo(dir.resolve("origines/${f.name}"), overwrite = true) }

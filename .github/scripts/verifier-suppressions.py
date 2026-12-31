@@ -28,24 +28,33 @@ DEFINITIONS = {"core/src/main/kotlin/fr/lillite/partage/core/files/SafeDelete.kt
 KOTLIN = (".kt", ".kts", ".java")
 SHELL = (".sh", ".bash", ".yml", ".yaml")
 
-RE_DELETE_FILE = re.compile(r"(?<!toPath\(\))\.deleteRecursively\(|(?<![.\w])deleteRecursively\(")
+RE_DELETE_FILE = re.compile(r"(?<!toPath\(\))\.deleteRecursively\b|(?<![.\w:])deleteRecursively\b|::deleteRecursively\b")
 RE_WALK = re.compile(r"\bwalk(TopDown|BottomUp)\(")
 RE_SUPPRIME = re.compile(r"\bdelete\w*\(|::delete\w*\b|\bremove\w*\(|\bunlink\(|\brmtree\(")
 # rm avec une option récursive (-r, -R, -rf, -fr, --recursive), puis ses arguments.
 RE_RM = re.compile(r"(?:^|[;&|({`]|\bthen\b|\bdo\b|\belse\b|\bexec\b|\bxargs\b|\bsudo\b|\s)rm\s+((?:-[a-zA-Z]+\s+|--[a-z-]+\s+)+)(.*)")
-RE_VAR_TETE = re.compile(r"""^["']?\$(\{?)([A-Za-z_][A-Za-z0-9_]*)(\}?)["']?/""")
-RE_VAR_GARDEE = re.compile(r"""^["']?\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}""")
+# Chemin qui commence par une expansion ($X, ${X…}, $1, ${{ … }}) suivie d'un « / ».
+RE_VAR_TETE = re.compile(r"""^"?\$(\{\{[^}]*\}\}|\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*)|([0-9@*]))\S*/""")
+RE_VAR_GARDEE = re.compile(r"""^"?\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}""")
+# Les scripts et leurs tests contiennent exprès les formes refusées.
+EXCLUS = {".github/scripts/verifier-suppressions.py", ".github/scripts/test_verifier_suppressions.py"}
 
 
-def fichiers():
-    sortie = subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True, check=True).stdout
+def racine():
+    return subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def fichiers(depot):
+    sortie = subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True, check=True, cwd=depot).stdout
     for f in sortie.split("\0"):
-        if not f or f.startswith(("third-party/", "native/work/")):
+        if not f or f in EXCLUS or f.startswith(("third-party/", "native/work/")):
             continue
         yield f
 
 
 def sans_commentaire_kotlin(ligne):
+    """La ligne sans ses chaînes (où « // » n'ouvre pas un commentaire) ni son commentaire."""
+    ligne = re.sub(r'"(?:[^"\\]|\\.)*"', '""', ligne)
     i = ligne.find("//")
     return ligne if i < 0 else ligne[:i]
 
@@ -58,7 +67,14 @@ def verifier_kotlin(chemin, lignes):
             continue
         if RE_DELETE_FILE.search(ligne) and chemin not in DEFINITIONS:
             yield n, "deleteRecursively() suit les liens : utiliser deleteTree() (core/files/SafeDelete.kt)"
-        if RE_WALK.search(ligne) and RE_SUPPRIME.search(ligne):
+        # La chaîne d'appels continue sur les lignes qui commencent par « . » (mise en forme usuelle).
+        suite = [ligne]
+        for x in lignes[n:n + 4]:
+            if not x.lstrip().startswith((".", "?.")):
+                break
+            suite.append(sans_commentaire_kotlin(x))
+        suite = " ".join(suite)
+        if RE_WALK.search(ligne) and RE_SUPPRIME.search(suite):
             yield n, "walkTopDown/walkBottomUp suivent les liens : utiliser deleteTree()"
         if "FOLLOW_LINKS" in ligne and RE_SUPPRIME.search(ligne):
             yield n, "suppression qui suit les liens (FOLLOW_LINKS)"
@@ -66,6 +82,7 @@ def verifier_kotlin(chemin, lignes):
 
 def arguments_rm(reste):
     """Les chemins donnés à rm, jusqu'à la fin de la commande."""
+    reste = re.sub(r"\$\{\{[^}]*\}\}", "${{E}}", reste)  # expression de GitHub d'un seul tenant
     reste = re.split(r"\s(?:&&|\|\||;|\|)\s|[;)]\s*$|\s#", reste)[0]
     return reste.split()
 
@@ -88,6 +105,8 @@ def verifier_rm(lignes):
         if s.startswith("#"):
             continue
         for m in RE_RM.finditer(ligne):
+            if re.search(r"\bgit\s+$", ligne[:m.start(1)].rsplit("rm", 1)[0]):
+                continue  # git rm : l'index seulement
             options = m.group(1)
             if not re.search(r"(?:^|\s)-[a-zA-Z]*[rR]|--recursive", options):
                 continue
@@ -98,8 +117,11 @@ def verifier_rm(lignes):
                 nu = arg.strip("\"'")
                 if nu in ("/", "/*", "/.", "~", "~/", "$HOME", "${HOME}"):
                     yield n, f"rm {options}{arg} : efface la machine ou le dossier personnel"
+                elif arg.startswith("'"):
+                    continue  # entre guillemets simples : littéral
                 elif RE_VAR_TETE.match(arg) and not RE_VAR_GARDEE.match(arg):
-                    var = RE_VAR_TETE.match(arg).group(2)
+                    t = RE_VAR_TETE.match(arg)
+                    var = (t.group(2) or t.group(3) or t.group(4) or t.group(1)).split(":")[0].split("-")[0]
                     yield n, f"rm {options}{arg} : devient /… si {var} est vide, écrire \"${{{var}:?}}/…\""
 
 
@@ -122,9 +144,10 @@ def verifier(chemin, texte):
 
 def principal():
     problemes = []
-    for chemin in fichiers():
+    depot = racine()
+    for chemin in fichiers(depot):
         try:
-            texte = open(chemin, encoding="utf-8").read()
+            texte = open(f"{depot}/{chemin}", encoding="utf-8").read()
         except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
             continue
         for n, raison in verifier(chemin, texte):

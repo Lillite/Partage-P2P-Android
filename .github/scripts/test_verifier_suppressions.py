@@ -20,6 +20,8 @@ class Kotlin(unittest.TestCase):
         self.assertTrue(cas("a/X.kt", "File(t).apply { deleteRecursively(); mkdirs() }\n"))
         self.assertTrue(cas("a/X.kts", "dir.deleteRecursively()\n"))
         self.assertTrue(cas("a/X.java", "FilesKt.deleteRecursively(f);\n"))
+        self.assertTrue(cas("a/X.kt", "dirs.forEach(File::deleteRecursively)\n"))
+        self.assertTrue(cas("a/X.kt", 'val u = "http://x"; dir.deleteRecursively()\n'))
 
     def test_la_forme_sure_et_la_fonction_commune_sont_admises(self):
         self.assertFalse(cas("a/X.kt", "root.deleteTree()\n"))
@@ -34,6 +36,8 @@ class Kotlin(unittest.TestCase):
     def test_parcours_qui_suivent_les_liens(self):
         self.assertTrue(cas("a/X.kt", "dir.walkBottomUp().forEach { it.delete() }\n"))
         self.assertFalse(cas("a/X.kt", "dir.walkTopDown().filter { it.isFile }.count()\n"))
+        self.assertTrue(cas("a/X.kt", "dir.walkBottomUp()\n    .forEach { it.delete() }\n"))
+        self.assertFalse(cas("a/X.kt", "n = dir.walkTopDown().count()\nother.deleteTree()\n"))
         self.assertTrue(cas("a/X.java", "Files.walk(p, FileVisitOption.FOLLOW_LINKS).forEach(Files::delete);\n"))
 
 
@@ -44,6 +48,10 @@ class Shell(unittest.TestCase):
         self.assertTrue(cas("s.sh", "rm -r $DIR/x\n"))
         self.assertTrue(cas("s.sh", 'cd x || { rm -rf "$r/m"; exit 0; }\n'))
         self.assertTrue(cas(".github/workflows/w.yml", '        run: |\n          rm -rf "${sdk}/ndk"\n'))
+        self.assertTrue(cas("s.sh", 'rm -rf "$1/build"\n'))
+        self.assertTrue(cas("s.sh", 'rm -rf "${X:-}/build"\n'))
+        self.assertTrue(cas("s.sh", 'rm -rf "$X$Y/z"\n'))
+        self.assertTrue(cas(".github/workflows/w.yml", '          rm -rf "${{ runner.temp }}/x"\n'))
 
     def test_variable_gardee_ou_chemin_entier_admis(self):
         self.assertFalse(cas("s.sh", 'rm -rf "${WORK:?}/build"\n'))
@@ -52,6 +60,8 @@ class Shell(unittest.TestCase):
         self.assertFalse(cas("s.sh", "trap 'rm -rf \"$T\"' EXIT\n"))
         self.assertFalse(cas("s.sh", 'rm -rf "mesures-main/$RUN"\n'))
         self.assertFalse(cas("s.sh", 'rm -f "$x/y"\n'))
+        self.assertFalse(cas("s.sh", 'git rm -r --cached "$X/y"\n'))
+        self.assertFalse(cas("s.sh", "rm -rf '$X/y'\n"))
 
     def test_lignes_de_suite_lues(self):
         texte = 'rm -rf "${A:?}"/x \\\n  "$B"/y\n'
@@ -79,7 +89,8 @@ class Depot(unittest.TestCase):
         import os
         import subprocess
         racine = ICI.parents[1]
-        r = subprocess.run(["python3", str(ICI / "verifier-suppressions.py")], cwd=racine,
+        # Lancé d'un sous-dossier : tout le dépôt est lu quand même.
+        r = subprocess.run(["python3", str(ICI / "verifier-suppressions.py")], cwd=racine / "docs",
                            capture_output=True, text=True, env={**os.environ})
         self.assertEqual(r.returncode, 0, r.stdout)
 

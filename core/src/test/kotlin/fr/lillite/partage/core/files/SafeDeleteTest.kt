@@ -88,6 +88,18 @@ class SafeDeleteTest {
         assertFalse(single.exists())
     }
 
+    @Test fun theRootAFolderRightUnderItAndHomeAreRefused() {
+        // Checked on the paths only: nothing is ever erased here. File("", "x") is "/x".
+        assertTrue(tooHighToErase(File("/").toPath(), home = null))
+        assertTrue(tooHighToErase(File("", "tmp").toPath(), home = null))
+        assertTrue(tooHighToErase(File("/home/../tmp").toPath(), home = null))
+        val home = File(top, "maison")
+        assertTrue(tooHighToErase(home.toPath(), home = home.path))
+        assertTrue(tooHighToErase(File(home, "a/..").toPath(), home = home.path))
+        assertFalse(tooHighToErase(File(home, "dossier").toPath(), home = home.path))
+        assertFalse(tooHighToErase(File(top, "arbre").toPath(), home = null))
+    }
+
     @Test fun nothingThereIsNotAFailure() {
         assertTrue(File(top, "absent").deleteTree())
     }

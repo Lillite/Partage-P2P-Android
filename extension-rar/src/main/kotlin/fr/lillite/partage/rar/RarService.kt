@@ -208,5 +208,9 @@ class RarService : Service() {
  */
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 private fun deleteTree(dir: File) {
-    runCatching { dir.toPath().deleteRecursively() }
+    try {
+        dir.toPath().deleteRecursively()
+    } catch (_: java.io.IOException) {
+        // Left in the private cache; the next extraction uses another folder.
+    }
 }

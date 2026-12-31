@@ -2,7 +2,6 @@ package fr.lillite.partage.bittorrent.interop
 
 import com.sun.net.httpserver.HttpServer
 import fr.lillite.partage.core.files.deleteTree
-import fr.lillite.partage.core.files.deleteTree
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
@@ -11,7 +10,6 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
-import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -47,7 +45,7 @@ object Outils {
 
     /**
      * Deletes [dir] WITHOUT following symbolic links (lesson of the eMuleAI/Wine incident: a link to
-     * "/" inside a container's folder made File.deleteTree() erase the machine).
+     * "/" inside a container's folder made File.deleteRecursively() erase the machine).
      */
     fun effacer(dir: File) {
         dir.deleteTree()
