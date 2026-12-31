@@ -197,6 +197,27 @@ class IdentiteContactTest {
         waitFor("B reçoit", 60_000) { got(b2, "pour B seulement") }
     }
 
+    /** B does not sign: a key shown by somebody else before B was a friend stops counting once B is met. */
+    @Test fun aKeySomebodyShowedIsNotThatOfAContactWhoDoesNotSign() {
+        val (b, portB) = engine("b", B, signs = false)
+        val hash = hashOf(b)
+        stop(b)
+        val (a, portA) = engine("a", A)
+        thief("c", hash) {
+            it.community.send(A, portA, "A", "c'est moi", emptyList())
+            waitFor("A garde sa clé") { a.identity.keys!!.of(hash) != null && got(a, "c'est moi") }
+        }
+        a.community.addFriend("B", B, portB)
+        engine("b", B, signs = false).first.let { b2 ->
+            b2.community.send(A, portA, "A", "bonjour", emptyList())
+            waitFor("A reçoit B", 60_000) { got(a, "bonjour") }
+            waitFor("A oublie l'autre clé") { a.identity.keys!!.of(hash) == null }
+            stop(b2)
+        }
+        a.community.send(B, portB, "B", "pour B seulement", emptyList(), hash)
+        thief("c", hash) { getsNothing(a, portA, it, "pour B seulement") }
+    }
+
     /** What waits for the check is read later: a packet that cannot be read stops neither the others nor the engine. */
     @Test fun anUnreadableWaitingPacketStopsNothing() {
         var t = 1_000L

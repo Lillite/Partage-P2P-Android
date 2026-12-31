@@ -89,7 +89,11 @@ class Ed2kIdentity(
         if (t?.verified == true) return provenKey(c, u, t)
         val wait = t != null && t.challengeFor != 0L && !t.failed && now() - t.since < CHECK_MS
         val here = atKnownAddress(c, u)
-        if (!confirmed(u) && (here == KnownContacts.Place.CHOSEN || here == KnownContacts.Place.DIRECTORY)) return true
+        if (!confirmed(u) && (here == KnownContacts.Place.CHOSEN || here == KnownContacts.Place.DIRECTORY)) {
+            // the contact itself, unsigned: a key somebody else only showed is not its own
+            if (here == KnownContacts.Place.CHOSEN) keys?.forget(u, all = false)
+            return true
+        }
         return if (wait) null else false
     }
 

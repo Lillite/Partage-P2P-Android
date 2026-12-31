@@ -562,7 +562,7 @@ class Community(
         val known = _chats.value.firstOrNull { it.key == u }.takeUnless { doubtful }
         var text = raw
         var mid = id; var at = sentAt; var atts = attachments
-        val answered = known?.messages?.any { !it.incoming } == true || (u in passed && !doubtful)
+        val answered = known?.answered == true || (u in passed && !doubtful)
         val stranger = friend == null && !trust
         if (stranger && cfg.captcha && !answered) {
             val got = captchaGate(c, u, text, name, ip, port, id, sentAt, attachments) ?: return
@@ -603,7 +603,7 @@ class Community(
     private fun filterReason(u: String, name: String, text: String, known: Conversation?, cfg: CommunityConfig): String? {
         if (cfg.sharedSpamList && u in reportedByMembers) return "Signalé comme spammeur par plusieurs membres de l'annuaire"
         if (!cfg.spamFilter) return null
-        if (known?.messages?.any { !it.incoming } == true) return null // we talk with them
+        if (known?.answered == true) return null // we talk with them
         if (cfg.traps) {
             SpamTraps.disguised(text)?.let { return it }
             SpamTraps.shortLink(text)?.let { return it }
@@ -713,7 +713,7 @@ class Community(
 
     /** A stranger's message we did not answer yet: links, banned words, or a flood. */
     private fun isSpam(u: String, text: String, known: Conversation?, cfg: CommunityConfig): Boolean {
-        if (known?.messages?.any { !it.incoming } == true) return false // we talk with them
+        if (known?.answered == true) return false // we talk with them
         val t = if (cfg.traps) SpamTraps.fold(text) else text.lowercase()
         if (LINK.containsMatchIn(t)) return true
         if (SdcDlp.isSpam(text)) return true // known leecher-mod adverts (SDC lists)
@@ -939,7 +939,12 @@ class Community(
     private fun hold(u: String, name: String, ip: String, port: Int, text: String, reason: String, at: Long = now(), writer: String = "") {
         // The message is in the Spam folder, and on disk, before it is counted: whoever sees the
         // count (the screen, a test) finds the message there (#194).
-        _spam.update { l -> (listOf(SpamMessage(u, name, ip, port, text, at, reason, writer)) + l).take(MAX_SPAM) }
+        _spam.update { l ->
+            // the time tells two messages of one sender apart, on the screen and to delete one
+            var time = at
+            while (l.any { it.key == u && it.time == time }) time++
+            (listOf(SpamMessage(u, name, ip, port, text, time, reason, writer)) + l).take(MAX_SPAM)
+        }
         saveSpam()
         if (reason != REASON_CAPTCHA_WAIT) {
             blockedCount.incrementAndGet()
