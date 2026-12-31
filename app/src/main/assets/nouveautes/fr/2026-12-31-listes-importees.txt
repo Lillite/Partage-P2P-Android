@@ -6,4 +6,4 @@
 - La place qu'un import laisse libre se règle : en Go et en pourcentage du stockage
 - Nouvelle partie « Listes publiques en un bouton » : torrents-csv, Academic Torrents et la sauvegarde magnetico, avec leur taille, leur date et la place qu'elles prendront
 - Les sauvegardes de sites fermés (RARBG, The Pirate Bay) ont leur propre section ; la base RARBG se lit maintenant directement
-- Dans la recherche, le détail d'un résultat dit de quelle liste importée il vient
+- Dans la recherche, le détail d'un résultat dit de quelles listes importées il vient

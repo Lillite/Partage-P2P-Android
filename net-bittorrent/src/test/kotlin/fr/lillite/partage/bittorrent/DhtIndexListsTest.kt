@@ -44,6 +44,20 @@ class DhtIndexListsTest {
         assertTrue("pastille montrée, rien écarté", fr.lillite.partage.core.HitMark.SUSPECT in suspect.check.marks)
         assertTrue(suspect.check.notes.any { "liste-a.csv" in it })
         assertEquals(mapOf(h(1) to listOf("liste-a.csv", "liste-b.csv")), index.listsOf(listOf(h(1).uppercase(), "f".repeat(40))))
+        // more hashes than one query takes
+        assertEquals(setOf(h(1), h(2)), index.listsOf((1..1_200).map { h(it) }).keys)
+    }
+
+    @Test fun rs112EachVersionTellsItsOwnLists() {
+        index.importAll(sequenceOf(listed(1, "Une serie S01 1080p")), origin = "liste-a.csv")
+        index.importAll(sequenceOf(listed(2, "Une serie S01 720p")), origin = "liste-b.csv")
+        val head = DhtEntry(h(1), "Une serie S01 1080p", 1, 0, versions = listOf(DhtEntry(h(2), "Une serie S01 720p", 1, 0), DhtEntry(h(3), "Une serie S01 480p", 1, 0)))
+        val lists = index.listsOf(listOf(h(1), h(2), h(3)))
+        val hits = head.toHits("Index DHT local") { lists[it].orEmpty() }
+        assertEquals(3, hits.size)
+        assertEquals(listOf("Venu de la liste importée : liste-a.csv"), hits[0].check.notes.filter { "liste" in it })
+        assertEquals(listOf("Venu de la liste importée : liste-b.csv"), hits[1].check.notes.filter { "liste" in it })
+        assertEquals("vue seulement dans la DHT : aucune liste", emptyList<String>(), hits[2].check.notes.filter { "liste" in it })
     }
 
     @Test fun rs96AnUnreadableNameFromAListIsKeptWithItsPastilleButTheDhtRefusesIt() {

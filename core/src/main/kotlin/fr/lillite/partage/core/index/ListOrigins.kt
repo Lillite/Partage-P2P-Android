@@ -106,13 +106,14 @@ internal object ListOrigins {
         }
 
     fun of(db: SQLiteConnection, hash: String): List<String> = db.prepare(
-        "SELECT n.name FROM torrents t JOIN torrent_origins o ON o.torrent = t.id JOIN origins n ON n.id = o.origin WHERE t.hash = ? ORDER BY n.first, n.id",
+        // RS-112: a list being removed is no longer named, here as in the search
+        "SELECT n.name FROM torrents t JOIN torrent_origins o ON o.torrent = t.id JOIN origins n ON n.id = o.origin WHERE t.hash = ? AND n.removing = 0 ORDER BY n.first, n.id",
     ).use { st ->
         st.bindText(1, hash.lowercase())
         buildList { while (st.step()) add(st.getText(0)) }
     }
 
-    /** RS-112: the lists of each of [hashes] (lists being removed left out), in one query per 500. */
+    /** RS-112: the lists of each of [hashes] (lists being removed left out), in one query per 500; keyed by the hash as stored (always lowercase). */
     fun ofAll(db: SQLiteConnection, hashes: Collection<String>): Map<String, List<String>> {
         val out = HashMap<String, MutableList<String>>()
         hashes.map { it.lowercase() }.distinct().chunked(OF_ALL_CHUNK).forEach { part ->
