@@ -117,6 +117,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `diagnosticParts` | `Set<String>` | `fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS` | Parts ticked in the diagnostic file, by id (JD-9); every part by default. |
 | `diagnosticClean` | `Boolean` | `true` | The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). |
 | `diagnosticGzip` | `Boolean` | `false` | The diagnostic file is saved and shared compressed, .txt.gz (JD-12). |
+| `diagnosticPeriod` | `String` | `"tout"` | Period of the diagnostic file, by id (JD-34, JD-41): « tout », « heure », « jour » or « lancement »; a precise period is not kept. |
+| `diagnosticSplit` | `Long` | `fr.lillite.partage.core.DiagnosticFile.SPLIT_DEFAULT` | The diagnostic file is split in pieces of at most this many bytes (JD-42); 0 = never split. |
 | **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
