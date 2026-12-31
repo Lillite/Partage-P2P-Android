@@ -17,7 +17,7 @@ buildscript {
             classpath("com.squareup.wire:wire-runtime-jvm:7.2.2")
             // Alertes du 30 déc. 2026 : JSON-java (GHSA-3vqj-43w4-2q58, GHSA-4jq9-2xhw-jpx7,
             // GHSA-ghc9-756g-vrcv), tirée en 20160810 par le greffon Gradle de Chaquopy.
-            classpath("org.json:json:20260719")
+            classpath("org.json:json:20261213")
         }
     }
 }
@@ -40,7 +40,7 @@ val versionsMinimales = mapOf(
     "com.squareup.wire:wire-runtime-jvm" to "7.2.2",
     // Alertes du 30 déc. 2026 : JSON-java (greffon Chaquopy) et OpenTelemetry (GHSA-rcgg-9c38-7xpx,
     // GHSA-ccrj-gw8r-854m), tirée en 1.41.0 par l'Analysis API de Kotlin dans Detekt.
-    "org.json:json" to "20260719",
+    "org.json:json" to "20261213",
     "io.opentelemetry:opentelemetry-api" to "1.67.0",
     "io.opentelemetry:opentelemetry-context" to "1.67.0",
 )
