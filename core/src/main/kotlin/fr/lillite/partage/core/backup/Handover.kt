@@ -24,18 +24,23 @@ import javax.crypto.spec.SecretKeySpec
  * phone shows a QR code with its address, a one-time token and a random 256-bit key; the new
  * one reads it and fetches everything. Nothing leaves the local network; every byte is
  * encrypted (AES-256-GCM, 1 MiB chunks, see [sendEncrypted]) with the key of the QR code, which
- * never goes over the network. The offer belongs to the first device that uses it (any other
- * address, or a wrong token, closes it) and ends after [Server.ttlMs], at « /fin », or when closed.
+ * never goes over the network. The offer belongs to the first device that proves it read the code
+ * (any other is refused) and ends [Server.ttlMs] after that device's last sign of life, at « /fin »,
+ * or when closed. What is asked is encrypted too ([HandoverRequest], PN-1); a device with an earlier
+ * version of the app still asks with the token, and is served as before.
  */
 object Handover {
     const val SCHEME = "partagep2p"
     private const val CHUNK = 1 shl 20
 
-    data class Offer(val host: String, val port: Int, val token: String, val key: ByteArray, val mode: String) {
-        /** The link of the QR code: « partagep2p://passage?h=…&p=…&t=…&k=…&m=… ». */
+    /** What this version speaks: 2 = encrypted requests. Written in the link; an earlier version ignores it. */
+    const val VERSION = 2
+
+    data class Offer(val host: String, val port: Int, val token: String, val key: ByteArray, val mode: String, val version: Int = VERSION) {
+        /** The link of the QR code: « partagep2p://passage?h=…&p=…&t=…&k=…&m=…&v=… ». */
         fun link(): String {
             fun e(s: String) = URLEncoder.encode(s, "UTF-8")
-            return "$SCHEME://passage?h=${e(host)}&p=$port&t=${e(token)}&k=${e(b64(key))}&m=${e(mode)}"
+            return "$SCHEME://passage?h=${e(host)}&p=$port&t=${e(token)}&k=${e(b64(key))}&m=${e(mode)}" + if (version > 1) "&v=$version" else ""
         }
 
         companion object {
@@ -45,7 +50,7 @@ object Handover {
                 val host = q["h"]!!
                 // Only a local address: a QR code never sends the phone's data anywhere else.
                 require(isLocal(host)) { Texts.get("handover.notLocal") }
-                Offer(host, q["p"]!!.toInt(), q["t"]!!, unb64(q["k"]!!).also { require(it.size == 32) }, q["m"] ?: "move")
+                Offer(host, q["p"]!!.toInt(), q["t"]!!, unb64(q["k"]!!).also { require(it.size == 32) }, q["m"] ?: "move", q["v"]?.toIntOrNull() ?: 1)
             }.getOrNull()
         }
     }
@@ -130,15 +135,20 @@ object Handover {
 
     /**
      * The old phone's side. [items] and [open] give what is offered; [receive] (sync only) takes
-     * what the other device sends back. A wrong token closes the offer at once (no guessing).
+     * what the other device sends back. A request without the proof that the code was read is refused.
      */
     class Server(
         private val items: () -> List<Item>,
         private val open: (String) -> InputStream?,
         private val receive: ((String, ByteArray) -> Unit)? = null,
         bind: InetAddress? = null,
+        /** Without a sign of life of the other device for that long, the offer ends. */
         val ttlMs: Long = 15 * 60_000L,
-        private val now: () -> Long = System::currentTimeMillis,
+        /** However lively the other device, the offer ends. */
+        private val maxMs: Long = 12 * 3600_000L,
+        // not the clock on the wall, which may be set back
+        private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+        private val checkMs: Long = 1_000,
     ) : AutoCloseable {
         val key = newKey()
         val token = newToken()
@@ -146,9 +156,18 @@ object Handover {
         val port: Int get() = socket.localPort
         private val started = now()
 
+        /** When the device this offer serves last asked for, or took, anything. */
+        @Volatile private var lastSeen = started
+
         @Volatile var served = 0; private set
 
         @Volatile var closed = false; private set
+
+        /** The other device said it has everything. */
+        @Volatile var finished = false; private set
+
+        /** The offer ended by itself: nobody came, or the other device went away. */
+        @Volatile var expired = false; private set
 
         /** Called with each item sent, for the progress on screen. */
         @Volatile var onSent: ((String, Long) -> Unit)? = null
@@ -156,40 +175,109 @@ object Handover {
         /** Called when the other device says it has everything (« /fin »): the offer is closed. */
         @Volatile var onFinished: (() -> Unit)? = null
 
-        /** The one device this offer serves: the first that shows the right token. */
+        /** Called when the offer ends by itself (see [expired]). */
+        @Volatile var onExpired: (() -> Unit)? = null
+
+        /** The one device this offer serves: the first that proves it read the code. */
         @Volatile private var client: InetAddress? = null
 
+        /** Encrypted requests already served: one heard on the way and sent again is refused. */
+        private val seen = HashSet<String>()
+
+        /** Connections being served, cut when the offer ends. */
+        private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
+
         private val thread = Thread({ loop() }, "passage").apply { isDaemon = true; start() }
+        private val watch = Thread({ watch() }, "passage-duree").apply { isDaemon = true; start() }
 
         fun offer(host: String, mode: String) = Offer(host, port, token, key, mode)
 
         private fun loop() {
             while (!closed) {
                 val s = WhileOpen.next("Passage vers un autre téléphone", { closed || socket.isClosed }) { socket.accept() } ?: break
-                if (now() - started > ttlMs) { close(); runCatching { s.close() }; break }
-                Thread { runCatching { s.use { serve(it) } } }.apply { isDaemon = true }.start()
+                active += s
+                if (closed || !welcome(s)) {
+                    end(s)
+                    continue
+                }
+                Thread { try { runCatching { s.use { serve(it) } } } finally { active -= s } }.apply { isDaemon = true }.start()
             }
         }
 
+        /** Once the other device is known, it alone; before that, no address takes every connection for itself. */
+        private fun welcome(s: Socket): Boolean = client?.let { it == s.inetAddress }
+            ?: (active.count { it.inetAddress == s.inetAddress } <= MAX_PER_ADDRESS && active.size <= MAX_CONNECTIONS)
+
+        private fun end(s: Socket) {
+            active -= s
+            runCatching { s.close() }
+        }
+
+        private fun watch() {
+            while (!closed) {
+                val t = now()
+                if (t - lastSeen > ttlMs || t - started > maxMs) {
+                    if (finish()) {
+                        expired = true
+                        onExpired?.invoke()
+                    }
+                    return
+                }
+                Thread.sleep(checkMs)
+            }
+        }
+
+        /** The item asked for (empty: none), or null for a request to refuse. */
+        private fun asked(method: String, route: String, q: Map<String, String>, from: InetAddress): String? {
+            val sealed = q["a"]
+            val name = if (sealed != null) {
+                HandoverRequest.open(key, method, route, sealed)
+            } else {
+                // an earlier version of the app
+                q["n"].orEmpty().takeIf { java.security.MessageDigest.isEqual(q["t"].orEmpty().toByteArray(), token.toByteArray()) }
+            } ?: return null
+            synchronized(this) {
+                if ((client ?: from.also { client = it }) != from) return null
+                if (sealed != null && !seen.add(sealed)) return null
+            }
+            return name
+        }
+
         private fun serve(s: Socket) {
-            s.soTimeout = 60_000
+            s.soTimeout = HEAD_MS
             val inp = BufferedInputStream(s.getInputStream())
+            // a request comes at once: what drips keeps no place
+            val slow = Thread {
+                runCatching {
+                    Thread.sleep(HEAD_MS.toLong())
+                    end(s)
+                }
+            }.apply { isDaemon = true }
+            slow.start()
             val line = readLine(inp)
             val parts = line.split(' ')
             if (parts.size < 3) return
             val (method, path) = parts[0] to parts[1]
             var len = 0L
             while (true) { val h = readLine(inp); if (h.isEmpty()) break; if (h.startsWith("content-length:", true)) len = h.substringAfter(':').trim().toLong() }
+            slow.interrupt()
+            s.soTimeout = BODY_MS
             val q = path.substringAfter('?', "").split('&').filter { it.contains('=') }.associate { val (k, v) = it.split('=', limit = 2); k to URLDecoder.decode(v, "UTF-8") }
-            val out = s.getOutputStream()
-            val from = s.inetAddress
-            val ok = q["t"] == token && synchronized(this) { (client ?: from.also { client = it }) == from }
-            if (!ok) {
+            val route = path.substringBefore('?')
+            val name = asked(method, route, q, s.inetAddress)
+            if (name == null) {
+                val out = s.getOutputStream()
                 out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
-                close() // a wrong token or a second device ends the offer: nothing can be guessed nor shared
                 return
             }
-            val route = path.substringBefore('?')
+            lastSeen = now()
+            // what is taken shows the other device is there: a long file never ends the offer
+            val out = object : java.io.FilterOutputStream(s.getOutputStream()) {
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    out.write(b, off, len)
+                    lastSeen = now()
+                }
+            }
             when {
                 method == "GET" && route == "/liste" -> {
                     val list = items().joinToString("\n") { "${it.size}\t${it.name}" }
@@ -198,7 +286,6 @@ object Handover {
                 }
 
                 method == "GET" && route == "/f" -> {
-                    val name = q["n"] ?: return
                     val all = items()
                     val i = all.indexOfFirst { it.name == name }
                     if (i < 0) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); return }
@@ -209,8 +296,7 @@ object Handover {
                     onSent?.invoke(name, all[i].size)
                 }
 
-                method == "POST" && route == "/envoi" && receive != null -> {
-                    val name = q["n"] ?: return
+                method == "POST" && route == "/envoi" && receive != null && name.isNotEmpty() -> {
                     require(len in 0..BackupArchive.MAX_BYTES)
                     val bo = java.io.ByteArrayOutputStream()
                     receiveEncrypted(key, "envoi:$name", inp, bo, BackupArchive.MAX_BYTES)
@@ -220,8 +306,8 @@ object Handover {
 
                 route == "/fin" -> {
                     out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
-                    close()
-                    onFinished?.invoke()
+                    active -= s // its answer still goes out
+                    if (finish(byPeer = true)) onFinished?.invoke()
                 }
 
                 else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
@@ -232,8 +318,25 @@ object Handover {
             out.write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n".toByteArray())
         }
 
-        override fun close() { closed = true; runCatching { socket.close() } }
+        /** Ends the offer and what it was sending; true for the one call that ended it. */
+        private fun finish(byPeer: Boolean = false): Boolean {
+            synchronized(this) {
+                if (closed) return false
+                finished = byPeer
+                closed = true
+            }
+            runCatching { socket.close() }
+            active.forEach { runCatching { it.close() } }
+            return true
+        }
+
+        override fun close() { finish() }
     }
+
+    private const val MAX_CONNECTIONS = 64
+    private const val MAX_PER_ADDRESS = 8
+    private const val HEAD_MS = 10_000
+    private const val BODY_MS = 60_000
 
     private fun readLine(inp: InputStream): String {
         val sb = StringBuilder()
@@ -248,12 +351,19 @@ object Handover {
 
     /** The new phone's side. */
     class Client(private val offer: Offer, private val timeoutMs: Int = 30_000) {
-        private fun request(method: String, route: String, extra: String = "", body: ((OutputStream) -> Unit)? = null): Pair<Socket, InputStream> {
+        private fun request(method: String, route: String, name: String = "", body: ((OutputStream) -> Unit)? = null): Pair<Socket, InputStream> {
+            val asked = if (offer.version > 1) {
+                "a=" + HandoverRequest.seal(offer.key, method, route, name)
+            } else {
+                // the other device has an earlier version of the app
+                "t=" + URLEncoder.encode(offer.token, "UTF-8") + if (name.isEmpty()) "" else "&n=" + URLEncoder.encode(name, "UTF-8")
+            }
             val s = Socket()
             s.connect(InetSocketAddress(offer.host, offer.port), timeoutMs)
             s.soTimeout = timeoutMs
             val out = s.getOutputStream()
-            out.write("$method $route?t=${URLEncoder.encode(offer.token, "UTF-8")}$extra HTTP/1.1\r\nHost: ${offer.host}\r\nConnection: close\r\n\r\n".toByteArray())
+            val lines = listOf("$method $route?$asked HTTP/1.1", "Host: ${offer.host}", "Connection: close", "", "")
+            out.write(lines.joinToString("\r\n").toByteArray())
             body?.invoke(out)
             out.flush()
             val inp = BufferedInputStream(s.getInputStream())
@@ -274,28 +384,29 @@ object Handover {
 
         /** Fetches [item] into [out] (number [index] in [list]'s order). */
         fun fetch(item: Item, index: Int, out: OutputStream): Long {
-            val (s, inp) = request("GET", "/f", "&n=" + URLEncoder.encode(item.name, "UTF-8"))
+            val (s, inp) = request("GET", "/f", item.name)
             // Never more than announced: the list said how big each item is.
             s.use { return receiveEncrypted(offer.key, "f:$index", inp, out, item.size) }
         }
 
-        fun fetchToFile(item: Item, index: Int, target: File): Long {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.path + ".passage")
-            val n = tmp.outputStream().use { fetch(item, index, it) }
-            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
-            return n
+        /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk. */
+        fun fetchToFile(item: Item, index: Int, target: File): Long = java.io.FileOutputStream(target).use { out ->
+            fetch(item, index, out).also { runCatching { out.fd.sync() } }
         }
 
         /** Sync (CF-90): sends [bytes] back under [name]. */
         fun send(name: String, bytes: ByteArray) {
-            val (s, _) = request("POST", "/envoi", "&n=" + URLEncoder.encode(name, "UTF-8")) { out -> sendEncrypted(offer.key, "envoi:$name", bytes.inputStream(), out) }
+            val (s, _) = request("POST", "/envoi", name) { out -> sendEncrypted(offer.key, "envoi:$name", bytes.inputStream(), out) }
             s.close()
         }
 
         /** Tells the other device that everything arrived: it closes its offer. */
-        fun finish() {
-            runCatching { request("GET", "/fin").first.close() }
+        fun finish(): Boolean = (1..FINISH_TRIES).any { n ->
+            if (n > 1) Thread.sleep(FINISH_PAUSE_MS)
+            runCatching { request("GET", "/fin").first.close() }.isSuccess
         }
     }
+
+    private const val FINISH_TRIES = 10
+    private const val FINISH_PAUSE_MS = 1_000L
 }

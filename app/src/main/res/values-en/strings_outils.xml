@@ -358,7 +358,7 @@
     <string name="auto_ecran_tout_recuperer">Take everything…</string>
     <string name="auto_ecran_ignorer">Ignore</string>
     <string name="auto_ecran_passer_nouveau_telephone">Move to a new phone</string>
-    <string name="auto_ecran_ancien_telephone_montrer">On the old phone: « Show the code ». On the new one, on the same Wi-Fi: read the code with the camera. Everything goes through the home Wi-Fi, encrypted, without an outside server; the code works only once and goes off after 15 minutes.</string>
+    <string name="auto_ecran_ancien_telephone_montrer">On the old phone: « Show the code ». On the new one, on the same Wi-Fi: read the code with the camera. Everything goes through the home Wi-Fi, encrypted, without an outside server; the code works only once and goes off after 15 minutes without activity.</string>
     <string name="auto_ecran_transferts_cours_morceaux">With the transfers in progress (the pieces already received)</string>
     <string name="auto_ecran_montrer_code_ancien">Show the code (old phone)</string>
     <string name="auto_ecran_synchroniser_deux_appareils">Sync two devices</string>

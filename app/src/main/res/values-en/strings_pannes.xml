@@ -2,4 +2,6 @@
 <resources>
     <string name="panne_pas_de_place">Not enough room</string>
     <string name="panne_pas_de_place_texte">“%1$s” is %2$s and %3$s is left. The download starts, then waits for room.</string>
+    <string name="panne_passage_expire">Code closed: 15 minutes without a sign of the other device. Show a new code to start again.</string>
+    <string name="panne_passage_place">Not enough room on this phone: %1$s to receive and %2$s missing. Free some room, then read the code again.</string>
 </resources>

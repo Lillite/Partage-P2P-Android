@@ -1,0 +1,8 @@
+## 2026-12-30
+# Changing phones without losing anything
+- The code shown by the old phone stays valid as long as the new one is receiving: a long transfer is no longer cut after 15 minutes
+- A file received no longer replaces one of the same name already there: both are kept, and the download goes on with its own
+- eMule downloads in progress move to the new phone too
+- The free space is checked before starting, and an interrupted transfer leaves no half received file
+- The old phone starts its downloads again when the transfer does not go through
+- A complete torrent whose files are not on the phone waits for your choice instead of downloading everything again

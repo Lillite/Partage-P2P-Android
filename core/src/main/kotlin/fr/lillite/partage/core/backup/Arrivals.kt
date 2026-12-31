@@ -1,0 +1,156 @@
+package fr.lillite.partage.core.backup
+
+import fr.lillite.partage.core.files.writeTextAtomically
+import fr.lillite.partage.core.i18n.Texts
+import java.io.File
+import java.io.IOException
+
+/**
+ * The files another phone sends (PN-2, PN-12). They wait in a hidden folder beside the downloads
+ * until everything arrived, then take their place: one of this phone with the same name stays, the
+ * one that arrived gets « (1) ». Nothing of a passage that did not end stays on the phone, even
+ * when the app was killed: [marker] keeps what to delete, until [done].
+ */
+class Arrivals(private val marker: File, private val freeBytes: (File) -> Long = File::getUsableSpace) {
+    /** One file received: [waiting] here, wanted at [target] (inside [base]). */
+    private class Arrived(val name: String, val waiting: File, val target: File, val base: File)
+
+    private val arrived = ArrayList<Arrived>()
+    private val folders = LinkedHashMap<File, File>()
+    private val placed = LinkedHashMap<String, File>()
+
+    /** Files of this phone renamed for one received: where they are, and their name. */
+    private val aside = ArrayList<Pair<File, File>>()
+
+    /**
+     * How many bytes are missing for [sizes] (folder → bytes to come), 0 when everything fits with
+     * [MARGIN] left. [storageOf] tells which folders share the same storage.
+     */
+    fun missing(sizes: Map<File, Long>, storageOf: (File) -> Any = { it }): Long =
+        sizes.entries.groupBy { storageOf(it.key) }.values.sumOf { same ->
+            val free = same.minOf { freeBytes(it.key) }
+            (same.sumOf { it.value } + MARGIN - free).coerceAtLeast(0)
+        }
+
+    /** Where to write the file that will go to [target]; [name] is its name in the offer. */
+    fun waiting(name: String, target: File, base: File): File {
+        val dir = folders.getOrPut(base) {
+            File(base, FOLDER + java.util.UUID.randomUUID()).also { d ->
+                note(d)
+                if (!d.mkdirs()) throw IOException(Texts.get("handover.noFolder", d.path))
+            }
+        }
+        return File(dir, arrived.size.toString()).also { arrived += Arrived(name, it, target, base) }
+    }
+
+    /**
+     * Everything arrived: each file takes its place. Returns where each went, by its name in the
+     * offer. A failure takes back those already placed: nothing half done. A file whose name cannot
+     * change ([keepsItsName]) keeps it: the one of this phone is renamed instead.
+     */
+    fun settle(unfinishedSuffix: String = "", keepsItsName: (File) -> Boolean = { false }): Map<String, File> {
+        try {
+            arrived.forEach { place(it, unfinishedSuffix, keepsItsName(it.target)) }
+        } catch (e: IOException) {
+            undo()
+            throw e
+        }
+        return placed
+    }
+
+    /** Takes back what [settle] did: the files received go, those of this phone have their names again. */
+    fun undo() {
+        placed.values.forEach { it.delete() }
+        // no longer to delete: a file of this phone may take its name back
+        done()
+        aside.forEach { (here, name) -> here.renameTo(name) }
+    }
+
+    private fun place(a: Arrived, unfinishedSuffix: String, fixed: Boolean) {
+        a.target.parentFile?.mkdirs()
+        checkInside(a.target, a.base)
+        val to = if (fixed) a.target else claim(a.target, unfinishedSuffix).also { placed[a.name] = it }
+        // checked on the name really used too, once it exists
+        checkInside(to, a.base)
+        if (fixed) {
+            if (to.exists()) {
+                val other = freeName(to)
+                move(to, other)
+                aside += other to to
+            }
+            note(to)
+        }
+        move(a.waiting, to)
+        placed[a.name] = to
+    }
+
+    private fun checkInside(f: File, base: File) {
+        if (!f.canonicalPath.startsWith(base.canonicalPath + File.separator)) throw IOException(Texts.get("handover.outside", f.path))
+    }
+
+    private fun move(from: File, to: File) {
+        if (!from.renameTo(to)) throw IOException(Texts.get("files.renameFailed", from, to))
+    }
+
+    /** A free name taken at once, by an empty file: a download of this phone may be running beside. */
+    private fun claim(target: File, unfinishedSuffix: String): File {
+        while (true) {
+            val to = freeName(target, unfinishedSuffix)
+            note(to)
+            if (to.createNewFile()) return to
+            // taken in between: that file is not ours
+            marker.writeTextAtomically(marker.readLines().dropLast(1).joinToString("") { it + "\n" })
+        }
+    }
+
+    /** Known before it exists: a kill never leaves it forgotten. */
+    private fun note(f: File) {
+        marker.parentFile?.mkdirs()
+        marker.appendText(f.absolutePath + "\n")
+    }
+
+    /** The files placed belong to the downloads of this phone from now on. */
+    fun done() {
+        if (marker.isFile) marker.writeTextAtomically(folders.values.joinToString("") { it.absolutePath + "\n" })
+    }
+
+    /** Deletes what still waits. */
+    fun clear() = clean(marker)
+
+    companion object {
+        const val FOLDER = ".passage-"
+
+        /** Room always left on the phone. */
+        const val MARGIN = 256L * 1024 * 1024
+
+        /** Deletes what a passage left behind, here or before the app was killed. */
+        @Synchronized fun clean(marker: File) {
+            if (!marker.isFile) return
+            // what could not be deleted yet, a card taken out: later. The rest is forgotten: another file may take its name
+            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filter { it.parentFile?.exists() != true || !delete(it) }
+            if (left.isEmpty()) marker.delete() else marker.writeTextAtomically(left.joinToString("") { it.absolutePath + "\n" })
+        }
+
+        /** True when nothing is left to do for [f]; a folder not made by [waiting] is never touched. */
+        private fun delete(f: File): Boolean = when {
+            !f.exists() -> true
+            !f.isDirectory -> f.delete()
+            else -> !f.name.startsWith(FOLDER) || f.deleteRecursively()
+        }
+
+        /**
+         * [target], or « name (1).ext » when a file has that name. A file still marked unfinished by
+         * [unfinishedSuffix] loses that mark once complete: its name without it must be free too.
+         * [taken] tells other names already promised.
+         */
+        fun freeName(target: File, unfinishedSuffix: String = "", taken: (File) -> Boolean = { false }): File {
+            val mark = if (unfinishedSuffix.isNotEmpty() && target.name.endsWith(unfinishedSuffix)) unfinishedSuffix else ""
+            val whole = target.name.removeSuffix(mark)
+            val dot = whole.lastIndexOf('.').takeIf { it > 0 } ?: whole.length
+            return generateSequence(0) { it + 1 }
+                .map { n -> if (n == 0) whole else whole.substring(0, dot) + " ($n)" + whole.substring(dot) }
+                .map { name -> File(target.parentFile, name + mark) to File(target.parentFile, name) }
+                .first { (a, b) -> !a.exists() && !b.exists() && !taken(a) }.first
+        }
+    }
+}

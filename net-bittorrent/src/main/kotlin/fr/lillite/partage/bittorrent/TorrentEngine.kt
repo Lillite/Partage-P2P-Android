@@ -580,6 +580,7 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
+                    if (h.isValid && onlyChecked.remove(idOf(h))) stopNow(h, idOf(h), "Fichiers revérifiés à la demande")
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].rebuilt) rebuiltChecked(h, idOf(h))
                     // LF-16: a cross-seed candidate waits for this check to be judged
                     if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
@@ -3341,6 +3342,7 @@ class TorrentEngine(
     /** Starts now, outside the queue's limits. */
     fun forceStart(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
             if (startLater(id, AwayPause.FORCED)) return
             withHandle(id) {
@@ -3372,6 +3374,7 @@ class TorrentEngine(
     private fun clearError(id: String, h: TorrentHandle): Boolean {
         if (anonymous.isAnonymous(id) && isPrivate(h)) return false
         rebuiltNotes.remove(id)
+        withoutFiles.remove(id)
         torrentErrors.remove(id)
         if (errors.remove(id) != null) h.swig().clear_error()
         return true
@@ -3395,7 +3398,12 @@ class TorrentEngine(
     private fun checkAgain(id: String, h: TorrentHandle) {
         // one made again after a damage waits for the user, who may only want it checked
         val stopped = errors.containsKey(id) && id !in rebuiltNotes
-        if (clearError(id, h) && stopped) resume(id)
+        // its files put back by the user are looked for, nothing is downloaded: libtorrent only checks one that runs
+        val look = id in withoutFiles
+        if (clearError(id, h) && (stopped || look)) {
+            resume(id)
+            if (look) onlyChecked += id
+        }
         h.swig().force_recheck()
     }
 
@@ -3600,6 +3608,7 @@ class TorrentEngine(
     // Actions on one torrent hold sessionLock: a call racing with stop() would touch freed native memory.
     override fun pause(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             backAgain -= id
             meta.update(id) { it.copy(paused = true, awayPause = AwayPause.NONE) }
             if (pauseAway(id, true)) return
@@ -3613,6 +3622,7 @@ class TorrentEngine(
 
     override fun resume(id: String) {
         synchronized(sessionLock) {
+            onlyChecked -= id
             if (meta[id].paused) meta.update(id) { it.copy(paused = false) }
             if (startLater(id, AwayPause.QUEUED)) return
             handle(id)?.takeIf { clearError(id, it) }?.let {
@@ -3727,7 +3737,7 @@ class TorrentEngine(
         flushState.remove(id)
         savedTorrents.remove("$id.resume")
         torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
-        torrentErrors.remove(id); forced.remove(id); savedDone.remove(id); rebuiltNotes.remove(id); backAgain.remove(id)
+        torrentErrors.remove(id); forced.remove(id); savedDone.remove(id); rebuiltNotes.remove(id); withoutFiles.remove(id); onlyChecked.remove(id); backAgain.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
         if (heldForSpace.remove(id)) saveHeld()
@@ -4956,7 +4966,7 @@ class TorrentEngine(
         meta.update(id) { it.copy(rebuilt = false) }
     }
 
-    /** Torrents whose line tells of [rebuiltChecked], until the user starts them again. */
+    /** Torrents whose line tells of [rebuiltChecked] or [holdWithoutFiles], until the user starts them again. */
     private val rebuiltNotes = ConcurrentHashMap.newKeySet<String>()
 
     // ---- Room left ----
@@ -5825,6 +5835,7 @@ class TorrentEngine(
         holdAgain(atp)
         dropTemporary(idsOf(atp))
         runAsBefore(id, atp)
+        holdWithoutFiles(id, atp)
         val held = safe && !atp.flags.and_(TorrentFlags.PAUSED).non_zero()
         if (held) atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
         resumeWriter.known(id, atp.total_downloaded)
@@ -5833,6 +5844,28 @@ class TorrentEngine(
         session.swig().async_add_torrent(atp)
         return held
     }
+
+    /**
+     * PN-17: a complete torrent whose files are gone (a new phone, files deleted) waits for the user:
+     * started, it would download everything again by itself.
+     */
+    private fun holdWithoutFiles(id: String, atp: add_torrent_params) {
+        if (runCatching { !MovedTorrents.wanted(atp) || !MovedTorrents.complete(atp) || MovedTorrents.anyFile(atp) }.getOrDefault(true)) return
+        Journal.w(TAG, "Fichiers absents pour $id, déjà terminé : en pause")
+        atp.flags = atp.flags.or_(TorrentFlags.PAUSED).and_(TorrentFlags.AUTO_MANAGED.inv())
+        errors[id] = Texts.get("bt.files.gone")
+        rebuiltNotes += id
+        withoutFiles += id
+    }
+
+    /** Torrents [holdWithoutFiles] stopped, until they are started or checked. */
+    private val withoutFiles = ConcurrentHashMap.newKeySet<String>()
+
+    /** Checked at the user's request, then stopped again whatever was found. */
+    private val onlyChecked = ConcurrentHashMap.newKeySet<String>()
+
+    /** Files of the torrents in progress, from their resume data: the engine is stopped (moving to another phone). */
+    fun savedUnfinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.unfinished(resumeDir)
 
     /** What [meta] knows of a stop goes before the resume data: a kill, or a full storage, may have kept the last of it from being written. */
     private fun runAsBefore(id: String, atp: add_torrent_params) {
