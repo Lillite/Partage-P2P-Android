@@ -16,8 +16,4 @@ jobs:
         with:
           persist-credentials: false
       - name: eD2k, Kad, I2P, trackers
-        run: python3 -I .github/sonde-temp/sonde.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Tribler
-        run: |
-          python3 -m venv /tmp/v8 && /tmp/v8/bin/pip install -q pyipv8
-          /tmp/v8/bin/python .github/sonde-temp/tribler_sonde.py | tee -a "$GITHUB_STEP_SUMMARY"
+        run: SONDE2=1 python3 -I .github/sonde-temp/sonde.py | tee -a "$GITHUB_STEP_SUMMARY"

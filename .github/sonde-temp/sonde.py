@@ -174,8 +174,60 @@ def trackers():
     return out
 
 
+def met_servers(b):
+    n = struct.unpack("<I", b[1:5])[0]; p = 5; out = []
+    for _ in range(n):
+        ip = ".".join(str(x) for x in b[p:p + 4]); port = struct.unpack("<H", b[p + 4:p + 6])[0]
+        tc = struct.unpack("<I", b[p + 6:p + 10])[0]; p += 10; name = ""
+        for _ in range(tc):
+            ty = b[p]; p += 1
+            if ty & 0x80:
+                ty &= 0x7F; tn = b[p]; p += 1
+            else:
+                nl = struct.unpack("<H", b[p:p + 2])[0]; tn = b[p + 2]; p += 2 + nl
+            if ty == 2:
+                ln = struct.unpack("<H", b[p:p + 2])[0]; v = b[p + 2:p + 2 + ln]; p += 2 + ln
+                if tn == 1:
+                    name = v.decode("utf-8", "replace")
+            elif ty in (3, 4): p += 4
+            elif ty == 8: p += 2
+            elif ty == 9: p += 1
+            elif 0x11 <= ty <= 0x20: p += ty - 0x10
+            elif ty == 0x0B: p += 8
+            elif ty in (1, 7): p += 16
+            else: raise ValueError("tag %x" % ty)
+        out.append((f"{ip}:{port}", name))
+    return out
+
+
+def list_contents():
+    out = ["## Contenu des listes nouvelles (statut UDP de chaque serveur)", ""]
+    for u in ["https://ed2k.sharing-devils.to/server.met", "http://peerates.net/servers.met"]:
+        try:
+            _, _, b = get(u)
+            ss = met_servers(b)
+            pk = []
+            for x, _ in ss:
+                h, p = x.split(":")
+                pk.append(((h, int(p) + 4), b"\xe3\x96" + struct.pack("<I", 0x55AA0000 | random.randint(0, 0xFFFF))))
+            got = udp_many(pk, wait=6, rounds=3)
+            out += [f"### {u}", "", "| Serveur | Nom | Répond | Utilisateurs |", "| --- | --- | --- | --- |"]
+            for (x, nm), (a, _) in zip(ss, pk):
+                r = got.get(a)
+                ok = r and len(r) >= 14 and r[1] == 0x97
+                out.append(f"| {x} | {nm} | {'oui' if ok else 'non'} | {struct.unpack('<I', r[6:10])[0] if ok else ''} |")
+            out.append("")
+        except Exception as e:  # noqa: BLE001
+            out.append(f"{u} : échec {e}")
+    extra = ["85.239.33.123:4232", "91.208.162.55:4232"]
+    pk = [((x.split(":")[0], int(x.split(":")[1]) + 4), b"\xe3\x96" + struct.pack("<I", 0x55AA1234)) for x in extra]
+    got = udp_many(pk, wait=6, rounds=3)
+    out.append("Serveurs du server.met d'eMule Qt : " + ", ".join(f"{x} {'oui' if a in got else 'non'}" for x, (a, _) in zip(extra, pk)))
+    return out
+
+
 if __name__ == "__main__":
-    for part in (ed2k_servers, lists, kad, reseeds, trackers):
+    for part in (list_contents,) if os.environ.get("SONDE2") else (ed2k_servers, lists, kad, reseeds, trackers):
         try:
             print("\n".join(part()) + "\n")
         except Exception as e:  # noqa: BLE001
