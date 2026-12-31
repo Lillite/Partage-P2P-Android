@@ -95,6 +95,9 @@ class TousLesReseauxTest {
             assertEquals(!pexAvant, app.prefs.settings.value.bt!!.pex)
 
             // TM-11: the switch of the port opened without the box, in both themes
+            list.performScrollToNode(hasText("Commun à tous les réseaux"))
+            compose.onAllNodesWithText("Commun à tous les réseaux").onFirst().performClick()
+            compose.waitForIdle()
             list.performScrollToNode(hasText("Ouvrir le port sans la box"))
             capturer("tous-les-reseaux-port-sans-box-sombre")
             app.prefs.update { it.copy(theme = "light") }
