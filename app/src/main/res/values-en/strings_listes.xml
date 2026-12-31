@@ -3,21 +3,30 @@
 <resources>
     <string name="listes_titre">Imported lists</string>
     <string name="listes_aucune">No list imported yet. The « Import a file » button below adds one.</string>
-    <string name="listes_ligne">%1$s torrents · %2$s with a badge · last import on %3$s</string>
     <string name="listes_retirer">Remove</string>
     <string name="listes_retirer_titre">Remove the list « %1$s »?</string>
     <string name="listes_retirer_texte">Its torrents leave the index, except those another list or the DHT gave too. Your downloads do not change.</string>
     <string name="listes_annuler">Cancel</string>
     <string name="listes_retrait_cours">Removing the list « %1$s »…</string>
-    <string name="listes_retire">List « %1$s » removed: %2$d torrents taken out of the index.</string>
     <string name="listes_place_titre">Room an import leaves free</string>
     <string name="listes_place_go">At least %1$d GB free</string>
     <string name="listes_place_pourcent">Or at least %1$d %% of the storage</string>
     <string name="listes_place_aide">The bigger of the two wins. An import stops cleanly before going lower, and resumes later at its line.</string>
     <string name="listes_historique">Import history</string>
     <string name="listes_historique_vide">No list imported yet.</string>
-    <string name="listes_historique_ajoutes">%1$s torrents added</string>
     <string name="listes_historique_place">stopped for lack of room</string>
     <string name="listes_historique_repris">resumed at line %1$s</string>
     <string name="listes_historique_erreur">Failed: %1$s</string>
+    <plurals name="listes_ligne">
+        <item quantity="one">%1$s torrent · %2$s with a badge · last import on %3$s</item>
+        <item quantity="other">%1$s torrents · %2$s with a badge · last import on %3$s</item>
+    </plurals>
+    <plurals name="listes_retire">
+        <item quantity="one">List « %1$s » removed: %2$d torrent taken out of the index.</item>
+        <item quantity="other">List « %1$s » removed: %2$d torrents taken out of the index.</item>
+    </plurals>
+    <plurals name="listes_historique_ajoutes">
+        <item quantity="one">%1$s torrent added</item>
+        <item quantity="other">%1$s torrents added</item>
+    </plurals>
 </resources>

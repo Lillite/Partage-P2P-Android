@@ -5129,16 +5129,17 @@ class TorrentEngine(
     /** RS-111: the imports of lists, newest first, with what each did or why it failed. */
     fun importHistory(): List<fr.lillite.partage.core.index.ImportHistory.Entry> = importHistory.read()
 
-    /** RS-111: an import of the list [origin] (none for the app's own backup), told in the history whether it ends or fails. */
-    private inline fun recorded(origin: String?, failureTold: Boolean = true, block: () -> Int): Int {
+    /**
+     * RS-111: a failed import of the list [origin], told in the history by the caller, which also
+     * sees the failures before the engine reads anything (no room to copy, network refused…).
+     */
+    fun recordImportFailure(origin: String, at: Long, error: String) =
+        importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, error = error))
+
+    /** RS-111: an import of the list [origin] (none for the app's own backup) that ends, told in the history ([recordImportFailure] for one that fails). */
+    private inline fun recorded(origin: String?, block: () -> Int): Int {
         val at = System.currentTimeMillis()
-        val added = try {
-            block()
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            // a cancel is not a failure; a base read in place that fails is copied next by the caller
-            if (origin != null && failureTold && e !is kotlin.coroutines.cancellation.CancellationException) importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, error = e.message ?: e.javaClass.simpleName))
-            throw e
-        }
+        val added = block()
         val r = lastImport
         if (origin != null && r != null) {
             importHistory.add(
@@ -5164,7 +5165,7 @@ class TorrentEngine(
         pause: ImportPause = ImportPause.NEVER,
     ): Int {
         val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress, pause)
-        return recorded(origin, failureTold = false) {
+        return recorded(origin) {
             val added = pass.base(base) ?: 0
             lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
             added

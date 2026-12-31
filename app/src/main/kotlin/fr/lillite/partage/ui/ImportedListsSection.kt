@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -48,9 +49,13 @@ internal fun ImportedListsSection(vm: MainViewModel, running: String?) {
     var lists by remember { mutableStateOf<List<ListOrigin>?>(null) }
     var history by remember { mutableStateOf<List<ImportHistory.Entry>>(emptyList()) }
     var removing by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(running) {
-        lists = vm.importedLists()
-        history = vm.importHistory()
+    // read when the page opens and again once an import or a removal ends (never at each progress: the index is busy)
+    val idle = running == null
+    LaunchedEffect(idle) {
+        if (idle) {
+            lists = vm.importedLists()
+            history = vm.importHistory()
+        }
     }
     Text(stringResource(R.string.listes_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     val l = lists
@@ -65,7 +70,7 @@ internal fun ImportedListsSection(vm: MainViewModel, running: String?) {
             title = { Text(stringResource(R.string.listes_retirer_titre, name)) },
             text = { Text(stringResource(R.string.listes_retirer_texte)) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = idle, onClick = {
                     removing = null
                     vm.removeList(name)
                 }) { Text(stringResource(R.string.listes_retirer)) }
@@ -86,7 +91,7 @@ private fun ListRow(o: ListOrigin, enabled: Boolean, onRemove: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(o.name, style = MaterialTheme.typography.bodyMedium)
             Text(
-                stringResource(R.string.listes_ligne, Format.count(o.torrents.toLong()), Format.count(o.suspect.toLong()), day(o.last)),
+                pluralStringResource(R.plurals.listes_ligne, o.torrents, Format.count(o.torrents.toLong()), Format.count(o.suspect.toLong()), day(o.last)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -107,7 +112,7 @@ private fun RoomSettings(vm: MainViewModel) {
     Text(stringResource(R.string.listes_place_go, gb.roundToInt()), style = MaterialTheme.typography.bodySmall)
     Slider(
         gb, { gb = it }, Modifier.testTag("listes-place-go"),
-        valueRange = 0f..IMPORT_MIN_FREE_GB_MAX.toFloat(), steps = IMPORT_MIN_FREE_GB_MAX - 1,
+        valueRange = 1f..IMPORT_MIN_FREE_GB_MAX.toFloat(), steps = IMPORT_MIN_FREE_GB_MAX - 2,
         onValueChangeFinished = { vm.setImportRoom(gb.roundToInt(), pct.roundToInt()) },
     )
     Text(stringResource(R.string.listes_place_pourcent, pct.roundToInt()), style = MaterialTheme.typography.bodySmall)
@@ -123,7 +128,7 @@ private fun RoomSettings(vm: MainViewModel) {
 @Composable
 private fun HistoryRow(e: ImportHistory.Entry) {
     val what = e.error?.let { stringResource(R.string.listes_historique_erreur, it) }
-        ?: stringResource(R.string.listes_historique_ajoutes, Format.count(e.added.toLong())) +
+        ?: pluralStringResource(R.plurals.listes_historique_ajoutes, e.added, Format.count(e.added.toLong())) +
         (if (e.stoppedForSpace) " · " + stringResource(R.string.listes_historique_place) else "") +
         (if (e.resumedAt > 0) " · " + stringResource(R.string.listes_historique_repris, Format.count(e.resumedAt)) else "")
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {

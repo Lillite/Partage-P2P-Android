@@ -32,7 +32,10 @@ class ImportHistory(private val file: File) {
             val kept = read().take(MAX - 1).reversed() + e
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(kept.joinToString("") { json.encodeToString(Entry.serializer(), it.copy(error = it.error?.take(ERROR_MAX))) + "\n" })
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(kept.joinToString("") { json.encodeToString(Entry.serializer(), it.copy(error = it.error?.take(ERROR_MAX))) + "\n" }.toByteArray())
+                out.fd.sync()
+            }
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
