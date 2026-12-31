@@ -83,6 +83,42 @@ class StreamTest {
         }
     }
 
+    /** Listing a torrent's files for the player downloads none of those left out; opening one downloads that one only. */
+    @Test fun filesLeftOutStayOutUntilThePlayerOpensThem() = runBlocking {
+        val root = Files.createTempDirectory("fluxdecoches").toFile()
+        val seedDl = File(root, "seed/dl").apply { mkdirs() }
+        val season = File(seedDl, "saison").apply { mkdirs() }
+        val episodes = (1..3).map { Random(it).nextBytes(1 shl 20) }
+        episodes.forEachIndexed { i, bytes -> File(season, "e${i + 1}.mkv").writeBytes(bytes) }
+        val torrent = TorrentBuilder().path(season).pieceSize(64 * 1024).generate().entry().bencode()
+        val opts = { p: Int -> BtSettings(listenPort = p, dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false) }
+        val seeder = TorrentEngine(File(root, "seed/data"), seedDl, opts(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), File(root, "leech/dl"), opts(leechPort))
+        try {
+            seeder.start()
+            leecher.start()
+            val id = seeder.addTorrentBytes(torrent)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            leecher.addTorrentBytesEx(torrent, AddOptions(startPaused = true))
+            val chosen = listOf(FilePriority.NORMAL, FilePriority.SKIP, FilePriority.SKIP)
+            leecher.setFilePriorities(id, chosen)
+            waitFor(10) { leecher.filePriorities(id) == chosen }
+
+            // what the player asks for when it opens the torrent: an address and the parts already there
+            val urls = (0..2).map { i -> leecher.streamUrl(id, i)!!.also { leecher.fileAvailability(id, i)!! } }
+            Thread.sleep(1_000) // the engine applies a priority a moment later
+            assertEquals(chosen, leecher.filePriorities(id))
+
+            // the second episode is really played: it comes, and the third still stays out
+            leecher.connectPeer(id, "127.0.0.1", TestPorts.listening(seeder))
+            assertArrayEquals(episodes[1], URI(urls[1]).toURL().readBytes())
+            assertEquals(listOf(FilePriority.NORMAL, FilePriority.NORMAL, FilePriority.SKIP), leecher.filePriorities(id))
+        } finally {
+            seeder.close()
+            leecher.close()
+        }
+    }
+
     private fun waitFor(seconds: Int, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) {

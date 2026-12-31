@@ -1186,15 +1186,23 @@ class TorrentEngine(
 
     // ---- Streaming ----
 
+    /** Where file [index] lies, its priority left as it is. */
+    private fun layout(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
+        val h = handle(id) ?: return null
+        val ti = h.torrentFile() ?: return null
+        val fs = ti.files()
+        if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
+        namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+    }
+
     /** Engine side of the stream server: file layout, pieces we have, urgent pieces. */
     val streamSource = object : StreamSource {
         override fun file(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
+            val f = layout(id, index) ?: return null
             val h = handle(id) ?: return null
-            val ti = h.torrentFile() ?: return null
-            val fs = ti.files()
-            if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
+            // a file left out is downloaded once a player really opens it
             if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
-            namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+            f
         }
 
         /**
@@ -1241,7 +1249,7 @@ class TorrentEngine(
 
     /** Address a video player can open to play file [index] while it downloads. */
     fun streamUrl(id: String, index: Int): String? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         val srv = streamServer ?: synchronized(this) { streamServer ?: StreamServer(streamSource).also { streamServer = it } }
         return srv.url(id, index, f.name)
     }
@@ -1251,7 +1259,7 @@ class TorrentEngine(
      * progress bar of the built-in player; null when the torrent or the file is unknown.
      */
     fun fileAvailability(id: String, index: Int, buckets: Int = 200): BooleanArray? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
     }
 

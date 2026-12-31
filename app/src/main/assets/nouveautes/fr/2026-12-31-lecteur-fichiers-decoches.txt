@@ -1,0 +1,3 @@
+## 2026-12-31
+# Lecteur : les fichiers décochés le restent
+- Ouvrir un fichier d'un torrent dans le lecteur ne relance plus les autres fichiers que vous aviez décochés ; un fichier décoché n'est téléchargé que si vous l'ouvrez
