@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
@@ -38,7 +39,10 @@ import fr.lillite.partage.i18n.appText
 
 /** eMule's IRC window: server messages, channels, private chats; ed2k links open the add dialog. */
 @Composable
-fun EmuleIrcTab(vm: MainViewModel) {
+fun EmuleIrcTab(vm: MainViewModel) = fr.lillite.partage.security.MessagesPane { IrcChats(vm) } // CF-78
+
+@Composable
+private fun IrcChats(vm: MainViewModel) {
     val st by vm.ircState.collectAsState()
     var current by rememberSaveable { mutableStateOf(IrcClient.SERVER) }
     var input by rememberSaveable { mutableStateOf("") }
@@ -47,7 +51,7 @@ fun EmuleIrcTab(vm: MainViewModel) {
     val chat = st.chats.firstOrNull { it.name.equals(current, true) } ?: st.chats.firstOrNull()
     LaunchedEffect(chat?.name, chat?.lines?.size) { chat?.let { vm.ircRead(it.name) } }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().testTag("irc-emule")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {

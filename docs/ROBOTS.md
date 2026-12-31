@@ -299,8 +299,9 @@ robot pour « débloquer » ne fait qu'ajouter des jobs à la file ; il suffit d
 ### Test figé : piles et blocage connu de libtorrent
 
 Les tests unitaires de `build.yml` et `qualite.yml` passent par `.github/scripts/veille-tests.sh`.
-Passé 60 min (45 min pour la couverture), puis toutes les 10 min, il écrit dans le journal les
-piles Java (`jstack`) et natives (`gdb`) de chaque processus de test. Les piles natives sont
+Passé 85 min, puis toutes les 10 min, il écrit dans le journal les piles Java (`jstack`) et
+natives (`gdb`) de chaque processus de test. Ce relevé fige les tests une dizaine de secondes :
+son délai doit rester au-dessus de la durée normale (62 à 68 min), à relever si elle augmente. Les piles natives sont
 lisibles (fonctions et lignes de libtorrent) grâce aux symboles de l'artefact
 `symboles-linux-x86_64` du moteur natif, retrouvés par leur identifiant de construction.
 

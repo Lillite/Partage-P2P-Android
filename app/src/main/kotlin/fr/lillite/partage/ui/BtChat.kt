@@ -79,7 +79,11 @@ fun BtChatTab(vm: MainViewModel, id: String) {
  * network. [onNetwork], when given, shows the « Anonyme (I2P) » switch and is called with the other key.
  */
 @Composable
-fun ChatRoomPane(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)? = null) {
+fun ChatRoomPane(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)? = null) =
+    fr.lillite.partage.security.MessagesPane { RoomMessages(vm, room, onNetwork) } // CF-78
+
+@Composable
+private fun RoomMessages(vm: MainViewModel, room: String, onNetwork: ((String) -> Unit)?) {
     val anonymous = VuzeI2pChat.isAnonymous(room)
     val name = VuzeI2pChat.nameOf(room)
     val engines = vm.engines
