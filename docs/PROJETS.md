@@ -139,7 +139,7 @@ comparé au `build.gradle.kts` racine par `verifier-versions-forcees.py` (robot 
 | Apache HttpClient | org.apache.httpcomponents:httpclient | [github.com/apache/httpcomponents-client](https://github.com/apache/httpcomponents-client) | 4.5.14 | Apache-2.0 |
 | Apache FreeMarker | org.freemarker:freemarker | [github.com/apache/freemarker](https://github.com/apache/freemarker) | 2.3.35 | Apache-2.0 |
 | Wire | com.squareup.wire:wire-runtime, wire-runtime-jvm | [github.com/square/wire](https://github.com/square/wire) | 7.2.2 | Apache-2.0 |
-| JSON-java | org.json:json | [github.com/stleary/JSON-java](https://github.com/stleary/JSON-java) | 20260719 | domaine public |
+| JSON-java | org.json:json | [github.com/stleary/JSON-java](https://github.com/stleary/JSON-java) | 20261213 | domaine public |
 | OpenTelemetry Java | io.opentelemetry:opentelemetry-api, opentelemetry-context | [github.com/open-telemetry/opentelemetry-java](https://github.com/open-telemetry/opentelemetry-java) | 1.67.0 | Apache-2.0 |
 
 LZ4 Java (`org.lz4:lz4-java`, tirée par Detekt) n'est plus maintenue et n'a pas de correctif : elle
