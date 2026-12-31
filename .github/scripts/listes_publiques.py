@@ -4,7 +4,7 @@
 Lit core/src/main/resources/fr/lillite/partage/core/index/listes-publiques.json. Une liste lue
 en direct ou un fichier .torrent doit répondre (HEAD, puis GET d'un seul octet si le serveur
 refuse HEAD) avec un code inférieur à 400. Un magnet doit porter une empreinte, et sa page
-d'origine, s'il en a une, doit répondre aussi. Écrit le rapport en Markdown sur la sortie et,
+d'origine, s'il en a une, doit répondre aussi. Avec --hors-ligne (sur une PR), seule la forme est lue. Écrit le rapport en Markdown sur la sortie et,
 avec --problemes FICHIER, la liste des adresses mortes (vide si tout répond) : le robot ouvre
 alors un ticket. Code de sortie 0 dans tous les cas : une adresse morte n'est pas une panne du
 robot, le ticket la dit.
@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -23,20 +24,30 @@ MAGNET = re.compile(r"xt=urn:btih:([0-9A-Fa-f]{40}|[A-Za-z2-7]{32})(&|$)")
 AGENT = "PartageP2P-listes/1.0"
 
 
-def repond(url, delai=30):
-    """(vrai si l'adresse répond, détail lisible)."""
+def repond(url, delai=30, essais=3, pause=10):
+    """(vrai si l'adresse répond, détail lisible), après [essais] essais espacés si la réponse est passagère."""
+    for n in range(essais):
+        ok, detail, passager = repond_une_fois(url, delai)
+        if ok or not passager or n == essais - 1:
+            return ok, detail
+        time.sleep(pause * (n + 1))
+    return False, "aucune réponse"
+
+
+def repond_une_fois(url, delai):
+    """(répond, détail, passager) : un 429, un 5xx ou une coupure sont passagers, un 404 non."""
     for methode, entetes in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"})):
         req = urllib.request.Request(url, method=methode, headers={"User-Agent": AGENT, **entetes})
         try:
             with urllib.request.urlopen(req, timeout=delai) as r:
-                return True, f"{methode} {r.status}"
+                return True, f"{methode} {r.status}", False
         except urllib.error.HTTPError as e:
             if methode == "HEAD" and e.code in (403, 405, 501):
                 continue
-            return False, f"{methode} {e.code}"
+            return False, f"{methode} {e.code}", e.code == 429 or e.code >= 500
         except (urllib.error.URLError, OSError) as e:
-            return False, f"{methode} injoignable ({getattr(e, 'reason', e)})"
-    return False, "aucune réponse"
+            return False, f"{methode} injoignable ({getattr(e, 'reason', e)})", True
+    return False, "aucune réponse", True
 
 
 def verifier(catalogue, sonde=repond):
@@ -45,14 +56,15 @@ def verifier(catalogue, sonde=repond):
     for e in catalogue.get("lists", []):
         nom, url, facon = e.get("name", e.get("id", "?")), e.get("url", ""), e.get("get", "")
         if facon == "magnet":
+            # un magnet ne s'essaie pas sans client BitTorrent : sa forme, puis sa page d'origine
             ok, detail = (True, "empreinte présente") if MAGNET.search(url) else (False, "magnet sans empreinte")
-            if ok and e.get("page"):
-                ok, detail = sonde(e["page"])
-                detail = "page : " + detail
         elif facon in ("http", "torrent"):
             ok, detail = sonde(url)
         else:
             ok, detail = False, f"façon de télécharger inconnue « {facon} »"
+        if ok and e.get("page"):
+            ok, page = sonde(e["page"])
+            detail += " ; page : " + page
         lignes.append(f"| {nom} | {e.get('section', '?')} | {'oui' if ok else 'NON'} | {detail} |")
         if not ok:
             problemes.append(f"- {nom} ({e.get('id')}) : {detail} — {e.get('page') or url}")
@@ -63,10 +75,14 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--catalogue", default=CATALOGUE)
     p.add_argument("--problemes")
+    p.add_argument("--hors-ligne", action="store_true", help="forme du catalogue seulement, aucune adresse essayée")
     a = p.parse_args(argv)
     with open(a.catalogue, encoding="utf-8") as f:
         catalogue = json.load(f)
-    lignes, problemes = verifier(catalogue)
+    lignes, problemes = verifier(catalogue, (lambda u: (True, "non essayée")) if a.hors_ligne else repond)
+    if a.hors_ligne and problemes:
+        print("\n".join(problemes), file=sys.stderr)
+        return 1
     print("| Liste | Section | Répond | Détail |\n|---|---|---|---|")
     print("\n".join(lignes))
     if a.problemes:

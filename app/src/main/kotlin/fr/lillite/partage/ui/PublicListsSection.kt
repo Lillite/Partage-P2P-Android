@@ -27,8 +27,8 @@ import fr.lillite.partage.core.index.ListCatalog
  * their own heading, as the maintainer chose (30 Dec. 2026).
  */
 @Composable
-internal fun PublicListsSection(vm: MainViewModel, running: String?) {
-    val c = vm.publicLists
+internal fun PublicListsSection(vm: MainViewModel, running: String?, skip: Set<String> = emptySet()) {
+    val c = vm.publicLists.let { all -> all.copy(lists = all.lists.filter { it.id !in skip }) }
     Text(stringResource(R.string.listes_publiques_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.listes_publiques_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     c.public.forEach { PublicList(vm, it, running) }
@@ -44,9 +44,10 @@ private fun PublicList(vm: MainViewModel, e: ListCatalog.Entry, running: String?
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("liste-publique-${e.id}"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(e.name, style = MaterialTheme.typography.bodyMedium)
-            val french = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "fr"
+            // the same rule as every text of the app (French resources kept for an unsupported language)
+            val french = stringResource(R.string.listes_publiques_langue) == "fr"
             Text(if (french) e.about else e.aboutEn ?: e.about, style = MaterialTheme.typography.bodySmall)
-            Text(details(e), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(details(e, french), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val label = stringResource(if (e.direct) R.string.listes_publiques_importer else R.string.listes_publiques_telecharger)
         val description = "$label : ${e.name}"
@@ -61,11 +62,11 @@ private fun PublicList(vm: MainViewModel, e: ListCatalog.Entry, running: String?
 
 /** Format, torrents, size, date and the room the torrents take in the index (RS-99 cost per torrent). */
 @Composable
-private fun details(e: ListCatalog.Entry): String = listOfNotNull(
-    e.format.takeIf { it.isNotEmpty() },
+private fun details(e: ListCatalog.Entry, french: Boolean): String = listOfNotNull(
+    (if (french) e.format else e.formatEn ?: e.format).takeIf { it.isNotEmpty() },
     e.torrents?.let { stringResource(R.string.listes_publiques_torrents, Format.count(it)) },
     e.bytes?.let { stringResource(R.string.listes_publiques_taille, Format.size(it)) },
     e.date?.let { stringResource(R.string.listes_publiques_date, it) },
-    e.updated,
+    if (french) e.updated else e.updatedEn ?: e.updated,
     e.torrents?.let { stringResource(R.string.listes_publiques_place, Format.size(it * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT)) },
 ).joinToString(" · ")

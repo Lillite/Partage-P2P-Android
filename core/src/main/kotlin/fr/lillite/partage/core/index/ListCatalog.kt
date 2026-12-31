@@ -20,11 +20,15 @@ data class ListCatalog(val version: Int = 1, val about: String = "", val lists: 
         val get: String,
         val url: String,
         val format: String = "",
+        /** [format] in English. */
+        val formatEn: String? = null,
         val page: String? = null,
         val torrents: Long? = null,
         val bytes: Long? = null,
         val date: String? = null,
         val updated: String? = null,
+        /** [updated] in English. */
+        val updatedEn: String? = null,
         val about: String = "",
         /** [about] in English. */
         val aboutEn: String? = null,
@@ -41,16 +45,25 @@ data class ListCatalog(val version: Int = 1, val about: String = "", val lists: 
     /** What is wrong with the catalogue (none for a good one): read by its test and by the weekly robot. */
     fun problems(): List<String> = buildList {
         if (lists.map { it.id }.toSet().size != lists.size) add("identifiant en double")
-        lists.forEach { e ->
-            if (e.section != PUBLIC && e.section != CLOSED) add("${e.id} : section inconnue « ${e.section} »")
-            when (e.get) {
-                HTTP, TORRENT -> if (!e.url.startsWith("https://")) add("${e.id} : adresse sans https")
-                MAGNET -> if (IndexImport.hashOf(MAGNET_HASH.find(e.url)?.groupValues?.get(1).orEmpty()) == null) add("${e.id} : magnet sans empreinte")
-                else -> add("${e.id} : façon de télécharger inconnue « ${e.get} »")
-            }
-            if (e.about.isBlank() || e.aboutEn.isNullOrBlank()) add("${e.id} : description française ou anglaise absente")
-            e.page?.let { if (!it.startsWith("https://")) add("${e.id} : page sans https") }
+        lists.forEach { addAll(problemsOf(it)) }
+    }
+
+    private fun problemsOf(e: Entry): List<String> = buildList {
+        if (e.section != PUBLIC && e.section != CLOSED) add("${e.id} : section inconnue « ${e.section} »")
+        when (e.get) {
+            HTTP, TORRENT -> if (!e.url.startsWith("https://")) add("${e.id} : adresse sans https")
+            MAGNET -> if (IndexImport.hashOf(MAGNET_HASH.find(e.url)?.groupValues?.get(1).orEmpty()) == null) add("${e.id} : magnet sans empreinte")
+            else -> add("${e.id} : façon de télécharger inconnue « ${e.get} »")
         }
+        addAll(textProblemsOf(e))
+        e.page?.let { if (!it.startsWith("https://")) add("${e.id} : page sans https") }
+    }
+
+    /** Each text shown has its English version. */
+    private fun textProblemsOf(e: Entry): List<String> = buildList {
+        if (e.about.isBlank() || e.aboutEn.isNullOrBlank()) add("${e.id} : description française ou anglaise absente")
+        if (e.format.isNotEmpty() && e.formatEn.isNullOrBlank()) add("${e.id} : format sans sa version anglaise")
+        if (e.updated != null && e.updatedEn.isNullOrBlank()) add("${e.id} : rythme sans sa version anglaise")
     }
 
     companion object {

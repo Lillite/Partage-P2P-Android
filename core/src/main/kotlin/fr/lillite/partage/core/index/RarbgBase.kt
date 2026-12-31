@@ -23,7 +23,7 @@ object RarbgBase {
     }.getOrDefault(false)
 
     /** RS-99: its torrents, counted before the start. */
-    fun count(file: File): Long? = runCatching { opened(file) { db -> SqlRows.long(db, "SELECT count(*) FROM items") } }.getOrNull()
+    fun count(file: File): Long? = if (!isRarbg(file)) null else runCatching { opened(file) { db -> SqlRows.long(db, "SELECT count(*) FROM items") } }.getOrNull()
 
     fun <R> torrents(file: File, now: Long = System.currentTimeMillis(), block: (Sequence<IndexedTorrent>) -> R): R = opened(file) { db ->
         val have = SqlRows.columns(db, "items")
