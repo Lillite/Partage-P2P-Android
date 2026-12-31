@@ -18,15 +18,18 @@ class Ed2kServerYieldsTest {
     private fun hit(n: Int) =
         SearchHit("fichier $n.mkv", 1000L + n, "ed2k://|file|fichier $n.mkv|${1000 + n}|%032x|/".format(n), NetworkId.ED2K, "x", ContentId.Ed2kHash("%032x".format(n)))
 
+    private val words = HarvestWords({ listOf("concert", "documentaire", "opera") }, 2026)
+    private var connected: String? = "srv1"
+
     private fun harvest(answer: (Map<String, String>) -> Map<String, List<SearchHit>>?, tcp: (String) -> List<SearchHit>? = { emptyList() }) = Ed2kHarvest(
         config = { config },
-        words = HarvestWords({ listOf("concert", "documentaire") }, 2026),
+        words = words,
         kadSearch = { emptyList() },
         notesName = { _, _ -> null },
         serverSearch = tcp,
         globalSearch = { emptyList() },
         serverMessages = { refusal },
-        connectedServer = { "srv1" },
+        connectedServer = { connected },
         onKad = {},
         onServer = {},
         pace = HarvestPace { now },
@@ -47,12 +50,16 @@ class Ed2kServerYieldsTest {
 
     @Test fun rs150EachServerHasItsFilesInTheHourAndInAllAndItsShareOfNewOnes() {
         var round = 0
+        val wordOf = HashMap<String, MutableList<String>>()
         // s1 brings 2 new files a round, s2 the same file as s1 (never new), s3 nothing
         val h = harvest({ asked ->
             round++
+            asked.forEach { (s, w) -> wordOf.getOrPut(s) { mutableListOf() } += w }
             mapOf("s1" to listOf(hit(round * 10), hit(round * 10 + 1)), "s2" to listOf(hit(round * 10))).filterKeys { it in asked }
         })
         h.stepFor(3 * HarvestPace.UDP_GAP_MS)
+        // the new file is s1's, and so is its word's: s2's own word brought nothing new
+        wordOf.getValue("s2").filter { it !in wordOf.getValue("s1") }.forEach { w -> assertEquals(w, 0.0, words.yieldOf(w)!!, 0.0) }
         val rows = h.serverYields.rows().associateBy { it.server }
         assertEquals(6L, rows.getValue("s1").total)
         assertEquals(1.0, rows.getValue("s1").freshShare, 0.0)
@@ -87,6 +94,36 @@ class Ed2kServerYieldsTest {
         assertEquals(ServerYields.Refusal.MESSAGE, srv.refusal)
         assertTrue(srv.detail!!.contains("flood"))
         assertEquals(now - Ed2kHarvest.TICK_MS, srv.refusedAt)
+    }
+
+    @Test fun rs150AServerThatKeepsAHarvestSearchUnansweredIsMute() {
+        val h = harvest({ null }, tcp = { Ed2kHarvest.NO_ANSWER })
+        h.stepFor(Ed2kHarvest.TICK_MS)
+        assertEquals(ServerYields.Refusal.MUTE, h.serverYields.rows().single { it.server == "srv1" }.refusal)
+    }
+
+    @Test fun rs150AServerLostJustAfterASearchIsSaidLost() {
+        var n = 0
+        val h = harvest({ null }, tcp = { listOf(hit(++n)) })
+        h.stepFor(Ed2kHarvest.TICK_MS)
+        connected = null
+        h.stepFor(Ed2kHarvest.TICK_MS)
+        val srv = h.serverYields.rows().single { it.server == "srv1" }
+        assertEquals(ServerYields.Refusal.LOST, srv.refusal)
+        assertNull(srv.detail)
+    }
+
+    @Test fun rs150ARefusalEndsWhenTheServerBringsFilesAgainAndItsMessageIsOneLine() {
+        val y = ServerYields { now }
+        y.refused("s1", ServerYields.Refusal.SILENT)
+        y.answered("s1", 0, 0)
+        assertEquals(ServerYields.Refusal.SILENT, y.rows().single().refusal)
+        y.answered("s1", 3, 1)
+        assertNull(y.rows().single().refusal)
+        // a server's message: one line, no direction mark, never a character cut in two
+        assertEquals("Trop vite ralentis", shownMessage("Trop\nvite\u202E ralentis", 120))
+        assertEquals("ab…", shownMessage("ab\uD83D\uDE00cd", 2))
+        assertEquals("a\uD83D\uDE00…", shownMessage("a\uD83D\uDE00cd", 2))
     }
 
     @Test fun rs150TheTableIsBounded() {

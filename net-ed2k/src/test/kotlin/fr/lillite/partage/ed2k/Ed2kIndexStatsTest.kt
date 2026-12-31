@@ -38,6 +38,13 @@ class Ed2kIndexStatsTest {
         assertEquals(Ed2kStore.HOURS, s.hourTotals.size)
         assertTrue(s.bytes > 0)
         assertTrue(s.capacity > 0)
+        // two hours later: all in the hour 2 to 3, none in the last hour
+        val two = idx.stats(now + 2 * 3_600_000L + 1)!!
+        assertEquals(9, two.hourTotals[2])
+        assertEquals(0, two.lastHour)
+        assertEquals(9, two.lastDay)
+        // the clock set back an hour: the files dated after it are in no hour
+        assertEquals(0, idx.stats(now - 3_600_000L)!!.lastDay)
         // a day later, nothing in the last 24 hours, every file still there
         val later = idx.stats(now + 25 * 3_600_000L)!!
         assertEquals(0, later.lastDay)

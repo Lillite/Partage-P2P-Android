@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +38,7 @@ import fr.lillite.partage.i18n.appText
 
 private const val REFRESH_MS = 10_000L
 private const val PERCENT = 100
+private const val HALF_DAY_MS = 12 * 3_600_000L
 
 /**
  * RS-145: the eMule index (eMule › Outils): its files, what came by the hour and by origin, the room
@@ -70,7 +72,7 @@ fun Ed2kIndexScreen(vm: MainViewModel, close: () -> Unit) {
                         item { IndexFigures(v) }
                         item { Section(appText(R.string.index_emule_page_serveurs)) }
                         if (v.servers.isEmpty()) item { Text(appText(R.string.index_emule_page_serveurs_aucun), style = MaterialTheme.typography.bodySmall) }
-                        items(v.servers.size) { n -> ServerLine(v.servers[n], names[v.servers[n].server]) }
+                        items(v.servers, key = { it.server }) { r -> ServerLine(r, names[r.server]) }
                     }
                 }
             }
@@ -97,7 +99,8 @@ private fun IndexFigures(v: Ed2kIndexView) {
     Section(appText(R.string.index_emule_page_arrivees))
     Text(appText(R.string.index_emule_page_arrivees_resume, num(s.lastHour), num(s.lastDay)), style = MaterialTheme.typography.bodyMedium)
     s.hourTotals.take(INDEX_EMULE_HOURS_SHOWN).forEachIndexed { h, total ->
-        Text(appText(R.string.index_emule_page_heure, h, num(total), originLine(s.perHour[h])), style = MaterialTheme.typography.bodySmall)
+        val line = if (h == 0) appText(R.string.index_emule_page_heure_derniere, num(total), originLine(s.perHour[h])) else appText(R.string.index_emule_page_heure, h, h + 1, num(total), originLine(s.perHour[h]))
+        Text(line, style = MaterialTheme.typography.bodySmall)
     }
     Section(appText(R.string.index_emule_page_mots))
     if (v.words.isEmpty()) Text(appText(R.string.index_emule_page_mots_aucun), style = MaterialTheme.typography.bodySmall)
@@ -121,8 +124,13 @@ private fun ServerLine(r: ServerYields.Row, name: String?) {
             style = MaterialTheme.typography.bodySmall,
         )
         r.refusal?.let { why ->
-            val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(r.refusedAt))
-            val text = appText(refusalText(why), at) + (r.detail?.let { " « $it »" } ?: "")
+            // the date too when it is not of today
+            val format = remember(r.refusedAt) {
+                if (System.currentTimeMillis() - r.refusedAt < HALF_DAY_MS) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            }
+            val at = format.format(java.util.Date(r.refusedAt))
+            val text = appText(refusalText(why), at) + (r.detail?.let { appText(R.string.index_emule_page_refus_detail, it) } ?: "")
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }

@@ -179,6 +179,11 @@ class ServerYields(private val clock: () -> Long) {
         t.total += files
         t.fresh += fresh
         t.recent.addLast(clock() to files)
+        // answering again with files: its refusal is over
+        if (files > 0) {
+            t.refusal = null
+            t.detail = null
+        }
         trim(t)
     }
 

@@ -76,14 +76,15 @@ class Ed2kIndex(
     }
 
     /** RS-138, RS-145: what the index on disk holds now (files per way they came…), with the bytes it takes; null for the in-memory index. */
-    fun stats(now: Long = System.currentTimeMillis()): Ed2kIndexStats? {
-        if (!enabled) return null
+    fun stats(now: Long = System.currentTimeMillis(), load: Boolean = true): Ed2kIndexStats? {
+        // the diagnostic never opens the base for its figures ([load] false)
+        if (!enabled || (!load && !loaded)) return null
         ensureLoaded()
-        flush()
+        if (pendingCount.get() > 0) flush()
         val st = store ?: return null
-        val s = runCatching { st.stats(now) }.getOrNull() ?: return null
+        val (count, s) = runCatching { st.count to st.stats(now) }.getOrNull() ?: return null
         val bytes = listOf("", "-wal", "-shm").sumOf { File(dbFile.path + it).length() }
-        return Ed2kIndexStats(st.count, s.byOrigin, s.perHour, s.hourTotals, bytes, runCatching { capacityOf() }.getOrDefault(0))
+        return Ed2kIndexStats(count, s.byOrigin, s.perHour, s.hourTotals, bytes, runCatching { capacityOf() }.getOrDefault(0))
     }
 
     /** Records search answers; one write for the batch (on disk: the journal line now, the base at [flush]). */

@@ -15,7 +15,8 @@
     <string name="index_emule_page_origine_recherches">tes recherches %1$s</string>
     <string name="index_emule_page_arrivees">Arrivées</string>
     <string name="index_emule_page_arrivees_resume">%1$s dans la dernière heure, %2$s en 24 h</string>
-    <string name="index_emule_page_heure">Il y a %1$d h : %2$s (%3$s)</string>
+    <string name="index_emule_page_heure_derniere">Dernière heure : %1$s (%2$s)</string>
+    <string name="index_emule_page_heure">Il y a %1$d à %2$d h : %3$s (%4$s)</string>
     <string name="index_emule_page_mots">Mots les plus productifs</string>
     <string name="index_emule_page_mots_aucun">Aucun mot de moisson n\'a encore servi.</string>
     <string name="index_emule_page_mot">%1$s : %2$s nouveaux fichiers par recherche</string>
@@ -29,5 +30,6 @@
     <string name="index_emule_page_refus_muet">Muet plusieurs rondes de suite, laissé de côté 24 h (à %1$s)</string>
     <string name="index_emule_page_refus_sans_reponse">N\'a pas répondu à une recherche de moisson, plus de recherche directe avant le prochain lancement (à %1$s)</string>
     <string name="index_emule_page_refus_message">A refusé la moisson, arrêtée jusqu\'au prochain lancement (à %1$s) :</string>
+    <string name="index_emule_page_refus_detail"> « %1$s »</string>
     <string name="index_emule_page_refus_perdu">Perdu juste après une recherche de moisson, arrêtée jusqu\'au prochain lancement (à %1$s)</string>
 </resources>

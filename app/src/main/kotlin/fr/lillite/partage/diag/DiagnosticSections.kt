@@ -171,7 +171,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             // the reason names a server: only that it stopped (the journal has the detail)
             (if (h.serverRefused != null) " · moisson des serveurs arrêtée (refus ou serveur muet, voir le journal)" else ""))
         // RS-145, RS-150: figures only (the words come from the user's searches, the servers are named in the journal)
-        runCatching { e.ed2k.localIndex.stats() }.getOrNull()?.let { s ->
+        runCatching { e.ed2k.localIndex.stats(load = false) }.getOrNull()?.let { s ->
             val by = { bit: Int -> s.byOrigin[bit] ?: 0 }
             w("Index eMule : ${s.files}/${s.capacity} fichiers · ${s.bytes / MB} Mo · Kad ${by(Ed2kStore.Origin.KAD)} · serveurs ${by(Ed2kStore.Origin.SERVER)}" +
                 " · publiés ${by(Ed2kStore.Origin.PUBLISHED)} · recherches ${by(Ed2kStore.Origin.USER)} · ${s.lastHour} en 1 h, ${s.lastDay} en 24 h")

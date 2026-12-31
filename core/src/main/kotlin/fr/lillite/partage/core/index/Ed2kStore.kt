@@ -49,6 +49,9 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     val count: Int get() = synchronized(lock) { rows.toInt() }
 
+    /** RS-145: the files per origin bit last read, and when. */
+    private var originsRead: Pair<Long, Map<Int, Int>>? = null
+
     /**
      * RS-145: files per origin bit, and what came in each of the last hours (hour 0 = the last hour):
      * per origin bit ([perHour]; a file counts for each way it came) and in all ([hourTotals]).
@@ -58,19 +61,24 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     /** RS-138, RS-145: [Stats] at [now], over [hours] hours; two queries, each one pass over the files. */
     fun stats(now: Long, hours: Int = HOURS): Stats = synchronized(lock) {
         val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED)
-        val byOrigin = HashMap<Int, Int>()
-        db.prepare("SELECT origins, count(*) FROM files GROUP BY origins").use { st ->
-            while (st.step()) bits.filter { st.getLong(0).toInt() and it != 0 }.forEach { byOrigin.merge(it, st.getLong(1).toInt(), Int::plus) }
+        // a pass over every file: read again at most once every few minutes (the page asks every 10 s)
+        val byOrigin = originsRead?.takeIf { (at, _) -> now in at until at + ORIGINS_MS }?.second ?: HashMap<Int, Int>().also { by ->
+            db.prepare("SELECT origins, count(*) FROM files GROUP BY origins").use { st ->
+                while (st.step()) bits.filter { st.getLong(0).toInt() and it != 0 }.forEach { by.merge(it, st.getLong(1).toInt(), Int::plus) }
+            }
+            originsRead = now to by
         }
         val perHour = List(hours) { HashMap<Int, Int>() }
         val totals = IntArray(hours)
-        db.prepare("SELECT (? - first) / ?, origins, count(*) FROM files WHERE first > ? GROUP BY 1, 2").use { st ->
+        // a file dated after now (the clock set back) is in no hour
+        db.prepare("SELECT (? - first) / ?, origins, count(*) FROM files WHERE first > ? AND first <= ? GROUP BY 1, 2").use { st ->
             st.bindLong(1, now)
             st.bindLong(2, HOUR_MS)
             st.bindLong(3, now - hours * HOUR_MS)
+            st.bindLong(4, now)
             while (st.step()) {
-                val h = st.getLong(0).toInt().coerceAtLeast(0)
-                if (h >= hours) continue
+                val h = st.getLong(0).toInt()
+                if (h !in 0 until hours) continue
                 totals[h] += st.getLong(2).toInt()
                 bits.filter { st.getLong(1).toInt() and it != 0 }.forEach { perHour[h].merge(it, st.getLong(2).toInt(), Int::plus) }
             }
@@ -282,6 +290,9 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
         /** RS-145: the hours of [stats]. */
         const val HOURS = 24
+
+        /** RS-145: how long the files per origin are kept before a new pass. */
+        const val ORIGINS_MS = 3 * 60_000L
         private const val HOUR_MS = 3_600_000L
         private const val TRIGRAM = 3
         private const val CHUNK = 2_000
@@ -335,12 +346,12 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_rank ON files(sources DESC, seen DESC)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_user ON files(user, seen)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS files_keep ON files(user, weight, seen)")
-                // RS-145: what came in the last hours, read without a pass over every file
-                db.execSQL("CREATE INDEX IF NOT EXISTS files_first ON files(first)")
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(norm, content='', contentless_delete=1, tokenize='trigram')")
                 db.execSQL("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
                 // the base answers, or it is damaged
                 StoreSql.scalar(db, "SELECT count(*) FROM meta")
+                // RS-145: helps the page only; never a reason to put the base aside (a full disk, say)
+                runCatching { db.execSQL("CREATE INDEX IF NOT EXISTS files_first ON files(first, origins)") }
                 Ed2kStore(db, capacity)
             } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
                 db.close()
