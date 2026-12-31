@@ -417,6 +417,8 @@ public class DhtTracker extends Thread {
                 // keyed with our Kad ID (the one in our hello) or with the verify key we gave the sender
                 byte[] raw = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(raw);
+                final ServerDatagramHandler sh = serverDatagramHandler;
+                if (sh != null && sh.onServerDatagram(raw, address)) return;
                 org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[] keys = new org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[1];
                 byte[] plain = decryptIncoming(raw, address, keys);
                 if (plain == null) {
@@ -810,13 +812,39 @@ public class DhtTracker extends Thread {
         return sendNow((byte) 0xC5, opcode, payload, to);
     }
 
+    /** TM-1: a server packet (0xE3 keepalive) that must leave from the client UDP port, at once. */
+    public boolean sendServerUdpNow(final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xE3, opcode, payload, to);
+    }
+
+    /** TM-1: a whole datagram as it is (already obfuscated), from the client UDP port, at once. */
+    public boolean sendRawNow(final byte[] datagram, final InetSocketAddress to) {
+        return sendBytes(datagram, to);
+    }
+
+    /**
+     * TM-1: datagrams from eD2k servers on the client UDP port (NAT callbacks, obfuscated with the
+     * server's key). Offered each datagram first; true when it was the server's, and was handled.
+     */
+    public interface ServerDatagramHandler {
+        boolean onServerDatagram(byte[] datagram, InetSocketAddress from);
+    }
+
+    public volatile ServerDatagramHandler serverDatagramHandler = null;
+
     private boolean sendNow(final byte protocol, final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        final byte[] b = new byte[2 + payload.length];
+        b[0] = protocol;
+        b[1] = opcode;
+        System.arraycopy(payload, 0, b, 2, payload.length);
+        return sendBytes(b, to);
+    }
+
+    private boolean sendBytes(final byte[] datagram, final InetSocketAddress to) {
         DatagramChannel c = channel;
         if (c == null || !c.isOpen() || to == null || to.isUnresolved()) return false;
-        ByteBuffer b = ByteBuffer.allocate(2 + payload.length);
-        b.put(protocol).put(opcode).put(payload).flip();
         try {
-            return c.send(b, to) > 0;
+            return c.send(ByteBuffer.wrap(datagram), to) > 0;
         } catch (IOException | RuntimeException e) {
             log.debug("[tracker] direct send to {} failed {}", to, e.toString());
             return false;
@@ -852,13 +880,21 @@ public class DhtTracker extends Thread {
     // ---- buddies and callbacks ----
 
     /** eMule's buddy search; the answers reach {@link #buddyListener}. */
-    public void findBuddy() {
+    public void findBuddy(final boolean elsewhere) {
         commands.add(() -> {
             try {
-                node.findBuddy();
+                node.findBuddy(elsewhere);
             } catch (JED2KException e) {
                 log.debug("[tracker] find buddy failed {}", e);
             }
+        });
+    }
+
+    /** TM-2: asks a node that was a good buddy before to be ours again. */
+    public void askBuddy(final InetSocketAddress node) {
+        commands.add(() -> {
+            Kad2FindBuddyReq req = this.node.buddyRequest();
+            if (req != null) write(req, node);
         });
     }
 
@@ -965,6 +1001,16 @@ public class DhtTracker extends Thread {
 
     public synchronized boolean isUdpOpen() {
         return node.getFirewall().isUdpOpen();
+    }
+
+    /** AE-1: enough nodes wrote to us first for our UDP port to be announced as open. */
+    public synchronized boolean isUdpProven() {
+        return node.getFirewall().isUdpProven();
+    }
+
+    /** Our UDP port as the nodes see it, 0 when unknown. */
+    public synchronized int getExternalUdpPort() {
+        return node.getFirewall().externalUdpPort();
     }
 
     public synchronized boolean isFirewallCheckRunning() {

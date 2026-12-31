@@ -129,8 +129,10 @@ internal class DiagnosticSections(private val app: PartageApp) {
                 val l = e.ed2k.linksState()
                 val b = e.ed2k.buddy.state()
                 w("eMule entrées sans port ouvert : ${b.callbacksReceived} rappels par buddy Kad, ${l.punched} passages NAT-T (${l.punchFailed} échoués), ${l.ipv6In} entrées IPv6")
+                e.ed2k.reachReport().forEach(w)
             }
         }
+        runCatching { e.reachability().forEach { r -> w("Joignable : " + (listOf(r.title) + r.lines).joinToString(" · ") { it.text() }) } }
         runCatching { e.currentPortReport()?.let { w("Type de NAT au dernier test des ports : ${it.nat}") } }
     }
 

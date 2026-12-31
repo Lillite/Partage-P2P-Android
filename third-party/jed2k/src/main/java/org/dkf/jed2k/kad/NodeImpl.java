@@ -557,17 +557,26 @@ public class NodeImpl implements ReqDispatcher {
         if (tcpPort > 0) this.tcpPort = tcpPort;
     }
 
-    /** Starts eMule's buddy search (we are firewalled): target is our inverted Kad ID. */
-    public void findBuddy() throws JED2KException {
+    /**
+     * Starts eMule's buddy search (we are firewalled) near our inverted Kad ID; [elsewhere]: near a
+     * random point (TM-2: the same few nodes were asked each time, busy or closed as before). The
+     * request says our inverted ID in both cases, by which the answers are recognised.
+     */
+    public void findBuddy(boolean elsewhere) throws JED2KException {
+        Kad2FindBuddyReq req = buddyRequest();
+        if (req != null) new FindBuddy(this, elsewhere ? new KadId(Hash.random(false)) : self.bitsInverse(), req).start();
+    }
+
+    /** What we ask of a possible buddy, null before our user hash is known. */
+    public Kad2FindBuddyReq buddyRequest() {
         final Hash h = clientHash;
-        if (h == null) return;
+        if (h == null) return null;
         Kad2FindBuddyReq req = new Kad2FindBuddyReq();
-        KadId target = self.bitsInverse();
-        req.setBuddyId(target);
+        req.setBuddyId(self.bitsInverse());
         req.setUserId(new KadId(h));
         req.setTcpPort(tcpPort);
         req.setOptions(connectOptions & 0xFF);
-        new FindBuddy(this, target, req).start();
+        return req;
     }
 
     public FirewallCheck getFirewall() {

@@ -41,9 +41,11 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 
 | Famille | Source |
 |---|---|
+| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 (accepté le 31 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |
+| [BD](#bd) | Tableau de bord des réseaux, BD-8 (accepté le 31 déc. 2026) |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
@@ -81,6 +83,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [SI](#si) | Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) |
+| [TM](#tm) | Cahier « Trouver et joindre plus de monde », TM-1, TM-2, TM-7, TM-8 et TM-10 (accepté le 31 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [VP](#vp) | Cahier « VPN et coupure générale », VP-1 à VP-8 |
 
@@ -124,6 +127,10 @@ Liste de l'inventaire des mods (9 déc. 2026). Les fonctions de chacun sont ratt
 | BitComet | fermé | partage longue durée (écarté : serveurs privés) |
 | qBittorrent, Deluge, Tribler | sur libtorrent | réglages exposés, rotation des pairs, tunnels anonymes |
 
+## AE
+
+Lignes de cette famille : [origines/AE.md](origines/AE.md).
+
 ## AF
 
 Lignes de cette famille : [origines/AF.md](origines/AF.md).
@@ -135,6 +142,10 @@ Lignes de cette famille : [origines/AL.md](origines/AL.md).
 ## BB
 
 Lignes de cette famille : [origines/BB.md](origines/BB.md).
+
+## BD
+
+Lignes de cette famille : [origines/BD.md](origines/BD.md).
 
 ## BEP
 
@@ -283,6 +294,10 @@ Lignes de cette famille : [origines/SV.md](origines/SV.md).
 ## T
 
 Lignes de cette famille : [origines/T.md](origines/T.md).
+
+## TM
+
+Lignes de cette famille : [origines/TM.md](origines/TM.md).
 
 ## VF
 
