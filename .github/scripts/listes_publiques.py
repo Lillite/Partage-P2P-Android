@@ -71,6 +71,31 @@ def verifier(catalogue, sonde=repond):
     return lignes, problemes
 
 
+ARCHIVE = "https://archive.org/services/search/v1/scrape?fields=identifier,title,btih,item_size&count=100&q=collection%3Afeature_films"
+BTIH = re.compile(r"^[0-9A-Fa-f]{40}$")
+
+
+def lire(url, delai=60):
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=delai) as r:
+        return r.read().decode("utf-8")
+
+
+def sonde_archive(lecteur=lire):
+    """RS-101 : (vrai si l'API de moisson d'Internet Archive donne encore l'empreinte btih, détail)."""
+    try:
+        reponse = json.loads(lecteur(ARCHIVE))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return False, f"injoignable ou illisible ({getattr(e, 'reason', e)})"
+    elements = reponse.get("items") or []
+    avec = sum(1 for i in elements if BTIH.match(str(i.get("btih", ""))))
+    if not elements:
+        return False, "aucun élément"
+    if avec == 0:
+        return False, f"{len(elements)} éléments, aucun champ btih : la moisson RS-101 ne trouve plus rien"
+    return True, f"{avec} éléments sur {len(elements)} avec btih, suite {'oui' if reponse.get('cursor') else 'non'}"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--catalogue", default=CATALOGUE)
@@ -80,6 +105,11 @@ def main(argv=None):
     with open(a.catalogue, encoding="utf-8") as f:
         catalogue = json.load(f)
     lignes, problemes = verifier(catalogue, (lambda u: (True, "non essayée")) if a.hors_ligne else repond)
+    if not a.hors_ligne:
+        ok, detail = sonde_archive()
+        lignes.append(f"| Internet Archive (moisson RS-101) | public | {'oui' if ok else 'NON'} | {detail} |")
+        if not ok:
+            problemes.append(f"- Internet Archive (moisson RS-101) : {detail} — {ARCHIVE}")
     if a.hors_ligne and problemes:
         print("\n".join(problemes), file=sys.stderr)
         return 1

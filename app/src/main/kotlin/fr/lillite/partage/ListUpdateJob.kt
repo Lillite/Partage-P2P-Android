@@ -44,6 +44,7 @@ class ListUpdateJob : JobService() {
         app.io.launch {
             try {
                 updateDue(app) { stopped.get() }
+                harvestDue(app) { stopped.get() }
             } finally {
                 ImportGate.leave()
                 // a job stopped by Android is rescheduled by onStopJob; one that ended is done
@@ -62,9 +63,10 @@ class ListUpdateJob : JobService() {
         private const val ID = 6_992
 
         /** RS-103: (re)scheduled at each start of the app and when the pace changes; removed when it is 0. */
-        fun schedule(context: Context, everyDays: Int) {
+        fun schedule(context: Context, everyDays: Int, archive: Boolean = false) {
             val js = context.getSystemService(JobScheduler::class.java) ?: return
-            if (everyDays <= 0) {
+            // RS-101: the same daily job harvests Internet Archive when it is on
+            if (everyDays <= 0 && !archive) {
                 js.cancel(ID)
                 return
             }
@@ -109,6 +111,25 @@ class ListUpdateJob : JobService() {
                     Journal.w("Index", "Mise à jour de la liste ${e.name} impossible : ${it.message}")
                 }
             }
+        }
+
+        /**
+         * RS-101: a pass of the Internet Archive harvest (the collections chosen, from where the last
+         * one stopped), when it is on; a stop by Android leaves it at its page, a failure is told.
+         */
+        internal fun harvestDue(app: PartageApp, stopped: () -> Boolean) {
+            val s = app.prefs.settings.value
+            if (!s.archiveHarvest || stopped()) return
+            val engine = app.engines.torrent
+            val space = engine.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX))
+            val at = System.currentTimeMillis()
+            runCatching { engine.harvestArchive(s.archiveCollections, stopped = stopped, space = space) }
+                .onSuccess { Journal.i("Index", "Moisson d'Internet Archive : $it torrents ajoutés") }
+                .onFailure {
+                    if (it is java.util.concurrent.CancellationException) return
+                    engine.recordImportFailure(fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN, at, it.message ?: it.javaClass.simpleName)
+                    Journal.w("Index", "Moisson d'Internet Archive impossible : ${it.message}")
+                }
         }
 
         /** RS-103: the lists read by their address, imported once by the user (name → its last import), whose time has come. */

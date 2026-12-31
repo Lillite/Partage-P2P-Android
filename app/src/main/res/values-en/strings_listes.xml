@@ -61,4 +61,16 @@
         <item quantity="one">The torrent seen longest ago will be removed from the index. Those of imported lists stay.</item>
         <item quantity="other">The %1$s torrents seen longest ago will be removed from the index. Those of imported lists stay.</item>
     </plurals>
+    <string name="ia_titre">Internet Archive</string>
+    <string name="ia_aide">Over a million Internet Archive items have a torrent, always downloadable thanks to the archive\'s servers. The app reads them by collection, one call a second at most, on Wi-Fi only, and goes on where it stopped.</string>
+    <string name="ia_chaque_jour">Harvest every day (Wi-Fi and charging)</string>
+    <string name="ia_autre_collection">Other collection (identifier)</string>
+    <string name="ia_ajouter">Add</string>
+    <string name="ia_maintenant">Harvest now</string>
+    <string name="ia_moisson_cours">Internet Archive harvest under way…</string>
+    <string name="ia_collection_invalide">« %1$s » is not a collection identifier (letters, digits, dot, dash, underscore)</string>
+    <plurals name="ia_moisson_finie">
+        <item quantity="one">Harvest done: %1$d torrent added</item>
+        <item quantity="other">Harvest done: %1$d torrents added</item>
+    </plurals>
 </resources>

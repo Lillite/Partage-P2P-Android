@@ -77,5 +77,16 @@ class TestListesPubliques(unittest.TestCase):
         self.assertEqual(len(cat["lists"]), len(lignes))
         self.assertEqual([], problemes)
 
+    def test_rs101_sonde_archive(self):
+        h = "a" * 40
+        ok, detail = lp.sonde_archive(lambda u: json.dumps({"items": [{"identifier": "x", "btih": h}], "cursor": "c"}))
+        self.assertTrue(ok, detail)
+        ok, detail = lp.sonde_archive(lambda u: json.dumps({"items": [{"identifier": "x"}]}))
+        self.assertFalse(ok)
+        self.assertIn("btih", detail)
+        ok, _ = lp.sonde_archive(lambda u: "pas du json")
+        self.assertFalse(ok)
+
+
 if __name__ == "__main__":
     unittest.main()

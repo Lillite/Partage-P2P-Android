@@ -1922,7 +1922,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
     fun setListUpdateDays(days: Int) {
         update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
-        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX))
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), settings.value.archiveHarvest)
+    }
+
+    /** RS-101: Internet Archive harvested every day on Wi-Fi and charging, or not. */
+    fun setArchiveHarvest(on: Boolean) {
+        update { it.copy(archiveHarvest = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, on)
+    }
+
+    /** RS-101: a collection harvested, or no longer (only valid identifiers; never fewer than one). */
+    fun toggleArchiveCollection(name: String) {
+        val c = name.trim()
+        if (!fr.lillite.partage.core.index.ArchiveHarvest.validCollection(c)) {
+            _message.value = appText(R.string.ia_collection_invalide, c)
+            return
+        }
+        update { s ->
+            val now = if (c in s.archiveCollections) s.archiveCollections - c else s.archiveCollections + c
+            s.copy(archiveCollections = now.ifEmpty { s.archiveCollections })
+        }
+    }
+
+    /** RS-101: a pass of the Internet Archive harvest now, in its notification, stopped with the import. */
+    fun harvestArchiveNow() = runIndexImport(
+        running = appText(R.string.ia_moisson_cours),
+        done = { app.resources.getQuantityString(R.plurals.ia_moisson_finie, it, it) },
+        inForeground = true,
+    ) { progress ->
+        val s = settings.value
+        engines.torrent.harvestArchive(
+            s.archiveCollections, onProgress = progress,
+            space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+        )
     }
 
     /** RS-109: the size of the index (torrents; 0 = automatic). */

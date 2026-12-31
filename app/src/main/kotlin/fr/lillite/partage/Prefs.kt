@@ -510,6 +510,10 @@ data class UserSettings(
     val listUpdateDays: Int = 30,
     /** RS-109: torrents the index keeps, beyond 5 millions too, within the free space (0: the automatic size of RS-70). */
     val indexMaxTorrents: Int = 0,
+    /** RS-101: Internet Archive harvested day after day (on Wi-Fi and charging only), on by default like the other sources. */
+    val archiveHarvest: Boolean = true,
+    /** RS-101: the Internet Archive collections harvested. */
+    val archiveCollections: List<String> = fr.lillite.partage.core.index.ArchiveHarvest.DEFAULT_COLLECTIONS,
     /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
     val ipv6Firewall: Boolean = true,
     /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */

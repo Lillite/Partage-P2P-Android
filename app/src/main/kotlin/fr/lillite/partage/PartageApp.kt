@@ -83,7 +83,7 @@ class PartageApp : Application() {
         btOrganizer = BtOrganizer(this, engines).also { it.start() }
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
         // RS-103: the lists imported once are looked at again at the pace set
-        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays) }
+        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays, prefs.settings.value.archiveHarvest) }
         // RS-109: the size of the index the user chose, with the room imports leave
         prefs.settings.map { Triple(it.indexMaxTorrents, it.importMinFreeGb, it.importFreePercent) }.distinctUntilChanged().onEach { (max, gb, pct) ->
             val t = engines.torrent

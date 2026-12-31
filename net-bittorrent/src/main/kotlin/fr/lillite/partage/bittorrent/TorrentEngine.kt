@@ -5254,6 +5254,51 @@ class TorrentEngine(
     /** RS-103: what is known of each list read by its address (ETag, date, last look). */
     val listUpdates by lazy { fr.lillite.partage.core.index.ListUpdates(File(dataDir, LIST_UPDATES)) }
 
+    /** RS-101: where each Internet Archive collection's harvest stands. */
+    private val archiveState by lazy { fr.lillite.partage.core.index.ArchiveState(File(dataDir, ARCHIVE_STATE)) }
+
+    /**
+     * RS-101: harvests the Internet Archive [collections] (on Wi-Fi only, one call a second at
+     * most, through the side proxy when one is set): each page enters the index under the list
+     * « Internet Archive », with its pastilles, within the room an import leaves ([space]). It
+     * stops at the next page once [stopped] says so (a [java.util.concurrent.CancellationException]),
+     * and goes on there next time. Returns the torrents added; the pass is told in the history.
+     */
+    fun harvestArchive(
+        collections: List<String>,
+        stopped: () -> Boolean = { false },
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        get: ((String) -> String)? = null,
+    ): Int {
+        if (get == null && runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : la moisson d'Internet Archive attend le Wi-Fi")
+        val proxy = if (get == null) settings.sideProxy() else null
+        val read: (String) -> String = get ?: { url -> ArchiveFetch.read(url) { NetGuard.open(it, proxy) } }
+        val origin = fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN
+        val ia = fr.lillite.partage.core.index.ArchiveHarvest(read, archiveState)
+        val at = System.currentTimeMillis()
+        var added = 0
+        var read0 = 0
+        var stoppedForSpace = false
+        val stats = DhtIndex.ImportStats()
+        for (c in collections.filter { fr.lillite.partage.core.index.ArchiveHarvest.validCollection(it) }.distinct()) {
+            for (page in ia.pages(c)) {
+                if (stopped()) throw java.util.concurrent.CancellationException("moisson arrêtée")
+                added += dhtIndex.importAll(page.torrents.asSequence(), origin = origin, space = space, stats = stats)
+                stats.writeFailure?.let { throw it }
+                read0 += page.torrents.size
+                runCatching { onProgress(read0) }
+                if (stats.stoppedForSpace) {
+                    stoppedForSpace = true
+                    break
+                }
+            }
+            if (stoppedForSpace) break
+        }
+        importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, added, stoppedForSpace = stoppedForSpace))
+        return added
+    }
+
     /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
     fun fetchTorrentFile(url: String): ByteArray {
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
@@ -8250,6 +8295,9 @@ internal const val IMPORT_HISTORY = "import-historique.jsonl"
 
 /** RS-103: what is known of the lists read by their address (in the engine's data folder). */
 internal const val LIST_UPDATES = "listes-editions.json"
+
+/** RS-101: where each Internet Archive collection's harvest stands (in the engine's data folder). */
+internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20
