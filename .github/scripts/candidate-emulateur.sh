@@ -10,7 +10,8 @@ pkg=fr.lillite.partage
 apk=${APK:?APK de la candidate}
 sortie=candidate
 reglages=/data/data/$pkg/shared_prefs/reglages.xml
-dossier=/sdcard/Android/data/$pkg/files/Download
+# Sans l'accès à tous les fichiers, l'appli range dans son propre dossier ; avec, dans Téléchargements.
+dossiers="/sdcard/Download /sdcard/Android/data/$pkg/files"
 mkdir -p "$sortie/partage"
 echecs=0
 # shellcheck disable=SC2046,SC2317  # un numéro par mot ; appelée par trap
@@ -72,52 +73,40 @@ regler() { # nom, ancienne valeur, nouvelle valeur ; appli arrêtée
   adb shell cat "$reglages" < /dev/null | grep -q "&quot;$1&quot;:$3" || echec "Réglage $1 impossible à poser"
 }
 
-# (Sans --enable-peer-exchange=false : aria2 ne donnerait plus les métadonnées d'un lien magnet.)
-# Un petit tracker et un client de partage sur la machine : l'appli retrouve le partageur après chaque coupure.
-servir() { # nom, taille en Mo, débit d'envoi, port
-  head -c "$2M" /dev/urandom > "$sortie/partage/$1"
-  mktorrent -a "http://10.0.2.2:6969/announce" -o "$sortie/$1.torrent" "$sortie/partage/$1" >/dev/null || { echec "Torrent d'essai impossible à créer"; return 1; }
-  aria2c --summary-interval=0 --enable-dht=false --enable-dht6=false --bt-enable-lpd=false --bt-exclude-tracker='*' \
-    --listen-port="$4" --max-upload-limit="$3" --seed-ratio=0 --check-integrity=true --file-allocation=none -d "$sortie/partage" "$sortie/$1.torrent" > "$sortie/partage-$1.txt" 2>&1 &
+partager() { # nom:Mo:Ko/s, pour chaque fichier d'essai (candidate-partageur.py)
+  .github/scripts/candidate-partageur.py "$sortie/partage" "$@" > "$sortie/partageur.txt" 2>&1 &
+  for _ in $(seq 60); do [ -s "$sortie/partage/$(cut -d: -f1 <<< "${*: -1:1}").magnet" ] && return 0; sleep 2; done
+  echec "Le partageur n'a pas démarré"; cat "$sortie/partageur.txt"; return 1
 }
 demarre() { # le premier Mo reçu, ou ce qu'en disent le tracker, le partageur et l'appli
   for _ in $(seq 18); do [ "$(octets)" -gt 1000 ] && return 0; sleep 10; done
   echec "Le transfert d'essai ne démarre pas : la suite ne prouverait rien"
-  for f in "$sortie/tracker.txt" "$sortie"/partage-*.txt; do echo "--- $f"; tail -n 6 "$f"; done
-  adb shell "ls -lR $dossier; dumpsys package $pkg | grep -E 'LOCAL_NETWORK|INTERNET'" < /dev/null | head -20
+  tail -n 15 "$sortie/partageur.txt"
+  adb shell "ls -lR $dossiers; dumpsys package $pkg | grep -E 'LOCAL_NETWORK|INTERNET'" < /dev/null | head -20
   for t in "Plus tard" Torrents Compris; do toucher "$t" 1 && echo "Après « $t » : $(textes)"; done
   adb shell "cat /data/data/$pkg/files/bittorrent/meta.json" < /dev/null | head -c 1500; echo
   return 1
 }
-demander() { # nom, port
-  local h t; for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done  # ce qui couvrirait la fenêtre d'ajout
-   h=$(python3 -I -c '
-import hashlib, sys
-d = open(sys.argv[1], "rb").read(); i = d.index(b"4:info") + 6
-def fin(p):
-    c = d[p:p + 1]
-    if c == b"i": return d.index(b"e", p) + 1
-    if c in b"dl":
-        p += 1
-        while d[p:p + 1] != b"e": p = fin(p)
-        return p + 1
-    q = d.index(b":", p); return q + 1 + int(d[p:q])
-print(hashlib.sha1(d[i:fin(i)]).hexdigest())' "$sortie/$1.torrent")
-  adb shell am start -a android.intent.action.VIEW -p "$pkg" -d "'magnet:?xt=urn:btih:$h&dn=$1&tr=http%3A%2F%2F10.0.2.2%3A6969%2Fannounce&x.pe=10.0.2.2:$2'" < /dev/null >/dev/null
+demander() { # nom ; « attendre » : ajouté une fois la liste des fichiers reçue, sinon tout de suite
+  for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done  # ce qui couvrirait la fenêtre d'ajout
+  adb shell am start -a android.intent.action.VIEW -p "$pkg" -d "'$(cat "$sortie/partage/$1.magnet")'" < /dev/null >/dev/null
   sleep 4
-  echo "Fenêtre d'ajout : $(textes)"
+  [ "${2:-}" = attendre ] && for _ in $(seq 15); do [[ "$(textes)" == *sélectionnés* ]] && break; sleep 2; done
+  echo "Fenêtre d'ajout de $1 : $(textes | cut -c1-220)"
   toucher Ajouter || { echec "Ajout de $1 impossible"; return 1; }
 }
 identique() { # nom : le fichier reçu est-il celui partagé, octet pour octet ?
   local chemin
-  chemin=$(adb shell "find $dossier -name '$1' -type f 2>/dev/null | head -1" < /dev/null | tr -d '\r')
+  chemin=$(adb shell "find $dossiers -name '$1' -type f 2>/dev/null | head -1" < /dev/null | tr -d '\r')
   [ -n "$chemin" ] && [ "$(adb shell "sha256sum '$chemin'" < /dev/null | cut -d' ' -f1)" = "$(sha256sum "$sortie/partage/$1" | cut -d' ' -f1)" ]
 }
 attendre_identique() { # nom, minutes
   for _ in $(seq $(($2 * 4))); do identique "$1" && { echo "ok : $1 reçu et identique"; return 0; }; sleep 15; done
   return 1
 }
-octets() { adb shell "du -k $dossier 2>/dev/null | tail -1 | cut -f1" < /dev/null | tr -d '\r'; }
+octets() { # Ko déjà écrits pour les fichiers d'essai
+  adb shell "find $dossiers \( -name 'essai-*' -o -name 'marche-*' \) -type f -exec du -k {} + 2>/dev/null" < /dev/null | awk '{n += $1} END {print n + 0}'
+}
 reseau() { adb shell svc wifi "$1" < /dev/null; adb shell svc data "$1" < /dev/null; }
 
 premier_lancement() { # VE-1 et VE-32 : aucune autorisation donnée, l'accueil suivi jusqu'au bout
@@ -139,10 +128,10 @@ premier_lancement() { # VE-1 et VE-32 : aucune autorisation donnée, l'accueil s
 }
 
 essais() {
-  servir essai-coupures.bin 200 700K 51501; servir essai-stockage.bin 300 3M 51502
+  partager essai-coupures.bin:200:700 essai-stockage.bin:300:3000 || return
   premier_lancement || return
   ouvrir
-  demander essai-coupures.bin 51501 || return
+  demander essai-coupures.bin || return
   demarre || return
   for i in $(seq 20); do reseau disable; sleep 5; reseau enable; sleep 12; done  # VE-21
   vivante "réseau coupé puis rétabli 20 fois"
@@ -154,7 +143,7 @@ essais() {
   adb shell am force-stop "$pkg" < /dev/null; ouvrir; vivante "relance après 20 arrêts brutaux"
   attendre_identique essai-coupures.bin 20 || echec "Après les coupures et les arrêts, le transfert n'est pas fini ou le fichier est abîmé ($(octets) Ko)"
   # VE-19, VE-20 : le stockage réellement rempli sous 512 Mo libres pendant un transfert.
-  demander essai-stockage.bin 51502 || return
+  demander essai-stockage.bin attendre || return
   sleep 10
   local libre; libre=$(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}')
   adb shell "fallocate -l $(( (libre - 300000) ))K /data/local/tmp/plein || dd if=/dev/zero of=/data/local/tmp/plein bs=1048576 count=$(( (libre - 300000) / 1024 ))" < /dev/null >/dev/null 2>&1
@@ -179,14 +168,14 @@ essais() {
 
 marche() {
   local minutes=${MINUTES:-300} pid
-  servir marche-a.bin 900 50K 51501; servir marche-b.bin 500 30K 51502
+  partager marche-a.bin:900:50 marche-b.bin:500:30 || return
   installer || return; accorder; ouvrir
   toucher Passer || { echec "Assistant introuvable"; return; }
   sleep 20; adb shell am force-stop "$pkg" < /dev/null; sleep 2
   regler i2pBuiltIn false true; regler detailedLog false true
   adb shell dumpsys deviceidle whitelist "+$pkg" < /dev/null >/dev/null  # « Garder l'appli active »
   ouvrir
-  demander marche-a.bin 51501 || return; demander marche-b.bin 51502 || return
+  demander marche-a.bin || return; demander marche-b.bin attendre || return
   demarre || return
   pid=$(processus); echo "Processus : $pid"
   adb shell dumpsys battery unplug < /dev/null; adb shell input keyevent SLEEP < /dev/null
@@ -221,7 +210,6 @@ adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
 adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null
 adb logcat -G 16M >/dev/null 2>&1
 reseau enable; sleep 10
-python3 -I .github/scripts/candidate-tracker.py 51501 51502 > "$sortie/tracker.txt" 2>&1 &
 case "${1:-}" in essais) essais ;; marche) marche ;; *) echo "essais ou marche ?"; exit 2 ;; esac
 [ "$echecs" -eq 0 ] && echo "Candidate, $1 : tout est réussi." || echo "Candidate, $1 : $echecs échec(s)."
 exit $((echecs > 0))

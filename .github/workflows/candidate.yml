@@ -31,19 +31,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {quoi: essais, api: 34}
           - {quoi: essais, api: 37}
           - {quoi: marche, api: 37}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: APK publié, partageur et fabrique de torrents
+      - name: APK publié et partageur
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
           sha256sum "$RUNNER_TEMP/candidate.apk"
-          sudo apt-get update -q && sudo apt-get install -qy aria2 mktorrent
+          sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent
       - name: Image d'émulateur
         id: image
         env:
