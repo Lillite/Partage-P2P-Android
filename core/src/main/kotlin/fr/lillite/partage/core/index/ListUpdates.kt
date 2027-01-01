@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -36,15 +37,7 @@ class ListUpdates(private val file: File) {
         runCatching {
             val all = read() + (url to mark)
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            java.io.FileOutputStream(tmp).use { out ->
-                out.write(json.encodeToString(Marks.serializer(), Marks(all)).toByteArray())
-                out.fd.sync()
-            }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            file.writeTextAtomically(json.encodeToString(Marks.serializer(), Marks(all)))
         }
     }
 
