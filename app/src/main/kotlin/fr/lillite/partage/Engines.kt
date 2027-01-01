@@ -566,7 +566,23 @@ class Engines(private val context: Context, val prefs: Prefs) {
             kad = e.kadHarvest && fr.lillite.partage.core.FeedOrigin.KAD.name in live,
             servers = e.serverHarvest && fr.lillite.partage.core.FeedOrigin.ED2K.name in live,
             held = harvestLow(e) != null,
+            variedWords = e.harvestVariedWords,
+            serverRound = e.harvestServerRound,
+            chosenServers = e.harvestServers.toSet(),
         )
+    }
+
+    /**
+     * RS-139: the names the harvest takes words from: the newest torrents of the DHT index, the Flux
+     * of the last day and the works searched (titles only, never a file search of the user).
+     */
+    private fun harvestNames(): List<String> {
+        val dht = runCatching { torrent.dhtIndex.newest(HARVEST_NAMES).map { it.name } }.getOrDefault(emptyList())
+        val since = System.currentTimeMillis() - HARVEST_FLUX_MS
+        val flux = runCatching { flux.store.newest(since).take(HARVEST_NAMES).map { it.title }.toList() }.getOrDefault(emptyList())
+        // the history kept off by the user is never read for the harvest
+        val works = if (!searchHistory.enabled) emptyList() else searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+        return dht + flux + works
     }
 
     /** RS-81: why the harvest is held now (null while it may run). */
@@ -2722,6 +2738,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
             feed.remove(key)
             scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
         }
+        // RS-139: harvest words from what the other networks bring (read once per turn of the word list, off the main thread)
+        ed2k.harvest.words.names = ::harvestNames
         // RS-138: the same files enter the local eMule index too (only queued here; written every few seconds)
         ed2k.onKadPublished = {
             feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it)
@@ -4239,6 +4257,12 @@ private const val SEEN_BATCH_MAX = 2_000
 
 /** RS-138: how often the files of the eMule harvest queued for the local index are written. */
 private const val ED2K_INDEX_FLUSH_MS = 5_000L
+
+/** RS-139: names read from the DHT index and from the Flux for the harvest words, each. */
+private const val HARVEST_NAMES = 1_000
+
+/** RS-139: the Flux of this last span gives harvest words. */
+private const val HARVEST_FLUX_MS = 24 * 3_600_000L
 
 /**
  * RS-90: the multicast lock BitTorrent's local peer discovery needs on Android: LSD on, on Wi-Fi,

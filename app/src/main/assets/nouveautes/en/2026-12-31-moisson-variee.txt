@@ -1,0 +1,5 @@
+## 2026-12-31
+# More varied eMule harvest
+- eMule settings, "One word per server": the eMule server harvest can ask each server a different word, still one search every 3 minutes at most per server. Off by default: the bench measured only 3 % more files.
+- "Varied harvest words": the words asked can also come from the DHT index, the Feed and the works searched; those that bring new files come back sooner. Off by default, for the same reason.
+- eMule settings, "Harvested servers": all by default, or only the ones you tick.

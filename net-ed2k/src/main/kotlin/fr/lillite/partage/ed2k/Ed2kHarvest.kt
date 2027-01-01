@@ -23,30 +23,83 @@ data class HarvestConfig(
      * is not on screen and the phone is not on Wi-Fi with its charger.
      */
     val held: Boolean = false,
+    /** RS-139: words also from the DHT index, the Flux and the works searched; the productive ones come back sooner. */
+    val variedWords: Boolean = true,
+    /** RS-140: each server of the UDP round gets its own word (each still gets one search every 3 min at most). */
+    val serverRound: Boolean = true,
+    /** RS-149: the servers the harvest may ask (ids « host:port »); empty = every server. */
+    val chosenServers: Set<String> = emptySet(),
 )
 
 /**
  * RS-74: the words the harvest asks for, in turn: the most frequent words of the local index (what
  * eMule users really name their files) and fixed words every file list uses (extensions, years,
  * video qualities, languages). Kad indexes words of 3 bytes at least: shorter ones are left out.
+ * RS-139 ([varied]): also the words of [names] (the DHT index, the Flux, the works searched), stop
+ * words left out; a word that brought fresh files comes back sooner, one that brought none
+ * [EMPTY_RUNS] times in a row only every [RESTED_EVERY] turns of the list.
  */
 class HarvestWords(
     private val frequent: () -> List<String> = { emptyList() },
     private val year: Int = java.time.Year.now().value,
 ) {
-    private val queue = ArrayDeque<String>()
+    /** RS-139: names to take words from, set by the app (read once per turn of the list). */
+    @Volatile var names: () -> List<String> = { emptyList() }
 
-    @Synchronized
+    /** RS-139: off = the list of RS-74 alone, in its order. */
+    @Volatile var varied: Boolean = true
+
+    private val queue = ArrayDeque<String>()
+    private val tally = LinkedHashMap<String, WordTally>()
+    private var turns = 0
+
+    private class WordTally(var asked: Int = 0, var fresh: Long = 0, var empty: Int = 0)
+
+    /** The next word; a new turn of the list reads its sources (SQL, the Flux) outside the lock. */
     fun next(): String {
-        if (queue.isEmpty()) refill()
-        return queue.removeFirst()
+        synchronized(this) { queue.removeFirstOrNull()?.let { return it } }
+        val v = varied
+        val base = runCatching { frequent() }.getOrDefault(emptyList())
+        val more = if (v) HarvestText.wordsOf(runCatching { names() }.getOrDefault(emptyList())) else emptyList()
+        synchronized(this) {
+            if (queue.isEmpty()) refill(base + more, v)
+            return queue.removeFirst()
+        }
     }
 
-    private fun refill() {
+    /** RS-139: the search for [word] brought [fresh] files the harvest had not seen. */
+    @Synchronized
+    fun told(word: String, fresh: Int) {
+        val t = tally.remove(word) ?: WordTally()
+        t.asked++
+        t.fresh += fresh
+        t.empty = if (fresh > 0) 0 else t.empty + 1
+        // the latest told last: the oldest go first when the tally is full
+        tally[word] = t
+        if (tally.size > MAX_TALLY) tally.remove(tally.keys.first())
+    }
+
+    /** Words left in this turn of the list. */
+    @get:Synchronized val waiting: Int get() = queue.size
+
+    /** RS-139: fresh files per search of [word], null when never told. */
+    @Synchronized
+    fun yieldOf(word: String): Double? = tally[word]?.let { it.fresh.toDouble() / it.asked }
+
+    private fun refill(found: List<String>, varied: Boolean) {
+        turns++
         val fixed = FIXED + (year downTo year - YEARS).map { it.toString() }
-        // the index's words first (they change with what the user meets), then the fixed ones
-        val all = (frequent() + fixed).map { it.lowercase().trim() }.filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES }.distinct()
-        queue.addAll(all.ifEmpty { fixed })
+        // the index's words first (they change with what the user meets), then the names', then the fixed ones
+        val all = (found + fixed).map { it.lowercase().trim() }
+            .filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && !(varied && it in HarvestText.STOP) }.distinct()
+        queue.addAll((if (varied) ordered(all) else all).ifEmpty { fixed })
+    }
+
+    /** The best yield first (a word never tried counts [UNTRIED] fresh file a search), the rested last, or left for this turn. */
+    private fun ordered(words: List<String>): List<String> {
+        val (rested, rest) = words.partition { (tally[it]?.empty ?: 0) >= EMPTY_RUNS }
+        val sorted = rest.sortedByDescending { yieldOf(it) ?: UNTRIED }
+        return if (turns % RESTED_EVERY == 0 || sorted.isEmpty()) sorted + rested else sorted
     }
 
     companion object {
@@ -55,6 +108,18 @@ class HarvestWords(
 
         /** Years asked, back from this one. */
         const val YEARS = 30
+
+        /** RS-139: brought nothing this many times in a row: rested. */
+        const val EMPTY_RUNS = 2
+
+        /** RS-139: the rested words are asked again once in this many turns of the list. */
+        const val RESTED_EVERY = 4
+
+        /** RS-139: the yield given to a word never tried (one fresh file a search). */
+        const val UNTRIED = 1.0
+
+        /** RS-139: words whose yield is kept, the oldest forgotten first. */
+        const val MAX_TALLY = 5_000
 
         val FIXED = listOf(
             "mp3", "flac", "avi", "mkv", "mp4", "pdf", "epub", "iso", "zip", "rar", "jpg", "exe",
@@ -243,7 +308,8 @@ data class HarvestStatus(
  */
 class Ed2kHarvest(
     private val config: () -> HarvestConfig,
-    private val words: HarvestWords,
+    /** The words asked; the app sets [HarvestWords.names] (RS-139). */
+    val words: HarvestWords,
     /** One Kad keyword search; null when Kad is off or busy (the user's searches go first). */
     private val kadSearch: suspend (String) -> List<SearchHit>?,
     /** The name most Kad notes give the file, null when none. */
@@ -264,7 +330,24 @@ class Ed2kHarvest(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Harvest Kad searches at once, 1 to [KAD_IN_FLIGHT]: the engine leaves [USER_KAD_SLOTS] slots to the user. */
     private val kadInFlightMax: () -> Int = { KAD_IN_FLIGHT },
+    /** RS-140: the servers of the list that may get a UDP search now, in order. */
+    private val roundTargets: () -> List<String> = { emptyList() },
+    /**
+     * RS-140: one UDP round, a word for each server (server id to word): the answers by server, null
+     * when the global search is off or the user's runs. Null: the single [globalSearch] of RS-76.
+     */
+    private val round: (suspend (Map<String, String>) -> Map<String, List<SearchHit>>?)? = null,
+    /** RS-140: a round may be sent now (a session, no global search of the user, global search on, UDP up). */
+    private val roundOpen: () -> Boolean = { true },
+    /** RS-149: every server of the list, to see which chosen ones are still in it. */
+    private val knownServers: () -> Collection<String> = { emptyList() },
 ) {
+    /** RS-139: the files seen, to count what each word brings that is new (2 MB, made at the first harvest answer). */
+    val seen by lazy { SeenHashes() }
+
+    /** RS-140, RS-149: the servers of the UDP round. */
+    val serverRound = HarvestRound(clock)
+
     /** RS-77, RS-78: what other clients publish at our node. */
     val node = NodePublishes(onKad, clock) { config().let { it.kad && !it.held } }
     val unnamed: UnnamedHashes get() = node.unnamed
@@ -281,8 +364,7 @@ class Ed2kHarvest(
 
     @Volatile private var kadFiles = 0L
     private val kadInFlight = AtomicInteger()
-    private var serverSearches = 0L
-    private var serverFiles = 0L
+    private val servers = ServerTally()
 
     /** The last harvest search on a server: a disconnection soon after it counts as a refusal. */
     private var tcpServer: String? = null
@@ -290,7 +372,7 @@ class Ed2kHarvest(
     private var messagesBefore: List<String> = emptyList()
 
     fun status(): HarvestStatus = HarvestStatus(
-        kadSearches, kadFiles, serverSearches, serverFiles, refused ?: tcpOff,
+        kadSearches, kadFiles, servers.searches, servers.files, refused ?: tcpOff,
         unnamed.size, unnamed.received, unnamed.named, published.count(clock()),
     )
 
@@ -327,6 +409,7 @@ class Ed2kHarvest(
      */
     private suspend fun kadStep(scope: CoroutineScope?) {
         val c = config()
+        words.varied = c.variedWords
         val full = kadInFlight.get() >= kadInFlightMax().coerceIn(1, KAD_IN_FLIGHT)
         if (!c.kad || c.held || full) return
         if (!pace.kadReady()) return
@@ -344,6 +427,7 @@ class Ed2kHarvest(
                         kadSearches++
                         kadFiles += hits.size
                     }
+                    words.told(word, hits.count(seen::add))
                     hits.forEach { onKad(it.copy(origin = KAD_HARVEST)) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -370,14 +454,18 @@ class Ed2kHarvest(
 
     private suspend fun serverStep() {
         val c = config()
+        words.varied = c.variedWords
         if (!c.servers || c.held || refused != null) return
-        if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer }?.let { tcpStep(it) }
-        if (refused == null && pace.udpReady()) udpStep()
+        // RS-149: the connected server only when chosen (or when none of the chosen is still in the list)
+        val chosen = HarvestRound.effective(knownServers(), c.chosenServers)
+        if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer && (chosen.isEmpty() || it in chosen) }?.let { tcpStep(it) }
+        if (refused == null && pace.udpReady()) udpStep(c.serverRound, chosen)
     }
 
     private suspend fun tcpStep(server: String) {
         messagesBefore = serverMessages()
-        val hits = serverSearch(words.next()) ?: return
+        val word = words.next()
+        val hits = serverSearch(word) ?: return
         if (hits === NO_ANSWER) {
             // a mute server kept the user's search waiting: never again this launch
             muteServer = server
@@ -388,17 +476,51 @@ class Ed2kHarvest(
         pace.tcpRan()
         tcpServer = server
         tcpAt = clock()
-        serverSearches++
-        serverFiles += hits.size
-        hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        servers.told(word, hits)
     }
 
-    private suspend fun udpStep() {
-        val hits = globalSearch(words.next()) ?: return
+    /**
+     * RS-76: the UDP search to the server list every 3 min, the same word for all. RS-140 ([own]): by
+     * [round], each server gets its own word; RS-149: only the [chosen] servers (all when empty). A
+     * server still gets one search every 3 min at most, counted from the send.
+     */
+    private suspend fun udpStep(own: Boolean, chosen: Set<String>) {
+        val r = round
+        if (r == null || (!own && chosen.isEmpty())) {
+            val word = words.next()
+            val hits = globalSearch(word) ?: return
+            pace.udpRan()
+            servers.told(word, hits)
+            return
+        }
+        // nothing drawn from the list while no round can go out (the words would be lost, and the list read again every tick)
+        val targets = if (roundOpen()) serverRound.targets(roundTargets(), chosen).shuffled() else emptyList()
+        if (targets.isEmpty()) return
+        val one = if (own) null else words.next()
+        val asked = targets.associateWith { one ?: words.next() }
+        // the 3 min of each server count from the send, even if this lane is stopped while it waits for the answers
         pace.udpRan()
-        serverSearches++
-        serverFiles += hits.size
-        hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        serverRound.sent(asked.keys)
+        val answers = r(asked) ?: return
+        serverRound.answered(asked.keys, answers.keys)
+        // a word asked of several servers (one word for all) is told once, with all its answers
+        val byWord = answers.entries.filter { it.key in asked }
+            .groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
+        asked.values.toSet().forEach { servers.told(it, byWord[it].orEmpty(), count = false) }
+        servers.searches++
+    }
+
+    /** RS-76, RS-139: the server searches and their files; the answers go to the feed, the fresh files to the word's tally. */
+    private inner class ServerTally {
+        var searches = 0L
+        var files = 0L
+
+        fun told(word: String, hits: List<SearchHit>, count: Boolean = true) {
+            if (count) searches++
+            files += hits.size
+            words.told(word, hits.count(seen::add))
+            hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        }
     }
 
     /** A complaint of a server, or the server gone within a minute of a harvest search: stopped. */

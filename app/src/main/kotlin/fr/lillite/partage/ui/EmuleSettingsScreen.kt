@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -224,6 +225,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Clickable(appText(R.string.emr_amorcage_nodes_dat), e.kadNodesUrls.joinToString("\n").ifEmpty { appText(R.string.emr_aucune_adresse) }) { editing = "kadNodes" }
         // RS-74, RS-76: the harvest of the live feed
         HarvestSwitches(e) { f -> vm.updateEmule(f) }
+        HarvestServersRow(vm, e)
         Switch2(appText(R.string.emr_index_kad_local), appText(R.string.emr_garde_reponses_recherches), e.localIndex) { v -> vm.updateEmule { it.copy(localIndex = v) } }
         if (e.localIndex) {
             var indexGen by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -1267,5 +1269,64 @@ private fun HarvestSwitches(e: fr.lillite.partage.EmuleSettings, update: ((fr.li
     }
     Switch2(stringResource(R.string.moisson_mobile), stringResource(R.string.moisson_mobile_aide), e.harvestMobile) { v ->
         update { it.copy(harvestMobile = v) }
+    }
+    // RS-139, RS-140
+    Switch2(stringResource(R.string.moisson_mots_varies), stringResource(R.string.moisson_mots_varies_aide), e.harvestVariedWords) { v ->
+        update { it.copy(harvestVariedWords = v) }
+    }
+    Switch2(stringResource(R.string.moisson_un_mot_par_serveur), stringResource(R.string.moisson_un_mot_par_serveur_aide), e.harvestServerRound) { v ->
+        update { it.copy(harvestServerRound = v) }
+    }
+}
+
+/** RS-149: the servers the harvest asks: all by default, or those ticked in the list. */
+@Composable
+private fun HarvestServersRow(vm: MainViewModel, e: fr.lillite.partage.EmuleSettings) {
+    val servers by vm.ed2kServers.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val ids = servers.map { it.id }
+    val ticked = e.harvestServers.count { it in ids }
+    // none of the chosen servers left in the list: the harvest asks them all again (RS-149)
+    val summary = if (ticked == 0) stringResource(R.string.moisson_serveurs_tous) else stringResource(R.string.moisson_serveurs_nombre, ticked, ids.size)
+    Clickable(stringResource(R.string.moisson_serveurs_choisis), summary) { open = true }
+    if (!open) return
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.moisson_serveurs_choisis)) },
+        text = {
+            // a list of several hundred servers: only the rows on screen are drawn
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item { Text(stringResource(if (servers.isEmpty()) R.string.moisson_serveurs_aucun else R.string.moisson_serveurs_dialogue_aide)) }
+                items(servers.size) { n ->
+                    val srv = servers[n]
+                    val on = ticked == 0 || srv.id in e.harvestServers
+                    val toggle: (Boolean) -> Unit = { _ -> vm.updateEmule { it.copy(harvestServers = harvestServersToggle(it.harvestServers, srv.id, ids)) } }
+                    Row(
+                        Modifier.fillMaxWidth().checkRow(on, onChange = toggle).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Checkbox(on, null, RowControl)
+                        Text(srv.name.ifBlank { srv.id } + " (" + srv.id + ")")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ open = false }) { Text(stringResource(R.string.moisson_serveurs_fermer)) } },
+        dismissButton = { TextButton({ vm.updateEmule { it.copy(harvestServers = emptyList()) } }) { Text(stringResource(R.string.moisson_serveurs_tout_cocher)) } },
+    )
+}
+
+/**
+ * RS-149: [id] ticked or unticked in [chosen] (empty = every server of [all]). Every server ticked
+ * gives the empty list again; the last ticked server cannot be unticked (the harvest switch stops it).
+ */
+internal fun harvestServersToggle(chosen: List<String>, id: String, all: List<String>): List<String> {
+    // none chosen, or none of the chosen still in the list: every server is ticked
+    val now = chosen.filter { it in all }.ifEmpty { all }
+    val next = if (id in now) now - id else now + id
+    return when {
+        next.isEmpty() -> chosen
+        all.all { it in next } -> emptyList()
+        else -> next
     }
 }

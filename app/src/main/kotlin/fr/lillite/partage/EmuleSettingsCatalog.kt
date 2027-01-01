@@ -300,6 +300,15 @@ object EmuleSettingsCatalog {
                 "arrêtée jusqu'au prochain lancement au premier refus d'un serveur.",
         )
         s("harvestMobile", P, "Moisson aussi en données mobiles", "Coupé : la moisson Kad et serveurs attend le Wi-Fi.")
+        s(
+            "harvestVariedWords", P, "Mots de moisson variés",
+            "Les mots cherchés viennent aussi de l'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt.",
+        )
+        s(
+            "harvestServerRound", P, "Un mot par serveur",
+            "La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus.",
+        )
+        s("harvestServers", P, "Serveurs moissonnés", "Tous par défaut. Sinon, seuls les serveurs cochés reçoivent les recherches de moisson ; tes recherches ne changent pas.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
         s("localIndex", T, "Index Kad local", "Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre.")
         // ---- Downloads and sources ----
