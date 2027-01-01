@@ -24,8 +24,11 @@ import fr.lillite.partage.i18n.appText
 @Composable
 internal fun Ed2kPullSection(vm: MainViewModel, m: DirectoryEntry) {
     val pull by vm.ed2kPull.collectAsState()
+    val settings by vm.settings.collectAsState()
     val mine = pull?.takeIf { it.member == m.userHash }
-    if (m.ed2kEntries <= 0 && mine == null) return
+    // without the local index nothing received could be kept: no button
+    val can = m.ed2kEntries > 0 && settings.emule.localIndex
+    if (!can && mine == null) return
     Column {
         if (mine != null && !mine.progress.done) {
             Text(appText(R.string.index_emule_echange_en_cours, num(mine.progress.received), num(mine.progress.added)), style = MaterialTheme.typography.bodySmall)
@@ -33,7 +36,7 @@ internal fun Ed2kPullSection(vm: MainViewModel, m: DirectoryEntry) {
             return@Column
         }
         mine?.let { Text(pullEnd(it), style = MaterialTheme.typography.bodySmall) }
-        if (m.ed2kEntries > 0) {
+        if (can) {
             TextButton({ vm.pullEd2kIndex(m) }, Modifier.testTag("annuaire-index-emule-recevoir")) {
                 Text(appText(R.string.index_emule_echange_recevoir, num(m.ed2kEntries)))
             }
@@ -58,6 +61,7 @@ internal fun pullEnd(v: Ed2kIndexPulls.View): String {
 private fun why(error: String): String = when (error) {
     Ed2kIndexPull.ERROR_SILENT -> appText(R.string.index_emule_echange_muet)
     Ed2kIndexPull.ERROR_MALFORMED -> appText(R.string.index_emule_echange_illisible)
+    Ed2kIndexPull.ERROR_NO_INDEX -> appText(R.string.index_emule_echange_sans_index)
     else -> error
 }
 

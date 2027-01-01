@@ -46,4 +46,5 @@
     <string name="index_emule_echange_muet">le membre ne répond pas</string>
     <string name="index_emule_echange_illisible">réponse illisible</string>
     <string name="index_emule_echange_deja">Une réception d\'index est déjà en cours.</string>
+    <string name="index_emule_echange_sans_index">ton index eMule local est coupé ou ne peut pas s\'ouvrir</string>
 </resources>

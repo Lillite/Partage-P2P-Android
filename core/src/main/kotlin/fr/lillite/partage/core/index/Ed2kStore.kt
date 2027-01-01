@@ -159,10 +159,11 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     /**
      * RS-143: the public part of the index by pages, from the row after [afterId]: the files the
      * harvest brought, never one that a search of the user brought too (that would tell what they
-     * looked for). The row ids come with them, for the next page.
+     * looked for), nor one only received from another member (it would go on from member to member,
+     * and tell a third what this one received). The row ids come with them, for the next page.
      */
     fun publicPage(afterId: Long, limit: Int): List<Pair<Long, Ed2kStoredFile>> = synchronized(lock) {
-        db.prepare("SELECT id, $COLUMNS FROM files WHERE id > ? AND user = 0 AND (origins & ${Origin.USER}) = 0 ORDER BY id LIMIT ?").use { st ->
+        db.prepare("SELECT id, $COLUMNS FROM files WHERE id > ? AND $PUBLIC ORDER BY id LIMIT ?").use { st ->
             st.bindLong(1, afterId)
             st.bindLong(2, limit.toLong())
             buildList {
@@ -181,7 +182,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     /** RS-143: how many files [publicPage] gives in all (one pass over the files: the caller keeps it). */
     val publicCount: Int get() = synchronized(lock) {
-        StoreSql.scalar(db, "SELECT count(*) FROM files WHERE user = 0 AND (origins & ${Origin.USER}) = 0").toInt()
+        StoreSql.scalar(db, "SELECT count(*) FROM files WHERE $PUBLIC").toInt()
     }
 
     /** RS-137: [files] of the text journal taken in, then [mark] kept (so the same bytes are never read twice). */
@@ -296,6 +297,9 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     companion object {
         /** Many sources, and complete ones twice: kept before the poorly sourced when the index is full. */
         private fun weightOf(f: Ed2kStoredFile): Long = f.sources.coerceAtLeast(0).toLong() + 2L * f.complete.coerceAtLeast(0)
+
+        /** RS-143: what may leave the phone: no file of the user's searches, none only received from a member. */
+        private const val PUBLIC = "user = 0 AND (origins & ${Origin.USER}) = 0 AND origins != ${Origin.EXCHANGE}"
 
         private const val COLUMNS = "md4, name, size, sources, complete, seen, first, origins, user"
 

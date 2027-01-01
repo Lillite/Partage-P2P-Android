@@ -90,15 +90,19 @@ Aucun texte : le demandeur ne dit rien de ce qu'il cherche.
 
 1. L'émetteur lit 1 000 lignes au plus et coupe la page avant 64 Kio ; un fichier écarté fait
    quand même avancer le curseur, un fichier qui ne tient plus ne le fait pas.
-2. La page est lue hors du fil réseau ; 30 pages par minute et par membre au plus.
+2. La page est lue hors du fil réseau, 8 pages en attente au plus ; 30 pages par minute par
+   membre et par adresse, 90 pour tous les membres ensemble ; au-delà, un refus. Un fichier
+   seulement reçu d'un autre membre n'est jamais servi.
 3. Le lecteur DOIT rejeter toute la réponse si elle ne se décode pas, a des octets en trop, ou si
    son curseur recule (ou n'avance pas alors qu'elle en annonce d'autres). Il écarte un MD4 nul,
    un nom vide, une taille hors de 1 octet à 256 Gio, un nom interdit et un MD4 déjà vu ; il borne
    les sources complètes aux sources et ignore une date de plus d'un jour dans le futur.
 4. Ce qui est reçu n'ajoute que des fichiers **nouveaux** chez le lecteur (jamais un renommage
-   ni une taille changée), marqués « reçus de membres », avec 5 000 sources au plus. Une
-   réception s'arrête à 500 000 fichiers, à la première réponse manquante ou illisible, ou
-   quand l'utilisateur l'arrête ; le lecteur demande une page toutes les 3 s.
+   ni une taille changée), marqués « reçus de membres », avec 50 sources et 10 sources complètes
+   au plus (pour qu'ils ne passent pas devant la moisson quand l'index est plein). Une réception
+   s'arrête à 500 000 fichiers ou 2 000 pages, après 20 pages vides de suite, à la première
+   réponse manquante ou illisible, ou quand l'utilisateur l'arrête ; le lecteur demande une page
+   toutes les 3 s, et rien si son index local est coupé.
 
 ## Exemples
 

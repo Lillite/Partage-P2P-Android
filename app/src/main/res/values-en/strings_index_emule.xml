@@ -45,4 +45,5 @@
     <string name="index_emule_echange_muet">the member does not answer</string>
     <string name="index_emule_echange_illisible">unreadable answer</string>
     <string name="index_emule_echange_deja">An index is already being received.</string>
+    <string name="index_emule_echange_sans_index">your local eMule index is off or cannot open</string>
 </resources>

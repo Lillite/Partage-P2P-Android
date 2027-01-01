@@ -70,8 +70,13 @@ class Ed2kIndexSharedTest {
         assertEquals("Nom chez B.mkv", b.search("nom chez").single().name)
         assertTrue(b.search("chez a").isEmpty())
         // received files are found by a search, marked as such, with bounded counts
-        assertEquals(5_000, b.search("partagé 1.mkv").first { it.md4 == md4(1) }.sources)
+        assertEquals(50, b.search("partagé 1.mkv").first { it.md4 == md4(1) }.sources)
         assertEquals(49, b.stats()!!.byOrigin[Ed2kStore.Origin.EXCHANGE])
+        // what B only received never goes on to a third member, nor counts on B's profile
+        val fromB = Ed2kIndexShared(b)
+        assertEquals(listOf(md4(7)), pullAll(fromB).map { it.md4 })
+        fromB.refreshCount()
+        assertEquals(1, fromB.publicCount)
         // the same index a second time brings nothing new
         assertEquals(0, Ed2kIndexPull({ from.serve(it)!! }, to::receive, paceMs = 0).run().added)
     }
@@ -89,6 +94,47 @@ class Ed2kIndexSharedTest {
         val refused = Ed2kIndexPull({ error("Index non partagé") }, keep, paceMs = 0).run()
         assertEquals("Index non partagé", refused.error)
         assertFalse(refused.complete)
+    }
+
+    @Test fun rs143AMemberSendingEmptyPagesForEverIsLeft() = runBlocking {
+        var after = 0L
+        var asked = 0
+        // empty pages that always say « more », the cursor moving on by one
+        val end = Ed2kIndexPull({ req ->
+            asked++
+            after = Ed2kIndexShare.decodeRequest(req)!!
+            java.io.ByteArrayOutputStream().also { b ->
+                java.io.DataOutputStream(b).use { o ->
+                    o.writeByte(Ed2kIndexShare.VERSION)
+                    o.writeBoolean(true)
+                    o.writeLong(after + 1)
+                    o.writeShort(0)
+                }
+            }.toByteArray()
+        }, { it.size }, paceMs = 0).run()
+        assertEquals(Ed2kIndexPull.MAX_EMPTY, asked)
+        assertEquals(Ed2kIndexPull.ERROR_MALFORMED, end.error)
+    }
+
+    @Test fun rs143AWordTheHarvestNoLongerAsksStillKeepsItsFilesHome() {
+        val idx = index()
+        // 300 searches of the user, each with its own word: far more than the 200 the harvest asks for
+        (1..300).forEach { i -> idx.add(listOf(hit("motperso${"%03d".format(i)} film.avi", md4(10_000 + i)))) }
+        idx.harvested(hit("motperso001 la suite.mkv", md4(1)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Sans rapport.mkv", md4(2)), Ed2kStore.Origin.SERVER)
+        assertEquals(listOf(md4(2)), pullAll(Ed2kIndexShared(idx)).map { it.md4 })
+    }
+
+    @Test fun rs143NothingIsAskedWhenNothingCouldBeKept() = runBlocking {
+        var asked = 0
+        val pulls = Ed2kIndexPulls(this, { _, _ ->
+            asked++
+            ByteArray(0)
+        }, { it.size }, paceMs = 0, ready = { false })
+        assertTrue(pulls.start(member()))
+        withTimeout(5_000) { while (pulls.state.value?.progress?.done != true) delay(10) }
+        assertEquals(0, asked)
+        assertEquals(Ed2kIndexPull.ERROR_NO_INDEX, pulls.state.value!!.progress.error)
     }
 
     @Test fun rs143APullStopsAtItsLimitAndPacesItsPages() = runBlocking {
@@ -124,12 +170,14 @@ class Ed2kIndexSharedTest {
         pulls.stop()
         withTimeout(5_000) { while (pulls.state.value?.progress?.done != true) delay(10) }
         assertTrue(pulls.state.value!!.stopped)
-        // stopped: another one may start, and runs to its end
-        val again = Ed2kIndexPulls(this, { _, body -> from.serve(body)!! }, { it.size }, paceMs = 0)
-        assertTrue(again.start(member()))
-        withTimeout(5_000) { while (again.state.value?.progress?.done != true) delay(10) }
-        assertTrue(again.state.value!!.progress.complete)
-        assertEquals(10, again.state.value!!.progress.received)
+        // stopped: another one may start at once, runs to its end, and the stopped one never writes over it
+        gate.complete(Unit)
+        assertTrue(pulls.start(member("cd".repeat(16))))
+        withTimeout(5_000) { while (pulls.state.value?.progress?.complete != true) delay(10) }
+        delay(100)
+        assertEquals("cd".repeat(16), pulls.state.value!!.member)
+        assertFalse(pulls.state.value!!.stopped)
+        assertEquals(10, pulls.state.value!!.progress.received)
     }
 
     @Test fun rs143TheCountOnTheProfileIsReadOnceAnHour() {

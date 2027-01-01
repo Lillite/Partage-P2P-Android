@@ -54,6 +54,10 @@ class Ed2kIndex(
     @Volatile private var appended = 0
     @Volatile var enabled = true
 
+    /** RS-143: how many times the user's answers came in: what is kept of their words is read again after one. */
+    @Volatile var userAnswers = 0L
+        private set
+
     /** RS-137: the SQLite file of the index. */
     val dbFile = File(file.parentFile, file.name.substringBeforeLast('.') + ".db")
     private val capacityOf: () -> Int = capacity ?: CachedCapacity(dbFile)
@@ -105,6 +109,7 @@ class Ed2kIndex(
         val now = System.currentTimeMillis()
         val fresh = hits.mapNotNull { IndexDisk.entryOf(it, now) }.distinctBy { it.md4 }
         if (fresh.isEmpty()) return
+        userAnswers++
         synchronized(this) {
             if (store != null) fresh.forEach { queue(IndexDisk.Pending(it, Ed2kStore.Origin.USER, user = true)) }
             else fresh.forEach { e -> entries[e.md4] = e to Ed2kStore.normOf(e.name) }
@@ -384,7 +389,9 @@ private object IndexDisk {
  * works searched). A file named with one of them never leaves the phone.
  */
 internal fun personalWords(index: Ed2kIndex, alsoPersonal: Collection<String>): Set<String> =
-    ((index.frequentWords() - HarvestWords.FIXED.toSet()) + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+    // every word of the user's answers, not only the most frequent the harvest asks for now: a word it asked before
+    // and dropped since still named the files it brought
+    ((index.frequentWords(Int.MAX_VALUE) - HarvestWords.FIXED.toSet()) + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
 
 private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
 

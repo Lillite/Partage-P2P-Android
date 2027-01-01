@@ -87,15 +87,18 @@ complete sources `i32`, last seen `i64` (milliseconds since 1970, `0` when unkno
 
 1. The sender reads 1,000 rows at most and cuts the page before 64 KiB; a file left out still moves
    the cursor, a file that does not fit any more does not.
-2. The page is read off the network thread; 30 pages a minute per member at most.
+2. The page is read off the network thread, 8 pages waiting at most; 30 pages a minute per member
+   and per address, 90 for all members together; past that, a refusal. A file only received from
+   another member is never served.
 3. The reader MUST reject the whole answer if it does not decode, has bytes left over, or if its
    cursor goes back (or stands still while it says there are more). It drops a zero MD4, an empty
    name, a size outside 1 byte to 256 GiB, a banned name and an MD4 already seen; it bounds the
    complete sources to the sources and ignores a date more than a day ahead.
 4. What is received only adds **new** files on the reader's side (never a rename nor a changed
-   size), marked "from members", with 5,000 sources at most. A pull stops at 500,000 files, at the
-   first missing or unreadable answer, or when the user stops it; the reader asks for a page every
-   3 s.
+   size), marked "from members", with 50 sources and 10 complete sources at most (so that they do
+   not go before the harvest when the index is full). A pull stops at 500,000 files or 2,000 pages,
+   after 20 empty pages in a row, at the first missing or unreadable answer, or when the user stops
+   it; the reader asks for a page every 3 s, and nothing when its local index is off.
 
 ## Examples
 

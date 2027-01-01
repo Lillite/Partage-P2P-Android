@@ -101,8 +101,8 @@ object Ed2kIndexShare {
             val more = i.readBoolean()
             val next = i.readLong()
             val n = i.readUnsignedShort()
-            if (n > PAGE || next < after) return null
-            if (more && next == after) return null
+            val stuck = more && next == after
+            if (n > PAGE || next < after || stuck) return null
             val list = ArrayList<Entry>(n)
             val seenHashes = HashSet<String>()
             repeat(n) {
