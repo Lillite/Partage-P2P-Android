@@ -48,11 +48,11 @@ class UdpScrapeTest {
             val action = b.int
             val tx = b.int
             return when {
-                action == 0 && refuseConnect -> ByteBuffer.allocate(8 + 6).putInt(3).putInt(tx).put("refusé".toByteArray()).array()
+                action == 0 && refuseConnect -> "refusé".toByteArray().let { msg -> ByteBuffer.allocate(8 + msg.size).putInt(3).putInt(tx).put(msg).array() }
 
                 action == 0 && first == 0x41727101980L -> ByteBuffer.allocate(16).putInt(0).putInt(tx).putLong(0x1234L).array()
 
-                action == 2 && error -> ByteBuffer.allocate(8 + 6).putInt(3).putInt(tx).put("refusé".toByteArray()).array()
+                action == 2 && error -> "refusé".toByteArray().let { msg -> ByteBuffer.allocate(8 + msg.size).putInt(3).putInt(tx).put(msg).array() }
 
                 action == 2 && first == 0x1234L -> {
                     val n = (m.size - 16) / 20
@@ -111,6 +111,35 @@ class UdpScrapeTest {
             assertEquals(mapOf(hex(0) to UdpScrape.Counts(3, 9, 1)), got)
             // the stray answers did not cost a second try
             assertEquals(2, f.received.size)
+        }
+    }
+
+    private fun all(f: FakeTracker, hashes: List<String>, go: () -> Boolean = { true }) =
+        UdpScrape.scrapeAll(f.url, hashes, timeoutMs = 500, tries = 2, gapMs = 1, go = go, resolve = { listOf(InetAddress.getLoopbackAddress()) }, allow = { true })
+
+    @Test fun rs104TheWholeAnswerKeepsTheZerosAndTellsARefusalFromASilence() {
+        FakeTracker(mapOf(hex(0) to Triple(2, 1, 0))).use { f ->
+            val o = all(f, listOf(hex(0), hex(1)))
+            assertTrue(o.answered && !o.refused)
+            assertEquals(UdpScrape.Counts(0, 0, 0), o.counts[hex(1)])
+            assertEquals(UdpScrape.Counts(2, 1, 0), o.counts[hex(0)])
+        }
+        FakeTracker(emptyMap(), refuseConnect = true).use { f -> assertTrue(all(f, listOf(hex(0))).let { it.refused && it.counts.isEmpty() }) }
+        FakeTracker(emptyMap(), error = true).use { f -> assertTrue(all(f, listOf(hex(0))).refused) }
+        FakeTracker(emptyMap(), mute = true).use { f -> assertTrue(all(f, listOf(hex(0))).let { !it.answered && !it.refused }) }
+    }
+
+    @Test fun rs104TheRouteIsAskedBeforeEveryPacket() {
+        FakeTracker(List(200) { hex(it) to Triple(1, 1, 1) }.toMap()).use { f ->
+            var asks = 0
+            // the route closes after the first scrape packet: the two others never leave
+            val o = all(f, List(200) { hex(it) }) { asks++ < 2 }
+            assertEquals(74, o.counts.size)
+            assertEquals(2, f.received.size)
+        }
+        FakeTracker(emptyMap()).use { f ->
+            all(f, listOf(hex(0))) { false }
+            assertEquals("rien ne part", 0, f.received.size)
         }
     }
 

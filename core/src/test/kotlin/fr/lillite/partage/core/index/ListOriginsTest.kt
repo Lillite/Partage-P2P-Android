@@ -97,7 +97,7 @@ class ListOriginsTest {
         store.close()
         // the index as an earlier version left it: no column « listed »
         val raw = androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(File(dir, "i.db").path)
-        listOf("torrents_unlisted", "torrents_listed", "torrents_dead_free", "torrents_empty_free").forEach { raw.prepare("DROP INDEX IF EXISTS $it").use { st -> st.step() } }
+        listOf("torrents_unlisted", "torrents_listed", "torrents_dead_free", "torrents_empty_free", "torrents_enrich").forEach { raw.prepare("DROP INDEX IF EXISTS $it").use { st -> st.step() } }
         raw.prepare("ALTER TABLE torrents DROP COLUMN listed").use { it.step() }
         raw.close()
         store = SqliteTorrentStore.open(File(dir, "i.db"))!!

@@ -2056,6 +2056,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** RS-104: the enrichment's daily cap (0: off). */
+    fun setEnrichPerDay(n: Int) = update { it.copy(enrichPerDay = n.coerceIn(0, ENRICH_PER_DAY_MAX)) }
+
+    /** RS-104: what the enrichment did; read off the main thread. */
+    suspend fun enrichStatus(): fr.lillite.partage.bittorrent.EnrichStatus? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.enrichStatus() }.getOrNull() }
+
     /** RS-109: the size of the index (torrents; 0 = automatic). */
     fun setIndexMaxTorrents(n: Int) = update { it.copy(indexMaxTorrents = n.coerceIn(0, INDEX_MAX_TORRENTS_MAX)) }
 
@@ -3211,6 +3218,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 /** RS-111: the most the user may keep free after an import of a list (GB, and % of the storage). */
 internal const val IMPORT_MIN_FREE_GB_MAX = 50
 internal const val IMPORT_PERCENT_MAX = 50
+
+/** RS-104: the highest daily cap of the enrichment. */
+internal const val ENRICH_PER_DAY_MAX = 1_000_000
 
 /** RS-109: the largest index size offered (torrents). */
 internal const val INDEX_MAX_TORRENTS_MAX = 50_000_000

@@ -157,6 +157,21 @@ interface TorrentStore : AutoCloseable {
     /** RS-101: the .torrent kept for each of [hashes] (none for most). */
     fun linksOfAll(hashes: Collection<String>): Map<String, String> = emptyMap()
 
+    /** RS-104: tops the queue of imported torrents to enrich up to [limit] waiting, best first (once a day). */
+    fun fillEnrichment(limit: Int, now: Long): Int = 0
+
+    /** RS-104: the next [limit] to enrich, each with whether its metadata is still to come; nothing marked. */
+    fun peekEnrichment(limit: Int, names: Boolean, sources: Boolean): List<Pair<String, Boolean>> = emptyList()
+
+    /** RS-104: [hashes] asked at [now]; the trackers know no source of [empty] (one more empty reading). */
+    fun enrichmentAsked(hashes: Collection<String>, empty: Collection<String>, now: Long) = Unit
+
+    /** RS-104: waiting, and asked within 30 days. */
+    fun enrichmentCounts(): Pair<Int, Int> = 0 to 0
+
+    /** RS-104: what waits for a torrent no list brings any more goes. */
+    fun pruneEnrichment() = Unit
+
     /** RS-97: every imported list, with its torrents. */
     fun origins(): List<ListOrigin> = emptyList()
 

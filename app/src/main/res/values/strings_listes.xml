@@ -106,4 +106,10 @@
         <item quantity="one">Import de l\'instance fini : %1$d torrent ajouté.</item>
         <item quantity="other">Import de l\'instance fini : %1$d torrents ajoutés.</item>
     </plurals>
+    <!-- RS-104 -->
+    <string name="enrich_titre">Enrichir les torrents importés</string>
+    <string name="enrich_aide">Chaque jour, en Wi-Fi, l\'appli demande la fiche des torrents importés connus par leur nom seul, puis leurs sources aux trackers publics, d\'abord ceux qui ont le plus de sources dans leur liste, puis les plus récents. Chaque torrent demandé montre l\'adresse IP du téléphone comme intéressée par lui, aux trackers et aux pairs interrogés : d\'où le plafond. Avec un proxy ou une interface choisie, rien n\'est demandé (la recherche d\'un torrent dans la DHT et le scrape partiraient de l\'adresse du téléphone, à côté) ; avec un VPN, tout passe par lui, et rien ne part s\'il est coupé. Un tracker qui refuse n\'est plus jamais interrogé. Un torrent privé n\'est jamais demandé.</string>
+    <string name="enrich_jamais">Jamais</string>
+    <string name="enrich_par_jour">%1$s par jour</string>
+    <string name="enrich_etat">Aujourd\'hui : %1$s demandés sur %2$s, %3$s en attente. Depuis le début : %4$s fiches demandées, %5$s torrents avec des sources trouvées.</string>
 </resources>
