@@ -5,10 +5,39 @@ on:
     branches: [claude/project-thread-q8p32w]
 permissions:
   contents: read
-env:
-  ETIQUETTE: v1.0.0-build.02699
 jobs:
+  moteur:
+    uses: ./.github/workflows/moteur-natif.yml
+  apk:
+    needs: moteur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - run: ./gradlew :app:assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk-essai
+          path: app/build/outputs/apk/release/*x86_64*.apk
+          if-no-files-found: error
   candidate:
+    needs: apk
     name: Stockage plein ${{ matrix.dest }}, API ${{ matrix.api }}
     runs-on: ${{ matrix.api == 37 && 'ubuntu-26.04' || 'ubuntu-24.04' }}
     timeout-minutes: 60
@@ -21,12 +50,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: APK publié et partageur
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
-          sha256sum "$RUNNER_TEMP/candidate.apk"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk-essai
+          path: ${{ runner.temp }}/apk
+      - run: mv "$RUNNER_TEMP"/apk/*.apk "$RUNNER_TEMP/candidate.apk"
       - name: Image d'émulateur
         id: image
         env:

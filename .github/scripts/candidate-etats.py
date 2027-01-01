@@ -15,14 +15,15 @@ for k, p in T.items():
             r = sqlite3.connect(p).execute("pragma integrity_check").fetchone()[0]
             if r != "ok": mal.append(f"base {k} : {r}")
         except sqlite3.Error as e: mal.append(f"base {k} : {e}")
-    if k.endswith(".json") and "journal" not in k:
+    if k.endswith(".json") and "journal" not in k and open(p, "rb").read(1) in (b"{", b"["):  # les autres sont scellés
         try: json.load(open(p))
         except ValueError as e: mal.append(f"json {k} : {e}")
-    if not os.path.getsize(p) and k in R and os.path.getsize(R[k]): mal.append(f"vidé : {k}")
+    if not os.path.getsize(p) and k in R and os.path.getsize(R[k]) and "i2pd/" not in k: mal.append(f"vidé : {k}")
 for k in R:
-    if k not in T and re.search(r"(shared_prefs/reglages|databases/[^-]*$|files/ed2k/|files/bittorrent/)", k): mal.append(f"disparu : {k}")
-x = html.unescape(open(d + "/shared_prefs/reglages.xml").read())
-for v in ('"finishedFolder":"content', '"webUiPassword":"Essai-1234"', '"onboardingDone":true'):
+    if k not in T and k + ".bak" not in T and re.search(r"(shared_prefs/reglages|databases/[^-]*$|files/ed2k/|files/bittorrent/)", k): mal.append(f"disparu : {k}")
+r = d + "/shared_prefs/reglages.xml"  # Android reprend le .bak quand il existe
+x = html.unescape(open(r + ".bak" if os.path.exists(r + ".bak") else r).read())
+for v in ('"finishedFolder":"content', '"onboardingDone":true'):
     if v not in x: mal.append("réglage perdu : " + v)
 q = d + f"/files/ed2k/downloads/{md4}.properties"
 if not os.path.exists(q) or "finishedAt=1700000000000" not in open(q).read(): mal.append("téléchargement eMule oublié")

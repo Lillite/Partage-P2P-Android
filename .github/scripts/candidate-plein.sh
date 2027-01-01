@@ -10,6 +10,7 @@ original() { # quoi
   local p; adb shell "find /sdcard/Download -name 'essai-copie*' -type f -exec ls -l {} +" < /dev/null
   p=$(adb shell "sed -n 's/^path=//p' $etat_app/files/ed2k/downloads/$id.properties" < /dev/null | tr -d '\r\\'); echo "L'appli le connaît à : $p"
   [ "$(adb shell "sha256sum '$p'" < /dev/null | cut -d' ' -f1)" = "$somme" ] && echo "ok : original intact ($1)" || echec "ORIGINAL PERDU OU CHANGÉ ($1)"
+  adb shell "sync; echo 3 > /proc/sys/vm/drop_caches" < /dev/null # lire le stockage, pas la mémoire
   # tout fichier portant un nom définitif doit être entier
   adb shell "find /sdcard/Download -name 'essai-copie*' ! -name '*.partiel' -type f -exec sha256sum {} +" < /dev/null | tr -d '\r' > "$sortie/sommes.txt"
   grep -v "^$somme" "$sortie/sommes.txt" && echec "FICHIER INCOMPLET SOUS UN NOM DÉFINITIF ($1)"
@@ -69,13 +70,21 @@ X
   adb shell "fallocate -l $(( $(libre) - 300000 ))K /data/local/tmp/plein" < /dev/null; echo "Libre : $(libre) Ko"
   lancer_et_guetter "m=999999999; for i in \$(seq 1 500); do l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); [ \$l -lt \$m ] && m=\$l; sleep 0.1; done; echo au plus bas \$m Ko"
   vivante "copie refusée faute de place"; journal_de
-  adb shell "cat $etat_app/files/copies-a-refaire.json" < /dev/null; echo
+  adb shell "cat $etat_app/files/copies-a-refaire.json" < /dev/null | tee "$sortie/refaire-b.txt"; echo
+  grep -q essai-copie "$sortie/refaire-b.txt" || echec "B : copie refusée non retenue"
+  [ "$(sed -n 's/.*au plus bas \([0-9]*\) Ko.*/\1/p' "$sortie/guet.txt")" -gt 200000 ] || echec "B : la copie a entamé la place"
   adb shell am force-stop "$pkg" < /dev/null; sleep 2; etats b; original B
 
-  echo "== C : stockage rempli par la copie, appli tuée à 0 octet"
-  injecter
-  lancer_et_guetter "for i in \$(seq 1 3000); do l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); [ \$l -lt 40000 ] && { kill -9 \$(pidof $pkg); echo tuée, libre : \$(df -k /data | tail -1); break; }; done"
-  grep -q tuée "$sortie/guet.txt" || echo "::warning::C : pas tuée au bon moment"
+  echo "== C : stockage rempli par autre chose pendant la copie, puis appli tuée"
+  adb shell "rm -f /data/local/tmp/plein*" < /dev/null; injecter
+  adb shell "fallocate -l $(( $(libre) - 1500000 ))K /data/local/tmp/plein" < /dev/null; echo "Libre : $(libre) Ko"
+  lancer_et_guetter "for i in \$(seq 1 1500); do s=\$(stat -c %s '$partiel' 2>/dev/null || echo 0); [ \"\$s\" -gt 20000000 ] && { l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); fallocate -l \$((l - 60000))K /data/local/tmp/plein1; echo rempli, copie à \$s octets; break; }; sleep 0.04; done"
+  grep -q rempli "$sortie/guet.txt" || echec "C : la copie n'a jamais commencé"
+  sleep 45; echo "Libre : $(libre) Ko"; vivante "stockage rempli pendant la copie"; journal_de
+  adb shell "cat $etat_app/files/copies-a-refaire.json" < /dev/null | tee "$sortie/refaire-c.txt"; echo
+  grep -q essai-copie "$sortie/refaire-c.txt" || echec "C : copie ratée non retenue"
+  adb shell "ls '$partiel'" < /dev/null 2>/dev/null | grep -q partiel && echec "C : copie incomplète laissée"
+  adb shell "kill -9 \$(pidof $pkg)" < /dev/null
   sleep 2; original C
   adb shell "dd if=/dev/zero of=/data/local/tmp/plein2 bs=4096 2>/dev/null; df -k /data | tail -1" < /dev/null
   echo "== D : relancée, utilisée et tuée trois fois à 0 octet libre"
@@ -88,6 +97,9 @@ X
   etats d; original D
   echo "== E : place revenue"
   adb shell "rm -f /data/local/tmp/plein*" < /dev/null
-  ouvrir; sleep 40; vivante "place revenue"; journal_de
+  avant=$(adb shell "find '/sdcard/Download/$DEST' -name 'essai-copie*' ! -name '*.partiel' -type f | wc -l" < /dev/null | tr -d '\r')
+  injecter; ouvrir; sleep 90; vivante "place revenue"; journal_de
+  apres=$(adb shell "find '/sdcard/Download/$DEST' -name 'essai-copie*' ! -name '*.partiel' -type f | wc -l" < /dev/null | tr -d '\r')
+  journal_de | grep -q "Copié et vérifié" && [ "$apres" -gt "$avant" ] || echec "E : la copie ne s'est pas refaite ($avant puis $apres)"
   adb shell am force-stop "$pkg" < /dev/null; sleep 2; etats e; original E
 }
