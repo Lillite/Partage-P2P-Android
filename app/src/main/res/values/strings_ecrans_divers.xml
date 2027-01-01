@@ -443,6 +443,7 @@
     <string name="ui_sitesscreen_langue_toutes">Toutes les langues</string>
     <string name="ui_sitesscreen_langue_tout_allumer">Tout allumer (%1$d)</string>
     <string name="ui_sitesscreen_langue_tout_eteindre">Tout éteindre</string>
+    <string name="ui_sitesscreen_copie_douteuse">Copie douteuse possible : vérifie l’adresse avant de l’allumer</string>
     <string name="ui_sitesscreen_compte_connecte">" · compte connecté"</string>
     <string name="ui_sitesscreen_compte2">" · compte"</string>
     <string name="ui_sitesscreen_acces_enregistres_cookies">Accès enregistrés (cookies chiffrés sur le téléphone)</string>

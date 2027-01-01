@@ -208,6 +208,11 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                                     listOf(s.description, s.language).filter { it.isNotBlank() }.joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
+                                // RS-164: the weekly probe saw the signs of a fake copy (turned off by default, never taken out)
+                                if (catalog.copySigns(s.id).isNotEmpty()) Text(
+                                    appText(R.string.ui_sitesscreen_copie_douteuse),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error,
+                                )
                             }
                             if (s.id in enabled || s.needsAccount) TextButton({ vm.openSiteSettings(s.id) }) { Text(appText(R.string.ui_searchsitesdialog_reglages)) }
                             val link = s.links.firstOrNull()

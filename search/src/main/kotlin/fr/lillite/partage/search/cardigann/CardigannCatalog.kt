@@ -54,6 +54,8 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
         /** Settings changed by the user, per site (sort order, category…). */
         val config: Map<String, Map<String, String>> = emptyMap(),
         val updatedAt: Long = 0,
+        /** RS-159, RS-164: the weekly probe of the project's robot, by site (empty until read once). */
+        val probes: Map<String, SiteProbes.Probe> = emptyMap(),
     )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -63,7 +65,10 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     val state: StateFlow<State> = _state.asStateFlow()
     private val parsed = ConcurrentHashMap<String, Pair<Long, CardigannDefinition>>()
 
-    fun enabledIds(s: State = _state.value): Set<String> = s.enabled ?: DEFAULT_ON
+    fun enabledIds(s: State = _state.value): Set<String> = s.enabled ?: SiteProbes.defaultOn(DEFAULT_ON, BLOCKED, s.sites, s.probes)
+
+    /** RS-164: the signs of a fake copy the weekly probe saw on this site (empty: none, or never probed). */
+    fun copySigns(id: String): List<String> = _state.value.probes[id]?.copy.orEmpty()
 
     /**
      * Sites shown to the user: the downloaded list and ours, without the known traps.
@@ -125,6 +130,8 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             }
             update { it.copy(sites = (list + extra).sortedBy { s -> s.name.lowercase() }) }
         }
+        // RS-159, RS-164: the robot's weekly probe; unread, the last one read is kept
+        fetchProbes()?.let { p -> update { it.copy(probes = p) } }
         var ok = 0
         for (id in enabledIds()) {
             if (id in BLOCKED || id in BUILTIN || NativeTrackers.get(id) != null) continue
@@ -211,6 +218,15 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     }
 
     // ---- network ----
+
+    private suspend fun fetchProbes(): Map<String, SiteProbes.Probe>? {
+        for (url in SiteProbes.URLS) {
+            val text = runCatching { Http.get(client, url) }.getOrNull() ?: continue
+            SiteProbes.parse(text).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        Journal.w(TAG, "Sonde des sites publics indisponible")
+        return null
+    }
 
     private suspend fun fetchList(): List<Site> {
         val text = Http.get(client, "$PROWLARR/$VERSION")

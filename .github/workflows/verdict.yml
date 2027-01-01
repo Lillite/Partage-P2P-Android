@@ -33,6 +33,7 @@ on:
       - Veille des bases de médias
       - Vitrine du site
       - Listes publiques
+      - Sites publics
       - Mise à jour par-dessus
     types: [completed]
   # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,
