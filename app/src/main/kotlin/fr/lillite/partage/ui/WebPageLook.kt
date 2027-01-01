@@ -207,7 +207,10 @@ private fun SiteChoice(title: String, checked: Boolean, enabled: Boolean, onChan
     DropdownMenuItem(
         text = { Text(title) },
         onClick = { onChange(!checked) },
-        modifier = Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(checked) },
+        modifier = Modifier.semantics {
+            role = Role.Checkbox
+            toggleableState = ToggleableState(checked)
+        },
         trailingIcon = { Checkbox(checked, null, enabled = enabled) },
         enabled = enabled,
     )

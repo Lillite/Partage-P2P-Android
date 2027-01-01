@@ -285,7 +285,7 @@ object Display {
     fun offersRescue(s: DisplaySettings) = s.normalized() != DisplaySettings()
 
     /** AF-1: words that find the Apparence page in the settings searches. */
-    val SEARCH_WORDS = listOf("apparence", "affichage", "police", "texte", "taille", "échelle", "compact", "épuré", "thème", "couleur", "accent", "amoled", "noir", "contraste", "boutons", "lignes")
+    val SEARCH_WORDS = listOf("apparence", "affichage", "police", "texte", "taille", "échelle", "compact", "épuré", "thème", "couleur", "accent", "amoled", "noir", "contraste", "boutons", "lignes", "zoom", "navigateur", "pages web")
 
     /** AF-1: whether a search [query] (already lower case) leads to the Apparence page. */
     fun matches(query: String): Boolean {

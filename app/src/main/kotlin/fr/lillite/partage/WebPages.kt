@@ -44,9 +44,15 @@ object WebPages {
     fun with(sites: Set<String>, site: String, excepted: Boolean): Set<String> =
         if (excepted) { if (isIn(site, sites)) sites else sites + site } else sites.filterNot { covers(it, site) }.toSet()
 
+    /** For the diagnostic: how many sites have an exception, never which ones. */
+    fun withoutSites(s: WebPageSettings): WebPageSettings {
+        fun counted(sites: Set<String>) = if (sites.isEmpty()) sites else setOf("${sites.size} site(s)")
+        return s.copy(lightSites = counted(s.lightSites), ownZoomSites = counted(s.ownZoomSites))
+    }
+
     /** The look asked for [site], the app itself being dark or not. */
     fun look(s: WebPageSettings, site: String?, appDark: Boolean): Look {
-        val dark = when (s.dark) { "always" -> true; "never" -> false; else -> appDark }
+        val dark = s.dark == "always" || (s.dark != "never" && appDark)
         return Look(dark && !isIn(site, s.lightSites), s.forceZoom && !isIn(site, s.ownZoomSites), s.textPercent)
     }
 

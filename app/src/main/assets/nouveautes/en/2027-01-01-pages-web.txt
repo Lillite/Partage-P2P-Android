@@ -1,0 +1,7 @@
+## 2027-01-01
+# Web pages: dark mode and zoom everywhere
+- Site pages opened in the app can be dark: like the app, always or never
+- Two-finger zoom works at last, even on sites that forbid it
+- Adjustable text size for pages, without touching the rest of the app
+- "Display" button above a page: an exception for that site
+- Settings › Appearance and display › Web pages

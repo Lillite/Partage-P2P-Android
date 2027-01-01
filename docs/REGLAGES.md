@@ -45,6 +45,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `theme` | `String` | `"system"` | "system", "light" or "dark". |
 | `dynamicColor` | `Boolean` | `true` | Material You colours from the wallpaper (Android 12 and later). |
 | `display` | `DisplaySettings` | `DisplaySettings()` | Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). |
+| `webPages` | `WebPageSettings` | `WebPageSettings()` | Dark web pages, forced zoom, text size and the exceptions per site (AF-31 to AF-34, Apparence › Pages web). |
 | `keepAwake` | `Boolean` | `true` | Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer. |
 | `cpuLimit` | `fr.lillite.partage.core.cpu.CpuLimitSettings` | `fr.lillite.partage.core.cpu.CpuLimitSettings()` | PF-I1: limit of the processor. By default automatic: nothing while the phone is cold, gentle steps when Android reports heat. Laid over the other settings, never written into them. |
 | `privateLockScreen` | `Boolean` | `false` | Lock screen: messages and file names hidden in notifications (CF-71). |
@@ -722,6 +723,18 @@ Où : Réglages › Apparence et affichage ; champ `display` de UserSettings. Co
 | `corners` | `String` | `"normal"` | AF-18: corners: "square", "normal" or "round". |
 | `font` | `String` | `"system"` | AF-19: font: "system", "sans", "serif" or "mono". |
 | `bold` | `Boolean` | `false` | AF-20: every text style one step bolder. |
+
+## Pages web ouvertes dans l'appli (`WebPageSettings`)
+
+Où : Réglages › Apparence et affichage › Pages web ; champ `webPages` de UserSettings. Code : `app/src/main/kotlin/fr/lillite/partage/WebPages.kt`.
+
+| Réglage | Type | Défaut | Description (commentaire du code) |
+|---|---|---|---|
+| `dark` | `String` | `"app"` | AF-31: dark web pages: "app" (dark when the app is), "always" or "never". |
+| `forceZoom` | `Boolean` | `true` | AF-32: two-finger zoom also on the sites that forbid it. |
+| `textPercent` | `Int` | `100` | AF-33: text size of the web pages in percent, on top of the phone's (50 to 200). |
+| `lightSites` | `Set<String>` | `emptySet()` | AF-34: sites kept in their own light colours, whatever [dark] says. |
+| `ownZoomSites` | `Set<String>` | `emptySet()` | AF-34: sites whose zoom is never forced. |
 
 ## Organisation des torrents (dossiers, règles, actions de fin) (`BtOrganizeSettings`)
 

@@ -127,8 +127,14 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                                 else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                             }
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: android.webkit.WebResourceResponse) { look.failed(request) }
-                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { look.started(u); u?.let { current = it } }
-                            override fun onPageFinished(view: WebView, u: String?) { look.finished(u); u?.let { current = it } }
+                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) {
+                                look.started(u)
+                                u?.let { current = it }
+                            }
+                            override fun onPageFinished(view: WebView, u: String?) {
+                                look.finished(u)
+                                u?.let { current = it }
+                            }
                         }
                         view.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }

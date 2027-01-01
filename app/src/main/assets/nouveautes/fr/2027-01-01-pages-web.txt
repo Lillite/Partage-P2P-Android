@@ -1,0 +1,7 @@
+## 2027-01-01
+# Pages web : mode sombre et zoom partout
+- Les pages de sites ouvertes dans l'appli peuvent être sombres : comme l'appli, toujours ou jamais
+- Le zoom à deux doigts marche enfin, même sur les sites qui l'interdisent
+- Taille du texte des pages réglable, sans toucher au reste de l'appli
+- Bouton « Affichage » au-dessus d'une page : une exception pour ce site
+- Réglages › Apparence et affichage › Pages web
