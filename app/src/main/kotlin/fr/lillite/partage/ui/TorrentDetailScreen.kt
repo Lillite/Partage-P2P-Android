@@ -393,7 +393,7 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail, view: PeerViewS
             PeerTools(view)
         }
         if (d.peers.isEmpty()) item { Text(appText(R.string.bt_torrentdetailscreen_aucun_pair_connecte), Modifier.padding(16.dp)) }
-        items(sortedPeers(vm, d.peers, view), key = { it.address }) { p ->
+        itemsByKey(sortedPeers(vm, d.peers, view), key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().clickable { view.card = p.address }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(vm.flag(peerHost(p.address)) + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

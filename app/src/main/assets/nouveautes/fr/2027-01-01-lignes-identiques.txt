@@ -1,0 +1,3 @@
+## 2027-01-01
+# Listes plus solides
+- Envois, file d'attente, sources, pairs et messages : deux lignes identiques s'affichent normalement

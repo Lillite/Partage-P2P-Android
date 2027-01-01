@@ -1,0 +1,3 @@
+## 2027-01-01
+# Sturdier lists
+- Uploads, waiting queue, sources, peers and messages: two identical lines now show normally
