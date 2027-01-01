@@ -1,0 +1,4 @@
+## 2027-01-01
+# Diagnostic : le journal du routeur I2P
+- Le diagnostic peut maintenant joindre les dernières lignes du routeur I2P intégré, pour expliquer un problème I2P
+- Les adresses, vos destinations I2P et les identités des routeurs y sont toujours masquées

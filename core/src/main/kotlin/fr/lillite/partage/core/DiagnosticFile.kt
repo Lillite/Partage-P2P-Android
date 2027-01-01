@@ -34,6 +34,7 @@ object DiagnosticFile {
         DURATIONS("durees", "diag.part.durations.title", "diag.part.durations.help"),
         ACTIONS("actions", "diag.part.actions.title", "diag.part.actions.help"),
         ANDROID("android", "diag.part.android.title", "diag.part.android.help"),
+        I2P_ROUTER("routeur-i2p", "diag.part.i2pRouter.title", "diag.part.i2pRouter.help"),
         ;
 
         /** In the user's language (CF-62). */
