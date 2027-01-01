@@ -5,10 +5,11 @@
   "type": "module",
   "dependencies": {
     "bittorrent-tracker": "11.2.5",
-    "webtorrent": "2.8.5"
+    "webtorrent": "2.8.5",
+    "ip": "file:./sans-ip"
   },
   "overrides": {
     "uint8-util": "2.2.6",
-    "ip": "file:./sans-ip"
+    "ip": "$ip"
   }
 }

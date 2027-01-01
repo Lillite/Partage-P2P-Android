@@ -145,11 +145,40 @@ print(next((n.get("text") for n in ET.parse(sys.argv[2]).iter("node") if re.sear
   done
   return 1
 }
+toucher_vraiment() { # expression : l'écran tactile de l'émulateur, en pixels de l'écran d'origine (« wm size » le change)
+  local x y
+  read -r x y <<< "$(python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+n = next(n for n in ET.parse(sys.argv[2]).iter("node") if re.search(sys.argv[1], n.get("text") or ""))
+a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
+t = [tuple(map(int, m)) for m in re.findall(r"(\d+)x(\d+)", sys.argv[3])]
+(pl, ph), (l, h) = t[0], t[-1]
+e = min(pl / l, ph / h)
+print(round((pl - l * e) / 2 + (a + c) / 2 * e), round((ph - h * e) / 2 + (b + d) / 2 * e))' "$1" "$sortie/ecran.xml" "$(adb shell wm size < /dev/null)")"
+  echo "Toucher matériel en $x $y ($(adb shell wm size < /dev/null | tr -d '\r' | tr '\n' ' '))"
+  adb emu event mouse "$x" "$y" 0 1 >/dev/null; sleep 0.1; adb emu event mouse "$x" "$y" 0 0 >/dev/null; sleep 2
+}
+choisir_au_clavier() { # expression : flèches jusqu'à l'élément, puis Entrée
+  local t
+  for t in TAB DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_DOWN DPAD_RIGHT DPAD_DOWN DPAD_RIGHT TAB DPAD_DOWN DPAD_RIGHT; do
+    adb shell input keyevent "$t" < /dev/null; sleep 1; ecran || continue
+    if python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+N = list(ET.parse(sys.argv[2]).iter("node"))
+n = next(n for n in N if re.search(sys.argv[1], n.get("text") or ""))
+v = lambda n: list(map(int, re.findall(r"\d+", n.get("bounds"))))
+a, b, c, d = v(n)
+sys.exit(not any(f.get("focused") == "true" and v(f)[2] - v(f)[0] < 500 and v(f)[0] <= a and v(f)[1] <= b and v(f)[2] >= c and v(f)[3] >= d for f in N))' "$1" "$sortie/ecran.xml"; then
+      echo "Élément atteint au clavier ($t)"; adb shell input keyevent ENTER < /dev/null; sleep 2; return 0
+    fi
+  done
+  echo "Élément pas atteint au clavier"; return 1
+}
 identite() { adb shell "sha256sum /data/data/$pkg/files/ed2k/userhash" < /dev/null | cut -d' ' -f1; }
 
 sauvegarde_restauree() { # VE-8
   ouvrir
-  local avant apres x y
+  local avant apres essai
   avant=$(identite); echo "Identité eMule : ${avant:0:12}…"
   page_sauvegarde
   toucher "Mot de passe (8 caractères min.)" || { echec "Page de sauvegarde introuvable"; return 1; }
@@ -166,17 +195,12 @@ sauvegarde_restauree() { # VE-8
   page_sauvegarde
   toucher "Restaurer…" || { echec "Bouton Restaurer introuvable"; return 1; }
   toucher_motif 'ppsav$' 10 || { echec "Sauvegarde introuvable dans la fenêtre d'Android"; return 1; }
-  # Android 11 : sa fenêtre de fichiers ignore « input tap », qui ne se dit pas venir d'un doigt. Le toucher passe alors
-  # par l'écran tactile de l'émulateur, comme un vrai doigt.
-  for _ in $(seq 8); do
+  # Android 11 : sa fenêtre de fichiers ne réagit pas à « input tap », sans doute parce qu'il ne se dit pas venir d'un
+  # doigt. Le choix passe alors par l'écran tactile de l'émulateur, puis par le clavier.
+  for essai in $(seq 6); do
     sleep 2; [[ "$(textes)" == *"Mot de passe de la sauvegarde"* ]] && break
     grep -q 'package="com[^"]*documentsui"' "$sortie/ecran.xml" || continue
-    read -r x y <<< "$(python3 -I -c '
-import re, sys, xml.etree.ElementTree as ET
-n = next(n for n in ET.parse(sys.argv[1]).iter("node") if (n.get("text") or "").endswith("ppsav"))
-a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$sortie/ecran.xml")"
-    echo "Fenêtre d'Android encore ouverte : toucher matériel en $x $y"
-    adb emu event mouse "$x" "$y" 0 1 >/dev/null; sleep 0.1; adb emu event mouse "$x" "$y" 0 0 >/dev/null
+    if [ "$essai" -le 3 ]; then toucher_vraiment 'ppsav$'; else choisir_au_clavier 'ppsav$'; fi
   done
   python3 -I -c '
 import re, sys, xml.etree.ElementTree as ET
