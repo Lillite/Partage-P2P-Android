@@ -1,0 +1,3 @@
+## 2027-01-01
+# eMule: a good source no longer waits for silent ones
+- Sources that gave a slot but sent nothing kept the blocks they had been asked for, and a good source could sit idle, then be dropped. It now takes over those blocks after a few seconds
