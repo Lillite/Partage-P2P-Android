@@ -58,7 +58,10 @@ def main():
         for nom, h in suivis:
             s = h.status()
             print(time.strftime("%H:%M:%S"), nom, s.state, "pairs", s.num_peers, "envoyé", s.total_payload_upload >> 20, "Mo", flush=True)
-        time.sleep(60)
+            for p in h.get_peer_info():  # un transfert bloqué : par quel chemin, et qui attend quoi
+                print("   ", "uTP" if p.flags & 1 << 17 else "TCP", "envoi seul" if p.flags & p.upload_only else "demande",
+                      "bridé" if p.flags & p.choked else "servi", p.payload_up_speed >> 10, "Ko/s, demandes", p.upload_queue_length, flush=True)
+        time.sleep(20)
 
 
 main()

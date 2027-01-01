@@ -15,7 +15,11 @@ dossiers="/sdcard/Download /sdcard/Android/data/$pkg/files"
 mkdir -p "$sortie/partage"
 echecs=0
 # shellcheck disable=SC2046,SC2317  # un numéro par mot ; appelée par trap
-ranger() { kill $(jobs -p) 2>/dev/null; adb logcat -d > "$sortie/logcat.txt" 2>/dev/null; }
+ranger() {
+  kill $(jobs -p) 2>/dev/null; adb logcat -d > "$sortie/logcat.txt" 2>/dev/null
+  # Le journal de l'appli : dit pourquoi un transfert s'arrête, ce que logcat ne montre pas.
+  adb exec-out "tar -C /data/data/$pkg/files -cf - journal" < /dev/null > "$sortie/journal-appli.tar" 2>/dev/null || true
+}
 trap ranger EXIT
 
 echec() {
@@ -127,6 +131,31 @@ premier_lancement() { # VE-1 et VE-32 : aucune autorisation donnée, l'accueil s
   accorder
 }
 
+stockage_plein() { # « seul » : sans le premier fichier
+  # VE-19, VE-20 : le stockage réellement rempli sous 512 Mo libres pendant un transfert.
+  demander essai-stockage.bin attendre || return
+  sleep 10
+  local libre; libre=$(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}')
+  adb shell "fallocate -l $(( (libre - 300000) ))K /data/local/tmp/plein || dd if=/dev/zero of=/data/local/tmp/plein bs=1048576 count=$(( (libre - 300000) / 1024 ))" < /dev/null >/dev/null 2>&1
+  echo "Espace libre : $(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}') Ko"
+  sleep 90
+  vivante "stockage presque plein"
+  identique essai-stockage.bin && echo "::warning::Transfert déjà fini avant la pause : VE-19 non prouvé."
+  adb shell dumpsys notification --noredact < /dev/null | grep -q "Stockage presque plein" && echo "ok : pause annoncée" || echec "Stockage presque plein non annoncé"
+  adb shell rm -f /data/local/tmp/plein < /dev/null
+  attendre_identique essai-stockage.bin 15 || echec "Pas de reprise après libération de la place"
+  [ "${1:-}" = seul ] || identique essai-coupures.bin || echec "Le premier fichier a changé pendant le stockage plein"
+}
+# Pour situer un blocage après un stockage plein : la même chose sans coupures ni arrêts, et un témoin où rien n'est rempli.
+seul() { # stockage ou temoin
+  partager essai-stockage.bin:300:3000 || return
+  premier_lancement || return
+  adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true; ouvrir
+  if [ "$1" = stockage ]; then stockage_plein seul; return; fi
+  demander essai-stockage.bin attendre || return
+  attendre_identique essai-stockage.bin 15 || echec "Transfert bloqué alors que le stockage n'a jamais été plein"
+}
+
 essais() {
   partager essai-coupures.bin:200:700 essai-stockage.bin:300:3000 || return
   premier_lancement || return
@@ -140,21 +169,9 @@ essais() {
   done
   adb logcat -b crash -d | grep -q "$pkg" && vivante "appli tuée 20 fois"
   # Tuée 20 fois de suite, l'appli peut proposer le démarrage de secours : ce n'est pas un plantage.
-  adb shell am force-stop "$pkg" < /dev/null; ouvrir; vivante "relance après 20 arrêts brutaux"
+  adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true; ouvrir; vivante "relance après 20 arrêts brutaux"
   attendre_identique essai-coupures.bin 20 || echec "Après les coupures et les arrêts, le transfert n'est pas fini ou le fichier est abîmé ($(octets) Ko)"
-  # VE-19, VE-20 : le stockage réellement rempli sous 512 Mo libres pendant un transfert.
-  demander essai-stockage.bin attendre || return
-  sleep 10
-  local libre; libre=$(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}')
-  adb shell "fallocate -l $(( (libre - 300000) ))K /data/local/tmp/plein || dd if=/dev/zero of=/data/local/tmp/plein bs=1048576 count=$(( (libre - 300000) / 1024 ))" < /dev/null >/dev/null 2>&1
-  echo "Espace libre : $(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}') Ko"
-  sleep 90
-  vivante "stockage presque plein"
-  identique essai-stockage.bin && echo "::warning::Transfert déjà fini avant la pause : VE-19 non prouvé."
-  adb shell dumpsys notification --noredact < /dev/null | grep -q "Stockage presque plein" && echo "ok : pause annoncée" || echec "Stockage presque plein non annoncé"
-  adb shell rm -f /data/local/tmp/plein < /dev/null
-  attendre_identique essai-stockage.bin 15 || echec "Pas de reprise après libération de la place"
-  identique essai-coupures.bin || echec "Le premier fichier a changé pendant le stockage plein"
+  stockage_plein || return
   # Singe : 3000 gestes au hasard, sans réseau.
   reseau disable
   adb logcat -b crash -c
@@ -210,6 +227,6 @@ adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
 adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null
 adb logcat -G 16M >/dev/null 2>&1
 reseau enable; sleep 10
-case "${1:-}" in essais) essais ;; marche) marche ;; *) echo "essais ou marche ?"; exit 2 ;; esac
+case "${1:-}" in essais) essais ;; marche) marche ;; stockage|temoin) seul "$1" ;; *) echo "essais, stockage, temoin ou marche ?"; exit 2 ;; esac
 [ "$echecs" -eq 0 ] && echo "Candidate, $1 : tout est réussi." || echo "Candidate, $1 : $echecs échec(s)."
 exit $((echecs > 0))
