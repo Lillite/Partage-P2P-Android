@@ -71,20 +71,21 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(appText(R.string.ui_sitesscreen_verification_site), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            runCatching { java.net.URI(current).host }.getOrNull() ?: current,
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
+                    Text(appText(R.string.ui_sitesscreen_verification_site), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(onCancel) { Text(appText(R.string.ui_searchextras_annuler)) }
                     TextButton({
                         val page = current
                         CookieManager.getInstance().flush()
                         onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
                     }) { Text(appText(R.string.ui_sitesscreen_fini)) }
+                }
+                // the site's address on a line of its own: always readable before typing a password
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        runCatching { java.net.URI(current).host }.getOrNull() ?: current, Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
                 }
                 Text(
                     appText(R.string.ui_sitesscreen_passe_verification_connecte),
@@ -144,6 +145,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                     },
                     update = { look.apply(pages, dark) },
                     onRelease = { v ->
+                        look.released()
                         // Already off since creation; repeated here because code analysis looks at each WebView on its own.
                         v.getSettings().setAllowContentAccess(false)
                         v.stopLoading()

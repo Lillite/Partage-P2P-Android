@@ -866,7 +866,10 @@ private fun RemoteWebView(vm: MainViewModel, d: RemoteDevice, onClose: () -> Uni
             },
             update = { look.apply(pages, dark) },
             modifier = Modifier.fillMaxSize(),
-            onRelease = { it.destroy() },
+            onRelease = {
+                look.released()
+                it.destroy()
+            },
         )
     }
 }

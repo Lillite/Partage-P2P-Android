@@ -35,7 +35,7 @@ import fr.lillite.partage.i18n.appText
  * is read: the only script ever added rewrites the page's zoom rule.
  *
  * Call [create] to make the WebView, [requested], [failed], [started] and [finished] from its client,
- * and [apply] from AndroidView's update.
+ * [apply] from AndroidView's update and [released] from its onRelease.
  */
 internal class WebPageLook {
     private var view: WebView? = null
@@ -47,8 +47,12 @@ internal class WebPageLook {
     private var phoneTextZoom = 100
     private var zoomAdded = false
 
-    /** Written by the page's own threads, as soon as a request of an anti-robot check is seen. */
-    @Volatile private var check = false
+    /** The page shown is an anti-robot check. Written by the page's own threads too, hence [lock]. */
+    private var check = false
+
+    /** The same for the page on its way, from its first request until it replaces the one shown; null: none. */
+    private var nextCheck: Boolean? = null
+    private val lock = Any()
 
     /** AF-35: the page shown is an anti-robot check, where the zoom is not forced. */
     var isCheck by mutableStateOf(false)
@@ -58,6 +62,14 @@ internal class WebPageLook {
         this.settings = settings
         this.appDark = appDark
         site = WebPages.siteOf(url)
+        // a new view (made again once the network is back) knows nothing of the pages before it
+        finished = false
+        zoomAdded = false
+        isCheck = false
+        synchronized(lock) {
+            check = false
+            nextCheck = null
+        }
         // The page's engine takes « dark or light » from the theme of the context the view is made with.
         val themed = ContextThemeWrapper(context, themeOf(look().dark))
         val made = WebView(themed)
@@ -72,6 +84,12 @@ internal class WebPageLook {
         return made
     }
 
+    /** From AndroidView's onRelease, before the view is destroyed: a late request must not reach it. */
+    fun released() {
+        view = null
+        theme = null
+    }
+
     fun apply(settings: WebPageSettings, appDark: Boolean) {
         if (settings == this.settings && appDark == this.appDark) return
         this.settings = settings
@@ -81,28 +99,46 @@ internal class WebPageLook {
 
     /** From shouldInterceptRequest, on any thread. */
     fun requested(request: WebResourceRequest) {
-        if (request.isForMainFrame) check = false
-        if (WebPages.isRobotCheck(request.url.toString())) check = true
+        if (request.isForMainFrame) synchronized(lock) { nextCheck = false }
+        if (WebPages.isRobotCheck(request.url.toString())) checkSeen()
     }
 
     /** From onReceivedHttpError: a check page is most often sent with an error code (403, 503). */
     fun failed(request: WebResourceRequest) {
-        if (request.isForMainFrame) check = true
+        if (request.isForMainFrame) checkSeen()
+    }
+
+    private fun checkSeen() {
+        synchronized(lock) {
+            check = true
+            if (nextCheck != null) nextCheck = true
+        }
+        // a check that comes once the page is there (after « Se connecter »): our script goes away
+        view?.post { if (finished) showCheck() }
+    }
+
+    private fun showCheck() {
+        isCheck = synchronized(lock) { check }
+        refresh()
     }
 
     fun started(url: String?) {
         finished = false
         zoomAdded = false
         isCheck = false
+        synchronized(lock) {
+            // the address itself too: a redirection is never announced by a request
+            check = nextCheck == true || WebPages.isRobotCheck(url.orEmpty())
+            nextCheck = null
+        }
         site = WebPages.siteOf(url)
         refresh()
     }
 
     fun finished(url: String?) {
         finished = true
-        isCheck = check
         site = WebPages.siteOf(url)
-        refresh()
+        showCheck()
     }
 
     private fun look() = WebPages.look(settings, site, appDark)
@@ -115,10 +151,11 @@ internal class WebPageLook {
         if (darkensPages()) WebSettingsCompat.setAlgorithmicDarkeningAllowed(v.settings, look.dark)
         v.settings.textZoom = phoneTextZoom * look.textPercent / 100
         if (!finished) return
-        if (look.forceZoom && !check && !zoomAdded) {
+        val force = look.forceZoom && !synchronized(lock) { check }
+        if (force && !zoomAdded) {
             zoomAdded = true
             v.evaluateJavascript(FORCE_ZOOM, null)
-        } else if (!look.forceZoom && zoomAdded) {
+        } else if (!force && zoomAdded) {
             zoomAdded = false
             v.evaluateJavascript(OWN_ZOOM, null)
         }
@@ -126,7 +163,10 @@ internal class WebPageLook {
 
     companion object {
         /** The phone's web engine knows how to darken a page (any engine updated since 2022). */
-        fun darkensPages(): Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        fun darkensPages(): Boolean = darkens
+
+        // no web engine at all (removed or disabled) makes the question itself fail
+        private val darkens by lazy { runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING) }.getOrDefault(false) }
 
         private fun themeOf(dark: Boolean) =
             if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar
@@ -139,19 +179,20 @@ internal class WebPageLook {
         private val FORCE_ZOOM = """
             (function () {
               if (window.partageZoom) return;
-              var before = new Map();
+              var before = new Map(), times = 0, waiting = false;
+              function parts(rule) { return Array.from(rule.matchAll(/([\w-]+)\s*=\s*([^\s,;]+)/g)); }
               function forbids(rule) {
-                return rule.split(/[,;]/).some(function (part) {
-                  var p = part.split('='), name = p[0].trim().toLowerCase(), value = (p[1] || '').trim().toLowerCase();
+                return parts(rule).some(function (p) {
+                  var name = p[1].toLowerCase(), value = p[2].toLowerCase();
                   return name === 'user-scalable' ? !(value === 'yes' || Math.abs(parseFloat(value)) >= 1) : name === 'maximum-scale' && !(parseFloat(value) >= 5);
                 });
               }
               function free() {
                 document.querySelectorAll('meta[name="viewport" i]').forEach(function (m) {
                   var rule = m.getAttribute('content') || '';
-                  if (!forbids(rule)) return;
+                  if (!forbids(rule) || ++times > 50) return;
                   before.set(m, rule);
-                  var kept = rule.split(/[,;]/).filter(function (part) { return !/^\s*(user-scalable|maximum-scale|minimum-scale)\s*(=|$)/i.test(part) && part.trim(); });
+                  var kept = parts(rule).filter(function (p) { return !/^(user-scalable|maximum-scale|minimum-scale)$/i.test(p[1]); }).map(function (p) { return p[0]; });
                   m.setAttribute('content', kept.concat('maximum-scale=10', 'user-scalable=yes').join(', '));
                   redraw();
                 });
@@ -162,7 +203,12 @@ internal class WebPageLook {
                 document.documentElement.appendChild(dot);
                 setTimeout(function () { dot.remove(); }, 500);
               }
-              var watch = new MutationObserver(free);
+              // a moment later, and not for ever: a site that puts its own rule back each time must not freeze
+              var watch = new MutationObserver(function () {
+                if (waiting) return;
+                waiting = true;
+                setTimeout(function () { waiting = false; if (window.partageZoom) free(); }, 100);
+              });
               window.partageZoom = function () {
                 watch.disconnect();
                 before.forEach(function (rule, m) { m.setAttribute('content', rule); });

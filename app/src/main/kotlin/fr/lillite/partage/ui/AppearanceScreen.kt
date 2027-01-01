@@ -283,7 +283,9 @@ private fun WebPagesSection(s: WebPageSettings, set: ((WebPageSettings) -> WebPa
         listOf("app" to appText(R.string.pages_web_suivre_appli), "always" to appText(R.string.pages_web_toujours), "never" to appText(R.string.pages_web_jamais)),
         s.dark,
     ) { v -> set { it.copy(dark = v) } }
-    Note(appText(if (WebPageLook.darkensPages()) R.string.pages_web_sombres_detail else R.string.pages_web_moteur_ancien))
+    // off the main thread: the first question loads the phone's web engine
+    val darkens by androidx.compose.runtime.produceState(true) { value = withContext(Dispatchers.Default) { WebPageLook.darkensPages() } }
+    Note(appText(if (darkens) R.string.pages_web_sombres_detail else R.string.pages_web_moteur_ancien))
     Toggle(appText(R.string.pages_web_forcer_zoom), appText(R.string.pages_web_forcer_zoom_detail), s.forceZoom) { v -> set { it.copy(forceZoom = v) } }
     Percent(appText(R.string.pages_web_taille_texte), s.textPercent, WebPages.TEXT_RANGE, {}) { v -> set { it.copy(textPercent = v) } }
     if (s.lightSites.isNotEmpty() || s.ownZoomSites.isNotEmpty()) Label(appText(R.string.pages_web_exceptions))

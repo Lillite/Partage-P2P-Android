@@ -53,7 +53,7 @@ class PagesWebTest {
     private val site = MockWebServer()
 
     /** What the page on screen last said: its zoom, whether our script is in it, its text size. */
-    private data class Etat(val page: String, val zoom: Float, val script: Boolean, val texte: Float)
+    private data class Etat(val page: String, val zoom: Float, val script: Boolean, val texte: Float, val titre: String)
 
     @Volatile private var etat: Etat? = null
 
@@ -66,12 +66,13 @@ class PagesWebTest {
                 val chemin = request.url.encodedPath.removePrefix("/")
                 if (chemin == "etat") {
                     val q = request.url
-                    etat = Etat(q.queryParameter("page")!!, q.queryParameter("zoom")!!.toFloat(), q.queryParameter("script") == "oui", q.queryParameter("texte")!!.toFloat())
+                    etat = Etat(q.queryParameter("page")!!, q.queryParameter("zoom")!!.toFloat(), q.queryParameter("script") == "oui", q.queryParameter("texte")!!.toFloat(), q.queryParameter("titre").orEmpty())
                     return MockResponse(code = 204)
                 }
+                if (chemin == "redirige") return MockResponse.Builder().code(302).setHeader("Location", "/captcha-page").build()
                 val corps = PAGES[chemin] ?: return MockResponse(code = 404)
                 agent = request.headers["User-Agent"]
-                return MockResponse.Builder().setHeader("Content-Type", "text/html; charset=utf-8")
+                return MockResponse.Builder().code(if (chemin == "refusee") 403 else 200).setHeader("Content-Type", "text/html; charset=utf-8")
                     .body("<!doctype html><html><head>$corps</head><body><p><span id=t>Texte</span></p><script>${rapport(chemin)}</script></body></html>").build()
             }
         }
@@ -82,16 +83,16 @@ class PagesWebTest {
     fun fermerLeSite() = site.close()
 
     private fun rapport(page: String) = "setInterval(function(){fetch('/etat?page=$page&zoom='+visualViewport.scale+" +
-        "'&script='+(window.partageZoom?'oui':'non')+'&texte='+document.getElementById('t').getBoundingClientRect().height)},300)"
+        "'&script='+(window.partageZoom?'oui':'non')+'&texte='+document.getElementById('t').getBoundingClientRect().height+'&titre='+document.title)},300)"
 
     private fun regler(change: (WebPageSettings) -> WebPageSettings) = app.prefs.update { it.copy(webPages = change(it.webPages)) }
 
-    private fun ouvrir(page: String) {
+    private fun ouvrir(page: String, arrivee: String = page) {
         compose.runOnUiThread { vm.closeVerification() }
         compose.waitForIdle()
         etat = null
         compose.runOnUiThread { vm.openVerification("http://$HOTE:${site.port}/$page") }
-        attendre("page $page ouverte") { etat?.page == page }
+        attendre("page $page ouverte") { etat?.page == arrivee }
     }
 
     private fun attendre(quoi: String, ok: () -> Boolean) {
@@ -154,6 +155,7 @@ class PagesWebTest {
         assertEquals("identité du navigateur changée", WebSettings.getDefaultUserAgent(app), agent)
         // the site puts its rule back by itself, a moment after the page is shown
         ouvrir("reinterdit")
+        attendre("règle remise par le site") { etat!!.titre == "remis" }
         attendreZoomPossible("un site qui l'interdit à nouveau")
         // the setting off: the site decides, and nothing is added to its page
         regler { it.copy(forceZoom = false) }
@@ -180,9 +182,16 @@ class PagesWebTest {
 
     @Test
     fun rienAjouteAUnePageDeControle() {
-        ouvrir("controle")
-        verifierZoomImpossible("une page de contrôle")
-        assertFalse("script ajouté à une page de contrôle", etat!!.script)
+        // known by what it asks for, by its address after a redirection, or by its error code
+        for ((page, arrivee) in listOf("controle" to "controle", "redirige" to "captcha-page", "refusee" to "refusee")) {
+            ouvrir(page, arrivee)
+            verifierZoomImpossible(page)
+            assertFalse("script ajouté à une page de contrôle : $page", etat!!.script)
+        }
+        // a check that comes after the page: our script goes away
+        ouvrir("tardif")
+        attendre("script de zoom avant le contrôle") { etat!!.script }
+        attendre("script retiré au contrôle") { etat!!.titre == "controle" && !etat!!.script }
         // the page that follows the check gets the zoom again
         ouvrir("interdit")
         attendreZoomPossible("la page qui suit le contrôle")
@@ -267,8 +276,11 @@ class PagesWebTest {
         val PAGES = mapOf(
             "libre" to "<meta name=viewport content='width=device-width, initial-scale=1'>",
             "interdit" to INTERDIT,
-            "reinterdit" to "$INTERDIT<script>setTimeout(function(){document.querySelector('meta').content='width=device-width, initial-scale=1, user-scalable=0'},3000)</script>",
+            "reinterdit" to "$INTERDIT<script>setTimeout(function(){document.querySelector('meta').content='width=device-width, initial-scale=1, user-scalable=0';document.title='remis'},3000)</script>",
             "controle" to "$INTERDIT<script src='/captcha/essai.js'></script>",
+            "captcha-page" to INTERDIT,
+            "refusee" to INTERDIT,
+            "tardif" to "$INTERDIT<script>setTimeout(function(){var s=document.createElement('script');s.src='/captcha/essai.js';document.head.appendChild(s);document.title='controle'},8000)</script>",
             "sombre" to "<meta name=viewport content='width=device-width, initial-scale=1'><meta name=color-scheme content='light dark'>" +
                 "<style>body{background:#f0e0d0}@media (prefers-color-scheme:dark){body{background:#103050}}</style>",
         )

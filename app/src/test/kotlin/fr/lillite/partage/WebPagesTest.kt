@@ -27,6 +27,10 @@ class WebPagesTest {
 
     @Test fun af34AnExceptionCoversTheSiteAndItsParts() {
         assertEquals("exemple.org", WebPages.siteOf("https://WWW.Exemple.org/login?a=[b]#c"))
+        // addresses a browser opens, though java.net.URI refuses them
+        assertEquals("a_b.exemple.org", WebPages.siteOf("https://a_b.exemple.org/x|y%"))
+        assertEquals("exemple.org", WebPages.siteOf("http://nom:mot@exemple.org.:8080"))
+        assertEquals("[fe80::1]", WebPages.siteOf("http://[fe80::1]:9090/"))
         assertNull(WebPages.siteOf("about:blank"))
         assertNull(WebPages.siteOf(null))
         val s = d.copy(dark = "always", lightSites = WebPages.with(emptySet(), "exemple.org", true), ownZoomSites = setOf("exemple.net"))
@@ -54,6 +58,7 @@ class WebPagesTest {
         ).forEach { assertTrue(it, WebPages.isRobotCheck(it)) }
         listOf(
             "https://exemple.org/login", "https://exemple.org/?q=captcha", "https://exemple.org/cdn-cgi/challenge-platform/scripts/jsd/main.js",
+            "https://exemple.org/cdn-cgi/challenge-platform/h/b/jsd/r/0.1:2:x/abc",
             "data:image/png;base64,captcha", "https://nothcaptcha.com/a",
         ).forEach { assertFalse(it, WebPages.isRobotCheck(it)) }
     }

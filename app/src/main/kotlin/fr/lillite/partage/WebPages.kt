@@ -32,8 +32,12 @@ object WebPages {
 
     /** The site of an address, as kept in the exceptions: no « www. », lower case; null when there is none. */
     fun siteOf(url: String?): String? =
-        runCatching { java.net.URI(url.orEmpty().substringBefore('#').substringBefore('?')).host }.getOrNull()
-            ?.lowercase()?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
+        ADDRESS.find(url.orEmpty().trim())?.groupValues?.get(1)?.substringAfterLast('@')
+            // the port goes, an IPv6 address keeps its brackets
+            ?.replace(Regex(""":\d*$"""), "")?.lowercase()?.removeSuffix(".")?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
+
+    /** By hand: java.net.URI refuses addresses that browsers open (« a_b.exemple.org », « /a|b »). */
+    private val ADDRESS = Regex("""^https?://([^/?#\\]*)""", RegexOption.IGNORE_CASE)
 
     /** [site] is one of [sites], or a part of one of them (« login.exemple.org » for « exemple.org »). */
     fun isIn(site: String?, sites: Set<String>): Boolean = site != null && sites.any { covers(it, site) }
@@ -66,7 +70,7 @@ object WebPages {
         val path = u.substringAfter("://").substringAfter('/', "")
         if (isIn(host, CHECK_HOSTS)) return true
         // Cloudflare's silent measure, added to ordinary pages too: not a check to pass
-        if (path.startsWith("cdn-cgi/challenge-platform/")) return "/scripts/jsd/" !in path
+        if (path.startsWith("cdn-cgi/challenge-platform/")) return "/jsd/" !in path
         return CHECK_WORDS.any { it in path }
     }
 
