@@ -143,6 +143,15 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
      * harvest takes its words from their names only (so that it never feeds on itself), and the
      * text journal of the index is written again from them.
      */
+    /** RS-170: the names of the [limit] files first seen last, none before [since] (the latest first). */
+    fun recentNames(since: Long, limit: Int): List<String> = synchronized(lock) {
+        db.prepare("SELECT name FROM files WHERE first >= ? ORDER BY first DESC LIMIT ?").use { st ->
+            st.bindLong(1, since)
+            st.bindLong(2, limit.toLong())
+            buildList { while (st.step()) add(st.getText(0)) }
+        }
+    }
+
     fun userFiles(limit: Int): List<Ed2kStoredFile> = synchronized(lock) {
         db.prepare("SELECT $COLUMNS FROM files WHERE user = 1 ORDER BY seen DESC LIMIT ?").use { st ->
             st.bindLong(1, limit.toLong())

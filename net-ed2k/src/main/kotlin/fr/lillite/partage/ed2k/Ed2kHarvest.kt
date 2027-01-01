@@ -6,6 +6,8 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
+import fr.lillite.partage.core.lang.HarvestLanguage
+import fr.lillite.partage.core.lang.HarvestLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -25,6 +27,10 @@ data class HarvestConfig(
     val held: Boolean = false,
     /** RS-139: words also from the DHT index, the Flux and the works searched; the productive ones come back sooner. */
     val variedWords: Boolean = true,
+    /** RS-168: one word in three taken from the language table, each language in turn (RS-167). */
+    val languageTour: Boolean = true,
+    /** RS-169: the frequent words of a language over [HarvestWords.LANGUAGE_SHARE] of the index weigh less. */
+    val languageBrake: Boolean = true,
     /** RS-140: each server of the UDP round gets its own word (each still gets one search every 3 min at most). */
     val serverRound: Boolean = true,
     /** RS-149: the servers the harvest may ask (ids « host:port »); empty = every server. */
@@ -51,12 +57,23 @@ internal fun viaAdded(h: SearchHit, server: String): SearchHit =
 class HarvestWords(
     private val frequent: () -> List<String> = { emptyList() },
     private val year: Int = java.time.Year.now().value,
+    private val languages: List<HarvestLanguage> = HarvestLanguages.ALL,
+    /** RS-169: [frequent] with the words of a language over the share given weighing less (null = [frequent] alone). */
+    private val balanced: ((Double) -> List<String>)? = null,
 ) {
     /** RS-139: names to take words from, set by the app (read once per turn of the list). */
     @Volatile var names: () -> List<String> = { emptyList() }
 
     /** RS-139: off = the list of RS-74 alone, in its order. */
     @Volatile var varied: Boolean = true
+
+    /** RS-168: off = no word of the language table (the fixed words alone, as before). */
+    @Volatile var languageTour: Boolean = true
+
+    /** RS-169: off = the frequent words as they are, whatever their language. */
+    @Volatile var languageBrake: Boolean = true
+
+    private var languageTurn = 0
 
     private val queue = ArrayDeque<String>()
     private val tally = LinkedHashMap<String, WordTally>()
@@ -69,7 +86,8 @@ class HarvestWords(
     fun next(): String {
         synchronized(this) { queue.removeFirstOrNull()?.let { return it } }
         val v = varied
-        val base = runCatching { frequent() }.getOrDefault(emptyList())
+        val brake = balanced?.takeIf { languageBrake }
+        val base = runCatching { brake?.invoke(LANGUAGE_SHARE) ?: frequent() }.getOrDefault(emptyList())
         val more = if (v) HarvestText.wordsOf(runCatching { names() }.getOrDefault(emptyList())) else emptyList()
         synchronized(this) {
             if (queue.isEmpty()) refill(base + more, v)
@@ -123,7 +141,31 @@ class HarvestWords(
         val all = (found + fixed).map { it.lowercase().trim() }
             .filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && !(varied && it in HarvestText.STOP) }.distinct()
         // RS-143: names read before a work was forgotten may still hold its words
-        queue.addAll((if (varied) ordered(all) else all).filterNot(::isForgotten).ifEmpty { fixed })
+        val turn = (if (varied) ordered(all) else all).filterNot(::isForgotten)
+        queue.addAll(withLanguages(turn).ifEmpty { fixed })
+    }
+
+    /**
+     * RS-168: one word of the language table after every [LANGUAGE_EVERY] - 1 words of [turn], each
+     * language in turn and, from one turn of the list to the next, its next word: every language is
+     * asked at least once a turn, at the pace the harvest already keeps (no search more).
+     */
+    private fun withLanguages(turn: List<String>): List<String> {
+        if (!languageTour || languages.isEmpty()) return turn
+        val have = turn.toHashSet()
+        val picks = languages.mapNotNull { l ->
+            val asked = l.ask.map { it.lowercase().trim() }.filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && it !in have && !isForgotten(it) }
+            asked.takeIf { it.isNotEmpty() }?.let { it[languageTurn % it.size] }
+        }.distinct()
+        languageTurn++
+        val out = ArrayList<String>(turn.size + picks.size)
+        val rest = picks.iterator()
+        turn.forEachIndexed { i, w ->
+            out += w
+            if ((i + 1) % (LANGUAGE_EVERY - 1) == 0 && rest.hasNext()) out += rest.next()
+        }
+        rest.forEachRemaining(out::add)
+        return out
     }
 
     /** The best yield first (a word never tried counts [UNTRIED] fresh file a search), the rested last, or left for this turn. */
@@ -151,6 +193,12 @@ class HarvestWords(
 
         /** RS-139: words whose yield is kept, the oldest forgotten first. */
         const val MAX_TALLY = 5_000
+
+        /** RS-168: one word in this many comes from the language table. */
+        const val LANGUAGE_EVERY = 3
+
+        /** RS-169: a language with more of the index than this share gives up words to the others. */
+        const val LANGUAGE_SHARE = 0.40
 
         val FIXED = listOf(
             "mp3", "flac", "avi", "mkv", "mp4", "pdf", "epub", "iso", "zip", "rar", "jpg", "exe",
@@ -455,6 +503,8 @@ class Ed2kHarvest(
     private suspend fun kadStep(scope: CoroutineScope?) {
         val c = config()
         words.varied = c.variedWords
+        words.languageTour = c.languageTour
+        words.languageBrake = c.languageBrake
         val full = kadInFlight.get() >= kadInFlightMax().coerceIn(1, KAD_IN_FLIGHT)
         if (!c.kad || c.held || full) return
         if (!pace.kadReady()) return
@@ -500,6 +550,8 @@ class Ed2kHarvest(
     private suspend fun serverStep() {
         val c = config()
         words.varied = c.variedWords
+        words.languageTour = c.languageTour
+        words.languageBrake = c.languageBrake
         if (!c.servers || c.held || refused != null) return
         // RS-149: the connected server only when chosen (or when none of the chosen is still in the list)
         val chosen = HarvestRound.effective(knownServers(), c.chosenServers)
