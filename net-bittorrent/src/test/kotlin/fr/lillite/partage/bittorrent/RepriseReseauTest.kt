@@ -67,7 +67,10 @@ class RepriseReseauTest {
             thread {
                 while (true) {
                     val c = server.accept()
-                    if (down) { reset(c); continue }
+                    if (down) {
+                        reset(c)
+                        continue
+                    }
                     calls.incrementAndGet()
                     val s = Socket(InetAddress.getByName("127.0.0.1"), to, from, 0)
                     open += c
@@ -80,12 +83,17 @@ class RepriseReseauTest {
 
         private fun pump(a: Socket, b: Socket) {
             try { a.getInputStream().copyTo(b.getOutputStream()) } finally {
-                a.close(); b.close()
-                open -= a; open -= b
+                a.close()
+                b.close()
+                open -= a
+                open -= b
             }
         }
 
-        private fun reset(s: Socket) { s.setSoLinger(true, 0); s.close() }
+        private fun reset(s: Socket) {
+            s.setSoLinger(true, 0)
+            s.close()
+        }
 
         fun cut() = open.toList().forEach { runCatching { reset(it) } }
         val connected: Int get() = open.size / 2
@@ -144,7 +152,10 @@ class RepriseReseauTest {
 
     @Test fun cutThenNothingForThreeSeconds() {
         val s = scene(12)
-        s.relays.forEach { it.down = true; it.cut() }
+        s.relays.forEach {
+            it.down = true
+            it.cut()
+        }
         Thread.sleep(3_000)
         s.relays.forEach { it.down = false }
         assertTrue(measure(s, "3 s sans réseau") < 5_000)
