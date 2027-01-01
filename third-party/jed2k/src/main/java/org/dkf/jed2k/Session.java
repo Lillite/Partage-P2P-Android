@@ -506,15 +506,28 @@ public class Session extends Thread {
          * transfers, peers and other structures every 1 second
          */
         long tickIntervalMs = Time.currentTime() - lastTick;
-        if (tickIntervalMs >= 1000 || tickNow) {
-            tickNow = false;
+        if (tickIntervalMs >= 1000) {
+            commandsNow = false;
             lastTick = Time.currentTime();
             secondTick(Time.currentTime(), tickIntervalMs);
+        } else if (commandsNow) {
+            // not secondTick: the speeds are counted over its whole second
+            commandsNow = false;
+            runCommands();
+            connectNewPeers();
         }
     }
 
     /** CX-66: the next turn of the loop runs the commands and the calls, without waiting for its second. */
-    private volatile boolean tickNow = false;
+    private volatile boolean commandsNow = false;
+
+    private void runCommands() {
+        Runnable r = commands.poll();
+        while(r != null) {
+            r.run();
+            r = commands.poll();
+        }
+    }
 
     public void secondTick(long currentSessionTime, long tickIntervalMS) {
 
@@ -577,11 +590,7 @@ public class Session extends Thread {
         heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
 
         // execute user's commands
-        Runnable r = commands.poll();
-        while(r != null) {
-            r.run();
-            r = commands.poll();
-        }
+        runCommands();
 
         accumulator.secondTick(tickIntervalMS);
         connectNewPeers();
@@ -944,7 +953,7 @@ public class Session extends Thread {
             }
         });
         if (windowMs <= 0) return;
-        tickNow = true;
+        commandsNow = true;
         Selector s = selector;
         if (s != null) s.wakeup();
     }

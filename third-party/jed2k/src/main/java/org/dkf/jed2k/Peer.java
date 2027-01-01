@@ -24,22 +24,19 @@ public class Peer implements Comparable<Peer> {
     public boolean answered = false;
     /** It called us (BD-13). Kept apart from the source flags, which decide who is asked first. */
     public boolean cameToUs;
-    /** CX-66: when it was last called again at once after a change of network (0: never), and how often of late. */
-    long recalledAt = 0;
-    long recallsSince = 0;
-    int recalls = 0;
+    /** CX-66: the last three times it was called again at once after a change of network, oldest first (0: none). */
+    private final long[] recalls = new long[3];
 
-    /** At most once a minute and three times in ten minutes: a network that flaps must not get us banned. */
+    /** At most once a minute and three times in any ten minutes: a network that flaps must not get us banned. */
     boolean mayRecall(long now) {
-        if (recallsSince == 0 || now - recallsSince >= QueuedSources.MIN_REQUEST) {
-            recallsSince = now;
-            recalls = 0;
-        }
-        if (recalls >= 3 || (recalledAt != 0 && now - recalledAt < Time.minutes(1))) return false;
-        recalledAt = now;
-        recalls++;
+        if (recalls[2] != 0 && now - recalls[2] < Time.minutes(1)) return false;
+        if (recalls[0] != 0 && now - recalls[0] < QueuedSources.MIN_REQUEST) return false;
+        recalls[0] = recalls[1];
+        recalls[1] = recalls[2];
+        recalls[2] = now;
         return true;
     }
+
     /** Since when the source has no part we need (ms, 0: it has some). */
     public long noNeededSince = 0;
     /** The source said its upload queue is full. */

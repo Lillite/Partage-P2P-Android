@@ -219,7 +219,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         settings = torrentSettings(Link.WIFI),
         outsideWays = outsideWays,
     ).also { t ->
-        t.liveAddresses = ::defaultNetworkAddresses // CX-65
+        t.liveAddresses = ::liveAddresses // CX-65
         t.openWithoutBox = { prefs.settings.value.openWithoutBox }
         // the system can also free cached data of other apps for a download
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
@@ -395,7 +395,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
         networkKey = ::networkKey,
         onPortsMoved = ::ed2kPortsMoved,
-        liveAddresses = ::defaultNetworkAddresses,
+        liveAddresses = ::liveAddresses,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -971,11 +971,22 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      */
     private fun defaultNetworkAddresses(): Set<java.net.InetAddress> = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val listed = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
-        fr.lillite.partage.core.net.NetworkMove.withTranslated(listed) {
-            java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).flatMap { java.util.Collections.list(it.inetAddresses) }
-        }
+        cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
     }.getOrDefault(emptySet())
+
+    /**
+     * What a connection may leave from now (CX-1, CX-65, CX-66): as above, with the IPv4 address a mobile
+     * network without IPv4 translates. Never beside a VPN's addresses: that one is not the VPN's.
+     */
+    private fun liveAddresses(): Set<java.net.InetAddress> {
+        val listed = defaultNetworkAddresses()
+        if (vpnUp()) return listed
+        return runCatching {
+            fr.lillite.partage.core.net.NetworkMove.withTranslated(listed) {
+                java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).flatMap { java.util.Collections.list(it.inetAddresses) }
+            }
+        }.getOrDefault(listed)
+    }
 
     private fun gateway(): java.net.InetAddress? = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)

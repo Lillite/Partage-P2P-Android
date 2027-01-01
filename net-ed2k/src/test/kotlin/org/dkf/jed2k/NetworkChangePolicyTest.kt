@@ -52,7 +52,8 @@ class NetworkChangePolicyTest {
         p.lastConnected = now + 61_000
         policy.networkChanged(now + 62_000, 30_000)
         assertSame(p, policy.findConnectCandidate(now + 62_000))
-        for ((minute, called) in listOf(3L to true, 5L to false, 11L to true)) {
+        // called at 0 and 1 already: three in any ten minutes, never a fourth
+        for ((minute, called) in listOf(3L to true, 5L to false, 10L to true, 12L to true, 13L to true, 14L to false)) {
             val t = now + minute * 60_000
             p.lastConnected = t - 1_000
             policy.networkChanged(t, 30_000)
