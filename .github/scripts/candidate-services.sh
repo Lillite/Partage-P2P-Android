@@ -54,7 +54,7 @@ detail() { # mémoire Java et native, en Ko, le ramasse-miettes passé (SIGUSR1)
 }
 
 profil_natif() { # mémoire native demandée et pas encore rendue, par bibliothèque (heapprofd)
-  adb shell "cat > /data/local/tmp/profil.txt; perfetto --background --txt -c - -o /data/misc/perfetto-traces/natif < /data/local/tmp/profil.txt" <<P
+  adb shell "cat > /data/local/tmp/profil.txt; cat /data/local/tmp/profil.txt | perfetto --background --txt -c - -o /data/misc/perfetto-traces/natif" <<P
 buffers { size_kb: 131072 }
 data_sources { config { name: "android.heapprofd" heapprofd_config {
   sampling_interval_bytes: 16384 process_cmdline: "$pkg" shmem_size_bytes: 33554432 block_client: true } } }

@@ -62,8 +62,8 @@ maj() {
   adb emu network speed 6000:6000 >/dev/null  # environ deux minutes de téléchargement : le temps de le couper
   proposee || { echec "La candidate n'est pas proposée à la version de test"; return; }
   attendre_texte "Téléchargement de" 30 || { echec "Le téléchargement ne démarre pas"; return; }
-  sleep 15; echo "Coupure : $(textes | cut -c1-200)"; reseau disable
-  attendre_texte "Réessayer|impossible|Échec|échoué" 180 || echec "Réseau coupé : aucun message"
+  sleep 3; echo "Coupure : $(textes | cut -c1-200)"; reseau disable
+  attendre_texte "Réessayer|impossible|Échec|échoué|abort|connect|Unable|timeout|reset" 180 || echec "Réseau coupé : aucun message"
   echo "Réseau coupé, l'appli dit : $(textes | cut -c1-500)"
   [ "$(installee "$pkg")" = "$avant" ] || echec "La version installée a changé après la coupure"
   vivante "mise à jour coupée en plein téléchargement"
@@ -74,13 +74,15 @@ maj() {
   echo "Espace libre : $(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}') Ko"
   adb emu network speed full >/dev/null
   relancer_maj || echec "Impossible de réessayer la mise à jour"
-  sleep 5; attendre_texte "Réessayer|impossible|Échec|place|espace|ENOSPC" 180 || echec "Stockage insuffisant : aucun message"
+  sleep 5; attendre_texte "Réessayer|impossible|Échec|pas assez|ENOSPC" 180 || echec "Stockage insuffisant : aucun message"
   echo "Stockage plein, l'appli dit : $(textes | cut -c1-500)"
   adb shell rm -f /data/local/tmp/plein < /dev/null
   [ "$(installee "$pkg")" = "$avant" ] || echec "La version installée a changé avec un stockage plein"
   vivante "mise à jour sans assez de place"
 
   relancer_maj || echec "Impossible de réessayer après avoir libéré la place"
+  attendre_texte "téléchargée et vérifiée" 180 || echec "La candidate ne se télécharge pas après les deux pannes"
+  descendre_et_toucher Installer || echec "Bouton Installer introuvable"
   for _ in $(seq 30); do [ "$(installee "$pkg")" = "$nouvelle" ] && break; accepter 1; sleep 3; done
   [ "$(installee "$pkg")" = "$nouvelle" ] || { echec "La mise à jour n'aboutit pas : $(installee "$pkg")"; return; }
   sleep 10; ouvrir; vivante "mise à jour vers la candidate par l'appli elle-même"
