@@ -1244,7 +1244,7 @@ class TorrentEngine(
     /** OPT-16: the box no longer takes new connections, the calls are held back. */
     val boxSaturated: Boolean get() = boxGuard.saturated
     internal val boxLoad: Int get() = boxGuard.load
-    internal val boxState: String get() = boxGuard.toString()
+    internal val boxState: String get() = synchronized(sessionLock) { boxGuard.toString() }
     internal val freshCount: Int get() = freshNodes.size
     internal val boxKnown: BoxGuard.Memory get() = boxGuard.memory
     internal val callPace: BoxGuard.Pace? get() = boxPace
