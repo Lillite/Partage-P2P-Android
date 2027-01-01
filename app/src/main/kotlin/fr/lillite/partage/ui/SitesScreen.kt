@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -150,6 +151,8 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
     var onlyOn by rememberSaveable { mutableStateOf(false) }
     // private trackers: the sites that need the user's account (sign-in on the site, or a key from their profile)
     var onlyAccounts by rememberSaveable { mutableStateOf(accountsFirst) }
+    // RS-157: the sites of one language or one country
+    var language by rememberSaveable { mutableStateOf<String?>(null) }
     val secrets by catalog.secrets.collectAsState()
     val enabled = catalog.enabledIds(state)
     // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
@@ -161,8 +164,11 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
         val hosts = s.links.mapNotNull(::hostOf).toSet()
         return accesses.any { it.host.removePrefix("www.") in hosts } || secrets[s.id].orEmpty().values.any { it.isNotBlank() }
     }
+    val noLanguage = appText(R.string.ui_sitesscreen_langue_aucune)
+    val groups = remember(sites, noLanguage) { fr.lillite.partage.search.cardigann.SiteLanguages.groups(sites, noLanguage) }
+    val inGroup = groups.firstOrNull { it.code == language }?.ids?.toSet()
     val shown = sites.filter { s ->
-        (!onlyOn || s.id in enabled) && (!onlyAccounts || s.needsAccount) &&
+        (inGroup == null || s.id in inGroup) && (!onlyOn || s.id in enabled) && (!onlyAccounts || s.needsAccount) &&
             (filter.isBlank() || s.name.contains(filter, true) || s.description.contains(filter, true) || s.language.contains(filter, true))
     }
     AlertDialog(
@@ -183,6 +189,15 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                     OutlinedTextField(filter, { filter = it }, Modifier.weight(1f), singleLine = true, label = { Text(appText(R.string.ui_sitesscreen_filtrer)) })
                     FilterChip(onlyOn, { onlyOn = !onlyOn }, label = { Text(appText(R.string.ui_sitesscreen_actifs)) }, modifier = Modifier.padding(start = 6.dp))
                     FilterChip(onlyAccounts, { onlyAccounts = !onlyAccounts }, label = { Text(appText(R.string.ui_sitesscreen_compte)) }, modifier = Modifier.padding(start = 6.dp))
+                }
+                SiteLanguageRow(groups, language) { language = it }
+                if (inGroup != null) {
+                    // RS-157: every site of the language at once; a site that needs an account is never turned on this way
+                    val public = shown.filterNot { it.needsAccount }.map { it.id }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ vm.setSitesEnabled(public, true) }, enabled = public.isNotEmpty()) { Text(appText(R.string.ui_sitesscreen_langue_tout_allumer, public.size)) }
+                        TextButton({ vm.setSitesEnabled(shown.map { it.id }, false) }) { Text(appText(R.string.ui_sitesscreen_langue_tout_eteindre)) }
+                    }
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(shown, key = { it.id }) { s ->
@@ -331,3 +346,17 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
 /** Notes of the definitions are short HTML ("<a href>", "<br>"): shown as plain text. */
 private fun htmlText(html: String): String =
     androidx.core.text.HtmlCompat.fromHtml(html, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+
+/** RS-157: one chip per language (and per country when a language has several), the largest first. */
+@Composable
+private fun SiteLanguageRow(groups: List<fr.lillite.partage.search.cardigann.SiteLanguages.Group>, chosen: String?, choose: (String?) -> Unit) {
+    if (groups.isEmpty()) return
+    LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        item(key = "toutes") {
+            FilterChip(chosen == null, { choose(null) }, label = { Text(appText(R.string.ui_sitesscreen_langue_toutes)) }, modifier = Modifier.padding(end = 6.dp))
+        }
+        items(groups, key = { "l:" + it.code }) { g ->
+            FilterChip(chosen == g.code, { choose(if (chosen == g.code) null else g.code) }, label = { Text("${g.name} · ${g.ids.size}") }, modifier = Modifier.padding(end = 6.dp))
+        }
+    }
+}

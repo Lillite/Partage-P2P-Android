@@ -120,10 +120,47 @@ class PrivateTrackersSafetyTest {
         // Never more than a day.
         repeat(20) { SitePolicy.failed(site, careful = true, e = java.io.IOException("HTTP 429"), now = now) }
         assertEquals(24 * 60L, SitePolicy.pausedMinutes(site, now))
-        // Public sites are not paused by this rule.
+        // RS-165: public sites get their own, shorter pauses (60 s, doubled, at most one hour).
         val pub = "pub-" + System.nanoTime()
         SitePolicy.failed(pub, careful = false, e = java.io.IOException("HTTP 429"), now = now)
-        assertEquals(0, SitePolicy.pausedMinutes(pub, now))
+        assertEquals(1, SitePolicy.pausedMinutes(pub, now))
+    }
+
+    @Test fun rs165APublicSiteIsAskedPolitely() = runBlocking {
+        val now = 10_000_000L
+        val pub = "pub-" + System.nanoTime()
+        SitePolicy.failed(pub, careful = false, e = java.io.IOException("HTTP 503"), now = now)
+        SitePolicy.failed(pub, careful = false, e = java.io.IOException("HTTP 429"), now = now)
+        assertEquals(2, SitePolicy.pausedMinutes(pub, now))
+        repeat(20) { SitePolicy.failed(pub, careful = false, e = java.io.IOException("HTTP 429"), now = now) }
+        assertEquals(60, SitePolicy.pausedMinutes(pub, now))
+        // another failure is not a « slow down »
+        val other = "pub-" + System.nanoTime()
+        SitePolicy.failed(other, careful = false, e = java.io.IOException("HTTP 500"), now = now)
+        assertEquals(0, SitePolicy.pausedMinutes(other, now))
+        // a paused public site is not asked
+        val paused = "pub-" + System.nanoTime()
+        SitePolicy.failed(paused, careful = false, e = java.io.IOException("HTTP 429"))
+        assertTrue(runCatching { SitePolicy.pace(paused, "Site", careful = false) }.isFailure)
+        // one request at a time, and two seconds between two
+        val site = "pace-" + System.nanoTime()
+        val inFlight = AtomicInteger()
+        var most = 0
+        (1..4).map {
+            async(kotlinx.coroutines.Dispatchers.Default) {
+                SitePolicy.exclusive(site, careful = false) {
+                    val n = inFlight.incrementAndGet()
+                    synchronized(this@PrivateTrackersSafetyTest) { most = maxOf(most, n) }
+                    delay(20)
+                    inFlight.decrementAndGet()
+                }
+            }
+        }.awaitAll()
+        assertEquals(1, most)
+        val start = System.nanoTime()
+        SitePolicy.pace(site, "Site", careful = false)
+        SitePolicy.pace(site, "Site", careful = false)
+        assertTrue((System.nanoTime() - start) / 1_000_000 >= SitePolicy.PUBLIC_GAP_MS - 50)
     }
 
     @Test fun oneRequestAtATimePerAccountSite() = runBlocking {

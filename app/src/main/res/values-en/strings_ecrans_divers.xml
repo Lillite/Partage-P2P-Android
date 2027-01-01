@@ -439,6 +439,10 @@
     <string name="ui_sitesscreen_filtrer">Filter</string>
     <string name="ui_sitesscreen_actifs">Active</string>
     <string name="ui_sitesscreen_compte">With account</string>
+    <string name="ui_sitesscreen_langue_aucune">No language</string>
+    <string name="ui_sitesscreen_langue_toutes">Every language</string>
+    <string name="ui_sitesscreen_langue_tout_allumer">Turn all on (%1$d)</string>
+    <string name="ui_sitesscreen_langue_tout_eteindre">Turn all off</string>
     <string name="ui_sitesscreen_compte_connecte">" · signed in"</string>
     <string name="ui_sitesscreen_compte2">" · account"</string>
     <string name="ui_sitesscreen_acces_enregistres_cookies">Saved logins (cookies encrypted on the phone)</string>
