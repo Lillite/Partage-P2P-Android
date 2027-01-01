@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.deleteTree
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -152,13 +153,29 @@ class OrganizeEngineTest {
             leecher.history.clear()
             assertEquals("historique effacé", wrote, shown())
             // one file to the trash, then back: the torrent waits without it, then goes on
-            val b = wrote.single()
-            val waiting = leecher.releaseFile(b)
-            assertEquals(setOf(id), waiting)
-            waitFor(20, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
+            val b = File(wrote.single())
+            val trash = File(root, "corbeille.bin")
+            val waits = { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
+            val seeds = { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
+            fun drop() { leecher.releaseFile(b.absolutePath); java.nio.file.Files.move(b.toPath(), trash.toPath()) }
+            fun undo() { java.nio.file.Files.move(trash.toPath(), b.toPath()) }
+            drop()
+            waitFor(20, { leecher.transfers.value.toString() }) { waits() }
             assertEquals(emptyList<String>(), shown())
-            leecher.takeBack(b, waiting)
-            waitFor(30, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
+            undo(); leecher.takeBack(b.absolutePath)
+            waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+            // the user pauses it meanwhile: it stays paused
+            drop(); leecher.pause(id)
+            undo(); leecher.takeBack(b.absolutePath)
+            delay(3_000)
+            assertTrue(waits())
+            leecher.resume(id)
+            waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+            // back while BitTorrent is stopped
+            drop()
+            waitFor(20) { waits() }
+            leecher.stop(); undo(); leecher.start()
+            waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
             leecher.stop()
             waitFor(30) { !leecher.isRunning }
             assertEquals("arrêté", wrote, shown())

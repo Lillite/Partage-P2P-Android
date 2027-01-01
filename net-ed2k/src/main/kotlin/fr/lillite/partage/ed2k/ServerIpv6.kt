@@ -181,10 +181,6 @@ class ServerIpv6(
         synchronized(servers) { servers.remove(sc) }
     }
 
-    /** eMule stopped: no server connection is left. */
-    internal fun stopped() = synchronized(servers) { servers.clear() }
-    internal val tracked: Int get() = synchronized(servers) { servers.size }
-
     private fun accept(bytes: ByteArray, port: Int): Inet6Address? {
         if (bytes.size != 16 || port !in 1..65535) return null
         val a = runCatching { InetAddress.getByAddress(bytes) }.getOrNull() as? Inet6Address ?: return null

@@ -16,7 +16,10 @@ webtorrent() { # le seul tracker du lien est un WebSocket : rien ne peut arriver
 lecteur() { adb shell dumpsys media_session < /dev/null | tr -d '\r' | grep -A25 "package=$pkg" | grep -m1 -oE 'PlaybackState \{state=[^,]+, position=[0-9]+'; }
 joue() { [[ "$(lecteur)" =~ state=(PLAYING|3) ]]; }
 place() { lecteur | grep -oE '[0-9]+$'; } # millisecondes, à jour juste après une pause
-commande() { adb shell cmd media_session dispatch "$1" < /dev/null >/dev/null 2>&1; sleep 4; }
+commande() { # la touche d'un casque ; jamais « cmd media_session dispatch », qui ne dit pas d'où il vient sur Android 11 et y ferme l'appli
+  local touche=MEDIA_PLAY; [ "$1" = pause ] && touche=MEDIA_PAUSE; [ "$1" = stop ] && touche=MEDIA_STOP
+  adb shell input keyevent "KEYCODE_$touche" < /dev/null; sleep 4
+}
 attendre_lecture() { for _ in $(seq 15); do joue && return 0; sleep 2; done; return 1; }
 
 long_film() { # VE-30 : 25 minutes de lecture, écran éteint, image dans l'image

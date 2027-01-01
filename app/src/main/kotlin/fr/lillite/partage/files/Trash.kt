@@ -29,8 +29,6 @@ class Trash(
         val id: String, val name: String, val from: String, val deletedAt: Long, val bytes: Long, val folder: Boolean,
         /** Where it waits when it could not be moved to the trash of the app's own folder (another storage). */
         val at: String = "",
-        /** The torrents that wait since this file of theirs left: they go on when it comes back. */
-        val torrents: Set<String> = emptySet(),
     ) {
         /** Its storage is not there (SD card taken out): it comes back with it. */
         internal val away: Boolean get() = at.isNotEmpty() && File(at).parentFile?.parentFile?.exists() == false
@@ -82,14 +80,14 @@ class Trash(
      * Moves [f] to the trash: the one of the app's own folder or, since Android refuses to move a file from the
      * shared storage to there (Android 11 and later), a hidden folder beside [f]. Returns the item, or null when it failed.
      */
-    @Synchronized fun put(f: File, torrents: Set<String> = emptySet()): Item? {
+    @Synchronized fun put(f: File): Item? {
         if (!f.exists()) return null
         dir.mkdirs()
         val id = System.currentTimeMillis().toString(36) + "-" + (1000..9999).random()
         val bytes = size(f)
         val before = _items.value
         var target = File(dir, id)
-        var item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory, torrents = torrents)
+        var item = Item(id, f.name, f.absolutePath, System.currentTimeMillis(), bytes, f.isDirectory)
         // Its line first: killed right after the move, the app still knows where the file comes from
         // (a line without its file is left out at the next start).
         save(before + item)

@@ -1149,7 +1149,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t -> runCatching { engines.torrent.remove(t.id, false) } }
                 kotlinx.coroutines.delay(1_500)
                 val roots = engines.downloadRoot.let { listOf(it, java.io.File(it, "eMule"), java.io.File(it, "BitTorrent")) } + engines.btDownloadDir + engines.ed2k.downloadDir
-                fr.lillite.partage.files.Library.groups(items.map { it.file }, roots).forEach { if (runCatching { engines.files.trash.put(it) }.getOrNull() != null) moved++ }
+                fr.lillite.partage.files.Library.groups(items.map { it.file }, roots).forEach { f ->
+                    if (runCatching { engines.files.trash.put(f) }.getOrNull() != null) moved++
+                    // the folder cannot move whole: what it holds, one by one
+                    else if (f.isDirectory) items.filter { it.file.startsWith(f) }.forEach { if (runCatching { engines.files.trash.put(it.file) }.getOrNull() != null) moved++ }
+                }
+                engines.files.forgetGone()
                 runCatching { engines.ed2k.shared.rescan() }
                 done += appText(R.string.zf_mvm_fichier_mis_corbeille, moved)
             }
@@ -2575,15 +2580,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val whole = engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
         whole?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
         // one file of a torrent: the torrent lets go of it first, else it stops on an error for all its files
-        val waiting = if (whole == null && f.isFile) runCatching { engines.torrent.releaseFile(f.absolutePath) }.getOrDefault(emptySet()) else emptySet()
-        engines.files.trash.put(f, waiting).also { if (it == null && waiting.isNotEmpty()) runCatching { engines.torrent.takeBack(f.absolutePath, waiting) } }.also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
+        if (whole == null && f.isFile) runCatching { engines.torrent.releaseFile(f.absolutePath) }
+        engines.files.trash.put(f).also { if (it == null) runCatching { engines.torrent.takeBack(f.absolutePath) } }.also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
     }
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
         app.io.launch {
             engines.files.heldArchives.forget(item.from)
             val f = engines.files.trash.restore(item)
-            if (f != null && !item.folder && f.absolutePath == item.from) runCatching { engines.torrent.takeBack(item.from, item.torrents) }
+            if (f != null && !item.folder && f.absolutePath == item.from) runCatching { engines.torrent.takeBack(item.from) }
             _message.value = if (f != null) appText(R.string.zf_mvm_restaure, f.name) else appText(R.string.zf_mvm_restauration_impossible2)
             runCatching { engines.ed2k.shared.rescan() }
         }

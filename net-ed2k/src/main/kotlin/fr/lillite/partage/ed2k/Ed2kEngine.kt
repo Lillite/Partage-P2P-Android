@@ -1405,9 +1405,6 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
-        // the hooks left above never saw these connections close: kept, each held its whole old session
-        serverNatT.stopped()
-        serverIpv6.stopped()
         lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
@@ -1745,8 +1742,11 @@ class Ed2kEngine(
         return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
     }
 
+    /** The list and its file change together. */
+    private val historyLock = Any()
+
     /** The history follows a finished file the app renames or moves. */
-    private fun movedInHistory(id: String, from: File, to: File) = synchronized(metaLock) {
+    private fun movedInHistory(id: String, from: File, to: File) = synchronized(historyLock) {
         if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
         _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
         store.rewriteHistory(_history.value.reversed())
@@ -1819,13 +1819,13 @@ class Ed2kEngine(
         publishDownloads()
     }
 
-    fun removeHistory(md4: String) {
+    fun removeHistory(md4: String): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
-    fun clearHistory() {
+    fun clearHistory(): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
@@ -2089,10 +2089,10 @@ class Ed2kEngine(
         return false
     }
 
-    private fun remember(e: HistoryEntry): Boolean {
-        if (!store.addHistory(e)) return false
+    private fun remember(e: HistoryEntry): Boolean = synchronized(historyLock) {
+        if (!store.addHistory(e)) return@synchronized false
         _history.value = listOf(e) + _history.value.filter { it.md4 != e.md4 }
-        return true
+        true
     }
 
     /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */

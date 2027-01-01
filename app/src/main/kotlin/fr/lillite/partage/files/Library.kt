@@ -40,7 +40,9 @@ object Library {
     /** Paths of what is still downloading, files or torrent folders. */
     fun busy(e: Engines): Set<String> {
         val ed2k = runCatching { e.ed2k.unfinishedFiles() }.getOrDefault(emptySet())
-        val bt = e.torrent.torrents.value.filter { it.progress < 1f }.map { File(it.savePath, it.name).absolutePath }
+        val bt = e.torrent.torrents.value
+            // nothing wanted in it any more (archives let go once unpacked): nothing under way
+            .filter { it.progress < 1f && !(it.totalWanted == 0L && it.totalSize > 0) }.map { File(it.savePath, it.name).absolutePath }
         return ed2k + bt
     }
 

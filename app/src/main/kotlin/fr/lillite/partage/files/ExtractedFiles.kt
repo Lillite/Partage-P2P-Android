@@ -19,6 +19,14 @@ internal class ExtractedFiles(private val list: File, private val max: Int = 20_
             .onFailure { Journal.w("Fichiers", "Liste des fichiers extraits", it) }
     }
 
+    /** After the traces were erased: nothing stays noted of what is gone. */
+    @Synchronized fun forgetGone() {
+        if (!list.isFile) return
+        val kept = present().map(::line)
+        runCatching { if (kept.isEmpty()) list.delete() else list.writeTextAtomically(kept.joinToString("") { it + "\n" }) }
+            .onFailure { Journal.w("Fichiers", "Liste des fichiers extraits", it) }
+    }
+
     /** Those still there, as they were unpacked. */
     @Synchronized fun present(): List<File> = lines().mapNotNull { l ->
         val path = l.split('\t', limit = 3).getOrNull(2) ?: return@mapNotNull null
