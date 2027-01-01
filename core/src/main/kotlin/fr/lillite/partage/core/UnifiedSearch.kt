@@ -546,6 +546,20 @@ class UnifiedSearch(
     }
 }
 
+/**
+ * [hit] joins [list] (the results of one file) unless a copy of it (same origin, same link) is there;
+ * RS-147: a copy that names an eD2k server the listed one lacks gives it that server. True when the list changed.
+ */
+private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Boolean {
+    val i = list.indexOfFirst { it.origin == hit.origin && it.link == hit.link }
+    if (i < 0) return list.add(hit)
+    val had = list[i]
+    val more = hit.via.filter { it !in had.via }.take(maxOf(0, LIVE_FEED_MAX_VIA - had.via.size))
+    if (more.isEmpty()) return false
+    list[i] = had.copy(via = had.via + more)
+    return true
+}
+
 internal class Merger(
     private val query: SearchQuery,
     private val maxHits: Int,
@@ -605,9 +619,7 @@ internal class Merger(
             if (groups.size >= maxHits) return false
             groups[key] = mutableListOf(hit)
             if (epoch > 0 && !live) waves[key] = epoch
-        } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
-            list += hit
-        } else if (!viaJoined(list, hit)) return joined
+        } else if (!addedTo(list, hit)) return joined
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
         } else {
@@ -617,17 +629,6 @@ internal class Merger(
         }
         merged.remove(key)
         version++
-        return true
-    }
-
-    /** RS-147: [hit], a copy already listed, names an eD2k server the listed one lacks: it names it too. */
-    private fun viaJoined(list: MutableList<SearchHit>, hit: SearchHit): Boolean {
-        if (hit.via.isEmpty()) return false
-        val i = list.indexOfFirst { it.origin == hit.origin && it.link == hit.link }
-        val had = list[i]
-        val more = hit.via.filter { it !in had.via }.take(maxOf(0, LIVE_FEED_MAX_VIA - had.via.size))
-        if (more.isEmpty()) return false
-        list[i] = had.copy(via = had.via + more)
         return true
     }
 

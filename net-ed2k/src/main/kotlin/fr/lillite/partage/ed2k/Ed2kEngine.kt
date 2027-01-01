@@ -3541,7 +3541,7 @@ class Ed2kEngine(
         knownServers = { srv.list.servers.value.map { it.id } },
         serverMore = { harvestServer("", more = true) },
         // RS-146: the connected server still holds the harvest's search (no search of the user since)
-        serverHasMore = { harvestMoreOn != null && harvestMoreOn == srv.primary?.entry?.id && serverSearchOwner == null },
+        serverHasMore = { harvestMoreHeld },
     )
     private var harvestJob: Job? = null
 
@@ -3654,18 +3654,12 @@ class Ed2kEngine(
     private suspend fun harvestServer(word: String, more: Boolean = false): List<SearchHit>? {
         val s = session
         val userPaging = serverSearchOwner != null && System.currentTimeMillis() - serverSearchAt < HARVEST_AFTER_USER_MS
-        if (s == null || userPaging) return null
+        // RS-146: the next page of the harvest's own search, only while the same server still holds it
+        val barred = userPaging || (more && !harvestMoreHeld)
+        if (s == null || barred) return null
         if (srv.primary?.loggedIn != true || !serverSearchLock.tryLock()) return null
         try {
-            // RS-146: the next page of the harvest's own search, only while the same server still holds it
-            if (more && (harvestMoreOn == null || harvestMoreOn != srv.primary?.entry?.id || serverSearchOwner != null)) return null
-            val alert = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(HARVEST_SERVER_WAIT) {
-                    val primaryId = srv.primary?.entry?.id
-                    results.onSubscription { if (more) s.searchMore() else s.search(serverRequest(SearchQuery(word))) }
-                        .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
-                }
-            }
+            val alert = harvestAsk(s, word, more)
             // the server now holds our harvest search: a « more » of the user starts again
             serverSearchOwner = null
             val server = srv.primary?.entry?.id
@@ -3675,6 +3669,18 @@ class Ed2kEngine(
             return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name).copy(via = listOfNotNull(server)) }
         } finally {
             serverSearchLock.unlock()
+        }
+    }
+
+    /** RS-146: the connected server still holds the harvest's search (no search of the user since) and has more of it. */
+    private val harvestMoreHeld: Boolean get() = harvestMoreOn != null && harvestMoreOn == srv.primary?.entry?.id && serverSearchOwner == null
+
+    /** RS-76, RS-146: the connected server's answer to [word], or to the next page of the harvest's search when [more]. */
+    private suspend fun harvestAsk(s: org.dkf.jed2k.Session, word: String, more: Boolean): SearchResultAlert? = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(HARVEST_SERVER_WAIT) {
+            val primaryId = srv.primary?.entry?.id
+            results.onSubscription { if (more) s.searchMore() else s.search(serverRequest(SearchQuery(word))) }
+                .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
         }
     }
 
