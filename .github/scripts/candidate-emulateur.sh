@@ -6,6 +6,7 @@
 #   candidate-emulateur.sh marche  : plusieurs heures d'affilée, tous les réseaux et le routeur I2P allumés.
 #   candidate-emulateur.sh services : télécommande, arrêts répétés, redémarrage, sauvegarde, limite de mémoire.
 #   candidate-emulateur.sh pages   : chaque page de l'appli ($VOIE : francais, anglais ou grand).
+#   candidate-emulateur.sh maj     : mise à jour intégrée depuis une version de test, coupée puis réussie ; extensions.
 # Le torrent d'essai est un fichier tiré au hasard, servi par la machine elle-même.
 set -u  # sans pipefail : « grep -q » ferme le tuyau avant la fin
 pkg=fr.lillite.partage
@@ -229,6 +230,8 @@ P
 
 # shellcheck source=.github/scripts/candidate-services.sh
 . .github/scripts/candidate-services.sh
+# shellcheck source=.github/scripts/candidate-maj.sh
+. .github/scripts/candidate-maj.sh
 
 .github/scripts/attendre-android.sh || exit 1
 adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
@@ -236,6 +239,6 @@ adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
 adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null
 adb logcat -G 16M >/dev/null 2>&1
 reseau enable; sleep 10
-case "${1:-}" in essais) essais ;; marche) marche ;; stockage|temoin) seul "$1" ;; services) services ;; pages) pages ;; *) echo "essais, services, pages, stockage, temoin ou marche ?"; exit 2 ;; esac
+case "${1:-}" in essais) essais ;; marche) marche ;; stockage|temoin) seul "$1" ;; services) services ;; pages) pages ;; maj) maj ;; *) echo "essais, services, pages, stockage, temoin ou marche ?"; exit 2 ;; esac
 [ "$echecs" -eq 0 ] && echo "Candidate, $1 : tout est réussi." || echo "Candidate, $1 : $echecs échec(s)."
 exit $((echecs > 0))

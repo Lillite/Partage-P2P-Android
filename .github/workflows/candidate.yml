@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
+  ANCIENNE: v1.0.0-alpha1-build.02691  # la version de test d'où part la mise à jour intégrée
 jobs:
   candidate:
     name: ${{ matrix.quoi }}${{ matrix.voie && format(' {0}', matrix.voie) }}, API ${{ matrix.api }}
@@ -44,6 +45,7 @@ jobs:
         run: |
           gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
           sha256sum "$RUNNER_TEMP/candidate.apk"
+          gh release download "$ANCIENNE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ANCIENNE-x86_64.apk" --output "$RUNNER_TEMP/ancien.apk"
           sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent
       - name: Image d'émulateur
         id: image
@@ -61,6 +63,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           APK: ${{ runner.temp }}/candidate.apk
+          ANCIEN: ${{ runner.temp }}/ancien.apk
           QUOI: ${{ matrix.quoi }}
           VOIE: ${{ matrix.voie }}
           API: ${{ matrix.api }}
