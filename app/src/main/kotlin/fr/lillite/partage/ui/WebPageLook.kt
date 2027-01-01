@@ -148,7 +148,8 @@ internal class WebPageLook {
         val look = look()
         theme?.setTheme(themeOf(look.dark))
         // A site with its own dark colours uses them; the others are darkened by the page's engine.
-        if (darkensPages()) WebSettingsCompat.setAlgorithmicDarkeningAllowed(v.settings, look.dark)
+        // (asked again in place: Android Lint only follows the question when it is next to the call)
+        if (darkensPages() && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) WebSettingsCompat.setAlgorithmicDarkeningAllowed(v.settings, look.dark)
         v.settings.textZoom = phoneTextZoom * look.textPercent / 100
         if (!finished) return
         val force = look.forceZoom && !synchronized(lock) { check }
