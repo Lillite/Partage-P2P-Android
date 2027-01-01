@@ -1,0 +1,6 @@
+## 2027-01-02
+# eMule: pick your servers, up to all of them
+- Each server can be set to “Always” or “Never”, with no limit on how many, and the choice is kept
+- The number of servers besides the main one now goes up to 30, or “All”
+- Connections are made one by one; a server that refuses is left alone, and its reason is shown
+- The list of shared files is no longer sent again to every server at each new connection

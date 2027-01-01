@@ -64,6 +64,12 @@ class FakeEd2kServer(
     /** Number of files in the last OP_OFFERFILES. */
     @Volatile var offered = -1
 
+    /** OP_OFFERFILES received, by any login. */
+    val offers = java.util.concurrent.atomic.AtomicInteger()
+
+    /** SV-37: this server closes each login, after this message when it is not empty. */
+    @Volatile var refusal: String? = null
+
     /** CX-41: from now on nothing is answered (a link dead somewhere on the way). */
     @Volatile var silent = false
 
@@ -148,6 +154,11 @@ class FakeEd2kServer(
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
                     loginPorts += port
+                    refusal?.let { why ->
+                        if (why.isNotEmpty()) send(out, 0x38) { val m = why.toByteArray(); putShort(m.size.toShort()).put(m) }
+                        c.close()
+                        return@runCatching
+                    }
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)
@@ -162,7 +173,10 @@ class FakeEd2kServer(
                 0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
 
                 // OP_OFFERFILES (an empty one may also be aMule's keep-alive, after one ping interval)
-                0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                0x15 -> {
+                    offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                    offers.incrementAndGet()
+                }
 
                 0x19 -> { // OP_GETSOURCES
                     plainSourcesTo(out, data.copyOfRange(1, 17))

@@ -49,6 +49,7 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.ed2k.Ed2kOptions
 import fr.lillite.partage.ed2k.ServerList
+import fr.lillite.partage.ed2k.ServerPolicy
 import fr.lillite.partage.i18n.appText
 import kotlin.math.roundToInt
 
@@ -187,8 +188,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2(appText(R.string.emr_connexion_serveurs), appText(R.string.emr_desactive_kad_seul), e.servers) { v -> vm.updateEmule { it.copy(servers = v) } }
         Switch2(appText(R.string.emr_connexion_automatique), appText(R.string.emr_demarrage_apres_coupure), e.autoConnect) { v -> vm.updateEmule { it.copy(autoConnect = v) } }
         Switch2(appText(R.string.emr_serveurs_favoris_seulement), appText(R.string.emr_connexions_tcp_utilisent), e.favoritesOnly) { v -> vm.updateEmule { it.copy(favoritesOnly = v) } }
-        Count(appText(R.string.emr_serveurs_secondaires), appText(R.string.emr_connexions_plus_serveur), e.secondaryWifi) { v -> vm.updateEmule { it.copy(secondaryWifi = v) } }
-        Count(appText(R.string.emr_serveurs_secondaires_donnees), appText(R.string.emr_conseille_chaque_connexion), e.secondaryMobile) { v -> vm.updateEmule { it.copy(secondaryMobile = v) } }
+        Count(appText(R.string.emr_serveurs_secondaires), appText(R.string.emr_connexions_plus_serveur), e.secondaryWifi, max = SERVERS_MAX, all = ServerPolicy.ALL_SERVERS) { v -> vm.updateEmule { it.copy(secondaryWifi = v) } }
+        Count(appText(R.string.emr_serveurs_secondaires_donnees), appText(R.string.emr_conseille_chaque_connexion), e.secondaryMobile, max = SERVERS_MAX, all = ServerPolicy.ALL_SERVERS) { v -> vm.updateEmule { it.copy(secondaryMobile = v) } }
         Switch2(appText(R.string.emr_recherche_globale_udp), appText(R.string.emr_chaque_recherche_interroge), e.globalSearch) { v -> vm.updateEmule { it.copy(globalSearch = v) } }
         Switch2(appText(R.string.emr_sources_udp_tous), appText(R.string.emr_demande_sources_chaque), e.udpSources) { v -> vm.updateEmule { it.copy(udpSources = v) } }
         Switch2(appText(R.string.emr_mise_jour_liste), appText(R.string.emr_depuis_annuaires_dessous), e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
@@ -1092,19 +1093,25 @@ private fun Clickable(title: String, summary: String, onClick: () -> Unit) {
     }
 }
 
+/** SV-35: the most secondary servers a number can ask for; the next stop of the slider is « all ». */
+private const val SERVERS_MAX = 30
+
+/** [all]: one more stop after [max], « all », kept as that value. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Count(title: String, summary: String, value: Int, max: Int = 10, unit: String = "", onChange: (Int) -> Unit) {
-    var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
+private fun Count(title: String, summary: String, value: Int, max: Int = 10, unit: String = "", all: Int? = null, onChange: (Int) -> Unit) {
+    val last = if (all == null) max else max + 1
+    var v by remember(value) { mutableFloatStateOf(value.coerceAtMost(last).toFloat()) }
+    val isAll = all != null && v.roundToInt() == last
     val help = settingHelp(title)
     Column(Modifier.fillMaxWidth().findMark(title).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.combinedClickable(onClick = {}, onLongClick = help.open), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { TitleWithMark(title, help.marked) }
             HelpButton("$title $summary")
-            Text("${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
+            Text(if (isAll) appText(R.string.emr_tous_serveurs) else "${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(v, { v = it }, valueRange = 0f..max.toFloat(), steps = max - 1, onValueChangeFinished = { onChange(v.roundToInt()) })
+        Slider(v, { v = it }, valueRange = 0f..last.toFloat(), steps = last - 1, onValueChangeFinished = { onChange(if (isAll) all ?: last else v.roundToInt()) })
     }
 }
 

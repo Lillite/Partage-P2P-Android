@@ -424,7 +424,8 @@ class Ed2kEngine(
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"))
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"),
+        restsFile = File(dataDir, "serveurs-au-repos.tsv"))
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -805,6 +806,9 @@ class Ed2kEngine(
     fun spreadOf(md4Hex: String): IntArray? = uploads.spreadOf(md4Hex)
     @Volatile private var offerWanted = true
     @Volatile private var lastOffer = 0L
+
+    /** SV-39: servers that just took us in and do not have our files yet. */
+    private val offerTo = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** Paths of downloads in progress: never shared as if complete. */
     @Volatile private var activePaths: Set<String> = emptySet()
     @Volatile private var lastNodesFetch = 0L
@@ -1333,7 +1337,7 @@ class Ed2kEngine(
         followVpn()
         activePaths = runCatching { s.transfers.filter { it.isValid && !it.isFinished }.mapNotNull { it.file?.absolutePath }.toSet() }.getOrDefault(emptySet())
         shared.onChange = { offerWanted = true }
-        srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }
+        srv.onLogin = { id -> offerTo += id; markLogin() }
         srv.online = { online() && !muted } // muted: cut by us, no failure of the server
         srv.waitPorts = { portsWaitUntil != 0L && System.currentTimeMillis() < portsWaitUntil }
         shared.start()
@@ -1428,6 +1432,9 @@ class Ed2kEngine(
         if (session == null) return
         srv.connect(server)
     }
+
+    /** SV-37: the user wants a server left alone to be tried again. */
+    fun retryServer(id: String) = srv.retry(id)
 
     /**
      * « Reconnecter »: logs in to the current server again, at most once in 2 minutes per server
@@ -2476,6 +2483,7 @@ class Ed2kEngine(
             server = srv.primary?.takeIf { it.loggedIn }?.let { link(it) },
             connecting = srv.primary?.takeIf { !it.loggedIn }?.entry?.toServer(),
             secondary = srv.secondaries.filter { it.loggedIn }.map { link(it) },
+            restingServers = srv.resting,
             knownServers = serverList.servers.value.size,
             messages = srv.serverMessages,
             kad = kad?.let { t ->
@@ -2628,13 +2636,20 @@ class Ed2kEngine(
         return { f -> f.path in paths || (f.name to f.size) in files || store.marks.wasDownloaded(f.name, f.size) }
     }
 
-    /** Publishes our files on the servers: at login, and at most once a minute after a change. */
+    /**
+     * Publishes our files on the servers: on the one that just took us in (SV-39: on that one only, or
+     * thirty logins would send the whole list hundreds of times), and on all of them at most once a
+     * minute after a change.
+     */
     private fun offerIfDue(s: Session) {
         val t = System.currentTimeMillis()
-        if (!offerWanted || t - lastOffer < 60_000) return
-        if (srv.primary?.loggedIn != true && srv.secondaries.none { it.loggedIn }) return
-        offerWanted = false
-        lastOffer = t
+        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
+        if (linked.isEmpty()) return
+        val everyone = offerWanted && t - lastOffer >= 60_000
+        val to = if (everyone) linked.toSet() else linked.filterTo(HashSet()) { it in offerTo }
+        offerTo.removeAll(linked.toSet())
+        if (to.isEmpty()) return
+        if (everyone) { offerWanted = false; lastOffer = t }
         val max = maxOffered().coerceAtLeast(0)
         // files for some people only (attachments, files for friends) are never published
         val complete = shared.files.value.filterNot { community.privateFiles.isPrivate(it.known.md4Hex) }.map { e ->
@@ -2648,20 +2663,19 @@ class Ed2kEngine(
         }.getOrDefault(emptyList())
         // Most requested first when the list is too long for the server.
         val ordered = complete.sortedByDescending { shared.get(it.hash.toString().lowercase())?.requests?.get() ?: 0 } + partial
-        publishOffer(s, ordered.take(max), minOf(ordered.size, max))
+        publishOffer(s, ordered.take(max), minOf(ordered.size, max), linked, to)
     }
 
     /** SV-15: a less safe server the user did not choose never gets the list of our shared files. */
-    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int) {
-        val linked = (listOfNotNull(srv.primary) + srv.secondaries).filter { it.loggedIn }.map { it.entry.id }
-        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else linked.filter { serverList.isRiskyForAuto(it) }.toSet()
-        s.offerFiles(files, skip)
+    private fun publishOffer(s: Session, files: List<org.dkf.jed2k.OfferedFile>, n: Int, linked: List<String>, to: Set<String>) {
+        val skip = if (!serverList.rules.protectSharesOnRisky) emptySet() else to.filter { serverList.isRiskyForAuto(it) }.toSet()
+        s.offerFiles(files, skip + (linked - to))
         Journal.i(
             TAG,
             when {
-                skip.isEmpty() -> "$n fichier(s) publié(s) sur les serveurs"
-                skip.size >= linked.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
-                else -> "$n fichier(s) publié(s) sur les serveurs, pas sur ${skip.size} serveur(s) moins sûr(s)"
+                skip.isEmpty() -> "$n fichier(s) publié(s) sur ${to.size} serveur(s)"
+                skip.size >= to.size -> "Fichiers partagés non publiés : serveur(s) connecté(s) moins sûr(s)"
+                else -> "$n fichier(s) publié(s) sur ${to.size - skip.size} serveur(s), pas sur ${skip.size} serveur(s) moins sûr(s)"
             },
         )
     }

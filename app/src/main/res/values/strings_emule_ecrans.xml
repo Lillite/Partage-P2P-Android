@@ -496,6 +496,20 @@
     <string name="em_emuleserverstab_favori">favori Wi-Fi</string>
     <string name="em_emuleserverstab_favori_mobile">favori mobile</string>
     <string name="em_emuleserverstab_utilise_malgre_quarantaine">utilisé malgré la quarantaine</string>
+    <string name="em_emuleserverstab_choix_connexion">Connexion : %1$s</string>
+    <string name="em_emuleserverstab_connexion_choix">Connexion à ce serveur</string>
+    <string name="em_emuleserverstab_connexion_choix_aide">Automatique : l\'appli choisit, dans la limite du réglage. Toujours : connecté en plus de cette limite, aussi en données mobiles. Jamais : l\'appli ne contacte plus ce serveur.</string>
+    <string name="em_emuleserverstab_reessayer">Réessayer</string>
+    <string name="em_emuleserverstab_tous_toujours">Rester connecté à tous</string>
+    <string name="em_emuleserverstab_tous_toujours_aide">Tous les serveurs sûrs passent sur « Toujours ». Les connexions se font une par une, en quelques minutes. Les serveurs sur « Jamais » et les moins sûrs ne changent pas.\n\nUn serveur peut ne pas apprécier et refuser la connexion. L\'appli cesse alors d\'insister et affiche lequel. Le gain en sources peut être faible : l\'appli interroge déjà tous les serveurs.</string>
+    <string name="em_emuleserverstab_tous_automatique">Tout remettre en automatique</string>
+    <string name="em_emuleserverstab_confirmer_tous">Rester connecté</string>
+    <string name="em_emuleserverstab_au_repos">Serveurs laissés au repos : %1$d</string>
+    <string name="em_emuleserverstab_au_repos_aide">Ces serveurs ne répondent pas ou refusent la connexion. L\'appli attend de plus en plus longtemps avant de réessayer, pour ne pas se faire bannir.</string>
+    <string name="em_emuleserverstab_repos_raison">Au repos : ce serveur %1$s.</string>
+    <string name="em_emuleserverstab_repos_dit">" Son message : « %1$s »."</string>
+    <string name="em_emuleserverstab_repos_arret">L\'appli n\'essaie plus d\'elle-même.</string>
+    <string name="em_emuleserverstab_repos_prochain">Prochain essai après : %1$s.</string>
     <string name="em_emuleserverstab_non_utilise">Non utilisé : %1$s</string>
     <string name="em_emuleserverstab_moins">Moins sûr : %1$s</string>
     <string name="em_emuleserverstab_prudence">"Prudence : "</string>
@@ -677,6 +691,7 @@
     <string name="em_emuleserverstable_cellule_cd">%1$s : %2$s</string>
     <string name="em_emuleserverstable_bouton_connecter">Me connecter à mes risques et périls</string>
     <string name="em_emuleserverstable_bouton_forcer">L\'utiliser automatiquement quand même</string>
+    <string name="em_emuleserverstable_bouton_toujours">Toujours rester connecté</string>
     <string name="em_emuleserverstable_titre">Serveur moins sûr : %1$s</string>
     <string name="em_emuleserverstable_pourquoi">Pourquoi : %1$s</string>
     <string name="em_emuleserverstable_source">Source : %1$s</string>
@@ -707,6 +722,7 @@
     <string name="em_emuleserverstable_col_origin">Origine</string>
     <string name="em_emuleserverstable_col_fails">Échecs</string>
     <string name="em_emuleserverstable_col_last_seen">Dernière réponse</string>
+    <string name="em_emuleserverstable_col_link">Connexion</string>
     <string name="em_emuleserverstable_col_use">Utilisation</string>
     <string name="em_emuleserverstable_mot_oui">oui</string>
     <string name="em_emuleserverstable_mot_non">non</string>
@@ -716,6 +732,7 @@
     <string name="em_emuleserverstable_mot_principal">principal</string>
     <string name="em_emuleserverstable_mot_secondaire">secondaire</string>
     <string name="em_emuleserverstable_mot_connexion">connexion…</string>
+    <string name="em_emuleserverstable_mot_repos">au repos</string>
     <string name="em_emuleserverstable_totaux">%1$s serveurs · %2$s utilisateurs · %3$s fichiers · %4$s sûrs · %5$s en vérification · %6$s moins sûrs</string>
     <string name="em_libelle_valeur">%1$s : %2$s</string>
     <string name="em_libelle_valeur_pourcent">%1$s : %2$s (%3$s %%)</string>

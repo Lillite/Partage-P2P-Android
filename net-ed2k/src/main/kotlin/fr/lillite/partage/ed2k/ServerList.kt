@@ -196,13 +196,34 @@ class ServerList(
     fun isRisky(id: String): Boolean = get(id)?.let { safety(it).level == ServerSafety.RISKY } ?: false
 
     /** The user chose this server (added it, made it static or forced it): used as before (SV-5). */
-    private fun chosen(e: ServerEntry) = e.origin == ServerOrigin.USER || e.static || e.forced
+    private fun chosen(e: ServerEntry) = e.origin == ServerOrigin.USER || e.static || e.forced || e.link == ServerLinkChoice.ALWAYS
 
     /**
      * SV-13, SV-15: less safe and not chosen by the user: reached only by a one-off connection,
      * never reconnected on its own and never given our list of shared files.
      */
     fun isRiskyForAuto(id: String): Boolean = get(id)?.let { !chosen(it) && safety(it).level == ServerSafety.RISKY } ?: false
+
+    /** SV-30: the user's choice for the login to this server; kept until they change it (SV-33). */
+    fun setLink(id: String, choice: ServerLinkChoice) = change(id) { it.copy(link = choice) }
+
+    /**
+     * SV-40: every server the app may use by itself is set to « Always » ([all]), or every choice goes
+     * back to automatic. Less safe servers, those being checked and those set to « Never » are not
+     * touched by [all]. Returns how many changed.
+     */
+    fun setLinkOfAll(all: Boolean): Int {
+        val usable = if (all) candidates().filter { safety(it).level == ServerSafety.SAFE }.mapTo(HashSet()) { it.id } else emptySet()
+        var n = 0
+        edit { list ->
+            n = 0
+            list.map { e ->
+                val link = if (!all) ServerLinkChoice.AUTO else if (e.link == ServerLinkChoice.AUTO && e.id in usable) ServerLinkChoice.ALWAYS else e.link
+                if (link == e.link) e else e.copy(link = link).also { n++ }
+            }
+        }
+        return n
+    }
 
     /** The user uses a server despite the quarantine (or stops forcing it). */
     fun setForced(id: String, forced: Boolean) = change(id) { it.copy(forced = forced) }
@@ -216,7 +237,7 @@ class ServerList(
         val e = list.firstOrNull { it.id == id } ?: return@edit list
         if (e.ipv6Only || !e.host.all { c -> c.isDigit() || c == '.' } || e.ipv6 == v6) return@edit list
         if (e.ipv6.isNotEmpty() && e.ipv6 != v6) return@edit list // already paired with another address
-        list.filterNot { it.ipv6Only && it.host == v6 && it.port == e.port && it.origin != ServerOrigin.USER && !it.static }
+        list.filterNot { it.ipv6Only && it.host == v6 && it.port == e.port && it.origin != ServerOrigin.USER && !it.static && it.link == ServerLinkChoice.AUTO }
             .map { if (it.id == id) it.copy(ipv6 = v6) else it }
     }
 
@@ -240,7 +261,7 @@ class ServerList(
         val max = rules.maxFails
         if (max <= 0) return emptyList()
         // The catalogue of less safe servers stays shown (SV-8): it lists dead addresses on purpose.
-        val dead = _servers.value.filter { !it.static && it.fails >= max && it.origin != ServerOrigin.USER && it.origin != ServerOrigin.RISKY }
+        val dead = _servers.value.filter { !it.static && it.link == ServerLinkChoice.AUTO && it.fails >= max && it.origin != ServerOrigin.USER && it.origin != ServerOrigin.RISKY }
         if (dead.isNotEmpty()) {
             removeAll(dead.map { it.id }.toSet())
             Journal.i(TAG, "${dead.size} serveur(s) mort(s) retiré(s) : " + dead.joinToString { it.name })
@@ -253,7 +274,10 @@ class ServerList(
      * failures, then the busiest (more sources), then the closest.
      */
     fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.let { all ->
-        all.filter { !ipFiltered(it) && ServerTrust.quarantine(it, all) == null }
+        // SV-32: « Never » is out of everything; SV-34: « Always » was chosen behind the warning.
+        all.filter {
+            it.link != ServerLinkChoice.NEVER && (it.link == ServerLinkChoice.ALWAYS || !ipFiltered(it)) && ServerTrust.quarantine(it, all) == null
+        }
     }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }
             .thenBy { if (it.static) 0 else 1 }

@@ -158,9 +158,11 @@ private fun TableCell(c: ServerColumn, r: ServerRow, flag: (String) -> String, d
     )
 }
 
-/** What the risk warning confirms: a connection now, or automatic use. */
+/** What the risk warning confirms: a connection now, automatic use, or a permanent connection. */
 enum class RiskyAction(@androidx.annotation.StringRes private val buttonRes: Int) {
     CONNECT(R.string.em_emuleserverstable_bouton_connecter), FORCE(R.string.em_emuleserverstable_bouton_forcer),
+    /** SV-34: always logged in. */
+    ALWAYS(R.string.em_emuleserverstable_bouton_toujours),
     ;
 
     val button: String get() = appText(buttonRes)
@@ -229,6 +231,7 @@ private val COLUMN_TITLES: Map<ServerColumn, Int> = mapOf(
     ServerColumn.ORIGIN to R.string.em_emuleserverstable_col_origin,
     ServerColumn.FAILS to R.string.em_emuleserverstable_col_fails,
     ServerColumn.LAST_SEEN to R.string.em_emuleserverstable_col_last_seen,
+    ServerColumn.LINK to R.string.em_emuleserverstable_col_link,
     ServerColumn.USE to R.string.em_emuleserverstable_col_use,
 )
 
@@ -247,6 +250,7 @@ private fun cellText(text: String): String = when (text) {
     "principal" -> appText(R.string.em_emuleserverstable_mot_principal)
     "secondaire" -> appText(R.string.em_emuleserverstable_mot_secondaire)
     "connexion…" -> appText(R.string.em_emuleserverstable_mot_connexion)
+    "au repos" -> appText(R.string.em_emuleserverstable_mot_repos)
     else -> text
 }
 

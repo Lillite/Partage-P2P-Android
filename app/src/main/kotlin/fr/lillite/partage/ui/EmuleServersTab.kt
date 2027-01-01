@@ -48,7 +48,9 @@ import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.Ed2kState
 import fr.lillite.partage.ed2k.ServerEntry
 import fr.lillite.partage.ed2k.ServerLink
+import fr.lillite.partage.ed2k.ServerLinkChoice
 import fr.lillite.partage.ed2k.ServerPriority
+import fr.lillite.partage.ed2k.ServerRest
 import fr.lillite.partage.ed2k.SafetyVerdict
 import fr.lillite.partage.ed2k.ServerSafety
 import fr.lillite.partage.ed2k.ServerTrust
@@ -77,6 +79,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     var filter by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<ServerEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var allAlways by remember { mutableStateOf(false) }
     var showMessages by rememberSaveable { mutableStateOf(false) }
     // SV-20, SV-23: the table's sort and the trust filter.
     var column by rememberSaveable { mutableStateOf(ServerColumn.USERS) }
@@ -107,6 +110,8 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
         state.secondary.forEach { put(it.server.id, "secondaire") }
         state.connecting?.let { put(it.id, "connexion…") }
     }
+    // SV-38: the servers left alone, by id
+    val resting = state.restingServers.associateBy { it.id }
     val shown = servers
         .filter { filter.isBlank() || it.name.contains(filter, true) || it.id.contains(filter, true) || it.description.contains(filter, true) }
         // SV-23, SV-24: trust filter; less safe servers hidden on request (never one in use).
@@ -122,7 +127,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
         )
 
     val tableRows = if (!e.serversTable) emptyList() else ServerTableModel.arrange(
-        shown.map { ServerRow(it, verdict(it), inUse[it.id]) },
+        shown.map { ServerRow(it, verdict(it), inUse[it.id], it.id in resting) },
         ServerTableModel.Query(sort = column, descending = descending),
     )
 
@@ -151,6 +156,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
+                    if (state.running && e.servers) RestingServers(state.restingServers.filter { it.id !in inUse }, servers) { vm.retryServer(it) }
                     if (state.running && e.servers) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (p != null || state.connecting != null) TextButton({ vm.disconnectEd2kServers() }) { Text(appText(R.string.em_emuleserverstab_deconnecter)) }
@@ -171,6 +177,9 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 AssistChip({ vm.updateServerList() }, label = { Text(appText(R.string.em_emuleserverstab_mettre_jour)) })
                 AssistChip({ adding = true }, label = { Text(appText(R.string.em_emuledownloads_ajouter)) })
                 AssistChip({ importer.launch("*/*") }, label = { Text(appText(R.string.em_emuleserverstab_importer_server_met)) })
+                // SV-40
+                AssistChip({ allAlways = true }, label = { Text(appText(R.string.em_emuleserverstab_tous_toujours)) })
+                if (servers.any { it.link != ServerLinkChoice.AUTO }) AssistChip({ vm.setAllServerLinks(false) }, label = { Text(appText(R.string.em_emuleserverstab_tous_automatique)) })
                 AssistChip({ exporter.launch("server.met") }, label = { Text(appText(R.string.em_emuleserverstab_exporter)) })
                 // SV-18, SV-24
                 FilterChip(e.serversTable, { vm.updateEmule { it.copy(serversTable = !it.serversTable) } }, label = { Text(appText(R.string.em_emuleserverstab_tableau)) })
@@ -212,7 +221,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             )
         } else {
             itemsByKey(shown, key = { it.id }) { s ->
-                ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, ServerTrust.quarantine(s, servers), verdict(s)) { selected = s }
+                ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, ServerTrust.quarantine(s, servers), verdict(s), resting[s.id]) { selected = s }
                 HorizontalDivider()
             }
         }
@@ -220,7 +229,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
 
     selected?.let { s0 ->
         val s = servers.firstOrNull { it.id == s0.id } ?: s0
-        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx, ServerTrust.quarantine(s, servers), verdict(s), e.protectSharesOnRisky) { selected = null }
+        ServerDialog(vm, s, inUse[s.id], s.id in e.wifiFavorites, s.id in e.mobileFavorites, ctx, ServerTrust.quarantine(s, servers), verdict(s), e.protectSharesOnRisky, resting[s.id]) { selected = null }
     }
     if (adding) {
         var text by remember { mutableStateOf("") }
@@ -242,6 +251,15 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             dismissButton = { TextButton({ adding = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
         )
     }
+    if (allAlways) {
+        AlertDialog(
+            onDismissRequest = { allAlways = false },
+            title = { Text(appText(R.string.em_emuleserverstab_tous_toujours)) },
+            text = { Text(appText(R.string.em_emuleserverstab_tous_toujours_aide)) },
+            confirmButton = { TextButton({ vm.setAllServerLinks(true); allAlways = false }) { Text(appText(R.string.em_emuleserverstab_confirmer_tous)) } },
+            dismissButton = { TextButton({ allAlways = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
+        )
+    }
     if (showMessages) {
         AlertDialog(
             onDismissRequest = { showMessages = false },
@@ -250,6 +268,33 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
             confirmButton = { TextButton({ showMessages = false }) { Text(appText(R.string.em_emuledownloads_fermer)) } },
         )
     }
+}
+
+/** SV-38: the servers the app leaves alone, why, and until when; the list opens on request (it can be long). */
+@Composable
+private fun RestingServers(rests: List<ServerRest>, servers: List<ServerEntry>, retry: (String) -> Unit) {
+    if (rests.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton({ open = !open }, Modifier.testTag("serveurs-au-repos")) { Text(appText(R.string.em_emuleserverstab_au_repos, rests.size)) }
+    if (!open) return
+    Text(appText(R.string.em_emuleserverstab_au_repos_aide), style = MaterialTheme.typography.bodySmall)
+    rests.forEach { r ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(servers.firstOrNull { it.id == r.id }?.name ?: r.id, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(restText(r), style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton({ retry(r.id) }) { Text(appText(R.string.em_emuleserverstab_reessayer)) }
+        }
+    }
+}
+
+/** SV-38: why a server is left alone, in its own words when it gave some, and when it is tried again. */
+private fun restText(r: ServerRest): String {
+    val why = appText(R.string.em_emuleserverstab_repos_raison, r.kind.label) + if (r.said.isEmpty()) "" else appText(R.string.em_emuleserverstab_repos_dit, r.said)
+    val next = if (r.stopped) appText(R.string.em_emuleserverstab_repos_arret)
+    else appText(R.string.em_emuleserverstab_repos_prochain, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(r.until)))
+    return "$why $next"
 }
 
 @Composable
@@ -279,7 +324,7 @@ private fun serverUseLabel(use: String): String = when (use) {
 }
 
 @Composable
-private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, quarantine: String?, safety: SafetyVerdict, onClick: () -> Unit) {
+private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boolean, mobileFav: Boolean, quarantine: String?, safety: SafetyVerdict, rest: ServerRest?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -310,6 +355,8 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (s.link != ServerLinkChoice.AUTO) Text(appText(R.string.em_emuleserverstab_choix_connexion, s.link.label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            if (rest != null && use == null) Text(restText(rest), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (quarantine != null) Text(appText(R.string.em_emuleserverstab_non_utilise, quarantine), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             else if (safety.level == ServerSafety.RISKY) Text(appText(R.string.em_emuleserverstab_moins, safety.reason), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (safety.signals.isNotEmpty()) {
@@ -323,7 +370,7 @@ private fun ServerRow(s: ServerEntry, flag: String, use: String?, wifiFav: Boole
 @Composable
 private fun ServerDialog(
     vm: MainViewModel, s: ServerEntry, use: String?, wifiFav: Boolean, mobileFav: Boolean, ctx: android.content.Context, quarantine: String?,
-    safety: SafetyVerdict, protectShares: Boolean, close: () -> Unit,
+    safety: SafetyVerdict, protectShares: Boolean, rest: ServerRest?, close: () -> Unit,
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     // SV-12, SV-14: the warning, before a connection or before automatic use.
@@ -364,6 +411,19 @@ private fun ServerDialog(
                 if (use != "principal") {
                     if (isRisky) TextButton({ risky = RiskyAction.CONNECT }) { Text(appText(R.string.em_emuleserverstab_connecter_mes_risques), color = MaterialTheme.colorScheme.error) }
                     else TextButton({ vm.connectEd2k(s); close() }) { Text(appText(R.string.em_emuleserverstab_connecter_serveur_principal)) }
+                }
+                // SV-30 to SV-34: the login to this server, whatever the number of the settings
+                Text(appText(R.string.em_emuleserverstab_connexion_choix), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()).testTag("choix-connexion-serveur"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ServerLinkChoice.entries.forEach { c ->
+                        FilterChip(s.link == c, { if (c == ServerLinkChoice.ALWAYS && isRisky && s.link != c) risky = RiskyAction.ALWAYS else vm.setServerLink(s.id, c) }, label = { Text(c.label) })
+                    }
+                }
+                Text(appText(R.string.em_emuleserverstab_connexion_choix_aide), style = MaterialTheme.typography.bodySmall)
+                // SV-38: left alone, with the reason the server gave
+                if (rest != null && use == null) {
+                    Text(restText(rest), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    TextButton({ vm.retryServer(s.id) }) { Text(appText(R.string.em_emuleserverstab_reessayer)) }
                 }
                 // SV-16: users and files now, whatever the level
                 TextButton({ vm.askServerStatus(s.id); vm.copyMessage(appText(R.string.em_emuleserverstab_statut_demande, s.name)) }) { Text(appText(R.string.em_emuleserverstab_actualiser_statut)) }
@@ -408,6 +468,7 @@ private fun ServerDialog(
             when (a) {
                 RiskyAction.CONNECT -> { vm.connectEd2k(s); close() }
                 RiskyAction.FORCE -> vm.setServerForced(s.id, true)
+                RiskyAction.ALWAYS -> vm.setServerLink(s.id, ServerLinkChoice.ALWAYS)
             }
         }, onDismiss = { risky = null })
     }

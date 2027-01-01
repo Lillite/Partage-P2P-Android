@@ -82,7 +82,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) |
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) |
 | [SI](#si) | Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026) |
-| [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
+| [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-42 (accepté d'avance le 14 déc. 2026, lot G le 1er janv. 2027) |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) |
 | [TM](#tm) | Cahier « Trouver et joindre plus de monde », TM-1, TM-2, TM-7, TM-8, TM-10 et TM-11 (accepté le 31 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |

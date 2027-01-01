@@ -62,6 +62,8 @@ data class ServerEntry(
     val answers: Int = 0,
     /** The user chose to use it although the quarantine checks did not pass. */
     val forced: Boolean = false,
+    /** SV-30: the user's choice for the TCP login to this server. */
+    val link: ServerLinkChoice = ServerLinkChoice.AUTO,
     /**
      * The server's IPv6 beside an IPv4 [host] (eMule Qt's dual-stack entry, `ST_IPV6`), reached on
      * the same [port]; empty when unknown. An IPv6-only server has its IPv6 in [host] instead.
@@ -119,6 +121,8 @@ object ServerMet {
     private const val NAME_ANSWERS = "pp2p_answers"
     /** Partage P2P's own flag: the user forced a server out of quarantine. */
     private const val NAME_FORCED = "pp2p_forced"
+    /** Partage P2P's own record of the user's choice of login ([ServerLinkChoice] ordinal, SV-33). */
+    private const val NAME_LINK = "pp2p_link"
 
     /** Reads a server.met; entries that cannot be read end the list (what came before is kept). */
     fun read(bytes: ByteArray, origin: ServerOrigin): List<ServerEntry> {
@@ -173,6 +177,7 @@ object ServerMet {
                     origin = named(NAME_ORIGIN)?.let { o -> ServerOrigin.entries.getOrNull(o.toInt() - 1) } ?: origin,
                     answers = (named(NAME_ANSWERS) ?: 0).toInt().coerceIn(0, 100),
                     forced = (named(NAME_FORCED) ?: 0) != 0L,
+                    link = named(NAME_LINK)?.let { ServerLinkChoice.entries.getOrNull(it.toInt()) } ?: ServerLinkChoice.AUTO,
                     // a hostname keeps resolving through DNS: the hint is for an IPv4 entry only
                     ipv6 = if (v6 != null && host != v6 && dyn == null) v6 else "",
                 )
@@ -216,6 +221,7 @@ object ServerMet {
                 add(Ed2kTag.named(NAME_ORIGIN, s.origin.ordinal + 1L))
                 if (s.answers > 0) add(Ed2kTag.named(NAME_ANSWERS, s.answers.toLong()))
                 if (s.forced) add(Ed2kTag.named(NAME_FORCED, 1))
+                if (s.link != ServerLinkChoice.AUTO) add(Ed2kTag.named(NAME_LINK, s.link.ordinal.toLong()))
             }
             Triple(v4?.address ?: ByteArray(4), s.port, tags)
         }

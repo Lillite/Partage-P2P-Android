@@ -23,8 +23,8 @@ class ServerTableModelTest {
     )
 
     @Test fun everyColumnHasACellAndAWidth() {
-        // SV-19: the twenty columns, in order
-        assertEquals(20, ServerColumn.entries.size)
+        // SV-19: the twenty columns, in order, and the login choice (SV-30)
+        assertEquals(21, ServerColumn.entries.size)
         assertEquals(ServerColumn.TRUST, ServerColumn.entries.first())
         for (r in rows) {
             for (c in ServerColumn.entries) {
