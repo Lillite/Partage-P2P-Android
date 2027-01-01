@@ -46,9 +46,10 @@ class Selection(unittest.TestCase):
 
 
 class Boucle(unittest.TestCase):
-    def faire(self, listes, demarres, duree=100, emulateur=True, escalade=1000):
+    def faire(self, listes, demarres, duree=100, emulateur=True, escalade=1000, etat="offline"):
         t = [0.0]
         tues, notes = [], []
+        self.reparations = []
 
         def lister():
             return (listes.pop(0) if listes else []) + ([QEMU] if emulateur else [])
@@ -61,8 +62,31 @@ class Boucle(unittest.TestCase):
 
         n = G.veiller(duree=duree, pause=10, escalade=escalade, lister=lister, tuer=lambda p, s: tues.append((p, s)),
                       est_demarre=est_demarre, horloge=lambda: t[0], dormir=dormir,
-                      diag=lambda: "diag", noter=notes.append)
+                      diag=lambda: "diag", noter=notes.append, lire_etat=lambda: etat,
+                      reparer_lien=lambda rang: self.reparations.append(rang) or f"rang {rang}")
         return n, tues, notes
+
+    def test_lien_adb_fige_alors_que_device_est_repare_puis_demarrage(self):
+        # 31 déc. : « device », mais chaque adb shell reste sans réponse.
+        n, tues, notes = self.faire([[(10, 75, ATTENTE)], []], [False, True], etat="device")
+        self.assertEqual(self.reparations, [0])
+        self.assertTrue(any("réparation du lien 1/2" in x for x in notes))
+        self.assertIn("Démarrage fini après 1", notes[-1])
+
+    def test_au_plus_deux_reparations_puis_escalade_inchangee(self):
+        listes = [[(10 + i, 75, ATTENTE)] for i in range(20)]
+        n, tues, notes = self.faire(listes, [], duree=200, escalade=50, etat="device")
+        self.assertEqual(self.reparations, [0, 1])
+        self.assertIn((900, signal.SIGKILL), tues)
+        self.assertTrue(any("émulateur arrêté" in x for x in notes))
+
+    def test_offline_pas_de_reparation(self):
+        self.faire([[(10, 120, ATTENTE)], []], [False, True], etat="offline")
+        self.assertEqual(self.reparations, [])
+
+    def test_sans_appel_bloque_pas_de_reparation(self):
+        self.faire([[(11, 1, ATTENTE)], []], [False, True], etat="device")
+        self.assertEqual(self.reparations, [])
 
     def test_appel_bloque_arrete_puis_demarrage(self):
         n, tues, notes = self.faire([[(10, 120, ATTENTE)], []], [False, True])
@@ -108,7 +132,7 @@ class VraiProcessus(unittest.TestCase):
             notes = []
             n = G.veiller(duree=30, pause=0.2, seuil=1, lister=lister, tuer=lambda pid, sig: os.kill(pid, sig) if pid == p.pid else None,
                           est_demarre=lambda: p.poll() is not None,
-                          diag=lambda: "diag", noter=notes.append)
+                          diag=lambda: "diag", noter=notes.append, lire_etat=lambda: "offline")
             self.assertEqual(n, 1)
             self.assertEqual(p.wait(timeout=5), -signal.SIGKILL)
             self.assertIn(f"pid {p.pid}", notes[0])
