@@ -1753,14 +1753,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone, inForeground = true) { _ ->
         // RS-97: the file's own name is the list's name
         val name = pickedName(uri)
+        toldInHistory(name) { importList(uri, name) }
+    }
+
+    /** RS-97, RS-99: the import of the list [name] picked at [uri], read in place or copied. */
+    private fun importList(uri: android.net.Uri, name: String): Int {
         val size = pickedLong(uri, android.provider.OpenableColumns.SIZE, -1L)
         // RS-99: the same file picked again after a cut resumes where it was
         val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 16) } }.getOrDefault(ByteArray(0))
         val modified = pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
         val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, modified, head)
-        val space = engines.torrent.defaultImportSpace()
-        importBaseInPlace(uri, head, name, size, key, space)?.let { return@runIndexImport it }
-        app.contentResolver.openInputStream(uri)!!.use { raw ->
+        val space = importSpace()
+        importBaseInPlace(uri, head, name, size, key, space)?.let { return it }
+        return app.contentResolver.openInputStream(uri)!!.use { raw ->
             val counted = fr.lillite.partage.core.index.CountingInputStream(raw)
             val clock = fr.lillite.partage.core.index.ImportClock(size)
             engines.torrent.importDataSet(
@@ -1891,13 +1896,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val aside = if (r.privates + r.unreadable + r.unknownFiles == 0) done
         else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.unreadable, r.unknownFiles)
         // RS-99: stopped short of the free space floor, and how to go on
-        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(engines.torrent.defaultImportSpace().floor)) else aside
+        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(importSpace().floor)) else aside
+    }
+
+    /** RS-99, RS-111: the room an import leaves, as the user set it on the « Listes importées » screen. */
+    private fun importSpace(): fr.lillite.partage.core.index.ImportSpace {
+        val s = app.prefs.settings.value
+        return engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX))
+    }
+
+    /** RS-111: the lists imported, with their torrents and pastilles (read on the IO threads). */
+    suspend fun importedLists(): List<fr.lillite.partage.core.index.ListOrigin> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.dhtIndex.origins() }
+
+    /** RS-111: the imports of lists, newest first, with their errors. */
+    suspend fun importHistory(): List<fr.lillite.partage.core.index.ImportHistory.Entry> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.importHistory() }
+
+    /** RS-97, RS-111: forgets the list [name] (what another list or the DHT gave stays), told when done. */
+    fun removeList(name: String) = runIndexImport(
+        running = appText(R.string.listes_retrait_cours, name),
+        done = { app.resources.getQuantityString(R.plurals.listes_retire, it, name, it) },
+    ) { _ -> engines.torrent.dhtIndex.removeOriginOrFail(name) }
+
+    /** RS-111: the room left by an import of a list, set by the user. */
+    fun setImportRoom(minFreeGb: Int, percent: Int) {
+        update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
     fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->
-        engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress)
+        toldInHistory(fr.lillite.partage.bittorrent.TORRENTS_CSV_ORIGIN) {
+            engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress, space = importSpace())
+        }
+    }
+
+    /** RS-111: a failed import of the list [origin] is told in the history, whatever stopped it (a cancel is not a failure). */
+    private inline fun toldInHistory(origin: String, block: () -> Int): Int {
+        val at = System.currentTimeMillis()
+        return try {
+            block()
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            if (e !is kotlin.coroutines.cancellation.CancellationException) {
+                runCatching { engines.torrent.recordImportFailure(origin, at, e.message ?: e.javaClass.simpleName) }
+            }
+            throw e
+        }
     }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
@@ -2972,3 +3017,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val INITIAL_DEMAND = 60
     }
 }
+
+/** RS-111: the most the user may keep free after an import of a list (GB, and % of the storage). */
+internal const val IMPORT_MIN_FREE_GB_MAX = 50
+internal const val IMPORT_PERCENT_MAX = 50

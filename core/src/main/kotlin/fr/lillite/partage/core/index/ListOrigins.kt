@@ -113,9 +113,11 @@ internal object ListOrigins {
     }
 
     fun all(db: SQLiteConnection): List<ListOrigin> = db.prepare(
-        "SELECT n.name, count(o.torrent), n.first, n.last FROM origins n LEFT JOIN torrent_origins o ON o.origin = n.id WHERE n.removing = 0 GROUP BY n.id ORDER BY n.last DESC, n.id DESC",
+        "SELECT n.name, count(o.torrent), n.first, n.last, coalesce(sum(t.suspect != 0), 0) FROM origins n " +
+            "LEFT JOIN torrent_origins o ON o.origin = n.id LEFT JOIN torrents t ON t.id = o.torrent " +
+            "WHERE n.removing = 0 GROUP BY n.id ORDER BY n.last DESC, n.id DESC",
     ).use { st ->
-        buildList { while (st.step()) add(ListOrigin(st.getText(0), st.getLong(1).toInt(), st.getLong(2), st.getLong(3))) }
+        buildList { while (st.step()) add(ListOrigin(st.getText(0), st.getLong(1).toInt(), st.getLong(2), st.getLong(3), st.getLong(4).toInt())) }
     }
 
     /** RS-97: a list that kept nothing (an import that failed or that every torrent of was refused) is not shown. */

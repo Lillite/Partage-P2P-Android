@@ -133,6 +133,8 @@ fun IndexScreen(vm: MainViewModel) {
         if (newest.isEmpty()) Text(stringResource(R.string.index_vide), style = MaterialTheme.typography.bodySmall)
         newest.forEach { e -> Entry(e) { vm.searchIndexed(e.name) } }
         HorizontalDivider()
+        ImportedListsSection(vm, running)
+        HorizontalDivider()
         Heading(R.string.index_titre_export)
         Text(stringResource(R.string.index_export_aide), style = MaterialTheme.typography.bodySmall)
         running?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

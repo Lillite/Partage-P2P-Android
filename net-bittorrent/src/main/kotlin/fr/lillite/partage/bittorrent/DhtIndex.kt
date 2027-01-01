@@ -353,6 +353,9 @@ class DhtIndex(
     /** RS-97: forgets an imported list (its torrents no other list or the DHT gave go); the number taken out. */
     fun removeOrigin(name: String): Int = runCatching { store.removeOrigin(name) }.getOrDefault(0)
 
+    /** RS-111: [removeOrigin] asked from the screen, whose failure is told instead of « 0 removed ». */
+    fun removeOriginOrFail(name: String): Int = store.removeOrigin(name)
+
     /** RS-70: past the capacity, the torrents seen longest ago go (10 % below it), by bounded steps. */
     fun keepWithinCapacity() {
         sinceCheck.set(0)

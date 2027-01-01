@@ -1,0 +1,147 @@
+package fr.lillite.partage.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import fr.lillite.partage.IMPORT_MIN_FREE_GB_MAX
+import fr.lillite.partage.IMPORT_PERCENT_MAX
+import fr.lillite.partage.MainViewModel
+import fr.lillite.partage.R
+import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.index.ImportHistory
+import fr.lillite.partage.core.index.ListOrigin
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+/**
+ * RS-111: the « Listes importées » part of the Index page: each list with its torrents, its
+ * pastilles and its last import, a removal that keeps what another list or the DHT gave
+ * (RS-97), the history of the imports with their errors, and the room an import leaves (RS-99).
+ * Read again after every import or removal ([running] changes).
+ */
+@Composable
+internal fun ImportedListsSection(vm: MainViewModel, running: String?) {
+    var lists by remember { mutableStateOf<List<ListOrigin>?>(null) }
+    var history by remember { mutableStateOf<List<ImportHistory.Entry>>(emptyList()) }
+    var removing by remember { mutableStateOf<String?>(null) }
+    // read when the page opens and again once an import or a removal ends (never at each progress: the index is busy)
+    val idle = running == null
+    LaunchedEffect(idle) {
+        if (idle) {
+            lists = vm.importedLists()
+            history = vm.importHistory()
+        }
+    }
+    Text(stringResource(R.string.listes_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    val l = lists
+    when {
+        l == null -> Text(stringResource(R.string.index_lecture), style = MaterialTheme.typography.bodySmall)
+        l.isEmpty() -> Text(stringResource(R.string.listes_aucune), style = MaterialTheme.typography.bodySmall)
+        else -> l.forEach { o -> ListRow(o, enabled = running == null) { removing = o.name } }
+    }
+    removing?.let { name ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(stringResource(R.string.listes_retirer_titre, name)) },
+            text = { Text(stringResource(R.string.listes_retirer_texte)) },
+            confirmButton = {
+                TextButton(enabled = idle, onClick = {
+                    removing = null
+                    vm.removeList(name)
+                }) { Text(stringResource(R.string.listes_retirer)) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.listes_annuler)) } },
+        )
+    }
+    RoomSettings(vm)
+    Text(stringResource(R.string.listes_historique), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    if (history.isEmpty()) Text(stringResource(R.string.listes_historique_vide), style = MaterialTheme.typography.bodySmall)
+    history.take(HISTORY_SHOWN).forEach { HistoryRow(it) }
+}
+
+/** One list: its name, torrents, pastilles and last import, and its « Retirer » button. */
+@Composable
+private fun ListRow(o: ListOrigin, enabled: Boolean, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("liste-${o.name}"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(o.name, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                pluralStringResource(R.plurals.listes_ligne, o.torrents, Format.count(o.torrents.toLong()), Format.count(o.suspect.toLong()), day(o.last)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val description = stringResource(R.string.listes_retirer_titre, o.name)
+        OutlinedButton(onClick = onRemove, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+            Text(stringResource(R.string.listes_retirer))
+        }
+    }
+}
+
+/** RS-99: the room an import leaves free, in GB and in % of the storage (the bigger wins). */
+@Composable
+private fun RoomSettings(vm: MainViewModel) {
+    val s by vm.settings.collectAsState()
+    var gb by remember(s.importMinFreeGb) { mutableFloatStateOf(s.importMinFreeGb.toFloat()) }
+    var pct by remember(s.importFreePercent) { mutableFloatStateOf(s.importFreePercent.toFloat()) }
+    Text(stringResource(R.string.listes_place_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.listes_place_go, gb.roundToInt()), style = MaterialTheme.typography.bodySmall)
+    Slider(
+        gb, { gb = it }, Modifier.testTag("listes-place-go"),
+        valueRange = 1f..IMPORT_MIN_FREE_GB_MAX.toFloat(), steps = IMPORT_MIN_FREE_GB_MAX - 2,
+        onValueChangeFinished = { vm.setImportRoom(gb.roundToInt(), pct.roundToInt()) },
+    )
+    Text(stringResource(R.string.listes_place_pourcent, pct.roundToInt()), style = MaterialTheme.typography.bodySmall)
+    Slider(
+        pct, { pct = it }, Modifier.testTag("listes-place-pourcent"),
+        valueRange = 0f..IMPORT_PERCENT_MAX.toFloat(), steps = IMPORT_PERCENT_MAX - 1,
+        onValueChangeFinished = { vm.setImportRoom(gb.roundToInt(), pct.roundToInt()) },
+    )
+    Text(stringResource(R.string.listes_place_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** One import of the history: when, which list, what it added or why it failed. */
+@Composable
+private fun HistoryRow(e: ImportHistory.Entry) {
+    val what = e.error?.let { stringResource(R.string.listes_historique_erreur, it) }
+        ?: pluralStringResource(R.plurals.listes_historique_ajoutes, e.added, Format.count(e.added.toLong())) +
+        (if (e.stoppedForSpace) " · " + stringResource(R.string.listes_historique_place) else "") +
+        (if (e.resumedAt > 0) " · " + stringResource(R.string.listes_historique_repris, Format.count(e.resumedAt)) else "")
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text("${dateTime(e.at)} · ${e.origin}", style = MaterialTheme.typography.bodySmall)
+        Text(
+            what, style = MaterialTheme.typography.bodySmall,
+            color = if (e.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun day(ms: Long): String = DateFormat.getDateInstance(DateFormat.SHORT).format(Date(ms))
+
+private fun dateTime(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
+
+private const val HISTORY_SHOWN = 30

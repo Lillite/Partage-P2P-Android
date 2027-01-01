@@ -198,7 +198,14 @@ interface TorrentStore : AutoCloseable {
 }
 
 /** RS-97: one imported list: its name, the torrents that came from it, its first and last import. */
-data class ListOrigin(val name: String, val torrents: Int, val first: Long, val last: Long)
+data class ListOrigin(
+    val name: String,
+    val torrents: Int,
+    val first: Long,
+    val last: Long,
+    /** RS-111: its torrents shown with a pastille (suspect, RS-61/RS-96). */
+    val suspect: Int = 0,
+)
 
 /** RS-72: the key of [IndexCounts.byKind] (and of [TorrentStore.newest]) for torrents without a kind. */
 const val UNKNOWN_KIND = "UNKNOWN"

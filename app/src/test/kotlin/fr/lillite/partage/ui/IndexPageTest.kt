@@ -43,4 +43,21 @@ class IndexPageTest {
             used.forEach { assertTrue("$folder : $it", xml.contains("name=\"$it\"")) }
         }
     }
+
+    @Test fun rs111EveryTextOfTheListsIsTranslated() {
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/ImportedListsSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/ImportedListsSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue(used.size > 15)
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$folder : $it", xml.contains("name=\"$it\"")) }
+        }
+    }
+
+    @Test fun rs111TheRoomSetByDefaultIsTheOneOfTheImport() {
+        val s = fr.lillite.partage.UserSettings()
+        assertEquals(fr.lillite.partage.core.index.ImportSpace.MIN_FREE, s.importMinFreeGb.toLong() shl 30)
+        assertEquals(fr.lillite.partage.core.index.ImportSpace.PERCENT, s.importFreePercent)
+    }
 }

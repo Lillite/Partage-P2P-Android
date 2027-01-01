@@ -1,0 +1,6 @@
+## 2026-12-31
+# Listes de torrents importées : nouvel écran
+- La page Index montre maintenant chaque liste importée, avec son nombre de torrents, ceux qui portent une pastille et la date du dernier import
+- Une liste se retire en un geste, après confirmation ; les torrents qu'une autre liste ou la DHT a aussi donnés restent
+- L'historique des imports dit ce que chacun a ajouté, s'il s'est arrêté faute de place, s'il a repris, et pourquoi il a échoué
+- La place qu'un import laisse libre se règle : en Go et en pourcentage du stockage
