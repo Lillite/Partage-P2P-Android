@@ -157,16 +157,22 @@ class OrganizeEngineTest {
             val trash = File(root, "corbeille.bin")
             val waits = { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
             val seeds = { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
-            fun drop() { leecher.releaseFile(b.absolutePath); java.nio.file.Files.move(b.toPath(), trash.toPath()) }
+            fun drop() {
+                leecher.releaseFile(b.absolutePath)
+                java.nio.file.Files.move(b.toPath(), trash.toPath())
+            }
             fun undo() { java.nio.file.Files.move(trash.toPath(), b.toPath()) }
             drop()
             waitFor(20, { leecher.transfers.value.toString() }) { waits() }
             assertEquals(emptyList<String>(), shown())
-            undo(); leecher.takeBack(b.absolutePath)
+            undo()
+            leecher.takeBack(b.absolutePath)
             waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
             // the user pauses it meanwhile: it stays paused
-            drop(); leecher.pause(id)
-            undo(); leecher.takeBack(b.absolutePath)
+            drop()
+            leecher.pause(id)
+            undo()
+            leecher.takeBack(b.absolutePath)
             delay(3_000)
             assertTrue(waits())
             leecher.resume(id)
@@ -174,7 +180,9 @@ class OrganizeEngineTest {
             // back while BitTorrent is stopped
             drop()
             waitFor(20) { waits() }
-            leecher.stop(); undo(); leecher.start()
+            leecher.stop()
+            undo()
+            leecher.start()
             waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
             leecher.stop()
             waitFor(30) { !leecher.isRunning }

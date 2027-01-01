@@ -2578,7 +2578,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun trash(f: java.io.File): fr.lillite.partage.files.Trash.Item? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val whole = engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
-        whole?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
+        if (whole != null) {
+            runCatching { engines.torrent.remove(whole.id, false) }
+            kotlinx.coroutines.delay(1_500)
+        }
         // one file of a torrent: the torrent lets go of it first, else it stops on an error for all its files
         if (whole == null && f.isFile) runCatching { engines.torrent.releaseFile(f.absolutePath) }
         engines.files.trash.put(f).also { if (it == null) runCatching { engines.torrent.takeBack(f.absolutePath) } }.also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }

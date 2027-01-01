@@ -3917,6 +3917,7 @@ class TorrentEngine(
      */
     fun finishedFiles(): List<File> {
         val past = history.entries.value.associateBy { it.id.lowercase() }
+
         fun ours(id: String) = wroteItsFiles(id, past[id.lowercase()])
         val seen = HashSet<String>()
         val found = ArrayList<Pair<Set<String>, Long>>()
