@@ -32,11 +32,15 @@ import kotlinx.coroutines.delay
 fun VuzeDhtSection(vm: MainViewModel) {
     var view by remember { mutableStateOf(VuzeDhtView(null, null)) }
     var chatOn by remember { mutableStateOf(false) }
+    var dhtOn by remember { mutableStateOf(true) }
     WhileVisible {
         while (true) {
             view = runCatching { vm.engines.vuzeDhtView() }.getOrDefault(view)
             // 1.24: the settings are read off the main thread (they may be moved and saved once)
-            chatOn = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.btSettings().vuzeChat }.getOrDefault(chatOn) }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.btSettings() }.getOrNull() }?.let {
+                chatOn = it.vuzeChat
+                dhtOn = it.vuzeDht
+            }
             delay(VUZE_REFRESH_MS)
         }
     }
@@ -62,7 +66,8 @@ fun VuzeDhtSection(vm: MainViewModel) {
             else -> Text(stringResource(R.string.vuze_demarrage), Modifier.padding(top = 4.dp).testTag("dht-vuze-etat"), style = MaterialTheme.typography.titleSmall)
         }
         // 1.24: the BiglyBT chat rooms ride on this DHT: switching it off stops them too, said before and after
-        vuzeChatNote(chatOn, stoppedBySetting = b?.kind == VuzeDhtStopKind.SETTINGS && (b.reason == VuzeStopReason.OFF || b.reason == null))?.let { note ->
+        // the switch itself, not the engine's one reason (BitTorrent stopped or the VPN cut come first there)
+        vuzeChatNote(chatOn, stoppedBySetting = !dhtOn)?.let { note ->
             Text(stringResource(note), Modifier.padding(top = 6.dp).testTag("dht-vuze-salons"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TextButton(onClick = { vm.openSettings(null, VUZE_SETTING_QUERY) }, Modifier.testTag("dht-vuze-regler")) { Text(stringResource(R.string.vuze_regler)) }
