@@ -774,7 +774,10 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
     var open by remember { mutableStateOf<RemoteDevice?>(null) }
     var addName by remember { mutableStateOf("") }
     var addUrl by remember { mutableStateOf("") }
-    open?.let { d -> RemoteWebView(vm, d) { open = null }; return }
+    open?.let { d ->
+        RemoteWebView(vm, d) { open = null }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->
             val u = l.toUri()
