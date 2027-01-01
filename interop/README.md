@@ -1,6 +1,6 @@
 # Interopérabilité
 
-75/75 cases réussies (2026-12-31T07:41:28+00:00).
+75/75 cases réussies (2027-01-01T08:02:32+00:00).
 
 
 ## API qBittorrent
@@ -31,15 +31,15 @@
 | Transmission | transmission-daemon 4.1.5 (004527f8d1) | Torrent hybride v1+v2 (BEP 52) | Réussi |
 | Transmission | transmission-daemon 4.1.5 (004527f8d1) | Torrent v2 seul (BEP 52) | Non applicable |
 | Transmission | transmission-daemon 4.1.5 (004527f8d1) | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Ils envoient, nous recevons (.torrent v1) | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Nous envoyons, ils reçoivent | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Lien magnet : ils reçoivent de nous | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Chiffrement MSE/PE obligatoire | Non applicable |
-| WebTorrent | 6.0.1 (3.0.21) | uTP seul (BEP 29) | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Torrent hybride v1+v2 (BEP 52) | Réussi |
-| WebTorrent | 6.0.1 (3.0.21) | Torrent v2 seul (BEP 52) | Non applicable |
-| WebTorrent | 6.0.1 (3.0.21) | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Ils envoient, nous recevons (.torrent v1) | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Nous envoyons, ils reçoivent | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Lien magnet : ils reçoivent de nous | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Chiffrement MSE/PE obligatoire | Non applicable |
+| WebTorrent | 6.0.1 (3.0.22) | uTP seul (BEP 29) | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Torrent hybride v1+v2 (BEP 52) | Réussi |
+| WebTorrent | 6.0.1 (3.0.22) | Torrent v2 seul (BEP 52) | Non applicable |
+| WebTorrent | 6.0.1 (3.0.22) | Plusieurs fichiers, dossiers, fichier vide, accents | Réussi |
 | aria2 | 1.37.0 | Ils envoient, nous recevons (.torrent v1) | Réussi |
 | aria2 | 1.37.0 | Nous envoyons, ils reçoivent | Réussi |
 | aria2 | 1.37.0 | Lien magnet : métadonnées reçues d'eux (BEP 9) | Réussi |
