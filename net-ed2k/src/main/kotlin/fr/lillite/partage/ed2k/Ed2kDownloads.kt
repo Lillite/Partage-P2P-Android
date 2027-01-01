@@ -396,3 +396,17 @@ object MassRename {
 
 /** One point of a download's graph (sampled every 10 s, one hour kept). */
 data class GraphPoint(val time: Long, val sources: Int, val active: Int, val rate: Long)
+
+/**
+ * Who shows each download (PN-32): a finished file stays in the session for up to a second after
+ * it is recorded, and must not be listed twice meanwhile. [metas] is one same copy for the three groups.
+ */
+internal class ListedDownloads(val running: List<String>, val finished: List<DownloadMeta>, val away: List<DownloadMeta>) {
+    companion object {
+        fun of(handles: Set<String>, metas: Map<String, DownloadMeta>, unreachable: Set<String>): ListedDownloads {
+            val (finished, going) = metas.values.partition { it.finishedAt > 0 }
+            val done = finished.mapTo(HashSet()) { it.id }
+            return ListedDownloads(handles.filter { it !in done }, finished, going.filter { it.id in unreachable && it.id !in handles })
+        }
+    }
+}

@@ -176,7 +176,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val first = d.files.firstOrNull()?.let { File(base, it.path) }
                     Organizer.folderFor(t.name, files, first?.let(::tags), folders())?.let { dir ->
                         val target = File(engines.btDownloadDir, dir).apply { mkdirs() }
-                        engines.torrent.move(id, target.absolutePath)
+                        // files of the same names there: the torrent stays, and is handled where it is
+                        if (!engines.torrent.move(id, target.absolutePath)) return@let
                         // libtorrent moves in the background: wait for it before unpacking.
                         var waited = 0
                         while (waited < 600 && engines.torrent.torrents.value.firstOrNull { it.id == id }?.savePath?.let { File(it).canonicalPath } != target.canonicalPath) {
@@ -190,8 +191,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val f = d.files[0]
                     val clean = NameCleaner.clean(f.path.substringAfterLast('/'), s.nameRules.map { NameCleaner.Rule(it.find, it.replace, it.regex) })
                     if (clean != f.path.substringAfterLast('/')) {
-                        engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
-                        Journal.i(TAG, "Nom nettoyé : $clean")
+                        val done = engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
+                        Journal.i(TAG, if (done) "Nom nettoyé : $clean" else "Nom gardé : un autre fichier s'appelle déjà ainsi")
                     }
                 }
             }.onFailure { Journal.w(TAG, "Traitement du torrent ${Journal.hidden(t.name)}", it) }

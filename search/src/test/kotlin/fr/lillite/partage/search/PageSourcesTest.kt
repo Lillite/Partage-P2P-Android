@@ -68,4 +68,27 @@ class PageSourcesTest {
         assertEquals(h1, (hits[0].id as fr.lillite.partage.core.ContentId.BtInfoHash).hex)
         assertEquals((5.7 * 1024 * 1024 * 1024).toLong(), hits[0].size)
     }
+
+    /** The size read in a text is the one the expression written out here finds, whatever surrounds it. */
+    @Test
+    fun theSizeOfAResultIsReadAsWritten() {
+        val reference = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([KMGT]i?B|[KMGT]o|bytes)(?![A-Za-z])", RegexOption.IGNORE_CASE)
+        val parts = listOf("1", "0", "47", "2024", ".", ",", " ", "  ", "GB", "MiB", "Go", "kb", "T", "bytes", "x", "é", "-", ":", "S01E02", "1.5 GB", "700 Mo")
+        val random = kotlin.random.Random(74)
+        var found = 0
+        repeat(20_000) {
+            val text = List(random.nextInt(1, 12)) { parts.random(random) }.joinToString("")
+            val expected = reference.find(text)?.value?.let(PublicSources::parseSize) ?: 0L
+            if (expected > 0) found++
+            assertEquals(text, expected, MagnetPageSource.sizeIn(text))
+        }
+        assertTrue("$found tailles lues", found > 1_000)
+    }
+
+    /** Long texts of every kind are read at once. */
+    @Test(timeout = 5_000)
+    fun theSizeIsReadQuicklyInLongTexts() {
+        (' '..'~').forEach { c -> MagnetPageSource.sizeIn(c.toString().repeat(50_000)) }
+        assertEquals(1_610_612_736L, MagnetPageSource.sizeIn("lorem ipsum ".repeat(20_000) + "1.5 GB"))
+    }
 }

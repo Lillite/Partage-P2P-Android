@@ -239,7 +239,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                 if (all.isEmpty()) EmuleFirstSteps(vm)
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.id }) { d ->
+                    itemsByKey(list, key = { it.id }) { d ->
                         val isSel = d.id in selected
                         val paused = d.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || d.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED
                         // swipe sideways: pause or resume (CF-33)
@@ -836,7 +836,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
             HorizontalDivider()
         }
         if (sources.isEmpty()) item { Text(if (d.finished) appText(R.string.em_emuledownloads_fichier_termine_plus) else appText(R.string.em_emuledownloads_aucune_source_instant), Modifier.padding(16.dp)) }
-        items(sorted, key = { it.address + ":" + it.port }) { s ->
+        itemsByKey(sorted, key = { it.address + ":" + it.port }) { s ->
             Column(Modifier.fillMaxWidth().clickable { picked = s }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 val friend = s.userHash != null && s.userHash in friendHashes
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1205,7 +1205,7 @@ private fun HistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
                 }
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(appText(R.string.em_emuledownloads_filtrer)) }, singleLine = true)
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.md4 + it.finished }) { h ->
+                    itemsByKey(list, key = { it.md4 + it.finished }) { h ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(h.name, maxLines = 2, overflow = TextOverflow.Ellipsis)

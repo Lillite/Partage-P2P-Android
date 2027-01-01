@@ -26,8 +26,9 @@ class SoftwareMarkTest {
     private fun source(name: String) = File("src/main/kotlin/fr/lillite/partage/ui/$name.kt").readText()
 
     @Test fun theListsShowItAndNeverTwoLinesWithOneKey() {
-        val sharing = source("EmuleSharingTabs")
+        val sharing = source("EmuleUploadRows")
         assertTrue("ClientLine(" in sharing && "SoftwareBadge(" in source("EmuleDownloads"))
+        assertTrue("uploadRows(up.uploads, friends," in source("EmuleSharingTabs") && "waitingRows(up.queue, friends," in source("EmuleSharingTabs"))
         // many clients keep the default nickname: a key made from it stops the app on the second one
         assertFalse(""""u" + it.client""" in sharing || """"q" + it.client""" in sharing)
         assertTrue(""""u" + it.user""" in sharing && """"q" + it.user""" in sharing)

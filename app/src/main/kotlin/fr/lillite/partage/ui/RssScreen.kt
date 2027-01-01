@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -77,7 +76,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
-        items(feeds, key = { it.url }) { f ->
+        itemsByKey(feeds, key = { it.url }) { f ->
             val private = vm.rss.isPrivate(f)
             val auto = vm.rss.autoDownloads(f)
             Row(Modifier.fillMaxWidth().clickable { open = if (open == f.url) null else f.url }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -213,7 +212,7 @@ private fun Rules(vm: MainViewModel, version: Int, changed: () -> Unit) {
         item {
             OutlinedButton({ editing = RssRule(""); isNew = true }, Modifier.padding(8.dp)) { Text(appText(R.string.flux_rss_nouvelle_regle)) }
         }
-        items(rules, key = { it.name }) { r ->
+        itemsByKey(rules, key = { it.name }) { r ->
             Row(Modifier.fillMaxWidth().clickable { editing = r; isNew = false }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(r.name, style = MaterialTheme.typography.titleMedium)
