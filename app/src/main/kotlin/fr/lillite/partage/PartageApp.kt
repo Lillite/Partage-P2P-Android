@@ -84,6 +84,15 @@ class PartageApp : Application() {
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
         // RS-103: the lists imported once are looked at again at the pace set
         runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays) }
+        // RS-109: the size of the index the user chose, with the room imports leave
+        prefs.settings.map { Triple(it.indexMaxTorrents, it.importMinFreeGb, it.importFreePercent) }.distinctUntilChanged().onEach { (max, gb, pct) ->
+            val t = engines.torrent
+            val wanted = max.coerceIn(0, INDEX_MAX_TORRENTS_MAX)
+            // published at once (the index is not opened for it: it reads this at its next look)
+            t.indexSize = if (wanted == 0) null else fr.lillite.partage.bittorrent.DhtIndex.SizeChoice(
+                wanted, t.defaultImportSpace(gb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, pct.coerceIn(0, IMPORT_PERCENT_MAX)),
+            )
+        }.launchIn(io)
     }
 
     /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */

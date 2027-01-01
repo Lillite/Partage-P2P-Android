@@ -48,6 +48,57 @@ class DhtIndexListsTest {
         assertEquals(setOf(h(1), h(2)), index.listsOf((1..1_200).map { h(it) }).keys)
     }
 
+    @Test fun rs109TheCapacityFollowsTheSizeChosenWithinItsRoom() {
+        val gb = 1L shl 30
+        var choice: DhtIndex.SizeChoice? = null
+        val big = DhtIndex(File(dir, "b.jsonl"), disk = SqliteTorrentStore.open(File(dir, "b.db")), freeBytes = { 200 * gb }, totalBytes = { 500 * gb }, sizeChoice = { choice })
+        assertEquals("automatique : 5 millions au plus", fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+        choice = DhtIndex.SizeChoice(20_000_000)
+        assertEquals(20_000_000, big.capacity)
+        // a margin of 1 GB or 5 % of 500 GB (25 GB): 175 GB of room
+        choice = DhtIndex.SizeChoice(200_000_000)
+        assertEquals(((200 - 25) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        choice = DhtIndex.SizeChoice(200_000_000, fr.lillite.partage.core.index.ImportSpace({ 0 }, { 500 * gb }, minFree = 100 * gb, percent = 0))
+        assertEquals("la marge choisie par l'utilisateur compte", ((200 - 100) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        choice = null
+        assertEquals(fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+    }
+
+    @Test fun rs109WithASizeChosenTheIndexStopsGrowingAtTheImportMarginAndRemovesNothing() {
+        val margin = 1L shl 30
+        var free = margin + 300 * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+        val choice = DhtIndex.SizeChoice(20_000_000, fr.lillite.partage.core.index.ImportSpace({ free }, { 0 }, minFree = margin, percent = 0))
+        val idx = DhtIndex(File(dir, "g.jsonl"), maxEntries = 10, disk = SqliteTorrentStore.open(File(dir, "g.db")), freeBytes = { free }, sizeChoice = { choice })
+        fun entry(i: Int) = DhtEntry("%040x".format(i), "Torrent numero $i", 1_000, 1, listOf("f$i.mkv"), System.currentTimeMillis())
+        repeat(300) { idx.add(entry(it)) }
+        // the disk fills: under the margin now
+        free = margin - 1
+        idx.keepWithinCapacity()
+        val before = idx.size
+        assertEquals(300, before)
+        repeat(1_000) { idx.add(entry(10_000 + it)) }
+        assertEquals("rien de nouveau sous la marge, rien retiré", before, idx.size)
+        // room again: it grows again at its next look
+        free = margin + 10_000 * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+        repeat(1_000) { idx.add(entry(20_000 + it)) }
+        assertTrue("reprend : ${idx.size}", idx.size > before)
+    }
+
+    @Test fun rs109ASmallerSizeTellsHowManyWouldGoBeforeAnyIsRemoved() {
+        var choice: DhtIndex.SizeChoice? = DhtIndex.SizeChoice(20_000_000)
+        var free = 1L shl 40
+        val idx = DhtIndex(File(dir, "w.jsonl"), maxEntries = 100, disk = SqliteTorrentStore.open(File(dir, "w.db")), freeBytes = { free }, totalBytes = { 0 }, sizeChoice = { choice })
+        repeat(500) { idx.add(DhtEntry("%040x".format(it), "Torrent numero $it", 1_000, 1, listOf("f.mkv"), System.currentTimeMillis())) }
+        free = 0
+        assertEquals(0, idx.wouldRemove(DhtIndex.SizeChoice(20_000_000)))
+        // automatic with no free space: the floor of 100, 10 % below it
+        assertEquals(500 - 90, idx.wouldRemove(null))
+        assertEquals("rien n'est retiré avant le choix", 500, idx.size)
+        choice = null
+        idx.keepWithinCapacity()
+        assertEquals(90, idx.size)
+    }
+
     @Test fun rs112EachVersionTellsItsOwnLists() {
         index.importAll(sequenceOf(listed(1, "Une serie S01 1080p")), origin = "liste-a.csv")
         index.importAll(sequenceOf(listed(2, "Une serie S01 720p")), origin = "liste-b.csv")

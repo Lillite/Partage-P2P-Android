@@ -116,7 +116,23 @@ class DhtIndex(
     disk: TorrentStore? = SqliteTorrentStore.open(File(file.parentFile, file.nameWithoutExtension + ".db")),
     /** Free space where the index lives (RS-70: its capacity follows it). */
     private val freeBytes: () -> Long = { file.parentFile?.usableSpace ?: 0L },
+    /** RS-109: the size of that storage (the import margin of RS-99 is a share of it). */
+    private val totalBytes: () -> Long = { file.parentFile?.totalSpace ?: 0L },
+    /** RS-109: the size the user chose, read at each look (null: the automatic capacity of RS-70). */
+    private val sizeChoice: () -> SizeChoice? = { null },
 ) {
+    /**
+     * RS-109: the torrents of the DHT the user wants the index to keep ([wanted], beyond 5 millions
+     * too), and the room an import leaves free ([room], RS-99), published together.
+     */
+    data class SizeChoice(val wanted: Int, val room: fr.lillite.partage.core.index.ImportSpace? = null)
+
+    /**
+     * RS-109: with a chosen size, the index stops growing once it is reached or once the free space
+     * falls to the import margin (SQLite gives no space back on deleting: nothing is removed for space).
+     */
+    @Volatile private var full = false
+
     private val onDisk = disk != null
     private val store: TorrentStore = disk ?: MemoryTorrentStore(file, maxEntries)
     private val json = Json { ignoreUnknownKeys = true }
@@ -136,8 +152,29 @@ class DhtIndex(
     /** Bytes on disk (the database, or the JSON lines). */
     val diskBytes: Long get() = store.diskBytes
 
-    /** RS-70: torrents the index may keep now. */
-    val capacity: Int get() = if (!onDisk) maxEntries else IndexRanking.capacity(runCatching(freeBytes).getOrDefault(0L), floor = maxEntries)
+    /** RS-70: torrents of the DHT (those lists brought are not counted) the index may keep now. */
+    val capacity: Int get() = capacityFor(choice())
+
+    private fun choice(): SizeChoice? = runCatching(sizeChoice).getOrNull()?.takeIf { it.wanted > 0 }
+
+    /** RS-109: the capacity with [c] chosen (null: automatic). */
+    fun capacityFor(c: SizeChoice?): Int {
+        if (!onDisk) return maxEntries
+        val free = runCatching(freeBytes).getOrDefault(0L)
+        if (c == null || c.wanted <= 0) return IndexRanking.capacity(free, floor = maxEntries)
+        val margin = (c.room ?: fr.lillite.partage.core.index.ImportSpace({ free }, { runCatching(totalBytes).getOrDefault(0L) })).floor
+        return IndexRanking.chosenCapacity(c.wanted, dhtCount, free, margin, floor = maxEntries)
+    }
+
+    /** RS-109: the torrents of the DHT in the index (those lists brought are the user's, not counted). */
+    val dhtCount: Int get() = runCatching { store.size - store.listed }.getOrDefault(0).coerceAtLeast(0)
+
+    /** RS-109: the torrents seen longest ago that would go at once with [c] chosen (0 when none). */
+    fun wouldRemove(c: SizeChoice?): Int {
+        val cap = capacityFor(c).toLong()
+        val dht = dhtCount.toLong()
+        return if (dht > cap) (dht - cap * 9 / 10).toInt() else 0
+    }
 
     operator fun contains(hash: String) = runCatching { hash in store }.getOrDefault(false)
 
@@ -158,7 +195,8 @@ class DhtIndex(
             return false
         }
         val entry = e.copy(hash = h, name = e.name.take(300), paths = e.paths.take(20).map { it.take(300) })
-        val added = runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
+        // RS-109: one held back is not in the index: the replacement below finds nothing to replace
+        val added = !heldBack(h) && runCatching { store.put(entry.toIndexed()) }.getOrDefault(false)
         if (added) {
             if (onDisk && sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
             return true
@@ -206,7 +244,7 @@ class DhtIndex(
         between: () -> Unit = {},
     ): Int {
         // RS-99: a list watched by its space has no torrent count limit (the floor of RS-70 does not hold)
-        val room = if (space != null && origin != null) Int.MAX_VALUE else capacity
+        val room = if (space != null && origin != null) Int.MAX_VALUE else (capacity.toLong() + runCatching { store.listed }.getOrDefault(0)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val refused = HashSet<String>()
         var v2 = 0
         val count = ImportCount(skip, space, onProgress, stats, between)
@@ -367,15 +405,29 @@ class DhtIndex(
     /** RS-111: [removeOrigin] asked from the screen, whose failure is told instead of « 0 removed ». */
     fun removeOriginOrFail(name: String): Int = store.removeOrigin(name)
 
+    /**
+     * RS-109: a chosen size reached, or no room left above the import margin: nothing new enters.
+     * Looked at again now and then: space freed, or a larger size chosen, lets it grow again.
+     */
+    private fun heldBack(hash: String): Boolean {
+        if (!full || !onDisk || hash in this) return false
+        if (sinceCheck.incrementAndGet() >= CAPACITY_EVERY) keepWithinCapacity()
+        return true
+    }
+
     /** RS-70: past the capacity, the torrents seen longest ago go (10 % below it), by bounded steps. */
     fun keepWithinCapacity() {
         sinceCheck.set(0)
-        val cap = capacity
+        val c = choice()
+        val cap = capacityFor(c).toLong()
+        // RS-109: a chosen size stops the growth at its limit (the space taken by SQLite is not given back by deleting)
+        full = c != null && dhtCount >= cap
         // RS-99: what lists brought is the user's choice, not counted nor trimmed here (a list goes as a whole);
         // while a list is imported, its count is behind: no trimming until it is done
         if (listImports.get() > 0) return
         val listed = runCatching { store.listed }.getOrDefault(0)
-        if (store.size - listed > cap) runCatching { store.trimTo(cap * 9 / 10 + listed) }
+        // RS-109: past a chosen size made smaller (asked to the user first), or past the automatic one
+        if (store.size - listed > cap) runCatching { store.trimTo((cap * 9 / 10 + listed).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
     }
 
 

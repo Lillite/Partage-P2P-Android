@@ -1563,7 +1563,10 @@ class TorrentEngine(
     /** RS-79: a « name only » torrent taken out of the index (private or banned): the feeds forget it too. */
     @Volatile var onDhtRemoved: ((String) -> Unit)? = null
 
-    val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
+    val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl"), sizeChoice = { indexSize }) }
+
+    /** RS-109: the size of the index the user chose (null: automatic), read by the index at each look. */
+    @Volatile var indexSize: DhtIndex.SizeChoice? = null
 
     data class CrawlStatus(
         val running: Boolean = false, val nodes: Int = 0, val sampled: Long = 0, val fetched: Long = 0, val indexed: Int = 0,

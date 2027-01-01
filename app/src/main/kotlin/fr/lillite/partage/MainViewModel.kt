@@ -1925,6 +1925,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX))
     }
 
+    /** RS-109: the size of the index (torrents; 0 = automatic). */
+    fun setIndexMaxTorrents(n: Int) = update { it.copy(indexMaxTorrents = n.coerceIn(0, INDEX_MAX_TORRENTS_MAX)) }
+
+    /** RS-109: what [n] chosen would give: the torrents the index may keep, and those that would go at once. */
+    fun indexSizeEffect(n: Int): Pair<Int, Int> {
+        val t = engines.torrent
+        val s = settings.value
+        val c = if (n <= 0) null else fr.lillite.partage.bittorrent.DhtIndex.SizeChoice(
+            n.coerceAtMost(INDEX_MAX_TORRENTS_MAX),
+            t.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+        )
+        return runCatching { t.dhtIndex.capacityFor(c) to t.dhtIndex.wouldRemove(c) }.getOrDefault(0 to 0)
+    }
+
     /** RS-111: the room left by an import of a list, set by the user. */
     fun setImportRoom(minFreeGb: Int, percent: Int) {
         update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }
@@ -3066,6 +3080,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 /** RS-111: the most the user may keep free after an import of a list (GB, and % of the storage). */
 internal const val IMPORT_MIN_FREE_GB_MAX = 50
 internal const val IMPORT_PERCENT_MAX = 50
+
+/** RS-109: the largest index size offered (torrents). */
+internal const val INDEX_MAX_TORRENTS_MAX = 50_000_000
 
 /** RS-103: the longest pace of the updates of the lists (days). */
 internal const val LIST_UPDATE_DAYS_MAX = 365

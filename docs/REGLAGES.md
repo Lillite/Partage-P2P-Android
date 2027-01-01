@@ -70,6 +70,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `importMinFreeGb` | `Int` | `1` | RS-99, RS-111: an import of a list stops leaving at least this many GB free (or [importFreePercent] % of the storage, whichever is bigger). |
 | `importFreePercent` | `Int` | `5` | RS-99, RS-111: an import of a list stops leaving at least this share of the storage free. |
 | `listUpdateDays` | `Int` | `30` | RS-103: the lists of the catalogue imported once are looked at again every this many days, on Wi-Fi and charging (never when 0). |
+| `indexMaxTorrents` | `Int` | `0` | RS-109: torrents the index keeps, beyond 5 millions too, within the free space (0: the automatic size of RS-70). |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
 | `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
