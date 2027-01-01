@@ -54,7 +54,15 @@ object HandoverArrival {
     }
 
     /** The restore of the passage is ready, whatever happened after: the files received belong to its downloads (PN-3). */
-    fun keepArrived(context: Context) = Arrivals.keepPlaced(marker(context))
+    fun keepArrived(context: Context) = noted(context) { Arrivals.keepPlaced(marker(context)) }
+
+    /** A list that cannot be written (full storage) goes: it would delete what now belongs to the downloads. */
+    private fun noted(context: Context, write: () -> Unit) {
+        runCatching(write).onFailure {
+            Journal.w(TAG, "Liste des fichiers reçus non réécrite, effacée", it)
+            marker(context).delete()
+        }
+    }
 
     private fun spool(context: Context, n: Int) = File(context.filesDir, "passage/recu-$n").also { it.parentFile?.mkdirs() }
 
@@ -114,7 +122,7 @@ object HandoverArrival {
                 // PN-3: everything of the backup is ready for the next start, or nothing of this phone changed
                 runCatching { restore(BackupContent(mine, big)) }.onFailure { arrivals.undo() }.getOrThrow()
                 // from here on the files received are those of the downloads put back: never deleted
-                arrivals.done()
+                noted(context, arrivals::done)
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
                 progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
@@ -140,8 +148,6 @@ object HandoverArrival {
             error(appText(R.string.panne_passage_place, formatSize(context, known.values.sum()), formatSize(context, missing)))
         }
     }
-
-    private fun formatSize(context: Context, bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)
 
     /** The saved transfers of [parts], attached to the files received, now [placed]. */
     private fun attached(engines: Engines, placed: Map<String, File>, parts: Map<String, ByteArray>): Map<String, ByteArray> {
@@ -184,3 +190,5 @@ object HandoverArrival {
         return (base to f).takeIf { f.canonicalPath.startsWith(base.canonicalPath + File.separator) }
     }
 }
+
+private fun formatSize(context: Context, bytes: Long) = android.text.format.Formatter.formatFileSize(context, bytes)

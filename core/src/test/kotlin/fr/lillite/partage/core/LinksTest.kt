@@ -24,6 +24,18 @@ class LinksTest {
         assertNull(Links.parseMagnet("magnet:?dn=nothing"))
     }
 
+    /** Any character at all in a hash: either a right hash, or not a link. */
+    @Test fun aMagnetHashIsRightOrRefused() {
+        for (c in Char.MIN_VALUE..Char.MAX_VALUE) {
+            for (length in listOf(40, 32)) {
+                val hash = "$c$c" + "a".repeat(length - 2)
+                val hex = Links.parseMagnet("magnet:?xt=urn:btih:$hash")?.infoHash?.hex ?: continue
+                assertEquals(40, hex.length)
+                if (length == 40) assertEquals(hash.lowercase(), hex)
+            }
+        }
+    }
+
     @Test fun ed2kFile() {
         val l = Links.parse("ed2k://|file|Some%20File.mkv|734003200|0123456789ABCDEF0123456789ABCDEF|h=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567|sources,1.2.3.4:4662|/") as ParsedLink.Ed2kFile
         assertEquals("Some File.mkv", l.name)

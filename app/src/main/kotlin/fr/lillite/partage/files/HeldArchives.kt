@@ -55,7 +55,7 @@ class HeldArchives(
             used == null -> keep(others + volumes.map { stamp(it, private, waiting = false) })
 
             after == ArchiveAfter.WITH_TORRENT && owner != null -> {
-                Journal.i(TAG, "Archive gardée tant que son torrent est dans la liste : ${volumes.first().name}")
+                Journal.i(TAG, "Archive gardée tant que son torrent est dans la liste : ${Journal.hidden(volumes.first().name)}")
                 keep(others + volumes.map { stamp(it, owner, waiting = true) })
             }
 

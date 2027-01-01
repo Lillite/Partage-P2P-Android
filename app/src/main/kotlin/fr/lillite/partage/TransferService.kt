@@ -200,7 +200,7 @@ class TransferService : LifecycleService() {
         val now = list.associate { (it.network to it.id) to it }
         now.forEach { (k, t) ->
             val before = lastStates[k]
-            if (before != t.state) fr.lillite.partage.core.Journal.i("Transferts", "${t.network.label} « ${t.name.take(80)} » : ${before ?: "nouveau"} → ${t.state}" + (t.error?.let { " · $it" } ?: ""))
+            if (before != t.state) fr.lillite.partage.core.Journal.i("Transferts", "${t.network.label} ${fr.lillite.partage.core.Journal.hidden(t.name)} : ${before ?: "nouveau"} → ${t.state}" + (t.error?.let { " · $it" } ?: ""))
         }
         (lastStates.keys - now.keys).forEach { k -> fr.lillite.partage.core.Journal.i("Transferts", "${k.first.label} ${k.second} retiré") }
         lastStates.clear(); now.forEach { (k, t) -> lastStates[k] = t.state }

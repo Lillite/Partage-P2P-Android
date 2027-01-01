@@ -241,11 +241,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
-    private fun thermalOk(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
-        val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return true
-        return pm.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
-    }
+    private fun thermalOk(): Boolean = fr.lillite.partage.diag.thermalStatus(context) < android.os.PowerManager.THERMAL_STATUS_MODERATE
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
@@ -2426,7 +2422,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
 
     /** LE-35: temporary links to finished files, sealed on the disk; each download is logged. */
     val webShares by lazy {
-        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire « ${sh.name} » téléchargé depuis ${d.address}") }
+        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire ${Journal.hidden(sh.name)} téléchargé depuis ${d.address}") }
     }
 
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
@@ -3728,7 +3724,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                     } else torrent.addTorrentBytesEx(torrent.fetchTorrent(link), opts)
                 }.onSuccess { FeedAlerts.notifyRule(context, t, null) }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
-                    Journal.w("Flux", "Règle « ${t.rule.name} » : « ${item.title.take(80)} » pas ajouté : ${Journal.redact(it.message.orEmpty())}")
+                    Journal.w("Flux", "Règle ${Journal.hidden(t.rule.name)} : ${Journal.hidden(item.title)} pas ajouté : ${Journal.redact(it.message.orEmpty())}")
                     fluxRules.untake(item.key, t.rule.id)
                     FeedAlerts.notifyRule(context, t, "ajout impossible, à relancer depuis le Flux")
                 }
@@ -3860,7 +3856,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 added += m.item.title
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
-                fr.lillite.partage.core.Journal.w("RSS", "« ${m.item.title.take(80)} » pas ajouté, nouvel essai au prochain passage : ${it.message}")
+                fr.lillite.partage.core.Journal.w("RSS", "${fr.lillite.partage.core.Journal.hidden(m.item.title)} pas ajouté, nouvel essai au prochain passage : ${it.message}")
             }
         }
         // The Flux after the RSS rules' adds: its own rules see them as already downloading (no double fetch)
@@ -4190,25 +4186,31 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Every 30 s: counts eMule's mobile data and follows the thermal state. */
     private fun watchQuotaAndHeat() {
         scope.launch(Dispatchers.Default) {
+            var failed = false
             while (true) {
-                runCatching {
-                    val bytes = ed2k.stats.sessionBytes()
-                    val delta = if (lastEd2kBytes in 0..bytes) bytes - lastEd2kBytes else 0L
-                    lastEd2kBytes = bytes
-                    if (link == Link.MOBILE && delta > 0) mobileUsage.add(delta)
-                    val pm = context.getSystemService(android.os.PowerManager::class.java)
-                    val wasHot = hot
-                    hot = pm != null && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
-                    if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
-                    kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
-                    applyEd2kLink()
-                    ed2k.stats.measureLine = link == Link.WIFI
-                    measureLineIfDue()
+                runCatching { checkQuotaAndHeat() }.onFailure {
+                    if (!failed) Journal.w("Réseaux", "Contrôles réguliers interrompus", it)
+                    failed = true
                 }
                 // Idle eMule: once a minute is enough (NF-06), it is then only waiting to be allowed again.
                 kotlinx.coroutines.delay(if (ed2k.status.value.running) 30_000 else 60_000)
             }
         }
+    }
+
+    /** One pass of [watchQuotaAndHeat], up to its end on every Android (PN-33). */
+    internal suspend fun checkQuotaAndHeat() {
+        val bytes = ed2k.stats.sessionBytes()
+        val delta = if (lastEd2kBytes in 0..bytes) bytes - lastEd2kBytes else 0L
+        lastEd2kBytes = bytes
+        if (link == Link.MOBILE && delta > 0) mobileUsage.add(delta)
+        val wasHot = hot
+        hot = fr.lillite.partage.diag.thermalStatus(context) >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+        if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
+        kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
+        applyEd2kLink()
+        ed2k.stats.measureLine = link == Link.WIFI
+        measureLineIfDue()
     }
 
     /** Downloads the IP filter again when the weekly update is due, off the caller's thread. */

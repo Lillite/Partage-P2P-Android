@@ -1,0 +1,4 @@
+## 2027-01-02
+# Version 1.0.0, first stable version
+- Partage P2P becomes stable: your transfers, your settings and your eMule identity are kept
+- Your choice to receive beta versions or not does not change (Settings › Updates)

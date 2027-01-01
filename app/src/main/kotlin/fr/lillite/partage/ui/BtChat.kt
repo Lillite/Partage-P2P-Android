@@ -125,7 +125,7 @@ private fun RoomMessages(vm: MainViewModel, room: String, onNetwork: ((String) -
         if (onNetwork != null) AnonymousSwitch(anonymous, i2pReady || anonymous, Modifier.testTag("chat-i2p-salon")) { on -> onNetwork(if (on) VuzeI2pChat.anonymousRoom(name) else name) }
         if (shown.lines.isEmpty() && why == null) Text(stringResource(R.string.chat_bt_vide), Modifier.padding(vertical = 12.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
-            items(shown.lines, key = { it.id }) { l ->
+            itemsByKey(shown.lines, key = { it.id }) { l ->
                 ChatLine(vm, l, l.author in blocked) { action ->
                     scope.launch {
                         vm.saving {
@@ -137,7 +137,7 @@ private fun RoomMessages(vm: MainViewModel, room: String, onNetwork: ((String) -
                                 LineAction.REPORT -> {
                                     // no report travels in BiglyBT's open rooms: the author is blocked here and the fact kept in the log
                                     engines.chatStore.block(l.author)
-                                    Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans « $room », auteur ${l.author} bloqué")
+                                    Journal.i("BitTorrent", "Chat BiglyBT : message signalé dans ${Journal.hidden(room)}, auteur ${Journal.hidden(l.author)} bloqué")
                                 }
                             }
                         }

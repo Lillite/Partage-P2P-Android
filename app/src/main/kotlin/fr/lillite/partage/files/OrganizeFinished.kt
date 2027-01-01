@@ -26,7 +26,7 @@ object OrganizeFinished {
             if (expected.isEmpty() || dir == null) return@mapNotNull null
             val outcomes = ChecksumFiles.verify(dir, expected)
             val bad = outcomes.count { it.ok == false }
-            Journal.i(TAG, "Contrôle ${list.name} : ${outcomes.size - bad}/${outcomes.size} fichiers justes")
+            Journal.i(TAG, "Contrôle ${Journal.hidden(list.name)} : ${outcomes.size - bad}/${outcomes.size} fichiers justes")
             if (bad == 0) null else "Fichiers abîmés" to "$name : $bad fichier(s) ne correspondent pas à ${list.name}"
         }
     }

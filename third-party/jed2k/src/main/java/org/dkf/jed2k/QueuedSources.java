@@ -228,9 +228,8 @@ public class QueuedSources {
         BitField parts = t.partStatus();
         ByteBuffer b = ByteBuffer.allocate(16 + 2 + (parts.size() + 7) / 8 + 2).order(ByteOrder.LITTLE_ENDIAN);
         b.put(t.getHash().getValue());
-        if (v > 3) {
-            try { parts.put(b); } catch (Exception ex) { b.putShort((short) 0); }
-        }
+        // eMule's part count is one more when the size is a multiple of the part size; another count is refused
+        if (v > 3) parts.putEd2k(b, (int) (t.size() / Constants.PIECE_SIZE) + 1);
         if (v > 2) b.putShort((short) Math.min(0xFFFF, t.completeSources()));
         byte[] out = new byte[b.position()];
         b.flip();
@@ -249,8 +248,13 @@ public class QueuedSources {
                 try {
                     // our UDP version is 4: the source puts its part status first
                     BitField parts = new BitField();
-                    parts.get(b);
+                    // the rank is always the last two bytes: never one more byte of parts
+                    b.limit(Math.max(2, payload.length - 2));
+                    parts.getEd2k(b);
+                    b.limit(payload.length);
                     if (b.remaining() >= 2) e.rank = b.getShort() & 0xFFFF;
+                    Transfer t = session == null ? null : session.transfers.get(e.transfer);
+                    if (t != null) parts.onlyFirst(t.numPieces());
                     if (e.peer != null && parts.size() > 0) e.peer.parts = parts;
                 } catch (Exception ex) {
                     if (payload.length >= 2) e.rank = ByteBuffer.wrap(payload, payload.length - 2, 2).order(ByteOrder.LITTLE_ENDIAN).getShort() & 0xFFFF;

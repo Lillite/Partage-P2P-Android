@@ -86,7 +86,7 @@ class Bans(
         val old = userHash?.let { byKey[it.lowercase()] } ?: address?.let { byAddress[it] }
         val only = uploadOnly && (old == null || !old.active(t) || old.uploadOnly)
         put(Ban(userHash?.lowercase(), address, name, reason, t, if (durationMs <= 0) 0 else t + durationMs, only))
-        Journal.i(TAG, "Client banni : $name ($reason)")
+        Journal.i(TAG, "Client banni : ${Journal.hidden(name)} ($reason)")
         saveAside()
     }
 

@@ -1234,7 +1234,7 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
                     if (shown.isEmpty()) item(key = "vide") {
                         Text(if (history.isEmpty()) appText(R.string.rq_searchscreen_aucune_recherche_gardee) else appText(R.string.rq_searchscreen_rien_correspond), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
                     }
-                    items(shown, key = { it.key }) { p ->
+                    itemsByKey(shown, key = { it.key }) { p ->
                         PastSearchRow(p, onPick = { onPick(p) }, onRemove = { vm.removePastSearch(p) })
                         HorizontalDivider()
                     }

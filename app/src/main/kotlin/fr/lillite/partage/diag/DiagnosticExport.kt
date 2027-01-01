@@ -146,10 +146,10 @@ class DiagnosticExport(private val app: PartageApp) {
         return Ready(files, c.gzip, result, c.clean, empty = nothingIn(c, period, now, lines, ownLine = Journal.level <= Journal.Level.INFO))
     }
 
-    /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
-    fun crashText(f: File): String {
-        val mask = PrivateMask(trackerValues())
-        return f.readText().lineSequence().joinToString("\n") { mask.mask(it) }
+    /** Several reports of one file: the same address has the same mask in all. */
+    fun crashTexts(files: List<File>, clean: Boolean): List<String> {
+        val filter = filter(scrubber(clean))
+        return files.map { f -> f.readText().lineSequence().joinToString("\n", transform = filter) }
     }
 
     /** Opens [uri] for writing from the start; some document providers refuse « wt », « w » then. */
@@ -299,3 +299,6 @@ private fun saveAll(files: List<File>, create: (File) -> Target): List<Uri> {
 private fun displayName(resolver: ContentResolver, uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull()
+
+/** A crash report (JD-11, JD-22): secrets and private trackers masked; [clean]: to be shared, without names nor addresses either. */
+fun DiagnosticExport.crashText(f: java.io.File, clean: Boolean = false): String = crashTexts(listOf(f), clean).single()

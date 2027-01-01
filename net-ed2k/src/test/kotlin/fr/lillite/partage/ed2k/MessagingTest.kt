@@ -127,6 +127,8 @@ class MessagingTest {
         waitFor("A reçoit la pièce jointe", 30_000) { a.community.conversations.value.any { c -> c.messages.any { it.attachments.isNotEmpty() } } }
         waitFor("B partage la pièce jointe", 60_000) { b.shared.files.value.any { it.known.md4Hex == md4 } }
         waitFor("A l'a téléchargée", 120_000) { a.downloads.value.any { it.id.equals(md4, true) && it.finished } }
+        assertTrue("reçue pour soi : ni publiée ni donnée à d'autres", a.community.privateFiles.isPrivate(md4))
+        assertTrue("gardé d'un lancement à l'autre", PrivateFiles(File(root, "a/data/fichiers-prives.tsv")).isPrivate(md4))
     }
 
     private companion object {
