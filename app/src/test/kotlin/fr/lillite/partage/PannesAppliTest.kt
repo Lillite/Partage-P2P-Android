@@ -156,9 +156,12 @@ class PannesAppliTest {
     /** DG-71: refused before the first byte when it would fill the phone. */
     @Test fun aCopyNeverFillsTheStorage() {
         val gib = 1L shl 30
-        assertTrue(ProvenCopy.roomFor(size = 2 * gib, free = 3 * gib))
-        assertTrue("il resterait moins de 512 Mio", !ProvenCopy.roomFor(size = 2 * gib, free = 2 * gib + (400L shl 20)))
-        assertTrue(!ProvenCopy.roomFor(size = 3 * gib, free = 2 * gib))
+        val phone = ProvenCopy.KEPT_FREE
+        assertTrue(ProvenCopy.roomFor(size = 2 * gib, free = 3 * gib, kept = phone))
+        assertTrue("il resterait moins de 512 Mio", !ProvenCopy.roomFor(size = 2 * gib, free = 2 * gib + (400L shl 20), kept = phone))
+        assertTrue(!ProvenCopy.roomFor(size = 3 * gib, free = 2 * gib, kept = phone))
+        // a small file to an almost full key
+        assertTrue(ProvenCopy.roomFor(size = 50_000, free = 100L shl 20, kept = ProvenCopy.CARD_KEPT_FREE))
     }
 
     /** DG-71: the right name and size are not enough, the content is read back before the copy gets its name. */

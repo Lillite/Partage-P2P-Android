@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.provider.DocumentsContract
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.files.Seal
@@ -27,7 +28,7 @@ internal object ProvenCopy {
     fun copy(r: ContentResolver, file: File, to: Uri, always: Boolean): Boolean {
         val local = isLocal(to)
         val written = (r.openFlushed(to) ?: throw IOException(appText(R.string.zf_mvm_ecriture_impossible))).use { out ->
-            if (local) checkRoom(file.length(), out.free())
+            if (local) checkRoom(file.length(), out.free(), keptFree(to))
             file.inputStream().use { Seal.copy(it, out) }
         }
         if (!local && !always) return false
@@ -36,10 +37,12 @@ internal object ProvenCopy {
         return same
     }
 
-    /** Writes [content] to [to], read back the same where that costs nothing. */
-    fun write(r: ContentResolver, to: Uri, content: (OutputStream) -> Unit) {
+    /** Writes [content] to [to] and reads it back, as [copy] does. */
+    fun write(r: ContentResolver, to: Uri, content: (OutputStream) -> Unit): Boolean {
         val written = (r.openFlushed(to) ?: throw IOException("Le dossier refuse le fichier")).use { out -> Sealing(out).also(content).seal() }
-        if (isLocal(to) && !same(written, written.size) { r.openInputStream(to) }) throw different()
+        val same = same(written, written.size) { r.openInputStream(to) }
+        if (isLocal(to) && !same) throw different()
+        return same
     }
 
     /** Whether what [back] gives is what was [written], whole: [size] bytes. */
@@ -48,12 +51,19 @@ internal object ProvenCopy {
 
     private fun different() = IOException(appText(R.string.panne_copie_differente))
 
-    private fun checkRoom(size: Long, free: Long) {
-        if (!roomFor(size, free)) throw IOException(appText(R.string.panne_copie_sans_place, Format.size(size), Format.size(free)))
+    private fun checkRoom(size: Long, free: Long, kept: Long) {
+        if (!roomFor(size, free, kept)) throw IOException(appText(R.string.panne_copie_sans_place, Format.size(size), Format.size(free), Format.size(kept)))
     }
 
-    /** Refused before the first byte: a copy never fills the storage, where the app keeps its own files. */
-    fun roomFor(size: Long, free: Long): Boolean = size + KEPT_FREE <= free
+    /** Refused before the first byte: a copy never fills the storage. */
+    fun roomFor(size: Long, free: Long, kept: Long): Boolean = size + kept <= free
 
-    private const val KEPT_FREE = 512L * 1024 * 1024
+    /** More on the phone's own storage, where the app and Android keep their files, than on a card or a key. */
+    private fun keptFree(to: Uri): Long {
+        val card = to.authority == "com.android.externalstorage.documents" && !DocumentsContract.getDocumentId(to).startsWith("primary:")
+        return if (card) CARD_KEPT_FREE else KEPT_FREE
+    }
+
+    const val KEPT_FREE = 512L * 1024 * 1024
+    const val CARD_KEPT_FREE = 16L * 1024 * 1024
 }

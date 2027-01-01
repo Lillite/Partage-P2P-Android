@@ -64,7 +64,7 @@ object FinishedFiles {
             var proven = false
             copyWhole(
                 file.name,
-                create = { name -> DocumentsContract.createDocument(r, folder, mime(name), name) ?: error("création impossible") },
+                create = { name -> DocumentsContract.createDocument(r, folder, if (name.endsWith(PARTIAL)) UNTYPED else mime(name), name) ?: error("création impossible") },
                 write = { to -> proven = ProvenCopy.copy(r, file, to, always = false) },
                 rename = { from, name -> DocumentsContract.renameDocument(r, from, name) },
                 delete = { DocumentsContract.deleteDocument(r, it) },
@@ -84,14 +84,19 @@ object FinishedFiles {
      */
     internal fun <T : Any> copyWhole(name: String, create: (String) -> T, write: (T) -> Unit, rename: (T, String) -> Unit, delete: (T) -> Unit, old: (String) -> T?) {
         // the one a kill cut before: as large as the file, for nothing
-        runCatching { old("$name.partiel")?.let(delete) }
-        val partial = create("$name.partiel")
+        runCatching { old(name + PARTIAL)?.let(delete) }
+        val partial = create(name + PARTIAL)
         runCatching { write(partial) }.onFailure { runCatching { delete(partial) }; throw it }
         if (runCatching { rename(partial, name) }.isSuccess) return
         runCatching { delete(partial) }
         val direct = create(name)
         runCatching { write(direct) }.onFailure { runCatching { delete(direct) }; throw it }
     }
+
+    private const val PARTIAL = ".partiel"
+
+    /** With the type of the final file, Android would add its extension: a cut copy would look whole and never be found again. */
+    private const val UNTYPED = "application/octet-stream"
 
     /** Document id of the sub-folder (or of the file, [folder] false) [name] of [parentId], if it exists. */
     internal fun child(context: Context, tree: Uri, parentId: String, name: String, folder: Boolean = true): String? {

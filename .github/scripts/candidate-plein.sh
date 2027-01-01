@@ -3,7 +3,7 @@
 id=0123456789abcdef0123456789abcdef
 etat_app=/data/data/$pkg
 orig=/sdcard/Download/eMule
-partiel="/sdcard/Download/$DEST/essai-copie.bin.partiel"
+partiel="/sdcard/Download/$DEST/essai-copie.mkv.partiel"
 libre() { adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}'; }
 verser() { adb shell "cat > /data/local/tmp/v && cat /data/local/tmp/v > '$1'; chown \$(stat -c %u:%g $etat_app/files) '$1'; restorecon '$1'; chmod 600 '$1'"; }
 original() { # quoi
@@ -35,11 +35,11 @@ journal_de() { adb exec-out "cat $etat_app/files/journal/* 2>/dev/null" < /dev/n
 plein() {
   preparer || return
   adb shell appops set "$pkg" MANAGE_EXTERNAL_STORAGE allow < /dev/null
-  adb shell "mkdir -p $orig '/sdcard/Download/$DEST'; dd if=/dev/urandom of=$orig/essai-copie.bin bs=1048576 count=600 2>/dev/null; ls -la /sdcard/Download" < /dev/null
-  somme=$(adb shell "sha256sum $orig/essai-copie.bin" < /dev/null | cut -d' ' -f1); echo "Original : $somme"
+  adb shell "mkdir -p $orig '/sdcard/Download/$DEST'; dd if=/dev/urandom of=$orig/essai-copie.mkv bs=1048576 count=600 2>/dev/null; ls -la /sdcard/Download" < /dev/null
+  somme=$(adb shell "sha256sum $orig/essai-copie.mkv" < /dev/null | cut -d' ' -f1); echo "Original : $somme"
   adb shell am force-stop "$pkg" < /dev/null; sleep 2
   adb shell "mkdir -p $etat_app/files/ed2k/downloads; chown \$(stat -c %u:%g $etat_app/files) $etat_app/files/ed2k $etat_app/files/ed2k/downloads" < /dev/null
-  printf 'name=essai-copie.bin\nstatus=ACTIVE\nadded=1699999999000\nfinishedAt=1700000000000\nsize=629145600\npath=%s\n' "/storage/emulated/0/Download/eMule/essai-copie.bin" | verser "$etat_app/files/ed2k/downloads/$id.properties"
+  printf 'name=essai-copie.mkv\nstatus=ACTIVE\nadded=1699999999000\nfinishedAt=1700000000000\nsize=629145600\npath=%s\n' "/storage/emulated/0/Download/eMule/essai-copie.mkv" | verser "$etat_app/files/ed2k/downloads/$id.properties"
   local uri="content://com.android.externalstorage.documents/tree/primary%3ADownload%2F$DEST"
   adb shell "sed 's#&quot;finishedFolder&quot;:&quot;&quot;#\&quot;finishedFolder\&quot;:\&quot;$uri\&quot;#' $reglages > /data/local/tmp/r.xml && cat /data/local/tmp/r.xml > $reglages" < /dev/null
   adb shell "grep -c 'finishedFolder&quot;:&quot;content' $reglages" < /dev/null

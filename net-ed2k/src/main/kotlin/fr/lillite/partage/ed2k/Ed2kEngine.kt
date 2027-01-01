@@ -2039,7 +2039,7 @@ class Ed2kEngine(
         dir.mkdirs()
         // Killed after the move, before the end was recorded: the file is already in its place.
         val inPlace = m.movingTo == src.absolutePath || src.canonicalFile == File(dir.canonicalFile, m.name)
-        flushFile(src)
+        if (!flushFile(src)) return null // not all on the storage: tried again, its resume data kept
         return if (inPlace) src else moveNoted(m, src, uniqueFile(m.name, dir))
     }
 
@@ -2123,7 +2123,10 @@ class Ed2kEngine(
         }
     }
 
+    /** A move to another storage never fills it. */
     private fun copyProven(src: File, dest: File) {
+        val dir = dest.absoluteFile.parentFile
+        check(dir == null || !dir.isDirectory || freeSpaceOf(dir) >= src.length() + MOVE_KEPT_FREE) { "pas assez de place" }
         var written: Seal? = null
         dest.writeAtomically(verify = { check(written == Seal.of(it) && it.length() == src.length()) { "copie différente de l'original" } }) { out ->
             written = src.inputStream().use { Seal.copy(it, out) }
@@ -4003,13 +4006,11 @@ class Ed2kEngine(
         if (id in removedIds) return
         // The parts are on the disk before the resume data says so: after a power cut nothing is
         // declared received that is not there.
-        flushFile(File(atp.filepath.asString()))
-        writeParams(id, atp)
+        if (flushFile(File(atp.filepath.asString()))) writeParams(id, atp)
     }
 
-    private fun flushFile(f: File) {
-        if (f.isFile) runCatching { f.inputStream().use { it.fd.sync() } }
-    }
+    private fun flushFile(f: File): Boolean = !f.isFile ||
+        runCatching { f.inputStream().use { it.fd.sync() } }.onFailure { Journal.w(TAG, "${Journal.hidden(f.name)} pas encore écrit sur le stockage", it) }.isSuccess
 
     private fun writeParams(id: String, atp: AddTransferParams) {
         synchronized(resumeLock) { if (id !in removedIds) swapParams(id, atp) }
@@ -4218,6 +4219,8 @@ class Ed2kEngine(
     }
 
     companion object {
+        private const val MOVE_KEPT_FREE = 16L * 1024 * 1024
+
         /** TM-11: a port lost for this long is given up, and the server told. */
         private const val LOST_PORT_WAIT = 600_000L
 

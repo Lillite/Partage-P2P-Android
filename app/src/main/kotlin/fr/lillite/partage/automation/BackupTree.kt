@@ -26,11 +26,11 @@ internal class BackupTree(context: Context, private val tree: Uri) : BackupFolde
 
     override fun list(): Map<String, Long?> = documents().mapValues { it.value.second }
 
-    override fun write(name: String, content: (OutputStream) -> Unit) {
+    override fun write(name: String, content: (OutputStream) -> Unit): Boolean {
         val dir = DocumentsContract.buildDocumentUriUsingTree(tree, root)
         val doc = DocumentsContract.createDocument(resolver, dir, "application/octet-stream", name) ?: error("Le dossier refuse le fichier")
         written[name] = doc
-        ProvenCopy.write(resolver, doc, content) // older backups go once this one is good
+        return ProvenCopy.write(resolver, doc, content) // older backups go once this one is good
     }
 
     override fun rename(from: String, to: String): Boolean {
