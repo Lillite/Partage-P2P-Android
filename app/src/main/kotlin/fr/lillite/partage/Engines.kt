@@ -3426,7 +3426,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable, ::ed2kServerName),
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable, ::ed2kServerName, { flux.store.serverCounts() }),
                 // RS-24: the BEP 46 links, followed in BitTorrent or read in the Flux only
                 fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }, ::fluxBtOn),
             )
@@ -3673,6 +3673,8 @@ class Engines(private val context: Context, val prefs: Prefs) {
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) ||
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
 
+            // RS-148: a server of the eD2k origin is never a source to download from by itself
+            fr.lillite.partage.core.feed.LiveFeedConnector.parentOf(id) != null -> false
             id.startsWith("direct:") -> true
             // RS-24: a BEP 46 link of the Flux is read only; one followed in BitTorrent downloads there, by its own choice
             fr.lillite.partage.core.feed.FeedMutable.isSource(id) -> false

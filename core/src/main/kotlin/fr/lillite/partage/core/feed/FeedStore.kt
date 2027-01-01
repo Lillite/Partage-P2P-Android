@@ -65,6 +65,17 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
     /** Unread items per source, for the counts of the feeds (FX-12); a source named twice in an item counts it once. */
     fun unreadBySource(): Map<String, Int> = backend.unreadBySource()
 
+    @Volatile private var servers: Pair<Long, Map<String, Int>>? = null
+
+    /**
+     * RS-148: the items of each eD2k server of the Flux (by its source id), read again at most once a
+     * [SERVERS_MS]: the Flux keeps them after the live feed has forgotten them, and after a restart.
+     */
+    fun serverCounts(now: Long = System.currentTimeMillis()): Map<String, Int> {
+        servers?.takeIf { now - it.first in 0 until SERVERS_MS }?.let { return it.second }
+        return backend.countUnder(LiveFeedConnector.serverSourceId("")).also { servers = now to it }
+    }
+
     /** Unread items in the list (FX-25 badge), those of masked sources left out. */
     fun unread(muted: Set<String> = emptySet()): Int = backend.unread(muted)
 
@@ -147,6 +158,9 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
 
         /** Next to the log: the keys of every release ever received, one a line (FX-16). */
         const val KNOWN_SUFFIX = ".cles"
+
+        /** RS-148: how long [serverCounts] is kept. */
+        const val SERVERS_MS = 60_000L
 
         /** PF-E7: items read at once by [everything] and [newest]. */
         private const val PAGE = 500

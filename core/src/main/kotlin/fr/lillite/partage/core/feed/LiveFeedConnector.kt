@@ -24,6 +24,8 @@ class LiveFeedConnector(
     private val notCountable: () -> Set<String> = { emptySet() },
     /** RS-147: the name of an eD2k server (« host:port »), null when the list does not know it. */
     private val serverName: (String) -> String? = { null },
+    /** RS-148: the items of each server (by its source id) the Flux holds; the live feed's own when none is given. */
+    private val serverCounts: () -> Map<String, Int> = { live.via.counts().mapKeys { serverSourceId(it.key) } },
 ) : FeedConnector {
     override val network = FeedNetwork.TORRENT
 
@@ -36,10 +38,11 @@ class LiveFeedConnector(
         }
         if (FeedOrigin.ED2K.name !in on) return origins
         // RS-148: each server that gave files, a part of the eD2k origin (for the filters)
-        val byServer = live.via.counts()
         val parent = sourceId(FeedOrigin.ED2K)
-        return origins + byServer.entries.sortedByDescending { it.value }.map { (s, n) ->
-            FeedSourceInfo(id = serverSourceId(s), name = serverLabel(s, serverName(s)), network = FeedNetwork.ED2K, itemCount = n, parent = parent)
+        val mark = parent + SERVER_MARK
+        return origins + serverCounts().entries.filter { it.key.startsWith(mark) }.sortedByDescending { it.value }.map { (id, n) ->
+            val s = id.removePrefix(mark)
+            FeedSourceInfo(id = id, name = serverLabel(s, serverName(s)), network = FeedNetwork.ED2K, itemCount = n, parent = parent)
         }
     }
 
@@ -48,8 +51,10 @@ class LiveFeedConnector(
         if (on.isEmpty()) return emptyList()
         val from = since()
         val shut = notCountable()
+        // RS-147: a file first seen on Kad that a server gave too names that server (while the servers are on)
+        val servers = FeedOrigin.ED2K.name in on
         return live.items.value.filter { it.origin.name in on && it.at >= (from[it.origin.name] ?: 0) }.map { i ->
-            toItem(i, shut, if (i.origin == FeedOrigin.ED2K) live.via.of(i) else emptyMap(), serverName)
+            toItem(i, shut, if (servers) live.via.of(i) else emptyMap(), serverName)
         }
     }
 

@@ -21,6 +21,9 @@ internal interface FeedBackend {
     fun markAllRead(filter: FeedFilter, olderThan: Long, muted: Set<String>)
     fun query(filter: FeedFilter, sort: FeedSort, limit: Int): List<FeedItem>
     fun unreadBySource(): Map<String, Int>
+
+    /** RS-148: the items of each source whose id starts with [prefix] (the servers of the eD2k origin). */
+    fun countUnder(prefix: String): Map<String, Int>
     fun unread(muted: Set<String>): Int
     fun categories(): List<String>
     fun purge(retentionDays: Int): Int
@@ -82,9 +85,17 @@ internal fun feedShown(i: FeedItem, filter: FeedFilter, muted: Set<String>) =
     // PF-E6: read in place, without a set made for each of the items at each count
     muted.isEmpty() || filter.sources.isNotEmpty() || i.noSource || i.hasSourceOutside(muted)
 
+/** The sources of [new] that [known] lacks; RS-147: [LIVE_FEED_MAX_VIA] servers at most for one item, whatever comes back later. */
+private fun newSeenOf(known: FeedItem, new: FeedItem): List<FeedSeen> {
+    val fresh = new.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
+    if (fresh.none { LiveFeedConnector.parentOf(it.sourceId) != null }) return fresh
+    var left = fr.lillite.partage.core.LIVE_FEED_MAX_VIA - known.seen.count { LiveFeedConnector.parentOf(it.sourceId) != null }
+    return fresh.filter { LiveFeedConnector.parentOf(it.sourceId) == null || left-- > 0 }
+}
+
 /** [known] with what [new], a later sighting of the same release, adds to it. */
 internal fun mergeFeedItems(known: FeedItem, new: FeedItem): FeedItem {
-    val newSeen = new.seen.filter { s -> known.seen.none { k -> k.sourceId == s.sourceId } }
+    val newSeen = newSeenOf(known, new)
     // a later source may know more: fill what the first one left empty
     // RS-79: a torrent first known by its name alone takes the full title and size when they come.
     val completes = known.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK) && !new.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK)

@@ -129,4 +129,85 @@ class FeedServersTest {
             assertEquals(4, titles().size)
         }
     }
+
+    @Test fun rs147AFileFirstSeenOnKadNamesTheServerThatGaveItToo() {
+        val live = LiveFeed()
+        live.addAll(FeedOrigin.KAD, listOf(hit(1)), at = 10)
+        live.addAll(FeedOrigin.ED2K, listOf(hit(1, a)), at = 20)
+        val item = connector(live).latest().single()
+        assertEquals(listOf("direct:KAD", "direct:ED2K/$a"), item.seen.map { it.sourceId })
+        // the servers off: none named
+        assertEquals(listOf("direct:KAD"), connector(live, setOf("KAD")).latest().single().seen.map { it.sourceId })
+    }
+
+    @Test fun rs147ARemovedFileForgetsItsServers() {
+        val live = LiveFeed()
+        live.addAll(FeedOrigin.ED2K, listOf(hit(1, a)), at = 1)
+        assertTrue(live.remove(hit(1).id!!.key))
+        assertTrue(live.via.counts().isEmpty())
+    }
+
+    @Test fun rs147AServerComingLaterJoinsTheStoredItemOnceAndTheServersAreBounded() {
+        val sa = LiveFeedConnector.serverSourceId(a)
+        val sb = LiveFeedConnector.serverSourceId(b)
+        val log = FeedLog(File(dir.root, "journal.jsonl")) { 5L }
+        val db = FeedDb.open(File(dir.root, "flux.jsonl")) { 5L }!!
+        for (backend in listOf<FeedBackend>(log, db)) {
+            backend.add(listOf(item(1, "direct:ED2K", sa)))
+            backend.add(listOf(item(1, "direct:ED2K", sa, sb)))
+            assertEquals(1, backend.size)
+            assertEquals(listOf("direct:ED2K", sa, sb), backend.all().single().seen.map { it.sourceId })
+            // many servers later: LIVE_FEED_MAX_VIA kept, the other sources always
+            val many = (0 until LIVE_FEED_MAX_VIA + 10).map { LiveFeedConnector.serverSourceId("10.0.0.$it:4661") }
+            backend.add(listOf(item(1, *(many + "rss:x").toTypedArray())))
+            val seen = backend.all().single().seen.map { it.sourceId }
+            assertEquals(LIVE_FEED_MAX_VIA, seen.count { LiveFeedConnector.parentOf(it) != null })
+            assertTrue("rss:x" in seen)
+        }
+    }
+
+    @Test fun rs148TheServersOfTheFilterComeFromTheFluxItself() {
+        val sa = LiveFeedConnector.serverSourceId(a)
+        val sb = LiveFeedConnector.serverSourceId(b)
+        val log = FeedLog(File(dir.root, "journal.jsonl")) { 5L }
+        val db = FeedDb.open(File(dir.root, "flux.jsonl")) { 5L }!!
+        for (backend in listOf<FeedBackend>(log, db)) {
+            backend.add(listOf(item(1, "direct:ED2K", sa), item(2, "direct:ED2K", sa, sb), item(3, "direct:KAD", "direct:ED2K")))
+            assertEquals(mapOf(sa to 2, sb to 1), backend.countUnder(LiveFeedConnector.serverSourceId("")))
+            assertEquals(2, backend.unreadBySource()[sa])
+        }
+        // after a restart the live feed knows no server: the Flux still offers them, by name
+        val live = LiveFeed()
+        val sources = LiveFeedConnector(live, { setOf("ED2K") }, { emptyMap() }, { emptySet() }, { if (it == a) "Serveur A" else null }) {
+            db.countUnder(LiveFeedConnector.serverSourceId(""))
+        }.sources().filter { it.parent != null }
+        assertEquals(listOf(sa to 2, sb to 1), sources.map { it.id to it.itemCount })
+        assertTrue(sources.first().name.contains("Serveur A"))
+    }
+
+    @Test fun rs148MaskingTheOriginCountsTheSameForReadAllAndTheListInBothStores() {
+        val sa = LiveFeedConnector.serverSourceId(a)
+        val log = FeedLog(File(dir.root, "journal.jsonl")) { 5L }
+        val db = FeedDb.open(File(dir.root, "flux.jsonl")) { 5L }!!
+        val muted = setOf("direct:ED2K")
+        for (backend in listOf<FeedBackend>(log, db)) {
+            backend.add(listOf(item(1, "direct:ED2K", sa), item(2, "direct:ED2K", sa, "rss:x")))
+            for (bySource in listOf(false, true)) {
+                assertEquals(listOf("fichier 2"), backend.rows(FeedFilter(), FeedSort.DATE, muted, bySource).items().map { it.title }.toList())
+            }
+            backend.markAllRead(FeedFilter(), 0, muted)
+            // the masked item stays unread, the other is read
+            assertEquals(listOf(false, true), backend.all().sortedBy { it.title }.map { it.read })
+        }
+    }
+
+    @Test fun rs148TheStoredCountsAreReadAgainAtMostOnceAMinute() {
+        val store = FeedStore(File(dir.root, "flux.jsonl")) { 5L }
+        val sa = LiveFeedConnector.serverSourceId(a)
+        store.add(listOf(item(1, "direct:ED2K", sa)))
+        assertEquals(mapOf(sa to 1), store.serverCounts(now = 1_000))
+        store.add(listOf(item(2, "direct:ED2K", sa)))
+        assertEquals(mapOf(sa to 1), store.serverCounts(now = 1_000 + FeedStore.SERVERS_MS - 1))
+        assertEquals(mapOf(sa to 2), store.serverCounts(now = 1_000 + FeedStore.SERVERS_MS))
+    }
 }

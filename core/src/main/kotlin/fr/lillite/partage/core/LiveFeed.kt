@@ -120,8 +120,8 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
         for (hit in hits) {
             if (refused(hit)) continue
             val key = hit.id?.key ?: hit.link
-            // RS-147: a file seen again by another server says so (the Flux adds that server to it)
-            if (via.note(key, hit.via, at) && key in keys) changed = true
+            // RS-147: a file seen again by another server says so (the Flux adds that server to it at its next reading)
+            via.note(key, hit.via, at)
             if (!keys.add(key)) {
                 // RS-79: a file shown by its name alone is completed in place when its file list comes.
                 if (upgrade(key, hit)) changed = true
@@ -160,6 +160,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
     fun remove(key: String): Boolean = synchronized(this) {
         if (!keys.remove(key)) return false
         nameOnly -= key
+        via.forget(key)
         order.removeAll { (it.hit.id?.key ?: it.hit.link) == key }
         _items.value = order.toList()
         true

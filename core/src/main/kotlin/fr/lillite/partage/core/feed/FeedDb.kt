@@ -171,6 +171,17 @@ internal class FeedDb private constructor(
         return out
     }
 
+    @Synchronized override fun countUnder(prefix: String): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        // a range of the index seen_source, not a LIKE: the prefix ends before its last character + 1
+        db.prepare("SELECT source, count(*) FROM seen WHERE source >= ? AND source < ? GROUP BY source").use { s ->
+            s.bindText(1, prefix)
+            s.bindText(2, prefix.dropLast(1) + (prefix.last() + 1))
+            while (s.step()) out[s.getText(0)] = s.getLong(1).toInt()
+        }
+        return out
+    }
+
     @Synchronized override fun unread(muted: Set<String>): Int {
         val where = Where(FeedFilter()).apply {
             and("read = 0")
