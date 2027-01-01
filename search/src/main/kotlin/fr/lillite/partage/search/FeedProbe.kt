@@ -1,6 +1,7 @@
 package fr.lillite.partage.search
 
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.replaceClosed
 
 /**
  * FX-13: what kind of feed an address gives, read from its first bytes: plain RSS or Atom, a
@@ -25,7 +26,7 @@ object FeedProbe {
             Regex("(?i)xmlns:torznab=|<torznab:attr").containsMatchIn(head) -> Kind.TORZNAB
             Regex("(?i)xmlns:newznab=|<newznab:attr|application/x-nzb").containsMatchIn(head) -> Kind.NEWZNAB
             Regex("(?i)<rss[\\s>]|<rdf:RDF").containsMatchIn(head) -> Kind.RSS
-            Regex("(?i)<feed[^>]*xmlns=\"http://www\\.w3\\.org/2005/Atom\"").containsMatchIn(head) -> Kind.ATOM
+            Regex("(?i)<feed[^<>]*xmlns=\"http://www\\.w3\\.org/2005/Atom\"").containsMatchIn(head) -> Kind.ATOM
             else -> Kind.NOT_A_FEED
         }
     }
@@ -33,10 +34,23 @@ object FeedProbe {
     /** The feed's own title (channel or Atom feed), for the name proposed by default. */
     fun title(xml: String): String? {
         val head = xml.take(64_000)
-        val channel = Regex("(?is)<(channel|feed)\\b[^>]*>(.*?)<(item|entry)\\b").find(head)?.groupValues?.get(2) ?: head
-        return Regex("(?is)<title[^>]*>(.*?)</title>").find(channel)?.groupValues?.get(1)
-            ?.replace(Regex("(?s)<!\\[CDATA\\[(.*?)]]>"), "$1")?.replace(Regex("<[^>]+>"), "")
+        val channel = between(head, CHANNEL, ITEM) ?: head
+        return between(channel, TITLE, TITLE_END)
+            ?.let { CDATA.replaceClosed(it, '>', "$1") }?.let { TAG.replaceClosed(it, '>', "") }
             ?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")?.replace("&quot;", "\"")?.replace("&#39;", "'")
             ?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
     }
+
+    /** What stands between the first [open] and the [close] that follows it. */
+    private fun between(text: String, open: Regex, close: Regex): String? {
+        val start = open.find(text)?.range?.last?.plus(1) ?: return null
+        return close.find(text, start)?.let { text.substring(start, it.range.first) }
+    }
+
+    private val CHANNEL = Regex("(?i)<(?:channel|feed)\\b[^<>]*>")
+    private val ITEM = Regex("(?i)<(?:item|entry)\\b")
+    private val TITLE = Regex("(?i)<title[^<>]*>")
+    private val TITLE_END = Regex("(?i)</title>")
+    private val CDATA = Regex("(?s)<!\\[CDATA\\[(.*?)]]>")
+    private val TAG = Regex("<[^>]+>")
 }

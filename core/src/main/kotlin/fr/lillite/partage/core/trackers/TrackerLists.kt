@@ -1,11 +1,14 @@
 package fr.lillite.partage.core.trackers
 
+import fr.lillite.partage.core.replaceClosed
+
 /** Reads the files of [TrackerSources]: plain lists, aria2 lists, blacklists and HTML pages. */
 object TrackerLists {
     /** Largest list accepted (the biggest real one, adysec « all », is about 110 KB). */
     const val MAX_BYTES = 1 shl 20
 
     private val ADDRESS = Regex("""(?i)\b(?:udp|https?|wss?)://[^\s"'<>`,;]+""")
+    private val TAG = Regex("<[^>]+>")
 
     /** Addresses of a plain or aria2 (comma separated) list. Comments and junk lines are skipped. */
     fun parseLines(text: String): List<String> = text
@@ -18,9 +21,9 @@ object TrackerLists {
 
     /** Addresses found anywhere in an HTML page (entities decoded first). */
     fun parseHtml(html: String): List<String> {
-        val text = html
+        val plain = html
             .replace("&amp;", "&").replace("&#58;", ":").replace("&#47;", "/").replace("&colon;", ":").replace("&sol;", "/")
-            .replace(Regex("<[^>]+>"), " ")
+        val text = TAG.replaceClosed(plain, '>', " ")
         val decoded = html.replace("&amp;", "&").replace("&#58;", ":").replace("&#47;", "/")
         // Text first (in reading order), then addresses only found in attributes (links).
         return (ADDRESS.findAll(text) + ADDRESS.findAll(decoded)).map { it.value.trimEnd('.', ')', ']', '}') }.distinct().toList()
