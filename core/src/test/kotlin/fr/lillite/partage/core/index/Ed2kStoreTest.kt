@@ -28,6 +28,19 @@ class Ed2kStoreTest {
         assertEquals(1, Ed2kStore.open(f) { 1000 }!!.count)
     }
 
+    @Test fun rs143MarkedFilesGoFirstWhenTheIndexIsFull() {
+        val f = Files.createTempDirectory("rs143p").resolve("i.db").toFile()
+        var cap = 100
+        val s = Ed2kStore.open(f) { cap }!!
+        s.put((1..20).map { Ed2kStoredFile(md4(it), "Fichier $it marque.avi".takeIf { _ -> it == 20 } ?: "Fichier $it.avi", 10, 50, 0, seen = 100L + it, origins = Ed2kStore.Origin.KAD) })
+        assertEquals(1, s.markPrivate(listOf("marque")))
+        cap = 19
+        // the next write prunes: the marked file (with the most sources) goes before the others
+        s.put(listOf(Ed2kStoredFile(md4(21), "Nouveau.avi", 10, 50, 0, seen = 200, origins = Ed2kStore.Origin.KAD)))
+        assertTrue(s.search(listOf("marque"), 10).isEmpty())
+        s.close()
+    }
+
     @Test fun rs137NormalisedNames() {
         assertEquals("le fabuleux destin d amelie poulain avi", Ed2kStore.normOf("Le Fabuleux Destin d'Amélie\tPoulain.avi"))
     }

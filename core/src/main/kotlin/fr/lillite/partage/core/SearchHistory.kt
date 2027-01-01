@@ -31,6 +31,13 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
 
     @Volatile var enabled: Boolean = true
 
+    /**
+     * RS-143: told the searches about to leave the history (taken out, cleared, or pushed out by
+     * newer ones), before they are gone from memory and from the file: what depends on them is
+     * settled first, and a stop in between leaves them in the history.
+     */
+    @Volatile var onForget: ((List<PastSearch>) -> Unit)? = null
+
     fun add(s: PastSearch) {
         if (!enabled || s.text.isBlank()) return
         val clean = s.copy(text = s.text.trim().replace(Regex("[\\t\\r\\n]+"), " ").take(500))
@@ -49,7 +56,10 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
     }
 
     private fun change(f: (List<PastSearch>) -> List<PastSearch>) = synchronized(this) {
-        _items.value = f(_items.value)
+        val next = f(_items.value)
+        val kept = next.mapTo(HashSet()) { it.key }
+        _items.value.filter { it.key !in kept }.takeIf { it.isNotEmpty() }?.let { gone -> runCatching { onForget?.invoke(gone) } }
+        _items.value = next
         save()
     }
 

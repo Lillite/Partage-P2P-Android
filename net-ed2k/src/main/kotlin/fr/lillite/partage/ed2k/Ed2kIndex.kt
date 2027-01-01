@@ -68,6 +68,17 @@ class Ed2kIndex(
     private val pendingCount = java.util.concurrent.atomic.AtomicInteger()
 
     /**
+     * RS-143: the base even while the index is off, where files must be marked never to leave the
+     * phone: they would leave once it is turned on again. Null in memory (nothing then stays on disk
+     * once the app stops: see [dropBase]).
+     */
+    internal val markStore: Ed2kStore? get() {
+        ensureLoaded()
+        flush()
+        return store
+    }
+
+    /**
      * RS-143: the base on disk with every queued file written, for what leaves the phone (the export,
      * the exchange with members); null when the index is off or in memory.
      */
@@ -384,6 +395,16 @@ private object IndexDisk {
 }
 
 /**
+ * RS-143: with no base open (the index in memory), a base left on disk from before holds files that
+ * could not be marked: it goes (its files are seen again by the harvest), so that it never comes back
+ * unmarked. Only its own files, one by one.
+ */
+internal fun Ed2kIndex.dropBase() {
+    if (markStore != null) return
+    for (suffix in listOf("", "-wal", "-shm", "-journal")) File(dbFile.path + suffix).takeIf { it.isFile }?.delete()
+}
+
+/**
  * RS-143: the words that tell what the user looks for: those the harvest takes from the user's
  * answers (the fixed ones every list uses say nothing of them) and those of [alsoPersonal] (the
  * works searched). A file named with one of them never leaves the phone.
@@ -394,7 +415,12 @@ internal fun personalWords(index: Ed2kIndex, alsoPersonal: Collection<String>): 
     ((index.frequentWords(Int.MAX_VALUE) - HarvestWords.FIXED.toSet()) + wordsOf(alsoPersonal)).toSet()
 
 /** RS-143: the words of [names] that could have been asked by the harvest (lowered, accent-free). */
-internal fun wordsOf(names: Collection<String>): Set<String> = names.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord).toSet()
+internal fun wordsOf(names: Collection<String>): Set<String> {
+    // the harvest's own rule (3 bytes, accents kept, then made accent-free), and the index's (3 letters once accent-free)
+    val asked = HarvestText.wordsOf(names.toList(), Int.MAX_VALUE).flatMap { Ed2kStore.normOf(it).split(' ') }
+    val named = names.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)
+    return (asked + named).filter { it.isNotBlank() }.toSet()
+}
 
 private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
 

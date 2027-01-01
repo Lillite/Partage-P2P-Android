@@ -88,6 +88,17 @@ class HarvestWords(
         if (tally.size > MAX_TALLY) tally.remove(tally.keys.first())
     }
 
+    /**
+     * RS-143: [words] (accent-free) leave the list and what is known of them: the works they came from
+     * are no longer searched, and nothing of them is kept.
+     */
+    @Synchronized
+    fun forget(words: Set<String>) {
+        val gone = { w: String -> w in words || fr.lillite.partage.core.index.Ed2kStore.normOf(w) in words }
+        queue.removeAll(gone)
+        tally.keys.removeAll(gone)
+    }
+
     /** Words left in this turn of the list. */
     @get:Synchronized val waiting: Int get() = queue.size
 

@@ -701,7 +701,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      * RS-143, part 2: the public part of the eMule index between members of the directory, the same
      * files as the export (never what the user's searches or works searched name).
      */
-    val ed2kShared by lazy { fr.lillite.partage.ed2k.Ed2kIndexShared(ed2k.localIndex, ::ed2kHarvestNames) }
+    val ed2kShared by lazy {
+        fr.lillite.partage.ed2k.Ed2kIndexShared(ed2k.localIndex, ::ed2kPrivateNames, onForget = ed2k.harvest.words::forget, scope = scope)
+    }
+
+    /**
+     * RS-143: the works searched, as long as the history holds them, even turned off (it then records
+     * nothing more, but keeps them): files named with their words never leave the phone.
+     */
+    fun ed2kPrivateNames(): List<String> =
+        searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
 
     /** RS-143, part 2: the pull the user starts from a member's card (one at a time; it goes on when the card closes). */
     val ed2kPulls by lazy {
@@ -3319,18 +3328,14 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff
         scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
-        // RS-143: works leaving the history (one taken out, all cleared, the history turned off): their files
-        // in the eMule index are marked never to leave the phone before the words are gone; none is kept
-        scope.launch(Dispatchers.IO) {
-            // read from the setting itself: the history's own switch may change after this runs
-            val works = { items: List<fr.lillite.partage.core.PastSearch>, off: Boolean ->
-                if (off) emptySet() else items.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }.toSet()
-            }
-            var before = works(searchHistory.items.value, prefs.settings.value.searchHistoryOff)
-            kotlinx.coroutines.flow.combine(searchHistory.items, prefs.settings) { items, s -> works(items, s.searchHistoryOff) }.collect { now ->
-                val gone = before - now
-                before = now
-                if (gone.isNotEmpty()) runCatching { ed2kShared.forgetWorks(gone) }
+        // RS-143: works leaving the history: their files in the eMule index are marked never to leave the
+        // phone before the words are gone (none is kept); this runs where the history changes (off the main thread)
+        searchHistory.onForget = { gone ->
+            val works = gone.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+            // the history still changes (the user asked for it); the reason alone is written, never a word
+            if (works.isNotEmpty()) {
+                runCatching { ed2kShared.forgetWorks(works) }
+                    .onFailure { Journal.w("Index eMule", "Fichiers d'une œuvre oubliée non marqués : ${it.javaClass.simpleName}") }
             }
         }
     }

@@ -2157,7 +2157,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
                 val packed = if (gz) java.util.zip.GZIPOutputStream(raw, EXPORT_BUFFER) else null
                 val w = (packed ?: raw).bufferedWriter(Charsets.UTF_8)
-                val personal = engines.ed2kHarvestNames()
+                val personal = engines.ed2kPrivateNames()
                 engines.ed2k.localIndex.exportPublic(w, java.time.LocalDate.now().toString(), personal, progress).also {
                     // closes the deflater (its native memory) and writes the end of the gzip
                     w.close()

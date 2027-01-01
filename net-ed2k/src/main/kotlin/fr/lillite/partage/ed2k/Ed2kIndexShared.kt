@@ -23,6 +23,11 @@ class Ed2kIndexShared(
     private val index: Ed2kIndex,
     /** The names the harvest takes from the user (the works searched), as for the export. */
     private val alsoPersonal: () -> Collection<String> = { emptyList() },
+    /** Told the words of works forgotten, before their files are marked (the harvest drops them). */
+    private val onForget: (Set<String>) -> Unit = {},
+    /** Where the files found by searches still running are marked again, a little later; none: not again. */
+    private val scope: CoroutineScope? = null,
+    private val againMs: Long = AGAIN_MS,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** The personal words, when they were read and after how many answers of the user. */
@@ -54,16 +59,35 @@ class Ed2kIndexShared(
     }
 
     /**
-     * The works searched [names] are about to be forgotten (taken out of the history, or the
-     * history cleared or turned off): the files named with their words are marked never to leave
-     * the phone, since nothing will tell them apart afterwards. Only the mark is kept, never a word.
+     * The works searched [names] are about to be forgotten (taken out of the history, cleared, or
+     * pushed out by newer ones), while the history still holds them: the files named with their words
+     * are marked never to leave the phone, since nothing will tell them apart afterwards. Only the
+     * mark is kept, never a word. Called before the history changes: a stop in between leaves the
+     * works in it, and they are forgotten again next time. The count marked.
      */
     fun forgetWorks(names: Collection<String>): Int {
-        val words = wordsOf(names) - HarvestWords.FIXED.toSet()
+        val words = wordsOf(names)
         if (words.isEmpty()) return 0
-        val st = index.publicStore ?: return 0
+        runCatching { onForget(words) }
+        val marked = mark(words)
+        // searches asked before may still bring files named with these words: marked again once they are over
+        scope?.launch {
+            delay(againMs)
+            runCatching { mark(words) }
+        }
         personal = null
-        return runCatching { st.markPrivate(words) }.getOrDefault(0)
+        counted = null
+        return marked
+    }
+
+    private fun mark(words: Set<String>): Int {
+        val st = index.markStore
+        if (st == null) {
+            // no base to mark (the index in memory): one left on disk from before must not come back unmarked
+            index.dropBase()
+            return 0
+        }
+        return st.markPrivate(words)
     }
 
     /** Keeps what a member sent (already checked), marked as received; the count of files new here. */
@@ -86,6 +110,7 @@ class Ed2kIndexShared(
 
     private companion object {
         const val PERSONAL_MS = 5 * 60_000L
+        const val AGAIN_MS = 3 * 60_000L
         const val COUNT_MS = 3600_000L
 
         /** Sources and complete sources a received file counts at most (weight 70 at most when the index is full). */

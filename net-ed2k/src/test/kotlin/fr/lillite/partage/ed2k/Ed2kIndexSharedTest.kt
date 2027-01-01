@@ -142,10 +142,61 @@ class Ed2kIndexSharedTest {
         val out = java.io.StringWriter()
         assertEquals(1, idx.exportPublic(out, "2027-01-01"))
         assertFalse(md4(1) in out.toString())
-        // nothing of it in the figures: no count for the mark
-        assertEquals(setOf(Ed2kStore.Origin.USER, Ed2kStore.Origin.KAD, Ed2kStore.Origin.SERVER, Ed2kStore.Origin.PUBLISHED, Ed2kStore.Origin.EXCHANGE), idx.stats()!!.byOrigin.keys)
-        // the fixed words of every list (« avi ») mark nothing
-        assertEquals(0, shared.forgetWorks(listOf("avi")))
+    }
+
+    @Test fun rs143AMarkShowsNowhereInTheFigures() {
+        val idx = index()
+        val shared = Ed2kIndexShared(idx)
+        idx.harvested(hit("Asterix Mission Cleopatre.avi", md4(1)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Sans rapport.mkv", md4(2)), Ed2kStore.Origin.SERVER)
+        val before = idx.stats()!!
+        assertEquals(1, shared.forgetWorks(listOf("Astérix")))
+        val after = idx.stats()!!
+        assertEquals(before.byOrigin, after.byOrigin)
+        assertEquals(before.files, after.files)
+    }
+
+    @Test fun rs143AShortWordsAndSignsAreMarkedToo() {
+        val idx = index()
+        val shared = Ed2kIndexShared(idx)
+        // « Ça » (2 letters once accent-free, 3 bytes for the harvest), a word with a LIKE sign, a file two words name
+        idx.harvested(hit("Ca va.mkv", md4(1)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Remise.pdf", md4(3)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Dune Arrakis.mkv", md4(4)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Autre chose.mkv", md4(5)), Ed2kStore.Origin.SERVER)
+        assertEquals(1, shared.forgetWorks(listOf("Ça")))
+        // one file, two words: counted once
+        assertEquals(1, shared.forgetWorks(listOf("Dune Arrakis")))
+        assertEquals(setOf(md4(3), md4(5)), pullAll(shared).map { it.md4 }.toSet())
+    }
+
+    @Test fun rs143AForgottenWordsLeaveTheHarvestAndFilesFoundLaterAreMarkedAgain() = runBlocking {
+        val idx = index()
+        var told: Set<String> = emptySet()
+        val shared = Ed2kIndexShared(idx, onForget = { told = it }, scope = this, againMs = 50)
+        shared.forgetWorks(listOf("Astérix"))
+        assertEquals(setOf("asterix"), told)
+        val words = HarvestWords()
+        words.names = { listOf("Astérix et Obélix") }
+        words.next()
+        words.told("astérix", 3)
+        words.forget(told)
+        assertNull(words.yieldOf("astérix"))
+        // a search asked before brings a file now: marked on the second pass
+        idx.harvested(hit("Asterix le Gaulois.avi", md4(7)), Ed2kStore.Origin.KAD)
+        delay(500)
+        assertEquals(emptyList<String>(), pullAll(shared).map { it.md4 })
+    }
+
+    @Test fun rs143AnIndexInMemoryDropsTheBaseLeftOnDisk() {
+        val dir = Files.createTempDirectory("rs143m").toFile()
+        val disk = Ed2kIndex(File(dir, "index-emule.tsv"))
+        disk.harvested(hit("Asterix.avi", md4(1)), Ed2kStore.Origin.SERVER)
+        disk.flush()
+        assertTrue(disk.dbFile.isFile)
+        val mem = Ed2kIndex(File(dir, "index-emule.tsv"), inMemory = true)
+        Ed2kIndexShared(mem).forgetWorks(listOf("Astérix"))
+        assertFalse(disk.dbFile.isFile)
     }
 
     @Test fun rs143NothingIsAskedWhenNothingCouldBeKept() = runBlocking {
