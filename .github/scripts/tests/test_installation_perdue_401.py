@@ -12,14 +12,13 @@ import unittest
 
 ICI = pathlib.Path(__file__).resolve().parent
 SCRIPT = ICI.parent / "tests-emulateur.sh"
-DEBUT = "if [ \"$bloque\" -eq 1 ] && grep -qs '^installation perdue par adb' emulateur/etape.txt; then"
+DEBUT = "# début #401\n"
+FIN = "# fin #401\n"
 
 
 def bloc():
     s = SCRIPT.read_text(encoding="utf-8")
-    i = s.index(DEBUT)
-    j = s.index("\nfi\n", i) + len("\nfi\n")
-    return s[i:j]
+    return s[s.index(DEBUT):s.index(FIN)]
 
 
 class InstallationPerdue(unittest.TestCase):
@@ -28,11 +27,15 @@ class InstallationPerdue(unittest.TestCase):
         self.addCleanup(d.cleanup)
         racine = pathlib.Path(d.name)
         (racine / "emulateur").mkdir()
+        resultats = racine / "app/build/outputs/androidTest-results/connected"
+        resultats.mkdir(parents=True)
+        (resultats / "TEST-premiere.xml").write_text("<testsuite/>")
         (racine / "bin").mkdir()
         (racine / ".github" / "scripts").mkdir(parents=True)
         if etape is not None:
             (racine / "emulateur" / "etape.txt").write_text(etape + "\n", encoding="utf-8")
-        for nom, corps in (("bin/adb", 'echo "adb $*" >> "$RACINE/appels"\n'),
+        # « adb logcat » part en arrière-plan : il n'est pas noté, pour que l'ordre des appels reste sûr.
+        for nom, corps in (("bin/adb", '[ "$1" = logcat ] && exit 0\necho "adb $*" >> "$RACINE/appels"\n'),
                            ("bin/sleep", ""),
                            (".github/scripts/attendre-android.sh", 'echo "attendre" >> "$RACINE/appels"\n')):
             f = racine / nom
@@ -41,14 +44,16 @@ class InstallationPerdue(unittest.TestCase):
         script = f"""set -uo pipefail
 bloque={bloque_avant}
 status=1
+relance_401=0
 logcat=999999
 lancer_tests() {{ echo "lancer_tests" >> "$RACINE/appels"; {"bloque=1; status=1" if seconde_bloque else "status=0"}; }}
 {bloc()}
-echo "bloque=$bloque status=$status"
+echo "bloque=$bloque status=$status relance_401=$relance_401"
 """
         r = subprocess.run(["bash", "-c", script], cwd=racine, capture_output=True, text=True,
                            env=dict(os.environ, RACINE=str(racine), PATH=f"{racine / 'bin'}:{os.environ['PATH']}"))
         appels = (racine / "appels").read_text().splitlines() if (racine / "appels").exists() else []
+        self.resultats_gardes = resultats.exists()
         return r, appels, sorted(p.name for p in (racine / "emulateur").iterdir())
 
     def test_installation_perdue_relance_adb_puis_la_serie(self):
@@ -61,6 +66,8 @@ echo "bloque=$bloque status=$status"
         self.assertEqual(appels.count("lancer_tests"), 1)
         self.assertIn("::warning::Installation des APK perdue par adb", r.stdout)
         self.assertIn("etape-premiere-serie.txt", fichiers)
+        self.assertFalse(self.resultats_gardes)  # les rapports de la première série ne comptent pas
+        self.assertIn("relance_401=1", r.stdout)
 
     def test_seconde_serie_bloquee_reste_un_echec(self):
         r, _, _ = self.lancer("installation perdue par adb : …", seconde_bloque=True)
@@ -81,6 +88,13 @@ echo "bloque=$bloque status=$status"
         s = SCRIPT.read_text(encoding="utf-8")
         self.assertRegex(s, re.escape("lancer_tests\n# #401"))
         self.assertLess(s.index(DEBUT), s.index("systeme_tombe() {"))
+
+    def test_pas_de_troisieme_serie_apres_la_relance(self):
+        s = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('if systeme_tombe && [ "$relance_401" -eq 1 ]; then', s)
+        suite = s[s.index('if systeme_tombe && [ "$relance_401" -eq 1 ]; then'):s.index("elif systeme_tombe; then")]
+        self.assertNotIn("lancer_tests", suite)
+        self.assertIn("status=1", suite)
 
 
 if __name__ == "__main__":

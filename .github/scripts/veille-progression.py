@@ -123,11 +123,15 @@ def arreter(proc, delai_kill):
         proc.wait()
 
 
-def avant_arret(commande, duree_max):
-    """Diagnostic de la série bloquée, pendant qu'elle vit encore ; jamais d'exception."""
+def avant_arret(commande, duree_max, motif="sans-progres"):
+    """Diagnostic de la série bloquée, pendant qu'elle vit encore ; jamais d'exception.
+
+    VEILLE_MOTIF dit au diagnostic pourquoi la série est arrêtée : « sans-progres », « duree » ou
+    « copie » (etape-bloquee.py ne conclut à une installation perdue que sur « sans-progres »)."""
     print("::group::Où la série attendait (relevé avant l'arrêt)", flush=True)
     try:
-        subprocess.run(shlex.split(commande), timeout=duree_max, check=False)
+        subprocess.run(shlex.split(commande), timeout=duree_max, check=False,
+                       env=dict(os.environ, VEILLE_MOTIF=motif))
     except subprocess.TimeoutExpired:
         print(f"::warning::Le relevé avant l'arrêt a dépassé {minutes(duree_max)} : il a été arrêté.", flush=True)
     except OSError as e:
@@ -177,6 +181,7 @@ def principal(argv=None):
     lecteur = threading.Thread(target=recopier, args=(proc.stdout, a.sortie, progres, erreurs), daemon=True)
     lecteur.start()
     raison = None
+    motif = "sans-progres"
     while proc.poll() is None:
         time.sleep(a.intervalle)
         if proc.poll() is not None:  # finie pendant l'attente : rien à arrêter
@@ -185,12 +190,15 @@ def principal(argv=None):
             progres.vu("journal : " + ligne[-160:])
         silence, dernier = progres.depuis()
         if silence >= a.sans_progres:
+            motif = "sans-progres"
             raison = (f"Les tests sur l'émulateur n'avancent plus depuis {minutes(a.sans_progres)} : aucun test "
                       f"n'a démarré ni fini, et Gradle n'a rien écrit. Dernier signe de vie : {dernier}")
         elif time.monotonic() - debut >= a.total:
+            motif = "duree"
             raison = (f"Les tests sur l'émulateur durent depuis plus de {minutes(a.total)}, la limite de la série "
                       f"(une série normale dure 11 à 20 min). Ils avançaient encore : {dernier}")
         if erreurs:
+            motif = "copie"
             raison = f"La veille ne peut plus recopier la sortie des tests ({erreurs[0]}) : la série est arrêtée."
         if raison:
             break
@@ -212,7 +220,7 @@ def principal(argv=None):
         return proc.returncode
     print(f"::error::{raison}", flush=True)
     if a.avant_arret:
-        avant_arret(a.avant_arret, a.avant_arret_max)
+        avant_arret(a.avant_arret, a.avant_arret_max, motif)
     arreter(proc, a.delai_kill)
     lecteur.join(timeout=10)
     return BLOQUE

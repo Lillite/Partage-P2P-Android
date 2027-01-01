@@ -32,7 +32,9 @@ diagnostic_systeme() {
 # 40 minutes pour toute la série, seconde tentative comprise, reste comme garde-fou de la durée du
 # job (veille-progression.py). Dans les deux cas, on montre ce qui bloque (écran affiché, activité au
 # premier plan, fils de l'appli, journal) puis on échoue : un blocage est un vrai problème, jamais
-# relancé en silence, et il fait échouer le job même si une seconde tentative réussit.
+# relancé en silence, et il fait échouer le job même si une seconde tentative réussit. Seule
+# exception (#401, plus bas) : une installation des APK perdue par adb avant tout test, où l'appli
+# n'a jamais tourné, est relancée une fois, avec un avertissement.
 diagnostic_blocage() {
   echo "::group::Diagnostic du blocage des tests"
   adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' || true
@@ -110,11 +112,13 @@ lancer_tests
 # n'installe plus rien ; vu deux fois sur Android 9). L'appli n'a jamais tourné : on relance le
 # serveur adb et la série, une fois. Si la seconde série passe, c'est un avertissement, pas un
 # échec ; si elle bloque encore, le job échoue comme avant. Le diagnostic reste dans le journal.
+relance_401=0
+# début #401
 if [ "$bloque" -eq 1 ] && grep -qs '^installation perdue par adb' emulateur/etape.txt; then
   echo "::warning::Installation des APK perdue par adb avant le premier test (#401) : l'appli n'a pas tourné. Relance d'adb et seconde série."
   adb kill-server >/dev/null 2>&1 || true
   adb start-server >/dev/null 2>&1 || true
-  adb wait-for-device
+  timeout 120 adb wait-for-device || { echo "::error::L'émulateur ne revient pas après la relance d'adb."; exit 1; }
   .github/scripts/attendre-android.sh || exit 1
   rm -rf app/build/outputs/androidTest-results/connected
   sleep 2  # adb kill-server a coupé « adb logcat » : le laisser finir avant de le vérifier
@@ -125,15 +129,22 @@ if [ "$bloque" -eq 1 ] && grep -qs '^installation perdue par adb' emulateur/etap
   adb shell log -t PartageCI "Seconde série après une installation perdue par adb" >/dev/null 2>&1 || true
   mv emulateur/etape.txt emulateur/etape-premiere-serie.txt
   bloque=0
+  relance_401=1
   lancer_tests
 fi
+# fin #401
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
 # revienne, et on relance les tests une fois.
 systeme_tombe() { grep -rqs 'System has crashed' emulateur/tests.txt app/build/outputs/androidTest-results; }
 # Gradle peut annoncer un succès alors que le système est tombé en route (tests manquants) :
 # on regarde les résultats eux-mêmes, quel que soit le code de sortie.
-if systeme_tombe; then
+# Une seule relance par job : après celle de #401, un système tombé est un échec direct.
+if systeme_tombe && [ "$relance_401" -eq 1 ]; then
+  diagnostic_systeme
+  echo "::error::Le système de l'émulateur a planté pendant la série relancée après l'installation perdue : tests incomplets."
+  status=1
+elif systeme_tombe; then
   echo "::warning::Le système de l'émulateur a planté pendant les tests : diagnostic puis seconde tentative."
   diagnostic_systeme
   .github/scripts/attendre-android.sh || exit 1

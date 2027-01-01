@@ -6,6 +6,7 @@ import io
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 
 ICI = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("etape_bloquee", ICI / "etape-bloquee.py")
@@ -74,13 +75,33 @@ class Etape(unittest.TestCase):
         self.assertIn("il manque l'appli", etape)
 
     def test_installation_en_cours_sur_l_emulateur_n_est_pas_perdue(self):
-        for ligne in (" 4100 07:50 pm pm install -t -S 12345", " 4101 07:50 dex2oat /system/bin/dex2oat --dex-file=base.apk"):
+        for ligne in (" 4100 07:50 cmd cmd package install -t --user 0 -S 12345",  # Android 7 à 9
+                      " 4102 07:50 abb abb",  # Android 10 et plus
+                      " 4103 07:50 pm pm install -t -S 12345",
+                      " 4101 07:50 dex2oat /system/bin/dex2oat --dex-file=base.apk"):
             with self.subTest(ligne=ligne):
                 texte, etape = self.executer_etape(
                     {"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": "PID ETIME NAME ARGS\n" + ligne + "\n"},
                     self.HOTE_INSTALL)
                 self.assertTrue(etape.startswith("installation : il manque"), etape)
                 self.assertNotIn("perdue", texte)
+
+    def test_test_deja_demarre_pas_de_perte_annoncee(self):
+        ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "logcat.txt").write_text("12-31 08:40:00.000 1 1 I TestRunner: started: a(b.C)\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                eb.principal(d, lister=lambda: list(self.HOTE_INSTALL),
+                             lancer=faux_lancer({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps}))
+            etape = pathlib.Path(d, "etape.txt").read_text(encoding="utf-8")
+        self.assertNotIn("perdue", etape)
+
+    def test_arret_pour_duree_maximale_pas_de_perte_annoncee(self):
+        ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"
+        with unittest.mock.patch.dict(os.environ, {"VEILLE_MOTIF": "duree"}):
+            _, etape = self.executer_etape({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps},
+                                           self.HOTE_INSTALL)
+        self.assertNotIn("perdue", etape)
 
     def test_sans_adb_install_sur_la_machine_pas_de_perte_annoncee(self):
         ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"

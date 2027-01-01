@@ -87,7 +87,9 @@ def installes(liste_pm):
 
 
 # Installation côté émulateur : commande pm ou install de la machine distante, ou compilation dex2oat.
-MOTIF_INSTALLATION_APPAREIL = re.compile(r"\bpm\b|\binstall\b|install-create|install-write|dex2oat|app_process")
+# Android 7 à 9 : « cmd package install » ; Android 10 et plus : « abb » ; plus anciens : « pm install ».
+MOTIF_INSTALLATION_APPAREIL = re.compile(r"\bcmd\s+package\b|\babb\b|\bpm\b|\binstall\b|install-create|"
+                                         r"install-write|dex2oat|app_process")
 
 
 def conclusion(etat, appli_lancee, test_demarre=False, adb_repond=True, ps_lu=True, adb_sans_suite=False):
@@ -104,7 +106,7 @@ def conclusion(etat, appli_lancee, test_demarre=False, adb_repond=True, ps_lu=Tr
     if etat is None:
         return "installation : le gestionnaire de paquets ne répond pas (adb, lui, répond)"
     manquants = [texte for nom, texte in PAQUETS if not etat.get(nom)]
-    if manquants and adb_sans_suite:
+    if manquants and adb_sans_suite and not test_demarre and not appli_lancee:
         return ("installation perdue par adb : la machine attend encore « adb install », mais "
                 "l'émulateur n'installe plus rien ; il manque " + ", ".join(manquants))
     if manquants:
@@ -174,9 +176,17 @@ def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer, horloge=
     lancee = any(re.search(r"(^|\s)fr\.lillite\.partage(\s|$)", l) for l in utiles)
     demarre = test_demarre(os.path.join(dossier, "logcat.txt"))
     install_hote = any(re.search(r"(^|/)adb\s.*\binstall(-multiple)?\s", ligne) for _, _, ligne in procs)
-    # installd est un service toujours présent : il ne compte pas (« \binstall\b » ne le prend pas).
-    install_appareil = any(MOTIF_INSTALLATION_APPAREIL.search(l) for l in utiles)
-    sans_suite = install_hote and ps_lu and not install_appareil
+    # Toutes les lignes de ps, pas seulement « utiles » : « cmd package install » (Android 9) et « abb »
+    # n'y sont pas. installd est un service toujours présent : il ne compte pas (« \binstall\b » ne
+    # le prend pas).
+    en_installation = [l for l in ps.splitlines()[1:] if MOTIF_INSTALLATION_APPAREIL.search(l)]
+    print("Commandes d'installation en cours sur l'émulateur :" + ("" if en_installation else " aucune"))
+    for l in en_installation[:20]:
+        print("  " + l.strip())
+    install_appareil = bool(en_installation)
+    # Seulement pour une série arrêtée faute de progrès (pas pour la durée maximale de la série).
+    sans_suite = (install_hote and ps_lu and not install_appareil
+                  and os.environ.get("VEILLE_MOTIF", "sans-progres") == "sans-progres")
     etape = conclusion(etat, lancee, demarre, adb_repond, ps_lu, sans_suite)
     print("Étape bloquée : " + etape)
     # Pour tests-emulateur.sh : la même conclusion, lisible par un script.
