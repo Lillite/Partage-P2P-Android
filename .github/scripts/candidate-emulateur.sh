@@ -4,7 +4,7 @@
 #   candidate-emulateur.sh essais  : première installation, autorisations refusées, réseau coupé 20 fois,
 #                                    appli tuée 20 fois, stockage plein, singe.
 #   candidate-emulateur.sh marche  : plusieurs heures d'affilée, tous les réseaux et le routeur I2P allumés.
-# Le torrent d'essai est un fichier tiré au hasard, servi par la machine elle-même (10.0.2.2 vu de l'émulateur).
+# Le torrent d'essai est un fichier tiré au hasard, servi par la machine elle-même.
 set -u  # sans pipefail : « grep -q » ferme le tuyau avant la fin
 pkg=fr.lillite.partage
 apk=${APK:?APK de la candidate}
@@ -78,6 +78,9 @@ regler() { # nom, ancienne valeur, nouvelle valeur ; appli arrêtée
 }
 
 partager() { # nom:Mo:Ko/s, pour chaque fichier d'essai (candidate-partageur.py)
+  # Sa vraie adresse, pas 10.0.2.2 : l'émulateur laisse parfois passer des paquets UDP de 10.0.2.2 avec la source
+  # 127.0.0.1, que Linux jette toujours ; les connexions uTP se bloquaient (PR 491).
+  MACHINE=$(hostname -I | cut -d' ' -f1); export MACHINE
   .github/scripts/candidate-partageur.py "$sortie/partage" "$@" > "$sortie/partageur.txt" 2>&1 &
   for _ in $(seq 60); do [ -s "$sortie/partage/$(cut -d: -f1 <<< "${*: -1:1}").magnet" ] && return 0; sleep 2; done
   echec "Le partageur n'a pas démarré"; cat "$sortie/partageur.txt"; return 1
@@ -151,28 +154,9 @@ seul() { # stockage ou temoin
   partager essai-stockage.bin:300:3000 || return
   premier_lancement || return
   adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true
-  [ -z "${CALME:-}" ] || regler indexEverything true false
   ouvrir
   if [ "$1" = stockage ]; then stockage_plein seul; return; fi
-  if [ "${VOIE:-}" = utp ]; then  # les mêmes paquets vus de la machine et d'Android : où se perdent-ils ?
-    sudo timeout 420 tcpdump -i lo -s 96 -w "$sortie/machine.pcap" udp port 51501 2>/dev/null &
-    adb shell "timeout 420 tcpdump -i any -s 96 -w /data/local/tmp/android.pcap udp port 51501" < /dev/null >/dev/null 2>&1 &
-    adb shell "timeout 420 tcpdump -i any -s 64 -c 400000 -w /data/local/tmp/tout.pcap udp" < /dev/null >/dev/null 2>&1 &
-    # La file de réception de chaque port UDP (en attente, perdus), les compteurs du noyau et les fils les plus actifs.
-    (for _ in $(seq 90); do
-      date -u +%T; adb shell "cat /proc/net/udp /proc/net/udp6 /proc/net/snmp | grep -E ' [0-9]+: |Udp:'; cat /proc/sys/net/core/rmem_max; top -H -b -n 1 -m 6 -p \$(pidof $pkg) | tail -6" < /dev/null
-      sleep 4
-    done > "$sortie/files-udp.txt" 2>&1) &
-    sleep 3
-  fi
   demander essai-stockage.bin attendre || return
-  if [ "${VOIE:-}" = utp ]; then
-    attendre_identique essai-stockage.bin 8 || echec "Rien ne passe en uTP seul"
-    adb pull /data/local/tmp/android.pcap "$sortie/android.pcap" >/dev/null 2>&1 || echec "Capture d'Android absente"
-    adb pull /data/local/tmp/tout.pcap "$sortie/tout.pcap" >/dev/null 2>&1
-    adb shell "iptables -vnL; ip6tables -vnL; dumpsys connectivity trafficcontroller" < /dev/null > "$sortie/filtres.txt" 2>&1
-    sudo chmod a+r "$sortie/machine.pcap"; return
-  fi
   attendre_identique essai-stockage.bin 15 || echec "Transfert bloqué alors que le stockage n'a jamais été plein"
 }
 

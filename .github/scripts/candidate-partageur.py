@@ -16,7 +16,7 @@ import time
 import libtorrent as lt
 
 PORT, TRACKER = 51501, 6969
-MACHINE = os.environ.get("MACHINE", "10.0.2.2")  # cette machine, vue de l'émulateur
+MACHINE = os.environ["MACHINE"]  # adresse de cette machine, vue de l'émulateur
 VOIE = os.environ.get("VOIE", "")  # « tcp » ou « utp » : une seule des deux, pour comparer
 PAIRS = socket.inet_aton(MACHINE) + struct.pack(">H", PORT)
 
