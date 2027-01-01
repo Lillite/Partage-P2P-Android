@@ -558,7 +558,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `tribler` | `Boolean` | `true` | — | Searches Tribler's network too (Content Discovery, IPv8): each search goes to 20 Tribler peers, who see its words, not who we are beyond our address. Off by itself with a proxy or the anonymous mode (its UDP would leave beside them), bound to BitTorrent's chosen interface. |
 | `triblerAnswer` | `Boolean` | `true` | — | Answers the searches of Tribler peers, from the torrents learned on Tribler only (never ours). |
 | **Découverte de pairs** | | | | |
-| `triblerStoreSize` | `Int` | `20_000` | Torrents Tribler gardés | Gardés tant que le nœud tourne, retrouvés à la recherche suivante. |
+| `triblerStoreSize` | `Int` | `20_000` | Torrents Tribler gardés | Gardés sur le téléphone, même après un redémarrage, et retrouvés à la recherche suivante. |
 | `triblerMaxPeers` | `Int` | `30` | Pairs Tribler | Utilisateurs de Tribler gardés en contact (30 comme Tribler) ; chaque recherche part vers 20 d'entre eux. |
 | `triblerPort` | `Int` | `0` | Port UDP de Tribler | 0 : tiré une fois au hasard, puis gardé. |
 | `triblerTunnels` | `Boolean` | `true` | Tunnels anonymes de Tribler | Pour les torrents marqués anonymes : ils passent par des relais du réseau Tribler, qui cachent votre adresse. Aucun circuit n'est construit tant qu'aucun torrent n'en a besoin. |

@@ -1,0 +1,4 @@
+## 2027-01-01
+# Tribler : les torrents connus gardés
+- Les torrents que le réseau Tribler vous a fait connaître restent sur le téléphone après un redémarrage
+- Une recherche les trouve dès l'ouverture, sans attendre la réponse des autres utilisateurs

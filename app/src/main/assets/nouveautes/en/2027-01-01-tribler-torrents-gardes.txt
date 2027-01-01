@@ -1,0 +1,4 @@
+## 2027-01-01
+# Tribler: known torrents kept
+- The torrents the Tribler network told you about stay on the phone after a restart
+- A search finds them as soon as the app opens, without waiting for other users to answer

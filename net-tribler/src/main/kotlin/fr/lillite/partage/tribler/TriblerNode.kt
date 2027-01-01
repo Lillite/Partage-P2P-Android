@@ -48,6 +48,8 @@ class TriblerNode(
     maxPeers: Int = 30,
     /** LH-13: the tunnel engine takes the socket and Tribler's tunnel community is walked; null: no tunnels. */
     private val tunnels: TunnelOptions? = null,
+    /** BD-4: where the torrents this network told us are kept between two runs; null: memory only. */
+    private val storeFile: java.io.File? = null,
 ) : AutoCloseable {
     private val bootstrapOf = bootstrap
     private val keyOf = key
@@ -84,6 +86,7 @@ class TriblerNode(
 
     @Synchronized fun start() {
         if (timer != null) return
+        storeFile?.let { f -> runCatching { store.load(f) } }
         node.start()
         node.add(discovery)
         val tc = tunnels?.let { startTunnels(it) }
@@ -94,6 +97,7 @@ class TriblerNode(
             t.scheduleWithFixedDelay({ runCatching { keepSearchCircuits() } }, KEEP_MS, KEEP_MS, TimeUnit.MILLISECONDS)
         }
         t.scheduleWithFixedDelay({ runCatching { discovery.gossipHealth() } }, HEALTH_MS, HEALTH_MS, TimeUnit.MILLISECONDS)
+        storeFile?.let { f -> t.scheduleWithFixedDelay({ runCatching { store.save(f) } }, SAVE_MS, SAVE_MS, TimeUnit.MILLISECONDS) }
         timer = t
     }
 
@@ -166,6 +170,7 @@ class TriblerNode(
             runCatching { t.awaitTermination(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS) }
         }
         closeLocked()
+        storeFile?.let { f -> runCatching { store.save(f) } }
     }
 
     @Synchronized private fun closeLocked() {
@@ -182,6 +187,9 @@ class TriblerNode(
     companion object {
         const val WALK_MS = 500L
         const val HEALTH_MS = 5_000L
+
+        /** BD-4: the known torrents are written every ten minutes, and at the stop. */
+        const val SAVE_MS = 600_000L
         private const val MAX_HOPS = 3
         private const val KEEP_MS = 5_000L
         private const val CLOSE_WAIT_MS = 2_000L

@@ -1,5 +1,13 @@
 package fr.lillite.partage.tribler
 
+import fr.lillite.partage.core.files.writeAtomically
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.EOFException
+import java.io.File
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
 /**
  * LH-6: the torrents this network told us, bounded (the oldest seen go first), searched by words as
  * Tribler's FTS does (every word of the query in the title). Only what came from Tribler is here:
@@ -39,6 +47,7 @@ class TriblerStore(
         val keep = if (old != null && !old.unsigned && e.unsigned) old else e
         val merged = if (old != null && old.lastCheck > keep.lastCheck) keep.copy(seeders = old.seeders, leechers = old.leechers, lastCheck = old.lastCheck) else keep
         byHash[k] = merged
+        dirty = true
         val title = fold(merged.title)
         folded[k] = title
         text += merged.textSize() + title.length
@@ -54,7 +63,7 @@ class TriblerStore(
     @Synchronized
     fun updateHealth(ih: ByteArray, seeders: Int, leechers: Int, lastCheck: Long): Boolean {
         val e = byHash[ih.hex()] ?: return false
-        if (credible(lastCheck) && lastCheck >= e.lastCheck && seeders >= 0 && leechers >= 0) byHash[ih.hex()] = e.copy(seeders = seeders, leechers = leechers, lastCheck = lastCheck)
+        if (credible(lastCheck) && lastCheck >= e.lastCheck && seeders >= 0 && leechers >= 0) byHash[ih.hex()] = e.copy(seeders = seeders, leechers = leechers, lastCheck = lastCheck).also { dirty = true }
         return true
     }
 
@@ -75,8 +84,105 @@ class TriblerStore(
         }.sortedByDescending { it.seeders }.take(limit)
     }
 
+    /**
+     * BD-4: the torrents this network told us, kept on disk so a restart finds them at once (the
+     * node used to start empty). Written in the store's order, oldest first, so the bound keeps
+     * dropping the oldest after a reload. Nothing is written while nothing changed.
+     */
+    fun save(file: File) {
+        val entries = synchronized(this) {
+            if (!dirty) return
+            dirty = false
+            byHash.values.toList()
+        }
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeAtomically(sync = false) { raw ->
+                val out = DataOutputStream(GZIPOutputStream(raw).buffered())
+                out.writeInt(FILE_MAGIC)
+                out.writeInt(entries.size)
+                entries.forEach { out.write(it) }
+                out.flush()
+                out.close()
+            }
+        }.onFailure { synchronized(this) { dirty = true } }
+    }
+
+    /** Reads what [save] wrote; a damaged or foreign file gives what could be read before the damage. Returns the count added. */
+    fun load(file: File): Int {
+        if (!file.isFile) return 0
+        val read = ArrayList<TorrentMetadata>()
+        runCatching {
+            DataInputStream(GZIPInputStream(file.inputStream()).buffered()).use { inp ->
+                if (inp.readInt() != FILE_MAGIC) return 0
+                val n = inp.readInt().coerceIn(0, capacity)
+                repeat(n) { read += inp.readEntry() ?: return@use }
+            }
+        }
+        synchronized(this) {
+            val had = byHash.size
+            // what the network told since the start is newer: it goes after the reloaded ones
+            val fresh = byHash.values.toList()
+            byHash.clear()
+            folded.clear()
+            text = 0
+            read.forEach(::add)
+            fresh.forEach(::add)
+            dirty = false
+            return (byHash.size - had).coerceAtLeast(0)
+        }
+    }
+
+    @Volatile private var dirty = false
+
+    private fun DataOutputStream.write(e: TorrentMetadata) {
+        bytes(e.publicKey)
+        writeLong(e.id)
+        writeLong(e.originId)
+        writeLong(e.timestamp)
+        bytes(e.infohash)
+        writeLong(e.size)
+        writeLong(e.torrentDate)
+        writeUTF(e.title.take(MAX_FIELD))
+        writeUTF(e.tags.take(MAX_FIELD))
+        writeUTF(e.trackerInfo.take(MAX_FIELD))
+        bytes(e.signature)
+        writeInt(e.seeders)
+        writeInt(e.leechers)
+        writeLong(e.lastCheck)
+        writeInt(e.flags)
+    }
+
+    private fun DataOutputStream.bytes(b: ByteArray) {
+        writeShort(b.size)
+        write(b)
+    }
+
+    private fun DataInputStream.bytes(): ByteArray {
+        val n = readUnsignedShort()
+        if (n > MAX_BYTES) throw EOFException("champ trop long")
+        return ByteArray(n).also { readFully(it) }
+    }
+
+    private fun DataInputStream.readEntry(): TorrentMetadata? = runCatching {
+        TorrentMetadata(
+            publicKey = bytes(), id = readLong(), originId = readLong(), timestamp = readLong(), infohash = bytes(),
+            size = readLong(), torrentDate = readLong(), title = readUTF(), tags = readUTF(), trackerInfo = readUTF(),
+            signature = bytes(), seeders = readInt(), leechers = readInt(), lastCheck = readLong(), flags = readInt(),
+        )
+    }.getOrNull()
+
     companion object {
         const val DEFAULT_CAPACITY = 20_000
+
+        /** « TRB1 »: the store file's first four bytes. */
+        private const val FILE_MAGIC = 0x54524231
+
+        /** A title, tags or trackers field kept within writeUTF's limit. */
+        private const val MAX_FIELD = 16_000
+
+        /** A key or a signature is far below this. */
+        private const val MAX_BYTES = 1_024
 
         /** 400 characters for each of the 20 000 entries, far more than real ones take. */
         const val MAX_TEXT = 8_000_000L
