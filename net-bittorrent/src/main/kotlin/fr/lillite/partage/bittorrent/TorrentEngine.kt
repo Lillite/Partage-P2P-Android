@@ -1255,8 +1255,10 @@ class TorrentEngine(
     /** The user's settings with the pace [BoxGuard] allows now. */
     private fun paced(s: BtSettings): BtSettings {
         val pace = boxPace
-        return s.copy(connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost,
-            utpConnectTimeoutMs = utpWait ?: s.utpConnectTimeoutMs)
+        return s.copy(
+            connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost,
+            utpConnectTimeoutMs = utpWait ?: s.utpConnectTimeoutMs,
+        )
     }
 
     /** A download wants peers and more of them could help: its line is not full yet. */
@@ -1336,7 +1338,8 @@ class TorrentEngine(
         // more of them while many peers are called: the answer about the box must come fast (OPT-16)
         val guarded = settings.protectBox
         // the known nodes give the delay of the line, and name others that the box has never seen
-        val asks = if (settings.autoUploadLimit || (guarded && (starting || freshNodes.size < FreshNodes.ENOUGH))) 3 else 0
+        val askKnown = starting || freshNodes.size < FreshNodes.ENOUGH
+        val asks = if (settings.autoUploadLimit || (guarded && askKnown)) 3 else 0
         if (pingNodes.isNotEmpty()) repeat(asks) {
             val node = pingNodes[(pingTurn++).mod(pingNodes.size)]
             val seq = pingSeq++
@@ -1349,12 +1352,12 @@ class TorrentEngine(
 
     /** The questions [boxGuard] wants answered in the next [seconds]: nodes it knows, then new ones. */
     private fun pingForBox(now: Long, seconds: Int) {
-        for (node in witnesses.take(boxGuard.witnesses(seconds), now)) {
+        for (node in witnesses.take(boxGuard.witnessesWanted * seconds / 2, now)) {
             val seq = pingSeq++
             boxGuard.nodes.askedAgain(seq, now)
             query(node, seq, "ping")
         }
-        repeat(boxGuard.pings(seconds)) {
+        repeat((boxGuard.pingsWanted * seconds + 1) / 2) {
             val node = freshNodes.take() ?: return
             val seq = pingSeq++
             boxGuard.nodes.asked(seq, now)
@@ -4963,11 +4966,10 @@ class TorrentEngine(
         // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
         val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
         val id = idOf(h)
-        val (downRate, upRate) = recentRate.of(id, System.nanoTime() / 1_000_000, s.totalPayloadDownload(), s.totalPayloadUpload())
+        val (downRate, upRate) = recentRate.of(id, s)
         if (boost) boostIfStarving(id, h, s)
         val m = meta[id]
-        val note = noteOf(h, id, s)
-        seePause(id, s, m)
+        val note = noteOf(h, id, s).also { seePause(id, s, m) }
         val state = stateOf(s, id)
         if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
         // LC-8: a download seen running in this run; finishing again later re-arms its end action

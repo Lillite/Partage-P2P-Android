@@ -31,6 +31,9 @@ internal class RecentRate {
         }
     }
 
+    fun of(id: String, s: org.libtorrent4j.TorrentStatus): Pair<Long, Long> =
+        of(id, System.nanoTime() / 1_000_000, s.totalPayloadDownload(), s.totalPayloadUpload())
+
     fun keepOnly(ids: Set<String>) {
         all.keys.retainAll(ids)
     }

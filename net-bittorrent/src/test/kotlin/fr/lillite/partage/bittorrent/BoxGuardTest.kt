@@ -29,10 +29,14 @@ class BoxGuardTest {
         private val known = BoxWitnesses<Long>()
         private val random = java.util.Random(seed)
 
+        private fun deliver() {
+            while (coming.isNotEmpty() && coming.first().first <= now) guard.nodes.answered(coming.removeFirst().second)
+        }
+
         /** [peers]: how many are left to call. */
         fun second(wanted: BoxGuard.Wanted, peers: Int = 1_000_000) {
             now += 1000
-            while (coming.isNotEmpty() && coming.first().first <= now) guard.nodes.answered(coming.removeFirst().second)
+            deliver()
             while (entries.isNotEmpty() && now - entries.first().first >= 120_000) entries.removeFirst()
             val calls = minOf(pace.perSecond, peers)
             called += calls
@@ -45,18 +49,18 @@ class BoxGuardTest {
                 entries.removeLast()
                 entries.addLast(now to maxOf(0, calls * 2 - (used - size)))
             }
-            if (dht) repeat(minOf(stock, guard.pings(1))) {
+            if (dht) repeat(minOf(stock, (guard.pingsWanted + 1) / 2)) {
                 stock--
                 pings++
                 guard.nodes.asked(++seq, now)
                 if (!full && !down && random.nextDouble() < answering) {
-                    if (late == 0) guard.nodes.answered(seq) else coming.addLast(now + late to seq)
+                    coming.addLast(now + late to seq)
                     known.asked(seq, seq)
                     known.answered(seq, now)
                 }
             }
             // their entries are already in the table: a full one does not silence them, a cut line does
-            if (dht) known.take(guard.witnesses(1), now).forEach {
+            if (dht) known.take(guard.witnessesWanted / 2, now).forEach {
                 guard.nodes.askedAgain(++seq, now)
                 known.asked(seq, it)
                 if (!down && random.nextDouble() < 0.95) {
@@ -64,6 +68,7 @@ class BoxGuardTest {
                     known.answered(seq, now)
                 }
             }
+            deliver()
             pace = guard.step(now, called, 0, wanted.copy(dht = setting))
         }
     }
