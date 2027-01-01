@@ -58,6 +58,9 @@ class Ed2kIndex(
     @Volatile var userAnswers = 0L
         private set
 
+    /** RS-170: the languages last read, and when (a pass over 40 000 names: at most once every few minutes). */
+    @Volatile internal var languagesRead: Pair<Long, Ed2kLanguages>? = null
+
     /** RS-137: the SQLite file of the index. */
     val dbFile = File(file.parentFile, file.name.substringBeforeLast('.') + ".db")
     private val capacityOf: () -> Int = capacity ?: CachedCapacity(dbFile)
@@ -167,16 +170,12 @@ class Ed2kIndex(
      * left out): what the Kad harvest asks for first. RS-137: on disk, only the names the user's
      * searches brought (the harvest never feeds on itself).
      */
-    fun frequentWords(limit: Int = 200): List<String> {
+    fun frequentWords(limit: Int = 200, share: Double = 1.0): List<String> {
         if (!enabled) return emptyList()
         ensureLoaded()
-        val counts = HashMap<String, Int>()
         val names = store?.let { st -> runCatching { st.userFiles(WORD_NAMES).map { Ed2kStore.normOf(it.name) } }.getOrDefault(emptyList()) }
             ?: entries.values.map { it.second }
-        for (t in names) {
-            t.split(' ').toSet().filter(::harvestWord).forEach { w -> counts.merge(w, 1, Int::plus) }
-        }
-        return counts.entries.sortedByDescending { it.value }.take(limit).map { it.key }
+        return weightedWords(names, share, limit)
     }
 
     /**
@@ -212,6 +211,7 @@ class Ed2kIndex(
 
     /** Empties the index; on disk the base is deleted (its room given back) and made again empty. */
     fun clear() = synchronized(this) {
+        languagesRead = null
         ensureLoaded()
         entries.clear()
         appended = 0
@@ -422,7 +422,58 @@ internal fun wordsOf(names: Collection<String>): Set<String> {
     return (asked + named).filter { it.isNotBlank() }.toSet()
 }
 
-private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
+private fun harvestWord(w: String): Boolean = (w.length >= 3 || cjkWord(w)) && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
+
+/** RS-169: a Chinese, Japanese or Korean word of 2 letters (6 bytes: a Kad keyword); 1 letter says too little. */
+private fun cjkWord(w: String): Boolean = w.length == 2 && w.all(fr.lillite.partage.core.lang.Scripts::isIdeographic)
+
+/**
+ * RS-74, RS-169: the [limit] words found in most of [names], a name of a language holding more than
+ * [share] of them counting [share] / its part only: the user's own language no longer fills the list
+ * by itself. [share] 1.0 = every name counts once, as before.
+ */
+internal fun weightedWords(names: List<String>, share: Double, limit: Int): List<String> {
+    val langs = if (share < 1.0) names.map { fr.lillite.partage.core.lang.HarvestLanguages.languageOf(it) } else emptyList()
+    val parts = langs.filterNotNull().groupingBy { it }.eachCount()
+    val weight = parts.mapValues { (_, n) -> (n.toDouble() / names.size).let { if (it > share) share / it else 1.0 } }
+    val counts = HashMap<String, Double>()
+    names.forEachIndexed { i, t ->
+        val w = langs.getOrNull(i)?.let { weight[it] } ?: 1.0
+        t.split(' ').toSet().filter(::harvestWord).forEach { counts.merge(it, w, Double::plus) }
+    }
+    return counts.entries.sortedByDescending { it.value }.take(limit).map { it.key }
+}
+
+/**
+ * RS-170: the languages of the index: of the [LANGUAGE_SAMPLE] files first seen last, and of the
+ * files first seen in the last day (as many at most). Each list: language code (« » = none told)
+ * and files, the most first.
+ */
+data class Ed2kLanguages(val index: List<Pair<String, Int>>, val day: List<Pair<String, Int>>, val indexRead: Int, val dayRead: Int)
+
+/** Files read for [Ed2kLanguages], in each of its two lists. */
+const val LANGUAGE_SAMPLE = 20_000
+
+private const val LANGUAGES_MS = 3 * 60_000L
+private const val DAY_MS = 24 * 3_600_000L
+
+/** RS-170: [Ed2kLanguages] at [now], read again at most once every 3 min; null when the index is off or not on disk. */
+fun Ed2kIndex.languages(now: Long = System.currentTimeMillis()): Ed2kLanguages? {
+    languagesRead?.takeIf { (at, _) -> now in at until at + LANGUAGES_MS }?.let { return it.second }
+    val st = publicStore ?: return null
+    return runCatching {
+        val all = st.userFiles(LANGUAGE_SAMPLE, since = 0).map { it.name }
+        val day = st.userFiles(LANGUAGE_SAMPLE, since = now - DAY_MS).map { it.name }
+        Ed2kLanguages(languageCounts(all), languageCounts(day), all.size, day.size)
+    }.getOrNull()?.also { languagesRead = now to it }
+}
+
+/**
+ * RS-170: the files of each language among [names] (« » = no language told), the most first.
+ */
+fun languageCounts(names: List<String>): List<Pair<String, Int>> =
+    names.groupingBy { fr.lillite.partage.core.lang.HarvestLanguages.languageOf(it) ?: "" }.eachCount().entries
+        .sortedByDescending { it.value }.map { it.key to it.value }
 
 /** RS-74: words of every name, useless as Kad keywords (they match everything or nothing). */
 private val COMMON = setOf("the", "and", "les", "des", "une", "pour", "with", "for", "from", "dans", "sur", "par", "aux", "est", "qui", "que", "www", "com", "net", "org")

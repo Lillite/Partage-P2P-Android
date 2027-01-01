@@ -596,6 +596,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             variedWords = e.harvestVariedWords,
             serverRound = e.harvestServerRound,
             serverMore = e.harvestServerMore,
+            languageTour = e.harvestLanguageTour,
+            languageBrake = e.harvestLanguageBrake,
             chosenServers = e.harvestServers.toSet(),
         )
     }

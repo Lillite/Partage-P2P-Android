@@ -10,6 +10,7 @@ import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.ed2k.languages
 import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
@@ -2133,6 +2134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { engines.ed2k.localIndex.stats() }.getOrNull(),
             h.words.best(fr.lillite.partage.ui.INDEX_EMULE_WORDS),
             h.serverYields.rows(),
+            runCatching { engines.ed2k.localIndex.languages() }.getOrNull(),
         )
     }
 

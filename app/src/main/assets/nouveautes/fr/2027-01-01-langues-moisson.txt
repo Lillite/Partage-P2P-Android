@@ -1,0 +1,6 @@
+## 2027-01-01
+# Toutes les langues dans le Flux eMule
+- La moisson du Flux eMule cherche maintenant dans 35 langues, chacune à son tour, au même rythme qu'avant. Réglage « Toutes les langues dans la moisson ».
+- Les mots de ta langue ne remplissent plus seuls la moisson quand ils dépassent 40 % de tes réponses. Réglage « Freiner la langue dominante ».
+- Les mots chinois, japonais et coréens de deux caractères sont maintenant cherchés aussi.
+- La page « Index eMule » montre la part de chaque langue dans l'index et dans ce qui est arrivé depuis 24 h.

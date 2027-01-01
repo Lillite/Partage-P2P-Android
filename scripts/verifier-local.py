@@ -98,6 +98,15 @@ def dependances(cat, module):
         if m:
             sortie.append((conf, '"%s"' % coordonnees(cat, m.group(1).replace(".", "-"))))
             continue
+        # « groupe:module:${libs.versions.nom.get()} » : une variante de la bibliothèque (ex. SQLite pour JVM des tests)
+        m = re.fullmatch(r'"([\w.-]+:[\w.-]+):\$\{libs\.versions\.([\w.]+)\.get\(\)\}"', arg)
+        if m:
+            nom = m.group(2).replace(".", "-")
+            version = cat["versions"].get(nom) or cat["versions"].get(m.group(2))
+            if version is None:
+                raise SystemExit("%s/build.gradle.kts : version inconnue du catalogue : %s" % (module, m.group(2)))
+            sortie.append((conf, '"%s:%s"' % (m.group(1), version)))
+            continue
         raise SystemExit("%s/build.gradle.kts : dépendance non reconnue par le miroir : %s(%s)" % (module, conf, arg))
     return sortie
 
