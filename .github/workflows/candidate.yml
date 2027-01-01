@@ -17,6 +17,7 @@ on:
     paths:
       - '.github/workflows/candidate.yml'
       - '.github/scripts/candidate-*'
+      - '.github/scripts/candidate-webrtc/*'
 permissions:
   contents: read
 concurrency:
@@ -41,7 +42,9 @@ jobs:
             {"quoi":"maj","api":30},
             {"quoi":"maj","api":37},
             {"quoi":"carte","api":30},
-            {"quoi":"carte","api":36}
+            {"quoi":"carte","api":36},
+            {"quoi":"quotidien","api":30},
+            {"quoi":"quotidien","api":37}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +58,11 @@ jobs:
           sha256sum "$RUNNER_TEMP/candidate.apk"
           gh release download "$ANCIENNE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ANCIENNE-x86_64.apk" --output "$RUNNER_TEMP/ancien.apk"
           sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent
+      - name: Partageur WebTorrent et film d'essai
+        if: matrix.quoi == 'quotidien'
+        run: |
+          npm ci --no-audit --no-fund --prefix .github/scripts/candidate-webrtc
+          command -v ffmpeg || sudo apt-get install -qy ffmpeg
       - name: Image d'émulateur
         id: image
         env:

@@ -2,7 +2,7 @@
 """Partageur et tracker des essais de la candidate (candidate-emulateur.sh), sur la machine qui porte l'émulateur.
 
 Usage : candidate-partageur.py <dossier> <nom>:<Mo>:<Ko/s> ...
-Tire chaque fichier au hasard, le partage à débit borné et écrit son lien magnet dans <dossier>/<nom>.magnet.
+Tire chaque fichier au hasard (0 Mo : le prend tel qu'il est dans le dossier), le partage à débit borné et écrit son lien magnet dans <dossier>/<nom>.magnet.
 Seuls les pairs locaux sont servis : ni DHT, ni échange de pairs, ni ouverture de port.
 """
 import http.server
@@ -44,9 +44,10 @@ def main():
     for quoi in sys.argv[2:]:
         nom, mo, debit = quoi.split(":")
         chemin = os.path.join(dossier, nom)
-        with open(chemin, "wb") as f:
-            for _ in range(int(mo)):
-                f.write(os.urandom(1 << 20))
+        if int(mo):  # 0 : fichier déjà là (le film)
+            with open(chemin, "wb") as f:
+                for _ in range(int(mo)):
+                    f.write(os.urandom(1 << 20))
         fs = lt.file_storage()
         lt.add_files(fs, chemin)
         t = lt.create_torrent(fs)
