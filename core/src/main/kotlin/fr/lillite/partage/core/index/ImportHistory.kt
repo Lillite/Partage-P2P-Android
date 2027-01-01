@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -33,15 +34,7 @@ class ImportHistory(private val file: File) {
         runCatching {
             val kept = read().take(MAX - 1).reversed() + e
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            java.io.FileOutputStream(tmp).use { out ->
-                out.write(kept.joinToString("") { json.encodeToString(Entry.serializer(), it.copy(error = it.error?.take(ERROR_MAX))) + "\n" }.toByteArray())
-                out.fd.sync()
-            }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            file.writeTextAtomically(kept.joinToString("") { json.encodeToString(Entry.serializer(), it.copy(error = it.error?.take(ERROR_MAX))) + "\n" })
         }
     }
 

@@ -2,6 +2,7 @@ package fr.lillite.partage.core.index
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -88,12 +89,7 @@ class ImportResume(private val file: File) {
     fun save(key: String, rows: Long) {
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(key + "\n" + rows.coerceAtLeast(0) + "\n")
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            file.writeTextAtomically(key + "\n" + rows.coerceAtLeast(0) + "\n")
         }
     }
 
