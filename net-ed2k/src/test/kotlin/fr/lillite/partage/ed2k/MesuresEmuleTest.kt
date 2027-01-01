@@ -56,6 +56,8 @@ class MesuresEmuleTest {
                     harvest = HarvestConfig(
                         kad = kadHarvest, servers = harvest, held = warming,
                         variedWords = lot19b ?: false, serverRound = lot19b ?: false,
+                        // RS-146: off in these benches (its own A/B to come)
+                        serverMore = false,
                     ),
                 )
             },

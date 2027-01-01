@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -928,6 +929,8 @@ class Ed2kEngine(
                         async(Dispatchers.IO) { id to secondaryPageOrNothing(s, id, query, owner, secondaryPages.getOrDefault(id, 0)) }
                     }
                     val (page, more) = if (primaryDone) emptyList<SearchHit>() to false else withContext(Dispatchers.IO) { serverSearchLock.withLock {
+                        // RS-146: the server takes the user's search (a replay too): no next page of the harvest's on it
+                        harvestMoreOn = null
                         // Subscribe before sending, so a fast answer cannot be missed.
                         suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
                             results.onSubscription { if (first) s.search(serverRequest(query)) else s.searchMore() }
@@ -942,7 +945,6 @@ class Ed2kEngine(
                             if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
                         }
                         serverSearchOwner = owner to server
-                        harvestMoreOn = null
                         serverSearchAt = System.currentTimeMillis()
                         val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
                         pages++
@@ -952,9 +954,11 @@ class Ed2kEngine(
                     localIndex.add(page)
                     harvest.userServerAnswers(page)
                     var fresh = 0
-                    for (h in page) if (seen.add(h.link)) { fresh++; emit(h) }
                     // RS-147: the same file from a second server is told again with that server (the results merge it)
-                    page.forEach { h -> h.via.forEach { told.add(h.link + "|" + it) } }
+                    for (h in page) {
+                        val pair = told.add(h.link + "|" + primaryId)
+                        if (seen.add(h.link)) { fresh++; emit(h) } else if (pair) emit(h)
+                    }
                     var othersMore = false
                     for ((id, answer) in secondary.awaitAll()) {
                         val (hits, hasMore) = answer
@@ -1009,7 +1013,8 @@ class Ed2kEngine(
                 handle.close()
                 userGlobalOpen.decrementAndGet()
             }
-        }.flowOn(Dispatchers.IO)
+            // RS-147: one send for each (file, server): never dropped when a burst of servers answers
+        }.buffer(kotlinx.coroutines.channels.Channel.UNLIMITED).flowOn(Dispatchers.IO)
     }
 
     /**
@@ -3545,8 +3550,13 @@ class Ed2kEngine(
     )
     private var harvestJob: Job? = null
 
-    /** RS-146: the server whose last answer to a harvest search said it has more (null: none). */
+    /**
+     * RS-146: the login (server id and its start) whose last answer to a harvest search said it has
+     * more (null: none); a new login to the same server holds no search.
+     */
     @Volatile private var harvestMoreOn: String? = null
+
+    private fun primaryLogin(): String? = srv.primary?.let { "${it.entry.id}@${it.since}" }
 
     /** RS-76: global searches of the user now open, and the word of the harvest's own while it runs. */
     private val userGlobalOpen = java.util.concurrent.atomic.AtomicInteger()
@@ -3658,22 +3668,27 @@ class Ed2kEngine(
         val barred = userPaging || (more && !harvestMoreHeld)
         if (s == null || barred) return null
         if (srv.primary?.loggedIn != true || !serverSearchLock.tryLock()) return null
-        try {
-            val alert = harvestAsk(s, word, more)
-            // the server now holds our harvest search: a « more » of the user starts again
-            serverSearchOwner = null
-            val server = srv.primary?.entry?.id
-            harvestMoreOn = server?.takeIf { alert?.isHasMoreResults == true }
-            alert ?: return Ed2kHarvest.NO_ANSWER
-            // RS-147: each file says which server gave it
-            return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name).copy(via = listOfNotNull(server)) }
+        return try {
+            // read again under the lock: a search of the user may have taken the server meanwhile
+            if (more && !harvestMoreHeld) null else harvestAnswer(harvestAsk(s, word, more))
         } finally {
             serverSearchLock.unlock()
         }
     }
 
+    /** RS-76: what the harvest keeps of the connected server's [alert] ([Ed2kHarvest.NO_ANSWER] when none came). */
+    private fun harvestAnswer(alert: SearchResultAlert?): List<SearchHit> {
+        // the server now holds our harvest search: a « more » of the user starts again
+        serverSearchOwner = null
+        val server = srv.primary?.entry?.id
+        harvestMoreOn = primaryLogin()?.takeIf { alert?.isHasMoreResults == true }
+        alert ?: return Ed2kHarvest.NO_ANSWER
+        // RS-147: each file says which server gave it
+        return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name).copy(via = listOfNotNull(server)) }
+    }
+
     /** RS-146: the connected server still holds the harvest's search (no search of the user since) and has more of it. */
-    private val harvestMoreHeld: Boolean get() = harvestMoreOn != null && harvestMoreOn == srv.primary?.entry?.id && serverSearchOwner == null
+    private val harvestMoreHeld: Boolean get() = harvestMoreOn != null && harvestMoreOn == primaryLogin() && serverSearchOwner == null
 
     /** RS-76, RS-146: the connected server's answer to [word], or to the next page of the harvest's search when [more]. */
     private suspend fun harvestAsk(s: org.dkf.jed2k.Session, word: String, more: Boolean): SearchResultAlert? = withContext(Dispatchers.IO) {

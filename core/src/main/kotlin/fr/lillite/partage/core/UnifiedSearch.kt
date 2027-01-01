@@ -223,10 +223,11 @@ class UnifiedSearch(
                 val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
                 if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, by)) return@accept
-                count++
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit, private = source.withAccount)
+                    // RS-147: a copy naming one more server is not one more result of this source
+                    if (!merger.copy) count++
                     if (added) { dirty = true; have.value = merger.size }
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
@@ -241,7 +242,8 @@ class UnifiedSearch(
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit, live = true, private = source.withAccount)
-                    if (added) { fresh++; dirty = true; have.value = merger.size }
+                    if (added && !merger.copy) fresh++
+                    if (added) { dirty = true; have.value = merger.size }
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
             }
@@ -546,18 +548,21 @@ class UnifiedSearch(
     }
 }
 
+/** What [addedTo] did. */
+private enum class Added { NEW, SERVERS, NOTHING }
+
 /**
  * [hit] joins [list] (the results of one file) unless a copy of it (same origin, same link) is there;
- * RS-147: a copy that names an eD2k server the listed one lacks gives it that server. True when the list changed.
+ * RS-147: a copy that names an eD2k server the listed one lacks gives it that server.
  */
-private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Boolean {
+private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Added {
     val i = list.indexOfFirst { it.origin == hit.origin && it.link == hit.link }
-    if (i < 0) return list.add(hit)
+    if (i < 0) return Added.NEW.also { list.add(hit) }
     val had = list[i]
     val more = hit.via.filter { it !in had.via }.take(maxOf(0, LIVE_FEED_MAX_VIA - had.via.size))
-    if (more.isEmpty()) return false
+    if (more.isEmpty()) return Added.NOTHING
     list[i] = had.copy(via = had.via + more)
-    return true
+    return Added.SERVERS
 }
 
 internal class Merger(
@@ -604,6 +609,10 @@ internal class Merger(
     private var sortedVersion = -1L
     private var lastSorted: List<MergedHit> = emptyList()
 
+    /** RS-147: the last [add] was a copy of a result already listed (one more eD2k server, or nothing): not a new result. */
+    var copy = false
+        private set
+
     /**
      * True when the results changed. [private]: the result comes from a site with an account; like
      * a magnet naming a private tracker, its group is never fused with the other network's results
@@ -615,11 +624,16 @@ internal class Merger(
         val joined = noteVersion(own, group)
         val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
         val list = groups[key]
+        copy = false
         if (list == null) {
             if (groups.size >= maxHits) return false
             groups[key] = mutableListOf(hit)
             if (epoch > 0 && !live) waves[key] = epoch
-        } else if (!addedTo(list, hit)) return joined
+        } else {
+            val placed = addedTo(list, hit)
+            copy = placed != Added.NEW
+            if (placed == Added.NOTHING) return joined
+        }
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
         } else {

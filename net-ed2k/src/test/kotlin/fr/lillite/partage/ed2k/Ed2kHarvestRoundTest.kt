@@ -26,6 +26,7 @@ class Ed2kHarvestRoundTest {
     private var counter = 0
     private var hasMore = false
     private var morePages = 0
+    private var moreAnswer: (() -> List<SearchHit>)? = null
 
     private fun hit(n: Int) =
         SearchHit("fichier $n.mkv", 1000L + n, "ed2k://|file|fichier $n.mkv|${1000 + n}|%032x|/".format(n), NetworkId.ED2K, "x", ContentId.Ed2kHash("%032x".format(n)))
@@ -50,7 +51,7 @@ class Ed2kHarvestRoundTest {
         round = { asked -> answer(asked.also { rounds += it }) },
         roundOpen = { open },
         knownServers = { targets + "srv1" },
-        serverMore = { listOf(hit(8_000 + ++morePages)) },
+        serverMore = { moreAnswer?.invoke() ?: listOf(hit(8_000 + ++morePages)) },
         serverHasMore = { hasMore },
     )
 
@@ -186,6 +187,17 @@ class Ed2kHarvestRoundTest {
         harvest().stepFor(3 * 60_000L)
         assertEquals(0, morePages)
         assertTrue(tcpWords.size >= 2)
+    }
+
+    @Test fun rs146ANextPageUnansweredStopsThePagesNeverTheServer() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"))
+        hasMore = true
+        moreAnswer = { Ed2kHarvest.NO_ANSWER }
+        val h = harvest()
+        h.stepFor(3 * 60_000L)
+        // the first word, its unanswered next page, then a new word on the same server (not muted)
+        assertEquals(2, tcpWords.size)
+        assertEquals(0L, h.serverYields.rows().count { it.refusal == ServerYields.Refusal.MUTE }.toLong())
     }
 
     @Test fun rs146AnotherServerStartsWithANewWord() {

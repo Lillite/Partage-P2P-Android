@@ -496,6 +496,13 @@ class Ed2kHarvest(
         val again = moreWord?.takeIf { nextPages && morePages < MORE_PAGES && moreServer == server && serverHasMore() }
         val word = again ?: words.next()
         val hits = (if (again != null) serverMore() else serverSearch(word)) ?: return
+        // RS-146: a next page unanswered (the server may not keep the search between two pages) stops the pages, never the server
+        if (again != null && hits === NO_ANSWER) {
+            // it was sent: it counts in the pace
+            pace.tcpRan()
+            moreWord = null
+            return
+        }
         if (again != null) morePages++ else {
             moreWord = word
             moreServer = server

@@ -34,6 +34,8 @@ class SearchServersTest {
         val one = last.hits.single()
         assertEquals(1, one.links.size)
         assertEquals(listOf("1.2.3.4:4661", "5.6.7.8:4242"), one.links.single().via)
+        // one result counted for the source, not one per server
+        assertEquals(1, (last.sources.getValue("Serveur eD2k") as SourceState.Done).hits)
     }
 
     @Test fun rs147TheServersOfAResultAreBounded() = runTest {
