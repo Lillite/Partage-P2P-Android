@@ -27,12 +27,14 @@ class ClientServers(
         if (server.port !in 1..65535 || !publicIpv4(ip)) return false
         val host = ip.hostAddress ?: return false
         val id = "$host:${server.port}"
-        if (!seen.add(id)) return false
-        if (seen.size > MAX_SEEN) seen.remove(seen.first())
-        if (list.get(id) != null) return false
+        if (id in seen) return false
         val t = now()
         while (addedAt.isNotEmpty() && t - addedAt.first() >= HOUR) addedAt.removeFirst()
+        // over the hourly limit, the address is not marked seen: a later hour may take it
         if (addedAt.size >= MAX_PER_HOUR) return false
+        seen.add(id)
+        if (seen.size > MAX_SEEN) seen.remove(seen.first())
+        if (list.get(id) != null) return false
         val added = list.merge(listOf(ServerEntry(host, host, server.port)), ServerOrigin.CLIENT) > 0
         if (added) addedAt.addLast(t)
         return added
@@ -50,7 +52,7 @@ class ClientServers(
             val b = ip.address.map { it.toInt() and 0xFF }
             return !(ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress) &&
                 b[0] != 0 && b[0] < 240 && !(b[0] == 100 && b[1] in 64..127) && !(b[0] == 192 && b[1] == 0 && b[2] == 0) &&
-                !(b[0] == 198 && b[1] in 18..19) && b != listOf(255, 255, 255, 255)
+                !(b[0] == 198 && b[1] in 18..19)
         }
     }
 }

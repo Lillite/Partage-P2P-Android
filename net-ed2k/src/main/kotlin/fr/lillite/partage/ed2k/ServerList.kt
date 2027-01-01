@@ -96,9 +96,10 @@ class ServerList(
 
     /**
      * AE-9: asked when no server is left to dial, to read the directories again at once (the
-     * app sets it; the 6-hour pace of the usual update does not apply to this rescue).
+     * app sets it; the 6-hour pace of the usual update does not apply to this rescue). Returns
+     * whether a reading was started (false when the user turned list updates off).
      */
-    @Volatile var rereadDirectories: (() -> Unit)? = null
+    @Volatile var rereadDirectories: (() -> Boolean)? = null
 
     /** Writes the list if it changed; atomic, so a crash never leaves half a file. */
     fun save() {

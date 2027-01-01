@@ -336,7 +336,8 @@ internal class Ed2kServers(
             resumeEntry = null
             if (r.id !in busy) { openPrimary(r); return }
         }
-        val next = nextServer(busy) ?: run { if (busy.isEmpty()) rescue(); return }
+        // AE-9: rescue only when no candidate is left at all, not while they wait out RETRY_DELAY
+        val next = nextServer(busy) ?: run { if (busy.isEmpty() && tcpCandidates().isEmpty()) rescue(); return }
         firstConnectionDone = true
         openPrimary(next)
     }
@@ -355,8 +356,8 @@ internal class Ed2kServers(
         if (rescuedAt != 0L && t - rescuedAt < RESCUE_EVERY) return false
         rescuedAt = t
         val back = list.restoreBundled()
-        Journal.i(TAG, "Aucun serveur à joindre : $back serveur(s) de l'appli remis, annuaires relus")
-        list.rereadDirectories?.invoke()
+        val reread = list.rereadDirectories?.invoke() == true
+        Journal.i(TAG, "Aucun serveur à joindre : $back serveur(s) de l'appli remis" + if (reread) ", annuaires relus" else "")
         return true
     }
 

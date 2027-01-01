@@ -1,0 +1,4 @@
+## 2027-01-02
+# eMule : toujours un serveur à joindre
+- Quand plus aucun serveur ne répond, l'appli remet ses propres serveurs et relit aussitôt les annuaires
+- Le serveur sur lequel est un client qui te demande un fichier peut rejoindre ta liste, vérifié avant usage (réglage « Ajouter les serveurs des autres clients »)

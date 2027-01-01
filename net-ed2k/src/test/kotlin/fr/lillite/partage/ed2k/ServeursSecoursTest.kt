@@ -42,7 +42,7 @@ class ServeursSecoursTest {
         var favourites = false
         val srv = Ed2kServers(list, { ServerPolicy(favoritesOnly = favourites) }, now = { clock })
         var rereads = 0
-        list.rereadDirectories = { rereads++ }
+        list.rereadDirectories = { rereads++; true }
         list.ensureLoaded()
         list.remove("203.0.113.11:4242")
         assertTrue(srv.rescue())
@@ -96,6 +96,7 @@ class ServeursSecoursTest {
         repeat(ClientServers.MAX_PER_HOUR) { assertTrue(c.seen(addr("198.51.100.${10 + it}", 4661))) }
         assertFalse(c.seen(addr("198.51.100.99", 4661)))
         clock += 3_600_000L
-        assertTrue(c.seen(addr("198.51.100.98", 4661)))
+        // the address refused over the limit is taken in the next hour
+        assertTrue(c.seen(addr("198.51.100.99", 4661)))
     }
 }

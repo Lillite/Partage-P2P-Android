@@ -195,7 +195,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     val ed2kServers = fr.lillite.partage.ed2k.ServerList(File(context.filesDir, "ed2k/server.met"), ::bundledServers)
         .also { l -> scope.launch(Dispatchers.IO) { l.ensureLoaded() } }
         // AE-9: no server left to dial, the directories are read again at once (if updates are on)
-        .also { l -> l.rereadDirectories = { if (prefs.settings.value.emule.updateListOnStart) updateServerList(force = true) } }
+        .also { l -> l.rereadDirectories = { prefs.settings.value.emule.let { e -> e.updateListOnStart && e.listUrls.isNotEmpty() }.also { if (it) updateServerList(force = true) } } }
 
     val btDownloadDir: File get() = torrent.downloadDir
 

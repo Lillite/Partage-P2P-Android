@@ -60,7 +60,7 @@ Other recurring words: "réimplémentation" (reimplementation), "code repris" (c
 
 | Family | Source requirements document or inventory |
 |---|---|
-| AE | "Improving eMule further", AE-1 and AE-6 |
+| AE | "Improving eMule further", AE-1, AE-6 and AE-9 |
 | BD | Networks dashboard, BD-8 and BD-13 |
 | ED | Original eMule requirements document (eD2k + Kad), ED-01 to ED-78 and non-functional requirements |
 | MOD | Inventory of eMule mods (MOD numbering created for ORIGINES.md, in inventory order) |
