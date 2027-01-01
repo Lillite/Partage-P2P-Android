@@ -54,4 +54,18 @@ class LiveFeedFilterTest {
         assertTrue(f.matches(hit("anything")))
         assertFalse(LiveFeedFilter("-").let { !it.empty && !it.matches(hit("x")) })
     }
+
+    @Test fun rs174AWordWrittenWithoutSpacesIsFoundInsideAWord() {
+        // Chinese: the title is often one word of the name
+        assertEquals(listOf("流浪地球2.2023.1080p.mkv"), shown(LiveFeedFilter("地球"), "流浪地球2.2023.1080p.mkv", "三体.S01.mkv"))
+        // Japanese and Thai
+        assertTrue(LiveFeedFilter("進撃").matches(hit("[字幕]アニメ進撃の巨人.mkv")))
+        assertTrue(LiveFeedFilter("ฟ้า").matches(hit("หนังฟ้าใหม่.2024.mp4")))
+        // an exclusion in those alphabets leaves out the names that hold it anywhere
+        assertEquals(listOf("三体.S01.mkv"), shown(LiveFeedFilter("-地球"), "流浪地球2.mkv", "三体.S01.mkv"))
+        // Latin and Cyrillic keep the start of a word
+        assertFalse(LiveFeedFilter("tel").matches(hit("Sintel.2010.mkv")))
+        assertFalse(LiveFeedFilter("ровск").matches(hit("Петровский.2020.mkv")))
+        assertTrue(LiveFeedFilter("петров").matches(hit("Петровский.2020.mkv")))
+    }
 }
