@@ -380,12 +380,14 @@ class PannesBitTorrentTest {
         start()
         val id = add(torrent(dl))
         assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        // the order of the files in the torrent is the one of the folder, which differs from a machine to another
+        val middle = engine!!.detail(id)!!.files.first { it.path.endsWith("b.bin") }.index
         val taken = File(root, "pris")
         val mine = File(taken, "pack/b.bin").also { it.parentFile!!.mkdirs() }.apply { writeText("à moi") }
         val refused = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(5_000) { engine!!.moveRefused.first() } }
         engine!!.move(id, taken.path)
         assertEquals(taken.path, refused.await()?.folder)
-        assertFalse(engine!!.moveFile(id, 1, mine.parent!!))
+        assertFalse(engine!!.moveFile(id, middle, mine.parent!!))
         Thread.sleep(1_000)
         assertEquals("à moi", mine.readText())
         assertEquals(dl.path, row(id)?.savePath)
@@ -405,8 +407,8 @@ class PannesBitTorrentTest {
         assertTrue(older.delete())
         // the same for a rename: never over a file of the user, nor over another file of the torrent
         val beside = File(dl, "pack/mien.bin").apply { writeText("à moi") }
-        assertFalse(engine!!.renameFile(id, 1, "pack/mien.bin"))
-        assertFalse(engine!!.renameFile(id, 1, "pack/a.bin"))
+        assertFalse(engine!!.renameFile(id, middle, "pack/mien.bin"))
+        assertFalse(engine!!.renameFile(id, middle, "pack/a.bin"))
         Thread.sleep(500)
         assertEquals("à moi", beside.readText())
         assertEquals(300_000L, File(dl, "pack/b.bin").length())
