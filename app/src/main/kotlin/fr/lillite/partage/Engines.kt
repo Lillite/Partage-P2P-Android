@@ -595,6 +595,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             held = harvestLow(e) != null,
             variedWords = e.harvestVariedWords,
             serverRound = e.harvestServerRound,
+            serverMore = e.harvestServerMore,
             chosenServers = e.harvestServers.toSet(),
         )
     }
@@ -602,7 +603,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     @Volatile private var serverNames: Pair<List<fr.lillite.partage.ed2k.ServerEntry>, Map<String, String>>? = null
 
     /** RS-147: the name of the eD2k server « host:port » in the server list (made again only when the list changes). */
-    private fun ed2kServerName(id: String): String? {
+    fun ed2kServerName(id: String): String? {
         val list = ed2kServers.servers.value
         val names = serverNames?.takeIf { it.first === list } ?: (list to list.associate { it.id to it.name }).also { serverNames = it }
         return names.second[id]

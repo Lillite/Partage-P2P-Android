@@ -773,6 +773,12 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                 Text(appText(R.string.rq_searchscreen_reseaux) + hit.networks.joinToString { it.label })
                 CrossNetwork(hit, vm, onOpen, close)
                 Text(appText(R.string.rq_searchscreen_trouve2) + hit.origins.joinToString())
+                // RS-147: the eD2k servers that gave this file
+                val servers = remember(hit) { hit.links.flatMap { it.via }.distinct() }
+                if (servers.isNotEmpty()) Text(
+                    appText(R.string.rq_searchscreen_serveurs_ed2k) +
+                        servers.joinToString { s -> vm.engines.ed2kServerName(s)?.takeIf { it.isNotBlank() }?.let { "$it ($s)" } ?: s },
+                )
                 hit.meta?.let { m ->
                     val parts = listOfNotNull(
                         m.codec?.takeIf { it.isNotBlank() }?.let { appText(R.string.rq_searchscreen_codec2, it) },

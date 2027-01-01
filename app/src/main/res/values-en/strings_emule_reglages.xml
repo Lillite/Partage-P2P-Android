@@ -578,6 +578,8 @@
     <string name="moisson_mots_varies_aide">The words asked also come from the DHT index, the Feed and the works searched; those that bring new files come back sooner.</string>
     <string name="moisson_un_mot_par_serveur">One word per server</string>
     <string name="moisson_un_mot_par_serveur_aide">The UDP harvest search asks each server a different word. Each server still gets one search every 3 min at most.</string>
+    <string name="moisson_pages_suivantes">Server\'s next pages</string>
+    <string name="moisson_pages_suivantes_aide">The harvest search on the connected server asks for the next page of its answers, four at most, instead of a new word. Same pace: one search a minute at most.</string>
     <string name="moisson_serveurs_choisis">Harvested servers</string>
     <string name="moisson_serveurs_tous">All servers</string>
     <string name="moisson_serveurs_nombre">%1$d of %2$d servers ticked</string>

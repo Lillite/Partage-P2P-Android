@@ -1278,6 +1278,9 @@ private fun HarvestSwitches(e: fr.lillite.partage.EmuleSettings, update: ((fr.li
     Switch2(stringResource(R.string.moisson_un_mot_par_serveur), stringResource(R.string.moisson_un_mot_par_serveur_aide), e.harvestServerRound) { v ->
         update { it.copy(harvestServerRound = v) }
     }
+    Switch2(stringResource(R.string.moisson_pages_suivantes), stringResource(R.string.moisson_pages_suivantes_aide), e.harvestServerMore) { v ->
+        update { it.copy(harvestServerMore = v) }
+    }
 }
 
 /** RS-149: the servers the harvest asks: all by default, or those ticked in the list. */

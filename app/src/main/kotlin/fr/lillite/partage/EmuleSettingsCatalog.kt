@@ -310,6 +310,10 @@ object EmuleSettingsCatalog {
             "harvestServerRound", P, "Un mot par serveur",
             "La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus.",
         )
+        s(
+            "harvestServerMore", P, "Pages suivantes du serveur",
+            "La recherche de moisson sur le serveur connecté demande la page suivante de ses réponses, quatre au plus, au lieu d'un nouveau mot. Même rythme : une recherche par minute au plus.",
+        )
         s("harvestServers", P, "Serveurs moissonnés", "Tous par défaut. Sinon, seuls les serveurs cochés reçoivent les recherches de moisson ; tes recherches ne changent pas.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
         s("localIndex", T, "Index Kad local", "Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre.")

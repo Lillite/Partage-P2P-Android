@@ -337,6 +337,11 @@ data class EmuleSettings(
     val harvestVariedWords: Boolean = false,
     /** RS-140: the UDP harvest asks each server its own word (each server still gets one search every 3 min at most); off by default, as above. */
     val harvestServerRound: Boolean = false,
+    /**
+     * RS-146: a TCP harvest word whose server has more answers asks for its next pages (4 at most) at
+     * the same pace, instead of a new word. Off until the bench shows the 10 % the cahier asks.
+     */
+    val harvestServerMore: Boolean = false,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
     val harvestServers: List<String> = emptyList(),
     /** Default nodes.dat addresses already offered to this install (see [withSources]). */

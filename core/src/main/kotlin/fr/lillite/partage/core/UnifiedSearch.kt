@@ -607,7 +607,7 @@ internal class Merger(
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
             list += hit
-        } else return joined
+        } else if (!viaJoined(list, hit)) return joined
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
         } else {
@@ -617,6 +617,17 @@ internal class Merger(
         }
         merged.remove(key)
         version++
+        return true
+    }
+
+    /** RS-147: [hit], a copy already listed, names an eD2k server the listed one lacks: it names it too. */
+    private fun viaJoined(list: MutableList<SearchHit>, hit: SearchHit): Boolean {
+        if (hit.via.isEmpty()) return false
+        val i = list.indexOfFirst { it.origin == hit.origin && it.link == hit.link }
+        val had = list[i]
+        val more = hit.via.filter { it !in had.via }.take(maxOf(0, LIVE_FEED_MAX_VIA - had.via.size))
+        if (more.isEmpty()) return false
+        list[i] = had.copy(via = had.via + more)
         return true
     }
 
