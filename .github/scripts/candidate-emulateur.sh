@@ -83,11 +83,15 @@ servir() { # nom, taille en Mo, débit d'envoi, port
 demarre() { # le premier Mo reçu, ou ce qu'en disent le tracker, le partageur et l'appli
   for _ in $(seq 18); do [ "$(octets)" -gt 1000 ] && return 0; sleep 10; done
   echec "Le transfert d'essai ne démarre pas : la suite ne prouverait rien"
-  tail -5 "$sortie/tracker.txt" "$sortie"/partage-*.txt; adb logcat -d | grep -iE "partage|torrent" | tail -40
+  for f in "$sortie/tracker.txt" "$sortie"/partage-*.txt; do echo "--- $f"; tail -n 6 "$f"; done
+  adb shell "ls -lR $dossier; dumpsys package $pkg | grep -E 'LOCAL_NETWORK|INTERNET'" < /dev/null | head -20
+  for t in "Plus tard" Torrents Compris; do toucher "$t" 1 && echo "Après « $t » : $(textes)"; done
+  adb shell "cat /data/data/$pkg/files/bittorrent/meta.json" < /dev/null | head -c 1500; echo
   return 1
 }
 demander() { # nom, port
-  local h; h=$(python3 -I -c '
+  local h t; for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done  # ce qui couvrirait la fenêtre d'ajout
+   h=$(python3 -I -c '
 import hashlib, sys
 d = open(sys.argv[1], "rb").read(); i = d.index(b"4:info") + 6
 def fin(p):
@@ -101,6 +105,7 @@ def fin(p):
 print(hashlib.sha1(d[i:fin(i)]).hexdigest())' "$sortie/$1.torrent")
   adb shell am start -a android.intent.action.VIEW -p "$pkg" -d "'magnet:?xt=urn:btih:$h&dn=$1&tr=http%3A%2F%2F10.0.2.2%3A6969%2Fannounce&x.pe=10.0.2.2:$2'" < /dev/null >/dev/null
   sleep 4
+  echo "Fenêtre d'ajout : $(textes)"
   toucher Ajouter || { echec "Ajout de $1 impossible"; return 1; }
 }
 identique() { # nom : le fichier reçu est-il celui partagé, octet pour octet ?

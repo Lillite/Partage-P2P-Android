@@ -16,6 +16,10 @@ on:
       - '.github/scripts/candidate-*'
 permissions:
   contents: read
+concurrency:
+  # Un nouveau commit annule aussi la marche de 5 heures : ne pousser qu'une fois elle finie.
+  group: candidate-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
 jobs:
@@ -27,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {quoi: essais, api: 34}
+          - {quoi: essais, api: 37}
           - {quoi: marche, api: 37}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
