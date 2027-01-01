@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.net.WhileOpen
 import org.dkf.jed2k.crypt.UdpObfuscation
 import org.dkf.jed2k.protocol.SearchEntry
@@ -91,7 +92,7 @@ class ServerUdp(
      * bytes; the answer comes encrypted with that challenge and always holds the server's UDP key.
      */
     fun cryptPing(s: ServerEntry) {
-        if (closed) return
+        if (silent()) return
         val address = runCatching { InetAddress.getByName(s.host) }.getOrNull() ?: return
         val udpPort = s.port + 12
         if (udpPort > 65535) return
@@ -175,8 +176,11 @@ class ServerUdp(
         }
     }
 
+    /** VP-4: closed, or everything held: not even the name of a server is looked up. */
+    private fun silent() = closed || NetGuard.why() != null
+
     private fun send(s: ServerEntry, opcode: Int, payload: ByteArray) {
-        if (closed) return
+        if (silent()) return
         val address = runCatching { InetAddress.getByName(s.host) }.getOrNull() ?: return
         val udpPort = s.port + 4
         if (udpPort > 65535) return

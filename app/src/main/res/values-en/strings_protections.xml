@@ -51,6 +51,7 @@
     <string name="prot_secours_pause_aide">Try this first. You then resume the torrents one by one: if one of them crashes the app, you will know which.</string>
     <string name="prot_secours_hors_ligne">Restart without the networks</string>
     <string name="prot_secours_hors_ligne_aide">The app opens, but neither BitTorrent nor eMule starts until you ask for it.</string>
+    <string name="prot_secours_versions_aide">If the app still crashes, a newer version may fix the problem. Install it over this one: nothing is lost.</string>
     <string name="prot_secours_garder">Keep safe</string>
     <string name="prot_secours_sauvegarde">Make a backup</string>
     <string name="prot_secours_journal">Save the log and the reports</string>

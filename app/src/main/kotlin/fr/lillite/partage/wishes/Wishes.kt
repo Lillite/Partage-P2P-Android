@@ -119,10 +119,10 @@ class Wishes(private val context: Context, dir: File) {
             val q = SearchQuery(w.text, runCatching { Category.valueOf(w.category) }.getOrDefault(Category.ALL))
             // an error never stops the others, and the wish waits its usual time before the next try
             val pick = runCatching { run(q, w.criteria, search)?.let { Wishlist.pick(w.text, w.criteria.core(), it.hits, autoAllowed) } }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "Souhait « ${w.text} » : ${it.message}") }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "Souhait ${Journal.hidden(w.text)} : ${it.message}") }
                 .getOrNull()
             if (pick != null && tryDownload(download, pick.link.link)) {
-                Journal.i(TAG, "Souhait « ${w.text} » trouvé : ${pick.hit.title}")
+                Journal.i(TAG, "Souhait ${Journal.hidden(w.text)} trouvé : ${Journal.hidden(pick.hit.title)}")
                 taken += pick.hit.title
                 notify(appText(R.string.nt_souhait_trouve, w.text), pick.hit.title, "souhait-${w.id}")
                 changeWishes { l -> l.map { if (it.id == w.id) it.copy(lastCheck = now, gotTitle = pick.hit.title, gotAt = now) else it } }
@@ -141,7 +141,7 @@ class Wishes(private val context: Context, dir: File) {
                 }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     // TVmaze unreachable or the show gone: tried again in an hour, not at every run
-                    Journal.w(TAG, "Calendrier de « ${show.name} » : ${it.message}")
+                    Journal.w(TAG, "Calendrier de ${Journal.hidden(show.name)} : ${it.message}")
                     val retry = now - CALENDAR_MS + CALENDAR_RETRY_MS
                     show = show.copy(lastCalendar = retry)
                     changeShows { l -> l.map { e -> if (e.tvmaze == s.tvmaze) e.copy(lastCalendar = retry) else e } }
@@ -157,10 +157,10 @@ class Wishes(private val context: Context, dir: File) {
                 val q = SearchQuery(Series.query(show.name, e), Category.VIDEO)
                 val pick = runCatching {
                     run(q, show.criteria, search)?.let { Wishlist.pick(show.name, show.criteria.core(e.season, e.number), it.hits, autoAllowed) }
-                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "« ${show.name} » $code : ${it.message}") }.getOrNull()
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Journal.w(TAG, "${Journal.hidden(show.name)} $code : ${it.message}") }.getOrNull()
                 val got = pick != null && tryDownload(download, pick.link.link)
                 if (got) {
-                    Journal.i(TAG, "« ${show.name} » $code trouvé : ${pick!!.hit.title}")
+                    Journal.i(TAG, "${Journal.hidden(show.name)} $code trouvé : ${Journal.hidden(pick!!.hit.title)}")
                     taken += pick.hit.title
                     notify("${show.name} $code", pick.hit.title, "serie-${show.tvmaze}-$code")
                 }

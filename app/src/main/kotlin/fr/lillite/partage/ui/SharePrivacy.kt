@@ -122,8 +122,11 @@ fun SharePrivacyLine(vm: MainViewModel, tree: String) {
 /** CM-3: a torrent's files can be read by whoever has it; said before it is made. */
 @Composable
 fun CreatePrivacyWarning(files: List<String>, leaveOut: (Set<String>) -> Unit) {
-    val personal = androidx.compose.runtime.remember(files) {
-        files.filter { PersonalFiles.kindOf(it.substringAfterLast('/'), it.substringBeforeLast('/', "")) != null }
+    // off the main thread: a folder may hold tens of thousands of files
+    val personal by androidx.compose.runtime.produceState(emptyList<String>(), files) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            files.filter { PersonalFiles.kindOf(it.substringAfterLast('/'), it.substringBeforeLast('/', "")) != null }
+        }
     }
     if (personal.isEmpty()) return
     Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().testTag("creer-personnels")) {

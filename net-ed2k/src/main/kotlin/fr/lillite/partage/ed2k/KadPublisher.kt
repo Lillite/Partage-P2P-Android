@@ -283,7 +283,7 @@ class KadPublisher(
                 recent.addFirst(KadPublishEvent(k, label, stored, asked, at))
                 while (recent.size > RECENT) recent.removeLast()
             }
-            Journal.debug(TAG) { "Kad : ${k.name.lowercase()} « $label » stocké sur $stored/$asked nœud(s)" }
+            Journal.debug(TAG) { "Kad : ${k.name.lowercase()} ${Journal.hidden(label)} stocké sur $stored/$asked nœud(s)" }
         }
         try {
             call(listener)

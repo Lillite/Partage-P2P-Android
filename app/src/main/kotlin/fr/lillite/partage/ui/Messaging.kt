@@ -437,9 +437,9 @@ private fun Composer(vm: MainViewModel, c: Conversation, quick: List<String>) {
         val body = t.trim()
         if (body.isEmpty() && files.isEmpty()) return
         when {
-            files.isNotEmpty() -> vm.sendWithFiles(c.host, c.port, c.name, body, files, if (c.room) roomName else null)
+            files.isNotEmpty() -> vm.sendWithFiles(c.host, c.port, c.name, body, files, if (c.room) roomName else null, c.key.takeUnless { c.room })
             c.room -> vm.sendToRoom(roomName, body)
-            else -> vm.sendMessage(c.host, c.port, c.name, body)
+            else -> vm.sendMessage(c.host, c.port, c.name, body, c.key)
         }
         text = ""; files = emptyList()
     }

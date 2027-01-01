@@ -102,11 +102,11 @@ class Trash(
         if (!moved) {
             save(before)
             target.parentFile?.delete()
-            Journal.w(TAG, "Déplacement dans la corbeille impossible : ${f.name}")
+            Journal.w(TAG, "Déplacement dans la corbeille impossible : ${Journal.hidden(f.name)}")
             return null
         }
         if (item.folder) save(follow(before, f.absoluteFile, target) + item)
-        Journal.i(TAG, "Mis à la corbeille : ${f.name}")
+        Journal.i(TAG, "Mis à la corbeille : ${Journal.hidden(f.name)}")
         return item
     }
 
@@ -123,7 +123,7 @@ class Trash(
         if (!move(src, to)) return null
         if (item.at.isNotEmpty()) src.parentFile?.delete()
         save(follow(_items.value.filter { it.id != item.id }, src, to))
-        Journal.i(TAG, "Restauré : ${to.name}")
+        Journal.i(TAG, "Restauré : ${Journal.hidden(to.name)}")
         return to
     }
 

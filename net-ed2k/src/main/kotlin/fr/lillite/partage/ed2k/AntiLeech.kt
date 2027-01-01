@@ -167,13 +167,13 @@ class AntiLeech(
         val name = c.remoteName()?.takeIf { it.isNotBlank() } ?: ip ?: u
         if (bans.find(u, ip, forUpload = true) != null) return
         if (exempt(u)) {
-            Journal.i("eMule sécurité", "$name ressemble à un leecher ($reason) mais c'est un ami ou il t'envoie des données : pas de ban")
+            Journal.i("eMule sécurité", "${Journal.hidden(name)} ressemble à un leecher ($reason) mais c'est un ami ou il t'envoie des données : pas de ban")
             return
         }
         // Upload refused only: we keep downloading from it (leecher mods often share rare files).
         bans.ban(u, ip, name, "anti-leecher : $reason", config.banHours.coerceAtLeast(1) * 3_600_000L, uploadOnly = true)
         caught.merge(reason.substringBefore(" ("), 1, Int::plus)
-        Journal.i("eMule sécurité", "Leecher : plus d'envoi pendant ${config.banHours} h à $name ($reason) ; on peut toujours télécharger chez lui")
+        Journal.i("eMule sécurité", "Leecher : plus d'envoi pendant ${config.banHours} h à ${Journal.hidden(name)} ($reason) ; on peut toujours télécharger chez lui")
         // The connection stays open when it serves one of our downloads.
         if (c.downloadTransfer() == null) runCatching { c.closeUpload() }
     }

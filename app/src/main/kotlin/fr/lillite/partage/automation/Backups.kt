@@ -47,6 +47,7 @@ object Backups {
         "notify-secrets.bin" to "partage-notify-secrets",
         // only the passwords' hashes and the API keys: a restored phone keeps its web interface
         "webui-secrets.bin" to "partage-webui-secrets",
+        "webui-cert-importe.bin" to "partage-webui-cert",
         "commande-code.bin" to "partage-commande",
         fr.lillite.partage.mutable.MutableKey.FILE to fr.lillite.partage.mutable.MutableKey.ALIAS,
         // LF-20: the chat's identities, nicknames, rooms and blocked authors
@@ -172,7 +173,7 @@ object Backups {
     private fun entered(dir: String) = if ('/' in dir) dir.substringBefore('/') !in TOP_ONLY else dir !in SKIP_DIRS
 
     /** What the app put aside because it was damaged, and its marks: they say nothing on another phone. */
-    internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer)""")
+    internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer|a-vider)""")
 
     private fun saved(path: String, f: File): Boolean {
         val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path)
@@ -313,6 +314,8 @@ object Backups {
 
     /** Gives what could not be saved, in words for the user; empty when everything is there. */
     fun exportTo(context: Context, engines: Engines?, prefs: Prefs, uri: Uri, password: CharArray): List<String> {
+        // the page made again while the file was being chosen: what was typed is gone
+        require(password.size >= MIN_PASSWORD) { appText(R.string.sauvegarde_mdp_perdu) }
         val missing = collect(context, engines, prefs).use { content ->
             // whole and encrypted before the file chosen, maybe a good backup, is emptied
             val ready = File.createTempFile("export", ".tmp", scratch(context))
@@ -327,6 +330,9 @@ object Backups {
         Journal.i(TAG, if (missing.isEmpty()) "Sauvegarde complète écrite" else "Sauvegarde écrite, sans : ${missing.joinToString()}")
         return missing
     }
+
+    /** The shortest password the pages take. */
+    private const val MIN_PASSWORD = 8
 
     /** Opens a backup. Its big parts are files of the cache, deleted when it is closed. */
     fun readFrom(context: Context, uri: Uri, password: CharArray): BackupContent {
@@ -393,7 +399,7 @@ object Backups {
             val password = schedulePassword(context) ?: error(appText(R.string.panne_sauvegarde_mdp))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
             val missing = collect(context, engines, prefs).use { content ->
-                ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep) { out ->
+                ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep, complete = content.missing.isEmpty()) { out ->
                     out.buffered(1 shl 16).let { BackupFile.write(content, password, it) }
                 }
                 content.missing

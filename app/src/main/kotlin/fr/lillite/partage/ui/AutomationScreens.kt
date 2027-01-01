@@ -68,6 +68,7 @@ import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.backup.BackupRotation
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
+import fr.lillite.partage.security.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -204,6 +205,10 @@ fun FullBackupScreen(vm: MainViewModel) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
+        if (state.waiting) {
+            ASmall(appText(R.string.panne_restauration_partielle) + "\n" + appText(R.string.panne_restauration_attend))
+            TextButton({ scope.launch(Dispatchers.IO) { Backups.restart(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.ui_allnetworksscreen_redemarrer)) }
+        }
         if (state.missing.isNotEmpty()) {
             ASmall(appText(R.string.panne_restauration_partielle) + "\n" + BackupNotices.missingText(state.missing))
             TextButton({ scope.launch(Dispatchers.IO) { BackupNotices.missingSeen(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.panne_restauration_vu)) }
@@ -314,12 +319,13 @@ fun HandoverScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     val progress by Handovers.progress.collectAsState()
     val pending by Handovers.pendingLink.collectAsState()
-    var link by remember { mutableStateOf<String?>(null) }
+    val link by Handovers.code.collectAsState()
     var withTransfers by remember { mutableStateOf(true) }
     var pasted by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    val preparing by Handovers.preparing.collectAsState()
     var confirmMove by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) { onDispose { Handovers.close(vm.engines) } }
+    // the page left, not made again because the phone turned or changed its theme
+    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) Handovers.close(vm.engines) } }
     // the screen off, the phone would sleep in the middle of the passage
     val view = androidx.compose.ui.platform.LocalView.current
     val passing = progress?.let { !it.finished && it.error == null } ?: false
@@ -327,18 +333,15 @@ fun HandoverScreen(vm: MainViewModel) {
         view.keepScreenOn = passing
         onDispose { view.keepScreenOn = false }
     }
-    // the offer ended by itself: its code is of no use any more
-    LaunchedEffect(progress) { if (link != null && !Handovers.offering) link = null }
 
     fun offer(mode: String) {
-        error = null
-        scope.launch {
-            withContext(Dispatchers.IO) { runCatching { Handovers.offer(ctx, vm.engines, vm.settingsStore, mode, withTransfers) } }
-                .onSuccess { link = it }.onFailure { error = it.message }
+        scope.launch(Dispatchers.IO) {
+            // said with the progress: the page may be made again meanwhile
+            runCatching { Handovers.offer(ctx.applicationContext, vm.engines, vm.settingsStore, mode, withTransfers) }
+                .onFailure { Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName) }
         }
     }
     fun receive(l: String) {
-        error = null
         Handovers.pendingLink.value = null
         fr.lillite.partage.automation.HandoverArrival.receive(ctx.applicationContext, vm.engines, vm.settingsStore, l)
     }
@@ -373,18 +376,18 @@ fun HandoverScreen(vm: MainViewModel) {
             Checkbox(withTransfers, null); Text(appText(R.string.auto_ecran_transferts_cours_morceaux), Modifier.padding(start = 8.dp))
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ offer("move") }) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
+            TextButton({ offer("move") }, enabled = !preparing) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_synchroniser_deux_appareils))
         ASmall(appText(R.string.auto_ecran_amis_recherches_enregistrees))
-        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }) { Text(appText(R.string.auto_ecran_montrer_code_synchronisation)) } }
+        Row(Modifier.padding(horizontal = 8.dp)) { TextButton({ offer("sync") }, enabled = !preparing) { Text(appText(R.string.auto_ecran_montrer_code_synchronisation)) } }
 
         link?.let { l ->
             QrCode(l, Modifier.fillMaxWidth().height(260.dp).padding(16.dp))
             ASmall(appText(R.string.auto_ecran_appareil_photo_copie))
             SelectionContainer { Text(l, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
-            TextButton({ Handovers.close(vm.engines); link = null }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
+            TextButton({ Handovers.close(vm.engines) }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_fermer_code)) }
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))
@@ -397,7 +400,6 @@ fun HandoverScreen(vm: MainViewModel) {
             if (p.total > 0) LinearProgressIndicator({ (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             p.error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
         }
-        error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
     }
     confirmMove?.let { l ->
         AlertDialog(

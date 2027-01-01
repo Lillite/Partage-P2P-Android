@@ -1,5 +1,6 @@
 package fr.lillite.partage.irc
 
+import fr.lillite.partage.core.Journal
 import fr.lillite.partage.search.irc.AutodlAnnounces
 import fr.lillite.partage.search.irc.IrcAnnounceClient
 import java.io.Closeable
@@ -81,7 +82,8 @@ class IrcAnnounces(
             addLast(Entry(clock(), clean))
             while (size > LOG_LINES) removeFirst()
         }
-        journal("${feed.title()} : $clean")
+        // the channel, the host and the announces say which site it is
+        journal("${Journal.hidden(feed.title())} : ${Journal.hidden(clean)}")
     }
 
     @Synchronized override fun close() {
