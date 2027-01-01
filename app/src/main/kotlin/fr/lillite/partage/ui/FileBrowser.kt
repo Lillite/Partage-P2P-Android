@@ -132,7 +132,7 @@ object Folders {
         return !memory(context).getBoolean(RESTARTED, false)
     }
 
-    fun restarting(context: Context) = memory(context).edit(commit = true) { putBoolean(RESTARTED, true) }
+    fun restarting(context: Context) = memory(context).edit { putBoolean(RESTARTED, true) }
 
     /** The storage root [f] belongs to (where "parent folder" stops). */
     fun rootOf(places: List<StoragePlace>, f: File): File? {
@@ -499,10 +499,8 @@ internal fun CardNotes(places: List<StoragePlace>, closed: List<StoragePlace>, r
         Text(appText(if (restartHelps) R.string.carte_redemarrer else R.string.carte_fermee, which), style = MaterialTheme.typography.bodySmall)
         if (restartHelps) {
             TextButton({
-                scope.launch(Dispatchers.IO) {
-                    Folders.restarting(ctx)
-                    Backups.restart(ctx.applicationContext)
-                }
+                Folders.restarting(ctx)
+                scope.launch(Dispatchers.IO) { Backups.restart(ctx.applicationContext) }
             }) { Text(appText(R.string.carte_redemarrer_bouton)) }
         }
     }
