@@ -198,9 +198,12 @@ private object HealthLines {
         val b = v.block
         return when {
             s != null && s.peers > 0 -> Line("tribler", Light.GREEN, title, appPlural(R.plurals.rx_healthcenter_tribler_pairs, s.peers, s.peers), appText(R.string.rx_healthcenter_tribler_aide), route)
+
             s != null -> Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_aucun_pair), appText(R.string.rx_healthcenter_tribler_aucun_pair_pourquoi), route)
+
             b == null || b.kind == fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED ->
                 Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_demarrage), "", route)
+
             else -> {
                 val light = when (b.kind) {
                     fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY -> Light.RED
