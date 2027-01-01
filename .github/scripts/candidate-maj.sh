@@ -82,7 +82,7 @@ maj() {
 
   relancer_maj || echec "Impossible de réessayer après avoir libéré la place"
   attendre_texte "téléchargée et vérifiée" 180 || echec "La candidate ne se télécharge pas après les deux pannes"
-  descendre_et_toucher Installer || echec "Bouton Installer introuvable"
+  descendre_et_toucher Installer || accepter 5 || echec "Bouton Installer introuvable"
   for _ in $(seq 30); do [ "$(installee "$pkg")" = "$nouvelle" ] && break; accepter 1; sleep 3; done
   [ "$(installee "$pkg")" = "$nouvelle" ] || { echec "La mise à jour n'aboutit pas : $(installee "$pkg")"; return; }
   sleep 10; ouvrir; vivante "mise à jour vers la candidate par l'appli elle-même"
