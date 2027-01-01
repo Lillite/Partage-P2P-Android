@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.index
 
 import fr.lillite.partage.core.SearchExpr
+import fr.lillite.partage.core.lang.Translit
 import fr.lillite.partage.core.normalize
 import kotlin.math.ln
 
@@ -69,7 +70,8 @@ object IndexText {
     /**
      * The FTS5 MATCH text of [e]: every typed word of 2 characters or more as a prefix
      * (« matrix » finds « matrix » and « matrixx »), its equivalents as whole words; words that
-     * are only punctuation (« & », « - ») are left out. Null when FTS5 cannot say it (a search
+     * are only punctuation (« & », « - ») are left out; RS-173: a word of the Latin or the Cyrillic
+     * alphabet also as the beginning of its spelling in the other. Null when FTS5 cannot say it (a search
      * that only excludes, or no word at all): the store then reads the newest torrents and checks
      * the expression on each.
      */
@@ -113,7 +115,9 @@ object IndexText {
                 val w = words[0]
                 // One letter as a prefix would read most of the index: whole word then.
                 val typed = if (w.length >= 2) "\"$w\"*" else "\"$w\""
-                (listOf(typed) + if (withEquivalents) equivalents(w).map { "\"$it\"" } else emptyList()).joinToString(" OR ")
+                // RS-173: the word in the other alphabet (Latin or Cyrillic), as the beginning of a word too
+                val other = if (withEquivalents) listOfNotNull(Translit.other(w)?.let { "\"$it\"*" }) else emptyList()
+                (listOf(typed) + (if (withEquivalents) equivalents(w).map { "\"$it\"" } else emptyList()) + other).joinToString(" OR ")
             }
         }
     }

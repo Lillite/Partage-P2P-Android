@@ -50,7 +50,7 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
      * looked for in the text of each candidate.
      */
     private fun pairs(words: List<String>, q: IndexQuery, room: Int): List<Pair<IndexedTorrent, Double>> {
-        val unspaced = words.filter(Scripts::unspaced)
+        val unspaced = words.filter(Scripts::paired)
         val match = SqlPairs.match(unspaced) ?: return emptyList()
         // every short word must be one of those: a short Latin word is not in the pairs
         if (words.any { it.codePointCount(0, it.length) < 3 && it !in unspaced }) return emptyList()

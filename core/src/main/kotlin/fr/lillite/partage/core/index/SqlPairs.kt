@@ -5,7 +5,8 @@ import androidx.sqlite.execSQL
 import fr.lillite.partage.core.lang.Scripts
 
 /**
- * RS-175: the character pairs of names written without spaces (Chinese, Japanese, Thai…), in
+ * RS-175: the character pairs of names written without spaces (Chinese, Japanese, Thai…) or in
+ * an alphabet of India (whose words keep two or three letters once normalized), in
  * their own full-text table `pairs`, so that a word of one or two letters is found anywhere in a
  * name over the whole index, where the trigram table needs three letters and the old look inside
  * the text only reads the newest torrents. Only the names holding such letters have a row: an index
@@ -20,7 +21,7 @@ import fr.lillite.partage.core.lang.Scripts
 internal object SqlPairs {
     /** The tokens of the normalized name [norm], or null when it has no letter written without spaces. */
     fun tokens(norm: String): String? {
-        if (!Scripts.unspaced(norm)) return null
+        if (!Scripts.paired(norm)) return null
         val out = ArrayList<String>()
         runsOf(norm).forEach { run ->
             for (i in 0 until run.size - 1) out += run[i] + run[i + 1]
@@ -37,7 +38,7 @@ internal object SqlPairs {
         if (words.isEmpty()) return null
         val parts = words.map { w ->
             val letters = letters(w)
-            if (letters.isEmpty() || letters.any { !Scripts.unspaced(it) }) return null
+            if (letters.isEmpty() || letters.any { !Scripts.paired(it) }) return null
             when (letters.size) {
                 1 -> "\"${letters[0]}\"*"
                 else -> "\"" + (0 until letters.size - 1).joinToString(" ") { letters[it] + letters[it + 1] } + "\""
@@ -122,7 +123,7 @@ internal object SqlPairs {
         val runs = ArrayList<List<String>>()
         var run = ArrayList<String>()
         letters(norm).forEach { l ->
-            if (Scripts.unspaced(l)) {
+            if (Scripts.paired(l)) {
                 run += l
             } else if (run.isNotEmpty()) {
                 runs += run
