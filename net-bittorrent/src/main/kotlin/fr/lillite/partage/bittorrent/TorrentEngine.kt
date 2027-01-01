@@ -5142,7 +5142,7 @@ class TorrentEngine(
 
     /** RS-99: rows of the list [origin] an earlier cut of the file [key] wrote already (0 for none). */
     fun importResumeAt(key: String?, origin: String?): Long =
-        ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin) {}.skip
+        ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin, {}).skip
 
     /** RS-99: 1 GB or 5 % of the storage where the index lives, whichever is bigger, left free by an import. */
     fun defaultImportSpace(): fr.lillite.partage.core.index.ImportSpace =
