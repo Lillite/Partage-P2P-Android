@@ -130,6 +130,18 @@ class MutableEngineTest {
             // never below the time in seconds: a link the DHT forgot never starts again below its followers
             assertTrue("seq ${read.seq} < $before", read.seq >= before)
 
+            // LF-27: an item signed elsewhere, its publisher never there, is put by a follower and read by another
+            val away = org.libtorrent4j.Ed25519.createKeypair(ByteArray(32) { 42 })
+            val value = fr.lillite.partage.bittorrent.mutable.MutableValue.encode(ByteArray(20) { 5 })
+            val awayLink = MutableLink(away.first, "absent".toByteArray())
+            val item = fr.lillite.partage.bittorrent.mutable.SignedItem(
+                value, 7, org.libtorrent4j.Ed25519.sign(Bep44.signedBuffer(value, 7, awayLink.salt), away.first, away.second),
+            )
+            assertTrue("lien d'un auteur absent pas remis", until(60_000) { runBlocking { (reader.keeper.keep(awayLink, item)?.written ?: 0) > 0 } })
+            val back = readSettled(nodes[2], awayLink) { runBlocking { reader.keeper.keep(awayLink, item) } }
+            assertEquals(Bep44.hex(ByteArray(20) { 5 }), back?.infoHash)
+            assertEquals(7L, back?.item?.seq)
+
             // a wrong salt reads nothing
             assertEquals(null, reader.readMutable(MutableLink(link.publicKey, "autre".toByteArray()), timeoutS = 5))
 

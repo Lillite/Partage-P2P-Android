@@ -32,6 +32,11 @@ class MutableTorrentsTest {
         var up = true
         override fun running() = up
 
+        /** LF-27: what was put again; null while the DHT says nothing. */
+        val kept = ArrayList<Long>()
+        var dht = true
+        override suspend fun keep(link: MutableLink, item: SignedItem): KeepResult? = if (!dht) null else KeepResult(8, 8).also { kept += item.seq }
+
         /** A hybrid torrent added by its v1 info-hash is known by its v2 one once its files came. */
         val renamed = HashMap<String, String>()
         override fun currentId(id: String): String? = (renamed[id] ?: id).takeIf { inList(it) }
@@ -177,5 +182,36 @@ class MutableTorrentsTest {
         m2.subscribe(link)
         assertEquals("BitTorrent arrêté", m2.subscriptions.value.single().problem)
         assertTrue(m2.subscriptions.value.single().checkedAt > 0)
+    }
+
+    @Test fun aFollowedLinkIsKeptAliveEveryHourEvenAfterARestart() = runBlocking {
+        val host = Host()
+        val file = File(tmp.root, "garde.json")
+        var now = 10_000_000L
+        val m = MutableTorrents(file, host) { now }
+        fun item(seq: Long) = SignedItem(MutableValue.encode(ByteArray(20) { 1 }), seq, ByteArray(64) { 3 })
+        host.item = MutableRead("a".repeat(40), 5, item(5))
+        m.subscribe(link)
+        host.dht = false
+        m.keepDue()
+        assertEquals("rien d'annoncé sans réponse", 0L, m.subscriptions.value.single().keptAt)
+        host.dht = true
+        m.keepDue()
+        m.keepDue()
+        assertEquals(listOf(5L), host.kept)
+        assertEquals(8, m.subscriptions.value.single().keptBy)
+
+        // the publisher gone and the app restarted: the item kept on the phone is put again
+        host.item = null
+        now += MutableKeeper.EVERY_MS + 1
+        val again = MutableTorrents(file, host) { now }
+        again.check(link.key)
+        again.keepDue()
+        assertEquals(listOf(5L, 5L), host.kept)
+
+        // an older item read later never takes its place
+        host.item = MutableRead("a".repeat(40), 4, item(4))
+        again.check(link.key)
+        assertEquals(5L, again.subscriptions.value.single().itemSeq)
     }
 }

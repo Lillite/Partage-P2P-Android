@@ -15,7 +15,12 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** What a BEP 46 item said when it was read, its signature checked. */
-class MutableRead(val infoHash: String, val seq: Long)
+class MutableRead(
+    val infoHash: String,
+    val seq: Long,
+    /** LF-27: the item itself, to put again as its publisher signed it. */
+    val item: SignedItem? = null,
+)
 
 /** LF-10: what is done when the publisher points the link at a new torrent. */
 @Serializable
@@ -53,7 +58,21 @@ data class MutableSubscription(
      * of files (never before: a version that never comes leaves the old one in place).
      */
     val replaces: String = "",
-)
+    /** LF-27: the last item read, hex as its publisher signed it, kept across restarts to be put again in the DHT. */
+    val itemValue: String = "",
+    val itemSignature: String = "",
+    val itemSeq: Long = -1,
+    /** When the DHT last answered a keeping round, and how many nodes held the item then. */
+    val keptAt: Long = 0,
+    val keptBy: Int = 0,
+) {
+    /** LF-27: the item to put again, null while none was read. */
+    fun signedItem(): SignedItem? {
+        val value = Bep44.unhex(itemValue)?.takeIf { it.isNotEmpty() } ?: return null
+        val signature = Bep44.unhex(itemSignature)?.takeIf { it.size == Bep44.SIGNATURE_SIZE } ?: return null
+        return SignedItem(value, itemSeq, signature)
+    }
+}
 
 /** What [MutableTorrents] needs from the engine: the DHT and the torrent list. */
 interface MutableHost {
@@ -81,6 +100,9 @@ interface MutableHost {
 
     /** Whether BitTorrent runs: while it is stopped, nothing is taken for « left the list ». */
     fun running(): Boolean = true
+
+    /** LF-27: puts [item] of [link] again in the DHT; null when the DHT did not answer. */
+    suspend fun keep(link: MutableLink, item: SignedItem): KeepResult? = null
 }
 
 /**
@@ -150,8 +172,30 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
         val link = MutableLink.parse(sub.magnet) ?: return@withLock
         if (!host.running()) return@withLock
         val r = runCatching { host.read(link) }.getOrNull()
+        r?.item?.let { remember(key, it) }
         val failed = runCatching { if (r == null) noted(key, NOTHING) else follow(sub, r) }.exceptionOrNull()
         if (failed != null) noted(key, failed.message ?: failed.javaClass.simpleName)
+    }
+
+    private fun remember(key: String, item: SignedItem) = synchronized(lock) {
+        val s = state.value.firstOrNull { it.key == key } ?: return@synchronized
+        // never back to an older item, nothing written for the one already kept
+        if (item.seq > s.itemSeq) update(key) { it.copy(itemValue = Bep44.hex(item.value), itemSignature = Bep44.hex(item.signature), itemSeq = item.seq) }
+    }
+
+    /**
+     * LF-27: every link whose item was not put again for an hour, one after the other, its publisher
+     * there or not. Outside [busy]: a slow DHT never holds a reading or the user's choice.
+     */
+    suspend fun keepDue() {
+        val now = clock()
+        for (s in state.value.filter { Due.passed(it.keptAt, MutableKeeper.EVERY_MS, now) }) {
+            val item = s.signedItem() ?: continue
+            val link = MutableLink.parse(s.magnet) ?: continue
+            if (!host.running()) return
+            val r = host.keep(link, item) ?: continue
+            update(s.key) { it.copy(keptAt = clock(), keptBy = r.holders) }
+        }
     }
 
     private fun noted(key: String, problem: String) = update(key) { it.copy(checkedAt = clock(), problem = problem) }

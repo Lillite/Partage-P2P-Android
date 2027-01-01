@@ -567,6 +567,7 @@
     <string name="lf_mutable_qr">QR code</string>
     <string name="lf_mutable_relire">Read again now</string>
     <string name="lf_mutable_remplacer">Replace the old one</string>
+    <string name="lf_mutable_entretenu">Link kept alive %1$s ago: held by %2$d DHT node(s).</string>
     <string name="lf_mutable_rien_lu">Nothing valid read from the DHT at the last reading.</string>
     <string name="lf_mutable_suivi_ok">Link followed: its torrent is added.</string>
     <string name="lf_mutable_suivis">Links followed</string>

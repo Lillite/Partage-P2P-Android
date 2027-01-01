@@ -55,6 +55,7 @@ import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutableSubscription
 import fr.lillite.partage.bittorrent.mutable.MutableTorrents
 import fr.lillite.partage.bittorrent.mutable.MutableUpdate
+import fr.lillite.partage.core.Format
 import fr.lillite.partage.mutable.MutableKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -288,6 +289,11 @@ private fun SubscriptionCard(
                     else -> s.problem
                 }
                 Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            // LF-27: the link kept alive from here
+            if (s.keptAt > 0) {
+                val ago = Format.eta(((System.currentTimeMillis() - s.keptAt) / 1000).coerceAtLeast(0))
+                Text(stringResource(R.string.lf_mutable_entretenu, ago, s.keptBy), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("mutable-entretenu"))
             }
             Text(stringResource(R.string.lf_mutable_nouvelle_version), style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

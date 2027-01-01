@@ -8,15 +8,19 @@ import fr.lillite.partage.bittorrent.importer.ImportedTorrent
 import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.bittorrent.mutable.Bep44
 import fr.lillite.partage.bittorrent.mutable.FolderLook
+import fr.lillite.partage.bittorrent.mutable.KeepAnswer
+import fr.lillite.partage.bittorrent.mutable.KeepResult
 import fr.lillite.partage.bittorrent.mutable.MutableFolder
 import fr.lillite.partage.bittorrent.mutable.MutableFolders
 import fr.lillite.partage.bittorrent.mutable.MutableHost
+import fr.lillite.partage.bittorrent.mutable.MutableKeeper
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutablePublications
 import fr.lillite.partage.bittorrent.mutable.MutableRead
 import fr.lillite.partage.bittorrent.mutable.MutableTorrents
 import fr.lillite.partage.bittorrent.mutable.MutableValue
+import fr.lillite.partage.bittorrent.mutable.SignedItem
 import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
@@ -596,7 +600,11 @@ class TorrentEngine(
                     // LF-16: a cross-seed candidate waits for this check to be judged
                     if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
-                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
+                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> when {
+                    scraper.owns(alert.userdata()) -> onScrapeAnswer(alert)
+                    keeper.owns(alert.userdata()) -> onKeepAnswer(alert)
+                    else -> onPingAnswer(alert)
+                }
                 is TrackerReplyAlert -> onTrackerReply(alert)
                 is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> onTorrentError(alert)
@@ -6392,6 +6400,44 @@ class TorrentEngine(
         override fun currentId(id: String): String? = withHandle(id) { idOf(it) }
 
         override fun running(): Boolean = session.isRunning
+
+        override suspend fun keep(link: MutableLink, item: SignedItem): KeepResult? = keeper.keep(link, item)
+    }
+
+    /** LF-27: puts the items of the links followed again, through libtorrent's own DHT socket. */
+    internal val keeper = MutableKeeper(
+        get = { n, target, seq -> sendKeep(n, "get", seq) { it.set("target", Vectors.bytes2byte_vector(target)) } },
+        put = { n, token, link, item, seq ->
+            sendKeep(n, "put", seq) { a ->
+                a.set("k", Vectors.bytes2byte_vector(link.publicKey))
+                if (link.salt.isNotEmpty()) a.set("salt", Vectors.bytes2byte_vector(link.salt))
+                a.set("seq", item.seq)
+                a.set("sig", Vectors.bytes2byte_vector(item.signature))
+                a.set("token", Vectors.bytes2byte_vector(token))
+                a.set("v", org.libtorrent4j.Entry.bdecode(item.value).swig())
+            }
+        },
+        startNodes = ::scrapeStart,
+    )
+
+    private fun sendKeep(node: DhtNode, q: String, seq: Long, args: (org.libtorrent4j.swig.entry) -> Unit): Boolean = synchronized(sessionLock) {
+        if (!session.isRunning || !settings.dht) return false
+        val e = org.libtorrent4j.swig.entry()
+        e.set("q", q)
+        val a = org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t)
+        args(a)
+        e.set("a", a)
+        session.swig().dht_direct_request(org.libtorrent4j.UdpEndpoint(node.host, node.port).swig(), e, seq)
+        true
+    }
+
+    private fun onKeepAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+        val seq = a.userdata()
+        val response = a.response()
+        val answer = readKeepAnswer(response.swig())
+        // the nodes read above point into this object's memory: kept reachable until they are copied
+        scrapeResponseHeld = response
+        keeper.onAnswer(seq, answer)
     }
 
     /**
@@ -6428,11 +6474,13 @@ class TorrentEngine(
         var folderJob: kotlinx.coroutines.Job? = null
         var crossJob: kotlinx.coroutines.Job? = null
         var rootsJob: kotlinx.coroutines.Job? = null
+        var keepJob: kotlinx.coroutines.Job? = null
         while (true) {
             if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) {
                 runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
                 runCatching { mutables.settle() }
             }
+            if (session.isRunning && settings.dht && settings.mutableKeepAlive) keepJob = aside(keepJob) { mutables.keepDue() }
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
@@ -7180,7 +7228,7 @@ class TorrentEngine(
      * earlier end only loses a later answer, read again at the next pass.
      */
     fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? =
-        readMutableRaw(link.publicKey, link.salt, timeoutS)?.let { (value, seq) -> MutableValue.infoHash(value)?.let { MutableRead(Bep44.hex(it), seq) } }
+        readSigned(listOf(link.publicKey to link.salt), timeoutS).first()?.let { i -> MutableValue.infoHash(i.value)?.let { MutableRead(Bep44.hex(it), i.seq, i) } }
 
     /**
      * The BEP 44 item of [publicKey] and [salt] with the highest sequence number heard until an
@@ -7193,8 +7241,12 @@ class TorrentEngine(
      * Several BEP 44 items asked at once, with one deadline for all: each the same as
      * [readMutableRaw] gives, in the order of [items]. Ends as soon as every lookup is over.
      */
-    internal fun readMutableMany(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int = MUTABLE_TIMEOUT_S): List<Pair<ByteArray, Long>?> {
-        val best = Array<java.util.concurrent.atomic.AtomicReference<Pair<ByteArray, Long>?>>(items.size) { java.util.concurrent.atomic.AtomicReference(null) }
+    internal fun readMutableMany(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int = MUTABLE_TIMEOUT_S): List<Pair<ByteArray, Long>?> =
+        readSigned(items, timeoutS).map { i -> i?.let { it.value to it.seq } }
+
+    /** [readMutableMany] with the signatures, for the items put again (LF-27). */
+    private fun readSigned(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int): List<SignedItem?> {
+        val best = Array<java.util.concurrent.atomic.AtomicReference<SignedItem?>>(items.size) { java.util.concurrent.atomic.AtomicReference(null) }
         val ended = BooleanArray(items.size)
         val over = java.util.concurrent.CountDownLatch(items.size)
         val listener = object : AlertListener {
@@ -7206,7 +7258,7 @@ class TorrentEngine(
                 if (i < 0) return
                 val (pk, salt) = items[i]
                 val read = runCatching { verifiedRaw(a.item().bencode(), a.signature(), a.seq(), pk, salt) }.getOrNull()
-                if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.second > old.second)) new else old }
+                if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.seq > old.seq)) new else old }
                 if (a.swig().authoritative) synchronized(ended) { if (!ended[i]) { ended[i] = true
                     over.countDown() } }
             }
@@ -7226,10 +7278,10 @@ class TorrentEngine(
     }
 
     /** The item when its size and its ed25519 signature are right (BEP 44). */
-    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): Pair<ByteArray, Long>? {
+    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): SignedItem? {
         val ok = value.size <= Bep44.MAX_VALUE && sig?.size == Bep44.SIGNATURE_SIZE &&
             runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, seq, salt), publicKey) }.getOrDefault(false)
-        return if (ok) value to seq else null
+        return if (ok && sig != null) SignedItem(value, seq, sig) else null
     }
 
     /** LF-11: a publication whose torrent left the list: nothing is put until it is pointed elsewhere. */
@@ -8528,6 +8580,20 @@ internal fun readScrapeAnswer(msg: org.libtorrent4j.swig.bdecode_node): ScrapeAn
         bytes("BFpe").takeIf { it.size == Bep33.BYTES },
         parseCompactPeers(values),
         name,
+    )
+}
+
+/** LF-27: what a node answered to our « get » or « put »; null for a silent one (an empty answer). */
+internal fun readKeepAnswer(msg: org.libtorrent4j.swig.bdecode_node): KeepAnswer? {
+    if (!isAnswer(msg)) return null
+    val r = msg.dict_find_dict_ex("r")
+    // an error (« e »: old token, older version…) has no « r »
+    if (r.type() != org.libtorrent4j.swig.bdecode_node.type_t.dict_t) return KeepAnswer(refused = true)
+    fun bytes(key: String): ByteArray = Vectors.byte_vector2bytes(libtorrent.bdecode_string_bytes_ex(r.dict_find_string_ex(key)))
+    return KeepAnswer(
+        nodes = parseCompactNodes(bytes("nodes"), v6 = false) + parseCompactNodes(bytes("nodes6"), v6 = true),
+        token = bytes("token").takeIf { it.isNotEmpty() },
+        seq = r.dict_find_int_value_ex("seq", -1).takeIf { it >= 0 },
     )
 }
 
