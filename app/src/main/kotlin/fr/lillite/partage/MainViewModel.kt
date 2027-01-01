@@ -1750,12 +1750,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val indexImport: kotlinx.coroutines.flow.StateFlow<String?> = _indexImport
 
     /** RS-30, RS-94: imports a data set the user picked (every format of DataSetFormats and IndexImport, archives included). */
-    fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone) { progress ->
+    fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone) { _ ->
         // RS-97: the file's own name is the list's name
-        val name = runCatching {
-            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "import"
-        app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress, origin = name) }
+        val name = pickedName(uri)
+        val size = pickedLong(uri, android.provider.OpenableColumns.SIZE, -1L)
+        // RS-99: the same file picked again after a cut resumes where it was
+        val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 16) } }.getOrDefault(ByteArray(0))
+        val modified = pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
+        val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, modified, head)
+        val space = engines.torrent.defaultImportSpace()
+        importBaseInPlace(uri, head, name, size, key, space)?.let { return@runIndexImport it }
+        app.contentResolver.openInputStream(uri)!!.use { raw ->
+            val counted = fr.lillite.partage.core.index.CountingInputStream(raw)
+            engines.torrent.importDataSet(counted, java.io.File(app.cacheDir, "import-index.db"), { read -> importProgress(read, counted.count, size, space) }, origin = name, resumeKey = key, space = space)
+        }
+    }
+
+    /** RS-97: the file's own name, the list's name. */
+    private fun pickedName(uri: android.net.Uri): String = runCatching {
+        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "import"
+
+    /** RS-99: a number the system tells of a picked file (its size, its date), [none] when it does not. */
+    private fun pickedLong(uri: android.net.Uri, column: String, none: Long): Long = runCatching {
+        app.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else none }
+    }.getOrNull() ?: none
+
+    /**
+     * RS-99: a SQLite base is read where it is when the system lends its file (no copy in the
+     * cache). Null for another file, or when SQLite cannot open it there (the reason is written to
+     * the journal): it is then copied, after its room is checked. Once open in place, an error is
+     * the import's own, told as such.
+     */
+    private fun importBaseInPlace(uri: android.net.Uri, head: ByteArray, name: String, size: Long, key: String?, space: fr.lillite.partage.core.index.ImportSpace): Int? {
+        if (!String(head, Charsets.ISO_8859_1).startsWith("SQLite format 3")) return null
+        val pfd = runCatching { app.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        pfd?.use {
+            val lent = java.io.File("/proc/self/fd/${it.fd}")
+            val torrents = fr.lillite.partage.core.index.ImportBase.torrentsIn(lent)
+            if (torrents != null) {
+                // RS-99: the count is exact before the start, and so is the room it takes (what an earlier cut wrote aside)
+                val rest = (torrents - engines.torrent.importResumeAt(key, name)).coerceAtLeast(0)
+                val bytes = rest * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+                val told = if (space.short(bytes)) appText(R.string.zf_mvm_import_estimation_trop, rest, bytesText(bytes), bytesText(space.floor))
+                else appText(R.string.zf_mvm_import_estimation, rest, bytesText(bytes))
+                return engines.torrent.importBaseInPlace(lent, { read -> importRowsProgress(read, torrents, told) }, name, key, space)
+            }
+        }
+        fr.lillite.partage.core.Journal.w("Index", "Base SQLite non lue sur place (fichier non prêté ou chemin refusé par le système, base en mode WAL, ou sans table de torrents) : copiée avant d'être lue")
+        if (size > 0 && space.short(size)) error(appText(R.string.zf_mvm_import_place_copie, bytesText(size), bytesText(space.floor)))
+        return null
+    }
+
+    /** RS-99: where an import of a base read in place is, in rows of the [total] it holds. */
+    private fun importRowsProgress(read: Int, total: Long, estimate: String) {
+        val percent = if (total > 0) (read * 100L / total).toInt().coerceIn(0, 100) else 0
+        _indexImport.value = appText(R.string.zf_mvm_import_cours_lignes, read, total, percent) + "\n" + estimate
+    }
+
+    private fun bytesText(bytes: Long): String = android.text.format.Formatter.formatFileSize(app, bytes)
+
+    /**
+     * RS-99: where an import is, in lines and in bytes of the file; once 10 000 lines are read, what
+     * the whole import should take, and whether the free space is enough.
+     */
+    private fun importProgress(read: Int, readBytes: Long, total: Long, space: fr.lillite.partage.core.index.ImportSpace?) {
+        if (readBytes < 0 || total <= 0) {
+            _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read)
+            return
+        }
+        val percent = (readBytes * 100 / total).toInt().coerceIn(0, 100)
+        val now = appText(R.string.zf_mvm_import_cours_octets, read, bytesText(readBytes), bytesText(total), percent)
+        val estimate = space?.estimate(read.toLong(), readBytes, total)
+        _indexImport.value = when {
+            estimate == null -> now
+            estimate.fits -> now + "\n" + appText(R.string.zf_mvm_import_estimation, estimate.torrents, bytesText(estimate.bytes))
+            else -> now + "\n" + appText(R.string.zf_mvm_import_estimation_trop, estimate.torrents, bytesText(estimate.bytes), bytesText(space.floor))
+        }
     }
 
     /** RS-94: the end of an import, with what was left aside when anything was. */
@@ -1763,13 +1834,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val total = appText(R.string.zf_mvm_import_termine_torrents, added)
         val r = engines.torrent.lastImport ?: return total
         // RS-114: the v2 hashes alone are kept now, counted apart
-        val done = if (r.v2Only > 0) appText(R.string.zf_mvm_import_dont_v2, total, r.v2Only) else total
-        return if (r.privates + r.unreadable + r.unknownFiles == 0) done
+        val v2 = if (r.v2Only > 0) appText(R.string.zf_mvm_import_dont_v2, total, r.v2Only) else total
+        // RS-99: resumed after a cut, said with the lines passed over
+        val done = if (r.resumedAt > 0) appText(R.string.zf_mvm_import_repris, v2, r.resumedAt) else v2
+        val aside = if (r.privates + r.unreadable + r.unknownFiles == 0) done
         else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.unreadable, r.unknownFiles)
+        // RS-99: stopped short of the free space floor, and how to go on
+        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(engines.torrent.defaultImportSpace().floor)) else aside
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
-    fun importTorrentsCsv() = runIndexImport { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
+    fun importTorrentsCsv() = runIndexImport(done = ::importDone) { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
     suspend fun indexCounts(): fr.lillite.partage.core.index.IndexCounts =

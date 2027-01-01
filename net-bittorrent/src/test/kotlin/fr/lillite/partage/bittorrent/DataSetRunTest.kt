@@ -26,6 +26,16 @@ class DataSetRunTest {
         assertTrue(failed.message!!, failed.message!!.startsWith("Import interrompu après $read torrents"))
     }
 
+    @Test fun rs99ABaseIsNotCopiedPastTheFreeSpaceFloor() {
+        val gb = 1L shl 30
+        val run = DataSetRun(scratch(), fr.lillite.partage.core.index.ImportSpace({ gb / 2 }, { 100 * gb }))
+        val base = "SQLite format 3\u0000".toByteArray() + ByteArray(200_000)
+        assertEquals(0, run.rows(base.inputStream()).count())
+        val failed = runCatching { run.requireSomethingRead(0) }.exceptionOrNull()
+        assertTrue("$failed", failed?.message.orEmpty().contains("Place insuffisante"))
+        assertTrue("la copie entamée est listée pour être effacée", run.bases.isNotEmpty())
+    }
+
     @Test fun rs95ARefusedOrUnknownFileGivesItsOwnReason() {
         // RS-98: without the zstd decoder (this module's tests have none, as a build without it), zstd is refused with its reason
         if (runCatching { Class.forName("com.github.luben.zstd.ZstdInputStream") }.isFailure) {

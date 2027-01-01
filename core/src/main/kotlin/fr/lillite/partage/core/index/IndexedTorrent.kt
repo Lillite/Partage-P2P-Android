@@ -151,6 +151,12 @@ interface TorrentStore : AutoCloseable {
     /** RS-97: every imported list, with its torrents. */
     fun origins(): List<ListOrigin> = emptyList()
 
+    /** RS-99: the list [name] is in the index (not being removed). */
+    fun hasOrigin(name: String): Boolean = origins().any { it.name == name }
+
+    /** RS-99: torrents some list brought (never trimmed by the index itself: the user chose them, a list is removed as a whole). */
+    val listed: Int get() = 0
+
     /** RS-97: forgets a list: its torrents that came from no other list go; the number of torrents taken out. */
     fun removeOrigin(name: String): Int = 0
 

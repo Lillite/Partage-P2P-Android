@@ -63,6 +63,50 @@ class ListOriginsTest {
         assertFalse(h(2) in store)
     }
 
+    @Test fun rs99WhatAListBroughtIsNeverTrimmedByTheIndexItself() {
+        // a list imported long ago, then a harvest newer than it: trimming takes the harvest only
+        store.mergeAll((1..5).asSequence().map { listed(it, "Liste $it", seen = 100) }, "liste")
+        (6..10).forEach { assertTrue(store.put(IndexedTorrent(h(it), "Moisson $it", 1, 0, seen = 5_000))) }
+        assertEquals(5, store.listed)
+        store.trimTo(7)
+        assertEquals(7, store.size)
+        assertTrue("la liste reste entière", (1..5).all { h(it) in store })
+        // even asked for less than the list holds, the list stays: only a removal takes it
+        store.trimTo(1)
+        assertTrue((1..5).all { h(it) in store })
+        assertEquals(5, store.size)
+        assertEquals(5, store.removeOrigin("liste"))
+        assertEquals(0, store.listed)
+    }
+
+    @Test fun rs99ATorrentTheDhtKnewIsTrimmedAgainOnceItsListIsRemoved() {
+        assertTrue(store.put(IndexedTorrent(h(1), "Moisson", 1, 0, seen = 100)))
+        store.mergeAll(sequenceOf(listed(1, "Moisson")), "liste")
+        store.trimTo(0)
+        assertTrue("tenu par la liste", h(1) in store)
+        store.removeOrigin("liste")
+        assertTrue("connu de la DHT avant : il reste après le retrait", h(1) in store)
+        assertEquals(0, store.listed)
+        store.trimTo(0)
+        assertFalse("de nouveau rognable", h(1) in store)
+    }
+
+    @Test fun rs99AnIndexMadeBeforeKnowsItsListedTorrentsByTheirLinks() {
+        store.mergeAll(sequenceOf(listed(1, "Un"), listed(2, "Deux")), "liste")
+        assertTrue(store.put(IndexedTorrent(h(3), "Moisson", 1, 0, seen = 100)))
+        store.close()
+        // the index as an earlier version left it: no column « listed »
+        val raw = androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(File(dir, "i.db").path)
+        listOf("torrents_unlisted", "torrents_listed", "torrents_dead_free", "torrents_empty_free").forEach { raw.prepare("DROP INDEX IF EXISTS $it").use { st -> st.step() } }
+        raw.prepare("ALTER TABLE torrents DROP COLUMN listed").use { it.step() }
+        raw.close()
+        store = SqliteTorrentStore.open(File(dir, "i.db"))!!
+        assertEquals(2, store.listed)
+        store.trimTo(0)
+        assertTrue(h(1) in store && h(2) in store)
+        assertFalse(h(3) in store)
+    }
+
     @Test fun rs110ThreeOverlappingListsGiveOneEntry() {
         store.mergeAll(sequenceOf(listed(1, "x", seeds = 3, scraped = 100, published = 900)), "A")
         store.mergeAll(sequenceOf(listed(1, "Le vrai nom du film 2024", seeds = 1, scraped = 50, published = 800)), "B")

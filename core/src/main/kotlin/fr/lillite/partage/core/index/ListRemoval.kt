@@ -54,6 +54,11 @@ internal object ListRemoval {
                 "AND torrent IN (SELECT torrent FROM step_links WHERE brought = 1)",
         )
         db.execSQL("DELETE FROM torrent_origins WHERE origin = $list AND torrent IN (SELECT torrent FROM step_links)")
+        // RS-99: what the DHT knew before and no other list holds is trimmed by the index again
+        db.execSQL(
+            "UPDATE torrents SET listed = 0 WHERE id IN (SELECT torrent FROM step_links) " +
+                "AND NOT EXISTS (SELECT 1 FROM torrent_origins p WHERE p.torrent = torrents.id)",
+        )
         db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM step_gone)")
         db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM step_gone)")
         db.execSQL("DELETE FROM torrents WHERE id IN (SELECT id FROM step_gone)")
