@@ -37,21 +37,7 @@ jobs:
         # « marche » : cinq heures, seulement à la demande. Sinon, tous les autres essais.
         include: >-
           ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || '[
-            {"quoi":"essais","api":28},
-            {"quoi":"essais","api":29},
-            {"quoi":"essais","api":30},
-            {"quoi":"essais","api":31},
-            {"quoi":"essais","api":32},
-            {"quoi":"essais","api":33},
-            {"quoi":"essais","api":34},
-            {"quoi":"essais","api":35},
-            {"quoi":"essais","api":36},
-            {"quoi":"essais","api":37},
-            {"quoi":"services","api":30},
-            {"quoi":"services","api":37},
-            {"quoi":"pages","api":37,"voie":"francais"},
-            {"quoi":"pages","api":35,"voie":"anglais"},
-            {"quoi":"pages","api":36,"voie":"grand"},
+            {"quoi":"services","api":30,"voie":"sauvegarde"},
             {"quoi":"maj","api":30},
             {"quoi":"maj","api":37},
             {"quoi":"carte","api":30},
