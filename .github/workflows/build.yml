@@ -626,7 +626,13 @@ jobs:
           else
             echo "::warning::Notes complètes non générées : la release est publiée avec les notes habituelles." || true
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
+          # Une version devenue finale ne change plus. Relancer sa compilation remplacerait les fichiers
+          # essayés par d'autres.
+          if existe=$(gh release view "$tag" --json isPrerelease --jq .isPrerelease 2>&1); then
+            if [ "$existe" != "true" ]; then
+              echo "::error::La version $tag est déjà publiée comme version finale : ses fichiers ne sont pas remplacés."
+              exit 1
+            fi
             gh release upload "$tag" dist/* --clobber
           else
             # La liste des PR (classée par .github/release.yml) est déjà dans les notes complètes, passée

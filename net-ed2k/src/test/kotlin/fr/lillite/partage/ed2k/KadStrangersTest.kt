@@ -46,6 +46,23 @@ class KadStrangersTest {
         tags.forEach { info.add(it) }
     }
 
+    /** VP-4: aborted, nothing goes out from that moment, not at the next round of its thread. */
+    @Test fun abortedKadSendsNothingMore() {
+        val port = java.net.DatagramSocket(0).use { it.localPort }
+        val t = DhtTracker(port, KadId(Hash.random(false)), null).apply { isDaemon = true }
+        val to = InetSocketAddress("127.0.0.1", port)
+        t.start()
+        val end = System.currentTimeMillis() + 10_000
+        while (!t.sendClientUdpNow(1, ByteArray(1), to)) {
+            assertTrue("Kad ne s'ouvre pas", System.currentTimeMillis() < end)
+            Thread.sleep(20)
+        }
+        t.abort()
+        assertTrue("encore un envoi", !t.sendClientUdpNow(1, ByteArray(1), to))
+        t.join(5_000)
+        assertTrue("fil de Kad encore là", !t.isAlive)
+    }
+
     @Test fun whatIsNotPublishedAgainLeavesTheIndex() {
         val idx = IndexedImpl()
         val now = Time.currentTime()

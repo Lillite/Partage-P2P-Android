@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.libtorrent4j.TorrentBuilder
@@ -84,7 +85,23 @@ class StartTest {
         fr.lillite.partage.core.MeasureLog.note("cx_premier_octet_bt_ms" to now.average())
         // Every known peer is tried at once: the seed answers within the first second, every time.
         assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
-        assertTrue("pas plus lent qu'avant", now.average() <= before.average())
+        val (usualBefore, usualNow) = missedTicks(before) to missedTicks(now)
+        assertTrue("pas plus lent qu'avant ($usualNow s perdues contre $usualBefore)", usualNow <= usualBefore)
+    }
+
+    /**
+     * Seconds lost in the usual run (the median). libtorrent opens connections on a one-second tick, so a
+     * run takes about 20 ms, 1 s, 2 s or 3 s, and 20 ms or 1 s only tells where the first tick fell:
+     * neither lost anything. The average took one such lucky run for a slower setting (826 and 1028 ms
+     * on 1 Jan. 2027).
+     */
+    private fun missedTicks(sorted: List<Long>): Long = (sorted[sorted.size / 2] - 500).coerceAtLeast(0) / 1000
+
+    @Test fun aLuckyRunIsNotASlowerSettingButALostSecondIs() {
+        assertEquals(missedTicks(listOf(22, 1026, 1027, 1028, 1029)), missedTicks(listOf(1026, 1026, 1027, 1030, 1031)))
+        assertEquals(missedTicks(listOf(22, 23, 24, 1028, 1029)), missedTicks(listOf(1026, 1026, 1027, 1030, 1031)))
+        assertEquals(1, missedTicks(listOf(1026, 1027, 2027, 2028, 2029)))
+        assertEquals(2, missedTicks(listOf(1026, 3008, 3009, 3010, 3010)))
     }
 
     /**

@@ -2295,7 +2295,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addFriend(name: String, host: String, port: Int) = background { engines.ed2k.community.addFriend(name, host, port) }
     fun removeFriend(key: String) = engines.ed2k.community.removeFriend(key)
     fun setFriendSlot(key: String, on: Boolean) = engines.ed2k.community.setFriendSlot(key, on)
-    fun sendMessage(host: String, port: Int, name: String, text: String) = background { engines.ed2k.community.sendMessage(host, port, name, text) }
+    fun sendMessage(host: String, port: Int, name: String, text: String, to: String? = null) = background { engines.ed2k.community.sendMessage(host, port, name, text, to) }
     fun answerCaptcha(key: String, answer: String) = background { engines.ed2k.community.answerCaptcha(key, answer) }
     fun askShared(host: String, port: Int, name: String, userHash: String? = null) = background { engines.ed2k.community.askShared(host, port, name, userHash) }
     /** Asks the last client again (VF-15). */
@@ -2314,8 +2314,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forgetConversation(key: String) = engines.ed2k.community.forget(key)
     fun spamBlocked(): Int = engines.ed2k.community.spamBlocked
     val spamMessages: kotlinx.coroutines.flow.StateFlow<List<fr.lillite.partage.ed2k.SpamMessage>> get() = engines.ed2k.community.spam
-    fun notSpam(key: String) = background { engines.ed2k.community.notSpam(key) }
-    fun replyToSpam(key: String, text: String) = background { engines.ed2k.community.replyToSpam(key, text) }
+    fun notSpam(m: fr.lillite.partage.ed2k.SpamMessage) = background { engines.ed2k.community.notSpam(m.key, m) }
+    fun replyToSpam(m: fr.lillite.partage.ed2k.SpamMessage, text: String) = background { engines.ed2k.community.replyToSpam(m.key, text, m) }
     fun deleteSpam(key: String, time: Long) = background { engines.ed2k.community.deleteSpam(key, time) }
     fun clearSpam() = background { engines.ed2k.community.clearSpam() }
     fun commentsFor(md4Hex: String): List<fr.lillite.partage.ed2k.FileComment> = engines.ed2k.community.commentsFor(md4Hex)
@@ -2395,12 +2395,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendToRoom(room: String, text: String) = background { engines.ed2k.community.sendToRoom(room, text) }
 
     /** Copies the picked files into the attachments folder, then sends them with [text]. */
-    fun sendWithFiles(host: String, port: Int, name: String, text: String, uris: List<android.net.Uri>, room: String? = null) {
+    fun sendWithFiles(host: String, port: Int, name: String, text: String, uris: List<android.net.Uri>, room: String? = null, to: String? = null) {
         app.io.launch {
             runCatching {
                 val dir = engines.ed2k.attachmentDir.apply { mkdirs() }
                 val files = uris.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { u -> copyIn(u, dir) }
-                engines.ed2k.sendWithFiles(host, port, name, text, files, room)
+                engines.ed2k.sendWithFiles(host, port, name, text, files, room, to)
             }.onFailure { _message.value = appText(R.string.zf_mvm_envoi_impossible) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
     }

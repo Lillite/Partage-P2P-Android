@@ -2,6 +2,7 @@ package fr.lillite.partage.core.backup
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.deleteTree
+import fr.lillite.partage.core.files.takesPlaceOf
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
@@ -81,15 +82,13 @@ class StagedRestore(
                 val to = target(rel)
                 to.parentFile?.mkdirs()
                 before(to)
-                if (!from.renameTo(to)) {
-                    to.delete()
-                    check(from.renameTo(to)) { "déplacement refusé" }
-                }
+                check(from.takesPlaceOf(to)) { "déplacement refusé" }
             }.onFailure { Journal.w(TAG, "Fichier non remis en place : $rel (${it.message})") }.isFailure
         }
         if (failed.isEmpty()) return
-        failed.keys.forEach { File(dir, it).delete() }
+        // noted first: without the room to write it, they stay here for the next start and are not forgotten
         marker.writeTextAtomically(Json.encodeToString(plan.copy(files = plan.files - failed.keys, missing = plan.missing + failed.values)))
+        failed.keys.forEach { File(dir, it).delete() }
     }
 
     /**
@@ -118,7 +117,8 @@ class StagedRestore(
     /** Everything is in place: nothing waits any more. Returns what could not be put back; null when the next start must go on. */
     fun finish(): List<String>? {
         val plan = plan()
-        val waiting = plan.kept.filterKeys { File(dir, it).isFile }.values
+        // files too: [placeFiles] may have been stopped by a full storage
+        val waiting = (plan.files + plan.kept).filterKeys { File(dir, it).isFile }.values
         if (waiting.isNotEmpty() && plan.tries < MAX_TRIES) {
             marker.writeTextAtomically(Json.encodeToString(plan.copy(tries = plan.tries + 1)))
             return null

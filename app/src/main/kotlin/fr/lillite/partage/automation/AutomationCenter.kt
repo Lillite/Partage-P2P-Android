@@ -118,7 +118,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             clean
         }
         prefs.update { cur -> runCatching { prefs.fromJson(SettingsDiff.overlay(prefs.toJson(cur), overlay)) }.getOrDefault(cur) }
-        Journal.i("Automatisation", "Profil « ${p.name} » appliqué ($why)")
+        Journal.i("Automatisation", "Profil ${Journal.hidden(p.name)} appliqué ($why)")
     }
 
     /**
@@ -200,7 +200,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
     fun event(e: AutoEvent) {
         val fired = AutoRules.fire(prefs.settings.value.autoRules, e)
-        fired.forEach { r -> scope.launch { runCatching { act(r, e) }.onFailure { Journal.w("Automatisation", "Règle « ${r.name} » : ${it.message}") } } }
+        fired.forEach { r -> scope.launch { runCatching { act(r, e) }.onFailure { Journal.w("Automatisation", "Règle ${Journal.hidden(r.name)} : ${it.message}") } } }
     }
 
     private suspend fun act(r: AutoRule, e: AutoEvent) {
@@ -276,7 +276,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         if (!seeding) f.deleteTree()
         prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
         if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
-        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${f.name}")
+        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${Journal.hidden(f.name)}")
     }
 
     private fun notify(title: String, text: String) = runCatching {

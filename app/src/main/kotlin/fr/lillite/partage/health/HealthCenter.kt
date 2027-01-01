@@ -296,6 +296,7 @@ private object HealthFiles {
         val error = state.error.takeIf { i.backupOn }
         val (light, text, why) = when {
             error != null -> Triple(Light.RED, appText(R.string.panne_sauvegarde_auto), error)
+            state.waiting -> Triple(Light.ORANGE, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
             state.missing.isNotEmpty() -> Triple(Light.ORANGE, appText(R.string.panne_restauration_partielle), BackupNotices.missingText(state.missing))
             i.backupOn -> Triple(Light.GREEN, appText(R.string.panne_sauvegarde_bonne), "")
             else -> return null

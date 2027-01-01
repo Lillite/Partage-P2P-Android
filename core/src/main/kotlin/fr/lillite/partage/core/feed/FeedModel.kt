@@ -191,3 +191,12 @@ data class FeedAlert(
 /** A folder of feeds (FX-12), in the user's order. */
 @Serializable
 data class FeedFolder(val name: String, val sources: List<String> = emptyList())
+
+/** These folders and [name], with [sources] put in it: never two folders of one name, nor a feed twice in one (PN-32). */
+fun List<FeedFolder>.withFolder(name: String, sources: List<String> = emptyList()): List<FeedFolder> {
+    val own = name.trim()
+    if (own.isEmpty()) return this
+    val at = indexOfFirst { it.name.trim() == own }
+    if (at < 0) return this + FeedFolder(own, sources.distinct())
+    return mapIndexed { i, f -> if (i == at) f.copy(sources = (f.sources + sources).distinct()) else f }
+}
