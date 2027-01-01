@@ -5177,7 +5177,7 @@ class TorrentEngine(
 
     /** RS-99: rows of the list [origin] an earlier cut of the file [key] wrote already (0 for none). */
     fun importResumeAt(key: String?, origin: String?): Long =
-        ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin) {}.skip
+        ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin, {}).skip
 
     /**
      * RS-99: [minFree] or [percent] % of the storage where the index lives, whichever is bigger,
