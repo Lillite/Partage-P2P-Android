@@ -72,8 +72,8 @@ data class TorrentMeta(
     val downloadedHere: Boolean? = null,
     /** Its files the user moved to the trash, with the priority each had: ticked again when they come back. */
     val released: Map<String, Int> = emptyMap(),
-    /** It waits because of [released], not by the user's choice: it goes on with the last file back. */
-    val waitsForReleased: Boolean = false,
+    /** Those of [released] it waits for, paused by their departure and not by the user: it goes on with the last one back. */
+    val waitsFor: Set<String> = emptySet(),
     /** First and last pieces first for this torrent (LB-4); null = the general setting. */
     val firstLast: Boolean? = null,
     /** Ratio to reach for this torrent (LB-5, LB-22); null = the general setting. */
