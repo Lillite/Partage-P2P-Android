@@ -11,6 +11,7 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.files.openToReplace
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.ui.saving
 import kotlinx.coroutines.Job
