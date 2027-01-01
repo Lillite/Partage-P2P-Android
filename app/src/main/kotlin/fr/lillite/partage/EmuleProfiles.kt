@@ -69,7 +69,7 @@ enum class EmuleProfile(val label: String, val help: String) {
                 maxSourcesPerFile = 0, maxSourcesTotal = 0,
                 kadParallel = 3, maxQueue = 2_000,
                 obfuscation = 3, showShared = 0, messagesFriendsOnly = true, spamFilter = true,
-                kadServeBuddy = false, showServerMessages = false, addAnnouncedServers = false, addClientServers = false,
+                kadServeBuddy = false, showServerMessages = false, addAnnouncedServers = false,
                 ipFilter = true, antiLeech = true,
                 // reaching other apps directly shows our IPv6 address and opens a UDP port
                 linkIpv6 = false, linkNatTraversal = false,

@@ -100,9 +100,10 @@ data class EmuleSettings(
     val addAnnouncedServers: Boolean = true,
     /**
      * AE-9: servers named by clients that ask us for a file join the list (eMule's "from
-     * clients", off there). On here: they wait in quarantine until checked, 20 an hour at most.
+     * clients"). Off, as in eMule: many fake servers travel this way. When on, they wait in
+     * quarantine until checked, 20 an hour at most.
      */
-    val addClientServers: Boolean = true,
+    val addClientServers: Boolean = false,
     /** Dead servers are removed after this many failures in a row (0 = never). */
     val maxServerFails: Int = 5,
     /** Server names or addresses the user blocks (a "*" matches anything). */
