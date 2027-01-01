@@ -6,6 +6,7 @@
 #    mesurée juste après sur le même émulateur (PF-H9 : sur une PR, seulement les mesures qui
 #    paraissent dégradées ; sur main et le lundi, toutes), et prévient
 #    (sans jamais bloquer) si quelque chose se dégrade de plus de 25 %.
+# 4. mesure les débits BitTorrent, et refuse une baisse de vitesse (job « debits », config/vitesse.txt).
 # Émulateur Android 16 (API 36, plus stable que le 17 sur la CI). Un émulateur n'a pas la vitesse d'un vrai téléphone : seules les comparaisons comptent.
 # Bonus : construire et lancer la version optimisée vérifie aussi que R8 n'a rien cassé.
 name: Performances
@@ -290,6 +291,43 @@ jobs:
           PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
         # sans cache de build : un test repris du cache ne mesure rien
         run: ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest --tests '*PerformanceTest*'
+      # Cahier de vitesse, VT-M1 à VT-M4 : faux essaims toujours identiques (sources lointaines, muettes,
+      # inégales, sur téléphone, paquets perdus…). Une mesure sous sa référence (config/vitesse.txt)
+      # deux fois de suite fait échouer ce job : une baisse de vitesse n'entre pas dans main.
+      - name: Bancs de vitesse BitTorrent (VT-M1 à VT-M4)
+        if: ${{ !cancelled() }}
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+          BANCS_VITESSE: '1'
+        run: ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest --tests '*BancVitesseTest*'
+      # VT-M2 : les mêmes contrôles côté eMule. Le moteur et les fausses sources ont chacun une adresse
+      # à eux sur la machine, comme pour les tests aMule (build.yml).
+      - name: Bancs de vitesse eMule (VT-M2 à VT-M4)
+        if: ${{ !cancelled() }}
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+          BANCS_VITESSE: '1'
+        run: |
+          for i in 1 4; do sudo ip addr replace 10.77.0.$i/32 dev lo; done
+          ./gradlew --no-build-cache :net-ed2k:testDebugUnitTest --tests '*BancVitesseEmuleTest*'
+      # VT-M5 : qBittorrent et aMule sur les mêmes bancs, le lundi ou à la main ; rien n'est refusé ici.
+      - name: Comparaison avec qBittorrent et aMule (VT-M5)
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+          BANCS_COMPARAISON: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qbittorrent-nox amule-daemon amule-utils
+          for i in 1 4; do sudo ip addr replace 10.77.0.$i/32 dev lo; done
+          ./gradlew --no-build-cache --no-parallel --continue :net-bittorrent:testDebugUnitTest --tests '*ComparaisonQbittorrentTest*' :net-ed2k:testDebugUnitTest --tests '*ComparaisonAmuleTest*'
+      - name: Tableau des écarts (VT-M5)
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          set -o pipefail
+          python3 -I .github/scripts/ecarts-vitesse.py "$RUNNER_TEMP/debits/debits.json" | tee -a "$GITHUB_STEP_SUMMARY"
       # Cahier « Connexion et démarrage », ligne CX-26 : les tests de mesure du cahier écrivent leurs
       # chiffres (ms, place) dans le même fichier (MeasureLog), seuils des tests inchangés.
       # Un module après l'autre (pas de mesures faussées par les autres) et sans cache de build.

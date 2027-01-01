@@ -41,7 +41,7 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
                 val ready = WatchFolder.stable(before, now).filter { it !in taken }
                 for (path in ready) {
                     runCatching { if (!take(File(path), o.watchDelete)) taken += path }
-                        .onFailure { Journal.w(TAG, "Dossier surveillé : ${File(path).name} non ajouté : ${it.message}") }
+                        .onFailure { Journal.w(TAG, "Dossier surveillé : ${Journal.hidden(File(path).name)} non ajouté : ${it.message}") }
                 }
                 before = now - ready.toSet()
                 taken.retainAll(now.keys)
@@ -63,9 +63,9 @@ class BtOrganizer(private val context: Context, private val engines: Engines) {
             require(f.length() <= 10L * 1024 * 1024) { "fichier trop gros" }
             engines.torrent.addTorrentBytesEx(f.readBytes(), opts)
         }
-        Journal.i(TAG, "Dossier surveillé : ${f.name} ajouté")
+        Journal.i(TAG, "Dossier surveillé : ${Journal.hidden(f.name)} ajouté")
         val moved = if (delete) f.delete() else f.renameTo(File(f.parentFile, f.name + ".added"))
-        if (!moved) Journal.w(TAG, "Dossier surveillé : ${f.name} ni renommé ni supprimé (dossier en lecture seule ?), il ne sera pas repris")
+        if (!moved) Journal.w(TAG, "Dossier surveillé : ${Journal.hidden(f.name)} ni renommé ni supprimé (dossier en lecture seule ?), il ne sera pas repris")
         return moved
     }
 

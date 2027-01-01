@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,7 +17,7 @@ import java.io.File
 class RapportsTachesDeFondTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val dir = File(app.cacheDir, "essai-rapports").apply {
-        deleteRecursively()
+        deleteTree()
         mkdirs()
     }
     private val reports = CrashReports(object : ContextWrapper(app) {
@@ -25,7 +26,7 @@ class RapportsTachesDeFondTest {
     })
 
     @After fun clean() {
-        dir.deleteRecursively()
+        dir.deleteTree()
         app.deleteSharedPreferences("essai-plantages")
     }
 

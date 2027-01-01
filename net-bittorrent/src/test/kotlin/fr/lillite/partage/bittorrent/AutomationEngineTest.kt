@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,7 +63,7 @@ class AutomationEngineTest {
             assertTrue(urls(e, p).none { "private.example.org" in it })
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -88,7 +89,7 @@ class AutomationEngineTest {
             waitFor(15) { e.utpClassLimits() == (200 * 1024 to 50 * 1024) }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -108,7 +109,7 @@ class AutomationEngineTest {
             waitFor(15) { e.sessionRateLimits().third != 0 }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -124,7 +125,7 @@ class AutomationEngineTest {
             waitFor(15) { e.automation.value.vpn == VpnGuard.State.UP && e.automation.value.pausedBy.isEmpty() }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

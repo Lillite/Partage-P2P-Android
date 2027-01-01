@@ -27,4 +27,14 @@ public interface ServerNatTHook {
 
     /** A LowID source of [file] logged on [sc] while we are LowID there too: true if a punch was asked. */
     boolean lowToLow(ServerConnection sc, int lowId, Hash file);
+
+    /**
+     * A LowID client logged on [server], where we are not logged in ([file]: what we want from it,
+     * null when it is the one that waits in our upload queue): true if that server was asked to
+     * introduce us.
+     */
+    default boolean foreignLowId(org.dkf.jed2k.protocol.Endpoint server, int lowId, Hash file) { return false; }
+
+    /** A LowID client of our upload queue, logged on [sc] with us LowID there too: true if a punch was asked. */
+    default boolean lowToLowUpload(ServerConnection sc, int lowId) { return false; }
 }

@@ -78,6 +78,10 @@ object HealthCenter {
         val damaged: List<String> = emptyList(),
         /** PN-14: the download folders that cannot be written to. */
         val folders: List<fr.lillite.partage.files.FolderChoice.Problem> = emptyList(),
+        /** PN-23: connected to a network that leads nowhere, or that waits for its login page. */
+        val internet: fr.lillite.partage.core.net.NoInternet? = null,
+        /** CM-3: personal documents shared without the user having chosen so. */
+        val exposed: Int = 0,
     )
 
     /** The safe repairs of « Tout réparer » (OA-51): none changes a setting, each can be done again. */
@@ -110,7 +114,10 @@ object HealthCenter {
 
     /** OA-50: every line, in the order of the cahier. */
     fun lines(i: Input): List<Line> = with(HealthLines) {
-        listOfNotNull(networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.damaged(i), crashes(i))
+        listOfNotNull(
+            HealthFiles.internet(i), networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i),
+            HealthFiles.exposed(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.damaged(i), crashes(i),
+        )
     }
 
     /** The worst light of the table (green when it is empty). */
@@ -272,12 +279,24 @@ private object HealthFiles {
         Line("folders", Light.ORANGE, appText(R.string.panne_dossier), l.joinToString(" ; ") { appText(R.string.panne_dossier_texte, it.network, it.wanted) }, appText(R.string.panne_dossier_aide), "app")
     }
 
+    /** PN-23: only while there is something to say. */
+    fun internet(i: Input): Line? = i.internet?.let {
+        val login = it == fr.lillite.partage.core.net.NoInternet.LOGIN
+        Line("internet", Light.RED, appText(R.string.prot_internet), appText(R.string.prot_sans_internet), appText(if (login) R.string.prot_page_connexion_texte else R.string.prot_sans_internet_texte), null)
+    }
+
+    /** CM-3: only while personal documents are shared without a choice. */
+    fun exposed(i: Input): Line? = i.exposed.takeIf { it > 0 }?.let {
+        Line("exposed", Light.ORANGE, appText(R.string.prot_sante_titre), appText(R.string.prot_exposes, it), appText(R.string.prot_sante_aide), "emule")
+    }
+
     /** Only when the user makes backups, or when a restore left something out. */
     fun backup(i: Input): Line? {
         val state = i.backup ?: return null
         val error = state.error.takeIf { i.backupOn }
         val (light, text, why) = when {
             error != null -> Triple(Light.RED, appText(R.string.panne_sauvegarde_auto), error)
+            state.waiting -> Triple(Light.ORANGE, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
             state.missing.isNotEmpty() -> Triple(Light.ORANGE, appText(R.string.panne_restauration_partielle), BackupNotices.missingText(state.missing))
             i.backupOn -> Triple(Light.GREEN, appText(R.string.panne_sauvegarde_bonne), "")
             else -> return null

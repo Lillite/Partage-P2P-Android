@@ -98,6 +98,8 @@ object ReportContext {
         .filterNot { it.startsWith("testVersionsUntilStable=") } // RL-36: changed by the app itself, never by the user
 
     /** What changed between two versions of the settings (JR-21): « name=old→new » for numbers and switches, the name alone otherwise. */
+    private fun public(path: String, v: JsonPrimitive) = fr.lillite.partage.core.automation.PublicSettings.publicValue(path, null, v).content
+
     fun diff(before: UserSettings, after: UserSettings): List<String> {
         val a0 = json.encodeToJsonElement(UserSettings.serializer(), before)
         val b0 = json.encodeToJsonElement(UserSettings.serializer(), after)
@@ -107,7 +109,7 @@ object ReportContext {
             if (a is JsonObject && b is JsonObject) { (a.keys + b.keys).forEach { k -> walk(if (path.isEmpty()) k else "$path.$k", a[k], b[k]) }; return }
             val pa = a as? JsonPrimitive
             val pb = b as? JsonPrimitive
-            out += if (pa != null && pb != null && !pa.isString && !pb.isString) "$path=${pa.content}→${pb.content}" else path
+            out += if (pa != null && pb != null && !pa.isString && !pb.isString) "$path=${public(path, pa)}→${public(path, pb)}" else path
         }
         walk("", a0, b0)
         return out.take(200)

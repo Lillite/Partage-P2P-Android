@@ -1,0 +1,3 @@
+## 2026-12-31
+# eMule : les sources sont vraiment retrouvées au redémarrage
+- Une source qui avait répondu pendant la session n'était jamais enregistrée : après un redémarrage, l'appli repartait de zéro. Elle est maintenant gardée 7 jours et recontactée dès l'ouverture

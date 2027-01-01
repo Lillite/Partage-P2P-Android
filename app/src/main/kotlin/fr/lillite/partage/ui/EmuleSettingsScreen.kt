@@ -436,9 +436,10 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
                 Text(vm.shareFolderLabel(f), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton({ vm.removeShareFolder(f) }) { Text(appText(R.string.emr_retirer)) }
             }
+            SharePrivacyLine(vm, f)
         }
         TextButton({ picker.launch(null) }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.emr_ajouter_dossier_partage)) }
-        Switch2(appText(R.string.emr_sous_dossiers), appText(R.string.emr_partager_aussi_contenu), e.shareSubfolders) { v -> vm.updateEmule { it.copy(shareSubfolders = v) } }
+        Switch2(appText(R.string.emr_sous_dossiers), appText(R.string.emr_partager_aussi_contenu), e.shareSubfolders, vm.shareQuestions::setSubfolders)
         Clickable(
             appText(R.string.emr_fichiers_exclus),
             (listOf(appText(R.string.emr_integres_part_tmp)) + e.shareExclude).joinToString(", "),

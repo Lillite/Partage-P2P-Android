@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -92,7 +93,7 @@ class MesuresEmuleTest {
             )
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

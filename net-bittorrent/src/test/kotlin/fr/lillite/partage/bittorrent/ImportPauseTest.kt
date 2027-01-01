@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.IndexedTorrent
 import fr.lillite.partage.core.index.SqliteTorrentStore
 import org.junit.Assert.assertEquals
@@ -64,7 +65,7 @@ class ImportPauseTest {
             assertTrue("la recherche a répondu pendant la pause", readerDone)
         } finally {
             store.close()
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
@@ -89,7 +90,7 @@ class ImportPauseTest {
             assertEquals(35_000, store.size)
         } finally {
             store.close()
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
@@ -111,7 +112,7 @@ class ImportPauseTest {
             assertEquals(0, looks)
         } finally {
             store.close()
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

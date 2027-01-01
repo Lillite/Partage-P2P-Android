@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BD-13 : qui a trouvé les personnes, en français (langue de référence). -->
+<resources>
+    <string name="origine_personnes">%1$s · trouvées : %2$d · jointes : %3$d · par cette seule origine : %4$d</string>
+    <string name="origine_personnes_ligne">trouvés : %1$d · joints : %2$d · par ce seul réseau : %3$d</string>
+    <string name="origine_personnes_ligne_i2p">trouvés : %1$d · joints : non mesurable en I2P · par ce seul réseau : %2$d</string>
+    <string name="origine_personnes_aide">Compté depuis l\'ouverture de l\'appli. Un pair trouvé de plusieurs façons compte pour chacune. Plusieurs personnes qui nous appellent derrière une même adresse comptent pour une.</string>
+    <string name="origine_pairs_seulement">%1$s : trouve des pairs pour un torrent déjà connu, mais ne permet pas de chercher des torrents.</string>
+</resources>

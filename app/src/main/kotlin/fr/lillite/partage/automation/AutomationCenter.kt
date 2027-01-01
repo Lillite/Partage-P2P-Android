@@ -23,6 +23,7 @@ import fr.lillite.partage.core.automation.SettingEvent
 import fr.lillite.partage.core.automation.SettingsDiff
 import fr.lillite.partage.core.automation.SettingsHistory
 import fr.lillite.partage.core.automation.StopWhenDone
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.security.PrivateStore
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
@@ -117,7 +118,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             clean
         }
         prefs.update { cur -> runCatching { prefs.fromJson(SettingsDiff.overlay(prefs.toJson(cur), overlay)) }.getOrDefault(cur) }
-        Journal.i("Automatisation", "Profil « ${p.name} » appliqué ($why)")
+        Journal.i("Automatisation", "Profil ${Journal.hidden(p.name)} appliqué ($why)")
     }
 
     /**
@@ -125,7 +126,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
      * so applying a profile never empties the shared folders nor moves the ports (as EmuleProfiles).
      */
     private val localNames = setOf(
-        "shareFolders", "finishedFolder", "tcpPort", "udpPort", "vpnInterface", "powerShare", "proxyPassword",
+        "shareFolders", "shareHeld", "shareWhole", "finishedFolder", "tcpPort", "udpPort", "vpnInterface", "powerShare", "proxyPassword",
         "listenPort", "networkInterface", "btFolder", "emuleFolder", "backupFolder",
     )
     private fun isLocal(path: String) = path.substringAfterLast('.') in localNames || isState(path)
@@ -199,7 +200,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
     fun event(e: AutoEvent) {
         val fired = AutoRules.fire(prefs.settings.value.autoRules, e)
-        fired.forEach { r -> scope.launch { runCatching { act(r, e) }.onFailure { Journal.w("Automatisation", "Règle « ${r.name} » : ${it.message}") } } }
+        fired.forEach { r -> scope.launch { runCatching { act(r, e) }.onFailure { Journal.w("Automatisation", "Règle ${Journal.hidden(r.name)} : ${it.message}") } } }
     }
 
     private suspend fun act(r: AutoRule, e: AutoEvent) {
@@ -240,6 +241,16 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             val top = File(t.savePath, t.name).absolutePath
             (f.absolutePath == top || f.absolutePath.startsWith(top + File.separator) || top.startsWith(f.absolutePath + File.separator))
         }
+        // CM-3: a folder shared for the first time that already holds personal documents keeps them private
+        var personal = false
+        if (tree !in prefs.settings.value.emule.shareFolders) {
+            runCatching {
+                engines.safShares.list(listOf(tree), prefs.settings.value.emule.shareSubfolders, engines.shareExclude()) { _, folder, name ->
+                    if (fr.lillite.partage.core.files.PersonalFiles.kindOf(name, folder) != null) personal = true
+                    false
+                }
+            }
+        }
         val cr = context.contentResolver
         fun copy(src: File, parent: android.net.Uri) {
             if (src.isDirectory) {
@@ -259,11 +270,13 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                 )
             }
         }
+        engines.ed2k.keepAsMoved(f.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         copy(f, dir)
         // Deleted only once the whole copy went through, and never what a torrent still shares.
-        if (!seeding) f.deleteRecursively()
-        prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = s.emule.copy(shareFolders = s.emule.shareFolders + tree)) }
-        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${f.name}")
+        if (!seeding) f.deleteTree()
+        prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
+        if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
+        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${Journal.hidden(f.name)}")
     }
 
     private fun notify(title: String, text: String) = runCatching {
@@ -410,3 +423,9 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         private val ACTIVE = setOf(TransferState.DOWNLOADING, TransferState.METADATA, TransferState.STALLED, TransferState.CHECKING, TransferState.QUEUED)
     }
 }
+
+/** The settings once a rule shares [tree]; [personal]: it already held personal documents, kept private unless the user said otherwise. */
+internal fun sharedByRule(e: fr.lillite.partage.EmuleSettings, tree: String, personal: Boolean) = e.copy(
+    shareFolders = e.shareFolders + tree,
+    shareHeld = if (personal && tree !in e.shareWhole) (e.shareHeld + tree).distinct() else e.shareHeld,
+)

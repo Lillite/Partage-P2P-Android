@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import fr.lillite.partage.MainActivity
 import fr.lillite.partage.R
 import fr.lillite.partage.core.backup.BackupState
@@ -23,6 +24,7 @@ object BackupNotices {
     private const val CHANNEL = "sauvegarde"
     private const val ID_FAILED = 7402
     private const val ID_MISSING = 7403
+    private const val ID_PARTIAL = 7407
 
     @Volatile private var one: BackupStateFile? = null
 
@@ -37,13 +39,27 @@ object BackupNotices {
         if (tell) notify(context, ID_FAILED, appText(R.string.panne_sauvegarde_auto), appText(R.string.panne_sauvegarde_auto_texte, reason))
     }
 
-    internal fun succeeded(context: Context) {
+    /** [missing]: what this backup could not take, told once as long as it stays the same. */
+    internal fun succeeded(context: Context, missing: List<String> = emptyList()) {
         file(context).succeeded()
-        context.getSystemService(NotificationManager::class.java)?.cancel(ID_FAILED)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm?.cancel(ID_FAILED)
+        val told = context.getSharedPreferences("sauvegarde-manque", Context.MODE_PRIVATE)
+        val now = Backups.lacks(missing)
+        if (now == told.getString("manque", "")) return
+        told.edit { putString("manque", now) }
+        if (missing.isEmpty()) nm?.cancel(ID_PARTIAL) else notify(context, ID_PARTIAL, appText(R.string.prot_sauvegarde_incomplete), appText(R.string.prot_secours_sauvegarde_partielle, now))
+    }
+
+    /** The restore goes on at the next start: what is changed until then may be replaced. */
+    internal fun restoreWaits(context: Context) {
+        file(context).restoreWaits()
+        notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), appText(R.string.panne_restauration_attend))
     }
 
     internal fun restored(context: Context, missing: List<String>) {
         file(context).restored(missing)
+        if (missing.isEmpty()) context.getSystemService(NotificationManager::class.java)?.cancel(ID_MISSING)
         if (missing.isNotEmpty()) notify(context, ID_MISSING, appText(R.string.panne_restauration_partielle), missingText(missing))
     }
 

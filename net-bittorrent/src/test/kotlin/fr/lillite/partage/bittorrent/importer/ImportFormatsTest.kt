@@ -82,7 +82,7 @@ class ImportFormatsTest {
     }
 
     @Test fun anExportedFastresumeReadsBackAsTheSameLabels() {
-        val resume = Bencoding.encode(mapOf("save_path" to "/sdcard/Download", "info" to mapOf("x" to 1L), "comment" to "c", "qBt-old" to "gone"))
+        val resume = Bencoding.encode(mapOf("save_path" to "/sdcard/Download", "info" to mapOf("x" to 1L), "comment" to "c", "qBt-old" to "gone", "file_priority" to listOf(1L, 4L, 0L)))
         val fast = QbtBackup.fastresume(resume, QbtBackup.Labels(name = "N", category = "Séries", tags = setOf("b", "a"), ratioLimit = 1.5f, seedMinutes = 0, firstLast = true, stopped = true))
 
         @Suppress("UNCHECKED_CAST")
@@ -103,6 +103,8 @@ class ImportFormatsTest {
         File(dir, "${id(t)}.fastresume").writeBytes(fast)
         val back = QbtBackup.scan(DiskImportFolder(dir)).torrents.single()
         assertEquals("Séries", back.category)
+        // « low » is 1 for libtorrent, « normal » for qBittorrent: ours comes back as it was
+        assertEquals(listOf(FilePriority.LOW, FilePriority.NORMAL, FilePriority.SKIP), back.filePriorities)
         assertEquals(1.5f, back.ratioLimit!!, 0.001f)
         assertEquals(0, back.seedMinutes)
         assertTrue(back.paused)

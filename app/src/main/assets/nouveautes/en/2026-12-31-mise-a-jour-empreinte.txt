@@ -1,0 +1,3 @@
+## 2026-12-31
+# Updates: nothing installs without a full check
+- If GitHub did not publish the checksum of a new version or an extension, the app says so and installs it only if you ask

@@ -18,8 +18,12 @@ public class Peer implements Comparable<Peer> {
     public byte[] userHash = null;
     /** eMule crypt options of the source: bit 0 supported, 1 requested, 2 required. */
     public int cryptOptions = 0;
-    /** When the source last answered (ms, 0: never), for the source saver. */
+    /** When the source last answered (ms by the calendar, as it is saved for the next run; 0: never). */
     public long lastSeen = 0;
+    /** It answered in this run: a date read back from a file says nothing about it. */
+    public boolean answered = false;
+    /** It called us (BD-13). Kept apart from the source flags, which decide who is asked first. */
+    public boolean cameToUs;
     /** Since when the source has no part we need (ms, 0: it has some). */
     public long noNeededSince = 0;
     /** The source said its upload queue is full. */
@@ -73,6 +77,12 @@ public class Peer implements Comparable<Peer> {
     @Override
     public int hashCode() {
         return endpoint.hashCode();
+    }
+
+    /** It answers now. */
+    void answers() {
+        lastSeen = System.currentTimeMillis();
+        answered = true;
     }
 
     boolean hasConnection() {

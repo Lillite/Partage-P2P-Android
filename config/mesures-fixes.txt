@@ -1,0 +1,50 @@
+# Tableau de bord des mesures sur les vrais réseaux (mesures-sources.yml, banc « tableau »).
+# Toujours les mêmes torrents, fichiers eMule et recherches, pour comparer une étape à la suivante :
+# ne rien changer ici sans refaire le relevé d'avant. Contenus libres ou légaux seulement.
+#
+#   torrent | nom | empreinte
+#   ed2k | lien ed2k://|file|…   (sans aucun : le banc propose les fichiers les plus partagés)
+#   recherche | mots
+
+torrent | Sintel | 08ada5a7a6183aae1e09d831df6748d566095a10
+torrent | Big Buck Bunny | dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c
+torrent | Tears of Steel | 209c8226b299b308beaf2b9cd3fb49212dbd13ec
+torrent | Cosmos Laundromat | c9e15763f722f23e98a29decdfae341b98d53056
+torrent | Ubuntu 26.04.1 | 5b1e0d988fc7a0c9e99bd852071681a59974b39f
+torrent | Ubuntu 22.04.5 | 2e8e44068b254814ea1a7d4969a9af1d78e0f51f
+torrent | Ubuntu serveur 24.04.5 | a3b4136a174e30b121a6bb6ab75b577ea7eda5f3
+torrent | Kubuntu 24.04.5 | fde9d1e9fba92ac14b6a914bbaeb21528a6c1e6a
+torrent | Xubuntu 22.04.5 | 077831815c08853f2afc9fbe69049dab715472fa
+torrent | Lubuntu 22.04.5 | 337ef6470ff715be2e09882624daeb9b64d4cb10
+
+ed2k | ed2k://|file|kali-linux-lxde-2018.3a-amd64.iso|3025534976|eb2099df252d8185d1d698387e25046d|/
+ed2k | ed2k://|file|lubuntu-18.04.5-desktop-i386.iso|1193803776|6d19d6c06840d8dca53c545eaf11e46e|/
+ed2k | ed2k://|file|Debian.network install.iso|44040192|eb9cab1eb3406de413a7a47ec5f5eec8|/
+ed2k | ed2k://|file|kubuntu-22.04.5-desktop-amd64.iso|4236351488|7a3bb0a0d7a3f5fefb7dc3f71b64a4c2|/
+ed2k | ed2k://|file|kubuntu-24.10-desktop-amd64.iso|4678961152|8f7ea71d9cea25024e3617b58df4e1b8|/
+ed2k | ed2k://|file|kubuntu-25.10-desktop-amd64.iso|4942229504|95052de4bda92ea25e3857b03426ca9c|/
+ed2k | ed2k://|file|kubuntu-24.04.3-desktop-amd64.iso.torrent|348176|b52dff85b18fec4a27bb2f3308852069|/
+ed2k | ed2k://|file|[Gutenberg 35207] _ The Courier of the Ozarks - Dunn, Byron A_.epub|785036|82661860e6ae194f533599dba626a117|/
+ed2k | ed2k://|file|[Gutenberg 8735] _ The Revolutions of Time - Dunn, Jonathan.epub|245629|8fd7221e6fcd65cc5d204f56e5286f2f|/
+ed2k | ed2k://|file|[Gutenberg 34400] _ Napoleon's Marshals - Dunn-Pattison, R.P_.epub|1364788|fc66ffd93b75d81f8085a633f2843b41|/
+
+recherche | ubuntu
+recherche | debian
+recherche | linux iso
+recherche | libreoffice
+recherche | gimp
+recherche | blender
+recherche | big buck bunny
+recherche | sintel
+recherche | elephants dream
+recherche | tears of steel
+recherche | librivox
+recherche | gutenberg
+recherche | creative commons
+recherche | domaine public
+recherche | musique libre
+recherche | été
+recherche | noël
+recherche | opéra
+recherche | nasa
+recherche | wikipedia

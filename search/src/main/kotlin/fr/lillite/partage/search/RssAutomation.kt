@@ -276,7 +276,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     internal fun noteGap(feed: RssFeed, before: List<RssItem>?, now: List<RssItem>) {
         if (gapBetween(before, now)) {
-            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux « ${feed.name} » : aucun élément commun avec la lecture précédente, lu plus souvent")
+            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} : aucun élément commun avec la lecture précédente, lu plus souvent")
         } else gaps.remove(feed.url)
     }
 
@@ -381,7 +381,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                     if (!private) retryLater(feed.url, now, it.message)
                     failedCount++
                     // Only the feed's name: its address may hold a key.
-                    fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
+                    fr.lillite.partage.core.Journal.w("RSS", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
                 .getOrNull() ?: continue
             readCount++; itemCount += list.size

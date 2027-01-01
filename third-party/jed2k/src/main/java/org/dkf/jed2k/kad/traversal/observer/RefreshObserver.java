@@ -23,6 +23,7 @@ public class RefreshObserver extends Observer {
     public void reply(Serializable s, Endpoint endpoint) {
         Kad2Pong pong = (Kad2Pong) s;
         assert pong != null;
+        algorithm.portSeen(endpoint, pong.getPortUdp().intValue());
         done();
     }
 

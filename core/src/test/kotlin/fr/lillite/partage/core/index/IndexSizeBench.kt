@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assume
 import org.junit.Test
 import java.io.File
@@ -40,6 +41,6 @@ class IndexSizeBench {
         val mb = File(dir, "i.db").length() / 1_000_000
         println("BANC n=$n insertion=${"%.0f".format(insert)} s disque=$mb Mo mediane=${"%.0f".format(times[times.size / 2])} ms max=${"%.0f".format(times.last())} ms")
         store.close()
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

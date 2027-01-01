@@ -34,6 +34,8 @@ import fr.lillite.partage.core.files.writeBytesAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.NetGuard
+import fr.lillite.partage.core.net.OutsideState
+import fr.lillite.partage.core.net.OutsideWays
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -98,6 +100,8 @@ class TorrentEngine(
     settings: BtSettings = BtSettings(),
     /** DG-39: who may sign the certificate of an HTTPS tracker or web seed; changed only by tests. */
     private val authorities: () -> List<java.security.cert.X509Certificate> = CaCertificates::system,
+    /** TM-11: STUN servers and outside test, null: the port is never opened without the box. */
+    outsideWays: OutsideWays? = null,
 ) : TransferEngine {
     /** Default folder of new torrents; torrents already added keep theirs. */
     @Volatile var downloadDir: File = downloadDir
@@ -441,7 +445,10 @@ class TorrentEngine(
         val v1 = infohash.joinToString("") { "%02x".format(it) }
         synchronized(sessionLock) {
             val h = anonymous.all().firstOrNull { runCatching { it.swig().info_hashes().let { x -> x.has_v1() && x.getV1().to_hex() == v1 } }.getOrDefault(false) } ?: return
-            runCatching { h.swig().connect_peer(org.libtorrent4j.TcpEndpoint(ip, port).swig()) }
+            runCatching {
+                peerFinds.found(idOf(h), PeerFinds.address(ip, port), PeerOrigin.TRIBLER)
+                h.swig().connect_peer(org.libtorrent4j.TcpEndpoint(ip, port).swig())
+            }
         }
     }
 
@@ -507,7 +514,9 @@ class TorrentEngine(
 
         override fun alert(alert: Alert<*>) {
             if (Journal.enabled(Journal.Level.DEBUG, "libtorrent") && !isNoisyAlert(alert) && !writtenByAlertJournal(alert.type().name)) {
-                Journal.d("libtorrent", "${alert.type()} · ${runCatching { alert.message() }.getOrDefault("")}")
+                val said = runCatching { alert.message() }.getOrDefault("")
+                // it starts with the torrent's name, and may hold those of its files
+                Journal.d("libtorrent", "${alert.type()} · ${if (alert is org.libtorrent4j.alerts.TorrentAlert<*>) Journal.hidden(said) else said}")
             }
             // Resume data must be written even while closing; nothing else may touch native objects then.
             if (alert is SaveResumeDataAlert) {
@@ -602,6 +611,54 @@ class TorrentEngine(
         }
     }
 
+    /** TM-11: the setting; read every second. */
+    @Volatile var openWithoutBox: () -> Boolean = { false }
+
+    private val outside = outsideWays?.let { BtOutside(it, ::outsideTarget, { networkChanges }, { Journal.i(TAG, it) }) }
+
+    /** TM-11: the TCP port opened without the box: its state, and the lines of the diagnostic. */
+    val outsideState: OutsideState get() = outside?.port?.state ?: OutsideState.Idle
+
+    fun outsideReport(): String? = outside?.takeIf { openWithoutBox() }?.let { "BitTorrent " + it.port.report(it.incoming) }
+
+    /** Where BitTorrent listens and whether nothing but the box stands in the way; null: no try. */
+    private fun outsideTarget(): BtOutside.Target? {
+        val s = settings
+        val direct = s.tcpIncoming && s.proxyType == ProxyType.NONE
+        if (!session.isRunning || silent || !direct) return null
+        val vpn = runCatching { vpnAddresses() }.getOrNull()
+        val chosen = s.networkInterface.trim()
+        return BtOutside.Target(
+            // libtorrent answers with the box's port when it opened one: not the one we listen on
+            port = sessionPort,
+            outer = listenPort().takeIf { it > 0 } ?: return null,
+            bind = if (chosen.isNotEmpty()) BtOutside.addressOf(chosen) ?: return null else vpn?.firstOrNull { it is java.net.Inet4Address },
+            // no box on mobile data: the operator lets nobody in, no need to ask the test service
+            surelyClosed = onMetered() && vpn == null && chosen.isEmpty(),
+        )
+    }
+
+    /** Every second: on or off as the setting says, and the public port announced as soon as it changes. */
+    private fun outsideStep() {
+        val o = outside ?: return
+        if (!o.step(openWithoutBox() && !silent, incomingTotal.get())) return
+        session.applySettings(effectivePack())
+        val n = announceAgain()
+        Journal.i(TAG, "Port annoncé : ${if (o.announced > 0) "${o.announced}, public" else "$sessionPort, celui d'écoute"} ; $n torrents réannoncés")
+    }
+
+    private fun announceAgain(): Int {
+        var n = 0
+        forEachHandle { h ->
+            if (isTemporary(h) || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
+            h.forceReannounce()
+            h.forceDHTAnnounce()
+            h.forceLSDAnnounce()
+            n++
+        }
+        return n
+    }
+
     override fun start(): Unit = synchronized(sessionLock) {
         if (session.isRunning) return
         NetGuard.check() // VP-8: whoever asks for the start
@@ -610,6 +667,7 @@ class TorrentEngine(
         dhtSavedEarly = false; portRedrawn = false; startGen++
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
+        forgetBox()
         loadBootstrapRecord()
         val t0 = System.currentTimeMillis()
         Journal.i(TAG, "Démarrage : libtorrent ${runCatching { org.libtorrent4j.LibTorrent.version() }.getOrDefault("?")}, profil ${settings.profile}, dossier ${downloadDir.absolutePath}")
@@ -703,6 +761,7 @@ class TorrentEngine(
     fun silence(): Unit = synchronized(sessionLock) {
         if (!session.isRunning || silent) return
         silent = true
+        outside?.stop()
         session.applySettings(SettingsPack().setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0))
         // the DHT's nodes go with its sockets: saved before; a session just started has none yet, the file keeps its own
         val nodes = runCatching { session.stats().dhtNodes() }.getOrDefault(0L)
@@ -724,6 +783,7 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        outside?.stop()
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
         ticker?.cancel()
@@ -861,6 +921,7 @@ class TorrentEngine(
 
     private fun effectivePack(): SettingsPack {
         val p = settingsPackNow()
+        if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
         return p
@@ -869,7 +930,7 @@ class TorrentEngine(
     private fun settingsPackNow(): org.libtorrent4j.SettingsPack {
         val alt = altNow()
         altActive = alt
-        val base = packBase(settings, alt, _bootstrapPlan.value, dhtStorageLimits)
+        val base = paced(packBase(settings, alt, _bootstrapPlan.value, dhtStorageLimits))
         // LD-12: floor and ceiling of the latency limit chosen by the user
         val bounds = settings.automation.autoUpload
         val auto = if (base.autoUploadLimit) bounds.bound(autoUploadApplied).let { if (it > 0) it.coerceAtLeast(bounds.floorKiB * 1024) else it } else 0
@@ -925,19 +986,17 @@ class TorrentEngine(
         networkChanges++
         followVpn()
         // the automatic upload limit measured on the old network is lifted at once, not left as it was
-        val hadLimit = autoUploadApplied != 0
+        val hadOutside = outside?.networkChanged() == true
+        val hadLimit = autoUploadApplied != 0 || hadOutside
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
+        forgetBox()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
         // rather than left to the default argument of libtorrent's reopen_network_sockets.
         insights.forgetMappings() // the old box's answers say nothing of the new one
         session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
         reopenedWithMapping++
-        var n = 0
-        forEachHandle { h ->
-            if (isTemporary(h) || h.status().flags().and_(TorrentFlags.PAUSED).non_zero()) return@forEachHandle
-            h.forceReannounce(); h.forceDHTAnnounce(); h.forceLSDAnnounce(); n++
-        }
+        val n = announceAgain()
         Journal.i(TAG, "Réseau changé : sockets rouvertes, $n torrents réannoncés")
     }
 
@@ -1088,12 +1147,15 @@ class TorrentEngine(
     }
     /** Limit set by [AutoUpload] and applied now, in bytes/s; 0 = none. */
     @Volatile var autoUploadApplied = 0
-        private set
+        internal set
     private val pingSent = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     private val pingTimes = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, Int>>()
     private var pingSeq = 1L
     private var pingNodes: List<org.libtorrent4j.UdpEndpoint> = emptyList()
     private var pingNodesAt = 0L
+    private var pingTurn = 0
+
+    @Volatile private var pingResponseHeld: Any? = null
 
     /**
      * Every 2 s: three DHT pings (an ordinary, tiny DHT query) to known nodes, then one step of
@@ -1103,36 +1165,16 @@ class TorrentEngine(
     @Volatile private var dhtStateHeld: Any? = null
 
     private fun autoUploadStep() {
+        val now = System.nanoTime() / 1_000_000
+        if (settings.dht && !silent) sendPings(now)
+        boxStep(now)
+        latencyStep(now)
+    }
+
+    private fun latencyStep(now: Long) {
         if (!settings.autoUploadLimit || !settings.dht) {
             if (autoUploadApplied != 0) { autoUpload.reset(); autoUploadApplied = 0; session.applySettings(effectivePack()) }
             return
-        }
-        val now = System.nanoTime() / 1_000_000
-        if (pingNodes.isEmpty() || now - pingNodesAt > 5 * 60_000) {
-            pingNodesAt = now
-            pingNodes = runCatching {
-                // dht_state and its vectors point into the session_params: each node is copied
-                // (an owned udp_endpoint) while that object is still reachable
-                val params = session.swig().session_state(org.libtorrent4j.swig.session_handle.save_dht_state)
-                val st = params.getDht_state()
-                val v4 = st.getNodes(); val v6 = st.getNodes6()
-                val copied = (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v4.get(it))) } +
-                    (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v6.get(it))) }
-                // kept reachable past the copies (Reference.reachabilityFence needs Android 9)
-                dhtStateHeld = params
-                copied
-            }.getOrDefault(emptyList())
-        }
-        pingSent.entries.removeIf { now - it.value > 20_000 }
-        if (pingNodes.isNotEmpty()) repeat(3) {
-            val node = pingNodes.random()
-            val seq = pingSeq++
-            pingSent[seq] = now
-            pingsSentCount++
-            val e = org.libtorrent4j.swig.entry()
-            e.set("q", "ping")
-            e.set("a", org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t))
-            session.swig().dht_direct_request(node.swig(), e, seq)
         }
         while (pingTimes.peekFirst()?.let { now - it.first > 4_000 } == true) pingTimes.pollFirst()
         val rtts = pingTimes.map { it.second }.sorted()
@@ -1145,10 +1187,158 @@ class TorrentEngine(
         }
     }
 
+    /** Tells the networks apart, for what is remembered of each box (OPT-16); set by the app, null when unknown. */
+    @Volatile var networkKey: () -> String? = { null }
+    private val boxMemory by lazy { BoxMemory(File(dataDir, "box.json")) }
+
+    /** The network [boxGuard] watches, "" when unknown; null = to be read again. */
+    private var boxNetwork: String? = null
+    private var boxGuard = BoxGuard()
+
+    @Volatile private var boxPace: BoxGuard.Pace? = null
+
+    /** Pings answered since the last step: the alerts' thread never waits for [sessionLock]. */
+    private val boxAnswers = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+
+    /** OPT-16: the box no longer takes new connections, the calls are held back. */
+    val boxSaturated: Boolean get() = boxGuard.saturated
+    internal val boxLoad: Int get() = boxGuard.load
+    internal val boxState: String get() = boxGuard.toString()
+    internal val freshCount: Int get() = freshNodes.size
+    internal val boxKnown: BoxGuard.Memory get() = boxGuard.memory
+    internal val callPace: BoxGuard.Pace? get() = boxPace
+
+    /** Value of a libtorrent setting in the running session, by its name (tests). */
+    internal fun appliedSetting(name: String): String = RawSettings.valueOf(session.settings(), RawSettings.all.first { it.name == name })
+
+    /** The user's settings with the pace [BoxGuard] allows now. */
+    private fun paced(s: BtSettings): BtSettings {
+        val pace = boxPace
+        return s.copy(connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost)
+    }
+
+    /** A download wants peers and more of them could help: its line is not full yet. */
+    private fun hurry(): Boolean {
+        val limit = settings.downloadLimit
+        val lineFull = autoUpload.holding || (limit > 0 && session.downloadRate() >= limit * 0.9)
+        return !lineFull && _torrents.value.any { it.state == TransferState.DOWNLOADING || it.state == TransferState.STALLED || it.state == TransferState.METADATA }
+    }
+
+    private fun boxStep(now: Long) {
+        if (boxNetwork == null) {
+            val network = networkKey().orEmpty()
+            boxNetwork = network
+            boxGuard = BoxGuard(boxMemory.of(network.ifEmpty { null }))
+        }
+        while (true) boxGuard.nodes.answered(boxAnswers.poll() ?: break)
+        val c = insights.counters.value
+        val called = (c["peer.connection_attempts"] ?: return) + (c["peer.boost_connection_attempts"] ?: 0)
+        val s = settings
+        val wasSaturated = boxGuard.saturated
+        val next = boxGuard.step(
+            now, called, (c["peer.num_peers_connected"] ?: 0).toInt(),
+            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox, s.dht),
+        )
+        if (boxGuard.saturated != wasSaturated) {
+            Journal.i(TAG, if (wasSaturated) "Box : elle répond de nouveau, les appels reprennent" else "Box saturée (environ ${boxGuard.load} connexions) : appels de pairs suspendus, plafond ${boxGuard.memory.ceiling}")
+        }
+        boxMemory.save(boxNetwork?.ifEmpty { null }, boxGuard.memory)
+        if (next == boxPace) return
+        boxPace = next
+        // only these two: the whole set is built from them too (settingsPackNow)
+        val pack = SettingsPack()
+        val forced = s.rawOverrides.keys
+        fun put(name: String, v: Int) { if (name !in forced) RawSettings.apply(pack, name, v.toString()) }
+        put("connection_speed", next.perSecond)
+        put("torrent_connect_boost", next.boost)
+        session.applySettings(pack)
+    }
+
+    private fun sendPings(now: Long) {
+        if (!settings.autoUploadLimit && !settings.protectBox) return
+        // a young table is read again soon: the same few nodes say nothing of a box, which already knows them
+        val readAgain = if (pingNodes.size < BoxGuard.FEW_NODES) 10_000 else 5 * 60_000
+        if (pingNodes.isEmpty() || now - pingNodesAt > readAgain) {
+            pingNodesAt = now
+            pingNodes = runCatching {
+                // dht_state and its vectors point into the session_params: each node is copied
+                // (an owned udp_endpoint) while that object is still reachable
+                val params = session.swig().session_state(org.libtorrent4j.swig.session_handle.save_dht_state)
+                val st = params.getDht_state()
+                val v4 = st.getNodes(); val v6 = st.getNodes6()
+                val copied = (0 until v4.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v4.get(it))) } +
+                    (0 until v6.size).map { org.libtorrent4j.UdpEndpoint(org.libtorrent4j.swig.udp_endpoint(v6.get(it))) }
+                // kept reachable past the copies (Reference.reachabilityFence needs Android 9)
+                dhtStateHeld = params
+                copied.shuffled()
+            }.getOrDefault(emptyList())
+        }
+        pingSent.entries.removeIf { now - it.value > 20_000 }
+        // more of them while many peers are called: the answer about the box must come fast (OPT-16)
+        val guarded = settings.protectBox
+        // the known nodes give the delay of the line, and name others that the box has never seen
+        val asks = if (settings.autoUploadLimit || (guarded && freshNodes.size < FreshNodes.ENOUGH)) 3 else 0
+        if (pingNodes.isNotEmpty()) repeat(asks) {
+            val node = pingNodes[(pingTurn++).mod(pingNodes.size)]
+            val seq = pingSeq++
+            pingSent[seq] = now
+            pingsSentCount++
+            query(node, seq, if (guarded) "find_node" else "ping")
+        }
+        if (guarded) pingForBox(now)
+    }
+
+    /** The questions [boxGuard] wants answered: nodes it knows, then new ones. */
+    private fun pingForBox(now: Long) {
+        for (node in witnesses.take(boxGuard.witnessesWanted, now)) {
+            val seq = pingSeq++
+            boxGuard.nodes.askedAgain(seq, now)
+            query(node, seq, "ping")
+        }
+        repeat(boxGuard.pingsWanted) {
+            val node = freshNodes.take() ?: return
+            val seq = pingSeq++
+            boxGuard.nodes.asked(seq, now)
+            query(org.libtorrent4j.UdpEndpoint(node.host, node.port), seq, "ping")
+        }
+    }
+
+    /** Nodes named by others and not asked by us yet: a ping to one is a new connection for the box (OPT-16). */
+    private val freshNodes = FreshNodes()
+    private val witnesses = BoxWitnesses<org.libtorrent4j.UdpEndpoint>()
+
+    /** Another network or another session: its own box, read at the next step, and the user's own pace until then. */
+    private fun forgetBox() {
+        boxNetwork = null
+        boxPace = null
+        witnesses.clear()
+    }
+
+    private fun query(node: org.libtorrent4j.UdpEndpoint, seq: Long, q: String) {
+        val e = org.libtorrent4j.swig.entry()
+        e.set("q", q)
+        val a = org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t)
+        if (q == "find_node") a.set("target", Vectors.bytes2byte_vector(kotlin.random.Random.nextBytes(20)))
+        e.set("a", a)
+        if (settings.protectBox) witnesses.asked(seq, node)
+        session.swig().dht_direct_request(node.swig(), e, seq)
+    }
+
     private fun onPingAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
-        val sent = pingSent.remove(a.userdata()) ?: return
+        val sent = pingSent.remove(a.userdata())
+        val response = a.response()
         // A timeout comes back as an empty answer: no round trip to count.
-        if (!isAnswer(a.response().swig())) return
+        if (!isAnswer(response.swig())) return
+        witnesses.answered(a.userdata(), System.nanoTime() / 1_000_000)
+        if (sent == null) {
+            boxAnswers += a.userdata()
+            return
+        }
+        if (settings.protectBox) {
+            readScrapeAnswer(response.swig())?.let { freshNodes.add(it.nodes) }
+            // the nodes read point into this object's memory: kept reachable until they are copied
+            pingResponseHeld = response
+        }
         val now = System.nanoTime() / 1_000_000
         pingTimes.addLast(now to (now - sent).toInt())
         pingAnswers++
@@ -1183,16 +1373,30 @@ class TorrentEngine(
 
     // ---- Streaming ----
 
+    /** Where file [index] lies, its priority left as it is. */
+    private fun layout(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
+        val h = handle(id) ?: return null
+        val ti = h.torrentFile() ?: return null
+        val fs = ti.files()
+        if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
+        namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+    }
+
     /** Engine side of the stream server: file layout, pieces we have, urgent pieces. */
     val streamSource = object : StreamSource {
-        override fun file(id: String, index: Int): StreamFile? = synchronized(sessionLock) {
-            val h = handle(id) ?: return null
-            val ti = h.torrentFile() ?: return null
-            val fs = ti.files()
-            if (index !in 0 until fs.numFiles() || fs.padFileAt(index)) return null
-            if (h.filePriority(index) == org.libtorrent4j.Priority.IGNORE) h.filePriority(index, org.libtorrent4j.Priority.DEFAULT)
-            namesOf(h, fs).let { n -> StreamFile(File(n.path(index, h.savePath())), fs.fileSize(index), fs.fileOffset(index), fs.pieceLength(), n.path(index)) }
+        override fun file(id: String, index: Int): StreamFile? {
+            val f = layout(id, index) ?: return null
+            // a file left out is downloaded once a player really opens it
+            if (!leftOut(id, index)) return f
+            synchronized(sessionLock) { handle(id)?.filePriority(index, org.libtorrent4j.Priority.DEFAULT) }
+            // libtorrent shows the new priority once the pieces already there are copied into the file: zeros until then
+            val deadline = System.currentTimeMillis() + 10_000
+            while (leftOut(id, index) && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            return layout(id, index) // renamed or moved meanwhile
         }
+
+        private fun leftOut(id: String, index: Int): Boolean =
+            synchronized(sessionLock) { handle(id)?.filePriority(index) == org.libtorrent4j.Priority.IGNORE }
 
         /**
          * A piece counts only once it is hashed AND written out: libtorrent keeps fresh pieces
@@ -1238,7 +1442,7 @@ class TorrentEngine(
 
     /** Address a video player can open to play file [index] while it downloads. */
     fun streamUrl(id: String, index: Int): String? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         val srv = streamServer ?: synchronized(this) { streamServer ?: StreamServer(streamSource).also { streamServer = it } }
         return srv.url(id, index, f.name)
     }
@@ -1248,7 +1452,7 @@ class TorrentEngine(
      * progress bar of the built-in player; null when the torrent or the file is unknown.
      */
     fun fileAvailability(id: String, index: Int, buckets: Int = 200): BooleanArray? {
-        val f = streamSource.file(id, index) ?: return null
+        val f = layout(id, index) ?: return null
         return fr.lillite.partage.core.media.Availability.buckets(f.offset, f.size, f.pieceLength, buckets) { streamSource.have(id, it) }
     }
 
@@ -1738,7 +1942,7 @@ class TorrentEngine(
         val t = _torrents.value.firstOrNull { it.id == h } ?: return false
         if (!heardPeers.take(h, ip, port, t.isPrivate)) return false
         scope.launch(Dispatchers.IO) {
-            runCatching { if (!isPrivate(h)) connectPeer(h, ip, port) }
+            runCatching { if (!isPrivate(h)) connectPeer(h, ip, port, PeerOrigin.DHT) }
         }
         funnel.heardPeersGiven.incrementAndGet()
         return true
@@ -3071,6 +3275,7 @@ class TorrentEngine(
         val id = idOf(h)
         idsBeforeMetadata(h).filter { it != id }.forEach { old ->
             meta.rename(old, id)
+            peerFinds.rename(old, id)
             // LH-14: the list of anonymous torrents follows, or a restart would add it in the clear
             anonymous.rename(old, id)
             if (sawIncomplete.remove(old)) sawIncomplete += id
@@ -3275,6 +3480,7 @@ class TorrentEngine(
         } else emptyList()
         val peers = runCatching { h.peerInfo() }.getOrDefault(emptyList()).map { p ->
             val src = p.source().toInt() and 0xff
+            noteFind(idOf(h), p)
             PeerRow(
                 address = p.ip(),
                 client = p.client().ifBlank { "?" },
@@ -3364,7 +3570,89 @@ class TorrentEngine(
             magnet = runCatching { h.makeMagnetUri() }.getOrNull(),
             magnetShort = runCatching { shortMagnet(h, id) }.getOrNull(),
             restingTrackers = publicTrackers.rest.restingCount(id),
+            brake = runCatching { brakeOf(id, h, st) }.getOrNull(),
         )
+    }
+
+    /** OPT-18: what holds this download back now (diagnostic); null when there is no speed to explain. */
+    fun brake(id: String): SpeedBrake? = withHandle(id) { h -> runCatching { brakeOf(id, h, h.status()) }.getOrNull() }
+
+    /** The download cap the processor limiter lays over the user's limits, in bytes/s, 0 = none (told by the app). */
+    @Volatile var processorCap: () -> Long = { 0 }
+
+    /** Lines about the speed for the report: numbers and causes only, no name. */
+    fun speedReport(): List<String> = buildList {
+        val c = insights.counters.value
+        fun n(key: String) = c[key] ?: 0L
+        synchronized(sessionLock) { add("Appels de pairs : $boxGuard, rythme ${boxPace ?: "des réglages"}") }
+        add("Réception BitTorrent : ${n("peer.num_peers_down_unchoked")} pairs acceptent, ${n("peer.num_peers_down_requests")} avec des demandes en cours, " +
+            "${n("peer.num_peers_down_disk")} attendent le stockage, ${n("disk.queued_write_bytes") / 1024} Kio à écrire")
+        add("Données jetées : ${n("net.recv_redundant_bytes") / 1024} Kio reçus en double, ${n("net.recv_failed_bytes") / 1024} Kio abîmés")
+        _torrents.value.filter { it.progress < 1f }.mapNotNull { t -> brake(t.id) }.groupingBy { it.french }.eachCount()
+            .forEach { (why, count) -> add("Ce qui freine ($count) : $why") }
+    }
+
+    private fun brakeOf(id: String, h: TorrentHandle, st: org.libtorrent4j.TorrentStatus): SpeedBrake? {
+        val c = insights.counters.value
+        val peers = h.peerInfo()
+        // the flags of peer_info: 1 = it has what we want, 8 = it refuses for now
+        val useful = peers.filter { it.flags() and 1 != 0 }
+        val tunnels = anonymous.isAnonymous(id)
+        return SpeedBrake.of(
+            SpeedBrake.Facts(
+                state = stateOf(st, id),
+                downRate = st.downloadPayloadRate().toLong(),
+                activeSeconds = st.activeDuration(),
+                queued = st.flags().let { it.and_(TorrentFlags.PAUSED).non_zero() && it.and_(TorrentFlags.AUTO_MANAGED).non_zero() },
+                limits = downloadLimitsOn(id, h, st.downloadRate().toLong(), utpRate(peers)),
+                // the box, the storage counters and the peers of the anonymous sessions are not these
+                tunnels = tunnels,
+                boxSaturated = boxSaturated && !tunnels,
+                waitingForDisk = if (tunnels) 0 else (c["peer.num_peers_down_disk"] ?: 0).toInt(),
+                senders = (c["peer.num_peers_down_requests"] ?: 0).toInt(),
+                hot = !runCatching { thermalOk() }.getOrDefault(true),
+                lineFull = autoUpload.holding,
+                connected = st.numPeers(),
+                useful = useful.size,
+                // more than the chatter of the protocol
+                sending = useful.count { it.flags() and 8 == 0 && it.downSpeed() > 1024 },
+            ),
+        )
+    }
+
+    private fun utpRate(peers: List<org.libtorrent4j.PeerInfo>): Long = peers.filter { it.flags() and UTP_PEER != 0 }.sumOf { it.downSpeed().toLong() }
+
+    /** Every download limit that applies to a torrent, with the setting it comes from. */
+    private fun downloadLimitsOn(id: String, h: TorrentHandle, rate: Long, utpRate: Long): List<SpeedBrake.Limit> = buildList {
+        val own = ownLimits[id]?.first ?: h.downloadLimit
+        add(SpeedBrake.Limit(SpeedBrake.Cause.TORRENT_LIMIT, own.toLong(), rate))
+        if (id in shared) add(SpeedBrake.Limit(SpeedBrake.Cause.GROUP_LIMIT, h.downloadLimit.toLong(), rate))
+        // the anonymous sessions and the clear one have an equal share of the general limits each
+        val sessions = anonymousSessionsSeen + 1
+        val all = if (anonymous.isAnonymous(id)) anonymous.rates().first / maxOf(1, anonymousSessionsSeen) else session.downloadRate()
+        val utp = settings.automation.utpDownloadLimit.toLong()
+        // one limit for the µTP peers of every torrent: read from all of them, and only when it is set
+        if (utp > 0 && utpRate * 2 >= rate) {
+            var together = 0L
+            forEachHandle { together += utpRate(it.peerInfo()) }
+            add(SpeedBrake.Limit(SpeedBrake.Cause.UTP_LIMIT, utp, together))
+        }
+        val alt = altNow()
+        val general = (if (alt) settings.altDownloadLimit else settings.downloadLimit).toLong()
+        val cause = when {
+            general > 0 && general == runCatching { processorCap() }.getOrDefault(0) -> SpeedBrake.Cause.PROCESSOR
+            alt -> SpeedBrake.Cause.ALT_LIMIT
+            else -> SpeedBrake.Cause.GENERAL_LIMIT
+        }
+        add(SpeedBrake.Limit(cause, general, all * sessions))
+        val automated = automationLimits(general.toInt(), 0).first.toLong()
+        if (automated > 0 && automated != general) {
+            val network = settings.automation.network.decide(phone, general.toInt(), 0).reason
+            // 1 byte/s: « envoi seul » of the week grid, nothing comes in at all
+            val held = if (automated == 1L) SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, 1, 1, Texts.get("bt.btAutomation.envoiSeul")) else
+                SpeedBrake.Limit(SpeedBrake.Cause.AUTOMATION_LIMIT, automated, all * sessions, network.ifBlank { Texts.get("bt.btAutomation.limitesReduites") })
+            add(held)
+        }
     }
 
     fun addTracker(id: String, url: String, tier: Int = 0): Boolean {
@@ -3440,12 +3728,52 @@ class TorrentEngine(
         return true
     }
 
-    /** Connects to a peer given by hand (address and port). */
-    fun connectPeer(id: String, host: String, port: Int) {
+    /** Who found each peer (BD-13). */
+    val peerFinds = PeerFinds()
+
+    /** Connects to a peer given by hand (address and port), or by a network the app asked itself ([origin]). */
+    fun connectPeer(id: String, host: String, port: Int, origin: PeerOrigin = PeerOrigin.MANUAL) {
         val ec = org.libtorrent4j.swig.error_code()
         val a = org.libtorrent4j.swig.address.from_string(host, ec)
         require(ec.value() == 0) { "Adresse invalide : $host" }
-        withHandle(id) { it.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port)) }
+        withHandle(id) {
+            peerFinds.found(idOf(it), PeerFinds.address(a.to_string(), port), origin)
+            it.swig().connect_peer(org.libtorrent4j.swig.tcp_endpoint(a, port))
+        }
+    }
+
+    private val findsTurn = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * BD-13: notes who found the peers libtorrent is connected or connecting to, [FINDS_TORRENTS]
+     * torrents with peers at a time, each in turn.
+     */
+    private fun watchPeerFinds() {
+        peerFinds.keepOnly(_torrents.value.map { it.id }.toSet())
+        val ids = _torrents.value.filter { it.peers > 0 }.map { it.id }
+        if (ids.isEmpty()) return
+        val from = findsTurn.getAndAdd(FINDS_TORRENTS)
+        val turn = if (ids.size <= FINDS_TORRENTS) ids else List(FINDS_TORRENTS) { ids[Math.floorMod(from + it, ids.size)] }
+        for (id in turn) lookAtPeers(id)
+    }
+
+    /** Reads the peers of torrent [id] now, for [peerFinds]. */
+    fun lookAtPeers(id: String) {
+        // not withHandle: a look is not a change asked by the user, nothing to save for it
+        synchronized(sessionLock) {
+            handle(id)?.let { h -> idOf(h).let { now -> h.peerInfo().forEach { noteFind(now, it) } } }
+        }
+    }
+
+    private fun noteFind(id: String, p: org.libtorrent4j.PeerInfo) {
+        val flags = p.flags()
+        // libtorrent does not tell the destination of an I2P peer: only those the app gave are counted
+        if (flags and PeerFlags.I2P != 0) return
+        val open = flags and (PeerFlags.CONNECTING or PeerFlags.HANDSHAKE) == 0
+        // by the direction of the connection: libtorrent marks « incoming » only a peer it did not know
+        val calling = flags and (PeerFlags.OUTGOING or PeerFlags.RTC) == 0
+        val port = p.ip().substringAfterLast(':').toIntOrNull() ?: return
+        peerFinds.seen(id, PeerFinds.address(p.ip().substringAfter("://").substringBeforeLast(':'), port), PeerOrigin.of(p.source().toInt() and 0xff, flags), open, calling)
     }
 
     fun recheck(id: String) {
@@ -3790,6 +4118,7 @@ class TorrentEngine(
 
     /** What the engine kept about a torrent that has left the list. */
     private fun forgetTorrent(id: String) {
+        peerFinds.forget(id)
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
@@ -4340,7 +4669,9 @@ class TorrentEngine(
                     runCatching { anonymous.refresh(settings, anonymousTunnels).forEach { Journal.i(TAG, "Torrent anonyme $it ajouté : ses tunnels sont prêts") } }
                     // a session started or stopped: the global rates are shared again
                     if (anonymous.runningCount() != anonymousSessionsSeen) runCatching { synchronized(sessionLock) { session.applySettings(effectivePack()) } }
+                    runCatching { outsideStep() }.onFailure { Journal.w(TAG, "Port public sans la box", it) }
                     if (n % 10 == 4) runCatching { syncSwarms() }
+                    if (n % 10 == 8) runCatching { watchPeerFinds() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
@@ -5927,7 +6258,11 @@ class TorrentEngine(
         }
 
         override fun addTrackerPeer(id: String, destinationHash: ByteArray) {
-            synchronized(sessionLock) { handle(id)?.let { libtorrent.add_i2p_tracker_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+            synchronized(sessionLock) {
+                val h = handle(id) ?: return
+                peerFinds.found(id, i2pName(destinationHash), PeerOrigin.I2P_TRACKER)
+                libtorrent.add_i2p_tracker_peer_ex(h.swig(), Vectors.bytes2byte_vector(destinationHash))
+            }
         }
         override fun localDestination(): String = libtorrent.i2p_local_destination_ex()
         override fun popNodes(): ByteArray = Vectors.byte_vector2bytes(libtorrent.pop_i2p_dht_nodes_ex())
@@ -5951,8 +6286,14 @@ class TorrentEngine(
         }
 
         override fun addPeer(id: String, destinationHash: ByteArray) {
-            synchronized(sessionLock) { handle(id)?.takeUnless { isPrivate(it) }?.let { libtorrent.add_i2p_dht_peer_ex(it.swig(), Vectors.bytes2byte_vector(destinationHash)) } }
+            synchronized(sessionLock) {
+                val h = handle(id)?.takeUnless { isPrivate(it) } ?: return
+                peerFinds.found(id, i2pName(destinationHash), PeerOrigin.I2P_DHT)
+                libtorrent.add_i2p_dht_peer_ex(h.swig(), Vectors.bytes2byte_vector(destinationHash))
+            }
         }
+
+        private fun i2pName(destinationHash: ByteArray) = destinationHash.joinToString("") { "%02x".format(it) }
     }
     internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
 
@@ -6039,6 +6380,30 @@ class TorrentEngine(
         _status.value = EngineStatus(false, "BitTorrent arrêté")
     }
 
+    /** PN-22: writes everything now, the session going on; waits for libtorrent's answers at most [waitMs]. True when all came. */
+    fun saveNow(waitMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        val ids = synchronized(sessionLock) {
+            if (!session.isRunning || silent) return true
+            val asked = ArrayList<String>()
+            forEachHandle(anonymousToo = true) { h ->
+                if (h.needSaveResumeData()) {
+                    asked += idOf(h).also { awaitingResume += it }
+                    h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
+                }
+            }
+            asked
+        }
+        while (ids.any { it in awaitingResume } && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        resumeWriter.await(deadline)
+        synchronized(sessionLock) {
+            if (!session.isRunning || silent) return true
+            saveStats()
+            saveSessionState()
+        }
+        return ids.none { it in awaitingResume }
+    }
+
     private fun saveAllResume() {
         forEachHandle(anonymousToo = true) { if (it.needSaveResumeData()) it.saveResumeData(TorrentHandle.SAVE_INFO_DICT) }
     }
@@ -6066,7 +6431,7 @@ class TorrentEngine(
         val read = good + bad.mapNotNull { rebuildOrSetAside(it) }
         val ordered = withoutStaleCopies(read).sortedBy { (_, atp, _) -> if (isActiveDownload(atp)) 0 else 1 }
         lastRestoreOrder = ordered.map { it.second.info_hashes.get_best().to_hex() }
-        ordered.forEach { r -> silenceIfHeld(); if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${r.first.name}", it) }.getOrDefault(false)) held++ }
+        ordered.forEach { r -> silenceIfHeld(); if (runCatching { restoreOne(r, safe) }.onFailure { Journal.w(TAG, "Reprise impossible : ${Journal.hidden(r.first.name)}", it) }.getOrDefault(false)) held++ }
         safeModePaused = held
         if (held > 0) Journal.w(TAG, "Démarrage de secours : $held torrent(s) laissé(s) en pause")
     }
@@ -8228,6 +8593,9 @@ private val WANTING = setOf(
     fr.lillite.partage.core.TransferState.QUEUED, fr.lillite.partage.core.TransferState.METADATA,
 )
 
+/** BD-13: torrents whose peers are looked at in one pass (every 10 s). */
+private const val FINDS_TORRENTS = 30
+
 /** LC-14: the largest .torrent taken from a magnet's « xs= » link. */
 private const val EXACT_SOURCE_MAX = 10 * 1024 * 1024
 
@@ -8291,6 +8659,9 @@ private fun crossCheckMs(size: Long): Long = 60_000L + size / 20_000L
 
 /** Flags of a private torrent: no DHT, local discovery or PEX (and no hole punching, patch 0005). */
 private val PRIVATE_FLAGS = TorrentFlags.DISABLE_DHT.or_(TorrentFlags.DISABLE_LSD).or_(TorrentFlags.DISABLE_PEX)
+
+/** libtorrent's peer_info::utp_socket. */
+private const val UTP_PEER = 1 shl 17
 
 /** Whether a torrent runs, and in or out of the queue. */
 private val RUN_FLAGS = TorrentFlags.PAUSED.or_(TorrentFlags.AUTO_MANAGED)

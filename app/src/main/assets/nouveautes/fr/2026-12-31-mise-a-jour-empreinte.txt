@@ -1,0 +1,3 @@
+## 2026-12-31
+# Mise à jour : rien ne s'installe sans vérification complète
+- Si GitHub n'a pas publié l'empreinte d'une nouvelle version ou d'une extension, l'appli le dit et ne l'installe que si vous le demandez

@@ -91,6 +91,8 @@ data class SourceInfo(
     val country: String? = null,
     val failures: Int,
     val lastSeen: Long,
+    /** It answered since eMule started (BD-13). */
+    val reached: Boolean = false,
 )
 
 /**
@@ -122,7 +124,9 @@ internal class SourceSaver(private val dir: File) {
             val p = line.trim().split(' ')
             if (p.size < 5) return@mapNotNull null
             runCatching {
-                val seen = p[4].toLong()
+                val saved = p[4].toLong()
+                // saved while the phone's clock was ahead: it would never expire. Not while the phone has no date yet.
+                val seen = if (now >= CALENDAR && saved > now + 24 * 3_600_000L) now else saved
                 if (now - seen > maxAgeMs) return@mapNotNull null
                 Transfer.SourceRecord().apply {
                     endpoint = Endpoint(java.net.InetSocketAddress(java.net.InetAddress.getByName(p[0]), p[1].toInt()))

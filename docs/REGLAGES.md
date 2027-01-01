@@ -76,6 +76,7 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `archiveCollections` | `List<String>` | `fr.lillite.partage.core.index.ArchiveHarvest.DEFAULT_COLLECTIONS` | RS-101: the Internet Archive collections harvested. |
 | `instanceDaily` | `Boolean` | `true` | RS-102: the user's own instance, once set, gives its new torrents every day (Wi-Fi and charging). |
 | `ipv6Firewall` | `Boolean` | `true` | Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). |
+| `openWithoutBox` | `Boolean` | `true` | TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). |
 | `autoPortTest` | `Boolean` | `true` | CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). |
 | `startOnBoot` | `Boolean` | `true` | Start the transfer service when the phone boots: transfers go on after a restart. |
 | `webUi` | `Boolean` | `false` | Remote control page for a computer on the same network. |
@@ -125,6 +126,8 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `diagnosticParts` | `Set<String>` | `fr.lillite.partage.core.DiagnosticFile.DEFAULT_IDS` | Parts ticked in the diagnostic file, by id (JD-9); every part by default. |
 | `diagnosticClean` | `Boolean` | `true` | The diagnostic file goes through the report cleaner: IP, names, hashes, nicknames, messages, folders (JD-10). |
 | `diagnosticGzip` | `Boolean` | `false` | The diagnostic file is saved and shared compressed, .txt.gz (JD-12). |
+| `diagnosticPeriod` | `String` | `"tout"` | Period of the diagnostic file, by id (JD-34, JD-41): « tout », « heure », « jour » or « lancement »; a precise period is not kept. |
+| `diagnosticSplit` | `Long` | `fr.lillite.partage.core.DiagnosticFile.SPLIT_DEFAULT` | The diagnostic file is split in pieces of at most this many bytes (JD-42); 0 = never split. |
 | **Search** | | | |
 | `searchEmule` | `Boolean` | `true` | Network selector of the search screen (Tout = both), remembered between searches. |
 | `searchBittorrent` | `Boolean` | `true` | — |
@@ -238,6 +241,8 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | **Sharing and upload** | | | | | |
 | `shareFolders` | `List<String>` | `emptyList()` | personnel | Dossiers partagés | Dossiers partagés en plus de tes téléchargements terminés (choisis avec le sélecteur d'Android ; l'appli n'y écrit rien). |
 | `shareSubfolders` | `Boolean` | `true` | personnel | Sous-dossiers | Partager aussi le contenu des sous-dossiers des dossiers partagés. |
+| `shareHeld` | `List<String>` | `emptyList()` | personnel | Documents personnels gardés privés | Dossiers partagés dont les documents personnels (papiers, mots de passe, photos…) ne sont pas partagés. Se choisit en ajoutant un dossier. |
+| `shareWhole` | `List<String>` | `emptyList()` | personnel | Dossiers partagés en entier | Dossiers dont tu as choisi de partager aussi les documents personnels. |
 | `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
 | `shareIncomplete` | `Boolean` | `true` | personnel | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
 | `hashOnlyCharging` | `Boolean` | `false` | personnel | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
@@ -450,6 +455,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `uploadSlots` | `Int` | `20` | Envois simultanés max. (tous) | Nombre de pairs à qui on envoie en même temps. |
 | `uploadSlotsPerTorrent` | `Int` | `8` | Envois simultanés max. par torrent | — |
 | `connectionsPerSecond` | `Int` | `30` | Nouvelles connexions par seconde | Vitesse à laquelle on contacte de nouveaux pairs. |
+| `connectBurstPerSecond` | `Int` | `200` | Nouvelles connexions par seconde au démarrage | Vitesse utilisée quand un téléchargement démarre ou manque de pairs, puis retour à la vitesse ordinaire. Tant que cette valeur n'est pas changée, elle suit une vitesse ordinaire baissée. Mesuré avec 400 sources et 1 000 pairs muets, en 30 s : 780 Mio reçus à 100/s, 988 Mio à 500/s. |
+| `unansweredPerTorrent` | `Int` | `200` | Pairs appelés en plus des connexions, par torrent | Pairs appelés qui n'ont pas encore répondu et ne prennent pas la place des vrais pairs. 0 = ils comptent dans le maximum par torrent. Tant que cette valeur n'est pas changée, elle baisse avec les autres limites de connexions. |
+| `protectBox` | `Boolean` | `true` | Protéger la box | Appelle moins de pairs dès que la box ne suit plus, pour que tous les appareils de la maison gardent Internet. La limite de chaque box est retenue. Demande la DHT pour s'en rendre compte. |
 | `peerConnectTimeout` | `Int` | `CONNECT_SECONDS` | Délai de connexion | Temps laissé à un pair pour répondre avant de l'abandonner. Plus court est plus rapide : un pair muet occupe une place pendant tout ce temps. 6 s conseillées ; au-delà de 20 s, le téléchargement ralentit nettement. |
 | `torrentConnectBoost` | `Int` | `200` | Pairs contactés au démarrage | Nombre de pairs contactés d'un coup quand un torrent démarre, pour trouver vite ceux qui répondent. Mesuré avec 200 pairs hors ligne et 1 vrai : premières données en 1 s à 200, contre 3,4 s en moyenne à 30. Le mieux : autant que le maximum de connexions par torrent, sans dépasser 255, la limite du moteur. |
 | `peerTimeout` | `Int` | `120` | Délai d'inactivité d'un pair | — |
@@ -1093,6 +1101,7 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `aioThreads` | `8` | — | `2` | `8` | `2` |
 | `boostBelowPeers` | `50` | — | — | `50` | — |
 | `checkingMemBlocks` | `2048` | — | `128` | `2048` | `128` |
+| `connectBurstPerSecond` | `500` | — | `10` | `100` | `8` |
 | `connectionsLimit` | `2000` | — | `150` | `MOBILE_CONNECTIONS` (= 500) | `50` |
 | `connectionsPerSecond` | `100` | — | `10` | `100` | `8` |
 | `connectionsPerTorrent` | `500` | — | `60` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
@@ -1112,6 +1121,7 @@ l'opérateur attribue au téléphone, partagés avec eMule et les autres applis.
 | `requestTimeout` | — | — | — | — | `60` |
 | `sendBufferKiB` | `4096` | — | `512` | `4096` | `256` |
 | `torrentConnectBoost` | `500` | — | `30` | `MOBILE_CONNECTIONS_PER_TORRENT` (= 200) | `30` |
+| `unansweredPerTorrent` | `1000` | — | `0` | `0` | `0` |
 | `uploadSlots` | `50` | — | `8` | `50` | `4` |
 | `uploadSlotsPerTorrent` | `16` | — | `4` | `16` | `2` |
 | `utpConnectTimeoutMs` | — | — | — | — | `3000` |

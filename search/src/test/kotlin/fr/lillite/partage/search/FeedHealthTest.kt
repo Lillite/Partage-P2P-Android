@@ -160,18 +160,19 @@ class FeedHealthTest {
             a.refresh(now = now + year, elapsed = 2 * min)
             a.refresh(now = now + wait, elapsed = wait - min)
             assertEquals("la date ne compte pas", 1, server.requestCount)
-            assertEquals(1L, a.waitMinutes(f, now + year, wait - min))
-            a.refresh(now = now - year, elapsed = wait)
+            // the delay counts from the reading itself, a little after the pass began: up to half a minute later on a slow machine
+            assertEquals(1L, a.waitMinutes(f, now + year, wait - min / 2))
+            a.refresh(now = now - year, elapsed = wait + min)
             assertEquals(2, server.requestCount)
 
             // l'appli redémarre, l'heure recule, puis elle est corrigée
-            a.refresh(now = now, elapsed = 2 * wait)
+            a.refresh(now = now, elapsed = 2 * (wait + min))
             assertEquals(3, server.requestCount)
             val b = RssAutomation(file, OkHttpClient()).apply { initSecrets({ it }, { it }) }
             b.refresh(now = now - year, elapsed = 0)
             b.refresh(now = now + wait, elapsed = wait - min)
             assertEquals("un délai entier, compté de maintenant", 3, server.requestCount)
-            b.refresh(now = now - year, elapsed = wait)
+            b.refresh(now = now - year, elapsed = wait + min)
             assertEquals(4, server.requestCount)
         }
     }

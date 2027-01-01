@@ -40,9 +40,11 @@ import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.i18n.Msg
+import fr.lillite.partage.core.net.NetworkReach
 import fr.lillite.partage.core.net.PortRow
 import fr.lillite.partage.core.net.PortRowKind
 import fr.lillite.partage.core.net.PortRows
+import fr.lillite.partage.core.net.ReachVerdict
 import fr.lillite.partage.networks.ConnectionMax
 import kotlinx.coroutines.delay
 
@@ -116,6 +118,7 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
     val report by vm.engines.portReport.collectAsState()
     val testing by vm.portTestRunning.collectAsState()
     var rows by remember { mutableStateOf(emptyList<PortRow>()) }
+    var reach by remember { mutableStateOf(emptyList<NetworkReach>()) }
     var onBox by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf<String?>(null) }
     var box by remember { mutableStateOf<String?>(null) }
@@ -124,6 +127,7 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
             // the registry is locked while a tick asks the box (seconds): read off the main thread
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 rows = runCatching { vm.engines.portRows().filter { owners == null || it.state.decl.owner in owners } }.getOrDefault(rows)
+                reach = runCatching { vm.engines.reachability().filter { owners == null || it.owner in owners } }.getOrDefault(reach)
                 // read again each time: the network may change while the page is open
                 onBox = runCatching { vm.engines.onBoxNetwork }.getOrDefault(false)
                 phone = runCatching { vm.engines.phoneLanAddress() }.getOrNull()
@@ -134,6 +138,7 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
     }
     Column(Modifier.fillMaxWidth().testTag("etat-des-ports")) {
         Text(stringResource(R.string.cx_ports_title), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium)
+        reach.forEach { ReachCard(it) }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Button({ vm.testPortsNow() }, enabled = !testing) { Text(stringResource(R.string.cx_test_button)) }
             if (testing) {
@@ -171,6 +176,26 @@ fun PortsSection(vm: MainViewModel, owners: Set<String>?) {
         }
         rows.forEach { PortLine(it) }
         if (PortRows.guideNeeded(rows, onBox)) ManualGuide(rows, phone, box)
+    }
+}
+
+/** BD-8, VT-R1: one network, reachable or not, the likely cause, how to open its ports and what it costs. */
+@Composable
+internal fun ReachCard(r: NetworkReach) {
+    val color = when (r.verdict) {
+        ReachVerdict.REACHABLE -> Color(0xFF2E7D32)
+        ReachVerdict.PARTLY -> Color(0xFFEF6C00)
+        ReachVerdict.BLOCKED -> MaterialTheme.colorScheme.error
+        ReachVerdict.UNKNOWN -> MaterialTheme.colorScheme.outline
+    }
+    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("joignable-${r.owner}").semantics(mergeDescendants = true) {}) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+            Spacer(Modifier.padding(top = 6.dp).size(10.dp).background(color, CircleShape))
+            Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(r.title.text(), style = MaterialTheme.typography.titleSmall)
+                r.lines.forEach { Text(it.text(), style = MaterialTheme.typography.bodySmall) }
+            }
+        }
     }
 }
 

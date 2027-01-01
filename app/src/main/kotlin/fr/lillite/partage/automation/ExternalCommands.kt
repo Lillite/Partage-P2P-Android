@@ -32,7 +32,7 @@ import java.security.SecureRandom
  */
 class ExternalCommands : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION) return
+        if (intent.action != ACTION || fr.lillite.partage.Rescue.active(context)) return
         val app = context.applicationContext as? PartageApp ?: return
         if (!app.prefs.settings.value.externalCommands) { Journal.w(TAG, "Commande refusée : la commande externe est coupée"); return }
         val expected = code(context)

@@ -117,6 +117,13 @@ internal object ConnectionPoints {
 /** EM-11, EM-14: the point about the ports on the box, from the engine's structured status. */
 internal object PortPoints {
     fun portsPoint(i: HealthInput, s: Ed2kState): HealthPoint {
+        // TM-11: tested from the Internet before being announced, on mobile data too
+        (s.outside as? fr.lillite.partage.core.net.OutsideState.Open)?.let { o ->
+            return HealthPoint(
+                "ports", HealthLevel.GOOD, Texts.get("ed2k.emuleHealthPoints.portSansBox"),
+                Texts.get("ed2k.emuleHealthPoints.portSansBoxDetail"), ConnectionPoints.ports(s) + Texts.get("ed2k.emuleHealthPoints.portExterieurTcp", o.port),
+            )
+        }
         if (i.onMobileData && !i.viaVpn) return HealthPoint("ports", HealthLevel.INFO, Texts.get("ed2k.emuleHealthPoints.portsDonneesMobiles"), EmuleHealth.CGNAT, ConnectionPoints.ports(s), HealthAction.VPN_HELP)
         val detail = ConnectionPoints.ports(s) + (s.portMapping?.let { " · $it" } ?: "")
         closedFromOutside(i, s)?.let { return it }

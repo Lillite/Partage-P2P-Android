@@ -41,6 +41,8 @@ code. Each specification is written from the code and its tests, never from memo
 Opcodes `0xE7` and `0xE8` are used neither by eMule 0.50 nor by aMule 2.3.3; `0x8E` is left to ICS
 (`OP_FILEINCSTATUS`) and `0xAA` to eMuleAI's NAT-T (`OP_NATT_ENDPOINT_HINT`). Named tags all start
 with `PP` so as not to collide with another client's.
+Over UDP, `0xA6` and `0xA7` are the NAT callback of Lugdunum servers
+(request to the server, then its forward to the other client), used by the app with nothing added (TM-1).
 
 ## Common rules
 

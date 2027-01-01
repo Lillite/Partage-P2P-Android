@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.chat
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -57,7 +58,7 @@ class ChatTest {
         now += Outbox.MAX_RETRY * 100
         assertEquals(1, o.expired(Outbox.MAX_RETRY).size)
         assertTrue(o.all().isEmpty())
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     /** The type holds a "/" (image/png), which also separates two attachments. */
@@ -77,7 +78,7 @@ class ChatTest {
         val f = java.io.File(dir, "envois.tsv")
         Outbox(f).add(Outbox.Item(7, "abc", "10.0.0.1", 4662, "", list, created = 1))
         assertEquals(list, Outbox(f).all().single().attachments)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun learnerLearns() {
@@ -92,7 +93,7 @@ class ChatTest {
         assertTrue(l.score("tu as la suite de la série ?")!! < 0.5)
         // kept on disk
         assertNotNull(SpamLearner(java.io.File(dir, "f.tsv")).score("iphone gratuit promo"))
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun trapsSeeTricks() {

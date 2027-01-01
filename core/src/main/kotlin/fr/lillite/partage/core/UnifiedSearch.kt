@@ -190,7 +190,7 @@ class UnifiedSearch(
             }
         }
         val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
-        Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
+        Journal.i("Recherche", "${Journal.hidden(query.text)} (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
@@ -329,14 +329,14 @@ class UnifiedSearch(
                         }
                         Unit
                     }
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${count - before} résultats")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, ${count - before} résultats")
                     false
                 } catch (e: CancellationException) {
                     if (e !is TimeoutCancellationException) throw e
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », délai dépassé")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, délai dépassé")
                     false
                 } catch (e: Exception) {
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${e.message ?: e.javaClass.simpleName}")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, ${e.message ?: e.javaClass.simpleName}")
                     true
                 }
                 end = SourceState.Done(count, pagers.isNotEmpty())

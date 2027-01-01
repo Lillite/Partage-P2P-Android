@@ -3,9 +3,11 @@ package fr.lillite.partage
 import android.app.ApplicationExitInfo
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.decodeKeepingTheRest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.diag.SourcesDuDepot
 import fr.lillite.partage.files.FailedCopies
@@ -13,6 +15,7 @@ import fr.lillite.partage.files.FolderChoice
 import fr.lillite.partage.files.Trash
 import fr.lillite.partage.files.UnfinishedWork
 import fr.lillite.partage.player.ResumeStore
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,7 +37,7 @@ class PannesAppliTest {
         encodeDefaults = true
     }
 
-    @After fun tearDown() { dir.deleteRecursively() }
+    @After fun tearDown() { dir.deleteTree() }
 
     @Test fun oneUnreadableSettingDoesNotResetTheOthers() {
         val mine = UserSettings(wifiOnly = true, lowBatteryPercent = 37, emule = EmuleSettings(altPercent = 42))
@@ -192,7 +195,7 @@ class PannesAppliTest {
         }
         fr.lillite.partage.update.deleteOldPackages(cache)
         assertEquals(listOf(false, false, true), listOf(apk, extension, other).map { it.exists() })
-        cache.deleteRecursively()
+        cache.deleteTree()
     }
 
     /** PN-8 : les positions du lecteur illisibles sont gardées à côté, pas écrasées par une liste vide. */
@@ -246,7 +249,7 @@ class PannesAppliTest {
         assertEquals(card, choice.pick("eMule", card, own))
         assertTrue(choice.problems.value.isEmpty())
         // la carte est retirée : dit si cela dure, une seule fois, même après un redémarrage
-        card.deleteRecursively()
+        card.deleteTree()
         card.writeText("pas un dossier")
         assertEquals(own, choice.pick("eMule", card, own))
         assertTrue("la carte est peut-être en cours de lecture", told.isEmpty())
@@ -269,7 +272,7 @@ class PannesAppliTest {
         val f = File(card, "a.mkv").apply { writeText("a") }
         val store = File(dir, "copies.json")
         FailedCopies(store).failed(FailedCopies.One(f.path))
-        card.deleteRecursively()
+        card.deleteTree()
         val copies = FailedCopies(store)
         assertEquals(setOf(f.path), copies.list.value.keys)
         assertTrue(copies.begin(f.path))
@@ -280,7 +283,7 @@ class PannesAppliTest {
 
     /** PN-6, PN-8 : ce qui a été mis de côté ne part pas dans une sauvegarde. */
     @Test fun whatWasPutAsideIsNotSaved() {
-        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "stats.json.illisible-12")) {
+        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "flux.db.a-vider", "stats.json.illisible-12")) {
             assertTrue(n, Backups.DAMAGED.containsMatchIn(n))
         }
         assertFalse(Backups.DAMAGED.containsMatchIn("stats.json"))
@@ -292,5 +295,73 @@ class PannesAppliTest {
             .substringAfter("var lastRetry").substringBefore("override fun onStartCommand")
         assertTrue("elapsedRealtime" in loop)
         assertFalse("currentTimeMillis" in loop)
+    }
+
+    /** PN-21: one crash counts once, even when its report could not be written and Android lists it again. */
+    @Test fun oneCrashCountsOnce() {
+        val day = fr.lillite.partage.core.CrashStreak.FORGOTTEN_MS
+        assertTrue(CrashReports.isNew(at = 5_000, counted = 4_000, now = 6_000))
+        assertFalse(CrashReports.isNew(at = 5_000, counted = 5_000, now = 6_000))
+        assertFalse("une vieille sortie", CrashReports.isNew(at = 5_000, counted = 0, now = 5_000 + day))
+    }
+
+    /** PN-21: the app lock asks its question only from a FragmentActivity; elsewhere its page never opens. */
+    @Test fun theRescuePageCanBeUnlocked() {
+        assertTrue(androidx.fragment.app.FragmentActivity::class.java.isAssignableFrom(fr.lillite.partage.RescueActivity::class.java))
+    }
+
+    /** PN-21: « Redémarrer sans les réseaux » keeps them stopped, whatever the settings say. */
+    @Test fun withoutTheNetworksMeansNoStartOnOpen() {
+        val s = freshSettings().copy(startOnOpen = true, onboardingDone = true, bittorrent = true)
+        assertTrue(startsOnOpen(s, StartMode.NORMAL))
+        assertTrue(startsOnOpen(s, StartMode.CAREFUL))
+        assertFalse(startsOnOpen(s, StartMode.OFFLINE))
+        assertFalse(startsOnOpen(s.copy(onboardingDone = false), StartMode.NORMAL))
+    }
+
+    @Test fun whatABackupLacksIsSaidShortly() {
+        assertEquals("a.json, b.bin", fr.lillite.partage.automation.Backups.lacks(listOf("x/a.json", "b.bin")))
+        assertEquals("1, 2, 3, 4… (6)", fr.lillite.partage.automation.Backups.lacks((1..6).map { "$it" }))
+    }
+
+    /** PN-21: the engines opened for the rescue backup do no work of their own. */
+    @Test fun theRescueEnginesStayQuiet() {
+        var ran = false
+        val job = fr.lillite.partage.engineScope(rescue = true).launch { ran = true }
+        kotlinx.coroutines.runBlocking { job.join() }
+        assertFalse(ran)
+        kotlinx.coroutines.runBlocking { fr.lillite.partage.engineScope(rescue = false).launch { ran = true }.join() }
+        assertTrue(ran)
+    }
+
+    /** CM-3: a rule that shares a folder never shares the personal documents it already held. */
+    @Test fun aRuleKeepsPersonalDocumentsPrivate() {
+        val e = fr.lillite.partage.EmuleSettings()
+        assertEquals(listOf("d"), fr.lillite.partage.automation.sharedByRule(e, "d", personal = true).shareHeld)
+        assertEquals(emptyList<String>(), fr.lillite.partage.automation.sharedByRule(e, "d", personal = false).shareHeld)
+        assertEquals(emptyList<String>(), fr.lillite.partage.automation.sharedByRule(e.copy(shareWhole = listOf("d")), "d", personal = true).shareHeld)
+    }
+
+    /** PN-21: what counts in the crashes in a row; the phone or the user stopping the app never does. */
+    @Test fun runsThatEndedBadly() {
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_CRASH, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_CRASH_NATIVE, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_ANR, 0, null))
+        assertTrue(CrashReports.isFailure(ApplicationExitInfo.REASON_OTHER, 0, "MemoryLimiter:AnonSwap"))
+        listOf(ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXIT_SELF, ApplicationExitInfo.REASON_OTHER)
+            .forEach { assertFalse(CrashReports.isFailure(it, 0, null)) }
+        assertFalse(CrashReports.isFailure(ApplicationExitInfo.REASON_SIGNALED, 9, null))
+    }
+
+    /** Android refusing a start from the background (after an update) is no crash, which would count for the rescue page. */
+    @Test fun aStartRefusedInTheBackgroundIsNoCrash() {
+        assertFalse(TransferService.allowed { throw IllegalStateException("startForegroundService() not allowed") })
+        assertTrue(TransferService.allowed { })
+        val source = SourcesDuDepot.fichiers().first { it.name == "TransferService.kt" }.readText()
+        // every start of the service goes through it
+        Regex("startForeground(Service)?\\(").findAll(source).forEach { m ->
+            val before = source.substring(maxOf(0, m.range.first - 260), m.range.first)
+            assertTrue(before.takeLast(80), "allowed {" in before)
+        }
     }
 }

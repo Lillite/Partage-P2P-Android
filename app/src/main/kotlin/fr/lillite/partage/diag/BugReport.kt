@@ -47,7 +47,7 @@ class BugReport(private val app: PartageApp) {
     data class Answer(val url: String = "", val number: Int = 0, val duplicate: Boolean = false, val error: String = "")
 
     /** Everything private the app knows of, to be replaced wherever it appears. */
-    fun privateValues(): List<String> = buildList {
+    fun privateValues(): List<String> = if (app.rescue) rescueValues() else buildList {
         val e = app.engines
         runCatching { e.transfers.value.forEach { add(it.name) } }
         runCatching { e.ed2k.shared.files.value.forEach { add(it.known.name) } }
@@ -68,7 +68,37 @@ class BugReport(private val app: PartageApp) {
             st.sites.filter { it.id in st.config.keys }.forEach { site -> site.links.forEach { l -> runCatching { l.toUri().host }.getOrNull()?.let(::add) }; add(site.id); add(site.name) }
         }
         runCatching { e.savedSearches.list.value.forEach { add(it.text) } }
+        addAll(forgottenNames(e))
+        addAll(settingsValues())
     }.filter { it.isNotBlank() && it != "Partage P2P" }
+
+    /** What the lists no longer show is still in the lines of the last days. */
+    private fun forgottenNames(e: fr.lillite.partage.Engines): List<String> = listOf(
+        { e.torrent.history.entries.value.map { it.name } },
+        { e.ed2k.history.value.map { it.name } },
+        { e.files.trash.items.value.map { it.name } },
+    ).flatMap { names -> runCatching { names() }.getOrDefault(emptyList()) }
+
+    /** The names and addresses the user typed in the settings. */
+    private fun settingsValues(): List<String> = runCatching {
+        val s = app.prefs.settings.value
+        listOf(s.emule.ircNick, s.emule.directoryPseudo, s.emule.proxyUser, s.smtpUser, s.smtpHost, s.mailFrom, s.mailTo) +
+            listOfNotNull(s.telegramChat.takeIf { it != 0L }?.toString()) +
+            s.networkRules.map { it.match }.filter { it.startsWith("wifi:") }.map { it.removePrefix("wifi:") } +
+            s.remoteDevices.flatMap { listOf(it.name, runCatching { it.url.toUri().host }.getOrNull().orEmpty()) }
+    }.getOrDefault(emptyList())
+
+    /** PN-21: the same without opening the engines: the files of the download folders, the settings and the sites. */
+    private fun rescueValues(): List<String> = buildList {
+        val s = app.prefs.settings.value
+        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        (listOf(s.btFolder, s.emuleFolder).filter { it.isNotBlank() }.map { java.io.File(it) } + downloads).distinct().forEach { d ->
+            runCatching { d.walkTopDown().maxDepth(2).drop(1).take(MAX_NAMES).forEach { add(it.name) } }
+        }
+        add(s.emule.nickname)
+        addAll(settingsValues())
+        addAll(DiagnosticExport(app).trackerValues())
+    }.filter { it.length > 3 && it != "Partage P2P" && it != "eMule" }
 
     /**
      * The report, already cleaned. [crash] is the crash report file the user wants to send (the
@@ -179,6 +209,7 @@ class BugReport(private val app: PartageApp) {
     fun fixedIn(notes: String): List<Int> = tickets().filter { n -> Regex("#$n\\b").containsMatchIn(notes) }
 
     companion object {
+        private const val MAX_NAMES = 2_000
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     }
 }

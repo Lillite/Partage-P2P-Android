@@ -16,6 +16,7 @@ The app reads the repository's public releases, downloads the APK for the phone'
 ## Consequences
 
 - One fixed signing key for every version (`cle-signature.yml`).
+- The key is only read by a separate signing job; without a published checksum, installing needs the user's explicit agreement.
 - The check is on the signing key, not on GitHub's TLS certificate (no pinning, which would break updates whenever the certificates are renewed).
 
 ## Rejected options

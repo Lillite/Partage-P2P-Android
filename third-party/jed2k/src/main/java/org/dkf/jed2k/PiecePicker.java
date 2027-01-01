@@ -342,13 +342,16 @@ public class PiecePicker extends BlocksEnumerator {
                            org.dkf.jed2k.protocol.BitField remote) {
         int numRequested = addDownloadingBlocks(rq, orderLength, peer, speed, false, remote);
 
-        // for medium and fast peers in end game more re-request blocks from already downloading pieces
-        if (speed != PeerConnection.PeerSpeed.SLOW && numRequested < orderLength && isEndGame()) {
-            numRequested += addDownloadingBlocks(rq, orderLength - numRequested, peer, speed, true, remote);
-        }
-
+        // VT-E3: a new part comes before asking a second source for a block already on its way. The other
+        // way round, five parts started were enough to receive the same blocks twice all along the file.
         if (numRequested < orderLength && chooseNextPiece(remote)) {
             pickPieces(rq, orderLength - numRequested, peer, speed, remote);
+            return;
+        }
+
+        // nothing new left at this source: the blocks of slower sources, and of silent ones (VT-E21)
+        if (numRequested < orderLength && isEndGame()) {
+            addDownloadingBlocks(rq, orderLength - numRequested, peer, speed, true, remote);
         }
     }
 

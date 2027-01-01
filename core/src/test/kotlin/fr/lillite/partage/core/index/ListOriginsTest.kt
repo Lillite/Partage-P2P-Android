@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +28,7 @@ class ListOriginsTest {
 
     @After fun close() {
         store.close()
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun rs97EachTorrentRemembersItsListsAndTheirDate() {

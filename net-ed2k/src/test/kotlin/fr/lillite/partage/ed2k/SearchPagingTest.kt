@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,7 +28,7 @@ class SearchPagingTest {
         engine?.close()
         fake?.close()
         fakes.forEach { it.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun serverPagesUntilTheServerHasNoMore() = runBlocking {

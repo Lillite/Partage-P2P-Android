@@ -1,0 +1,3 @@
+## 2026-12-31
+# Liste reprise de qBittorrent : bonne priorité des fichiers
+- En important la liste de qBittorrent, les fichiers en priorité « normale » arrivaient en priorité « basse » : ils gardent maintenant la leur

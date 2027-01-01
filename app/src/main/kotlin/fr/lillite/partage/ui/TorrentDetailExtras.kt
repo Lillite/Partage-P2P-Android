@@ -132,6 +132,14 @@ internal fun InfoExtras(vm: MainViewModel, t: BtTorrent, d: BtDetail, adv: Torre
     // LB-29: where the peers come from, and which sources this torrent may use
     val s = remember(d.peers) { PeerSources.of(d.peers) }
     CopyLine(vm, appText(R.string.bt_torrentdetailextras_pairs_trouves), appText(R.string.bt_torrentdetailextras_tracker_dht_pex, s.tracker, s.dht, s.pex, s.lsd, s.incoming))
+    // BD-13: the same since the app was opened, with the networks the app asks itself
+    val finds = remember(d.peers) { vm.bt.peerFinds.of(t.id) }
+    finds.forEach { o ->
+        val line = if (o.origin.reachKnown) appText(R.string.origine_personnes_ligne, o.found, o.reached, o.alone) else appText(R.string.origine_personnes_ligne_i2p, o.found, o.alone)
+        CopyLine(vm, o.origin.label, line)
+    }
+    if (finds.isNotEmpty()) Text(appText(R.string.origine_personnes_aide), style = MaterialTheme.typography.bodySmall)
+    finds.filter { it.origin.peersOnly }.forEach { Text(appText(R.string.origine_pairs_seulement, it.origin.label), style = MaterialTheme.typography.bodySmall) }
     if (adv != null) {
         val src = adv.sources
         Text(

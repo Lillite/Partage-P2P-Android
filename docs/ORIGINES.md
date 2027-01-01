@@ -41,20 +41,23 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 
 | Famille | Source |
 |---|---|
+| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 et AE-6 (accepté le 31 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |
+| [BD](#bd) | Tableau de bord des réseaux, BD-8 et BD-13 (accepté le 31 déc. 2026) |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
 | [CF](#cf) | Cahier des fonctionnalités à ajouter, CF-1 à CF-90 (validé le 9 déc. 2026) |
+| [CM](#cm) | Cahier « Comparaison avec les meilleurs clients », CM-3 (30 déc. 2026) |
 | [CT](#ct) | Cahier « Créer un torrent depuis l'onglet Torrents », CT-1 à CT-23 (accepté d'avance le 10 déc. 2026) |
 | [CX](#cx) | Cahier connexion et démarrage plus rapides, CX-1 à CX-44 (accepté d'avance le 10 déc. 2026, famille G ajoutée le 14 déc.) |
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
 | [ED](#ed) | Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) |
 | [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) |
 | [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-27 (validé le 9 déc. 2026, FX-27 ajouté le 30 déc. 2026) |
-| [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-33 (accepté d'avance le 14 déc. 2026, JD-31 à JD-33 ajoutés le 26 déc. 2026) |
+| [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-47 (accepté d'avance le 14 déc. 2026, JD-31 à JD-33 ajoutés le 26 déc. 2026, JD-34 à JD-47 le 30 déc. 2026) |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) |
 | [LA](#la) | Cahier du lot 1a, l'onglet BitTorrent, LA-1 à LA-24 (accepté d'avance le 10 déc. 2026) |
 | [LB](#lb) | Cahier du lot 1b, le détail du torrent et la fenêtre d'ajout, LB-1 à LB-36 (accepté d'avance le 14 déc. 2026) |
@@ -71,7 +74,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [OUT](#out) | Cahier des outils du dépôt GitHub (numérotation OUT créée ici) (validé le 9 déc. 2026) |
 | [P](#p) | Cahier des protocoles manquants (BitTorrent et eMule) (validé le 9 déc. 2026) |
 | [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026) |
-| [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17 |
+| [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17, PN-20 à PN-23 et PN-29 à PN-31 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-114 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15, 16 et 30 déc.) |
@@ -81,8 +84,10 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [SI](#si) | Cahier « Site du projet », SI-1 à SI-65 (accepté d'avance le 16 déc. 2026) |
 | [SV](#sv) | Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (accepté d'avance le 14 déc. 2026) |
 | [T](#t) | Cahier des trackers publics, lots T1 à T7 (accepté d'avance le 9 déc. 2026) |
+| [TM](#tm) | Cahier « Trouver et joindre plus de monde », TM-1, TM-2, TM-7, TM-8, TM-10 et TM-11 (accepté le 31 déc. 2026) |
 | [VF](#vf) | Cahier « Voir les fichiers d'un utilisateur et annuaire Partage P2P », VF-1 à VF-27 (accepté d'avance le 14 déc. 2026) |
 | [VP](#vp) | Cahier « VPN et coupure générale », VP-1 à VP-8 |
+| [VT](#vt) | Cahier « Vitesse de téléchargement au maximum », VT-M1 à VT-M5 (accepté le 31 déc. 2026) |
 
 Plus les fonctions écartées volontairement, avec leur raison, dans [Fonctions écartées](#fonctions-écartées) (leur nombre est calculé par le contrôle, avec les comptes ci-dessus).
 
@@ -124,6 +129,10 @@ Liste de l'inventaire des mods (9 déc. 2026). Les fonctions de chacun sont ratt
 | BitComet | fermé | partage longue durée (écarté : serveurs privés) |
 | qBittorrent, Deluge, Tribler | sur libtorrent | réglages exposés, rotation des pairs, tunnels anonymes |
 
+## AE
+
+Lignes de cette famille : [origines/AE.md](origines/AE.md).
+
 ## AF
 
 Lignes de cette famille : [origines/AF.md](origines/AF.md).
@@ -135,6 +144,10 @@ Lignes de cette famille : [origines/AL.md](origines/AL.md).
 ## BB
 
 Lignes de cette famille : [origines/BB.md](origines/BB.md).
+
+## BD
+
+Lignes de cette famille : [origines/BD.md](origines/BD.md).
 
 ## BEP
 
@@ -151,6 +164,10 @@ Lignes de cette famille : [origines/BU.md](origines/BU.md).
 ## CF
 
 Lignes de cette famille : [origines/CF.md](origines/CF.md).
+
+## CM
+
+Lignes de cette famille : [origines/CM.md](origines/CM.md).
 
 ## CT
 
@@ -284,6 +301,10 @@ Lignes de cette famille : [origines/SV.md](origines/SV.md).
 
 Lignes de cette famille : [origines/T.md](origines/T.md).
 
+## TM
+
+Lignes de cette famille : [origines/TM.md](origines/TM.md).
+
 ## VF
 
 Lignes de cette famille : [origines/VF.md](origines/VF.md).
@@ -291,6 +312,10 @@ Lignes de cette famille : [origines/VF.md](origines/VF.md).
 ## VP
 
 Lignes de cette famille : [origines/VP.md](origines/VP.md).
+
+## VT
+
+Lignes de cette famille : [origines/VT.md](origines/VT.md).
 
 ## Fonctions écartées
 

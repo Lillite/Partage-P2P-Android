@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.dkf.jed2k.protocol.Hash
 import org.junit.After
@@ -27,7 +28,7 @@ class PartageLinksTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun freeTcp(): Int = ServerSocket(0, 1, lo).use { it.localPort }
@@ -52,6 +53,46 @@ class PartageLinksTest {
         val until = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < until) { if (ok()) return; Thread.sleep(200) }
         throw AssertionError("$what : délai dépassé")
+    }
+
+    /** VP-4: muted, eMule closes its NAT traversal at once and does not open it again by itself; the next start does. */
+    @Test fun mutedClosesTheNatTraversalUntilTheNextStart() {
+        val e = engine("c", File(root, "recus-c").apply { mkdirs() })
+        e.start()
+        waitFor("traversée de NAT prête", 20_000) { (e.links.natTraversal()?.localPort ?: 0) > 0 }
+        val port = e.links.natTraversal()!!.localPort
+        e.mute()
+        DatagramSocket(port, lo).close()
+        e.links.tick()
+        DatagramSocket(port, lo).close()
+        e.stop()
+        e.start()
+        waitFor("traversée de NAT rouverte", 20_000) { (e.links.natTraversal()?.localPort ?: 0) > 0 }
+    }
+
+    /** VP-4: cut while Kad opens, just before the engine knows it: Kad closes all the same. */
+    @Test fun mutedWhileKadOpens() {
+        val dir = File(root, "d").apply { mkdirs() }
+        val kadPort = freeUdp()
+        var engine: Ed2kEngine? = null
+        val e = Ed2kEngine(
+            dataDir = File(dir, "data"), downloadDir = File(dir, "recus"),
+            serverList = ServerList(File(dir, "data/server.met"), { emptyList() }), bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = freeTcp(), kadPort = kadPort, kad = true, portMapping = false),
+            linksConfig = { LinksConfig(ipv6 = false, natTraversal = false) },
+            kadConfig = {
+                if (Thread.currentThread().stackTrace.any { it.methodName == "startKad" }) engine!!.mute()
+                KadConfig()
+            },
+        )
+        engine = e
+        engines += e
+        e.start()
+        assertTrue(e.muted)
+        fun free() = runCatching { DatagramSocket(kadPort).close() }.isSuccess
+        waitFor("port de Kad fermé", 5_000) { free() }
+        Thread.sleep(1_500) // not only before it opened
+        assertTrue("Kad ouvert malgré la coupure", free())
     }
 
     @Test fun downloadsThroughNatTraversal() = runBlocking {

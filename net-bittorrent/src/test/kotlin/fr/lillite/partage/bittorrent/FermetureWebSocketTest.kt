@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,7 +59,7 @@ class FermetureWebSocketTest {
         val sortie = p.inputStream.readBytes().decodeToString()
         assertTrue("keytool : $sortie", p.waitFor() == 0)
         val ks = KeyStore.getInstance("PKCS12").apply { magasin.inputStream().use { load(it, "motdepasse".toCharArray()) } }
-        dossier.deleteRecursively()
+        dossier.deleteTree()
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, "motdepasse".toCharArray()) }
         val ctx = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
         return ctx.serverSocketFactory.createServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -99,7 +100,7 @@ class FermetureWebSocketTest {
         } finally {
             ouvertes.forEach { runCatching { it.close() } }
             trou.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

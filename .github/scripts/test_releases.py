@@ -320,6 +320,17 @@ class NotesAnciennes(unittest.TestCase):
         dates = re.findall(r"^\| (\d{4}-\d\d-\d\d) \|", sommaire, re.M)
         self.assertEqual(dates, sorted(dates, reverse=True))
 
+    def test_RL37_notes_finales_ecrites_avant_de_connaitre_le_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            dossier = Path(d)
+            (dossier / "v1.0.0.md").write_text("---\ntitre: première stable\n---\n## Nouveautés\n", encoding="utf-8")
+            self.assertEqual(R.lire_texte_version("v1.0.0-build.02600", dossier), ("première stable", "## Nouveautés"))
+            for autre in ("v1.0.0-alpha1-build.02600", "v1.0.0-rc1-build.02600", "v1.0.1-build.02600"):
+                self.assertEqual(R.lire_texte_version(autre, dossier), (None, None), autre)
+            # un texte propre à ce build passe avant
+            (dossier / "v1.0.0-build.02600.md").write_text("Exact", encoding="utf-8")
+            self.assertEqual(R.lire_texte_version("v1.0.0-build.2600", dossier), (None, "Exact"))
+
     def test_RL20_texte_d_origine_garde_mot_pour_mot(self):
         origine = "APK de débogage construit depuis `76ef2dd`.\r\n\r\nEmpreinte SHA-256 : `5012b4`"
         bloc = R.DEBUT + "\nNouveau\n" + R.FIN

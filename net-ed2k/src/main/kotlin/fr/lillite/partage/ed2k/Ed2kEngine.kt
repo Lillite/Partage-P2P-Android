@@ -28,8 +28,12 @@ import fr.lillite.partage.core.net.MapProtocol
 import fr.lillite.partage.core.net.MapResult
 import fr.lillite.partage.core.net.MethodMemory
 import fr.lillite.partage.core.net.NetGuard
+import fr.lillite.partage.core.net.OutsidePort
+import fr.lillite.partage.core.net.OutsideState
+import fr.lillite.partage.core.net.OutsideWays
 import fr.lillite.partage.core.net.PortMapper
 import fr.lillite.partage.core.net.PortMapping
+import fr.lillite.partage.core.net.SharedPort
 import fr.lillite.partage.core.readUpTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +156,8 @@ data class Ed2kOptions(
     val serverKeepAlive: Boolean = true,
     /** Seconds between pings of the server: a link silent for 1.5 times as long is dropped (dead link seen). */
     val serverPingSeconds: Int = 60,
+    /** TM-11: a TCP port no box can open (mobile data, two boxes) is opened through the operator's own address translation. */
+    val openWithoutBox: Boolean = false,
 ) {
     /** Server UDP port: eMule's convention is the TCP port + 4 (also used by jed2k). */
     val udpPort: Int get() = tcpPort + 4
@@ -186,6 +192,8 @@ class Ed2kEngine(
     private val extraShares: () -> List<ShareSource> = { emptyList() },
     /** Exclusion patterns for shared folders. */
     private val shareExclude: () -> List<String> = { ShareScan.DEFAULT_EXCLUDE },
+    /** CM-3: what may be shared of the download folders; the second value tells whether the app downloaded a file. */
+    private val ownShares: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { files, _ -> files },
     /** False pauses hashing (the app says so off the charger when the user wants it). */
     hashAllowed: () -> Boolean = { true },
     /** Upload settings; read every few seconds (Wi-Fi / mobile data). */
@@ -228,6 +236,8 @@ class Ed2kEngine(
     private val serverClock: () -> Long = System::currentTimeMillis,
     /** CX-41: the ports were moved because the kept ones were taken on the phone (TCP, UDP): kept from now on. */
     private val onPortsMoved: (Int, Int) -> Unit = { _, _ -> },
+    /** TM-11: STUN servers and outside test, null: the port is never opened without the box. */
+    private val outsideWays: OutsideWays? = null,
 ) : TransferEngine {
     /**
      * Folder of new downloads (the user can change it). Downloads in progress stay where they are
@@ -317,6 +327,7 @@ class Ed2kEngine(
         // CX-31: another set of methods or another lease: asked again at once, the rules of a
         // method now off are closed first (same job, so the close never removes a new rule)
         else if (session != null) mappingSettingsChanged(o, cur)
+        applyOutside()
     }
 
     /** CX-31: another set of methods or another lease, port mapping still on (part of [reconfigure]). */
@@ -379,21 +390,24 @@ class Ed2kEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("eMule"))
 
     @Volatile private var session: Session? = null
-    private var kad: DhtTracker? = null
+    @Volatile private var kad: DhtTracker? = null
     /** Kad joined through the eD2k clients met (eMule sources report, SE-11). */
     private val kadPeers = KadPeerBootstrap({ kad })
     /**
-     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum). Silent until the
-     * UDP punch transport is connected ([ServerNatT.udpSend], [ServerNatT.transport]).
+     * LowID to LowID through servers that coordinate it (ed2k-server, Lugdunum), over the uTP of
+     * [emuleAiNatT] (TM-1). Silent while Kad, whose socket it uses, or NAT traversal is off.
      */
     val serverNatT = ServerNatT(
         userHash = { session?.settings?.userAgent?.value },
-        udpPort = { if (kad?.isUdpOpen == true) session?.kadPort ?: 0 else 0 },
+        // a port nobody can reach is precisely the case this is for: no « open port » condition here.
+        // Through a proxy the server would see its address, not ours.
+        udpPort = { if (kad != null && emuleAiNatT.enabled && session?.proxy == null) session?.kadPort ?: 0 else 0 },
         cryptMode = { session?.obfuscationMode ?: 0 },
     )
     private var kadId: KadId? = null
     private var pump: Job? = null
     private val sourceSaver by lazy { SourceSaver(File(dataDir, "sources")) }
+    private val survival by lazy { SourceSurvival(File(dataDir, "sources-suivi")) }
     private val resumeDir = File(dataDir, "resume").apply { mkdirs() }
     private val kadFile = File(dataDir, "kad.state")
     /** Last nodes.dat the user imported (file or nodeslist link). */
@@ -410,7 +424,7 @@ class Ed2kEngine(
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock)
+    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"))
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
@@ -554,9 +568,10 @@ class Ed2kEngine(
 
     private val MAX_FORBIDDEN = 500
     /** Files of a full backup (configuration only: small, and nothing that a new phone could not use). */
-    private val BACKUP_FILES = listOf(
+    private val backupNames = listOf(
         "amis.txt", "clients.met", "known.met", "fakes.txt", "notes-clients.tsv", "notes-en-cours.tsv", "bans.tsv",
         "categories.properties", "history.tsv", "server.met", "stats.txt", "aich-trusted.tsv",
+        PrivateFiles.NAME, // without it, files for some people only would come back open to all
     )
     private val GRAPH_POINTS = 360
     /** Enforce Ratio never holds the download below this (a start needs some data to share). */
@@ -635,7 +650,9 @@ class Ed2kEngine(
         session = { session },
         kad = { kad },
         open = { kadTcpOpen() },
-        needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true },
+        needBuddy = { kad != null && !kadTcpOpen() && kadTcpFirewalled == true && !kadDirect() },
+        hold = { kadDirect() },
+        memory = File(dataDir, "kad_relais.txt"),
         hasFile = { h -> shared.get(h.toString().lowercase()) != null || runCatching { session?.transferHashes()?.contains(h) }.getOrNull() == true },
     )
 
@@ -670,12 +687,19 @@ class Ed2kEngine(
         return muted
     }
 
+    /** End of a start that was muted under way: the servers' UDP channel opened after the cut. */
+    private fun cutIfHeld() { if (mutedIfHeld()) srv.cutUdp() }
+
     /** VP-4: servers, clients and Kad closed at once, ahead of [stop], which then saves what it must. Never waits. */
     fun mute() {
         val s = session ?: return
         muted = true
-        s.mute()
+        outside?.stop()
+        // before the clients: their ends would go out by these sockets
+        links.cut()
+        srv.cutUdp()
         kad?.abort()
+        s.mute()
     }
 
     /** eMuleAI's NAT traversal between low IDs (rendezvous through Kad buddies, uTP). */
@@ -690,7 +714,35 @@ class Ed2kEngine(
         blocked = { a -> peerFilter.blocked(a) },
         onOutgoing = { c, user, file -> links.bridgeSource(c, user, file, overKad = true) },
         onIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
+        onMet = { c, user, file, way -> links.bridgeMet(c, user, file, server = way == JoinWay.SERVER || way == JoinWay.OTHER_SERVER) },
+        onAwaited = { user, file -> session?.expectCallback(user, file) },
+        onMetIncoming = { c, user -> links.bridgeIncoming(c, user, overKad = true) },
+        directRequest = ::directRequest,
+        outside = { a -> options.kadLan || org.dkf.jed2k.kad.FirewallCheck.fromInternet(a) },
     )
+
+    /** OP_DIRECTCALLBACKREQ's content: our TCP port, user hash and options, uTP NAT traversal said. */
+    private fun directRequest(): ByteArray? {
+        val s = session ?: return null
+        return ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(s.advertisedPort.toShort()).put(userHash().getValue(), 0, 16).put(emuleAiNatT.options().toByte()).array()
+    }
+
+    /** What each way of joining a client nobody can connect to gave since the start (TM-1). */
+    fun joins(): Map<JoinWay, JoinCount> = emuleAiNatT.counters.snapshot()
+
+    init {
+        serverNatT.udpSend = { _, op, p, to -> kad?.sendServerUdpNow(op, p, to) }
+        serverNatT.rawSend = { d, to -> kad?.sendRawNow(d, to) }
+        serverNatT.transport = NatPunchTransport { r -> emuleAiNatT.punch(r) }
+        serverNatT.wantKey = { srv.wantKey(it) }
+        serverNatT.linked = emuleAiNatT::linked
+        srv.onAccess = serverNatT::onServerStatus
+        srv.lowIdSources = { at, hash, ids ->
+            val file = Hash.fromBytes(hash)
+            ids.forEach { serverNatT.askForeign(at, it, file) }
+        }
+    }
 
     /**
      * eMule Qt's IPv6 extension on servers (SE-18): our IPv6 in the login, IPv6 sources dialled
@@ -759,6 +811,9 @@ class Ed2kEngine(
     @Volatile private var sessionDeadLogged = false
     /** Transfers whose resume alert stop() is waiting for. */
     private val pendingResume = ConcurrentHashMap.newKeySet<String>()
+
+    /** The same for [saveNow], which may run while the engine stops. */
+    private val pendingSave = ConcurrentHashMap.newKeySet<String>()
 
     private val _status = MutableStateFlow(EngineStatus(false, "eMule arrêté"))
     override val status: StateFlow<EngineStatus> = _status.asStateFlow()
@@ -1171,6 +1226,7 @@ class Ed2kEngine(
         if (session != null) return
         NetGuard.check() // VP-8: whoever asks for the start
         muted = false
+        links.resume()
         val t0 = System.currentTimeMillis()
         Chrono.begin(CHRONO_START)
         chronoRun = CHRONO_START
@@ -1239,7 +1295,7 @@ class Ed2kEngine(
         uploads.friendSlot = community::hasFriendSlot
         uploads.aichRoot = aich::verifiedRoot
         uploads.aichParts = aich::partHashesOf
-        uploads.mayGet = { u, md4 -> community.privateFiles.mayGet(md4, u, community::isFriend) }
+        checkContacts(s)
         uploads.onSxAbuse = antiLeech::sxAbuse
         uploads.country = geoIp::country
         antiLeech.myNick = { options.nickname }
@@ -1251,23 +1307,26 @@ class Ed2kEngine(
         uploads.sessionRef = s
         s.uploadHandler = uploads
         steps.mark("bannis, crédits et file d'attente")
+        followListening(s)
         s.start()
+        applyOutside()
         startPortsAndKad(s)
         if (lanWanted) scope.launch(Dispatchers.IO) { lanCast.start() }
         steps.mark("session et Kad")
         noteFolder(downloadDir)
         loadDownloadsState()
         restoreTransfers(s)
+        restored = s
         steps.mark("téléchargements repris")
         serverList.ensureLoaded()
         applySecurity()
         if (geoIp.size == 0) geoIp.load()
         steps.mark("serveurs et pays")
-        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${a.name} : ${it.message}") } } }
+        community.onAttachment = { c, a, auto -> if (auto) scope.launch(Dispatchers.IO) { runCatching { downloadAttachment(c.host, c.port, a) }.onFailure { Journal.w(TAG, "Pièce jointe ${Journal.hidden(a.name)} : ${it.message}") } } }
         uploads.reachLowId = links::reachForUpload
         buddy.onCallback = links::onBuddyCallback
         buddy.onRendezvous = emuleAiNatT::onRendezvous
-        buddy.onOtherClientUdp = emuleAiNatT::onClientUdp
+        buddy.onOtherClientUdp = ::onClientUdp
         links.allowed = bind == null
         links.config = linksConfig()
         applyEmuleAiNatT()
@@ -1281,7 +1340,7 @@ class Ed2kEngine(
         srv.start(s, options.udpPort)
         pump = scope.launch { loop(s) }
         harvestJob = scope.launch { harvest.run() }
-        mutedIfHeld()
+        cutIfHeld()
         steps.mark("partage et serveurs")
         Journal.i(TAG, "Démarrage terminé en ${System.currentTimeMillis() - t0} ms" + steps.slow()?.let { " (étapes lentes : $it)" }.orEmpty())
     }
@@ -1296,6 +1355,8 @@ class Ed2kEngine(
     override fun stop() {
         val s = session ?: return
         Journal.i(TAG, "Arrêt demandé")
+        restored = null
+        outside?.stop()
         // a restart starts with no server: not a loss (« Serveur eMule perdu » would follow a slow login)
         lostServer = null
         lastServer = null
@@ -1319,12 +1380,7 @@ class Ed2kEngine(
         if (pendingResume.isNotEmpty()) Journal.w(TAG, "Reprise non sauvegardée pour ${pendingResume.size} fichier(s)")
         pendingResume.clear()
         kadPublisher.save()
-        kad?.let { t ->
-            runCatching { saveKad(t) }
-            t.abort()
-            runCatching { t.join(2_000) }
-        }
-        kad = null
+        endKad()
         mappingJob?.cancel()
         mappingGen.incrementAndGet() // a mapping still running must not store its results
         unmapPorts()
@@ -1354,6 +1410,15 @@ class Ed2kEngine(
         sessionDeadLogged = false
         _status.value = EngineStatus(false, "eMule arrêté")
         _state.value = Ed2kState(ports = ports())
+    }
+
+    private fun endKad() {
+        kad?.let { t ->
+            runCatching { saveKad(t) }
+            t.abort()
+            runCatching { t.join(2_000) }
+        }
+        kad = null
     }
 
     fun close() { stop(); emuleAiNatT.close(); scope.cancel() }
@@ -1404,9 +1469,11 @@ class Ed2kEngine(
 
     /** Adds a download with the add screen's choices (category, priority, paused, order). */
     suspend fun add(link: ParsedLink, opts: AddOptions): String = withContext(Dispatchers.IO) {
-        val s = session ?: error("eMule n'est pas démarré")
         val f = link as? ParsedLink.Ed2kFile ?: error("Lien non pris en charge par eMule")
+        checkSize(f.size)
+        val s = restoredSession()
         val hash = Hash.fromString(f.hash.hex.uppercase())
+        removalDone(s, hash)
         s.findTransfer(hash)?.takeIf { it.isValid }?.let { return@withContext f.hash.hex }
         // still on a storage that was out of reach at the start: taken back rather than started again
         // (still away: kept waiting with what it already received, never written over by an empty one)
@@ -1419,16 +1486,16 @@ class Ed2kEngine(
         if (cfg.reserveSpace) {
             val free = freeSpaceOf(downloadDir)
             if ((free > 0 || downloadDir.isDirectory) && free < f.size + cfg.minFreeBytes) error("Espace insuffisant : ${f.size / 1_048_576} Mo à réserver, ${free / 1_048_576} Mo libres")
-            if (!reserve(file, f.size)) Journal.w(TAG, "Réservation de l'espace impossible pour ${f.name}")
+            if (!reserve(file, f.size)) Journal.w(TAG, "Réservation de l'espace impossible pour ${Journal.hidden(f.name)}")
         }
         removedIds.remove(f.hash.hex.lowercase())
         val h = s.addTransfer(hash, f.size, file)
         newMeta(f.hash.hex, f.name, f.size, opts, h)
-        Journal.i(TAG, "Fichier ajouté : ${f.name} (${f.size} octets)")
+        Journal.i(TAG, "Fichier ajouté : ${Journal.hidden(f.name)} (${f.size} octets)")
         tellIfNoRoom(f.name, f.size, cfg)
         if (f.partHashes.isNotEmpty()) {
             val ok = h.with { t -> t.setPartHashes(f.partHashes.map { Hash.fromString(it.uppercase()) }) } == true
-            if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${f.name} : ignorées")
+            if (!ok) Journal.w(TAG, "Empreintes de parties du lien incorrectes pour ${Journal.hidden(f.name)} : ignorées")
         }
         addLinkSources(s, hash, f.sources)
         // s6= (eMule Qt): IPv6 sources, dialled directly whatever our IPv4 ID
@@ -1444,7 +1511,7 @@ class Ed2kEngine(
     private fun tellIfNoRoom(name: String, size: Long, cfg: DownloadConfig) {
         val room = freeSpaceOf(downloadDir)
         if (!downloadDir.isDirectory || size <= room - cfg.minFreeBytes) return
-        Journal.w(TAG, "Pas assez de place pour $name : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
+        Journal.w(TAG, "Pas assez de place pour ${Journal.hidden(name)} : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
         _events.tryEmit(Ed2kEvent.NoRoom(name, size, room))
     }
 
@@ -1467,6 +1534,7 @@ class Ed2kEngine(
         diskPaused.remove(id)
         handle(id)?.with { t -> t.stopAndForgetSources() }
         sourceSaver.delete(id)
+        survival.forget(id)
         session?.saveResumeData()
     }
 
@@ -1485,7 +1553,7 @@ class Ed2kEngine(
         }?.let { m ->
             // a finished file: only the list entry goes, unless the file is deleted too
             if (m.finishedAt > 0) {
-                if (deleteFiles) m.path?.let { File(it).delete() }
+                if (deleteFiles) m.path?.let { File(it).delete() } else store.marks.keep(listOf(m.name to m.size))
                 publishDownloads()
                 return
             }
@@ -1496,9 +1564,31 @@ class Ed2kEngine(
         s?.removeTransfer(Hash.fromString(id.uppercase()), deleteFiles)
         forgetResume(id)
         sourceSaver.delete(id)
+        survival.forget(id)
         aich.forget(id)
         errors.remove(id)
         writeErrors.remove(id)
+    }
+
+    /** The session whose downloads are all back: null while eMule starts or stops. */
+    @Volatile private var restored: Session? = null
+
+    /**
+     * The session, once its downloads are back in it: a file added while eMule starts or stops would
+     * look new, and start again from nothing over what was already received.
+     */
+    private suspend fun restoredSession(): Session {
+        withTimeoutOrNull(RESTORE_WAIT_MS) { while (session != null && restored !== session) delay(50) }
+        return restored?.takeIf { it === session } ?: error("eMule n'est pas démarré")
+    }
+
+    /** eMule's own limit: a larger size, from a link or a message, is not that of a file. */
+    private fun checkSize(size: Long) = require(size in 1..MAX_FILE_SIZE) { "Taille de fichier impossible pour eMule" }
+
+    /** A file just removed leaves the session a moment later: taken back at once, it would be removed again. */
+    private suspend fun removalDone(s: Session, hash: Hash) {
+        if (hash.toString().lowercase() !in removedIds) return
+        withTimeoutOrNull(5_000) { while (s.findTransfer(hash)?.isValid == true) delay(50) }
     }
 
     private fun applySources(s: Session) {
@@ -1651,7 +1741,10 @@ class Ed2kEngine(
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
             val to = uniqueFile(safe, f.parentFile ?: downloadDir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                store.marks.keep(listOf(to.name to m.size))
+                updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(name = safe) }
@@ -1699,16 +1792,19 @@ class Ed2kEngine(
 
     /** Takes finished downloads off the list (files stay). */
     fun clearFinished() {
+        store.marks.keep(metas.values.filter { it.finishedAt > 0 }.map { it.name to it.size })
         metas.values.filter { it.finishedAt > 0 }.forEach { metas.remove(it.id); store.delete(it.id) }
         publishDownloads()
     }
 
     fun removeHistory(md4: String) {
+        store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
     fun clearHistory() {
+        store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
     }
@@ -1830,7 +1926,7 @@ class Ed2kEngine(
             noteWriteError(id) // the card is not back: nothing is forgotten, tried again later
             return
         }
-        Journal.i(TAG, "Nouvel essai d'écriture pour ${metas[id]?.name}")
+        Journal.i(TAG, "Nouvel essai d'écriture pour ${Journal.hidden(metas[id]?.name)}")
         // the card may have come back repaired or replaced: what is no longer there is received again
         if (file != null) h.with { t -> forgetMissing(t, file, h.size) }
         errors.remove(id)
@@ -1841,6 +1937,7 @@ class Ed2kEngine(
         val length = f.length()
         val piece = org.dkf.jed2k.Constants.PIECE_SIZE
         t.partStates().forEachIndexed { i, state -> if (state == 2.toByte() && minOf(size, (i + 1) * piece) > length) t.forgetPiece(i) }
+        t.forgetSavedPast(length)
     }
 
     /** What the user reads on the download's line when it does not go on. */
@@ -1873,7 +1970,7 @@ class Ed2kEngine(
         )
         for (m in order) {
             if (free-- <= 0) break
-            Journal.i(TAG, "Démarrage du suivant dans la file : ${m.name}")
+            Journal.i(TAG, "Démarrage du suivant dans la file : ${Journal.hidden(m.name)}")
             resume(m.id)
         }
     }
@@ -1915,16 +2012,17 @@ class Ed2kEngine(
         }
         afterMove?.invoke(dest)
         val problems = runCatching { FileCheck.check(dest, h.size) }.getOrElse { emptyList() }
-        if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${dest.name} : " + problems.joinToString(" ; ") { it.label })
+        if (problems.isNotEmpty()) Journal.w(TAG, "Vérification de ${Journal.hidden(dest.name)} : " + problems.joinToString(" ; ") { it.label })
         // The end is recorded before the resume data goes: the download is never in neither of them.
         if (!recordEnd(m, dest, h.size, problems)) return
         s.removeTransfer(Hash.fromString(id.uppercase()), false)
         forgetResume(id)
         sourceSaver.delete(id)
+        survival.forget(id)
         errors.remove(id)
         writeErrors.remove(id)
         lastFinishedCategory = m.category
-        Journal.i(TAG, "Téléchargement terminé : ${dest.path}")
+        Journal.i(TAG, "Téléchargement terminé : ${Journal.hidden(dest.path)}")
         stats.fileFinished()
         _events.tryEmit(Ed2kEvent.Finished(dest.name, problems.map { it.label }))
         runCatching { onFinishedDownload?.invoke(id, dest, cat) ?: onFinished(dest, cat) }
@@ -1977,7 +2075,7 @@ class Ed2kEngine(
 
     /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */
     private fun finishLater(id: String) {
-        Journal.w(TAG, "Fin de ${metas[id]?.name ?: id} non enregistrée : nouvel essai dans une minute")
+        Journal.w(TAG, "Fin de ${Journal.hidden(metas[id]?.name ?: id)} non enregistrée : nouvel essai dans une minute")
         finishing[id] = System.currentTimeMillis() + finishRetryMs
     }
 
@@ -2003,7 +2101,7 @@ class Ed2kEngine(
         val folders = downloadFolders().flatMap { root -> listOf(root) + (_categories.value.map { it.folder } + metas.values.mapNotNull { it.folder }).filter { it.isNotEmpty() }.map { File(root, DownloadStore.safeFolder(it)) } }
         (folders + dataDir).distinct().flatMap { d -> d.listFiles { f -> f.name.startsWith(TMP_PREFIX) && f.name.endsWith(TMP_SUFFIX) }.orEmpty().toList() }
             .filter { it.lastModified() < createdAt } // never one being written now
-            .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${it.name}") }
+            .forEach { if (it.delete()) Journal.i(TAG, "Copie coupée par un arrêt effacée : ${Journal.hidden(it.name)}") }
     }
     private val createdAt = System.currentTimeMillis()
 
@@ -2024,7 +2122,7 @@ class Ed2kEngine(
             src.delete()
             dest
         }.getOrElse {
-            Journal.w(TAG, "Déplacement impossible de ${src.name} vers ${dest.parent}", it)
+            Journal.w(TAG, "Déplacement impossible de ${Journal.hidden(src.name)} vers ${Journal.hidden(dest.parent)}", it)
             src
         }
     }
@@ -2042,10 +2140,12 @@ class Ed2kEngine(
 
     /** Imports an eMule / aMule download in progress: [met] is NNN.part.met, [data] the NNN.part already copied here. */
     suspend fun importPart(met: ByteArray, data: File, opts: AddOptions = AddOptions()): String = withContext(Dispatchers.IO) {
-        val s = session ?: error("eMule n'est pas démarré")
         val pm = PartMet.parse(met)
+        checkSize(pm.size)
+        val s = restoredSession()
         val id = pm.hashHex
         val hash = Hash.fromString(id.uppercase())
+        removalDone(s, hash)
         require(s.findTransfer(hash)?.isValid != true) { "Ce fichier est déjà en téléchargement" }
         val (trd, complete) = pm.resumeData(data)
         val target = uniqueFile(pm.name ?: "$id.bin")
@@ -2059,7 +2159,7 @@ class Ed2kEngine(
         val h = s.addTransfer(atp)
         newMeta(id, pm.name ?: target.name, pm.size, opts.copy(paused = opts.paused ?: pm.paused), h)
         if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis()) // jed2k only tells it for a last part received
-        Journal.i(TAG, "Import de ${pm.name} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
+        Journal.i(TAG, "Import de ${Journal.hidden(pm.name)} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
         id
     }
 
@@ -2114,6 +2214,7 @@ class Ed2kEngine(
     private fun saveSources(s: Session) {
         val c = sourceConfig()
         if (!c.saveSources) return
+        watchSurvival(s)
         val now = System.currentTimeMillis()
         runCatching {
             s.transfers.filter { it.isValid && !it.isFinished }.forEach { h ->
@@ -2122,6 +2223,32 @@ class Ed2kEngine(
             }
         }.onFailure { Journal.w(TAG, "Sauvegarde des sources", it) }
     }
+
+    /** Kad keeps its contacts while the phone is cut off: they do not tell that there is a network. */
+    private fun onANetwork(): Boolean = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().asSequence().any { n -> n.isUp && !n.isLoopback && n.inetAddresses.asSequence().any { !it.isLinkLocalAddress } }
+    }.getOrDefault(true)
+
+    /** AE-6: which sources answered since the last look; nothing is asked nor kept for it. */
+    private fun watchSurvival(s: Session) {
+        val now = System.currentTimeMillis()
+        val running = org.dkf.jed2k.Time.currentTimeHiRes()
+        val online = status.value.running && onANetwork() && (s.clientId != 0 || runCatching { kad?.routingTableSize?.left ?: 0 }.getOrDefault(0) > 0)
+        runCatching {
+            survival.keepOnly(metas.filterValues { it.finishedAt == 0L }.keys.toSet())
+            s.transfers.filter { it.isValid && !it.isFinished }.forEach { h ->
+                val id = h.hash.toString().lowercase()
+                val list = h.with { t -> t.sources() } ?: return@forEach
+                val seen = list.filter { !it.lowId }.associate { "${Utils.int2Address(it.endpoint.ip).hostAddress}:${it.endpoint.port}" to SourceSurvival.Sighting(it.lastSeen, it.connected) }
+                survival.look(id, seen, now, running, active = online && !h.isPaused)
+                // removed while it was looked at
+                if (handle(id) == null) survival.forget(id)
+            }
+        }.onFailure { Journal.w(TAG, "Suivi des sources", it) }
+    }
+
+    /** AE-6: eMule sources that answered again after a silence, by its length. */
+    fun sourceAges(): List<SourceAge> = survival.ages()
 
     /** Every known source of a download, with its state (Détails › Sources). */
     fun sources(id: String): List<SourceInfo> {
@@ -2151,6 +2278,7 @@ class Ed2kEngine(
                     a4af = r.a4af,
                     failures = r.failCount,
                     lastSeen = r.lastSeen,
+                    reached = r.answered,
                 )
             }
         }.orEmpty()
@@ -2182,7 +2310,7 @@ class Ed2kEngine(
                     if (portsJustOpened) { portsJustOpened = false; srv.portsOpened() }
                     srv.connectIfIdle()
                 }
-                if (tick % 5 == 0) srv.tick()
+                if (tick % 5 == 0) { srv.tick(); reachTick() }
                 if (tick % 5 == 2) aich.tick()
                 if (tick % 5 == 4) { buddy.tick(); kadPublisher.tick(); directory.tick() }
                 // VF-23: the directory is searched once in the background as soon as Kad is ready
@@ -2263,7 +2391,10 @@ class Ed2kEngine(
                 val id = a.hash.toString().lowercase()
                 // aside, one at a time and in order: flushing a big file must not hold the engine's loop
                 scope.launch(diskWriter) {
-                    try { writeResume(id, a.trd) } finally { pendingResume.remove(id) }
+                    try { writeResume(id, a.trd) } finally {
+                        pendingResume.remove(id)
+                        pendingSave.remove(id)
+                    }
                 }
             }
             is org.dkf.jed2k.alert.TransferFinishedAlert -> finishing.putIfAbsent(a.hash.toString().lowercase(), System.currentTimeMillis())
@@ -2356,7 +2487,8 @@ class Ed2kEngine(
             portStatus = portStatus(),
             portMethods = mappings.values.map { it.method }.distinct(),
             externalAddress = mappings.values.firstNotNullOfOrNull { it.externalAddress }?.hostAddress,
-            externalTcpPort = mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            externalTcpPort = outside?.port ?: mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort,
+            outside = outside?.state ?: OutsideState.Idle,
             externalUdpPorts = mappings.values.filter { it.protocol == MapProtocol.UDP }.associate { it.internalPort to it.externalPort },
             portsConfirmed = mappings.isNotEmpty() && mappings.values.all { it.confirmed },
             transfers = _transfers.value.size,
@@ -2421,7 +2553,7 @@ class Ed2kEngine(
      * shared with this contact only, then the message goes through the outbox. In a room
      * ([room] not null) the files are open to the room's members.
      */
-    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null): Long = withContext(Dispatchers.IO) {
+    suspend fun sendWithFiles(host: String, port: Int, name: String, text: String, files: List<File>, room: String? = null, to: String? = null): Long = withContext(Dispatchers.IO) {
         val atts = files.filter { it.isFile }.take(fr.lillite.partage.core.chat.Attachment.MAX_PER_MESSAGE).map { f ->
             val h = java.nio.channels.FileChannel.open(f.toPath()).use { Ed2kHasher.hash(it, f.length()) }
             val md4 = h.md4.joinToString("") { "%02x".format(it) }
@@ -2431,20 +2563,24 @@ class Ed2kEngine(
             val members = directory.members.value.filter { Directory.word(room) in it.rooms }.map { it.userHash }
             atts.forEach { community.privateFiles.allow(it.hash, members) }
         } else {
-            val key = community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
+            val key = to ?: community.conversations.value.firstOrNull { it.host == host && it.port == port }?.key
                 ?: community.friends.value.firstOrNull { it.host == host && it.port == port }?.userHash
                 ?: directory.members.value.firstOrNull { it.host == host && it.port == port }?.userHash
             // an unknown user hash: the file stays private until it connects and asks (allowed by address below)
             atts.forEach { community.privateFiles.allow(it.hash, listOfNotNull(key?.takeIf { k -> k.length == 32 })) }
         }
         shared.rescan()
-        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts)
+        if (room != null) community.sendToRoom(room, text, atts) else community.send(host, port, name, text, atts, to)
     }
 
     /** Fetches an attachment from the one who sent it (it is a source from the start). */
     suspend fun downloadAttachment(host: String, port: Int, a: fr.lillite.partage.core.chat.Attachment): String {
         val link = ParsedLink.Ed2kFile(fr.lillite.partage.core.ContentId.Ed2kHash(a.hash.lowercase()), fr.lillite.partage.core.chat.ChatCodec.safeName(a.name), a.size, listOfNotNull(if (port in 1..65535 && host.isNotBlank()) host to port else null), null)
-        return add(link, AddOptions())
+        // sent to us, not to everybody: never published nor served, unless it was already ours
+        val md4 = link.hash.hex
+        val mark = shared.get(md4) == null && md4 !in ownDownloads() && !community.privateFiles.isPrivate(md4)
+        if (mark) community.privateFiles.allow(md4, emptyList())
+        return runCatching { add(link, AddOptions()) }.onFailure { if (mark) community.privateFiles.makePublic(md4) }.getOrThrow()
     }
 
     /** Shares [md4] with friends only (CF-25) or with everybody again. */
@@ -2466,11 +2602,28 @@ class Ed2kEngine(
     /** Finished downloads plus the user's shared folders, minus downloads in progress. */
     private fun shareSources(): List<ShareSource> {
         val skip = activePaths
-        val own = ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip)
+        val own = ownShares(ShareScan.files(downloadFolders(), recursive = true, exclude = shareExclude(), skip = skip), downloadedHere())
         val extra = runCatching { extraShares() }.getOrDefault(emptyList()).filter { it.path !in skip }
         // attachments: private to their recipients (never published, see Community.privateFiles)
         val attached = if (attachmentDir.isDirectory) ShareScan.files(listOf(attachmentDir), recursive = false, exclude = emptyList()) else emptyList()
         return (own + extra + attached).distinctBy { it.path }
+    }
+
+    /** CM-3: files the app itself put in its folder (name, size), whatever lists still name them. */
+    fun keepAsDownloaded(files: List<Pair<String, Long>>) = store.marks.keep(files)
+
+    /** CM-3: a file an automatic rule of the user moves into a shared folder: meant to be shared. */
+    fun keepAsMoved(names: List<String>) = store.marks.keep(names.map { it to DownloadMarks.ANY_SIZE })
+
+    fun movedByRule(name: String): Boolean = store.marks.wasDownloaded(name, DownloadMarks.ANY_SIZE)
+
+    /** CM-3: tells the files downloaded here from those the user put in the folder (moved or renamed folders included). */
+    private fun downloadedHere(): (ShareSource) -> Boolean {
+        val done = history.value
+        val all = store.all()
+        val paths = (done.map { it.path } + all.mapNotNull { it.path }).toHashSet()
+        val files = (done.map { it.name to it.size } + all.map { it.name to it.size }).toHashSet()
+        return { f -> f.path in paths || (f.name to f.size) in files || store.marks.wasDownloaded(f.name, f.size) }
     }
 
     /** Publishes our files on the servers: at login, and at most once a minute after a change. */
@@ -2487,7 +2640,7 @@ class Ed2kEngine(
             org.dkf.jed2k.OfferedFile(Hash.fromString(k.md4Hex.uppercase()), k.size, k.name, fileType(k.name), true)
         }
         val partial = if (!uploads.config.shareIncomplete) emptyList() else runCatching {
-            s.transfers.filter { it.isValid && !it.isFinished && it.status.totalDone > 0 }.map {
+            s.transfers.filter { it.isValid && !it.isFinished && it.status.totalDone > 0 && !community.privateFiles.isPrivate(it.hash.toString()) }.map {
                 org.dkf.jed2k.OfferedFile(it.hash, it.size, it.file?.name ?: it.hash.toString(), fileType(it.file?.name ?: ""), false)
             }
         }.getOrDefault(emptyList())
@@ -2546,7 +2699,7 @@ class Ed2kEngine(
         val out = LinkedHashMap<String, ByteArray>()
         // Files sealed with this phone's Keystore key (CF-80) go out opened: another phone, or this
         // one after a reinstall, has another key; the next save seals them again there.
-        BACKUP_FILES.forEach { n ->
+        backupNames.forEach { n ->
             File(dataDir, n).takeIf { it.isFile && it.length() < 32L * 1_048_576 }?.let { f ->
                 val bytes = if (fr.lillite.partage.core.security.PrivateStore.isSealed(f)) fr.lillite.partage.core.security.PrivateStore.readBytes(f) else f.readBytes()
                 bytes?.let { out[n] = it }
@@ -2563,7 +2716,10 @@ class Ed2kEngine(
         files.forEach { (name, bytes) ->
             when {
                 name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
-                name in BACKUP_FILES -> {
+                // the marks set since that backup stay: a file for some people only never becomes open to all
+                name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
+
+                name in backupNames -> {
                     File(dataDir, name).writeBytesAtomically(bytes)
                     n++
                 }
@@ -2572,6 +2728,24 @@ class Ed2kEngine(
         cachedHash = null
         Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
         return n
+    }
+
+    /** PN-22: writes everything now, eMule going on; waits for the downloads' answers at most [waitMs]. True when all came. */
+    fun saveNow(waitMs: Long): Boolean {
+        val s = session ?: return true
+        val deadline = System.currentTimeMillis() + waitMs
+        val ids = runCatching { s.transfers.filter { it.isValid && it.isNeedSaveResumeData }.map { it.hash.toString().lowercase() } }.getOrDefault(emptyList())
+        pendingSave += ids
+        s.saveResumeData()
+        runCatching { saveSources(s) }
+        runCatching { saveSmallState() }
+        runCatching { community.save() }
+        runCatching { shared.save(force = true) }
+        // the loop that reads the answers goes on: only waited for here
+        while (ids.any { it in pendingSave } && s.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        runCatching { kadPublisher.save() }
+        kad?.let { runCatching { saveKad(it) } }
+        return ids.none { it in pendingSave }.also { pendingSave -= ids.toSet() }
     }
 
     private fun saveSmallState() {
@@ -2887,6 +3061,7 @@ class Ed2kEngine(
      * local network (LanCast, the links of this phone).
      */
     internal fun advertisedTcpPort(): Int {
+        outside?.port?.let { return it }
         mappings["${MapProtocol.TCP.name}:${options.tcpPort}"]?.externalPort?.takeIf { it in 1..65535 }?.let { return it }
         // ports being asked again (box restart, retry, new settings): the last public port stays
         // announced until the box answers, never a passing fall back to the local one
@@ -2895,11 +3070,54 @@ class Ed2kEngine(
         return if (last > 0 && options.portMapping && asking) last else options.tcpPort
     }
 
+    /** TM-11: the socket eMule listens on, null while it does not. */
+    @Volatile private var listener: java.nio.channels.ServerSocketChannel? = null
+
+    /** TM-11: clients that came in from the Internet while the port was open without the box. */
+    private val outsideIncoming = java.util.concurrent.atomic.AtomicLong()
+
+    private val outside: OutsidePort? = outsideWays?.let { w ->
+        OutsidePort(
+            "eMule",
+            object : OutsidePort.How {
+                // a proxy carries our connections: the way in would not be the one of the outgoing ones
+                override fun localPort() = listener?.takeIf { it.isOpen && !muted && !proxyConfig().enabled }?.socket()?.localPort?.takeIf { it > 0 }
+                override fun bind() = session?.bindAddress
+                override fun reachable(): Boolean? {
+                    val server = srv.primary?.takeIf { it.loggedIn }?.let { Ed2kState.isHighId(it.clientId) }
+                    val kad = kadTcpFirewalled?.not()
+                    return if (server == true || kad == true) true else server ?: kad
+                }
+                override fun servers() = w.servers
+                override fun ours() = OutsidePort.ownAddresses()
+                override fun test(public: java.net.InetSocketAddress) = w.test(public.port, bind(), public.address)
+            },
+            { Journal.i(TAG, it) }, w.times,
+        )
+    }
+
+    private fun followListening(s: Session) {
+        s.onListening = java.util.function.Consumer { l ->
+            SharedPort.allow(l)
+            listener = l
+        }
+        s.onIncoming = java.util.function.Consumer { a -> if (outside?.port != null && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a)) outsideIncoming.incrementAndGet() }
+    }
+
+    /** TM-11: on or off as the setting says, while eMule runs. */
+    private fun applyOutside() {
+        val o = outside ?: return
+        if (session != null && !muted && options.openWithoutBox) o.start() else o.stop()
+    }
+
     /** CX-34: public port each moved local port got last time, asked first at the next opening. */
     private val lastExternal = ConcurrentHashMap<Pair<MapProtocol, Int>, Int>()
 
     /** Public TCP port last given to jed2k and Kad; 0 before the first. */
     @Volatile private var advertisedTcp = 0
+
+    /** TM-11: the port last announced was the one opened without the box. */
+    @Volatile private var advertisedOutside = false
 
     /** When it last changed (ms): a server login older than that lists us with the old port. */
     @Volatile private var advertisedChangedAt = 0L
@@ -2917,15 +3135,25 @@ class Ed2kEngine(
             advertisedTcp = port
             s.setAdvertisedPort(if (port == options.tcpPort) 0 else port)
             kad?.setClientInfo(userHash(), (connectOptions() and 0x07).toByte(), port)
+            val from = portChangedAt()
             if (!first || port != options.tcpPort) {
-                advertisedChangedAt = serverClock()
+                advertisedChangedAt = from
                 Journal.i(TAG, "Port public TCP $port" + (if (port != options.tcpPort) " (port local ${options.tcpPort})" else "") + " annoncé aux serveurs, aux pairs et à Kad")
             }
         }
-        val p = srv.primary?.takeIf { relog } ?: return
+        val p = srv.primary?.takeIf { relog && serverClock() >= advertisedChangedAt } ?: return
         if (advertisedChangedAt == 0L || !p.loggedIn || p.since >= advertisedChangedAt) return
         // a reconnection for a high ID (CX-8) or by the user since: nothing more; else at most one per 2 min
         if (srv.reconnectPrimary() == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
+    }
+
+    /** From when the server must know of the port that just changed; Kad tries the new one now, not in an hour. */
+    private fun portChangedAt(): Long {
+        val was = advertisedOutside
+        advertisedOutside = outside?.port != null
+        if (was || advertisedOutside) kad?.tcpPortChanged()
+        // TM-11: lost, it may come back within minutes: the server is told only if it does not (anti-ban)
+        return serverClock() + if (was && !advertisedOutside) LOST_PORT_WAIT else 0
     }
 
     /** Keeps the ports the box opened and writes the summary shown in the state (part of [mapPorts]). */
@@ -3062,6 +3290,7 @@ class Ed2kEngine(
     @Synchronized
     fun networkChanged() {
         val s = session ?: return
+        outside?.networkChanged()
         val live = runCatching { liveAddresses() }.getOrDefault(emptySet())
         // No address known (no network yet, or the list failed): nothing can be judged stale.
         if (live.isEmpty()) { Journal.i(TAG, "Réseau changé : aucune adresse connue, rien n'est coupé"); return }
@@ -3090,6 +3319,10 @@ class Ed2kEngine(
         lanCast.networkChanged()
         followVpn()
         // CX-56: what Kad proved of the old network is forgotten, and checked again now
+        serverNatT.networkChanged()
+        buddy.networkChanged()
+        srv.networkChanged()
+        directUntil = 0
         kad?.let { t -> runCatching { t.networkChanged() } }
     }
 
@@ -3194,19 +3427,80 @@ class Ed2kEngine(
     private fun kadReach(): KadReach {
         if (session == null || kad == null) return KadReach.Unreachable
         if (kadTcpOpen()) return KadReach.Open
+        // AE-1, eMule's order: asked straight over UDP when that port is open, with no relay to depend on
+        if (kadDirect()) return KadReach.DirectCallback
         // Firewalled: reachable through our buddy's callbacks, else not at all (eMule publishes nothing then).
         return buddy.reach() ?: KadReach.Unreachable
+    }
+
+    /** AE-1: our TCP port is closed and our UDP port open, both proven by Kad nodes. */
+    private fun kadDirect(): Boolean {
+        val t = kad ?: return false
+        return kadTcpFirewalled == true && runCatching { t.isUdpProven }.getOrDefault(false)
+    }
+
+    private val directCallbacks = DirectCallbacks(allowed = { a -> !peerFilter.blocked(a) && org.dkf.jed2k.kad.FirewallCheck.fromInternet(a) })
+    /** Sources published with « ask me over UDP » live five hours in Kad: their readers are answered that long. */
+    @Volatile private var directUntil = 0L
+
+    private fun onClientUdp(op: Byte, p: ByteArray, from: java.net.InetSocketAddress): Boolean =
+        if (op == EmuleAiNatT.OP_DIRECTCALLBACKREQ) onDirectCallback(p, from) else emuleAiNatT.onClientUdp(op, p, from)
+
+    /** OP_DIRECTCALLBACKREQ: a downloader read our source entry (type 6) and asks us to connect to it. */
+    private fun onDirectCallback(p: ByteArray, from: java.net.InetSocketAddress): Boolean {
+        val s = session ?: return true
+        if (System.currentTimeMillis() > directUntil) return true
+        val r = directCallbacks.read(p, from) ?: return true
+        // it may be as closed as we are (TM-10): it then opens a uTP stream, which we expect meanwhile
+        if (r.options and EmuleAiNatT.CONNECT_OPT_NAT_TRAVERSAL_UTP != 0) emuleAiNatT.onDirectRequest(Hash.fromBytes(r.userHash), from)
+        val crypt = r.options and 0x01 != 0 && security().obfuscation > 0
+        s.post { s.connectForUpload(Endpoint(java.net.InetSocketAddress(r.address, r.tcpPort)), if (crypt) r.userHash else null) }
+        return true
+    }
+
+    private val reachTimes = ReachTimes()
+
+    /** How long we were reachable and how, since the start (AE-1, TM-8). */
+    val reachStats: ReachStats get() = reachTimes.stats
+
+    /** Every second: the measures, and a high ID asked again when the port is open after all (TM-8). */
+    private fun reachTick() {
+        val t = kad
+        val closed = kadTcpFirewalled
+        val server = srv.primary?.takeIf { it.loggedIn }
+        reachTimes.sample(System.currentTimeMillis(), server?.let { Ed2kState.isHighId(it.clientId) }, closed, t != null && kadUdpOpen)
+        if (kadReach() == KadReach.DirectCallback) directUntil = System.currentTimeMillis() + DIRECT_LIFE
+        srv.retryHighId(closed?.not(), t?.let { k -> { k.checkFirewall() } })
+    }
+
+    /** What the diagnostic says of the ways in without an open port (step 2 of the plan). */
+    fun reachReport(): List<String> {
+        fun min(ms: Long) = "${ms / 60_000} min"
+        val r = reachStats
+        val b = buddy.state()
+        val n = serverNatT.stats
+        return listOf(
+            "eMule joignable : ID haute ${min(r.highId)}, ID basse ${min(r.lowId)} (dont ${min(r.lowIdPortOpen)} port ouvert, ${srv.highIdRelogs} reconnexions) ; " +
+                "port TCP fermé ${min(r.tcpClosed)}, dont UDP ouvert ${min(r.tcpClosedUdpOpen)} (${r.directShare} %)",
+            "eMule relais Kad : ${min(b.withMs)} sur ${min(b.needMs)}, dernier trouvé en ${b.lastHuntMs?.let { "${it / 1000} s" } ?: "jamais"}, ${b.offers} offres, ${b.remembered} connus",
+            "eMule clients bloqués rejoints (demandés / rejoints / venus à nous) : " + joins().entries.joinToString { (w, c) -> "$w ${c.asked}/${c.joined}/${c.received}" },
+            "eMule présentations par serveur : ${n.answers}/${n.requests} perçages (${n.failures} refus), ${n.callbackAnswers}/${n.callbacks} rappels, " +
+                "${n.foreignAnswers}/${n.foreign} par un autre serveur, ${n.wakes} réveils ; rappels UDP directs : ${directCallbacks.accepted} (${directCallbacks.refused} refusés)",
+        ) + listOfNotNull(outside?.takeIf { options.openWithoutBox }?.let { "eMule " + it.report(outsideIncoming.get()) })
     }
 
     /** Our TCP port is reachable: a server gave us a high ID, or Kad nodes reached it. */
     private fun kadTcpOpen(): Boolean {
         val s = session ?: return false
-        return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false
+        return Ed2kState.isHighId(s.clientId) || kadTcpFirewalled == false || outside?.port != null
     }
+
+    /** Our UDP port as others must write it: the one Kad nodes see when the box changes it. */
+    private fun externalKadPort(): Int = kad?.let { runCatching { it.externalUdpPort }.getOrDefault(0) }?.takeIf { it != 0 } ?: options.kadPort
 
     private fun kadMe(): KadMe? {
         if (session == null) return null
-        return KadMe(userHash(), advertisedTcpPort(), options.kadPort, emuleAiNatT.options(), kadReach(), links.tags())
+        return KadMe(userHash(), advertisedTcpPort(), externalKadPort(), emuleAiNatT.options(), kadReach(), links.tags())
     }
 
     /** Called for each file another client publishes at our Kad node (from Kad's thread: keep it short). */
@@ -3441,6 +3735,7 @@ class Ed2kEngine(
         t.publishNoteListener = java.util.function.BiConsumer { id, note ->
             runCatching { harvest.node.notePublished(id.toString(), note.fileSize, noteName(note) ?: "") }
         }
+        t.serverDatagramHandler = DhtTracker.ServerDatagramHandler { d, from -> serverNatT.onServerDatagram(d, from) }
         t.natFrameHandler = DhtTracker.NatFrameHandler { type, payload, from -> emuleAiNatT.onNatFrame(type, payload, from) }
         t.guard.isAllowLan = options.kadLan
         t.guard.setBlocked { a -> peerFilter.blocked(a) }
@@ -3448,6 +3743,7 @@ class Ed2kEngine(
         s.dhtTracker = t
         s.kadPort = options.kadPort
         kad = t
+        if (mutedIfHeld()) t.abort() // muted while it opened: [mute] did not see it
         saved?.entries?.list?.let { if (it.isNotEmpty()) t.addEntries(it) }
         if (saved?.entries?.list.isNullOrEmpty()) {
             userNodes()?.let { addNodesDat(t, it) }
@@ -3661,7 +3957,10 @@ class Ed2kEngine(
     internal fun saveKadNow() { kad?.let { saveKad(it) } }
 
     private fun saveKad(t: DhtTracker) {
-        writeKadState(kadId ?: return, t.trackerState, t.udpKeySecret)
+        val state = t.trackerState
+        // muted or stopped before it took its contacts: the ones of the file stay
+        if (state.list.isNullOrEmpty() && kadFile.isFile) return
+        writeKadState(kadId ?: return, state, t.udpKeySecret)
     }
 
     private fun writeKadState(id: KadId, entries: Container<UInt32, NodeEntry>, secret: Int) {
@@ -3686,6 +3985,29 @@ class Ed2kEngine(
     val userHashHex: String get() = userHash().getValue().joinToString("") { "%02x".format(it) }
 
     @Volatile private var cachedHash: Hash? = null
+
+    /** What is meant for one contact goes to that contact only (ED-94). */
+    private fun checkContacts(s: Session) {
+        val keys = ContactKeys(File(dataDir, "cles-contacts.tsv"))
+        if (keys.isNew) keys.adopt(community.contacts.users(), credits)
+        identity.keys = keys
+        community.identity = identity
+        community.addressOf = { c ->
+            val a = c.socketAddress()
+            val link = links.bridge.linkOf(a)
+            if (link != null) realAddress(link.remote) else a?.address?.takeUnless { it.isLoopbackAddress || it == s.bindAddress }
+        }
+        identity.atKnownAddress = { c, u -> community.contacts.at(u, community.addressOf(c)?.hostAddress) }
+        val gate = community.uploadGate()
+        uploads.gate = gate
+        uploads.tick = identity::tick
+        aich.mayGet = { c, md4 -> gate.access(c, md4) == true }
+    }
+
+    /** "1.2.3.4:4662" or "[2001:db8::1]:4662", as our links say it; never a name to look up. */
+    private fun realAddress(remote: String): InetAddress? =
+        remote.substringBeforeLast(':').trim('[', ']').takeIf { h -> h.isNotEmpty() && (':' in h || h.all { it.isDigit() || it == '.' }) }
+            ?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
 
     private fun userHash(): Hash {
         cachedHash?.let { return it }
@@ -3782,7 +4104,7 @@ class Ed2kEngine(
             val atp = File(resumeDir, b.name.removeSuffix(".bak") + ".atp")
             if (!atp.isFile) b.renameTo(atp)
         }
-        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.forEach { restoreTransfer(s, it) }
+        resumeDir.listFiles { f -> f.name.endsWith(".atp") }?.filterNot(::droppedAsImpossible)?.forEach { restoreTransfer(s, it) }
         scope.launch(Dispatchers.IO) { runCatching { deleteCutCopies() } }
     }
 
@@ -3794,6 +4116,18 @@ class Ed2kEngine(
         if (!c.saveSources) return
         val saved = sourceSaver.load(id, c.savedMaxAgeHours * 3_600_000L)
         if (saved.isNotEmpty()) h.with { t -> t.loadSources(saved) }
+    }
+
+    /** A size saved by an earlier version that no file has: nothing was received of it. */
+    private fun droppedAsImpossible(f: File): Boolean {
+        val id = f.name.removeSuffix(".atp")
+        val size = runCatching { readParams(f, id).size.toLong() }.getOrNull() ?: return false
+        if (size <= MAX_FILE_SIZE) return false
+        Journal.w(TAG, "Téléchargement d'une taille impossible retiré : ${Journal.hidden(metas[id]?.name ?: id)}")
+        forgetResume(id)
+        metas.remove(id)
+        store.delete(id)
+        return true
     }
 
     /** [waiting]: it was [unreachable] until now. */
@@ -3809,7 +4143,7 @@ class Ed2kEngine(
                 // shown in the list all the same
                 val status = if (atp.paused.toInt() != 0) DownloadStatus.PAUSED else DownloadStatus.ACTIVE
                 metas.putIfAbsent(id, DownloadMeta(id, target.name, size = atp.size.toLong(), status = status))
-                if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${metas[id]?.name} : téléchargement gardé tel quel")
+                if (unreachable.add(id)) Journal.w(TAG, "Dossier hors d'atteinte pour ${Journal.hidden(metas[id]?.name)} : téléchargement gardé tel quel")
                 return
             }
             // The serialized form keeps the path only; reattach the file handler.
@@ -3832,7 +4166,7 @@ class Ed2kEngine(
             if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis())
             restoreSources(id, h)
         }.onFailure {
-            Journal.e(TAG, "Reprise impossible pour ${metas[id]?.name ?: id}", it)
+            Journal.e(TAG, "Reprise impossible pour ${Journal.hidden(metas[id]?.name ?: id)}", it)
             f.renameTo(File(f.path + ".bad"))
         }
     }
@@ -3840,11 +4174,11 @@ class Ed2kEngine(
     /** The saved state, else its spare copy, else the download from its beginning rather than nothing. */
     private fun savedParams(f: File, id: String): AddTransferParams =
         runCatching { readParams(f, id) }.recoverCatching {
-            Journal.w(TAG, "Reprise abîmée pour ${f.name} : copie de secours utilisée")
+            Journal.w(TAG, "Reprise abîmée pour ${Journal.hidden(f.name)} : copie de secours utilisée")
             readParams(File(resumeDir, "$id.bak"), id)
         }.getOrElse { e ->
             val m = metas[id]?.takeIf { it.size > 0 } ?: throw e
-            Journal.w(TAG, "Reprise perdue pour ${m.name} : le téléchargement repart du début", e)
+            Journal.w(TAG, "Reprise perdue pour ${Journal.hidden(m.name)} : le téléchargement repart du début", e)
             f.copyTo(File(f.path + ".bad"), overwrite = true)
             AddTransferParams(Hash.fromString(id.uppercase()), m.added, m.size, uniqueFile(m.name), m.status != DownloadStatus.ACTIVE)
         }
@@ -3883,7 +4217,7 @@ class Ed2kEngine(
             there.forEach { trd.downloadedBlocks.add(it) }
         }
         if (lost > 0 || there.size < blocks.size) {
-            Journal.w(TAG, "Fichier partiel effacé ou coupé pour ${metas[id]?.name ?: id} : $lost partie(s) à recevoir de nouveau")
+            Journal.w(TAG, "Fichier partiel effacé ou coupé pour ${Journal.hidden(metas[id]?.name ?: id)} : $lost partie(s) à recevoir de nouveau")
         }
     }
 
@@ -3895,7 +4229,7 @@ class Ed2kEngine(
     }
 
     private fun restoreWaiting(s: Session) {
-        unreachable.toList().forEach { if (restoreIfReachable(s, it)) Journal.i(TAG, "Stockage revenu : ${metas[it]?.name ?: it} repris") }
+        unreachable.toList().forEach { if (restoreIfReachable(s, it)) Journal.i(TAG, "Stockage revenu : ${Journal.hidden(metas[it]?.name ?: it)} repris") }
     }
 
     private fun uniqueFile(name: String, dir: File = downloadDir): File {
@@ -3912,6 +4246,11 @@ class Ed2kEngine(
     }
 
     companion object {
+        /** TM-11: a port lost for this long is given up, and the server told. */
+        private const val LOST_PORT_WAIT = 600_000L
+
+        /** AE-1: a source entry lives five hours in Kad. */
+        private const val DIRECT_LIFE = 5 * 3_600_000L
         /** Folders that may hold downloads of ours, one a line. */
         const val FOLDERS_FILE = "dossiers-precedents.txt"
 
@@ -4175,6 +4514,13 @@ class Ed2kEngine(
 }
 
 private const val TAG = "eMule"
+
+/** eMule's own limit (256 GiB). */
+private const val MAX_FILE_SIZE = 0x4000000000L
+
+/** Longest wait for the downloads to be back after a start. */
+private const val RESTORE_WAIT_MS = 60_000L
+
 /** Below this free space with downloads running, the user is warned. */
 private const val LOW_DISK = 2L * 1024 * 1024 * 1024
 
