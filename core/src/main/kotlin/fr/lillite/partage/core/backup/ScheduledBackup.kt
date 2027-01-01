@@ -75,24 +75,27 @@ class ScheduledBackup(
     private fun <T> put(name: String, check: (InputStream) -> T, content: (OutputStream) -> Unit): T =
         runCatching {
             folder.write(name, content)
-            readBack(name, check)
+            ReadBack.of(sleep) { folder.read(name).use(check) }
         }.onFailure { runCatching { folder.delete(name) } }.getOrThrow()
-
-    /** An online folder may need a moment before it gives back what it just took. */
-    private fun <T> readBack(name: String, check: (InputStream) -> T): T {
-        repeat(READS - 1) { n ->
-            try {
-                return folder.read(name).use(check)
-            } catch (_: IOException) {
-                sleep(READ_PAUSE_MS * (n + 1))
-            }
-        }
-        return folder.read(name).use(check)
-    }
 
     companion object {
         const val PARTIAL = ".partiel"
-        private const val READS = 3
-        private const val READ_PAUSE_MS = 2_000L
+    }
+}
+
+/** PN-27: reading a backup just written. An online folder may need a moment before it gives back what it just took. */
+object ReadBack {
+    private const val READS = 3
+    private const val PAUSE_MS = 2_000L
+
+    fun <T> of(sleep: (Long) -> Unit = Thread::sleep, read: () -> T): T {
+        repeat(READS - 1) { n ->
+            try {
+                return read()
+            } catch (_: IOException) {
+                sleep(PAUSE_MS * (n + 1))
+            }
+        }
+        return read()
     }
 }

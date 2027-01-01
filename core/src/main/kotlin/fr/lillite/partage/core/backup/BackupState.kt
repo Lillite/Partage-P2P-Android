@@ -40,7 +40,8 @@ data class BackupState(
      * later when the user put it off, never while they are [on], once refused, or soon after a backup by hand.
      */
     fun proposes(on: Boolean, installedAt: Long, now: Long): Boolean {
-        val byHand = checked != null && now - checked.at < BY_HAND_MS
+        // a date to come: the clock was wrong then
+        val byHand = checked != null && now - checked.at in -DAY_MS until BY_HAND_MS
         if (on || proposeNever || byHand) return false
         // a date further than any put off: the clock was wrong then
         return now - installedAt >= FIRST_MS && (now >= proposeAt || proposeAt - now > AGAIN_MS)

@@ -94,7 +94,7 @@ class PassageTelephoneTest {
         assertEquals("reçu", received.readText())
     }
 
-    /** PN-25: cut in the middle of a file, the passage ends later with a new code, and what came does not come again. */
+    /** PN-25: cut in the middle of a file, what came waits over a start of the app, and the passage ends later with a new code. */
     @Test fun aCutPassageGoesOnWithANewCode() {
         val backup = BackupArchive.zip(mapOf("reglages.json" to "{}".toByteArray()))
         val file = kotlin.random.Random(4).nextBytes(5 shl 20)

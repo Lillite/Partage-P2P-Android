@@ -14,6 +14,7 @@ import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.BackupFile
 import fr.lillite.partage.core.backup.BackupListing
 import fr.lillite.partage.core.backup.BackupRotation
+import fr.lillite.partage.core.backup.ReadBack
 import fr.lillite.partage.core.backup.ScheduledBackup
 import fr.lillite.partage.core.backup.StagedRestore
 import fr.lillite.partage.core.feed.FeedStore
@@ -333,7 +334,7 @@ object Backups {
                 ready.outputStream().buffered(1 shl 16).use { BackupFile.write(content, password, it) }
                 context.contentResolver.openToReplace(uri)!!.use { out -> ready.inputStream().use { it.copyTo(out) } }
                 // PN-27: said written only once read back where the user put it
-                BackupNotices.file(context).checked(context.contentResolver.openInputStream(uri)!!.use { BackupFile.inspect(it, password) })
+                BackupNotices.file(context).checked(ReadBack.of { context.contentResolver.openInputStream(uri)!!.use { BackupFile.inspect(it, password) } })
             } finally {
                 ready.delete()
             }

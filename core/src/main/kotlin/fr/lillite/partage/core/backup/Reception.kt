@@ -18,6 +18,10 @@ class Reception(
     private val patienceMs: Long = 14 * 60_000L,
     /** The same, when the other phone is there but its offer is closed. */
     private val closedMs: Long = 60_000L,
+    /** The same, when the other phone never answered: a wrong Wi-Fi, an old code. */
+    private val firstMs: Long = 30_000L,
+    /** What a power cut may have lost at the end of a file: received again after a new start. */
+    private val unsure: Long = 2 * Blocks.SYNC,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
@@ -27,16 +31,22 @@ class Reception(
     @Volatile var onWaiting: (Boolean) -> Unit = {}
 
     @Volatile private var stopped = false
-    private var received = 0L
+
+    /** Grows with each byte received and each group of blocks compared. */
+    private var advance = 0L
 
     /** The user stops: what came stays for a later passage. */
-    fun stop() { stopped = true }
+    fun stop() {
+        stopped = true
+        client.cut()
+    }
 
     class Stopped : Exception(Texts.get("handover.stopped"))
 
     private fun count(n: Int) {
         if (stopped) throw Stopped()
-        received += n
+        advance += n
+        onWaiting(false)
         onBytes(n)
     }
 
@@ -44,9 +54,9 @@ class Reception(
     fun fetch(item: Handover.Item, index: Int) {
         val part = checkNotNull(kept[item.name])
         val file = part.file
-        val changed = part.stamp != item.stamp || part.size != item.size
+        val changed = item.stamp == 0L || part.stamp != item.stamp || part.size != item.size
         if (part.whole && !changed && file.length() == item.size) return
-        if (kept.unsure(item.name) && !changed) cut(file, file.length() - UNSURE)
+        if (kept.unsure(item.name) && !changed) cut(file, file.length() - unsure)
         cut(file, item.size)
         // what was here before is compared, never what comes now
         val before = if (changed || part.whole) file.length() else 0L
@@ -74,6 +84,7 @@ class Reception(
                 out.sync()
             }
         }
+        advance++
         return from + length
     }
 
@@ -89,14 +100,15 @@ class Reception(
     /** [work], tried again while the network is cut. */
     fun <T> again(work: () -> T): T {
         var since = now()
-        var before = received
+        var refused: Long? = null
+        var before = advance
         var useless = 0
         var pause = FIRST_PAUSE_MS
         while (true) {
             val answers = client.answered
             val failure = attempt(work).let { r -> r.exceptionOrNull() as IOException? ?: return r.getOrThrow() }
-            if (received != before) {
-                before = received
+            if (advance != before) {
+                before = advance
                 since = now()
                 useless = 0
                 pause = FIRST_PAUSE_MS
@@ -104,7 +116,10 @@ class Reception(
                 useless++
             }
             // the other phone answers, then gives nothing: its file does not read
-            if (useless >= USELESS || now() - since >= if (closed(failure)) closedMs else patienceMs) throw failure
+            refused = if (closed(failure)) refused ?: now() else null
+            val closedLong = refused != null && now() - refused >= closedMs
+            val patience = if (client.answered == 0) minOf(firstMs, patienceMs) else patienceMs
+            if (useless >= USELESS || closedLong || now() - since >= patience) throw failure
             if (pause == SAID_PAUSE_MS) Journal.i("Passage", "Coupure : reprise dès que l'autre téléphone répond (${failure.message})")
             onWaiting(true)
             sleep(pause)
@@ -127,8 +142,6 @@ class Reception(
     private fun closed(e: IOException) = e is java.net.ConnectException && "refused" in e.message.orEmpty().lowercase()
 
     private companion object {
-        /** Twice what is written between two flushes. */
-        const val UNSURE = 2 * Blocks.SYNC
         const val USELESS = 5
         const val FIRST_PAUSE_MS = 500L
         const val SAID_PAUSE_MS = 2_000L

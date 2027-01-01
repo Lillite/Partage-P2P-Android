@@ -187,6 +187,7 @@ class PannesSauvegardeTest {
         assertTrue("the clock was wrong when it was put off", BackupStateFile(f).state.value.copy(proposeAt = came + 9_000 * day).proposes(false, came, came + 30 * day))
         BackupStateFile(f).checked(BackupListing(came + 30 * day, 1, 1, 0, 0))
         assertEquals("made by hand lately", listOf(false, true), listOf(40, 60).map { proposed(it) })
+        assertTrue("its date was wrong", BackupStateFile(f).state.value.copy(checked = BackupListing(came + 900 * day, 1, 1, 0, 0)).proposes(false, came, came + 60 * day))
         BackupStateFile(f).proposeNever()
         assertFalse(proposed(5_000))
     }

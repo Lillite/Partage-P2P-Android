@@ -48,4 +48,6 @@
     <string name="sauvegarde_manque_mdp">A password is missing, to save below: no backup is made yet.</string>
     <string name="bases_abimees">%1$s: damaged. Nothing to do: the app takes back what still reads at its next start.</string>
     <string name="reprise_sante">Some of the files of the old phone are already here. Show a new code on the old one to finish, or delete what was received.</string>
+    <string name="reprise_sans_reponse">The other phone does not answer yet. Both must be on the same Wi-Fi, with the code shown.</string>
+    <string name="reprise_arreter_tout">Stop the passage</string>
 </resources>

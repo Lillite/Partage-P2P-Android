@@ -48,4 +48,6 @@
     <string name="sauvegarde_manque_mdp">Il manque un mot de passe, à enregistrer ci-dessous : aucune sauvegarde ne se fait encore.</string>
     <string name="bases_abimees">%1$s : abîmé. Rien à faire : l\'appli reprend ce qui se lit encore à son prochain démarrage.</string>
     <string name="reprise_sante">Une partie des fichiers de l\'ancien téléphone est déjà là. Montre un nouveau code sur l\'ancien pour finir, ou efface ce qui a été reçu.</string>
+    <string name="reprise_sans_reponse">L\'autre téléphone ne répond pas encore. Les deux doivent être sur le même Wi-Fi, avec le code affiché.</string>
+    <string name="reprise_arreter_tout">Arrêter le passage</string>
 </resources>

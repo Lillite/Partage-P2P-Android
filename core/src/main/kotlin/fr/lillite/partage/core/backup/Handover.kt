@@ -479,6 +479,13 @@ object Handover {
 
         val pieces: Boolean get() = offer.version >= PIECES
 
+        @Volatile private var asking: Socket? = null
+
+        /** Ends the request under way, if any: it fails as when the network is cut. */
+        fun cut() {
+            runCatching { asking?.close() }
+        }
+
         private fun request(method: String, route: String, name: String = "", body: ((OutputStream) -> Unit)? = null): Pair<Socket, InputStream> {
             val offer = offer
             val asked = if (offer.version > 1) {
@@ -488,6 +495,7 @@ object Handover {
                 "t=" + URLEncoder.encode(offer.token, "UTF-8") + if (name.isEmpty()) "" else "&n=" + URLEncoder.encode(name, "UTF-8")
             }
             val s = Socket()
+            asking = s
             try {
                 s.connect(InetSocketAddress(offer.host, offer.port), timeoutMs)
                 s.soTimeout = timeoutMs
@@ -551,8 +559,8 @@ object Handover {
         }
 
         /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk. */
-        fun fetchToFile(item: Item, index: Int, target: File): Long = java.io.FileOutputStream(target).use { out ->
-            fetch(item, index, out).also { runCatching { out.fd.sync() } }
+        fun fetchToFile(item: Item, index: Int, target: File): Long = Blocks.Writer(target, 0).emptied().use { out ->
+            fetch(item, index, out).also { out.sync() }
         }
 
         /** Sync (CF-90): sends [bytes] back under [name]. */

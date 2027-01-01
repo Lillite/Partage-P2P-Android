@@ -379,7 +379,7 @@ fun HandoverScreen(vm: MainViewModel) {
             }
             HorizontalDivider()
         }
-        if (waiting > 0 && !receiving) {
+        if (waiting > 0 && receiving == HandoverArrival.Running.NO) {
             ATitle(appText(R.string.reprise_titre))
             ASmall(appText(R.string.reprise_attend, android.text.format.Formatter.formatFileSize(ctx, waiting)))
             TextButton({ scope.launch(Dispatchers.IO) { HandoverArrival.forget(ctx.applicationContext) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.reprise_effacer)) }
@@ -424,7 +424,11 @@ fun HandoverScreen(vm: MainViewModel) {
             if (p.total > 0) LinearProgressIndicator({ (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             p.error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
         }
-        if (receiving) TextButton(HandoverArrival::stop, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.reprise_arreter)) }
+        if (receiving != HandoverArrival.Running.NO) {
+            TextButton(HandoverArrival::stop, Modifier.padding(horizontal = 8.dp)) {
+                Text(appText(if (receiving == HandoverArrival.Running.KEEPS) R.string.reprise_arreter else R.string.reprise_arreter_tout))
+            }
+        }
     }
     confirmMove?.let { l ->
         AlertDialog(

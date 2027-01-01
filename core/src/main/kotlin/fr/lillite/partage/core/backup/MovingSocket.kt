@@ -25,7 +25,7 @@ internal class MovingSocket(private val name: String, private var address: InetA
     }
 
     /** Listens again, at [to]; on the same port when it is free there. False when it is not possible now. */
-    fun move(to: InetAddress? = address): Boolean = synchronized(this) {
+    fun move(to: InetAddress): Boolean = synchronized(this) {
         if (closed) return false
         val port = socket.localPort
         // the same address and port are free only once the old socket is closed
@@ -36,6 +36,14 @@ internal class MovingSocket(private val name: String, private var address: InetA
         true
     }
 
+    /** Another socket in place of the [dead] one, the same for whoever connects: its code is on a screen. */
+    private fun again(dead: ServerSocket): Boolean = synchronized(this) {
+        if (closed || socket !== dead) return true
+        runCatching { dead.close() }
+        socket = runCatching { listening(address, dead.localPort) }.getOrNull() ?: return false
+        true
+    }
+
     /** The next connection, null once [close] is called. */
     fun next(): Socket? {
         while (!closed) {
@@ -43,7 +51,7 @@ internal class MovingSocket(private val name: String, private var address: InetA
             var asked = 0
             // Android ends the sockets of an address the phone lost, for good: after some failures, another one is needed
             WhileOpen.next(name, { closed || now.isClosed || ++asked > DEAD_AFTER }) { now.accept() }?.let { return it }
-            if (!closed && socket === now && !move()) Thread.sleep(pauseMs)
+            if (!again(now)) Thread.sleep(pauseMs)
         }
         return null
     }

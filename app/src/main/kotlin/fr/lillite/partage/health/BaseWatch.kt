@@ -15,7 +15,8 @@ import java.io.File
 /** PN-28: the bases are read whole once a week, only while the phone charges with its screen off. */
 object BaseWatch {
     private const val LAST = "dernier"
-    private const val EVERY_MS = 7 * 86_400_000L
+    private const val DAY_MS = 86_400_000L
+    private const val EVERY_MS = 7 * DAY_MS
     private const val ID_DAMAGED = 7408
 
     /** The Flux and the index of torrents, in the folder of the app's files. */
@@ -36,12 +37,14 @@ object BaseWatch {
         if (!Due.passed(kept.getLong(LAST, 0), EVERY_MS, now) || !quiet()) return false
         val before = damaged(context)
         val results = bases(context).filter { it.isFile }.associate { it.name to BaseCheck.check(it) { !quiet() } }
-        // the user is back: another time
-        if (BaseCheck.Result.STOPPED in results.values) return false
-        kept.edit { putLong(LAST, now) }
-        Journal.i("Bases", "Contrôle régulier : " + results.entries.joinToString { "${it.key} ${it.value}" })
         val found = damaged(context)
         if ((found - before.toSet()).isNotEmpty()) BackupNotices.notify(context, ID_DAMAGED, appText(R.string.panne_abimes), appText(R.string.bases_abimees, found.joinToString()))
-        return true
+        // the user is back: another time
+        if (BaseCheck.Result.STOPPED in results.values) return false
+        Journal.i("Bases", "Contrôle régulier : " + results.entries.joinToString { "${it.key} ${it.value}" })
+        // one that could not be read now: tomorrow
+        val again = if (BaseCheck.Result.UNKNOWN in results.values) EVERY_MS - DAY_MS else 0
+        kept.edit { putLong(LAST, now - again) }
+        return again == 0L
     }
 }

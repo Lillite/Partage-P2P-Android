@@ -66,9 +66,9 @@ class ReprisePassageTest {
         override fun close() = relay.close()
     }
 
-    private fun receive(offer: Handover.Offer, kept: KeptParts = KeptParts(list), patienceMs: Long = 60_000, waits: MutableList<Boolean> = ArrayList()): Arrivals {
+    private fun receive(offer: Handover.Offer, kept: KeptParts = KeptParts(list), patienceMs: Long = 60_000, waits: MutableList<Boolean> = ArrayList(), unsure: Long = 2 * Blocks.SYNC): Arrivals {
         val c = Handover.Client(offer)
-        val r = Reception(c, kept, patienceMs = patienceMs, closedMs = patienceMs, sleep = { Thread.sleep(1) }).apply { onWaiting = { waits += it } }
+        val r = Reception(c, kept, patienceMs = patienceMs, closedMs = patienceMs, unsure = unsure, sleep = { Thread.sleep(1) }).apply { onWaiting = { if (it != waits.lastOrNull()) waits += it } }
         val a = Arrivals(marker, kept)
         val items = r.again(c::list)
         kept.only { p -> items.any { it.name == p.name } && p.base == base.path }
@@ -120,9 +120,9 @@ class ReprisePassageTest {
         assertTrue(kept["a.mkv"]!!.whole && !kept["b.mkv"]!!.whole)
         server().use { s ->
             Cut(s.port, mutableListOf()).use { wifi ->
-                val a = receive(s.offer("127.0.0.1", "move").copy(port = wifi.localPort), kept)
-                // what was written last before the kill comes again: a power cut may have lost it
-                assertTrue("a.mkv came again", wifi.carried.get() < 21L * mib)
+                val a = receive(s.offer("127.0.0.1", "move").copy(port = wifi.localPort), kept, unsure = 2L * mib)
+                // neither « a.mkv » nor the start of « b.mkv »; what was written last may have been lost by a power cut, it comes again
+                assertTrue("${wifi.carried.get()} came again", wifi.carried.get() in 9L * mib..12L * mib)
                 assertSame(a.settle())
                 a.done()
                 a.clear()
@@ -234,7 +234,54 @@ class ReprisePassageTest {
         var clock = 0L
         val r = Reception(Handover.Client(gone), KeptParts(list), now = { clock }, sleep = { clock += it })
         assertTrue(runCatching { r.again { Handover.Client(gone).list() } }.exceptionOrNull() is java.net.ConnectException)
-        assertTrue("waited $clock ms", clock in 60_000..70_000)
+        assertTrue("never answered: waited $clock ms", clock in 30_000..40_000)
+    }
+
+    /** The Wi-Fi was away for minutes: one refusal when it comes back is not the end of the offer. */
+    @Test fun aRefusalRightAfterALongCutIsNotTheEnd() {
+        file("a", 1)
+        server().use { s ->
+            val c = Handover.Client(s.offer("127.0.0.1", "move"))
+            c.list()
+            var clock = 0L
+            val r = Reception(c, KeptParts(list), now = { clock }, sleep = { clock += it })
+            val failures = ArrayDeque(List(5) { java.net.SocketTimeoutException() } + List(3) { java.net.ConnectException("Connection refused") })
+            val got = r.again {
+                failures.removeFirstOrNull()?.let {
+                    if (it is java.net.SocketTimeoutException) clock += 30_000
+                    throw it
+                }
+                "ok"
+            }
+            assertEquals("ok", got)
+            // its offer really closed: a minute, not fourteen
+            val from = clock
+            assertTrue(runCatching { r.again { throw java.net.ConnectException("Connection refused") } }.isFailure)
+            assertTrue("${clock - from}", clock - from in 60_000..70_000)
+        }
+    }
+
+    /** An earlier version on the old phone: nothing is noted, yet each file keeps its own place. */
+    @Test fun filesOfAnEarlierVersionStayApart() {
+        file("a", 1)
+        file("b", 2)
+        server().use { s ->
+            val c = Handover.Client(s.offer("127.0.0.1", "move").copy(version = 2))
+            val a = Arrivals(marker, KeptParts(list))
+            c.list().forEachIndexed { i, item -> c.fetchToFile(item, i, a.waiting(item.name, File(base, item.name), base)) }
+            assertSame(a.settle())
+        }
+    }
+
+    /** A power cut lost the line of a file, not the file: it is never taken for the start of another. */
+    @Test fun aForgottenFileIsNotMixedWithAnother() {
+        file("a", 2)
+        server().use { receive(it.offer("127.0.0.1", "move")) }
+        val waiting = KeptParts(list)["a"]!!.file
+        file("b", 2, seed = 50)
+        list.writeText(list.readLines().first().replace("\"a\"", "\"autre\"").replace("/0\"", "/9\"") + "\n")
+        File(waiting.parentFile, "9").writeText("x")
+        server().use { assertSame(receive(it.offer("127.0.0.1", "move")).settle()) }
     }
 
     @Test fun stoppedByTheUserWhatCameStays() {
@@ -284,14 +331,27 @@ class ReprisePassageTest {
         server().use { s -> assertSame(receive(s.offer("127.0.0.1", "move"), kept).settle()) }
     }
 
-    /** The app killed while the files take their place: those placed go, the others still wait. */
+    /** The app killed once the files took their place, before the restore was ready: they wait again. */
     @Test fun killedWhilePlacing() {
         file("a", 1)
+        File(base, "a").writeText("à moi")
         server().use { receive(it.offer("127.0.0.1", "move")).settle() }
         val kept = KeptParts(list)
-        assertNull(kept["a"])
+        Arrivals.takeBack(marker, kept)
         Arrivals.clean(marker, kept.folders)
-        assertEquals(emptyList<String>(), base.list()!!.toList())
+        assertEquals("à moi", base.listFiles()!!.single { it.isFile }.readText())
+        server().use { s ->
+            Cut(s.port, ArrayList()).use { wifi ->
+                assertSame(receive(s.offer("127.0.0.1", "move").copy(port = wifi.localPort), kept).settle())
+                assertEquals("came again", 0L, wifi.carried.get())
+            }
+        }
+        // the restore ready, they are those of the downloads
+        Arrivals.keepPlaced(marker)
+        val after = KeptParts(list)
+        Arrivals.takeBack(marker, after)
+        assertNull(after["a"])
+        assertTrue(File(base, "a (1)").isFile)
     }
 
     /** An offer of an earlier version has no pieces: nothing it does not know is asked. */

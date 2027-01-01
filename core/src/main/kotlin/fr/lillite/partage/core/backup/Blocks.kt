@@ -83,8 +83,8 @@ internal object Blocks {
     }
 
     /** [file] as it is from [at] on, written there; a failure of the storage is a [StorageFailure]. */
-    class Writer(file: File, at: Long, private val written: (Int) -> Unit) : java.io.OutputStream() {
-        private val to = RandomAccessFile(file, "rw").apply { seek(at) }
+    class Writer(file: File, at: Long, private val written: (Int) -> Unit = {}) : java.io.OutputStream() {
+        private val to = onStorage { RandomAccessFile(file, "rw") }.also { f -> onStorage { f.seek(at) } }
         private var since = 0L
 
         override fun write(b: Int) = write(byteArrayOf(b.toByte()))
@@ -103,10 +103,17 @@ internal object Blocks {
             since = 0
         }
 
-        override fun close() = to.close()
+        /** Nothing more than this file: what was there after is gone. */
+        fun emptied() = apply { onStorage { to.setLength(0) } }
+
+        override fun close() {
+            // after a cut too: what came is counted on by the next try
+            runCatching { to.fd.sync() }
+            to.close()
+        }
     }
 
-    private fun onStorage(work: () -> Unit) = try {
+    private fun <T> onStorage(work: () -> T): T = try {
         work()
     } catch (e: java.io.IOException) {
         throw StorageFailure(e)

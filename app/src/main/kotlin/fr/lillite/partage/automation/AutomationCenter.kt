@@ -414,6 +414,8 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                 if (tick % 10 == 0) launch(writer) { if (!frozen) runCatching { PrivateStore.writeText(trafficFile, traffic.lines().joinToString("\n")) } }
                 if (tick % 60 == 0) launch(Dispatchers.IO) { runCatching { Backups.runIfDue(context, engines, prefs) } }
                 if (tick % 60 == 30) launch(Dispatchers.IO) { runCatching { fr.lillite.partage.health.BaseWatch.runIfDue(context) } }
+                // PN-25: what a cut passage left goes after its seven days, even if the app never stops
+                if (tick % 60 == 45) launch(Dispatchers.IO) { runCatching { HandoverArrival.cleanLeftovers(context) } }
                 tick++
                 delay(30_000)
             }

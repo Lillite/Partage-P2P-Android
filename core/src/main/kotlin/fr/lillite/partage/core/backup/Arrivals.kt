@@ -48,7 +48,10 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
                 if (!d.mkdirs()) throw IOException(Texts.get("handover.noFolder", d.path))
             }
         }
-        return File(dir, kept?.next() ?: arrived.size.toString()).also { arrived += Arrived(name, it, target, base) }
+        // never a file already there: one forgotten by a power cut is not the start of this one
+        val used = arrived.mapTo(HashSet()) { it.waiting }
+        val file = generateSequence(arrived.size) { it + 1 }.map { File(dir, it.toString()) }.first { it !in used && !it.exists() }
+        return file.also { arrived += Arrived(name, it, target, base) }
     }
 
     /** [waiting], for an [item] received by pieces: noted in [kept] before its first byte. */
@@ -56,7 +59,7 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
         val known = checkNotNull(kept)[item.name] != null
         val file = waiting(item.name, target, base)
         if (!known) {
-            file.createNewFile()
+            if (!file.createNewFile()) throw IOException(Texts.get("files.renameFailed", file, file))
             kept.put(KeptParts.Part(item.name, base.path, file.path, item.size, item.stamp))
         }
         return file
@@ -110,6 +113,7 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
             }
             note(to)
         }
+        kept?.get(a.name)?.let { kept.put(it.copy(placed = to.path)) }
         move(a.waiting, to)
         placed[a.name] = to
     }
@@ -155,6 +159,9 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
 
         /** Room always left on the phone. */
         const val MARGIN = 256L * 1024 * 1024
+
+        /** What the end of the app left in its place, before any download knew it, waits again for the next passage. */
+        fun takeBack(marker: File, kept: KeptParts) = kept.takeBack(if (marker.isFile) marker.readLines().toSet() else emptySet())
 
         /** [done], by a start that comes after the end of the app. */
         fun keepPlaced(marker: File) {

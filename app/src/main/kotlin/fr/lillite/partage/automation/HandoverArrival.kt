@@ -14,6 +14,7 @@ import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.Handover
 import fr.lillite.partage.core.backup.KeptParts
 import fr.lillite.partage.core.backup.Reception
+import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.ed2k.MovedDownloads
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
@@ -45,10 +46,14 @@ object HandoverArrival {
     /** PN-25: bytes received by a passage that was cut, waiting for the next one (0: none). */
     val waiting: StateFlow<Long> = kept
 
-    private val busy = MutableStateFlow(false)
+    /** Whether files are being received now, and what stopping does of them: an earlier version of the app on the old phone cannot go on later. */
+    enum class Running { NO, KEEPS, LOSES }
 
-    /** Files are being received now: it can be stopped. */
-    val running: StateFlow<Boolean> = busy
+    private val busy = MutableStateFlow(Running.NO)
+    val running: StateFlow<Running> = busy
+
+    /** The links being received, or waiting for the one before to stop. */
+    private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** The user stops the passage; what came stays for the next one. */
     fun stop() {
@@ -75,26 +80,42 @@ object HandoverArrival {
         // the code read again while the passage waits for the old phone, back under another address
         val offer = Handover.Offer.parse(link)
         current?.let { now ->
-            if (offer != null && offer.key.contentEquals(now.client.offer.key)) now.client.offer = offer
+            if (offer != null && offer.key.contentEquals(now.client.offer.key)) {
+                now.client.offer = offer
+                now.client.cut()
+                return
+            }
         }
-        if (!receiving.compareAndSet(false, true)) return
+        if (!asked.add(link)) return
+        // another code: what came with the one before is taken up by this one
+        if (offer != null) stop()
         scope.launch {
             try {
-                if (fetch(context, engines, prefs, link)) kotlinx.coroutines.withContext(Dispatchers.IO) { Backups.restart(context) }
+                while (!receiving.compareAndSet(false, true)) kotlinx.coroutines.delay(100)
+                try {
+                    if (fetch(context, engines, prefs, link)) kotlinx.coroutines.withContext(Dispatchers.IO) { Backups.restart(context) }
+                } finally {
+                    receiving.set(false)
+                }
             } finally {
-                receiving.set(false)
+                asked.remove(link)
             }
         }
     }
 
     /** Deletes what a passage cut by the end of the app left (PN-12). */
     fun cleanLeftovers(context: Context) {
-        if (receiving.get()) return
-        val parts = KeptParts(list(context))
-        Arrivals.clean(marker(context), parts.folders)
-        if (parts.bytes == 0L) parts.forget()
-        kept.value = parts.bytes
-        File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
+        if (!receiving.compareAndSet(false, true)) return
+        try {
+            val parts = KeptParts(list(context))
+            Arrivals.takeBack(marker(context), parts)
+            Arrivals.clean(marker(context), parts.folders)
+            if (parts.bytes == 0L) parts.forget()
+            kept.value = parts.bytes
+            File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
+        } finally {
+            receiving.set(false)
+        }
     }
 
     /** The restore of the passage is ready, whatever happened after: the files received belong to its downloads (PN-3). */
@@ -112,6 +133,16 @@ object HandoverArrival {
 
     private fun list(context: Context) = File(context.filesDir, "passage/reprise.jsonl")
 
+    /** The name this phone gives itself to the old one, the same after the app was stopped. */
+    private fun device(context: Context): String {
+        val f = File(context.filesDir, "passage/appareil.txt")
+        runCatching { f.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+        return Handover.newToken().also { name ->
+            f.parentFile?.mkdirs()
+            runCatching { f.writeTextAtomically(name) }
+        }
+    }
+
     private fun marker(context: Context) = File(context.filesDir, "passage/recus.txt")
 
     /** True when the app must restart: everything was moved here, and put in place by [restore]. */
@@ -120,14 +151,16 @@ object HandoverArrival {
         restore: (BackupContent) -> Unit = { Restores.prepare(context, engines, prefs, it, keepOwn = false) },
     ): Boolean {
         val parts = KeptParts(list(context))
+        Arrivals.takeBack(marker(context), parts)
         val arrivals = Arrivals(marker(context), parts)
         val big = LinkedHashMap<String, File>()
         return runCatching {
             val offer = Handover.Offer.parse(link) ?: error("Code QR non reconnu ou hors du réseau local")
-            val c = Handover.Client(offer)
+            val c = Handover.Client(offer, device = device(context))
             val r = Reception(c, parts)
             current = Receiving(c, r)
-            busy.value = true
+            busy.value = if (c.pieces) Running.KEEPS else Running.LOSES
+            r.onWaiting = { if (it) progress.value = Handovers.Progress(appText(R.string.reprise_sans_reponse)) }
             progress.value = Handovers.Progress("Connexion à l'autre appareil…")
             val items = r.again(c::list)
             val total = items.sumOf { it.size }
@@ -153,7 +186,7 @@ object HandoverArrival {
             offer.mode != "sync"
         }.also {
             current = null
-            busy.value = false
+            busy.value = Running.NO
             // PN-25: cut, what came waits for the next passage
             runCatching { if (it.isSuccess) Arrivals.clean(marker(context), parts.folders) else arrivals.leave() }
             kept.value = parts.bytes
@@ -170,6 +203,11 @@ object HandoverArrival {
         private val context: Context, private val engines: Engines, private val c: Handover.Client, private val r: Reception,
         private val arrivals: Arrivals, private val big: MutableMap<String, File>,
     ) {
+        /** One file for each big part, those found in the same backup included. */
+        private var spooled = 0
+
+        private fun spool() = spool(context, spooled++)
+
         fun receive(items: List<Handover.Item>, follow: Follow): Map<String, ByteArray> {
             var small = emptyMap<String, ByteArray>()
             items.forEachIndexed { i, item ->
@@ -182,7 +220,7 @@ object HandoverArrival {
 
                     // PN-15: the big parts of the backup come as files
                     item.name.removePrefix(Handovers.BIG) in Backups.BIG_PARTS -> {
-                        val f = spool(context, big.size)
+                        val f = spool()
                         big[item.name.removePrefix(Handovers.BIG)] = f
                         r.again { c.fetchToFile(item, i, f) }
                         follow.whole(item)
@@ -202,7 +240,7 @@ object HandoverArrival {
                 c.fetch(item, i, bo)
             }
             // an earlier version sends the big parts in it
-            val read = BackupArchive.unzip(bo.toByteArray().inputStream(), Backups.BIG_PARTS::contains) { spool(context, big.size) }
+            val read = BackupArchive.unzip(bo.toByteArray().inputStream(), Backups.BIG_PARTS::contains, ::spool)
             big += read.files
             return read.parts
         }

@@ -20,8 +20,8 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
         val stamp: Long,
         /** All of it is here, and on the storage. */
         val whole: Boolean = false,
-        /** Let go: nothing of it is left. */
-        val gone: Boolean = false,
+        /** Where it is being put, once everything came: the app may end before its downloads know it. */
+        val placed: String? = null,
     ) {
         val file get() = File(path)
     }
@@ -35,11 +35,21 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
         if (list.isFile) {
             runCatching { list.readLines() }.getOrDefault(emptyList()).forEach { line ->
                 // the last line may be cut
-                runCatching { json.decodeFromString<Part>(line) }.getOrNull()?.let { if (it.gone) parts.remove(it.name) else parts[it.name] = it }
+                runCatching { json.decodeFromString<Part>(line) }.getOrNull()?.let { parts[it.name] = it }
             }
         }
         if (now() - list.lastModified() > KEPT_MS) parts.clear()
-        // moved to its place, or its card was taken out
+        // its card was taken out
+        parts.values.removeAll { !it.file.isFile && it.placed?.let(::File)?.isFile != true }
+    }
+
+    /** The app ended while the files took their place: those [listed], not yet used by a download, wait again. */
+    @Synchronized
+    fun takeBack(listed: Set<String>) {
+        parts.values.forEach { p ->
+            val there = p.placed?.takeIf { it in listed && !p.file.exists() }?.let(::File)
+            if (there != null && there.length() == p.size) there.renameTo(p.file)
+        }
         parts.values.removeAll { !it.file.isFile }
     }
 
@@ -58,15 +68,16 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
     /** Nothing of [item] has to come again. */
     fun complete(item: Handover.Item): Boolean = get(item.name)?.let { it.whole && it.size == item.size && it.stamp == item.stamp } ?: false
 
-    /** The next name free in the waiting folders. */
-    @Synchronized fun next(): String = ((parts.values.mapNotNull { it.file.name.toIntOrNull() }.maxOrNull() ?: -1) + 1).toString()
-
     @Synchronized
     fun put(part: Part) {
         parts[part.name] = part
         fresh += part.name
         list.parentFile?.mkdirs()
-        list.appendText(json.encodeToString(part) + "\n")
+        // on the storage before the file it tells of grows
+        java.io.FileOutputStream(list, true).use {
+            it.write((json.encodeToString(part) + "\n").toByteArray())
+            it.fd.sync()
+        }
     }
 
     /** Whether what is at the end of [name]'s file may not be what was received: written by a run of the app that ended. */
