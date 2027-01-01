@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.bittorrent.SpeedBrake.Cause
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -29,8 +30,7 @@ class SpeedTrialTest {
 
     @After fun close() {
         engines.forEach { it.close() }
-        // the test's own temporary folder, that holds no link
-        root.walkBottomUp().forEach { it.delete() }
+        root.deleteTree()
     }
 
     private fun engine(name: String, s: BtSettings = quiet) =
