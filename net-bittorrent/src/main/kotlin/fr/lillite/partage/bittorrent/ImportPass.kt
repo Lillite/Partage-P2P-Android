@@ -18,6 +18,8 @@ internal class ImportPass(
     private val space: ImportSpace?,
     private val origin: String?,
     private val onProgress: (Int) -> Unit,
+    /** RS-99: why the import must wait now (a low battery, by the user's rule), null to go on. */
+    private val pause: ImportPause = ImportPause.NEVER,
 ) {
     private val resume = ImportResume(resumeFile)
 
@@ -75,6 +77,8 @@ internal class ImportPass(
         val n = index.importAll(
             watched, keepDates = keepDates, onProgress = progress, origin = origin,
             skip = (skip - before).coerceAtLeast(0), space = space, stats = stats,
+            // RS-99: waits between two chunks (nothing being written), until the rule lets it go on
+            between = pause::waitWhileBlocked,
         )
         save(before + stats.written)
         before += stats.read
@@ -114,3 +118,34 @@ data class DataSetReport(
     val stoppedForSpace: Boolean = false,
     val resumedAt: Long = 0,
 )
+
+/**
+ * RS-99: the pause of an import, checked at each progress (every 10 000 rows, between two chunks
+ * written): while [blocked] gives a reason (the battery below the user's threshold, not charging),
+ * the import waits, [onPaused] told of it, and looks again every [pollMs]. [onResumed] once it goes on.
+ */
+class ImportPause(
+    private val blocked: () -> String?,
+    private val onPaused: (String) -> Unit = {},
+    private val onResumed: () -> Unit = {},
+    private val pollMs: Long = POLL_MS,
+    private val sleep: (Long) -> Unit = Thread::sleep,
+) {
+    fun waitWhileBlocked() {
+        var waited = false
+        while (true) {
+            val why = runCatching(blocked).getOrNull() ?: break
+            if (!waited) runCatching { onPaused(why) }
+            waited = true
+            sleep(pollMs)
+        }
+        if (waited) runCatching(onResumed)
+    }
+
+    companion object {
+        const val POLL_MS = 30_000L
+
+        /** No rule: never waits. */
+        val NEVER = ImportPause({ null })
+    }
+}

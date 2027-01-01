@@ -1,0 +1,5 @@
+## 2026-12-31
+# Listes de torrents importées : en arrière-plan
+- Un import continue quand on quitte l'appli, avec sa propre notification qui montre où il en est
+- Le temps restant s'affiche dès que l'allure est connue
+- Avec la règle de batterie des réglages, un import se met en pause quand la batterie est faible, puis reprend seul

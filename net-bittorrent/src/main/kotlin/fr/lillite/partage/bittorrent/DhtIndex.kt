@@ -191,12 +191,17 @@ class DhtIndex(
         space: fr.lillite.partage.core.index.ImportSpace? = null,
         /** RS-99: filled with what this import did (its own, never mixed with another import running meanwhile). */
         stats: ImportStats? = null,
+        /**
+         * RS-99: called every 10 000 rows while reading, between two chunks written (no lock held,
+         * no transaction open): an import may wait there. Never once the import is read.
+         */
+        between: () -> Unit = {},
     ): Int {
         // RS-99: a list watched by its space has no torrent count limit (the floor of RS-70 does not hold)
         val room = if (space != null && origin != null) Int.MAX_VALUE else capacity
         val refused = HashSet<String>()
         var v2 = 0
-        val count = ImportCount(skip, space, onProgress, stats)
+        val count = ImportCount(skip, space, onProgress, stats, between)
         val clean = torrents.takeWhile { count.next() }.mapNotNull { t ->
             if (count.passedOver()) {
                 // RS-96: a banned copy read before the cut is still taken out at the end
@@ -257,6 +262,7 @@ class DhtIndex(
         private val space: fr.lillite.partage.core.index.ImportSpace?,
         private val onProgress: (Int) -> Unit,
         private val stats: ImportStats?,
+        private val between: () -> Unit,
     ) {
         var read = 0
             private set
@@ -271,6 +277,7 @@ class DhtIndex(
             if (++read % PROGRESS_EVERY == 0) {
                 stats?.written = written.toLong()
                 runCatching { onProgress(read) }
+                between()
             }
             stopped = space != null && read % SPACE_EVERY == 0 && space.short()
             return !stopped
