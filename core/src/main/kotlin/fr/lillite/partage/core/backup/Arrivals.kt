@@ -10,9 +10,10 @@ import java.io.IOException
  * The files another phone sends (PN-2, PN-12). They wait in a hidden folder beside the downloads
  * until everything arrived, then take their place: one of this phone with the same name stays, the
  * one that arrived gets « (1) ». Nothing of a passage that did not end stays on the phone, even
- * when the app was killed: [marker] keeps what to delete, until [done].
+ * when the app was killed: [marker] keeps what to delete, until [done]. With [kept] (PN-25), what was
+ * received waits for the next passage instead.
  */
-class Arrivals(private val marker: File, private val freeBytes: (File) -> Long = File::getUsableSpace) {
+class Arrivals(private val marker: File, private val kept: KeptParts? = null, private val freeBytes: (File) -> Long = File::getUsableSpace) {
     /** One file received: [waiting] here, wanted at [target] (inside [base]). */
     private class Arrived(val name: String, val waiting: File, val target: File, val base: File)
 
@@ -33,15 +34,36 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
             (same.sumOf { it.value } + MARGIN - free).coerceAtLeast(0)
         }
 
-    /** Where to write the file that will go to [target]; [name] is its name in the offer. */
+    /** Where to write the file that will go to [target]; [name] is its name in the offer. One kept from a cut passage is given back. */
     fun waiting(name: String, target: File, base: File): File {
+        val before = kept?.get(name)
+        if (before != null) {
+            before.file.parentFile?.let { folders[base] = it }
+            return before.file.also { arrived += Arrived(name, it, target, base) }
+        }
         val dir = folders.getOrPut(base) {
-            File(base, FOLDER + java.util.UUID.randomUUID()).also { d ->
+            kept?.all?.firstOrNull { it.base == base.path }?.file?.parentFile ?: File(base, FOLDER + java.util.UUID.randomUUID()).also { d ->
                 note(d)
                 if (!d.mkdirs()) throw IOException(Texts.get("handover.noFolder", d.path))
             }
         }
-        return File(dir, arrived.size.toString()).also { arrived += Arrived(name, it, target, base) }
+        return File(dir, kept?.next() ?: arrived.size.toString()).also { arrived += Arrived(name, it, target, base) }
+    }
+
+    /** [waiting], for an [item] received by pieces: noted in [kept] before its first byte. */
+    fun waiting(item: Handover.Item, target: File, base: File): File {
+        val known = checkNotNull(kept)[item.name] != null
+        val file = waiting(item.name, target, base)
+        if (!known) {
+            file.createNewFile()
+            kept.put(KeptParts.Part(item.name, base.path, file.path, item.size, item.stamp))
+        }
+        return file
+    }
+
+    /** What is left of a cut passage stays for the next one. Without anything received, nothing stays. */
+    fun leave() {
+        if (kept == null || kept.bytes == 0L) clear()
     }
 
     /**
@@ -59,9 +81,15 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
         return placed
     }
 
-    /** Takes back what [settle] did: the files received go, those of this phone have their names again. */
+    /** Takes back what [settle] did: the files received go, or wait again, those of this phone have their names again. */
     fun undo() {
-        placed.values.forEach { it.delete() }
+        val waited = arrived.associate { it.name to it.waiting }
+        placed.forEach { (name, f) ->
+            // a name only taken, its file still waiting: never put over it
+            val back = waited[name]?.takeIf { kept != null && !it.exists() }
+            if (back == null || !f.renameTo(back)) f.delete()
+        }
+        placed.clear()
         // no longer to delete: a file of this phone may take its name back
         done()
         aside.forEach { (here, name) -> here.renameTo(name) }
@@ -116,7 +144,10 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
     }
 
     /** Deletes what still waits. */
-    fun clear() = clean(marker)
+    fun clear() {
+        clean(marker)
+        kept?.forget()
+    }
 
     companion object {
         const val FOLDER = ".passage-"
@@ -129,11 +160,11 @@ class Arrivals(private val marker: File, private val freeBytes: (File) -> Long =
             if (marker.isFile) marker.writeTextAtomically(marker.readLines().filter { File(it).name.startsWith(FOLDER) }.joinToString("") { it + "\n" })
         }
 
-        /** Deletes what a passage left behind, here or before the app was killed. */
-        @Synchronized fun clean(marker: File) {
+        /** Deletes what a passage left behind, here or before the app was killed; not what waits for the next one in [kept]. */
+        @Synchronized fun clean(marker: File, kept: Set<File> = emptySet()) {
             if (!marker.isFile) return
             // what could not be deleted yet, a card taken out: later. The rest is forgotten: another file may take its name
-            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filter { it.parentFile?.exists() != true || !delete(it) }
+            val left = marker.readLines().filter { it.isNotBlank() }.map(::File).filter { it in kept || it.parentFile?.exists() != true || !delete(it) }
             if (left.isEmpty()) marker.delete() else marker.writeTextAtomically(left.joinToString("") { it.absolutePath + "\n" })
         }
 
