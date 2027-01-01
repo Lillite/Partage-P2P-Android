@@ -30,7 +30,10 @@ object SiteProbes {
         "https://cdn.jsdelivr.net/gh/Lillite/Partage-P2P-Android@donnees-sites/sites-publics.json",
     )
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     /** The probes of the file [text], by site; empty when it is not a probe file of a version known here. */
     fun parse(text: String): Map<String, Probe> = runCatching {

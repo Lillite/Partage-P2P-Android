@@ -31,7 +31,8 @@ object SiteLanguages {
             if (byCountry.size > 1) {
                 byCountry.forEach { (country, inCountry) ->
                     // the constructor, not Locale.of: Android before 16 does not have it
-                    @Suppress("DEPRECATION") val where = Locale("", country).getDisplayCountry(locale).ifBlank { country }
+                    @Suppress("DEPRECATION")
+                    val where = Locale("", country).getDisplayCountry(locale).ifBlank { country }
                     out += Group("$lang-${country.lowercase()}", "$name ($where)", inCountry.map { it.id })
                 }
             }
