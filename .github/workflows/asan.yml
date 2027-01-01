@@ -1,0 +1,112 @@
+# Robot AddressSanitizer : libtorrent et nos liaisons JNI (libtorrent4j.so) compilés avec le
+# détecteur d'erreurs mémoire de GCC (lecture ou écriture après libération, débordement de tampon,
+# double libération), puis tous les tests de net-bittorrent lancés dessus, dans la JVM. Une seule
+# faute signalée fait échouer le robot, avec la pile complète (fichiers asan.<pid>).
+# Chaque nuit sur main, à la main (tests choisis possibles), et sur les PR prêtes qui changent le
+# code natif. Jamais dans l'APK : la bibliothèque instrumentée reste dans native/out-address.
+# i2pd et le moteur des tunnels ne sont pas instrumentés (bibliothèques normales du moteur natif).
+name: AddressSanitizer
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Filtres de tests Gradle séparés par des espaces (vide : tous les tests de net-bittorrent)"
+        required: false
+        default: ''
+  pull_request:
+    # Brouillon : robot sauté, comme les autres robots lourds ; il tourne au passage en prête.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'native/build-native.sh'
+      - 'native/versions.properties'
+      - 'native/patches/libtorrent/**'
+      - 'third-party/libtorrent4j/**'
+      - 'net-bittorrent/build.gradle.kts'
+      - '.github/workflows/asan.yml'
+      - '.github/scripts/asan-rapports.sh'
+permissions:
+  contents: read
+concurrency:
+  group: asan-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
+  # Sur une PR, un nouveau commit annule l'exécution périmée ; jamais la passe de la nuit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  asan:
+    name: Tests de net-bittorrent sous AddressSanitizer
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    # Compilation instrumentée ~15 min, moteur normal ~30 min s'il n'est pas en cache, tests plus
+    # lents qu'à l'ordinaire (le détecteur double à peu près le temps du code natif).
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      # Moteur natif normal pour Linux (i2pd, moteur des tunnels), lu dans le cache de
+      # moteur-natif.yml (même clé), jamais écrit d'ici ; recompilé s'il manque.
+      - name: Moteur natif normal (cache)
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/out
+          key: natif-linux-x86_64-${{ hashFiles('native/versions.properties', 'native/build-native.sh', 'native/patches/**', 'native/i2pd/**', 'native/tunnels/**', 'native/bencode/**', 'native/build-tunnels.sh', 'native/tests/**', 'third-party/libtorrent4j/swig/**', 'reproductible/Dockerfile', 'reproductible/tri-dossiers.c', 'reproductible/compiler.sh') }}
+      - name: Moteur natif normal (compilation, cache absent)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: native/build-native.sh linux-x86_64
+      - name: libtorrent4j.so sous AddressSanitizer
+        env:
+          SANITIZER: address
+        run: |
+          native/build-native.sh linux-x86_64
+          # Les tests chargent native/out/linux-x86_64/libtorrent4j.so : la version instrumentée la remplace ici.
+          cp native/out-address/linux-x86_64/libtorrent4j.so native/out/linux-x86_64/libtorrent4j.so
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
+        with:
+          cache-read-only: true
+      - name: Tampons de socket du système
+        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+      - name: i2psnark pour le test d'interopérabilité de la DHT I2P
+        run: net-bittorrent/interop/i2psnark.sh
+      - name: BiglyBT pour le test d'interopérabilité de la DHT Vuze
+        run: net-bittorrent/interop/biglybt-dht.sh
+      - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
+        run: net-bittorrent/interop/qbittorrent-api.sh
+      # libasan d'abord, puis libstdc++ (sinon la première exception C++ de libtorrent arrête la
+      # JVM dans real___cxa_throw), puis libjsig (ajouté par net-bittorrent/build.gradle.kts).
+      # handle_segv=0, handle_sigbus=0 : la JVM et libtorrent (fichiers en mémoire) gèrent ces
+      # signaux eux-mêmes. detect_leaks=0 : la JVM ne libère pas tout à la sortie. log_path : Gradle
+      # peut perdre la sortie d'une JVM arrêtée, les rapports restent dans des fichiers.
+      - name: Tests de net-bittorrent sous AddressSanitizer
+        env:
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=0:allow_user_segv_handler=1:detect_stack_use_after_return=0:malloc_context_size=30:log_path=${{ runner.temp }}/asan/asan
+          TESTS: ${{ inputs.tests }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asan"
+          PARTAGE_ASAN_PRELOAD="$(readlink -f "$(gcc -print-file-name=libasan.so)"):$(readlink -f "$(g++ -print-file-name=libstdc++.so.6)")"
+          export PARTAGE_ASAN_PRELOAD
+          echo "LD_PRELOAD des tests : $PARTAGE_ASAN_PRELOAD:…/libjsig.so"
+          filtres=()
+          for t in $TESTS; do filtres+=(--tests "$t"); done
+          .github/scripts/veille-tests.sh 150 ./gradlew :net-bittorrent:testDebugUnitTest "${filtres[@]}" --continue
+      - name: Rapports d'AddressSanitizer
+        if: always()
+        run: .github/scripts/asan-rapports.sh "$RUNNER_TEMP/asan"
+      - name: Tests en échec (résumé)
+        if: failure()
+        run: python3 .github/scripts/resume-tests.py .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: asan-rapports
+          path: |
+            ${{ runner.temp }}/asan
+            net-bittorrent/build/test-results
+            build/hs_err
+          if-no-files-found: ignore
+          retention-days: 30
