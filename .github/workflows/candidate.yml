@@ -17,7 +17,7 @@ on:
     paths:
       - '.github/workflows/candidate.yml'
       - '.github/scripts/candidate-*'
-      - '.github/scripts/candidate-webrtc/*'
+      - '.github/scripts/candidate-webrtc/**'
 permissions:
   contents: read
 concurrency:
