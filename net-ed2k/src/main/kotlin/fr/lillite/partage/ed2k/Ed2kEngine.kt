@@ -2156,7 +2156,10 @@ class Ed2kEngine(
         val (trd, complete) = pm.resumeData(data)
         val target = uniqueFile(pm.name ?: "$id.bin")
         if (data.canonicalPath != target.canonicalPath) {
-            if (!data.renameTo(target)) { copyProven(data, target); data.delete() }
+            if (!data.renameTo(target)) {
+                copyProven(data, target)
+                data.delete()
+            }
         }
         val atp = AddTransferParams(hash, System.currentTimeMillis(), pm.size, target, false)
         atp.resumeData.setData(trd)

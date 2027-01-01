@@ -38,6 +38,6 @@ class SealTest {
         assertTrue(failed.isFailure)
         assertEquals("ancien", f.readText())
         assertEquals(listOf("film.mkv"), dir.list()!!.toList())
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }
