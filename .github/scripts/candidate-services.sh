@@ -134,12 +134,12 @@ telephone_redemarre() { # VE-24 : selon « Démarrer au démarrage du téléphon
 
 page_sauvegarde() { adb shell am start -n "$pkg/.MainActivity" --ez sauvegarde true < /dev/null >/dev/null; sleep 4; for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done; }
 ecrire() { adb shell input text "$1" < /dev/null; sleep 1; }
-toucher_motif() { # expression, essais : premier élément dont le texte y répond
+toucher_motif() { # expression, essais : premier élément dont le texte ou la description y répond
   local texte
   for _ in $(seq "${2:-8}"); do
     ecran && texte=$(python3 -I -c '
 import re, sys, xml.etree.ElementTree as ET
-print(next((n.get("text") for n in ET.parse(sys.argv[2]).iter("node") if re.search(sys.argv[1], n.get("text") or "")), ""))' "$1" "$sortie/ecran.xml")
+print(next((t for n in ET.parse(sys.argv[2]).iter("node") for t in (n.get("text"), n.get("content-desc")) if t and re.search(sys.argv[1], t)), ""))' "$1" "$sortie/ecran.xml")
     [ -n "${texte:-}" ] && { toucher "$texte" 2; return; }
     sleep 2
   done

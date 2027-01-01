@@ -26,8 +26,12 @@ long_film() { # VE-30 : 25 minutes de lecture, écran éteint, image dans l'imag
   adb shell input keyevent HOME < /dev/null; sleep 2
   adb shell am start -W -n "$pkg/.MainActivity" --es onglet files < /dev/null | grep -E "Status"; sleep 5
   for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done
-  toucher_motif '^film\.mkv' 8 || { echec "Film introuvable dans « Mes fichiers »"; return; }
-  toucher Lire || { echec "Bouton Lire introuvable"; return; }
+  [[ "$(textes)" == *film.mkv* ]] || echec "« Mes fichiers » ne montre pas le film terminé"
+  adb shell am start -W -n "$pkg/.MainActivity" --es onglet torrents < /dev/null | grep -E "Status"; sleep 4
+  toucher_motif '^film\.mkv$' 8 || { echec "Film introuvable dans les torrents"; return; }
+  toucher Fichiers || { echec "Liste des fichiers du torrent introuvable"; return; }
+  toucher_motif 'actions.*film\.mkv' 8 || { echec "Menu du film introuvable"; return; }
+  descendre_et_toucher Lire || { echec "Bouton Lire introuvable"; return; }
   attendre_lecture || { echec "Le film ne démarre pas ($(lecteur))"; return; }
   pid=$(processus); commande pause; avant=$(place); commande play; attendre_lecture || { echec "Pas de reprise après une pause"; return; }
   for m in $(seq 25); do
@@ -52,22 +56,29 @@ long_film() { # VE-30 : 25 minutes de lecture, écran éteint, image dans l'imag
 }
 
 reglage() { adb shell cat "$reglages" < /dev/null | grep -oE "&quot;$1&quot;:(true|false)" | head -1 | cut -d: -f2; }
+poser_tuile() { # seule des nôtres, donc sur la première page du volet : Android n'écoute pas un bouton hors de l'écran
+  local t
+  for t in PauseTile AltRatesTile EmuleTile BittorrentTile ClipboardTile; do adb shell cmd statusbar remove-tile "$pkg/.$t" < /dev/null; done
+  adb shell cmd statusbar collapse < /dev/null; sleep 1
+  adb shell cmd statusbar add-tile "$pkg/.$1" < /dev/null; sleep 2
+  adb shell cmd statusbar expand-settings < /dev/null; sleep 4
+}
 tuiles() { # VE-28 : chaque bouton posé, touché deux fois, et son effet lu dans l'appli
   local tuile cle avant milieu fin
-  for tuile in PauseTile AltRatesTile EmuleTile BittorrentTile ClipboardTile; do adb shell cmd statusbar add-tile "$pkg/.$tuile" < /dev/null; done
-  sleep 3; adb shell cmd statusbar expand-settings < /dev/null; sleep 4
+  adb shell input keyevent HOME < /dev/null
   for cle in AltRatesTile:altRates EmuleTile:ed2k BittorrentTile:bittorrent; do
-    tuile=${cle%:*}; cle=${cle#*:}; avant=$(reglage "$cle")
+    tuile=${cle%:*}; cle=${cle#*:}; avant=$(reglage "$cle"); poser_tuile "$tuile"
     adb shell cmd statusbar click-tile "$pkg/.$tuile" < /dev/null; sleep 12; milieu=$(reglage "$cle")
     adb shell cmd statusbar click-tile "$pkg/.$tuile" < /dev/null; sleep 12; fin=$(reglage "$cle")
     if [ -n "$avant" ] && [ "$avant" != "$milieu" ] && [ "$avant" = "$fin" ]; then echo "ok : bouton $tuile ($avant, $milieu, $fin)"; else echec "Bouton $tuile sans effet ($avant, $milieu, $fin)"; fi
   done
+  poser_tuile PauseTile
   adb shell cmd statusbar click-tile "$pkg/.PauseTile" < /dev/null; sleep 8
   if [[ "$(textes)" == *"P2P en pause"* ]]; then echo "ok : bouton PauseTile, pause"; else echec "Le bouton de pause ne dit pas « P2P en pause »"; fi
   adb shell cmd statusbar click-tile "$pkg/.PauseTile" < /dev/null; sleep 8
   [[ "$(textes)" == *"P2P en pause"* ]] && echec "Le bouton de pause ne reprend pas"
   adb shell cmd statusbar collapse < /dev/null; adb shell input keyevent HOME < /dev/null; sleep 3
-  adb shell cmd statusbar expand-settings < /dev/null; sleep 3
+  poser_tuile ClipboardTile
   adb shell cmd statusbar click-tile "$pkg/.ClipboardTile" < /dev/null; sleep 8
   if adb shell dumpsys activity activities < /dev/null | grep -iE 'ResumedActivity' | grep -q "$pkg/.MainActivity"; then echo "ok : bouton ClipboardTile"; else echec "« Ajouter le lien copié » n'ouvre pas l'appli"; fi
   vivante "boutons des réglages rapides"
