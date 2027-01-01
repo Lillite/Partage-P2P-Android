@@ -386,13 +386,16 @@ class PannesBitTorrentTest {
         fun only(i: Int) = List(3) { if (it == i) FilePriority.NORMAL else FilePriority.SKIP }
         engine!!.addTorrentBytes(missing("telephone"))
         engine!!.addTorrentBytes(missing("rien"), AddOptions(savePath = card.path, filePriorities = only(-1)))
-        val id = add(missing("grand"), AddOptions(savePath = card.path, filePriorities = only(1)))
+        // the order of the files in the torrent is the one of the folder, which differs from a machine to another
+        val large = missing("grand")
+        val files = org.libtorrent4j.TorrentInfo(large).files()
+        val id = add(large, AddOptions(savePath = card.path, filePriorities = only(1)))
         assertTrue(waitFor { told.isNotEmpty() })
-        assertEquals(listOf(TooLarge("b.bin", 300_000, 1_000)), told.toList())
+        assertEquals(listOf(TooLarge(files.fileName(1), 300_000, 1_000)), told.toList())
         // chosen later
         engine!!.setFilePriorities(id, only(2))
         assertTrue(waitFor { told.size == 2 })
-        assertEquals("c.bin", told.last().file)
+        assertEquals(files.fileName(2), told.last().file)
         listening.cancel()
     }
 
