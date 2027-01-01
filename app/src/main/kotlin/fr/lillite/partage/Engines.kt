@@ -572,6 +572,15 @@ class Engines(private val context: Context, val prefs: Prefs) {
         )
     }
 
+    @Volatile private var serverNames: Pair<List<fr.lillite.partage.ed2k.ServerEntry>, Map<String, String>>? = null
+
+    /** RS-147: the name of the eD2k server « host:port » in the server list (made again only when the list changes). */
+    private fun ed2kServerName(id: String): String? {
+        val list = ed2kServers.servers.value
+        val names = serverNames?.takeIf { it.first === list } ?: (list to list.associate { it.id to it.name }).also { serverNames = it }
+        return names.second[id]
+    }
+
     /**
      * RS-139: the names the harvest takes words from: the newest torrents of the DHT index, the Flux
      * of the last day and the works searched (titles only, never a file search of the user).
@@ -3417,7 +3426,7 @@ class Engines(private val context: Context, val prefs: Prefs) {
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable, ::ed2kServerName),
                 // RS-24: the BEP 46 links, followed in BitTorrent or read in the Flux only
                 fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }, ::fluxBtOn),
             )

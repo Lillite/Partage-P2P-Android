@@ -95,8 +95,8 @@ data class FeedItem(
     /** PF-E6: [sourceIds] is empty, without making the set. */
     val noSource: Boolean get() = seen.isEmpty()
 
-    /** PF-E6: some source of [sourceIds] is not in [ids], without making the set. */
-    fun hasSourceOutside(ids: Set<String>): Boolean = seen.any { it.sourceId !in ids }
+    /** PF-E6: some source of [sourceIds] is not in [ids], without making the set; RS-148: a server is in [ids] with its origin. */
+    fun hasSourceOutside(ids: Set<String>): Boolean = seen.any { it.sourceId !in ids && LiveFeedConnector.parentOf(it.sourceId)?.let { p -> p in ids } != true }
 
     /** The first source it came from, for the list. */
     val firstSource: String get() = seen.firstOrNull()?.sourceName.orEmpty()

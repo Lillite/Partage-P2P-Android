@@ -48,6 +48,9 @@ const val NAME_ONLY_MARK = " (nom seulement)"
 /** RS-82: files the live feed keeps (it was 3 000: the DHT alone brings thousands an hour). */
 const val LIVE_FEED_MAX = 20_000
 
+/** RS-147: servers kept for one file of the live feed. */
+const val LIVE_FEED_MAX_VIA = 20
+
 data class FeedItem(val origin: FeedOrigin, val hit: SearchHit, val at: Long)
 
 /** A source that can say what it got lately, without words to search for (Prowlarr's « RSS »). */
@@ -70,6 +73,9 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
     /** RS-79: keys of the items shown by their name alone, the only ones a later copy may complete. */
     private val nameOnly = HashSet<String>()
     private val order = ArrayDeque<FeedItem>()
+
+    /** RS-147: the eD2k servers that gave each file (by key), with when each one first did; [LIVE_FEED_MAX_VIA] a file. */
+    private val via = HashMap<String, LinkedHashMap<String, Long>>()
     private val _items = MutableStateFlow<List<FeedItem>>(emptyList())
     val items: StateFlow<List<FeedItem>> = _items.asStateFlow()
 
@@ -114,6 +120,8 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
         for (hit in hits) {
             if (refused(hit)) continue
             val key = hit.id?.key ?: hit.link
+            // RS-147: a file seen again by another server says so (the Flux adds that server to it)
+            if (noteVia(key, hit.via, at) && key in keys) changed = true
             if (!keys.add(key)) {
                 // RS-79: a file shown by its name alone is completed in place when its file list comes.
                 if (upgrade(key, hit)) changed = true
@@ -134,8 +142,25 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
 
     /** Drops the oldest items past [max], with their keys. */
     private fun trim() {
-        while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k) }
+        while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k); via.remove(k) }
     }
+
+    /** RS-147: [servers] gave the file of [key] at [at]; true when one of them is new for it. */
+    private fun noteVia(key: String, servers: List<String>, at: Long): Boolean {
+        if (servers.isEmpty()) return false
+        val known = via.getOrPut(key) { LinkedHashMap() }
+        var added = false
+        for (s in servers) if (known.size < LIVE_FEED_MAX_VIA && known.putIfAbsent(s, at) == null) added = true
+        return added
+    }
+
+    /** RS-148: files per server, for the files the feed still holds. */
+    fun viaCounts(): Map<String, Int> = synchronized(this) {
+        HashMap<String, Int>().also { by -> via.values.forEach { m -> m.keys.forEach { s -> by.merge(s, 1, Int::plus) } } }
+    }
+
+    /** RS-147: the servers that gave [item]'s file, with when each one first did (empty when none is known). */
+    fun viaOf(item: FeedItem): Map<String, Long> = synchronized(this) { via[item.hit.id?.key ?: item.hit.link]?.let { LinkedHashMap(it) }.orEmpty() }
 
     /** RS-79: replaces a « name only » item of [key] by [hit] when [hit] is complete; keeps its place and origin. */
     private fun upgrade(key: String, hit: SearchHit): Boolean {

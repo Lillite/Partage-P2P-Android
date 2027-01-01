@@ -487,7 +487,8 @@ class Ed2kHarvest(
         tcpAt = clock()
         val fresh = hits.count(seen::add)
         serverYields.answered(server, hits.size, fresh)
-        servers.told(word, hits, fresh = fresh)
+        // RS-147: each file says which server gave it
+        servers.told(word, hits.map { it.copy(via = listOf(server)) }, fresh = fresh)
     }
 
     /**
@@ -539,8 +540,10 @@ class Ed2kHarvest(
             mine.forEach { (id, hits) ->
                 serverYields.answered(id, hits.size, hits.count { h -> seen.add(h).also { new -> if (new) freshBy[h.link] = asked.getValue(id) } })
             }
-            // a word asked of several servers (one word for all) is told once, with all its answers
-            val byWord = mine.groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
+            // a word asked of several servers (one word for all) is told once, with all its answers;
+            // RS-147: a file given by several servers is one file that names them all
+            val byWord = mine.groupBy({ asked.getValue(it.key) }, { (id, hits) -> hits.map { it.copy(via = listOf(id)) } })
+                .mapValues { (_, lists) -> lists.flatten().groupBy { it.link }.values.map { same -> same.first().copy(via = same.flatMap { it.via }.distinct()) } }
             asked.values.toSet().forEach { w -> byWord[w].orEmpty().let { hits -> told(w, hits, count = false, fresh = hits.count { freshBy[it.link] == w }) } }
         }
     }

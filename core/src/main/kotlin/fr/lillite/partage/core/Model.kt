@@ -215,6 +215,8 @@ data class SearchHit(
     val groupKey: String? = null,
     /** RS-26, RS-27: a report of the sources counted on the trackers and the DHT, never the link to download first. */
     val counted: Boolean = false,
+    /** RS-147: the eD2k servers (« host:port ») that gave this file; empty when not known or not from a server. */
+    val via: List<String> = emptyList(),
 )
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }

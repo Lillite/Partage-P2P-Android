@@ -297,7 +297,8 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
  */
 @Composable
 private fun EmptyFlux(vm: MainViewModel, model: FeedModel, showSources: () -> Unit) {
-    val sources by model.sources.collectAsState()
+    val every by model.sources.collectAsState()
+    val sources = remember(every) { every.filter { it.parent == null } }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (sources.isEmpty()) {
@@ -745,7 +746,9 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combine
 
 @Composable
 private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Unit, showList: () -> Unit) {
-    val sources by model.sources.collectAsState()
+    val every by model.sources.collectAsState()
+    // RS-148: the eD2k servers are parts of the eD2k origin, offered in the filters only
+    val sources = remember(every) { every.filter { it.parent == null } }
     val unreadBy by model.unreadBySource.collectAsState()
     val settings by model.settings.collectAsState()
     val stats by model.stats.collectAsState()

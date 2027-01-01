@@ -586,10 +586,14 @@ internal class FeedDb private constructor(
         /** [feedShown]: an item only from [muted] sources is left out, unless sources are asked for. */
         fun shownOnly(f: FeedFilter, muted: Set<String>) {
             if (muted.isEmpty() || f.sources.isNotEmpty()) return
+            // RS-148: the servers of a masked origin are masked with it
+            val parts = muted.filter { it == LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) }.map { "$it${LiveFeedConnector.SERVER_MARK}%" }
             and(
                 "(NOT EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id) OR " +
-                    "EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id AND seen.source NOT IN (${marks(muted.size)})))",
+                    "EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id AND seen.source NOT IN (${marks(muted.size)})" +
+                    parts.joinToString("") { " AND seen.source NOT LIKE ?" } + "))",
                 *muted.toTypedArray(),
+                *parts.toTypedArray(),
             )
         }
     }
