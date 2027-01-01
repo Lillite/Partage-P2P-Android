@@ -1281,6 +1281,13 @@ private fun HarvestSwitches(e: fr.lillite.partage.EmuleSettings, update: ((fr.li
     Switch2(stringResource(R.string.moisson_pages_suivantes), stringResource(R.string.moisson_pages_suivantes_aide), e.harvestServerMore) { v ->
         update { it.copy(harvestServerMore = v) }
     }
+    // RS-168, RS-169
+    Switch2(stringResource(R.string.moisson_langues), stringResource(R.string.moisson_langues_aide), e.harvestLanguageTour) { v ->
+        update { it.copy(harvestLanguageTour = v) }
+    }
+    Switch2(stringResource(R.string.moisson_frein_langue), stringResource(R.string.moisson_frein_langue_aide), e.harvestLanguageBrake) { v ->
+        update { it.copy(harvestLanguageBrake = v) }
+    }
 }
 
 /** RS-149: the servers the harvest asks: all by default, or those ticked in the list. */

@@ -2133,6 +2133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { engines.ed2k.localIndex.stats() }.getOrNull(),
             h.words.best(fr.lillite.partage.ui.INDEX_EMULE_WORDS),
             h.serverYields.rows(),
+            runCatching { engines.ed2k.localIndex.languages() }.getOrNull(),
         )
     }
 

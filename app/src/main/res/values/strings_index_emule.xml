@@ -20,6 +20,11 @@
     <string name="index_emule_page_heure">Il y a %1$d à %2$d h : %3$s (%4$s)</string>
     <string name="index_emule_page_mots">Mots les plus productifs</string>
     <string name="index_emule_page_mots_aucun">Aucun mot de moisson n\'a encore servi.</string>
+    <string name="index_emule_page_langues">Langues des fichiers</string>
+    <string name="index_emule_page_langues_index">Dans l\'index (les %1$s fichiers vus en dernier) :</string>
+    <string name="index_emule_page_langues_jour">Arrivés depuis 24 h (%1$s fichiers lus) :</string>
+    <string name="index_emule_page_langue_aucune">langue non dite</string>
+    <string name="index_emule_page_langues_autres">autres</string>
     <string name="index_emule_page_mot">%1$s : %2$s nouveaux fichiers par recherche</string>
     <string name="index_emule_page_serveurs">Ce que rapporte chaque serveur</string>
     <string name="index_emule_page_serveurs_aucun">Aucun serveur n\'a encore répondu à la moisson depuis le lancement.</string>

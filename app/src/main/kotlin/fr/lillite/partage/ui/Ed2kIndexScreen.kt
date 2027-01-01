@@ -70,6 +70,7 @@ fun Ed2kIndexScreen(vm: MainViewModel, close: () -> Unit) {
                     // a list of several hundred servers: only the rows on screen are drawn
                     LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         item { IndexFigures(v) }
+                        v.languages?.let { l -> item { IndexLanguages(l) } }
                         item { Section(appText(R.string.index_emule_page_serveurs)) }
                         if (v.servers.isEmpty()) item { Text(appText(R.string.index_emule_page_serveurs_aucun), style = MaterialTheme.typography.bodySmall) }
                         items(v.servers, key = { it.server }) { r -> ServerLine(r, names[r.server]) }
@@ -105,6 +106,28 @@ private fun IndexFigures(v: Ed2kIndexView) {
     Section(appText(R.string.index_emule_page_mots))
     if (v.words.isEmpty()) Text(appText(R.string.index_emule_page_mots_aucun), style = MaterialTheme.typography.bodySmall)
     v.words.forEach { (w, y) -> Text(appText(R.string.index_emule_page_mot, w, "%.1f".format(y)), style = MaterialTheme.typography.bodySmall) }
+}
+
+/** RS-170: the part of each language in the index (the files first seen last) and in the last day. */
+@Composable
+private fun IndexLanguages(l: fr.lillite.partage.ed2k.Ed2kLanguages) {
+    Section(appText(R.string.index_emule_page_langues))
+    Text(appText(R.string.index_emule_page_langues_index, num(l.indexRead)), style = MaterialTheme.typography.bodyMedium)
+    Text(languageLine(l.index, l.indexRead, appText(R.string.index_emule_page_langue_aucune), appText(R.string.index_emule_page_langues_autres)), style = MaterialTheme.typography.bodySmall)
+    Text(appText(R.string.index_emule_page_langues_jour, num(l.dayRead)), style = MaterialTheme.typography.bodyMedium)
+    Text(languageLine(l.day, l.dayRead, appText(R.string.index_emule_page_langue_aucune), appText(R.string.index_emule_page_langues_autres)), style = MaterialTheme.typography.bodySmall)
+}
+
+/** « français 41 % · anglais 30 % · … · autres 3 % » ; the language named in the phone's language. */
+internal fun languageLine(counts: List<Pair<String, Int>>, total: Int, none: String, others: String): String {
+    if (total <= 0) return "—"
+    val pct = { n: Int -> "${n * PERCENT / total} %" }
+    val shown = counts.take(INDEX_EMULE_LANGUAGES).map { (code, n) ->
+        val name = if (code.isEmpty()) none else java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault()).ifBlank { code }
+        "$name ${pct(n)}"
+    }
+    val rest = counts.drop(INDEX_EMULE_LANGUAGES).sumOf { it.second }
+    return (if (rest > 0) shown + "$others ${pct(rest)}" else shown).joinToString(" · ")
 }
 
 /** « Kad 12 · serveurs 3 · publiés 0 · tes recherches 1 ». */

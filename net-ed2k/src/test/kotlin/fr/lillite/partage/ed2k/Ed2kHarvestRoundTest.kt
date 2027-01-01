@@ -80,7 +80,8 @@ class Ed2kHarvestRoundTest {
     }
 
     @Test fun rs139ProductiveWordsComeFirstAndWordsThatBringNothingRest() {
-        val w = HarvestWords({ listOf("aaa", "bbb", "ccc") }, 2026)
+        // RS-168 off: the order of RS-139 alone (the language words come between, see Ed2kHarvestLanguagesTest)
+        val w = HarvestWords({ listOf("aaa", "bbb", "ccc") }, 2026).apply { languageTour = false }
         assertEquals(listOf("aaa", "bbb", "ccc"), w.turn().take(3))
         w.told("bbb", 10)
         w.told("ccc", 0)
@@ -101,6 +102,7 @@ class Ed2kHarvestRoundTest {
     @Test fun rs139OffKeepsTheListOfRs74InItsOrder() {
         val w = HarvestWords({ listOf("the", "aaa") }, 2026)
         w.varied = false
+        w.languageTour = false
         w.names = { listOf("matrix reloaded") }
         w.told("aaa", 0)
         w.told("aaa", 0)

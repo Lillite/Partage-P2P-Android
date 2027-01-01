@@ -345,6 +345,13 @@ data class EmuleSettings(
      * more files (6 063 against 6 050), under the 10 % the cahier asks.
      */
     val harvestServerMore: Boolean = false,
+    /**
+     * RS-168: one harvest word in three from the language table (33 languages, each in turn), at the same
+     * pace. On until the lot20 bench decides (RS-171).
+     */
+    val harvestLanguageTour: Boolean = true,
+    /** RS-169: the frequent words of a language over 40 % of the user's answers weigh less. On until the lot20 bench decides (RS-171). */
+    val harvestLanguageBrake: Boolean = true,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
     val harvestServers: List<String> = emptyList(),
     /** Default nodes.dat addresses already offered to this install (see [withSources]). */
