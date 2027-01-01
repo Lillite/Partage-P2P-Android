@@ -52,9 +52,22 @@ detail() { # mémoire Java et native, en Ko, le ramasse-miettes passé (SIGUSR1)
   adb shell "kill -10 $(processus)" < /dev/null; sleep 5
   adb shell dumpsys meminfo "$(processus)" < /dev/null | tr -d '\r' | awk '/Java Heap:/{j=$3} /Native Heap:/{n=$3} /TOTAL PSS:/{t=$3} /^ *TOTAL:/{if(!t)t=$2} END{print "Java " j+0 ", natif " n+0 ", total " t+0}'
 }
-tas() { # nom : les objets Java gardés, pour savoir ce qu'un arrêt laisse derrière lui
-  adb shell "am dumpheap $(processus) /data/local/tmp/$1.hprof" < /dev/null; sleep 20
-  adb pull "/data/local/tmp/$1.hprof" "$sortie/$1.hprof" < /dev/null >/dev/null; adb shell rm -f "/data/local/tmp/$1.hprof" < /dev/null
+
+profil_natif() { # mémoire native demandée et pas encore rendue, par bibliothèque (heapprofd)
+  adb shell "cat > /data/local/tmp/profil.txt; perfetto --background --txt -c - -o /data/misc/perfetto-traces/natif < /data/local/tmp/profil.txt" <<P
+buffers { size_kb: 131072 }
+data_sources { config { name: "android.heapprofd" heapprofd_config {
+  sampling_interval_bytes: 16384 process_cmdline: "$pkg" shmem_size_bytes: 33554432 block_client: true } } }
+data_sources { config { name: "android.packages_list" } }
+duration_ms: 3600000
+data_source_stop_timeout_ms: 60000
+P
+}
+fin_du_profil() { # les réseaux d'abord arrêtés : ce qui reste est ce qu'un arrêt ne rend pas
+  adb shell am startservice -n "$pkg/.TransferService" -a arreter < /dev/null >/dev/null; sleep 45
+  echo "Réseaux arrêtés : $(detail)"
+  adb shell 'kill -TERM $(pidof perfetto)' < /dev/null; sleep 40
+  adb pull /data/misc/perfetto-traces/natif "$sortie/natif.pftrace" < /dev/null | tail -1
 }
 
 telecommande() { # VE-18
@@ -86,14 +99,14 @@ vingt_arrets() { # VE-17 : tout arrêter, tout relancer, 20 fois
     attendre_etat service-b.bin '^(downloading|forcedDL|stalledDL|checking|queuedDL)' 60 || { echec "Relance $i : transfert absent ou arrêté ($(etat service-b.bin))"; return 1; }
     sleep 10
     echo "relance $i : $(ecoutes) ports, $(detail), $(etat service-b.bin)"
-    [ "$i" = 3 ] && { avant=$(memoire); [ "$VOIE" = arrets ] && tas apres-3; }
+    [ "$i" = 3 ] && { avant=$(memoire); [ "$VOIE" = arrets ] && profil_natif; }
   done
   sleep 30; detail; apres=$(memoire)
-  [ "$VOIE" = arrets ] && tas apres-20
   echo "Mémoire : $avant Ko après 3 relances, $apres Ko après 20"
   [ "$apres" -gt $((avant * 13 / 10 + 20000)) ] && echec "La mémoire ne revient pas après 20 arrêts"
   [ "$(processus)" = "$debut" ] || echec "L'appli s'est arrêtée pendant les 20 relances"
   vivante "20 arrêts et relances de tous les réseaux"
+  [ "$VOIE" = arrets ] && fin_du_profil
 }
 
 redemarrer() {
