@@ -24,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,10 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.importer.ClientCatalog
 import fr.lillite.partage.bittorrent.importer.DiskImportFolder
 import fr.lillite.partage.bittorrent.importer.ImportClient
 import fr.lillite.partage.bittorrent.importer.ImportFolder
 import fr.lillite.partage.bittorrent.importer.ImportScan
+import fr.lillite.partage.bittorrent.importer.LibtorrentResumeImport
 import fr.lillite.partage.bittorrent.importer.PathMapping
 import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.bittorrent.importer.TransmissionImport
@@ -91,6 +94,22 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
         private set
     var error by mutableStateOf<String?>(null)
 
+    /** RS-113: the files the catalogue would read in the folder chosen (.torrent, resume data). */
+    var catalogFiles by mutableStateOf(0)
+        private set
+
+    /** RS-113: the list the folder becomes, by what it holds (the client chosen when nothing tells). */
+    var catalogOrigin by mutableStateOf(ClientCatalog.QBITTORRENT)
+        private set
+
+    /** RS-113: the folder's torrents into the catalogue (the index), under the client's name; nothing downloaded. */
+    fun catalog(vm: MainViewModel) {
+        val source = zip ?: folderPath?.let { DiskImportFolder(File(it)) } ?: return
+        // the same folder chosen again after a cut resumes at its file
+        val key = fr.lillite.partage.core.index.ImportResume.keyOf("$catalogOrigin|${folderPath ?: "zip"}", catalogFiles.toLong(), 0L)
+        vm.catalogClientFolder(source, catalogOrigin, key)
+    }
+
     fun choose(c: ImportClient) {
         if (c == client) return
         client = c
@@ -133,6 +152,7 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
         val g = ++generation
         scan = null
         report = null
+        catalogFiles = 0
         targets.clear()
         val source = zip ?: folderPath?.let { DiskImportFolder(File(it)) }
         if (source == null) {
@@ -142,19 +162,27 @@ internal class BtImportModel : androidx.lifecycle.ViewModel() {
         val c = client
         reading = true
         viewModelScope.launch {
+            var counted = 0
+            var origin = ClientCatalog.nameOf(c)
             val (read, shown) = withContext(Dispatchers.IO) {
                 val r = runCatching {
                     when (c) {
                         ImportClient.QBITTORRENT -> QbtBackup.scan(source)
                         ImportClient.TRANSMISSION -> TransmissionImport.scan(source)
                         ImportClient.UTORRENT -> UTorrentImport.scan(source)
+                        ImportClient.LIBTORRENT -> LibtorrentResumeImport.scan(source)
                     }
                 }.getOrElse { ImportScan(emptyList(), listOf(fr.lillite.partage.bittorrent.importer.ImportProblem("", it.message ?: it.javaClass.simpleName))) }
+                // RS-113: what the catalogue would read there (names only: nothing is read yet)
+                counted = runCatching { ClientCatalog.files(source).count() }.getOrDefault(0)
+                origin = runCatching { ClientCatalog.originOf(source, c) }.getOrDefault(origin)
                 r to r.torrents.associate { t -> t.origin to t.name.ifBlank { runCatching { TorrentFiles.inspect(t.torrentBytes).name }.getOrDefault(t.origin) } }
             }
             // a later choice already started its own reading
             if (g == generation) {
                 names = shown
+                catalogFiles = counted
+                catalogOrigin = origin
                 scan = read
                 reading = false
             }
@@ -260,6 +288,7 @@ fun BtImportScreen(vm: MainViewModel) {
                     Text(stringResource(R.string.lf_importer_tout) + " (" + s.torrents.size + ")")
                 }
             }
+            CatalogChoice(vm, m)
         }
         m.report?.let { ReportCard(it) }
         m.error?.let { Text(stringResource(R.string.lf_erreur, it), color = MaterialTheme.colorScheme.error) }
@@ -369,10 +398,24 @@ private fun clientName(c: ImportClient) = when (c) {
     ImportClient.QBITTORRENT -> R.string.lf_client_qbt
     ImportClient.TRANSMISSION -> R.string.lf_client_transmission
     ImportClient.UTORRENT -> R.string.lf_client_utorrent
+    ImportClient.LIBTORRENT -> R.string.lf_client_libtorrent
 }
 
 private fun clientHint(c: ImportClient) = when (c) {
     ImportClient.QBITTORRENT -> R.string.lf_ou_qbt
     ImportClient.TRANSMISSION -> R.string.lf_ou_transmission
     ImportClient.UTORRENT -> R.string.lf_ou_utorrent
+    ImportClient.LIBTORRENT -> R.string.lf_ou_libtorrent
+}
+
+/** RS-113: the torrents of the folder into the catalogue, as a list of their own, without downloading them. */
+@Composable
+private fun CatalogChoice(vm: MainViewModel, m: BtImportModel) {
+    if (m.catalogFiles == 0) return
+    val running by vm.indexImport.collectAsState()
+    Text(stringResource(R.string.lf_catalogue_aide, m.catalogOrigin), style = MaterialTheme.typography.bodySmall)
+    OutlinedButton({ m.catalog(vm) }, Modifier.testTag("import-catalogue"), enabled = running == null) {
+        Text(pluralStringResource(R.plurals.lf_catalogue_ajouter, m.catalogFiles, m.catalogFiles))
+    }
+    running?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
 }

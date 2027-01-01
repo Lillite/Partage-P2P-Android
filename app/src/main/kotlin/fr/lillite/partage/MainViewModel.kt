@@ -2082,6 +2082,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }
     }
 
+    /**
+     * RS-113: the torrents another client keeps in [folder] into the catalogue, as the list [origin]
+     * (« qBittorrent », « Transmission »…): shown on the « Listes importées » screen, removed in one go.
+     */
+    fun catalogClientFolder(folder: fr.lillite.partage.bittorrent.importer.ImportFolder, origin: String, resumeKey: String?) =
+        runIndexImport(done = ::importDone, inForeground = true) { progress ->
+            toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace(), resumeKey, importPause(null)) }
+        }
+
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
     fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->

@@ -1,0 +1,4 @@
+## 2026-12-31
+# The catalogue of your other clients
+- In BitTorrent, Tools, “Import and export the list”, the folder of qBittorrent, Transmission, µTorrent or Deluge can now go to the search catalogue, without downloading anything, as a list named after the client.
+- Deluge and libtorrent resume files can also be taken over into the downloads, with the pieces already received.

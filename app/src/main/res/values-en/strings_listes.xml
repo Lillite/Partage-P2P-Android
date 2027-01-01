@@ -108,4 +108,12 @@
     <string name="enrich_jamais">Never</string>
     <string name="enrich_par_jour">%1$s a day</string>
     <string name="enrich_etat">Today: %1$s asked out of %2$s, %3$s waiting. Since the start: %4$s metadata asked, %5$s torrents with sources found.</string>
+    <!-- RS-113: catalogue from another client's folder, and Deluge or libtorrent -->
+    <string name="lf_client_libtorrent">Deluge or libtorrent</string>
+    <string name="lf_ou_libtorrent" formatted="false">Deluge\'s “state” folder, holding “torrents.fastresume” and the .torrent files: on Linux ~/.config/deluge/state, on Windows %APPDATA%\\deluge\\state. A folder of “.resume” files from another libtorrent client works too. The pieces received, the folder and the state are taken over; not Deluge\'s labels nor its queue order.</string>
+    <string name="lf_catalogue_aide">Or only add these torrents to the search catalogue, as the imported list “%1$s”: nothing is downloaded, and private torrents stay out. Chosen again after a stop, the same folder resumes where it stopped.</string>
+    <plurals name="lf_catalogue_ajouter">
+        <item quantity="one">Add to the catalogue (up to %1$d file)</item>
+        <item quantity="other">Add to the catalogue (up to %1$d files)</item>
+    </plurals>
 </resources>
