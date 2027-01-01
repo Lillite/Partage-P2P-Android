@@ -19,16 +19,26 @@ internal class SeenComplete(private val now: () -> Long = System::currentTimeMil
         return everyPart(t - ANSWER_MS).also { looks[id] = Look(t, it) }
     }
 
-    /** The date to save for a file whole at this moment, or null while the one saved ([last]) is recent enough. */
-    fun toSave(last: Long): Long? = now().takeIf { it - last !in 0 until SAVE_MS }
+    private val saved = ConcurrentHashMap<String, Long>()
 
-    fun keep(ids: Set<String>) { looks.keys.retainAll(ids) }
+    /** True when the date of [id] is to be written now: once an hour, every other change stays in memory. */
+    fun toSave(id: String): Boolean {
+        val t = now()
+        if (saved[id]?.let { t - it in 0 until SAVE_MS } == true) return false
+        saved[id] = t
+        return true
+    }
+
+    fun keep(ids: Set<String>) {
+        looks.keys.retainAll(ids)
+        saved.keys.retainAll(ids)
+    }
 
     private companion object {
         const val EVERY_MS = 60_000L
 
         /** eMule asks a source again every 29 minutes: an hour leaves room for one answer missed. */
         const val ANSWER_MS = 3_600_000L
-        const val SAVE_MS = 10 * 60_000L
+        const val SAVE_MS = 3_600_000L
     }
 }

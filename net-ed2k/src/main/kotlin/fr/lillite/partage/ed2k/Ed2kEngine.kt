@@ -2173,9 +2173,7 @@ class Ed2kEngine(
         val whole = seenComplete.now(id) { since -> h.with { t -> t.everyPartSeen(since) } ?: false }
         if (whole) synchronized(metaLock) {
             val m = metas[id] ?: return@synchronized
-            seenComplete.toSave(m.lastSeenComplete)?.let { date ->
-                metas[id] = m.copy(lastSeenComplete = date).also(::saveMeta)
-            }
+            metas[id] = m.copy(lastSeenComplete = System.currentTimeMillis()).also { if (seenComplete.toSave(id)) saveMeta(it) }
         }
         return whole
     }

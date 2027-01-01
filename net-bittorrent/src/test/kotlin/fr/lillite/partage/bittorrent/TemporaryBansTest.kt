@@ -21,6 +21,16 @@ class TemporaryBansTest {
         assertFalse("déjà banni : le filtre n'a pas à être refait", bans.add("9.9.9.9", "prend sans donner"))
     }
 
+    @Test fun aLiftedBanDoesNotComeBackBeforeItsEnd() {
+        bans.add("9.9.9.9", "a")
+        bans.lift("9.9.9.9")
+        t += 3 * 3_600_000
+        assertFalse(bans.add("9.9.9.9", "a"))
+        assertTrue(bans.list().isEmpty())
+        t += 1
+        assertTrue(bans.add("9.9.9.9", "a"))
+    }
+
     @Test fun aBanEndsByItselfOrWhenLifted() {
         bans.add("9.9.9.9", "a")
         bans.add("8.8.8.8", "b")

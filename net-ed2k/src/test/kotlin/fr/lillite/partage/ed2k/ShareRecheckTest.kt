@@ -118,11 +118,14 @@ class ShareRecheckTest {
     }
 
     @Test fun theOldestIsCheckedOnTheChargerOnceItsDateHasCome() {
-        val film = file("film.mkv")
         var days = 0
-        val s = shared(film, days = { days })
+        val src = Counted(file("a.bin", 5000))
+        val s = SharedFiles(File(root, "data"), { listOf(src) }, now = { clock }, recheckDays = { days }).also {
+            open = it
+            it.start()
+        }
         waitFor("haché") { s.files.value.size == 1 }
-        spoil(film)
+
         fun look() {
             s.recheck(emptyList())
             Thread.sleep(400)
@@ -130,14 +133,69 @@ class ShareRecheckTest {
         days = 30
         clock += 29 * ShareRecheck.DAY
         look()
-        assertEquals("trop tôt", 1, s.files.value.size)
+        assertEquals("trop tôt", 1, src.reads.get())
         days = 0
         clock += ShareRecheck.DAY
         look()
-        assertEquals("pas sur chargeur", 1, s.files.value.size)
+        assertEquals("pas sur chargeur", 1, src.reads.get())
         days = 30
         look()
-        waitFor("retiré") { s.files.value.isEmpty() && s.damaged.value.size == 1 }
+        waitFor("relu") { src.reads.get() == 2 && s.files.value.single().known.checked == clock }
+    }
+
+    /** [file] as a source that counts its readings; the reading number [badRead] gives other bytes. */
+    private inner class Counted(file: File, val badRead: Int = 0) : ShareSource by FileShareSource(file) {
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        private val good = file
+        private val other = File(root, "autre").apply { writeBytes(ByteArray(file.length().toInt()) { 9 }) }
+        override fun open() = FileShareSource(if (reads.incrementAndGet() == badRead) other else good).open()
+    }
+
+    private fun sharing(src: ShareSource, allowed: () -> Boolean = { true }, more: () -> List<ShareSource> = { emptyList() }) =
+        SharedFiles(File(root, "data"), { listOf(src) + more() }, hashAllowed = allowed, now = { clock }).also {
+            open = it
+            it.start()
+        }
+
+    @Test fun oneBadReadingIsNotABadFile() {
+        val src = Counted(file("a.bin", 5000), badRead = 2)
+        val s = sharing(src)
+        waitFor("haché") { s.files.value.size == 1 }
+        clock += 100
+        s.recheck(listOf(src.path))
+        waitFor("relu deux fois") { src.reads.get() == 3 && s.files.value.single().known.checked == clock }
+        assertTrue(s.damaged.value.isEmpty())
+    }
+
+    @Test fun aCheckAskedForDoesNotWaitForTheCharger() {
+        var charging = true
+        val src = Counted(file("a.bin", 5000))
+        val fresh = FileShareSource(file("nouveau.bin", 6000))
+        var more = emptyList<ShareSource>()
+        val s = sharing(src, { charging }) { more }
+        waitFor("haché") { s.files.value.size == 1 && s.hashing.value == null }
+        charging = false
+        more = listOf(fresh)
+        s.rescan()
+        waitFor("le nouveau attend") { s.hashing.value?.paused == true }
+        clock += 100
+        s.recheck(listOf(src.path))
+        waitFor("vérifié") { s.files.value.single().known.checked == clock }
+        assertEquals("le nouveau attend toujours le chargeur", 1, s.files.value.size)
+    }
+
+    @Test fun theChecksAskedForCanBeStopped() {
+        val src = Counted(file("gros.bin", 40 * part))
+        val s = sharing(src)
+        waitFor("haché") { s.files.value.size == 1 && s.hashing.value == null }
+        val before = s.files.value.single().known.checked
+        clock += 100
+        s.recheck(listOf(src.path))
+        waitFor("en cours") { s.hashing.value?.stoppable == true }
+        s.stopRecheck()
+        waitFor("arrêté") { s.hashing.value == null }
+        assertEquals(before, s.files.value.single().known.checked)
+        assertTrue(s.damaged.value.isEmpty())
     }
 
     @Test fun filesSharedBeforeAreSpreadOverTheDaysToCome() {

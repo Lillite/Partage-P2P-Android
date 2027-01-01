@@ -824,16 +824,17 @@ class Ed2kUploads(
     /** ED-96: the address several clients may share, null when it stands for no one in particular. */
     @Volatile internal var addressOf: (Int) -> Int? = { ip -> ip.takeIf(AddressShare::counts) }
 
-    /** ED-96: clients other than [user] that wait or receive at the address [ip]. */
+    /** ED-96: clients other than [user], friends with a slot of their own aside, that wait or receive at the address [ip]. */
     private fun othersAt(ip: Int, user: String): Int {
         val a = addressOf(ip) ?: return 0
-        return queue.values.count { it.ip == a && it.user != user } + slots.values.count { it.ip == a && it.user != user }
+        return queue.values.count { it.ip == a && it.user != user && !friendSlot(it.user) } +
+            slots.values.count { it.ip == a && it.user != user && !friendSlot(it.user) }
     }
 
     /** ED-96: the clients at this address already hold their share of the slots. */
     private fun addressServed(w: Waiting): Boolean {
-        val held = slots.values.count { it.ip == w.ip }
-        return held > 0 && AddressShare.served(held, wantedSlots()) && addressOf(w.ip) != null
+        val held = slots.values.count { it.ip == w.ip && !friendSlot(it.user) }
+        return held > 0 && !friendSlot(w.user) && AddressShare.served(held, wantedSlots()) && addressOf(w.ip) != null
     }
 
     /** Fair Play: this file already holds half the slots (and more than one). */

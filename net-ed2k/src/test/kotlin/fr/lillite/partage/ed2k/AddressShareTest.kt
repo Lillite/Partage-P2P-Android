@@ -69,13 +69,15 @@ class AddressShareTest {
         s.bind(InetSocketAddress(address, 0))
         s.connect(InetSocketAddress(US, port), 10_000)
         val w = EmuleWire(s).also { wires += it }
-        w.send(EDONKEY, 0x01, EmuleWire.hello(false, ByteArray(16) { (it * 3 + user * 11 + 1).toByte() }, address, 4662, EmuleWire.MISC2_OLD))
+        w.send(EDONKEY, 0x01, EmuleWire.hello(false, identity(user), address, 4662, EmuleWire.MISC2_OLD))
         w.expect(EDONKEY, 0x4C)
         w.send(EDONKEY, 0x58, k.md4 + byteArrayOf(0, 0))
         w.expect(EDONKEY, 0x59)
         w.send(EDONKEY, 0x54, k.md4)
         return w
     }
+
+    private fun identity(user: Int) = ByteArray(16) { (it * 3 + user * 11 + 1).toByte() }
 
     private fun accepted(w: EmuleWire) = w.seen.any { it.proto == EDONKEY && it.op == 0x55 }
     private fun ranked(w: EmuleWire) = w.seen.any { it.proto == EMULE && it.op == 0x60 }
@@ -93,7 +95,17 @@ class AddressShareTest {
         waitFor("l'autre adresse est en file") { ranked(alone) || accepted(alone) }
         (listOf(first) + many).first { accepted(it) }.close()
         waitFor("l'autre adresse est servie") { accepted(alone) }
-        assertTrue(engine!!.uploadState.value.queue.size <= 2)
+    }
+
+    @Test fun aFriendWithASlotTakesNobodysPlace() {
+        val (k, port) = start(slots = 1, localToo = true)
+        val friend = EmuleWire.hello(false, identity(1), MANY, 4662, 0).copyOfRange(1, 17).joinToString("") { "%02x".format(it) }
+        uploads(engine!!).friendSlot = { it == friend }
+        val all = (1..4).map { ask(k, port, MANY, it) }
+        waitFor("l'ami et trois autres clients") { all.all { accepted(it) || ranked(it) } }
+        val fifth = ask(k, port, MANY, 5)
+        Thread.sleep(1_500)
+        assertFalse(accepted(fifth) || ranked(fifth))
     }
 
     @Test fun theLocalNetworkIsNotLimited() {

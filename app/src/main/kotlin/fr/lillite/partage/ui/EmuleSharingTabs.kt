@@ -116,6 +116,7 @@ fun EmuleSharedTab(vm: MainViewModel) {
                         appText(R.string.em_emulesharingtabs_text, Format.size(h.done), Format.size(h.size)) + if (h.waiting > 0) appText(R.string.em_emulesharingtabs_fichier_attente, h.waiting) else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (h.stoppable) TextButton({ vm.stopRecheckShared() }) { Text(appText(R.string.em_partages_arreter)) }
                 }
             }
         }
@@ -273,6 +274,7 @@ private fun autoLabel(f: SharedEntry) = when {
 @Composable
 private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
     val ctx = LocalContext.current
+    @Suppress("UNUSED_VARIABLE") val tick = ticker(2_000) // a check may end while this is open
     val k = f.known
     var priority by remember { mutableStateOf(k.priority) }
     var rating by remember { mutableStateOf(k.rating) }

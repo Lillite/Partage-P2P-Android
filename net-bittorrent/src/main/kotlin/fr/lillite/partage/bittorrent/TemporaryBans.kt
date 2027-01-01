@@ -9,15 +9,30 @@ data class TemporaryBan(val address: String, val reason: String, val until: Long
 internal class TemporaryBans(private val now: () -> Long = System::currentTimeMillis) {
     private val bans = ConcurrentHashMap<String, TemporaryBan>()
 
+    /** Addresses the user let back in, until their ban would have ended: the same rule does not ban them again at once. */
+    private val lifted = ConcurrentHashMap<String, Long>()
+
     val addresses: Set<String> get() = bans.keys
 
-    /** True when [address] was not banned yet; a ban already there starts over. */
-    fun add(address: String, reason: String): Boolean = bans.put(address, TemporaryBan(address, reason, now() + DURATION_MS)) == null
+    /** True when [address] is banned by this call; a ban already there starts over, one lifted by the user does not come back. */
+    fun add(address: String, reason: String): Boolean {
+        val t = now()
+        if ((lifted[address] ?: 0L) >= t) return false
+        return bans.put(address, TemporaryBan(address, reason, t + DURATION_MS)) == null
+    }
 
-    fun lift(address: String): Boolean = bans.remove(address) != null
+    fun lift(address: String): Boolean {
+        val ban = bans.remove(address) ?: return false
+        lifted[address] = ban.until
+        return true
+    }
 
     /** Forgets the bans that ended; true when there were some. */
-    fun dropEnded(): Boolean = now().let { t -> bans.entries.removeIf { it.value.until < t } }
+    fun dropEnded(): Boolean {
+        val t = now()
+        lifted.values.removeIf { it < t }
+        return bans.entries.removeIf { it.value.until < t }
+    }
 
     /** The bans in force, the last to end first. */
     fun list(): List<TemporaryBan> = now().let { t -> bans.values.filter { it.until >= t }.sortedByDescending { it.until } }

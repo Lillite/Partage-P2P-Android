@@ -4,7 +4,6 @@ import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -99,13 +98,17 @@ class SeenCompleteTest {
         assertTrue("fichier retiré puis remis : regardé de nouveau", s.now("a", look))
     }
 
-    @Test fun theDateIsWrittenEveryTenMinutes() {
-        val t = 10_000_000_000L
+    @Test fun theDateIsWrittenOnceAnHour() {
+        var t = 10_000_000_000L
         val s = SeenComplete { t }
-        assertEquals(t, s.toSave(0))
-        assertNull(s.toSave(t - 599_999))
-        assertEquals(t, s.toSave(t - 600_000))
-        assertEquals("horloge reculée", t, s.toSave(t + 5_000))
+        assertTrue(s.toSave("a"))
+        t += 3_599_999
+        assertFalse(s.toSave("a"))
+        assertTrue("chaque fichier à part", s.toSave("b"))
+        t += 1
+        assertTrue(s.toSave("a"))
+        t -= 5_000
+        assertTrue("horloge reculée", s.toSave("a"))
     }
 
     private companion object {

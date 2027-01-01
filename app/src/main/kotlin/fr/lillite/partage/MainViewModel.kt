@@ -141,6 +141,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = appText(R.string.zf_mvm_verification_lancee)
     }
 
+    fun stopRecheckShared() = engines.ed2k.shared.stopRecheck()
+
     fun shareDamagedAsNew(path: String) = background { engines.ed2k.shared.shareAsNew(path) }
 
     fun rescanShared() {

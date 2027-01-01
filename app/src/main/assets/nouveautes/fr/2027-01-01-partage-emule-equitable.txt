@@ -1,6 +1,6 @@
 ## 2027-01-01
 # eMule : partage plus juste et fichiers vérifiés
 - Une seule adresse Internet ne peut plus remplir votre file d'envoi : trois clients au plus, et la moitié des envois tant que d'autres attendent
-- Chaque téléchargement dit si le fichier est complet chez vos sources, ou quand il l'a été pour la dernière fois
+- Chaque téléchargement dit si le fichier est complet avec vos sources, ou quand il l'a été pour la dernière fois
 - Vos fichiers partagés sont relus tous les 30 jours, sur chargeur ; un fichier abîmé est retiré du partage, jamais supprimé
 - BitTorrent : la liste des pairs bannis pour un moment montre la raison et l'heure de fin, et permet de les débannir

@@ -722,12 +722,13 @@
     <string name="em_citation">« %1$s »</string>
     <string name="em_vu">vu %1$s</string>
     <string name="em_complet_titre">Fichier complet</string>
-    <string name="em_complet_maintenant">complet chez vos sources en ce moment</string>
+    <string name="em_complet_maintenant">complet avec vos sources en ce moment</string>
     <string name="em_complet_vu">vu complet %1$s</string>
     <string name="em_complet_jamais">jamais vu complet</string>
     <string name="em_partages_verification">Vérification de %1$s</string>
     <string name="em_partages_tout_verifier">Tout vérifier</string>
     <string name="em_partages_verifier">Vérifier ce fichier maintenant</string>
+    <string name="em_partages_arreter">Arrêter la vérification</string>
     <string name="em_partages_reverifier">Vérifier de nouveau</string>
     <string name="em_partages_tel_quel">Partager tel quel</string>
     <string name="em_partages_verifie_le">Contenu vérifié le %1$s</string>
