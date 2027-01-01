@@ -8,7 +8,4 @@
     <string name="carte_redemarrer">%1$s : Android l\'ouvre à l\'appli après un redémarrage de l\'appli. Les téléchargements reprennent ensuite ; un ajout en cours dans cette fenêtre sera à refaire.</string>
     <string name="carte_redemarrer_bouton">Redémarrer l\'appli</string>
     <string name="carte_fermee">%1$s : Android n\'ouvre pas ce support à l\'appli. Utilise un autre support, ou un dossier du téléphone.</string>
-    <string name="deplacement_refuse">Torrent non déplacé</string>
-    <string name="deplacement_refuse_texte">« %1$s » reste à sa place : des fichiers du même nom existent déjà dans %2$s. Rien n\'a été remplacé.</string>
-    <string name="deplacement_refuse_journal">Déplacement refusé : rien n\'a bougé. La raison est dans le journal du torrent.</string>
 </resources>

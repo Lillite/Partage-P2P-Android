@@ -1,0 +1,5 @@
+## 2027-01-01
+# Listes plus solides
+- Envois, file d'attente, sources, flux et messages : deux lignes identiques s'affichent normalement
+- eMule : un téléchargement qui se termine n'apparaît plus deux fois pendant une seconde
+- Android 9 : les contrôles réguliers d'eMule vont de nouveau jusqu'au bout

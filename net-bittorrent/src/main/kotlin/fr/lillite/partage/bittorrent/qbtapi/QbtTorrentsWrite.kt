@@ -102,9 +102,17 @@ object QbtTorrentsWrite {
         val e = ctx.engine
         fun folder(r: HttpRequest, key: String) = r.param(key)?.trim()?.takeIf { it.isNotEmpty() } ?: bad(400, "$key manquant")
         fun place(r: HttpRequest, key: String) = ctx.folder(folder(r, key))
+
+        // each torrent is tried; 409 when one of them stays where it is (PN-34)
+        fun moves(path: String, key: String) = Route(Router.POST, "$API/torrents/$path", Right.WRITE) { r, _ ->
+            val to = place(r, key)
+            val stayed = ctx.pick(r).count { t -> !e.move(t.id, to).also { ctx.forget(t.id) } }
+            if (stayed > 0) bad(409, "Déplacement refusé")
+            HttpResponse.empty(200)
+        }
         return listOf(
-            each(ctx, "setLocation") { t, r -> if (!e.move(t.id, place(r, "location"))) bad(409, "Déplacement refusé") },
-            each(ctx, "setSavePath") { t, r -> if (!e.move(t.id, place(r, "path"))) bad(409, "Déplacement refusé") },
+            moves("setLocation", "location"),
+            moves("setSavePath", "path"),
             // the app has no separate « incomplete » folder per torrent: accepted, nothing to move
             each(ctx, "setDownloadPath") { _, r -> place(r, "path") },
             single(ctx, "rename") { t, r -> e.setDisplayName(t.id, r.param("name").orEmpty()) },
@@ -112,7 +120,7 @@ object QbtTorrentsWrite {
                 val old = folder(r, "oldPath")
                 val f = ctx.engine.detail(t.id)?.files?.firstOrNull { it.path == old || it.path.substringAfter('/') == old }
                     ?: bad(409, "Fichier introuvable")
-                e.renameFile(t.id, f.index, QbtPaths.inTorrent(folder(r, "newPath")))
+                if (!e.renameFile(t.id, f.index, QbtPaths.inTorrent(folder(r, "newPath")))) bad(409, "Nom déjà pris")
             },
             single(ctx, "renameFolder") { t, r ->
                 if (e.renameFolder(t.id, folder(r, "oldPath"), QbtPaths.inTorrent(folder(r, "newPath")).substringAfterLast('/')) == 0) bad(409, "Dossier introuvable")

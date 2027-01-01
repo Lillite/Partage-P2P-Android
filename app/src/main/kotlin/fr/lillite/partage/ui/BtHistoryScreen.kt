@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -107,7 +106,7 @@ fun BtHistoryScreen(vm: MainViewModel, onClose: () -> Unit) {
                             )
                         }
                     }
-                    items(list, key = { it.id }) { e ->
+                    itemsByKey(list, key = { it.id }) { e ->
                         val here = e.id.lowercase() in present
                         Column(Modifier.fillMaxWidth().clickable { open = if (open == e.id) null else e.id }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

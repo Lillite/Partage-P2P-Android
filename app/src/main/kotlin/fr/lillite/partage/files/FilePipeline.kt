@@ -191,8 +191,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val f = d.files[0]
                     val clean = NameCleaner.clean(f.path.substringAfterLast('/'), s.nameRules.map { NameCleaner.Rule(it.find, it.replace, it.regex) })
                     if (clean != f.path.substringAfterLast('/')) {
-                        engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
-                        Journal.i(TAG, "Nom nettoyé : $clean")
+                        val done = engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
+                        Journal.i(TAG, if (done) "Nom nettoyé : $clean" else "Nom gardé : un autre fichier s'appelle déjà ainsi")
                     }
                 }
             }.onFailure { Journal.w(TAG, "Traitement du torrent ${Journal.hidden(t.name)}", it) }

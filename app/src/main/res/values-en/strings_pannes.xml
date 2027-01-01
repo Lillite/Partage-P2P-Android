@@ -50,4 +50,8 @@
     <string name="reprise_sante">Some of the files of the old phone are already here. Show a new code on the old one to finish, or delete what was received.</string>
     <string name="reprise_sans_reponse">The other phone does not answer yet. Both must be on the same Wi-Fi, with the code shown.</string>
     <string name="reprise_arreter_tout">Stop the passage</string>
+    <string name="deplacement_refuse">Torrent not moved</string>
+    <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
+    <string name="deplacement_refuse_journal">Move refused, at least in part. Nothing was replaced. The reason is in the torrent\'s log.</string>
+    <string name="renommage_refuse_journal">File not renamed. Nothing was replaced. The reason is in the torrent\'s log.</string>
 </resources>

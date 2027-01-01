@@ -26,7 +26,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -402,18 +401,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Text(appText(R.string.em_emulesharingtabs_envois_cours), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         if (up.uploads.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_cours), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        items(up.uploads, key = { "u" + it.client }) { u ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    appText(R.string.em_emulesharingtabs_credits, vm.flagOf(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
-                        (u.remainingSec?.let { appText(R.string.em_emulesharingtabs_fin_session, duration(it)) } ?: "") +
-                        (u.reason?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            HorizontalDivider()
-        }
+        uploadRows(up.uploads, vm::flagOf)
         item {
             Text(appText(R.string.em_emulescreen_file_attente), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(
@@ -423,22 +411,6 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             )
         }
         if (up.queue.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_attente), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        items(up.queue, key = { "q" + it.client }) { w ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    appText(R.string.em_emulesharingtabs_attend_depuis_score, vm.flagOf(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
-                        (if (w.lowId) appText(R.string.em_emulesharingtabs_basse) else "") + (w.note?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            HorizontalDivider()
-        }
+        waitingRows(up.queue, vm::flagOf)
     }
-}
-
-private fun duration(sec: Long): String = when {
-    sec < 60 -> "$sec s"
-    sec < 3600 -> appText(R.string.em_emuledownloads_min, sec / 60)
-    else -> appText(R.string.em_emulesharingtabs_min, sec / 3600, (sec % 3600) / 60)
 }
