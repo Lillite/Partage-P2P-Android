@@ -59,6 +59,7 @@ long_film() { # VE-30 : 25 minutes de lecture, écran éteint, image dans l'imag
 }
 
 reglage() { adb shell cat "$reglages" < /dev/null | grep -oE "&quot;$1&quot;:(true|false)" | head -1 | cut -d: -f2; }
+volet() { adb shell dumpsys activity service com.android.systemui/.SystemUIService < /dev/null | grep -o "P2P en pause" | head -1; } # ce que dit le volet, bouton affiché ou non
 poser_tuile() { # seule des nôtres, donc sur la première page du volet : Android n'écoute pas un bouton hors de l'écran
   local t
   for t in PauseTile AltRatesTile EmuleTile BittorrentTile ClipboardTile; do adb shell cmd statusbar remove-tile "$pkg/.$t" < /dev/null; done
@@ -77,9 +78,9 @@ tuiles() { # VE-28 : chaque bouton posé, touché deux fois, et son effet lu dan
   done
   poser_tuile PauseTile
   adb shell cmd statusbar click-tile "$pkg/.PauseTile" < /dev/null; sleep 8
-  if [[ "$(textes)" == *"P2P en pause"* ]]; then echo "ok : bouton PauseTile, pause"; else echec "Le bouton de pause ne dit pas « P2P en pause »"; fi
+  if [[ "$(textes)$(volet)" == *"P2P en pause"* ]]; then echo "ok : bouton PauseTile, pause"; else echec "Le bouton de pause ne dit pas « P2P en pause »"; fi
   adb shell cmd statusbar click-tile "$pkg/.PauseTile" < /dev/null; sleep 8
-  [[ "$(textes)" == *"P2P en pause"* ]] && echec "Le bouton de pause ne reprend pas"
+  [[ "$(textes)$(volet)" == *"P2P en pause"* ]] && echec "Le bouton de pause ne reprend pas"
   adb shell cmd statusbar collapse < /dev/null; adb shell input keyevent HOME < /dev/null; sleep 3
   poser_tuile ClipboardTile
   adb shell cmd statusbar click-tile "$pkg/.ClipboardTile" < /dev/null; sleep 8
