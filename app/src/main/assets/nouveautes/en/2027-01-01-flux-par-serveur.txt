@@ -1,0 +1,4 @@
+## 2027-01-01
+# The eMule Flux server by server
+- Each eMule file of the live Flux says which server gave it, or which servers, with the date of each, under « Seen on ».
+- The « Feeds » filter offers each server: tick one, several, or none to see them all. The choice is saved in a view.
