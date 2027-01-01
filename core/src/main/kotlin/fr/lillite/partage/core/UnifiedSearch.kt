@@ -565,6 +565,9 @@ private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Added {
     return Added.SERVERS
 }
 
+/** RS-147: [hit], placed as [placed], is a result already listed given again by an eD2k server (see [Merger.copy]). */
+private fun isServerCopy(placed: Added, hit: SearchHit): Boolean = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
+
 internal class Merger(
     private val query: SearchQuery,
     private val maxHits: Int,
@@ -635,7 +638,7 @@ internal class Merger(
             if (epoch > 0 && !live) waves[key] = epoch
         } else {
             val placed = addedTo(list, hit)
-            copy = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
+            copy = isServerCopy(placed, hit)
             if (placed == Added.NOTHING) return joined
         }
         if (private || SearchProofs.privateMagnet(hit)) {
