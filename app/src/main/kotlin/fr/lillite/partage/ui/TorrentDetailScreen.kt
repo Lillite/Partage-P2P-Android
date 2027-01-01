@@ -246,7 +246,7 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                 title = appText(R.string.bt_torrentdetailscreen_deplacer_fichiers_vers),
                 start = t?.savePath,
                 close = { dialog = null },
-                pick = { f -> val p = f.absolutePath; vm.background { vm.bt.move(id, p) }; dialog = null },
+                pick = { f -> val p = f.absolutePath; vm.background { if (!vm.bt.move(id, p)) vm.copyMessage(appText(R.string.deplacement_refuse_journal)) }; dialog = null },
             )
         }
     }

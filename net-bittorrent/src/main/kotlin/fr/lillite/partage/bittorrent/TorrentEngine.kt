@@ -2683,6 +2683,7 @@ class TorrentEngine(
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
             if (!r.duplicate) {
+                moving -= r.id
                 roomFor(atp, opts, finalPath)
                 copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
             }
@@ -3196,16 +3197,15 @@ class TorrentEngine(
         if (first) copyTorrentTo(settings.organize.copyTorrentOnFinish, id, null)
         val final = meta[id].finalPath
         if (final.isNotBlank() && File(final).absolutePath != File(h.savePath()).absolutePath) {
+            endAfterMove[id] = first
             // LC-2: files of the same names already there: nothing is moved, nothing of theirs can be deleted
-            if (!mayMoveTo(h, id, final)) {
+            if (!startMove(h, id, final)) {
+                endAfterMove.remove(id)
                 meta.update(id) { it.copy(finalPath = "") }
                 endOf(id, first, noDelete = true)
                 return
             }
-            File(final).mkdirs()
-            endAfterMove[id] = first
             torrentLog.add(id, "Déplacement vers le dossier final : $final")
-            h.moveStorage(final, org.libtorrent4j.MoveFlags.DONT_REPLACE)
             return
         }
         endOf(id, first)
@@ -3236,6 +3236,50 @@ class TorrentEngine(
     /** Moves that would have taken the place of other files. */
     val moveRefused: SharedFlow<MoveRefused> = _moveRefused.asSharedFlow()
 
+    private fun sameFolder(a: String, b: String) = runCatching { File(a).canonicalPath == File(b).canonicalPath }.getOrDefault(a == b)
+
+    /** Torrents whose files are on their way to another folder. */
+    private val moving = ConcurrentHashMap.newKeySet<String>()
+
+    /** The only way files leave for [folder]. False when nothing moves. */
+    private fun startMove(h: TorrentHandle, id: String, folder: String): Boolean {
+        if (id in moving) {
+            torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.already"))
+            return false
+        }
+        removeCutCopies(h, id)
+        if (!mayMoveTo(h, id, folder)) return false
+        File(folder).mkdirs()
+        noteMoving(id, folder)
+        moving += id
+        h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
+        return true
+    }
+
+    /** Written before the move: none of its names was there, see [mayMoveTo]. */
+    internal fun noteMoving(id: String, folder: String, since: Long = System.currentTimeMillis()) =
+        meta.update(id) { it.copy(movingTo = folder, movingSince = since) }
+
+    /**
+     * A move to another storage copies; cut short (storage full, card out, app killed), it leaves copies there
+     * that would refuse the next one. Only a file made since that move began, whose original is still whole here, goes.
+     */
+    private fun removeCutCopies(h: TorrentHandle, id: String) {
+        val m = meta[id]
+        if (m.movingTo.isBlank()) return
+        val here = h.savePath()
+        val fs = h.torrentFile()?.files()
+        if (fs != null && !sameFolder(here, m.movingTo)) {
+            val names = namesOf(h, fs)
+            for (i in 0 until fs.numFiles()) {
+                if (fs.padFileAt(i) || File(names.path(i)).isAbsolute) continue
+                val copy = File(m.movingTo, names.path(i))
+                if (StorageReach.isCutCopy(copy, File(here, names.path(i)), m.movingSince)) copy.delete()
+            }
+        }
+        meta.update(id) { it.copy(movingTo = "", movingSince = 0) }
+    }
+
     /** Before every move to [folder]: never over files already there, never a file its storage cannot hold (BU-78). */
     private fun mayMoveTo(h: TorrentHandle, id: String, folder: String): Boolean {
         if (collides(h, folder)) {
@@ -3245,13 +3289,15 @@ class TorrentEngine(
         }
         val fs = h.torrentFile()?.files() ?: return true
         val chosen = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
-        return !refusedAsTooLarge(id, fs, wantedOf(fs, chosen), folder)
+        // a file already sent elsewhere by itself does not move
+        val names = namesOf(h, fs)
+        return !refusedAsTooLarge(id, fs, wantedOf(fs, chosen).filter { !File(names.path(it)).isAbsolute }, folder)
     }
 
     private fun refusedAsTooLarge(id: String, fs: org.libtorrent4j.FileStorage, files: List<Int>, folder: String): Boolean {
         val e = tooLargeFor(fs, files, folder) ?: return false
         torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.tooLarge", folder, e.file), error = true)
-        _tooLarge.tryEmit(e)
+        _moveRefused.tryEmit(MoveRefused(e.file, folder, e))
         return true
     }
 
@@ -3259,6 +3305,8 @@ class TorrentEngine(
     private fun onStorageMoveFailed(h: TorrentHandle, why: String) {
         val id = idOf(h)
         torrentLog.add(id, "Déplacement impossible : $why", error = true)
+        moving -= id
+        removeCutCopies(h, id)
         endAfterMove.remove(id)?.let { endOf(id, it, noDelete = true) }
     }
 
@@ -3268,7 +3316,8 @@ class TorrentEngine(
         if (meta[id].finalPath.isNotBlank() && File(meta[id].finalPath).absolutePath == File(h.savePath()).absolutePath) {
             meta.update(id) { it.copy(finalPath = "") }
         }
-        meta.update(id) { it.copy(movedTo = h.savePath()) }
+        moving -= id
+        meta.update(id) { it.copy(movedTo = h.savePath(), movingTo = "", movingSince = 0) }
         endAfterMove.remove(id)?.let { endOf(id, it) }
     }
 
@@ -3348,10 +3397,8 @@ class TorrentEngine(
         val folder = CategoryFolders.folderFor(category.trim(), cfg.categoryFolders) ?: return
         if (meta[id].finalPath.isNotBlank()) { meta.update(id) { it.copy(finalPath = folder) }; return }
         withHandle(id) { h ->
-            if (File(h.savePath()).absolutePath == File(folder).absolutePath || keepsFiles(id)) return@withHandle
-            if (!mayMoveTo(h, id, folder)) return@withHandle
-            File(folder).mkdirs()
-            h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
+            if (sameFolder(h.savePath(), folder) || keepsFiles(id)) return@withHandle
+            startMove(h, id, folder)
         }
     }
 
@@ -3361,7 +3408,7 @@ class TorrentEngine(
         if (index !in 0 until fs.numFiles()) return@withHandle false
         val to = File(folder, File(namesOf(h, fs).path(index)).name)
         // a rename would take the place of a file already there
-        if (to.exists() || refusedAsTooLarge(id, fs, listOf(index), folder)) return@withHandle false
+        if (to.exists() || File(PartSuffix.remove(to.path)).exists() || refusedAsTooLarge(id, fs, listOf(index), folder)) return@withHandle false
         File(folder).mkdirs()
         h.renameFile(index, to.absolutePath)
         torrentLog.add(id, "Fichier ${index + 1} déplacé vers $folder")
@@ -3775,13 +3822,10 @@ class TorrentEngine(
     fun move(id: String, path: String): Boolean {
         if (keepsFiles(id)) return false
         // a move chosen by the user wins over the final folder of the lot 3a
-        if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
         return withHandle(id) { h ->
-            if (File(h.savePath()).absolutePath == File(path).absolutePath) return@withHandle true
-            if (!mayMoveTo(h, id, path)) return@withHandle false
-            File(path).mkdirs()
-            h.moveStorage(path, org.libtorrent4j.MoveFlags.DONT_REPLACE)
-            true
+            val done = sameFolder(h.savePath(), path) || startMove(h, id, path)
+            if (done && meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
+            done
         } ?: false
     }
 
@@ -4364,10 +4408,9 @@ class TorrentEngine(
         return true
     }
 
-    /** Moves several torrents to one folder (LB-9). */
-    fun moveMany(ids: Collection<String>, path: String) {
-        ids.forEach { id -> if (move(id, path)) torrentLog.add(id, "Déplacement demandé vers $path") }
-    }
+    /** Moves several torrents to one folder (LB-9); how many do. */
+    fun moveMany(ids: Collection<String>, path: String): Int =
+        ids.count { id -> move(id, path).also { if (it) torrentLog.add(id, "Déplacement demandé vers $path") } }
 
     // ---- BitTorrent tab (lot 1a) ----
 

@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fr.lillite.partage.core.files.FileLimit
 import fr.lillite.partage.ui.Folders
 import fr.lillite.partage.ui.StoragePlace
+import fr.lillite.partage.ui.UsbKeys
 import fr.lillite.partage.ui.displayPath
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,7 +71,7 @@ class CarteMemoireTest {
         // a small card is made in FAT32
         assertEquals(FileLimit.FAT32, FileLimit.of(dossier))
         assertEquals("${carte.label} › Films choisis", displayPath(dossier.path))
-        assertFalse(Folders.closed(carte))
+        assertFalse(UsbKeys.closed(carte))
 
         shell("sm set-virtual-disk false")
         attendre("carte retirée") { true.takeIf { carte !in cartes() } }

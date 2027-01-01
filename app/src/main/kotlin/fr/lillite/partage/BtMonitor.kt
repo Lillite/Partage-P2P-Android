@@ -135,8 +135,11 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         notify(ID_NO_ROOM, appText(R.string.panne_pas_de_place), text, library = false)
     }
 
-    private fun moveRefused(e: fr.lillite.partage.bittorrent.MoveRefused) =
-        notify(ID_MOVE_REFUSED, appText(R.string.deplacement_refuse), appText(R.string.deplacement_refuse_texte, e.name, fr.lillite.partage.ui.displayPath(e.folder)), library = false)
+    private fun moveRefused(e: fr.lillite.partage.bittorrent.MoveRefused) {
+        val text = e.tooLarge?.let { appText(R.string.carte_fichier_trop_grand_texte, it.file, Format.size(it.bytes), Format.size(it.limit)) }
+            ?: appText(R.string.deplacement_refuse_texte, e.name, fr.lillite.partage.ui.displayPath(e.folder))
+        notify(ID_MOVE_REFUSED, appText(R.string.deplacement_refuse), text, library = false)
+    }
 
     private fun tooLarge(e: fr.lillite.partage.bittorrent.TooLarge) {
         if (!settings.btTab.notifyDiskFull) return

@@ -103,8 +103,8 @@ object QbtTorrentsWrite {
         fun folder(r: HttpRequest, key: String) = r.param(key)?.trim()?.takeIf { it.isNotEmpty() } ?: bad(400, "$key manquant")
         fun place(r: HttpRequest, key: String) = ctx.folder(folder(r, key))
         return listOf(
-            each(ctx, "setLocation") { t, r -> e.move(t.id, place(r, "location")) },
-            each(ctx, "setSavePath") { t, r -> e.move(t.id, place(r, "path")) },
+            each(ctx, "setLocation") { t, r -> if (!e.move(t.id, place(r, "location"))) bad(409, "Déplacement refusé") },
+            each(ctx, "setSavePath") { t, r -> if (!e.move(t.id, place(r, "path"))) bad(409, "Déplacement refusé") },
             // the app has no separate « incomplete » folder per torrent: accepted, nothing to move
             each(ctx, "setDownloadPath") { _, r -> place(r, "path") },
             single(ctx, "rename") { t, r -> e.setDisplayName(t.id, r.param("name").orEmpty()) },

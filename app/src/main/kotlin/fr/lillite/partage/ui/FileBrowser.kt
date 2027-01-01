@@ -119,21 +119,6 @@ object Folders {
         return (listOf(name) + p.inside.split('/').filter { it.isNotEmpty() }).joinToString(" › ")
     }
 
-    private const val RESTARTED = "cle-redemarre"
-    private fun memory(context: Context) = context.getSharedPreferences("dossiers", Context.MODE_PRIVATE)
-
-    /** A USB key that Android does not let this app read. */
-    fun closed(place: StoragePlace): Boolean = place.removable && Build.VERSION.SDK_INT >= 30 && hasAllFilesAccess() && !place.dir.canRead()
-
-    /** Of a key [closed]: Android opens it from the next start of the app, when the permission came after this one. Asked once: no help, no second time. */
-    fun restartHelps(context: Context, place: StoragePlace): Boolean {
-        if (!place.dir.path.startsWith("/mnt/media_rw/")) return false
-        if (RemovablePath.readable(runCatching { File("/proc/self/status").readLines() }.getOrDefault(emptyList()))) return false
-        return !memory(context).getBoolean(RESTARTED, false)
-    }
-
-    fun restarting(context: Context) = memory(context).edit { putBoolean(RESTARTED, true) }
-
     /** The storage root [f] belongs to (where "parent folder" stops). */
     fun rootOf(places: List<StoragePlace>, f: File): File? {
         val p = f.absolutePath
@@ -154,6 +139,30 @@ object Folders {
         val n = name.trim()
         return n.isNotEmpty() && n != "." && n != ".." && n.length <= 255 && n.none { it in "/\\:*?\"<>|" || it.code < 32 }
     }
+}
+
+/** BU-78: the USB keys Android keeps for the apps with access to all files. */
+internal object UsbKeys {
+    private const val RESTARTED = "cle-redemarre"
+    private fun memory(context: Context) = context.getSharedPreferences("dossiers", Context.MODE_PRIVATE)
+
+    /** A USB key that Android does not let this app read. */
+    fun closed(place: StoragePlace): Boolean = place.removable && Build.VERSION.SDK_INT >= 30 && hasAllFilesAccess() && !place.dir.canRead()
+
+    /** Of a key [closed]: Android opens it from the next start of the app, when the permission came after this one. Asked once: no help, no second time. */
+    fun restartHelps(context: Context, place: StoragePlace): Boolean {
+        if (!place.dir.path.startsWith("/mnt/media_rw/")) return false
+        return !readsKeys() && !memory(context).getBoolean(RESTARTED, false)
+    }
+
+    private fun readsKeys() = RemovablePath.readable(runCatching { File("/proc/self/status").readLines() }.getOrDefault(emptyList()))
+
+    /** At each start: once the keys are open to the app, a later restart may be proposed again. */
+    fun noteKeys(context: Context) {
+        if (readsKeys()) memory(context).edit { remove(RESTARTED) }
+    }
+
+    fun restarting(context: Context) = memory(context).edit { putBoolean(RESTARTED, true) }
 }
 
 /**
@@ -269,10 +278,14 @@ fun FolderBrowserDialog(
     var closed by remember { mutableStateOf(emptyList<StoragePlace>()) }
     var restartHelps by remember { mutableStateOf(false) }
     // the folder chosen before is on a card that is out
-    val away = remember { within == null && start != null && RemovablePath.of(start) != null && Folders.rootOf(places, File(start)) == null }
+    val away = remember { within == null && start != null && RemovablePath.of(start)?.let { !File(it.root).exists() } == true && Folders.rootOf(places, File(start)) == null }
     var dir by remember {
         mutableStateOf(
-            start?.takeIf { it.isNotBlank() && !away }?.let { s -> generateSequence(File(s)) { it.parentFile }.firstOrNull { it.isDirectory } }
+            start?.takeIf { it.isNotBlank() && !away }?.let { s ->
+                // never above the card itself: what is there is not a folder to choose
+                val card = RemovablePath.of(s)?.root
+                generateSequence(File(s)) { f -> f.parentFile?.takeIf { card == null || it.path.startsWith(card) } }.firstOrNull { it.isDirectory }
+            }
                 ?.takeIf { within == null || inside(it, within) }
                 ?: within?.also { runCatching { it.mkdirs() } },
         )
@@ -288,8 +301,8 @@ fun FolderBrowserDialog(
     WhileVisible(Unit) {
         while (within == null) {
             val now = withContext(Dispatchers.IO) { Folders.places(ctx) }
-            val shut = withContext(Dispatchers.IO) { now.filter(Folders::closed) }
-            restartHelps = withContext(Dispatchers.IO) { shut.any { Folders.restartHelps(ctx, it) } }
+            val shut = withContext(Dispatchers.IO) { now.filter(UsbKeys::closed) }
+            restartHelps = withContext(Dispatchers.IO) { shut.any { UsbKeys.restartHelps(ctx, it) } }
             val d = dir
             if (d != null && Folders.rootOf(places, d) != null && Folders.rootOf(now, d) == null) {
                 dir = null
@@ -499,7 +512,7 @@ internal fun CardNotes(places: List<StoragePlace>, closed: List<StoragePlace>, r
         Text(appText(if (restartHelps) R.string.carte_redemarrer else R.string.carte_fermee, which), style = MaterialTheme.typography.bodySmall)
         if (restartHelps) {
             TextButton({
-                Folders.restarting(ctx)
+                UsbKeys.restarting(ctx)
                 scope.launch(Dispatchers.IO) { Backups.restart(ctx.applicationContext) }
             }) { Text(appText(R.string.carte_redemarrer_bouton)) }
         }

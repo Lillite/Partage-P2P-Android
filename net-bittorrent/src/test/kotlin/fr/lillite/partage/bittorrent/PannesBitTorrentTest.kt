@@ -414,8 +414,19 @@ class PannesBitTorrentTest {
         assertEquals(dl.path, row(id)?.savePath)
         assertEquals(300_000L, File(dl, "pack/b.bin").length())
         assertFalse(card.exists())
+        // the copies of a move cut short are its own; an older file, or one without its original, is not
+        val cut = File(root, "coupe")
+        File(cut, "pack").mkdirs()
+        val copy = File(cut, "pack/a.bin").apply { writeBytes(ByteArray(1_000)) }
+        val older = File(cut, "pack/c.bin").apply { writeText("à moi") }
+        assertTrue(older.setLastModified(System.currentTimeMillis() - 3_600_000))
+        engine!!.noteMoving(id, cut.path, System.currentTimeMillis() - 60_000)
+        assertFalse(engine!!.move(id, cut.path))
+        assertFalse("its own copy stayed", copy.exists())
+        assertEquals("à moi", older.readText())
+        assertTrue(older.delete())
         // a free folder: moved
-        val free = File(root, "libre")
+        val free = cut
         engine!!.move(id, free.path)
         assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
     }
