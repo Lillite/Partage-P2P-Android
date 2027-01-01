@@ -15,6 +15,24 @@ page_maj() {
   adb shell am start -n "$pkg/.MainActivity" --ez mise-a-jour true < /dev/null >/dev/null; sleep 4
   for t in "C'est noté" Compris; do toucher "$t" 1; done
 }
+# GitHub sert 60 demandes anonymes par heure et par adresse, et les machines de GitHub partagent les leurs : l'appli, qui
+# demande sans compte, y reçoit souvent un refus. On attend que le compteur ait de la place (le lire ne compte pas).
+attendre_github() {
+  local reste fin
+  for _ in $(seq 14); do
+    read -r reste fin <<< "$(curl -s -m 20 https://api.github.com/rate_limit | python3 -I -c 'import json, sys; c = json.load(sys.stdin)["resources"]["core"]; print(c["remaining"], c["reset"])' 2>/dev/null)"
+    [ "${reste:-0}" -ge 6 ] && return 0
+    fin=$((${fin:-0} - $(date +%s) + 3)); [ "$fin" -lt 20 ] && fin=20; [ "$fin" -gt 300 ] && fin=300
+    echo "GitHub : plus de demande anonyme pour cette adresse, attente de $fin s"; sleep "$fin"
+  done
+}
+proposee() { # la candidate, proposée par la page des mises à jour
+  for _ in $(seq 6); do
+    attendre_github; relancer_maj && return 0
+    [[ "$(textes)" == *"HTTP 403"* ]] || sleep 10
+  done
+  return 1
+}
 attendre_texte() { # expression, secondes
   for _ in $(seq $(($2 / 4))); do [[ "$(textes)" =~ $1 ]] && return 0; sleep 3; done
   return 1
@@ -26,11 +44,11 @@ maj() {
   local candidate=$apk; apk=${ANCIEN:?APK de la version de test}
   installer || return; apk=$candidate
   accorder; adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow < /dev/null
-  adb emu network speed 6000:6000 >/dev/null  # environ deux minutes de téléchargement : le temps de le couper
   ouvrir; toucher Passer || { echec "Assistant introuvable"; return; }
   avant=$(installee "$pkg"); echo "Version de départ : $avant, candidate : $nouvelle"
   page_maj
-  relancer_maj || { echec "La candidate n'est pas proposée à la version de test"; return; }
+  adb emu network speed 6000:6000 >/dev/null  # environ deux minutes de téléchargement : le temps de le couper
+  proposee || { echec "La candidate n'est pas proposée à la version de test"; return; }
   attendre_texte "Téléchargement de" 30 || { echec "Le téléchargement ne démarre pas"; return; }
   sleep 15; echo "Coupure : $(textes | cut -c1-200)"; reseau disable
   attendre_texte "Réessayer|impossible|Échec|échoué" 180 || echec "Réseau coupé : aucun message"
@@ -59,6 +77,7 @@ maj() {
   adb shell 'for i in $(ime list -s); do ime disable $i; done' < /dev/null >/dev/null 2>&1
   local mots page bouton paquet
   while IFS='|' read -r mots page bouton paquet; do
+    attendre_github
     for t in "Plus tard" Compris Fermer; do toucher "$t" 1; done
     adb shell am start -n "$pkg/.MainActivity" --ez rechercher-partout true < /dev/null >/dev/null; sleep 3
     ecrire "$mots"; sleep 3
