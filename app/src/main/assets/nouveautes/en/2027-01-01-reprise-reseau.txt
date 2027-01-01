@@ -1,0 +1,4 @@
+## 2027-01-01
+# Faster recovery between Wi-Fi and mobile data
+- When the phone changes network, eMule and BitTorrent call their sources again at once, the fastest first
+- Back on Wi-Fi, BitTorrent no longer goes on over mobile data

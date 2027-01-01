@@ -79,4 +79,27 @@ class NetworkChangeDebouncerTest {
         advanceTimeBy(10_000); runCurrent()
         assertEquals(2, runs.size)
     }
+
+    /** CX-67: the usual case, the network was validated before its addresses came. */
+    @Test fun aNetworkAlreadyValidatedRunsAtOnce() = runTest {
+        val runs = mutableListOf<Long>()
+        val d = debouncer(runs)
+        d.onValidated() // too early: nothing to do yet
+        d.onAddressesChanged(validated = true); runCurrent()
+        assertEquals(listOf(0L), runs)
+        advanceTimeBy(500)
+        d.onAddressesChanged(validated = true); runCurrent()
+        assertEquals("the gap between two recoveries still holds", 1, runs.size)
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(listOf(0L, 2_000L), runs)
+    }
+
+    @Test fun validatedDuringTheWaitEndsIt() = runTest {
+        val runs = mutableListOf<Long>()
+        val d = debouncer(runs)
+        d.onAddressesChanged()
+        advanceTimeBy(400); runCurrent()
+        d.onAddressesChanged(validated = true); runCurrent()
+        assertEquals(listOf(400L), runs)
+    }
 }

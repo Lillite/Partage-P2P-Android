@@ -139,7 +139,7 @@ class RepriseReseauTest {
         val s = scene(12)
         s.relays.forEach { it.cut() }
         Thread.sleep(300)
-        assertTrue(measure(s, "coupure nette") < 200_000)
+        assertTrue(measure(s, "coupure nette") < 5_000)
     }
 
     @Test fun cutThenNothingForThreeSeconds() {
@@ -147,7 +147,7 @@ class RepriseReseauTest {
         s.relays.forEach { it.down = true; it.cut() }
         Thread.sleep(3_000)
         s.relays.forEach { it.down = false }
-        assertTrue(measure(s, "3 s sans réseau") < 200_000)
+        assertTrue(measure(s, "3 s sans réseau") < 5_000)
     }
 
     /** Mobile data to Wi-Fi: Android leaves the old connections open, over the mobile data. */

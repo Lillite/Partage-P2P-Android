@@ -47,6 +47,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0026-call-peers-again-after-a-network-change | +97 / −1 | `session_impl.cpp`, `torrent.cpp`, `peer_list.cpp`, `settings_pack.cpp` | `RepriseReseauTest`, `NetworkChangeSettingTest` (CX-65) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
@@ -536,6 +537,19 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   connu ; ceux d'IPv6 gardent le port d'écoute. Avec `announce_port` à 0, seul (1) change.
 - **Vérification.** `PortSansBoxBtTest` : connexions STUN parties du port d'écoute, port public reçu par un
   tracker et par un nœud DHT locaux, annonce uTP toujours présente, port d'origine annoncé à nouveau ensuite.
+- **Amont.** Non proposé.
+
+### 0026-call-peers-again-after-a-network-change
+
+- **But.** CX-65 : télécharger de nouveau tout de suite quand le téléphone change de réseau.
+- **Correctif.** Le réglage `network_change` (« numéro durée familles adresses », vide d'origine) annonce un
+  changement de réseau. Les pairs perdus, ou appelés en vain, depuis moins que cette durée peuvent être rappelés
+  aussitôt, sans attendre `min_reconnect_time` ni garder un échec ; ceux qui ont le plus donné passent en premier.
+  Le rythme des appels ne change pas. Quand des adresses sont données, ce sont celles de l'appareil : les
+  connexions parties d'une autre sont fermées, sauf I2P. Les familles (4, 6) valent pour celles qui ne disent pas
+  d'où elles partent (uTP, connexions en cours d'ouverture).
+- **Vérification.** `RepriseReseauTest` : douze sources coupées reviennent en moins de 5 s (30 s sans le
+  correctif), de même après 3 s sans réseau ; une connexion restée sur l'ancienne adresse est refaite, une seule fois.
 - **Amont.** Non proposé.
 
 ## i2pd
