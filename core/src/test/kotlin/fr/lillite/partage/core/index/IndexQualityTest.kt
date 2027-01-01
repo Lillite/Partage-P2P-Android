@@ -51,9 +51,11 @@ class IndexQualityTest {
         assertEquals(listOf(IndexQuality.Suspicion.SIZE), IndexQuality.suspicions(t(5, "Un film complet", 2 * mb, kind = "MOVIE")))
         assertEquals(listOf(IndexQuality.Suspicion.TINY), IndexQuality.suspicions(t(6, "Gros jeu", 900, kind = "GAME")))
         assertTrue(IndexQuality.suspicions(t(7, "Bande-annonce 1080p", 60 * mb, kind = "MOVIE")).isEmpty())
-        // Size unknown (0) or a torrent known by its name only: nothing to judge.
+        // Size unknown (0): nothing to judge.
         assertTrue(IndexQuality.suspicions(t(8, "Film", 0, kind = "MOVIE")).isEmpty())
-        assertTrue(IndexQuality.suspicions(IndexedTorrent(h(9), "Film.exe", 10, 0)).isEmpty())
+        assertTrue(IndexQuality.suspicions(IndexedTorrent(h(9), "Film.exe", 0, 0)).isEmpty())
+        // RS-96: a torrent known by its name only is judged on what a list gives (its name and size)
+        assertEquals(listOf(IndexQuality.Suspicion.TINY), IndexQuality.suspicions(IndexedTorrent(h(9), "Film.exe", 10, 0)))
     }
 
     @Test fun rs61SuspectSinksToTheBottomWithItsReasons() {

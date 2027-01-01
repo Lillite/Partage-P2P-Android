@@ -1,0 +1,5 @@
+## 2026-12-31
+# Listes de torrents importées : origine, doublons et pastilles
+- Chaque torrent importé se souvient de la liste d'où il vient, et de sa date dans cette liste
+- Un même torrent présent dans plusieurs listes ne donne qu'une seule fiche, avec le meilleur nom et le comptage de sources le plus récent
+- Un torrent suspect d'une liste (programme sous un nom de film, nom illisible, taille impossible) est gardé avec sa pastille au lieu d'être écarté

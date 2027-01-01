@@ -5092,15 +5092,21 @@ class TorrentEngine(
      * wait in numbered scratch files beside [scratch] and are read after it. A private torrent never
      * enters the public index ([lastImport] counts them).
      */
-    fun importDataSet(input: java.io.InputStream, scratch: File, onProgress: (Int) -> Unit = {}): Int {
+    fun importDataSet(
+        input: java.io.InputStream,
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        /** RS-97: the name of the list (shown and searchable); null for the app's own backup, read as before. */
+        origin: String? = null,
+    ): Int {
         val run = DataSetRun(scratch)
         try {
-            var added = dhtIndex.importAll(run.rows(input), onProgress = onProgress)
+            var added = dhtIndex.importAll(run.rows(input), onProgress = onProgress, origin = origin)
             run.requireSomethingRead(added)
             for (f in run.bases) {
                 // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
-                added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress)
-                else fr.lillite.partage.core.index.IndexImport.magnetico(f) { dhtIndex.importAll(it, onProgress = onProgress) }
+                added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress, origin)
+                else fr.lillite.partage.core.index.IndexImport.magnetico(f) { dhtIndex.importAll(it, onProgress = onProgress, origin = origin) }
             }
             lastImport = ImportReport(added, run.tally.privates, run.tally.v2Only, run.tally.unreadable, run.unknown)
             return added
@@ -5130,7 +5136,7 @@ class TorrentEngine(
         try {
             if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
             val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
-            return body.use { importDataSet(it, scratch, onProgress) }
+            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN) }
         } finally {
             c.disconnect()
         }
@@ -8104,6 +8110,9 @@ private const val FULL_SCRAPE_MAX_BYTES = 64L * 1024 * 1024
 private const val FULL_SCRAPE_SCORE_MAX = 10
 private const val SCRAPE_BACKLOG_MAX = 100_000
 private const val FULL_SCRAPE_FIRST_DELAY_MS = 5 * 60_000L
+
+/** RS-97: the name torrents-csv's torrents remember. */
+const val TORRENTS_CSV_ORIGIN = "torrents-csv"
 
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"

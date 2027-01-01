@@ -6,6 +6,7 @@ import androidx.sqlite.execSQL
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.sql.BaseRepair
 import java.io.File
+import kotlin.concurrent.thread
 
 /** RS-64: the reading side of [SqliteTorrentStore] (lookups and search), under the same lock as its writes. */
 sealed class SqliteTorrentReads(protected val db: SQLiteConnection) : TorrentStore {
@@ -70,12 +71,14 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override fun replace(t: IndexedTorrent): Boolean = synchronized(lock) {
         val (gone, added) = transaction {
-            val id = db.prepare("SELECT id FROM torrents WHERE hash = ?").use { st ->
-                st.bindText(1, t.hash.lowercase())
-                if (st.step()) st.getLong(0) else null
-            }
+            val id = SqlRows.idOf(db, t.hash)
+            // RS-97: the lists it came from and the date they gave stay with it
+            val links = id?.let { ListOrigins.linksOf(db, it) }.orEmpty()
+            val published = t.published ?: id?.let { SqlRows.long(db, "SELECT coalesce(published, -1) FROM torrents WHERE id = $it") }?.takeIf { it >= 0 }
             id?.let { removeRow(it) }
-            (id != null) to SqlRows.insert(db, t)
+            val newId = SqlRows.insertId(db, t.copy(published = published))
+            newId?.let { n -> links.forEach { (list, brought) -> ListOrigins.link(db, n, list, brought) } }
+            (id != null) to (newId != null)
         }
         if (!gone && added) count++
         if (gone && !added) count--
@@ -94,9 +97,12 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         gone
     }
 
-    /** One torrent's rows (in the caller's transaction): its words first, while its id is known. */
+    /** One torrent's rows (in the caller's transaction): its words and lists first, while its id is known. */
     private fun removeRow(id: Long) {
-        listOf("DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM torrents WHERE id = ?").forEach { sql ->
+        listOf(
+            "DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM torrent_origins WHERE torrent = ?",
+            "DELETE FROM torrents WHERE id = ?",
+        ).forEach { sql ->
             db.prepare(sql).use { st ->
                 st.bindLong(1, id)
                 st.step()
@@ -117,6 +123,64 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         }
         return added
     }
+
+    override fun mergeAll(ts: Sequence<IndexedTorrent>, origin: String, room: Int): Int {
+        var added = 0
+        var list = -1L
+        // RS-97: the list is named at its first chunk (named again in each one, so a removal or a
+        // clear meanwhile never leaves links to a list gone); its first import is kept, its last one moves
+        val now = System.currentTimeMillis()
+        try {
+            ts.chunked(IMPORT_CHUNK).forEach { chunk ->
+                synchronized(lock) {
+                    val n = transaction {
+                        list = ListOrigins.idOf(db, origin, now)
+                        chunk.count { ListOrigins.merge(db, it, list, insert = count < room) && ++count > 0 }
+                    }
+                    added += n
+                }
+            }
+        } finally {
+            if (list >= 0) runCatching { synchronized(lock) { transaction { ListOrigins.dropIfEmpty(db, list) } } }
+        }
+        return added
+    }
+
+    override fun originsOf(hash: String): List<String> = synchronized(lock) { ListOrigins.of(db, hash) }
+
+    override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
+
+    /**
+     * RS-97: the list is hidden at once, then forgotten by steps of [removeBatch] links, the lock
+     * let go between them (a list of millions never freezes the index); a removal cut short goes
+     * on at the next opening.
+     */
+    override fun removeOrigin(name: String): Int {
+        val list = synchronized(lock) { transaction { ListRemoval.startRemoval(db, name) } } ?: return 0
+        return finishRemoval(list)
+    }
+
+    private fun finishRemoval(list: Long): Int = synchronized(removal) {
+        var gone = 0
+        while (true) {
+            val n = synchronized(lock) { transaction { ListRemoval.removeSome(db, list, removeBatch) }.also { if (it > 0) count -= it } }
+            if (n < 0) break
+            gone += n
+        }
+        gone
+    }
+
+    /** RS-97: the removals cut short, finished in the background once the index is open. */
+    internal fun resumeRemovals() {
+        val lists = synchronized(lock) { ListRemoval.removing(db) }
+        if (lists.isNotEmpty()) thread(isDaemon = true, name = "index-listes") { lists.forEach { runCatching { finishRemoval(it) } } }
+    }
+
+    /** RS-97: links handled per step of a removal (smaller in tests). */
+    internal var removeBatch = REMOVE_BATCH
+
+    /** RS-97: one list removal at a time. */
+    private val removal = Any()
 
     /** PN-6: a part of the damaged index [from], unless the user emptied the index meanwhile ([clear], same lock). */
     private fun putBack(from: File, part: List<IndexedTorrent>): Int = synchronized(lock) {
@@ -239,7 +303,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                     st.step()
                 }
             }
-            listOf("vocab", "tri", "fts").forEach { out.execSQL("DROP TABLE IF EXISTS $it") }
+            // RS-97: the names of the user's lists stay on the phone too
+            listOf("vocab", "tri", "fts", "torrent_origins", "origins").forEach { out.execSQL("DROP TABLE IF EXISTS $it") }
             out.execSQL("COMMIT")
             out.execSQL("VACUUM")
             return SqlRows.long(out, "SELECT count(*) FROM torrents").toInt()
@@ -278,6 +343,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
             db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM gone)")
+            db.execSQL("DELETE FROM torrent_origins WHERE torrent IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM torrents WHERE id IN (SELECT id FROM gone)")
             SqlRows.long(db, "SELECT changes()").toInt()
         }
@@ -289,6 +355,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             transaction {
                 db.execSQL("DELETE FROM fts")
                 db.execSQL("DELETE FROM tri")
+                db.execSQL("DELETE FROM torrent_origins")
+                db.execSQL("DELETE FROM origins")
                 db.execSQL("DELETE FROM torrents")
             }
         }
@@ -313,6 +381,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         private const val IMPORT_CHUNK = 2_000
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
+        private const val REMOVE_BATCH = 50_000
 
         /** RS-69: hashes touched per transaction. */
         private const val TOUCH_BATCH = 1_000
@@ -334,15 +403,19 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                 val db = BaseRepair.watched(file, BundledSQLiteDriver().open(file.path))
                 // A schema that cannot be made (damaged file): the connection is closed, not leaked.
                 runCatching { SqliteTorrentStore(file, db) }.onFailure { runCatching { db.close() } }.getOrThrow()
-            }.also { store -> IndexRescue.start(file, store::putBack) }
+            }.also { store ->
+                IndexRescue.start(file, store::putBack)
+                store.resumeRemovals()
+            }
         }.onFailure { Journal.w("Index", "Index local non ouvert : ${it.message}") }.getOrNull()
 
-        /** RS-61, RS-63, RS-69: columns of the `torrents` table added after RS-64, with their type. */
+        /** RS-61, RS-63, RS-69, RS-97: columns of the `torrents` table added after RS-64, with their type. */
         private val ADDED_COLUMNS = listOf(
             "first" to "INTEGER",
             "dead" to "INTEGER NOT NULL DEFAULT 0",
             "dead_since" to "INTEGER",
             "suspect" to "INTEGER NOT NULL DEFAULT 0",
+            "published" to "INTEGER",
         )
 
         private fun schema(db: SQLiteConnection) {
@@ -363,6 +436,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_dead ON torrents(seen) WHERE $DEAD_ROWS")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty ON torrents(seen) WHERE $EMPTY_ROWS")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
+            ListOrigins.schema(db)
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(fts, 'row')")

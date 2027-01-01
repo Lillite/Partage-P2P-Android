@@ -53,7 +53,7 @@ internal object TorrentFileRows {
         val created = creation?.takeIf { it > 0 }?.let { it * 1000 }?.coerceAtMost(now)
         return IndexedTorrent(
             hash = hash, name = name, size = size.coerceAtLeast(0), files = files?.size ?: 1, paths = paths,
-            seen = created ?: now, kind = Classifier.classify(name).kind.name,
+            seen = created ?: now, kind = Classifier.classify(name).kind.name, published = created,
         )
     }
 
@@ -118,12 +118,14 @@ internal object JsonRows {
         if (private) tally.privates++ else if (hash == null || name.isEmpty()) tally.unreadable++
         if (private || hash == null || name.isEmpty()) return null
         val seeds = text("seeders", "seeds")?.toIntOrNull()?.coerceAtLeast(0)
+        val published = text("publishedAt", "published_at", "added", "created_at", "created", "discovered_on")?.let(IndexImport::timeOf)?.coerceAtMost(now)
         return IndexedTorrent(
             hash = hash, name = name, size = text("size", "total_size", "size_bytes", "length")?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
-            files = 0, seen = text("publishedAt", "published_at", "added", "created_at", "created", "discovered_on")?.let(IndexImport::timeOf)?.coerceAtMost(now) ?: now,
+            files = 0, seen = published ?: now, published = published,
             kind = Classifier.classify(name).kind.name, seeds = seeds,
             peers = text("leechers", "peers")?.toIntOrNull()?.coerceAtLeast(0),
-            scraped = if (seeds == null) null else now,
+            // the count is as old as the list: a fresher DHT reading wins at the merge (RS-110)
+            scraped = if (seeds == null) null else text("scraped", "scraped_at", "updated_at", "updatedAt")?.let(IndexImport::timeOf)?.coerceAtMost(now) ?: published,
         )
     }
 
@@ -142,11 +144,12 @@ internal object RssRows {
             for (item in generateSequence { nextItem(r) }) {
                 val hash = tag(item, "infohash")?.let(IndexImport::hashOf)
                 val name = tag(item, "title")?.trim().orEmpty()
+                val published = tag(item, "pubDate")?.let(::rfc822)?.coerceAtMost(now)
                 if (hash == null || name.isEmpty()) tally.unreadable++
                 else yield(
                     IndexedTorrent(
                         hash = hash, name = name, size = tag(item, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
-                        files = 0, seen = tag(item, "pubDate")?.let(::rfc822)?.coerceAtMost(now) ?: now,
+                        files = 0, seen = published ?: now, published = published,
                         kind = Classifier.classify(name).kind.name,
                     ),
                 )

@@ -1,0 +1,5 @@
+## 2026-12-31
+# Imported torrent lists: origin, duplicates and badges
+- Each imported torrent remembers the list it came from, and its date in that list
+- The same torrent found in several lists gives a single entry, with the best name and the latest source count
+- A suspect torrent from a list (a program under a film's name, an unreadable name, an impossible size) is kept with its badge instead of being dropped

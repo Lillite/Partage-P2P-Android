@@ -1751,7 +1751,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** RS-30, RS-94: imports a data set the user picked (every format of DataSetFormats and IndexImport, archives included). */
     fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone) { progress ->
-        app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress) }
+        // RS-97: the file's own name is the list's name
+        val name = runCatching {
+            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "import"
+        app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress, origin = name) }
     }
 
     /** RS-94: the end of an import, with what was left aside when anything was. */

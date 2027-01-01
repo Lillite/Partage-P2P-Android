@@ -32,6 +32,9 @@ object IndexQuality {
 
         /** A few bytes in all. */
         TINY(8),
+
+        /** RS-96: a name no real torrent carries (RS-60), kept because the user imported it, cleaned. */
+        UNREADABLE_NAME(16),
         ;
 
         companion object {
@@ -49,9 +52,25 @@ object IndexQuality {
         return n.isEmpty() || n.length > MAX_NAME || n.any { it.isISOControl() } || n.none { it.isLetterOrDigit() }
     }
 
-    /** RS-61: the signs of a fake this torrent shows (none for a torrent known by its name only). */
+    /** RS-110: a name worth showing: at least one letter, and none of the marks of [absurdName]. */
+    fun readableName(name: String): Boolean = !absurdName(name) && name.any { it.isLetter() }
+
+    /**
+     * RS-96: a name of a list the user imported, made safe to keep: composed (NFC), control and
+     * invisible format characters (zero width, direction marks) out, at most 300 characters; null
+     * when nothing is left to show. A name readable once cleaned shows no pastille.
+     */
+    fun cleanName(name: String): String? =
+        java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+            .filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            .trim().take(KEPT_NAME).takeIf { it.isNotEmpty() }
+
+    /**
+     * RS-61: the signs of a fake this torrent shows. RS-96: a torrent known by its name only (from
+     * the DHT or a list) shows those its name and size already tell; the others wait for its files.
+     */
     fun suspicions(t: IndexedTorrent): List<Suspicion> {
-        if (t.nameOnly) return emptyList()
+        if (t.nameOnly) return nameSuspicions(t)
         val out = ArrayList<Suspicion>()
         val names = (t.paths.ifEmpty { listOf(t.name) }).map { it.substringAfterLast('/').lowercase() }
         // a program named after the sound it handles (« MP3 Converter ») is no disguised album; a release
@@ -62,6 +81,8 @@ object IndexQuality {
             (cat != Category.PROGRAM && AUDIO_WORDS.containsMatchIn(name))
         if (media && names.any { it.substringAfterLast('.', "") in EXECUTABLE }) out += Suspicion.EXECUTABLE
         if (names.any { PASSWORD_FILE.matches(it) } && names.any { it.substringAfterLast('.', "") in ARCHIVES }) out += Suspicion.PASSWORD
+        // RS-96: only a list gives one (the DHT refuses such a name)
+        if (absurdName(t.name)) out += Suspicion.UNREADABLE_NAME
         when {
             t.size in 1 until TINY_BYTES -> out += Suspicion.TINY
 
@@ -69,6 +90,18 @@ object IndexQuality {
             categoryOf(t) == Category.VIDEO && t.size in 1 until MIN_VIDEO -> out += Suspicion.SIZE
         }
         return out
+    }
+
+    private fun nameSuspicions(t: IndexedTorrent): List<Suspicion> {
+        val name = t.name.lowercase()
+        val ext = name.substringAfterLast('.', "")
+        val media = VIDEO_WORDS.containsMatchIn(name) || AUDIO_WORDS.containsMatchIn(name)
+        return listOfNotNull(
+            Suspicion.EXECUTABLE.takeIf { media && ext in EXECUTABLE },
+            Suspicion.UNREADABLE_NAME.takeIf { absurdName(t.name) },
+            Suspicion.TINY.takeIf { t.size in 1 until TINY_BYTES },
+            Suspicion.SIZE.takeIf { t.size >= TINY_BYTES && t.size < MIN_VIDEO && (categoryOf(t) == Category.VIDEO || VIDEO_WORDS.containsMatchIn(name)) },
+        )
     }
 
     /**
@@ -129,6 +162,7 @@ object IndexQuality {
                 Suspicion.PASSWORD -> Texts.get("index.suspect.password")
                 Suspicion.SIZE -> Texts.get("index.suspect.size", Format.size(t.size))
                 Suspicion.TINY -> Texts.get("index.suspect.tiny", Format.size(t.size))
+                Suspicion.UNREADABLE_NAME -> Texts.get("index.suspect.unreadableName")
             }
         }
         val notes = listOfNotNull(
@@ -149,5 +183,6 @@ object IndexQuality {
     private val VIDEO_WORDS = Regex("""\b(dvdrip|bdrip|brrip|webrip|web.?dl|hdtv|bluray|1080p|720p|2160p|x264|x265|h264|hevc|xvid|divx|vostfr|truefrench)\b""")
     private val AUDIO_WORDS = Regex("""\b(flac|mp3)\b""")
     private const val TINY_BYTES = 4_096L
+    private const val KEPT_NAME = 300
     private const val MIN_VIDEO = 5L * 1024 * 1024
 }

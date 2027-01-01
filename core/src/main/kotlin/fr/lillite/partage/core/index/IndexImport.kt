@@ -116,6 +116,7 @@ object IndexImport {
             hash = hash, name = name, size = if (t.isNull(3)) 0 else t.getLong(3).coerceAtLeast(0),
             files = files, paths = paths, seen = discovered?.coerceAtMost(now) ?: now,
             kind = Classifier.classify(name).kind.name, seeds = seeds, peers = peers,
+            published = discovered?.coerceAtMost(now),
         )
     }
 
@@ -196,7 +197,8 @@ object IndexImport {
             val hash = get(f, "hash")?.let(::hashOf) ?: return null
             val name = get(f, "name")?.trim().orEmpty()
             if (name.isEmpty()) return null
-            val seen = get(f, "created")?.let(::timeOf)?.coerceAtMost(now) ?: now
+            val published = get(f, "created")?.let(::timeOf)?.coerceAtMost(now)
+            val seen = published ?: now
             val seeds = get(f, "seeds")?.trim()?.toIntOrNull()?.coerceAtLeast(0)
             return IndexedTorrent(
                 hash = hash, name = name, size = get(f, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
@@ -205,6 +207,7 @@ object IndexImport {
                 kind = Classifier.classify(name).kind.name, seeds = seeds,
                 peers = get(f, "peers")?.trim()?.toIntOrNull()?.coerceAtLeast(0),
                 scraped = if (seeds == null) null else get(f, "scraped")?.let(::timeOf),
+                published = published,
             )
         }
 
