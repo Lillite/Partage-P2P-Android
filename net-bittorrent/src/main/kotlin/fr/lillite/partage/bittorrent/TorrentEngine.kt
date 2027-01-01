@@ -783,6 +783,7 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        stunChoice.forget() // BD-7: the next start may be on another network; the user's server first
         outside?.stop()
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
@@ -842,8 +843,7 @@ class TorrentEngine(
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         val webTorrentChanged = webTorrentInputs(newSettings) != webTorrentInputs(settings)
         // BD-7: another STUN server or list: the user's is used again until the next check
-        if (newSettings.webtorrentStunServer != settings.webtorrentStunServer || newSettings.webtorrentStunFallbacks != settings.webtorrentStunFallbacks ||
-            !stunCheckAllowed(newSettings)) stunChoice.forget()
+        if (stunInputs(newSettings) != stunInputs(settings) || !stunCheckAllowed(newSettings)) stunChoice.forget()
         val a0 = settings.automation
         settings = newSettings
         applyAutomationChange(a0, newSettings.automation)
@@ -935,26 +935,31 @@ class TorrentEngine(
     /** BD-7: the STUN server WebRTC uses beside the user's, when theirs is silent. */
     internal val stunChoice = fr.lillite.partage.core.net.StunChoice()
 
-    /**
-     * BD-7: only with WebRTC offers on and a direct connection: behind a proxy or I2P a STUN request
-     * beside them would show the phone's address (same rule as DhtRoutersCheck.allowed).
-     */
-    private fun stunCheckAllowed(s: BtSettings): Boolean =
-        webTorrentOffers(s) > 0 && s.proxyType == ProxyType.NONE && !webTorrentProxied(s) && s.webtorrentStunFallbacks.isNotEmpty()
+    /** BD-7: a torrent that may use WebRTC now: not paused, with a WebTorrent tracker (under [sessionLock]). */
+    private fun webRtcInUse(): Boolean = session.isRunning && !session.isPaused &&
+        TorrentHandle.all(session.swig()).any { h ->
+            h.isValid && runCatching {
+                !h.status().flags().and_(TorrentFlags.PAUSED).non_zero() && h.trackers().any { isWebTorrentTracker(it.url()) }
+            }.getOrDefault(false)
+        }
 
     /** BD-7: the user's STUN server checked now and then; the first fallback that answers while it is silent. */
     private fun stunDue() {
         val s = settings
         // never while the network is cut on purpose (VPN lost, data not allowed) nor in silent mode
         if (!session.isRunning || silent || !stunCheckAllowed(s) || !stunChoice.due() || fr.lillite.partage.core.net.NetGuard.why() != null) return
+        // only while something may use WebRTC: an active torrent with a WebTorrent tracker, session not paused
+        if (!synchronized(sessionLock) { webRtcInUse() }) return
+        val started = stunChoice.generation
         val picked = fr.lillite.partage.core.net.StunFallback.pick(s.webtorrentStunServer, s.webtorrentStunFallbacks) {
             fr.lillite.partage.core.net.StunFallback.answers(it)
         }
         synchronized(sessionLock) {
-            // the settings changed during the check: its result is for the old ones
-            if (settings !== s || !session.isRunning) return
-            if (!stunChoice.settle(s.webtorrentStunServer, picked)) {
-                if (picked == null) Journal.w(TAG, "STUN : aucun serveur ne répond (${s.webtorrentStunServer} et ${s.webtorrentStunFallbacks.size} de repli) ; rien de changé")
+            // the STUN settings changed during the check: its result is for the old ones (the network
+            // changing meanwhile is caught by the generation)
+            if (stunInputs(settings) != stunInputs(s) || !session.isRunning) return
+            if (!stunChoice.settle(s.webtorrentStunServer, picked, started)) {
+                if (picked == null && started == stunChoice.generation) Journal.w(TAG, "STUN : aucun serveur ne répond (${s.webtorrentStunServer} et ${s.webtorrentStunFallbacks.size} de repli) ; rien de changé")
                 return
             }
             session.applySettings(effectivePack())

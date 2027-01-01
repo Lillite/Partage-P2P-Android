@@ -28,6 +28,20 @@ fun webTorrentAllowed(
     return on && !privateTorrent && !anonymous && !keptOnI2p && !webTorrentProxied(s)
 }
 
+/**
+ * BD-7: the STUN fallback check may run. Only with WebRTC offers on, a STUN server set (an empty one
+ * means no STUN at all: no fallback then either), fallbacks listed, a direct connection (no proxy,
+ * nothing through I2P) and no interface chosen by the user: the check's socket follows the default
+ * route, which would leave beside that interface.
+ */
+fun stunCheckAllowed(s: BtSettings): Boolean =
+    webTorrentOffers(s) > 0 && s.addWebTorrentTrackers && s.proxyType == ProxyType.NONE && !webTorrentProxied(s) &&
+        s.networkInterface.isBlank() && s.webtorrentStunFallbacks.isNotEmpty() &&
+        fr.lillite.partage.core.net.StunFallback.server(s.webtorrentStunServer) != null
+
+/** BD-7: what the STUN fallback depends on; another value drops the fallback in use. */
+internal fun stunInputs(s: BtSettings) = listOf(s.webtorrentStunServer, s.webtorrentStunFallbacks, stunCheckAllowed(s))
+
 /** A proxy carries the peer or the tracker connections: no WebRTC through it. */
 internal fun webTorrentProxied(s: BtSettings): Boolean = s.proxyType != ProxyType.NONE && (s.proxyPeers || s.proxyTrackers)
 

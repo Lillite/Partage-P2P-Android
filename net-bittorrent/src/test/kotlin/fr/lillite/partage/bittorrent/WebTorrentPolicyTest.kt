@@ -115,4 +115,24 @@ class WebTorrentPolicyTest {
         assertFalse(webTorrentAllowed(on, false, false, public, anonymousTorrent = true))
         assertFalse(webTorrentAllowed(on.copy(i2pMixed = true), false, false, emptyList(), anonymousTorrent = true))
     }
+
+    /** BD-7: when the STUN fallback check may run; never where a STUN request would leave beside the user's choice. */
+    @Test fun stunFallbackCheckOnlyOnADirectConnection() {
+        assertTrue("by default", stunCheckAllowed(BtSettings()))
+        val never = listOf(
+            "WebTorrent coupé" to BtSettings(webtorrent = false),
+            "trackers WebTorrent coupés" to BtSettings(addWebTorrentTrackers = false),
+            "mode anonyme" to BtSettings(anonymousMode = true),
+            "tout par I2P" to BtSettings(proxyType = ProxyType.I2P),
+            "proxy" to BtSettings(proxyType = ProxyType.SOCKS5),
+            "interface choisie" to BtSettings(networkInterface = "tun0"),
+            "serveur STUN vide : pas de STUN du tout" to BtSettings(webtorrentStunServer = ""),
+            "serveur illisible" to BtSettings(webtorrentStunServer = "2001:db8::1"),
+            "aucun repli" to BtSettings(webtorrentStunFallbacks = emptyList()),
+        )
+        never.forEach { (why, s) -> assertFalse(why, stunCheckAllowed(s)) }
+        assertEquals(stunInputs(BtSettings()), stunInputs(BtSettings(listenPort = 7000)))
+        assertTrue(stunInputs(BtSettings()) != stunInputs(BtSettings(webtorrentStunServer = "stun.example:3478")))
+        assertTrue(stunInputs(BtSettings()) != stunInputs(BtSettings(anonymousMode = true)))
+    }
 }

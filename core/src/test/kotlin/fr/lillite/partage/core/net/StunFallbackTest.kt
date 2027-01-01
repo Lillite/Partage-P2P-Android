@@ -140,6 +140,50 @@ class StunFallbackTest {
         assertTrue(c.due())
     }
 
+    @Test fun `BD-7 an answer over IPv6 counts`() {
+        // XOR-MAPPED-ADDRESS of family 2 (IPv6): Stun.parse reads IPv4 only, the check needs the header only
+        val v6 = server { req ->
+            val tx = req.copyOfRange(8, 20)
+            ByteBuffer.allocate(44).putShort(0x0101).putShort(24).putInt(0x2112A442).put(tx)
+                .putShort(0x0020).putShort(20).put(0).put(2).putShort(1).put(ByteArray(16) { 7 }).array()
+        }
+        v6.use { assertTrue(StunFallback.answers(StunFallback.Server("x", it.localPort), 300, resolve)) }
+    }
+
+    @Test fun `BD-7 a check started before a change of network settles nothing`() {
+        var t = 5_000L
+        val c = StunChoice { t }
+        val started = c.generation
+        c.reset() // network changed while the check ran
+        assertFalse(c.settle("mine:1", "fallback:2", started))
+        assertNull(c.chosen)
+        assertTrue("checked again at the next round", c.due())
+        assertTrue(c.settle("mine:1", "fallback:2", c.generation))
+        t += 1
+        val again = c.generation
+        c.forget()
+        assertFalse(c.settle("mine:1", "fallback:3", again))
+        assertNull(c.chosen)
+    }
+
+    @Test fun `BD-7 at most eight fallbacks are tried`() {
+        var asked = 0
+        StunFallback.pick("mine.example:1", (1..50).map { "f$it.example:1" }) { asked++; false }
+        assertEquals(1 + StunFallback.MAX_FALLBACKS, asked)
+    }
+
+    @Test fun `BD-7 no DNS question while the network is held`() {
+        var resolved = 0
+        val before = NetGuard.blocked
+        NetGuard.blocked = { "VPN perdu" }
+        try {
+            assertFalse(StunFallback.answers(StunFallback.Server("x.example", 1), 200) { resolved++; listOf(loopback) })
+        } finally {
+            NetGuard.blocked = before
+        }
+        assertEquals(0, resolved)
+    }
+
     @Test fun `BD-7 the built-in fallbacks are valid and differ from the usual default`() {
         assertTrue(StunFallback.DEFAULT.isNotEmpty())
         StunFallback.DEFAULT.forEach { assertTrue(it, StunFallback.server(it) != null) }

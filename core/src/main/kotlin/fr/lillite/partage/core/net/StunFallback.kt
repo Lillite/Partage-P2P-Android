@@ -22,6 +22,9 @@ object StunFallback {
     const val EVERY_MS = 30 * 60_000L
 
     const val DEFAULT_PORT = 3478
+
+    /** Fallbacks tried at most, whatever the list's length: a check stays short. */
+    const val MAX_FALLBACKS = 8
     private const val MAX_ADDRESSES = 2
     private const val BUF = 548
 
@@ -52,7 +55,7 @@ object StunFallback {
      */
     fun pick(preferred: String, fallbacks: List<String>, answers: (Server) -> Boolean): String? {
         val seen = HashSet<Server>()
-        for (text in listOf(preferred) + fallbacks) {
+        for (text in listOf(preferred) + fallbacks.take(MAX_FALLBACKS)) {
             val s = server(text) ?: continue
             if (!seen.add(s)) continue
             if (runCatching { answers(s) }.getOrDefault(false)) return text.trim()
@@ -69,6 +72,8 @@ object StunFallback {
         timeoutMs: Int = 1_500,
         resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
     ): Boolean {
+        // CF-83: not even a DNS question while the app holds the network (VPN lost, data not allowed)
+        if (NetGuard.why() != null) return false
         val addresses = runCatching { resolve(s.host) }.getOrDefault(emptyList()).take(MAX_ADDRESSES)
         for (a in addresses) {
             val to = InetSocketAddress(a, s.port)
@@ -91,13 +96,21 @@ object StunFallback {
                             return@use
                         }
                         // only the server asked, with our own transaction: anything else is ignored
-                        if (p.socketAddress == to && Stun.parse(buf, p.length, tx) != null) return true
+                        if (p.socketAddress == to && isSuccess(buf, p.length, tx)) return true
                     }
                 }
             }
         }
         return false
     }
+
+    /**
+     * A binding success for [tx] (RFC 5389 header: type 0x0101, magic cookie, transaction). The
+     * mapped address itself is not needed, so an answer over IPv6 counts as well as over IPv4.
+     */
+    internal fun isSuccess(p: ByteArray, len: Int, tx: ByteArray): Boolean =
+        Stun.isStun(p, len) && (p[0].toInt() and 0xFF) == 0x01 && (p[1].toInt() and 0xFF) == 0x01 &&
+            p.copyOfRange(8, 20).contentEquals(tx)
 
     private val random = SecureRandom()
 }
@@ -112,25 +125,33 @@ class StunChoice(private val now: () -> Long = System::currentTimeMillis) {
 
     @Volatile private var checkedAt = 0L
 
+    /** Bumped by [reset] and [forget]: a check started before them no longer settles anything. */
+    @Volatile var generation = 0
+        private set
+
     /** A check is due: never done, or [StunFallback.EVERY_MS] since the last one. */
     fun due(): Boolean = checkedAt == 0L || now() - checkedAt >= StunFallback.EVERY_MS
 
     /** Network or settings changed: check again at the next round; the user's server first. */
     fun reset() {
         checkedAt = 0L
+        generation++
     }
 
     /** The user's setting changed: their server is used again at once, until a check says otherwise. */
     fun forget() {
         chosen = null
         checkedAt = 0L
+        generation++
     }
 
     /**
      * Result of a check ([picked] from [StunFallback.pick]); true when the server in use changes.
-     * No answer at all keeps what is in use.
+     * No answer at all keeps what is in use. A check started at [startedAt] (its [generation]) before a
+     * change of network or setting is dropped, and the next round checks again.
      */
-    fun settle(preferred: String, picked: String?): Boolean {
+    fun settle(preferred: String, picked: String?, startedAt: Int = generation): Boolean {
+        if (startedAt != generation) return false
         checkedAt = now().coerceAtLeast(1L)
         if (picked == null) return false
         val next = picked.takeIf { StunFallback.server(it) != StunFallback.server(preferred) }
