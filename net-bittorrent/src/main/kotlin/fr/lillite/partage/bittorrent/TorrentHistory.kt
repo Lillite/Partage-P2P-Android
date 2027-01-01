@@ -39,6 +39,9 @@ enum class TorrentOrigin(private val labelKey: String) {
     ;
 
     val label: String get() = Texts.get(labelKey)
+
+    /** Whether the app downloads the files of such a torrent: else they were the user's before it. */
+    val ours: Boolean get() = this != CREATED && this != CROSS_SEED && this != IMPORT
 }
 
 /** A file a removed torrent left on the disk, and when it was last written: with another date, it is another file. */
@@ -96,7 +99,7 @@ data class BtHistoryEntry(
     }
 
     /** Whether its files were downloaded by the app, as far as its origin tells. */
-    val downloadedHere: Boolean get() = origin != TorrentOrigin.CREATED && origin != TorrentOrigin.CROSS_SEED && origin != TorrentOrigin.IMPORT
+    val downloadedHere: Boolean get() = origin.ours
 
     companion object {
         const val MAX_LEFT = 1_000

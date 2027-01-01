@@ -255,6 +255,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val set = done.getStringSet("extraits", emptySet()).orEmpty()
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
+                extracted.add(r.dir.walkTopDown().filter { it.isFile }.toList())
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
                 heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
@@ -267,6 +268,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
 
     /** Folders made by an extraction: never taken for leftovers of a removed torrent. */
     fun extractedFolders(): Set<String> = done.getStringSet("extraits", emptySet()).orEmpty()
+
+    /** What the app unpacked, for « Mes fichiers ». */
+    internal val extracted = ExtractedFiles(File(context.filesDir, "fichiers-extraits.txt"))
 
     // ---- Safety (CF-52) ----
 

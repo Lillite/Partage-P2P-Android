@@ -148,16 +148,29 @@ class OrganizeEngineTest {
             val wrote = listOf(File(dl, "pack/b.bin").absolutePath)
             val shown = { leecher.finishedFiles().map { it.absolutePath }.filter { it == mine.absolutePath || it in wrote } }
             assertEquals(wrote, shown())
+            // the history erased: still known as downloaded here
+            leecher.history.clear()
+            assertEquals("historique effacé", wrote, shown())
+            // one file to the trash, then back: the torrent waits without it, then goes on
+            val b = wrote.single()
+            val waiting = leecher.releaseFile(b)
+            assertEquals(setOf(id), waiting)
+            waitFor(20) { leecher.transfers.value.any { it.id == id && it.state == TransferState.PAUSED } }
+            assertEquals(emptyList<String>(), shown())
+            leecher.takeBack(b, waiting)
+            waitFor(30, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
             leecher.stop()
             waitFor(30) { !leecher.isRunning }
             assertEquals("arrêté", wrote, shown())
             leecher.start()
-            waitFor(60) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
+            waitFor(60) { leecher.detail(id) != null && shown() == wrote }
             leecher.remove(id, deleteFiles = false)
             assertEquals("retiré : l'historique prend la suite", emptyList<String>(), shown())
             val left = leecher.history[id]!!.left.map { it.path }
             assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
             assertFalse(left.toString(), mine.absolutePath in left)
+            // the seeder's pack is the user's: shared, never listed
+            assertEquals(emptyList<File>(), seeder.finishedFiles())
         } finally {
             seeder.close(); leecher.close()
             root.deleteTree()

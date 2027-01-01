@@ -54,11 +54,11 @@ object Library {
         return list(
             e.downloadRoot, busy(e),
             mapOf(NetworkId.ED2K to runCatching { e.ed2k.finishedFiles() }.getOrDefault(emptyList()), NetworkId.BITTORRENT to bt),
-            e.files.extractedFolders().map(::File), limit,
+            e.files.extracted.present(), limit,
         )
     }
 
-    /** [own]: the app's folder; [known]: the files each network wrote, wherever they are; [extracted]: the folders unpacked from archives. */
+    /** [own]: the app's folder; [known]: the files each network wrote, wherever they are; [extracted]: the files unpacked from archives. */
     internal fun list(own: File, busy: Set<String>, known: Map<NetworkId, List<File>>, extracted: List<File>, limit: Int = 50_000): List<Item> {
         val from = HashMap<String, NetworkId>()
         known.forEach { (net, files) -> files.forEach { from.putIfAbsent(it.absolutePath, net) } }
@@ -67,7 +67,7 @@ object Library {
         val out = LinkedHashMap<String, Item>()
         fun add(f: File) {
             val p = f.absolutePath
-            if (out.size >= limit || p in out || p in busy || f.name.startsWith(".") || !f.isFile) return
+            if (out.size >= limit || p in out || generateSequence(f.absoluteFile) { it.parentFile }.any { it.path in busy } || f.name.startsWith(".") || !f.isFile) return
             val net = from[p] ?: if (p.startsWith(ed2kDir)) NetworkId.ED2K else if (p.startsWith(btDir)) NetworkId.BITTORRENT else null
             out[p] = Item(f, f.length(), f.lastModified(), typeOf(f.name), net)
         }
@@ -80,8 +80,24 @@ object Library {
         }
         walk(own, 0)
         known.values.forEach { files -> files.forEach(::add) }
-        extracted.forEach { walk(it, 0) }
+        extracted.forEach(::add)
         return out.values.toList()
+    }
+
+    /**
+     * What to move to the trash for [files]: a folder below one of [roots] is taken whole, to come back in one go,
+     * when it holds nothing else; else the files alone, and what the user put beside them stays.
+     */
+    internal fun groups(files: List<File>, roots: List<File>): List<File> {
+        val ours = files.mapTo(HashSet()) { it.absolutePath }
+        val tops = roots.map { it.absoluteFile }
+        val whole = HashMap<File, Boolean>()
+        fun free(d: File) = whole.getOrPut(d) { d.walkTopDown().filter { !it.isDirectory }.all { it.absolutePath in ours } }
+        return files.map { f ->
+            val root = tops.filter { f.absoluteFile.startsWith(it) }.maxByOrNull { it.path.length } ?: return@map f
+            generateSequence(f.absoluteFile.parentFile) { it.parentFile }.takeWhile { it != root }
+                .filter { d -> tops.none { it.startsWith(d) } }.toList().lastOrNull(::free) ?: f
+        }.distinctBy { it.absolutePath }
     }
 
     /** How « Place occupée » names the folder of [f]: two levels under the downloads folder it is in. */

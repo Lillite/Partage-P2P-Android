@@ -68,6 +68,8 @@ data class TorrentMeta(
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,
     val completedAt: Long = 0,
+    /** Whether the app downloads its files ([TorrentOrigin.ours]), once the history is erased; null = not known (added before the 1.0.0). */
+    val downloadedHere: Boolean? = null,
     /** First and last pieces first for this torrent (LB-4); null = the general setting. */
     val firstLast: Boolean? = null,
     /** Ratio to reach for this torrent (LB-5, LB-22); null = the general setting. */

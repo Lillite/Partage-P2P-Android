@@ -43,13 +43,17 @@ class LibraryListTest {
         )
     }
 
-    @Test fun whatIsGoneOrHiddenIsLeftOutAndExtractedFoldersAreIn() {
+    @Test fun whatIsGoneIsLeftOutAndOnlyTheFilesUnpackedAreIn() {
         val gone = File(download, "efface.iso")
-        file(download, "archive/a.txt")
-        file(download, "archive/.cache/b.txt")
+        val a = file(download, "archive/a.txt")
+        val b = file(download, "archive/b.txt")
+        val list = ExtractedFiles(File(dir, "extraits.txt"))
+        list.add(listOf(a, b))
+        file(download, "archive/note perso.txt")
+        b.appendText("refait par l'utilisateur")
         assertEquals(
             mapOf<String, NetworkId?>("Download/archive/a.txt" to null),
-            shown(known = mapOf(NetworkId.BITTORRENT to listOf(gone)), extracted = listOf(File(download, "archive"), File(download, "disparu"))),
+            shown(known = mapOf(NetworkId.BITTORRENT to listOf(gone)), extracted = ExtractedFiles(File(dir, "extraits.txt")).present()),
         )
     }
 
@@ -60,6 +64,22 @@ class LibraryListTest {
         val e = BtHistoryEntry(id = "a", removedAt = now - 3_600_000, left = listOf(BtLeftFile(kept.path, kept.lastModified()), BtLeftFile(other.path, now - 7_200_000)))
         assertEquals(listOf(kept), RemovedLeftovers.stillThere(e))
         assertEquals("toujours dans la liste", emptyList<File>(), RemovedLeftovers.stillThere(e.copy(removedAt = 0)))
+    }
+
+    @Test fun aKnownFileInsideAFolderStillDownloadingIsLeftOut() {
+        val f = file(download, "pack/a.bin")
+        assertEquals(emptyMap<String, NetworkId?>(), shown(busy = setOf(File(download, "pack").path), known = mapOf(NetworkId.BITTORRENT to listOf(f))))
+    }
+
+    @Test fun erasingTakesAFolderWholeOnlyWhenTheUserPutNothingInIt() {
+        val a = file(download, "pack/a.bin")
+        val b = file(download, "pack/sous/b.bin")
+        val mixed = file(download, "mixte/c.bin")
+        file(download, "mixte/note perso.txt")
+        val song = file(download, "eMule/chanson.mp3")
+        val alone = file(download, "seul.iso")
+        val roots = listOf(own, download, File(download, "eMule"))
+        assertEquals(listOf(File(download, "pack"), mixed, song, alone), Library.groups(listOf(a, b, mixed, song, alone), roots))
     }
 
     @Test fun foldersAreNamedFromTheirDownloadsFolder() {

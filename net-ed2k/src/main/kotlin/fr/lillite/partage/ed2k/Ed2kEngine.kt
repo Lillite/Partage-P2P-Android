@@ -1745,6 +1745,13 @@ class Ed2kEngine(
         return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
     }
 
+    /** The history follows a finished file the app renames or moves. */
+    private fun movedInHistory(id: String, from: File, to: File) = synchronized(metaLock) {
+        if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
+        _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
+        store.rewriteHistory(_history.value.reversed())
+    }
+
     /** Renames a download (applied to the file once complete) or a finished file. */
     fun rename(id: String, name: String) {
         val safe = Links.safeName(name)
@@ -1755,6 +1762,7 @@ class Ed2kEngine(
             if (f.renameTo(to)) {
                 store.marks.keep(listOf(to.name to m.size))
                 updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+                movedInHistory(id, f, to)
             }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
@@ -1777,7 +1785,10 @@ class Ed2kEngine(
             val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
             dir.mkdirs()
             val to = uniqueFile(f.name, dir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+                movedInHistory(id, f, to)
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(folder = clean) }
