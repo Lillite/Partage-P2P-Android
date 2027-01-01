@@ -396,6 +396,28 @@ def est_brouillon(depot, sha):
                for pr in prs)
 
 
+def lire_executions(depot, sha, evenement, cible, declencheur, attendre=None):
+    """Exécutions du commit, relues tant que le robot qui a déclenché ce verdict n'y figure pas fini.
+
+    Ce verdict part à la fin d'un robot (workflow_run) : la liste contient forcément cette exécution,
+    terminée. Une liste vide, ou qui la montre encore en cours, vient d'une réponse en retard de
+    l'API (vu sur la PR 466 le 1er janv. 2027 : « aucun robot lancé » posé alors que 16 robots
+    étaient verts, et plus rien ne relançait le calcul). declencheur : identifiant de cette
+    exécution ; vide = pas de contrôle (appel à la main, ou lecture après une attente de relance :
+    relance.yml relance alors le même numéro d'exécution, qui repasse en cours). Lève RuntimeError
+    après cinq lectures : mieux vaut un verdict en échec, visible, qu'un statut faux posé pour de bon."""
+    attendre = attendre or time.sleep
+    for n in range(5):
+        runs = executions(depot, sha, evenement, cible)
+        if not declencheur or any(str(r.get("id")) == declencheur and r.get("status") == "completed" for r in runs):
+            return runs
+        if n < 4:
+            print("Exécution %s pas encore visible terminée (%d exécution(s) lue(s)) : nouvelle lecture dans %d s."
+                  % (declencheur, len(runs), 5 * 2 ** n))
+            attendre(5 * 2 ** n)
+    raise RuntimeError("l'exécution %s qui a déclenché ce verdict reste absente ou en cours après 5 lectures" % declencheur)
+
+
 def principal():
     depot, sha, evenement = os.environ["DEPOT"], os.environ.get("SHA", ""), os.environ["EVENEMENT"]
     dossier = os.path.join(os.path.dirname(__file__), "..", "workflows")
@@ -411,8 +433,15 @@ def principal():
     regles = None
     noms_lourds = lourds(dossier) if evenement == "pull_request" else frozenset()
     brouillon = evenement == "pull_request" and est_brouillon(depot, sha)
-    for _ in range(6):
-        runs = executions(depot, sha, evenement, cible)
+    declencheur = os.environ.get("RUN_ID", "")
+    for passage in range(6):
+        try:
+            # Seule la première lecture peut être en retard sur la fin du robot déclencheur.
+            runs = lire_executions(depot, sha, evenement, cible, declencheur if passage == 0 else "")
+        except RuntimeError as e:
+            # Aucun statut posé : l'ancien reste, et la veille des blocages signale la PR.
+            print("::error::Verdict non calculé : %s." % e)
+            return 1
         etat, description, attente = decider(runs, attendus, datetime.datetime.now(datetime.timezone.utc),
                                              brouillon=brouillon, noms_lourds=noms_lourds)
         if not attente:

@@ -677,5 +677,97 @@ class ListeDesRobotsEcoutes(unittest.TestCase):
         self.assertIn("&& github.event.workflow_run.conclusion != 'skipped'", texte)
 
 
+class ListeEnRetard(unittest.TestCase):
+    """Le verdict part à la fin d'un robot : une liste qui ne le montre pas fini est relue (PR 466)."""
+
+    FINI = {"id": 42, "name": "Compilation et tests", "status": "completed", "conclusion": "success"}
+
+    def lire(self, lectures, declencheur="42"):
+        attentes = []
+        with mock.patch.object(verdict, "executions", side_effect=lectures):
+            runs = verdict.lire_executions("o/d", "a" * 40, "pull_request", False, declencheur, attentes.append)
+        return runs, attentes
+
+    def test_liste_vide_puis_complete_est_relue(self):
+        runs, attentes = self.lire([[], [], [self.FINI]])
+        self.assertEqual(runs, [self.FINI])
+        self.assertEqual(attentes, [5, 10])
+
+    def test_declencheur_encore_en_cours_est_relu(self):
+        en_cours = dict(self.FINI, status="in_progress", conclusion=None)
+        runs, attentes = self.lire([[en_cours], [self.FINI]])
+        self.assertEqual(runs, [self.FINI])
+        self.assertEqual(attentes, [5])
+
+    def test_liste_juste_du_premier_coup_sans_attente(self):
+        self.assertEqual(self.lire([[self.FINI]]), ([self.FINI], []))
+
+    def test_sans_declencheur_une_seule_lecture(self):
+        self.assertEqual(self.lire([[]], declencheur=""), ([], []))
+
+    def test_toujours_absent_leve_apres_cinq_lectures(self):
+        lectures = [[] for _ in range(5)]
+        attentes = []
+        with mock.patch.object(verdict, "executions", side_effect=lectures) as ex, self.assertRaises(RuntimeError):
+            verdict.lire_executions("o/d", "a" * 40, "pull_request", False, "42", attentes.append)
+        self.assertEqual(ex.call_count, 5)
+        self.assertEqual(attentes, [5, 10, 20, 40])
+
+    def test_principal_ne_pose_aucun_statut_si_la_liste_reste_fausse(self):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append(chemin)
+            return {"draft": False, "state": "open", "head": {"sha": "a" * 40}} if "/pulls/" in chemin else []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", return_value=[]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 1)
+        self.assertEqual(ecrits, [])
+
+    def test_relance_du_declencheur_apres_l_attente_ne_bloque_pas(self):
+        # 1re lecture : 42 en échec récent (relance possible) ; ensuite relance.yml l'a relancé, même numéro.
+        maintenant = verdict.datetime.datetime.now(verdict.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rouge = dict(self.FINI, conclusion="failure", run_attempt=1, created_at=maintenant, updated_at=maintenant)
+        relance = dict(self.FINI, status="queued", conclusion=None, run_attempt=2, created_at=maintenant, updated_at=maintenant)
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append((corps["state"], corps["description"]))
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", side_effect=[[rouge], [relance]]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict, "lourds", return_value=frozenset()), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        self.assertEqual(ecrits, [("pending", "1 robot(s) en cours : Compilation et tests")])
+
+    def test_principal_pose_le_vert_apres_une_liste_vide(self):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append((chemin, corps["state"], corps["description"]))
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", side_effect=[[], [self.FINI]]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict, "regles_pour", return_value=None), \
+                mock.patch.object(verdict, "lourds", return_value=frozenset()), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        self.assertEqual(ecrits, [("repos/o/d/statuses/" + "a" * 40, "success", "1 robots verts")])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,7 @@ jobs:
           DEPOT: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           EVENEMENT: ${{ github.event.workflow_run.event }}
+          RUN_ID: ${{ github.event.workflow_run.id }}  # relu tant que l'API ne la montre pas finie
         run: python3 -I .github/scripts/verdict.py
       # Résumé court des échecs posté sur la PR (cahier CI, point c) : robots et jobs rouges, leurs
       # premières lignes d'erreur et annotations ; mis à jour à chaque verdict final, « vert » quand
