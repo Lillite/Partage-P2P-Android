@@ -341,7 +341,8 @@ data class EmuleSettings(
     val harvestServerRound: Boolean = false,
     /**
      * RS-146: a TCP harvest word whose server has more answers asks for its next pages (4 at most) at
-     * the same pace, instead of a new word. Off until the bench shows the 10 % the cahier asks.
+     * the same pace, instead of a new word. Off by default: the lot19d bench of 1 Jan. measured under 1 %
+     * more files (6 063 against 6 050), under the 10 % the cahier asks.
      */
     val harvestServerMore: Boolean = false,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
