@@ -406,6 +406,12 @@ class AppelsApi(unittest.TestCase):
                 ti.api("POST", "x", {"body": "b"})
         dort.assert_not_called()
 
+    def test_limite_de_debit_attend_son_renouvellement(self):
+        self.assertEqual(ti.attente_debit({"X-RateLimit-Reset": "1100"}, 1000), 105)
+        self.assertEqual(ti.attente_debit({"Retry-After": "30"}, 0), 31)
+        self.assertEqual(ti.attente_debit({"X-RateLimit-Reset": "999999"}, 0), ti.ATTENTE_LIMITE_MAX)
+        self.assertEqual(ti.attente_debit({}, 0), ti.ATTENTES[-1])
+
     def test_un_refus_403_hors_limite_de_debit_n_est_pas_relance(self):
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \
                 mock.patch.object(ti.urllib.request, "urlopen",

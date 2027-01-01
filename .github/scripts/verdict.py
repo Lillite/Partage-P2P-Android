@@ -152,15 +152,21 @@ def remplacante(annulee, runs, noms_lourds=frozenset()):
     return None
 
 
-def derniers(runs, noms_lourds=frozenset()):
-    """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit).
-    Une dernière exécution annulée cède la place à sa remplaçante réussie (voir remplacante)."""
+def derniers_bruts(runs):
+    """La dernière exécution de chaque robot, avant tout remplacement d'une annulée."""
     par = {}
     for r in runs:
         if r["name"] in IGNORES:
             continue
         if r["name"] not in par or rang(r) > rang(par[r["name"]]):
             par[r["name"]] = r
+    return par
+
+
+def derniers(runs, noms_lourds=frozenset()):
+    """La dernière exécution de chaque robot (une PR rouverte peut en avoir deux pour un commit).
+    Une dernière exécution annulée cède la place à sa remplaçante réussie (voir remplacante)."""
+    par = derniers_bruts(runs)
     for nom, r in list(par.items()):
         if r["status"] == "completed" and r.get("conclusion") == "cancelled":
             s = remplacante(r, runs, noms_lourds)
@@ -219,18 +225,55 @@ def decider(runs, attendus, maintenant, regles=None, brouillon=False, noms_lourd
     return "success", "%d robots verts" % len(par), 0
 
 
-def api(methode, chemin, corps=None, essais=4):
-    """Appel de l'API, réessayé (2, 4, 8 s) sur une panne réseau ou une erreur 5xx/429."""
-    for n in range(essais):
+# Attente cumulée au plus, par exécution, pour le renouvellement de la limite d'appels : le job a
+# 50 minutes (verdict.yml) pour toutes ses étapes ; au-delà, l'erreur reste visible.
+LIMITE_ATTENTE_MAX = 15 * 60
+_attente_limite = [0]
+
+
+def attente_limite(e, maintenant=None):
+    """Secondes à attendre si [e] est un refus pour limite d'appels, sinon None.
+
+    Le jeton des robots a 1 000 appels par heure pour tout le dépôt (documentation de GitHub),
+    partagés par tous les robots : un 403 ou un 429 avec « X-RateLimit-Remaining: 0 » dit quand la
+    limite revient (« X-RateLimit-Reset », heure Unix) ; une limite secondaire donne « Retry-After ».
+    Un autre 403 (droit manquant) n'est jamais réessayé."""
+    if e.code not in (403, 429):
+        return None
+    h = e.headers or {}
+    if h.get("Retry-After", "").isdigit():
+        return int(h["Retry-After"]) + 1
+    if h.get("X-RateLimit-Remaining") == "0" and h.get("X-RateLimit-Reset", "").isdigit():
+        maintenant = time.time() if maintenant is None else maintenant
+        return max(1, int(h["X-RateLimit-Reset"]) - int(maintenant) + 5)
+    return 60 if e.code == 429 else None
+
+
+def api(methode, chemin, corps=None, essais=4, dormir=None):
+    """Appel de l'API, réessayé (2, 4, 8 s) sur une panne réseau ou une erreur 5xx ; sur la limite
+    d'appels, attend son renouvellement (LIMITE_ATTENTE_MAX au plus pour toute l'exécution) au lieu
+    d'échouer : un refus laissait le statut « en attente » pour toujours (1er janv. 2027)."""
+    dormir = dormir or time.sleep
+    n = 0
+    while True:
         try:
             return appel(methode, chemin, corps)
         except urllib.error.HTTPError as e:
-            if e.code < 500 and e.code != 429 or n == essais - 1:
+            attente = attente_limite(e)
+            if attente is not None:
+                if _attente_limite[0] + attente > LIMITE_ATTENTE_MAX:
+                    raise
+                print("Limite d'appels à l'API atteinte : nouvel essai dans %d s." % attente)
+                _attente_limite[0] += attente
+                dormir(attente)
+                continue
+            if e.code < 500 or n == essais - 1:
                 raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if n == essais - 1:
                 raise
-        time.sleep(2 ** (n + 1))
+        dormir(2 ** (n + 1))
+        n += 1
 
 
 def appel(methode, chemin, corps=None):
@@ -269,17 +312,29 @@ def executions(depot, sha, evenement, avec_cible=True):
                 break
             page += 1
     # Une exécution annulée avant d'avoir lancé le moindre pas (dans la file du groupe de
-    # concurrence) : voir remplacante. Quelques appels seulement, pour les seules annulées.
+    # concurrence) : voir remplacante. Seule la dernière exécution d'un robot compte (derniers) :
+    # ses jobs sont lus pour elle seule, une fois par exécution du verdict (_jobs_lus). Lire ceux de
+    # toutes les annulées du commit, à chaque lecture, épuisait la limite d'appels (1er janv. 2027).
     for r in runs:
         if r.get("status") == "completed" and r.get("conclusion") == "cancelled":
+            r["jamais_lancee"] = False
+    for r in derniers_bruts(runs).values():
+        if r.get("status") != "completed" or r.get("conclusion") != "cancelled":
+            continue
+        cle = (r["id"], r.get("run_attempt", 1))
+        if cle not in _jobs_lus:
             try:
                 jobs = api("GET", "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (depot, r["id"], r.get("run_attempt", 1)))["jobs"]
-                r["jamais_lancee"] = not any(j.get("steps") for j in jobs)
+                _jobs_lus[cle] = not any(j.get("steps") for j in jobs)
             except urllib.error.HTTPError as e:
                 # exécution supprimée entre-temps : l'annulation reste bloquante, la revue des autres PR continue
                 print("::warning::jobs de l'exécution %s illisibles (%s) : annulation gardée" % (r["id"], e.code))
-                r["jamais_lancee"] = False
+                _jobs_lus[cle] = False
+        r["jamais_lancee"] = _jobs_lus[cle]
     return runs
+
+
+_jobs_lus = {}
 
 
 def touche_detekt(patch):

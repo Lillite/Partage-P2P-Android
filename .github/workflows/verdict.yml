@@ -56,7 +56,9 @@ jobs:
     # robot. Sans cette garde, chaque robot lourd sauté prenait une machine de la file pour rien.
     if: contains(fromJSON('["pull_request", "pull_request_target", "merge_group"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 50 min : chaque étape peut attendre le renouvellement de la limite d'appels du dépôt
+    # (verdict et résumé 15 min au plus chacun, tests instables 12 min), au lieu d'échouer.
+    timeout-minutes: 50
     permissions:
       actions: read     # exécutions du commit
       statuses: write   # statut « Tous les robots »
