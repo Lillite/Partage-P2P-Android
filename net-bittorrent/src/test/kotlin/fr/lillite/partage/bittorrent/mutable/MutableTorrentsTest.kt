@@ -197,6 +197,9 @@ class MutableTorrentsTest {
         assertEquals("rien d'annoncé sans réponse", 0L, m.subscriptions.value.single().keptAt)
         host.dht = true
         m.keepDue()
+        assertTrue("pas de nouvel essai chaque minute", host.kept.isEmpty())
+        now += MutableTorrents.KEEP_RETRY_MS + 1
+        m.keepDue()
         m.keepDue()
         assertEquals(listOf(5L), host.kept)
         assertEquals(8, m.subscriptions.value.single().keptBy)

@@ -600,11 +600,7 @@ class TorrentEngine(
                     // LF-16: a cross-seed candidate waits for this check to be judged
                     if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
-                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> when {
-                    scraper.owns(alert.userdata()) -> onScrapeAnswer(alert)
-                    keeper.owns(alert.userdata()) -> onKeepAnswer(alert)
-                    else -> onPingAnswer(alert)
-                }
+                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onDirectAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
                 is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> onTorrentError(alert)
@@ -2388,7 +2384,9 @@ class TorrentEngine(
     @Volatile private var liveNodesAskedAt = 0L
 
     private fun onDhtStats(a: org.libtorrent4j.alerts.DhtStatsAlert) {
-        if (!settings.dhtIndexer && !(settings.dhtScrape && liveTableWanted)) return
+        val forKeeping = System.currentTimeMillis() - keepTableAt < KEEP_TABLE_MS
+        val forCounting = settings.dhtScrape && liveTableWanted
+        if (!settings.dhtIndexer && !forKeeping && !forCounting) return
         val nid = org.libtorrent4j.swig.sha1_hash(a.swig().nid)
         if (nid.is_all_zeros()) return
         scope.launch(Dispatchers.IO) { synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().dht_live_nodes(nid) } } }
@@ -6417,8 +6415,19 @@ class TorrentEngine(
                 a.set("v", org.libtorrent4j.Entry.bdecode(item.value).swig())
             }
         },
-        startNodes = ::scrapeStart,
+        startNodes = ::keepStart,
     )
+
+    /** LF-27: our routing table was asked for at this time, the index and the source counts switched off or not. */
+    @Volatile private var keepTableAt = 0L
+
+    /** The nodes of each family we know closest to [target]: IPv4 and IPv6 are two DHTs. */
+    private fun keepStart(target: ByteArray): List<DhtNode> {
+        keepTableAt = System.currentTimeMillis()
+        scrapeStart(target)
+        val (v6, v4) = synchronized(liveTable) { liveTable.values.toList() }.partition { it.isV6 }
+        return ScrapeLookup.closest(v4, target, SCRAPE_START_NODES) + ScrapeLookup.closest(v6, target, SCRAPE_START_NODES)
+    }
 
     private fun sendKeep(node: DhtNode, q: String, seq: Long, args: (org.libtorrent4j.swig.entry) -> Unit): Boolean = synchronized(sessionLock) {
         if (!session.isRunning || !settings.dht) return false
@@ -6429,6 +6438,12 @@ class TorrentEngine(
         e.set("a", a)
         session.swig().dht_direct_request(org.libtorrent4j.UdpEndpoint(node.host, node.port).swig(), e, seq)
         true
+    }
+
+    private fun onDirectAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) = when {
+        scraper.owns(a.userdata()) -> onScrapeAnswer(a)
+        keeper.owns(a.userdata()) -> onKeepAnswer(a)
+        else -> onPingAnswer(a)
     }
 
     private fun onKeepAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
@@ -6480,7 +6495,7 @@ class TorrentEngine(
                 runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
                 runCatching { mutables.settle() }
             }
-            if (session.isRunning && settings.dht && settings.mutableKeepAlive) keepJob = aside(keepJob) { mutables.keepDue() }
+            keepJob = keepLinks(keepJob)
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
@@ -6492,6 +6507,10 @@ class TorrentEngine(
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
+
+    /** LF-27: the links followed put again when their hour came, beside the loop. */
+    private fun kotlinx.coroutines.CoroutineScope.keepLinks(running: kotlinx.coroutines.Job?): kotlinx.coroutines.Job? =
+        if (session.isRunning && settings.dht && settings.mutableKeepAlive) aside(running) { mutables.keepDue() } else running
 
     /** [work] started beside the loop unless [running] still runs; the job that runs it now. */
     private fun kotlinx.coroutines.CoroutineScope.aside(running: kotlinx.coroutines.Job?, work: suspend () -> Unit): kotlinx.coroutines.Job =
@@ -8601,6 +8620,9 @@ internal fun readKeepAnswer(msg: org.libtorrent4j.swig.bdecode_node): KeepAnswer
 private const val LIVE_TABLE_MAX = 3000
 private const val LIVE_TABLE_REFRESH_MS = 5 * 60_000L
 private const val SCRAPE_START_NODES = 16
+
+/** LF-27: how long after a keeping round asked for our routing table its answer is read. */
+private const val KEEP_TABLE_MS = 15_000L
 
 /** RS-10: a swarm read less than 6 h ago is kept; scrapes at least 2 s apart; search results first. */
 internal const val SCRAPE_FRESH_MS = 6 * 3_600_000L

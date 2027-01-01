@@ -100,6 +100,10 @@ data class WaitingInfo(
     val user: String = "",
 )
 
+/** [note], after the reason of a zero [score]: only the wait makes one, the other factors never do. */
+internal fun withScore(score: Long, note: String?): String? =
+    listOfNotNull(Texts.get("ed2k.ed2kUploads.scoreNul").takeIf { score == 0L }, note).joinToString(" · ").ifEmpty { null }
+
 data class UploadState(
     val uploads: List<UploadInfo> = emptyList(),
     val queue: List<WaitingInfo> = emptyList(),
@@ -853,7 +857,7 @@ class Ed2kUploads(
 
     /** ED-99: why the score is zero, then what else changes the turn of this client. */
     private fun noteOf(w: Waiting, score: Long): String? =
-        listOfNotNull(Texts.get("ed2k.ed2kUploads.scoreNul").takeIf { score == 0L }, turnNote(w)).joinToString(" · ").ifEmpty { null }
+        withScore(score, turnNote(w))
 
     private fun turnNote(w: Waiting): String? = when {
         config.credits && !creditGate(w.user) -> Texts.get("ed2k.ed2kUploads.identiteNonVerifiee")

@@ -123,8 +123,9 @@ class AddressShareTest {
         assertEquals(1, (up.uploads.map { it.client } + up.queue.map { it.client }).toSet().size)
         assertEquals(4, (up.uploads.map { it.user } + up.queue.map { it.user }).filter { it.length == 32 }.toSet().size)
         up.queue.forEach { w -> assertEquals("${w.score} ${w.note}", w.score == 0L, w.note.orEmpty().startsWith("score nul")) }
-        assertTrue(up.queue.any { it.score == 0L })
-        waitFor("la raison part quand le score monte") { engine!!.uploadState.value.queue.all { it.score == 0L || !it.note.orEmpty().startsWith("score nul") } && engine!!.uploadState.value.queue.any { it.score > 0 } }
+        assertEquals("score nul : vient d'arriver, il monte avec l'attente · PowerShare", withScore(0, "PowerShare"))
+        assertEquals("PowerShare", withScore(1, "PowerShare"))
+        assertEquals(null, withScore(1, null))
     }
 
     @Test fun onlyPublicAddressesCount() {

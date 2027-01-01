@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent.mutable
 import fr.lillite.partage.bittorrent.DhtNode
 import fr.lillite.partage.bittorrent.ScrapeLookup
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -39,37 +40,66 @@ class MutableKeeper(
         pending.remove(userdata)?.invoke(answer)
     }
 
-    /** Null when no node answered: nothing is known then, and it is tried again later. */
-    suspend fun keep(link: MutableLink, item: SignedItem, deadlineMs: Long = 20_000): KeepResult? {
+    /**
+     * Null when no node holds the item in the end (nobody answered, or all refused): it is tried
+     * again sooner. IPv4 and IPv6 are two DHTs: each gets its own copies.
+     */
+    suspend fun keep(link: MutableLink, item: SignedItem): KeepResult? {
         val target = Bep44.target(link.publicKey, link.salt)
-        val answers = lookup(target, deadlineMs)
-        if (answers.isEmpty()) return null
-        val closest = answers.entries.sortedBy { ScrapeLookup.distanceKey(it.key, target) }
-            .filter { it.value.token != null }.take(CLOSEST)
-        // a newer version is out: ours is the past, nobody is asked to keep it
-        if (answers.values.any { (it.seq ?: -1) > item.seq }) return KeepResult(answers.values.count { (it.seq ?: -1) >= item.seq }, 0)
+        val rounds = start(target).groupBy { it.isV6 }.values.map { keepIn(target, link, item, it) }
+        return KeepResult(rounds.sumOf { it.holders }, rounds.sumOf { it.written }).takeIf { it.holders > 0 }
+    }
+
+    /** Right after the start our routing table is not known yet: waited for a little. */
+    private suspend fun start(target: ByteArray): List<DhtNode> {
+        val end = now() + 2 * questionTimeoutMs
+        var nodes = startNodes(target)
+        while (nodes.isEmpty() && now() < end) {
+            delay(LOOK_MS)
+            nodes = startNodes(target)
+        }
+        return nodes
+    }
+
+    private suspend fun keepIn(target: ByteArray, link: MutableLink, item: SignedItem, from: List<DhtNode>): KeepResult {
+        val answers = lookup(target, from)
+        val closest = answers.entries.filter { it.value.token != null }.sortedBy { ScrapeLookup.distanceKey(it.key, target) }.take(CLOSEST)
         val holders = answers.values.count { it.seq == item.seq }
         // BEP 44: no write while more than 8 copies are found and the 8 closest nodes all have it
         if (holders > CLOSEST && closest.all { it.value.seq == item.seq }) return KeepResult(holders, 0)
+        // A node that says it has a newer version is not believed (nothing proves it): it is asked like
+        // the others, and refuses ours if it is true. Readers always keep the highest signed number.
         val taken = write(link, item, closest.map { it.key to it.value.token!! })
         val others = answers.entries.count { (n, a) -> a.seq == item.seq && closest.none { it.key == n } }
         return KeepResult(others + taken, taken)
     }
 
-    private suspend fun lookup(target: ByteArray, deadlineMs: Long): Map<DhtNode, KeepAnswer> {
-        val walk = ScrapeLookup(target)
-        walk.add(startNodes(target))
+    /** Asks nearer and nearer until the closest nodes alive have all answered: a silent one is replaced by the next. */
+    private suspend fun lookup(target: ByteArray, from: List<DhtNode>): Map<DhtNode, KeepAnswer> {
+        val v6 = from.first().isV6
+        val known = LinkedHashMap<DhtNode, String>()
+        fun learn(nodes: List<DhtNode>) = nodes.filter { it.isV6 == v6 && known.size < MAX_KNOWN }.forEach { n -> known.getOrPut(n) { ScrapeLookup.distanceKey(n, target) } }
+        learn(from)
+        val asked = HashSet<DhtNode>()
+        val dead = HashSet<DhtNode>()
         val answers = LinkedHashMap<DhtNode, KeepAnswer>()
+
+        /** The closest nodes not known to be silent, asked or not. */
+        fun near() = known.entries.filter { it.key !in dead }.sortedBy { it.value }.take(WIDTH).map { it.key }
         val round = Round()
-        val end = now() + deadlineMs
         try {
-            while (!walk.finished() && now() < end) {
-                generateSequence { walk.next() }.toList().forEach { n -> round.ask(n) { s -> get(n, target, s) } }
-                val (node, a) = round.next() ?: continue
-                if (a == null || a.refused) walk.onTimeout(node)
-                else {
-                    answers[node] = a
-                    walk.onAnswer(node, a.nodes, null, null)
+            while (near().any { it !in answers }) {
+                near().filter { it !in asked }.take(MAX_QUESTIONS - asked.size).forEach { n ->
+                    asked += n
+                    round.ask(n) { s -> get(n, target, s) }
+                }
+                if (!round.waiting()) break
+                round.next()?.let { (node, a) ->
+                    if (a == null || a.refused) dead += node
+                    else {
+                        answers[node] = a
+                        learn(a.nodes)
+                    }
                 }
             }
         } finally {
@@ -127,6 +157,13 @@ class MutableKeeper(
         /** Request numbers between the pings' (from 0) and the scrapes' (from 2^30), below 2^31 as they must be. */
         const val SEQ_BASE = 1L shl 29
         private const val LOOK_MS = 250L
+
+        /** Nodes a lookup wants an answer from: a few more than hold the item, to see the copies beyond the 8 closest. */
+        private const val WIDTH = 12
+
+        /** One lookup: at most 64 questions, 12 at once (less than half a minute if every node is silent), and a bounded memory. */
+        private const val MAX_QUESTIONS = 64
+        private const val MAX_KNOWN = 2_000
 
         /** BEP 44: items may expire after 2 hours and should be put again once an hour. */
         const val EVERY_MS = 3_600_000L

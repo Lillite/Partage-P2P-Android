@@ -860,7 +860,7 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
                 }
                 val parts = s.parts?.let { appText(R.string.em_emuledownloads_parties2, it, s.totalParts) } ?: ""
                 Text(
-                    state + askedLabel(s.askedParts) + parts + (if (s.downloaded > 0) appText(R.string.em_emuledownloads_recu, Format.size(s.downloaded)) else "") +
+                    state + askedLabel(s) + parts + (if (s.downloaded > 0) appText(R.string.em_emuledownloads_recu, Format.size(s.downloaded)) else "") +
                         " · " + s.origins.joinToString("+") { it.label } + if (s.obfuscation) appText(R.string.em_emuledownloads_chiffree) else "",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -877,11 +877,11 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
     }
 }
 
-/** ED-99: the parts a source sends us now, counted from 1 as people do; empty when nothing is asked from it. */
-internal fun askedLabel(parts: List<Int>): String = when (parts.size) {
-    0 -> ""
-    1 -> appText(R.string.em_source_partie, parts[0] + 1)
-    else -> appText(R.string.em_source_parties, parts.joinToString(", ") { "${it + 1}" })
+/** ED-99: the parts a source is asked for, or sends when its data comes, counted from 1 as people do; empty when nothing is asked. */
+internal fun askedLabel(s: fr.lillite.partage.ed2k.SourceInfo): String {
+    if (s.askedParts.isEmpty()) return ""
+    val parts = s.askedParts.joinToString(", ") { "${it + 1}" }
+    return appText(if (s.downRate > 0) R.string.em_source_parties_recues else R.string.em_source_parties_demandees, parts)
 }
 
 /**
@@ -911,7 +911,7 @@ private fun SourceDialog(vm: MainViewModel, s: fr.lillite.partage.ed2k.SourceInf
                     appText(R.string.em_emuledownloads_adresse) + vm.flagOf(s.country) + s.address + ":" + s.port + if (s.lowId) appText(R.string.em_emuledownloads_basse) else "",
                     appText(R.string.em_emuledownloads_origine) + s.origins.joinToString(", ") { it.label },
                     s.parts?.let { appText(R.string.em_emuledownloads_parties3, it, s.totalParts) },
-                    askedLabel(s.askedParts).removePrefix(" · ").ifEmpty { null },
+                    askedLabel(s).removePrefix(" · ").ifEmpty { null },
                     if (s.downloaded > 0) appText(R.string.em_emuledownloads_recu_lui) + Format.size(s.downloaded) else null,
                     if (s.queueRank > 0) appText(R.string.em_emuledownloads_ton_rang_file, s.queueRank) else null,
                     if (s.obfuscation) appText(R.string.em_emuledownloads_connexion_chiffree) else null,

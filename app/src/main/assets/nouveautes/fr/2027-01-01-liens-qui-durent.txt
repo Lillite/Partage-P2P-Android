@@ -1,6 +1,6 @@
 ## 2027-01-01
 # Des liens qui durent et des clients eMule mieux connus
 - Un torrent qui se met à jour reste lisible même si son auteur est absent : votre téléphone remet son lien dans le réseau toutes les heures. Réglable.
-- eMule : chaque source dit quelles parties elle vous envoie.
-- eMule : la file d'attente explique un score nul, montre vos amis en couleur et le logiciel de chacun.
+- eMule : chaque source montre les parties qui lui sont demandées ou qui en arrivent.
+- eMule : la file d'attente montre vos amis en couleur et le logiciel de chacun, et dit pourquoi un nouvel arrivé a un score nul.
 - eMule : deux personnes au même pseudo ne se confondent plus dans les envois.

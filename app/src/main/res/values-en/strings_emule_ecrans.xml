@@ -722,8 +722,8 @@
     <string name="em_citation">“%1$s”</string>
     <string name="em_vu">seen %1$s</string>
     <string name="em_client_ami">★ Friend · %1$s</string>
-    <string name="em_source_partie">" · sending part %1$d"</string>
-    <string name="em_source_parties">" · sending parts %1$s"</string>
+    <string name="em_source_parties_recues">" · parts received: %1$s"</string>
+    <string name="em_source_parties_demandees">" · parts asked for: %1$s"</string>
     <string name="em_complet_titre">Complete file</string>
     <string name="em_complet_maintenant">complete with your sources right now</string>
     <string name="em_complet_vu">seen complete %1$s</string>

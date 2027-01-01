@@ -2,6 +2,7 @@ package fr.lillite.partage.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +15,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 
 /**
  * ED-99: the small mark before an eMule client, as eMule and its mods show one: the letters of its
@@ -65,5 +68,18 @@ internal fun SoftwareBadge(software: String?, modifier: Modifier = Modifier) {
     val side = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.fontSize.toDp() * 2 }
     Box(modifier.padding(end = 6.dp).size(side).background(back, RoundedCornerShape(4.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Text(mark.letters, color = front, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** ED-99: a client we send to or that waits: the mark of its software, a star and the accent colour for a friend. */
+@Composable
+internal fun ClientLine(software: String, friend: Boolean, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SoftwareBadge(software)
+        Text(
+            if (friend) appText(R.string.em_client_ami, text) else text, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (friend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

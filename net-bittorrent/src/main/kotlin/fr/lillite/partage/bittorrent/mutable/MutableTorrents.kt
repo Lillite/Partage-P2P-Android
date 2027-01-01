@@ -189,14 +189,24 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
      */
     suspend fun keepDue() {
         val now = clock()
+        if (!Due.passed(keepFailedAt, KEEP_RETRY_MS, now)) return
         for (s in state.value.filter { Due.passed(it.keptAt, MutableKeeper.EVERY_MS, now) }) {
-            val item = s.signedItem() ?: continue
-            val link = MutableLink.parse(s.magnet) ?: continue
-            if (!host.running()) return
-            val r = host.keep(link, item) ?: continue
-            update(s.key) { it.copy(keptAt = clock(), keptBy = r.holders) }
+            val item = s.signedItem()
+            val link = MutableLink.parse(s.magnet)
+            if (item != null && link != null && !keep(s.key, link, item)) return
         }
     }
+
+    /** False when it did not work: the DHT is out of reach, so the other links wait too. */
+    private suspend fun keep(key: String, link: MutableLink, item: SignedItem): Boolean {
+        if (!host.running()) return false
+        val r = host.keep(link, item)
+        if (r == null) keepFailedAt = clock() else update(key) { it.copy(keptAt = clock(), keptBy = r.holders) }
+        return r != null
+    }
+
+    /** LF-27: when a keeping round last failed; without a network it is not tried again every minute. */
+    @Volatile private var keepFailedAt = 0L
 
     private fun noted(key: String, problem: String) = update(key) { it.copy(checkedAt = clock(), problem = problem) }
 
@@ -287,6 +297,9 @@ class MutableTorrents(private val file: File, private val host: MutableHost, pri
     companion object {
         /** Shown when the DHT gave no valid item (the page translates it). */
         const val NOTHING = "nothing"
+
+        /** LF-27: wait after a keeping round nobody answered. */
+        const val KEEP_RETRY_MS = 10 * 60_000L
 
         /** Shown when the user took the torrent out of the list: it comes back only with a new version. */
         const val REMOVED = "removed"

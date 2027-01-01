@@ -26,7 +26,7 @@ class MutableEngineTest {
 
     private fun options(port: Int, peer: Int) = BtSettings(
         listenPort = port, dht = true, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false,
-        addWebTorrentTrackers = false, dhtBootstrapNodes = listOf("$lan:$peer"),
+        addWebTorrentTrackers = false, dhtScrape = false, dhtBootstrapNodes = listOf("$lan:$peer"),
         // every node of the test shares one address: libtorrent's flood guard (5 DHT packets a second per
         // address, then 5 minutes blocked) would take the whole test network for an attacker
         rawOverrides = mapOf(

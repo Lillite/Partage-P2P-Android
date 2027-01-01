@@ -27,9 +27,9 @@ class SoftwareMarkTest {
 
     @Test fun theListsShowItAndNeverTwoLinesWithOneKey() {
         val sharing = source("EmuleSharingTabs")
-        assertTrue("SoftwareBadge(" in sharing && "SoftwareBadge(" in source("EmuleDownloads"))
+        assertTrue("ClientLine(" in sharing && "SoftwareBadge(" in source("EmuleDownloads"))
         // many clients keep the default nickname: a key made from it stops the app on the second one
-        assertFalse("\"u\" + it.client" in sharing || "\"q\" + it.client" in sharing)
-        assertTrue("\"u\" + it.user" in sharing && "\"q\" + it.user" in sharing)
+        assertFalse(""""u" + it.client""" in sharing || """"q" + it.client""" in sharing)
+        assertTrue(""""u" + it.user""" in sharing && """"q" + it.user""" in sharing)
     }
 }

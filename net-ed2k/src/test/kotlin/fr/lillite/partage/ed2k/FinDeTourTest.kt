@@ -125,7 +125,7 @@ class FinDeTourTest {
         val (e, id) = downloadFrom(source)
         waitFor("partie demandée affichée", 30_000) { e.sources(id).singleOrNull()?.askedParts == listOf(0) }
         source.close()
-        waitFor("plus rien après la fermeture", 30_000) { e.sources(id).all { it.askedParts.isEmpty() } }
+        waitFor("plus rien après la fermeture", 30_000) { e.sources(id).singleOrNull()?.askedParts?.isEmpty() == true }
     }
 
     /**
@@ -187,7 +187,7 @@ class FinDeTourTest {
                     0xE347, 0xC5A3 -> {
                         val blocks = ranges(body, if (proto == 0xE3) 4 else 8)
                         asked += blocks.map { it.first }
-                        if (!inTurn || holds) continue
+                        if (!inTurn) continue
                         inTurn = false
                         oneTurn(s, blocks)
                         if (turnsGiven < turns) inTurn = give(s) else if (closesAfter) return s.close()
@@ -203,6 +203,7 @@ class FinDeTourTest {
         }
 
         private fun oneTurn(s: Socket, blocks: List<IntRange>) {
+            if (holds) return
             sendBlock(s, blocks.first())
             send(s, 0xE3, byteArrayOf(0x57))
             if (lateData) sendBlock(s, blocks[1])

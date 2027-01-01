@@ -478,19 +478,6 @@ fun EmuleUploadsTab(vm: MainViewModel) {
     }
 }
 
-/** ED-99: a client we send to or that waits: the mark of its software, a star and the accent colour for a friend. */
-@Composable
-private fun ClientLine(software: String, friend: Boolean, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SoftwareBadge(software)
-        Text(
-            if (friend) appText(R.string.em_client_ami, text) else text, Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (friend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
 private fun duration(sec: Long): String = when {
     sec < 60 -> "$sec s"
     sec < 3600 -> appText(R.string.em_emuledownloads_min, sec / 60)
