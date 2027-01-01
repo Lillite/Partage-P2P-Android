@@ -125,7 +125,10 @@
     <string name="rx_healthcenter_etat_chaque_reseau">The state of each network is in “All networks”</string>
     <string name="rx_healthcenter_desactive">Off</string>
     <string name="rx_healthcenter_tribler">Tribler</string>
-    <string name="rx_healthcenter_tribler_pairs">Running: %1$d peers</string>
+    <plurals name="rx_healthcenter_tribler_pairs">
+        <item quantity="one">Running: %1$d peer</item>
+        <item quantity="other">Running: %1$d peers</item>
+    </plurals>
     <string name="rx_healthcenter_tribler_aide">Search among Tribler peers and anonymous tunnels. Details in BitTorrent\'s Advanced connection.</string>
     <string name="rx_healthcenter_tribler_aucun_pair">Running, no peer yet</string>
     <string name="rx_healthcenter_tribler_aucun_pair_pourquoi">The first peers usually come within a minute. Otherwise the network may be filtering UDP traffic.</string>

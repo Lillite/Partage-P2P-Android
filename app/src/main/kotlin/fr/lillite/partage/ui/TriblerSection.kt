@@ -35,7 +35,8 @@ fun TriblerSection(vm: MainViewModel) {
     WhileVisible {
         while (true) {
             view = runCatching { vm.engines.triblerView() }.getOrDefault(view)
-            anonymousRates = runCatching { vm.bt.anonymousRates() }.getOrDefault(anonymousRates)
+            // the engine's lock may be held for seconds (stop, start): read off the main thread
+            anonymousRates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.bt.anonymousRates() }.getOrDefault(anonymousRates) }
             delay(TRIBLER_REFRESH_MS)
         }
     }
@@ -102,21 +103,24 @@ private fun TunnelsBlock(t: fr.lillite.partage.tribler.TunnelView?, waiting: Int
 }
 
 @Composable
-private fun stopWords(b: TriblerBlock): String = when (b.kind) {
-    TriblerStopKind.BT_STOPPED -> stringResource(R.string.tribler_pourquoi_bt)
+private fun stopWords(b: TriblerBlock): String = triblerStopWords(b)
 
-    TriblerStopKind.KILL_SWITCH -> stringResource(R.string.tribler_pourquoi_coupure)
+/** Why Tribler is stopped, in plain words and in the app's language (this page and the Centre de santé). */
+fun triblerStopWords(b: TriblerBlock): String = when (b.kind) {
+    TriblerStopKind.BT_STOPPED -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_bt)
 
-    TriblerStopKind.NO_INTERFACE -> stringResource(R.string.tribler_pourquoi_interface)
+    TriblerStopKind.KILL_SWITCH -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_coupure)
 
-    TriblerStopKind.NO_IPV4 -> stringResource(R.string.tribler_pourquoi_ipv4)
+    TriblerStopKind.NO_INTERFACE -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_interface)
 
-    TriblerStopKind.PORT_BUSY -> stringResource(R.string.tribler_pourquoi_port, b.port)
+    TriblerStopKind.NO_IPV4 -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_ipv4)
+
+    TriblerStopKind.PORT_BUSY -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_port, b.port)
 
     TriblerStopKind.SETTINGS -> when (b.reason) {
-        TriblerStopReason.OFF, null -> stringResource(R.string.tribler_pourquoi_reglage)
-        TriblerStopReason.PROXY -> stringResource(R.string.tribler_pourquoi_proxy)
-        TriblerStopReason.ANONYMOUS -> stringResource(R.string.tribler_pourquoi_anonyme)
+        TriblerStopReason.OFF, null -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_reglage)
+        TriblerStopReason.PROXY -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_proxy)
+        TriblerStopReason.ANONYMOUS -> fr.lillite.partage.i18n.appText(R.string.tribler_pourquoi_anonyme)
     }
 }
 

@@ -10,6 +10,7 @@ import fr.lillite.partage.ed2k.HealthSummary
 import fr.lillite.partage.health.HealthCenter.Input
 import fr.lillite.partage.health.HealthCenter.Light
 import fr.lillite.partage.health.HealthCenter.Line
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.networks.ItemState
 import fr.lillite.partage.networks.NetworkCatalog
@@ -183,9 +184,10 @@ private object HealthLines {
     }
 
     /**
-     * LH-11: Tribler, only when it is switched on with BitTorrent: green with peers, orange while it
-     * starts, finds nobody yet or is held by a choice of the user (proxy, anonymous mode, VPN cut),
-     * red when something on the phone stops it (no network interface, no IPv4, port taken).
+     * LH-11: Tribler, only when it is switched on with BitTorrent: green with peers, or held by a
+     * choice of the user (proxy, anonymous mode: nothing to fix); orange while it starts (BitTorrent
+     * starting included, which its own line tells), finds nobody yet, waits for the chosen interface
+     * or for the VPN; red when the phone stops it (no IPv4 address, port taken).
      */
     fun tribler(i: Input): Line? {
         if (!i.triblerOn || !i.btOn) return null
@@ -195,13 +197,18 @@ private object HealthLines {
         val s = v.status
         val b = v.block
         return when {
-            s != null && s.peers > 0 -> Line("tribler", Light.GREEN, title, appText(R.string.rx_healthcenter_tribler_pairs, s.peers), appText(R.string.rx_healthcenter_tribler_aide), route)
+            s != null && s.peers > 0 -> Line("tribler", Light.GREEN, title, appPlural(R.plurals.rx_healthcenter_tribler_pairs, s.peers, s.peers), appText(R.string.rx_healthcenter_tribler_aide), route)
             s != null -> Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_aucun_pair), appText(R.string.rx_healthcenter_tribler_aucun_pair_pourquoi), route)
-            b == null -> Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_demarrage), "", route)
-            b.kind == fr.lillite.partage.tribler.TriblerStopKind.NO_INTERFACE ||
-                b.kind == fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4 ||
-                b.kind == fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY -> Line("tribler", Light.RED, title, appText(R.string.rx_healthcenter_tribler_arrete), b.text, route)
-            else -> Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_arrete), b.text, route)
+            b == null || b.kind == fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED ->
+                Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_demarrage), "", route)
+            else -> {
+                val light = when (b.kind) {
+                    fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY -> Light.RED
+                    fr.lillite.partage.tribler.TriblerStopKind.SETTINGS -> Light.GREEN
+                    else -> Light.ORANGE
+                }
+                Line("tribler", light, title, appText(R.string.rx_healthcenter_tribler_arrete), fr.lillite.partage.ui.triblerStopWords(b), route)
+            }
         }
     }
 

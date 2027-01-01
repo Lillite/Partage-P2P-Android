@@ -218,6 +218,16 @@ class HealthCenterTest {
 
     /** LH-11 (plan 4.9): Tribler has its line, only when switched on with BitTorrent, at its page. */
     @Test fun lh11TriblerLine() {
+        // plurals are not in the French texts of the tests: « %1$d pairs » read back as is
+        fr.lillite.partage.i18n.AppText.pluralsForTests = { _, n, args -> "En marche : ${args.firstOrNull() ?: n} " + if (n == 1) "pair" else "pairs" }
+        try {
+            lh11TriblerLines()
+        } finally {
+            fr.lillite.partage.i18n.AppText.pluralsForTests = null
+        }
+    }
+
+    private fun lh11TriblerLines() {
         assertTrue("off: no line", HealthCenter.lines(good).none { it.id == "tribler" })
         assertTrue("BitTorrent off: no line", HealthCenter.lines(good.copy(btOn = false, triblerOn = true)).none { it.id == "tribler" })
         val on = good.copy(triblerOn = true)
@@ -233,13 +243,20 @@ class HealthCenterTest {
         assertEquals("starting", Light.ORANGE, line(on.copy(tribler = fr.lillite.partage.tribler.TriblerView(null, null)), "tribler").light)
         fun stopped(kind: fr.lillite.partage.tribler.TriblerStopKind) =
             line(on.copy(tribler = fr.lillite.partage.tribler.TriblerView(null, fr.lillite.partage.tribler.TriblerBlock(kind, "pourquoi $kind"))), "tribler")
-        listOf(fr.lillite.partage.tribler.TriblerStopKind.NO_INTERFACE, fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY).forEach {
+        listOf(fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY).forEach {
             assertEquals(it.name, Light.RED, stopped(it).light)
-            assertEquals("pourquoi $it", stopped(it).why)
         }
-        listOf(fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED, fr.lillite.partage.tribler.TriblerStopKind.KILL_SWITCH, fr.lillite.partage.tribler.TriblerStopKind.SETTINGS).forEach {
+        listOf(fr.lillite.partage.tribler.TriblerStopKind.NO_INTERFACE, fr.lillite.partage.tribler.TriblerStopKind.KILL_SWITCH).forEach {
             assertEquals(it.name, Light.ORANGE, stopped(it).light)
         }
+        assertEquals("a choice of the user: nothing to fix", Light.GREEN, stopped(fr.lillite.partage.tribler.TriblerStopKind.SETTINGS).light)
+        // BitTorrent starting or stopped: its own line says it; Tribler only waits
+        val bt = stopped(fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED)
+        assertEquals(Light.ORANGE, bt.light)
+        assertEquals("Démarrage en cours", bt.text)
+        // the reason is the app's own words in its language, never the engine's log text
+        fr.lillite.partage.tribler.TriblerStopKind.entries.forEach { assertTrue(it.name, "pourquoi" !in stopped(it).why) }
+        assertTrue(src("health/HealthCenter.kt").contains("fr.lillite.partage.ui.triblerStopWords(b)"))
         // the screen reads the switch and the node itself
         val screen = src("ui/HealthCenterScreen.kt")
         assertTrue(screen.contains("triblerOn = runCatching { vm.btSettings().tribler }") && screen.contains("tribler = runCatching { vm.engines.triblerView() }"))
