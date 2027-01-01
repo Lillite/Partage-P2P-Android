@@ -641,6 +641,11 @@ Some native functions do not touch libtorrent: they are written in
   again at 1, below the number kept by those who follow it: nodes and followers refused the new
   version (BEP 44, "never backwards"). Checked by
   `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
+- Empty buffers (AddressSanitizer robot, 1 Jan): `read_resume_data_ex`, `bdecode`,
+  `load_torrent_buffer` and `add_piece_bytes` took the address of the first byte (`&buffer[0]`),
+  which is undefined on an empty buffer (empty resume file): libstdc++'s bounds checks stopped the
+  JVM. They pass `buffer.data()`, nothing else changes. Checked by `TamponsVidesTest` (under the
+  `asan.yml` robot, which would have stopped it before).
 
 ## Adding a patch
 

@@ -61,6 +61,9 @@ android.testOptions.unitTests.all {
     val asanPreload = System.getenv("PARTAGE_ASAN_PRELOAD")?.takeIf { p -> p.isNotBlank() }
     listOfNotNull(asanPreload, jsig.takeIf { f -> f.isFile }?.absolutePath)
         .takeIf { l -> l.isNotEmpty() }?.let { l -> it.environment("LD_PRELOAD", l.joinToString(":")) }
+    // Sous le détecteur : ramasse-miettes série avec une jeune génération minuscule, qui passe sans
+    // arrêt et révèle un objet natif libéré trop tôt côté Java (mesuré par le fil de la vitesse).
+    if (asanPreload != null) it.jvmArgs("-XX:+UseSerialGC", "-Xmn2m")
     // Speed benches (VT-M1): never taken as « up to date », a speed not measured says nothing
     if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") it.outputs.upToDateWhen { false }
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }

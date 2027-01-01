@@ -146,13 +146,13 @@ namespace libtorrent {
 
     static add_torrent_params load_torrent_buffer(std::vector<std::int8_t>& buffer, error_code& ec, load_torrent_limits const& cfg)
     {
-        auto buffer_span = libtorrent::span<char const>{(char const*)&buffer[0], (long)buffer.size()};
+        auto buffer_span = libtorrent::span<char const>{(char const*)buffer.data(), (long)buffer.size()};
         return libtorrent::load_torrent_buffer(buffer_span, ec, cfg);
     }
 
     static add_torrent_params load_torrent_buffer(std::vector<std::int8_t>& buffer, error_code& ec)
     {
-        auto buffer_span = libtorrent::span<char const>{(char const*)&buffer[0], (long)buffer.size()};
+        auto buffer_span = libtorrent::span<char const>{(char const*)buffer.data(), (long)buffer.size()};
         return libtorrent::load_torrent_buffer(buffer_span, ec, {});
     }
 

@@ -3620,7 +3620,7 @@ SWIGINTERN std::string libtorrent_bdecode_node_to_string(libtorrent::bdecode_nod
         return libtorrent::print_entry(e, single_line, indent);
     }
 SWIGINTERN int libtorrent_bdecode_node_bdecode__SWIG_0(std::vector< std::int8_t > &buffer,libtorrent::bdecode_node &ret,libtorrent::error_code &ec){
-        return libtorrent::bdecode((char const*)&buffer[0], (char const*)&buffer[0] + buffer.size(), ret, ec);
+        return libtorrent::bdecode((char const*)buffer.data(), (char const*)buffer.data() + buffer.size(), ret, ec);
     }
 SWIGINTERN int libtorrent_bdecode_node_bdecode__SWIG_1(std::int64_t buffer_ptr,int size,libtorrent::bdecode_node &ret,libtorrent::error_code &ec){
         return libtorrent::bdecode((char const*)buffer_ptr, (char const*)buffer_ptr + size, ret, ec);
@@ -3750,11 +3750,11 @@ SWIGINTERN libtorrent::add_torrent_params libtorrent_add_torrent_params_load_tor
         return libtorrent::load_torrent_file(filename, ec, {});
     }
 SWIGINTERN libtorrent::add_torrent_params libtorrent_add_torrent_params_load_torrent_buffer__SWIG_0(std::vector< std::int8_t > &buffer,libtorrent::error_code &ec,libtorrent::load_torrent_limits const &cfg){
-        auto buffer_span = libtorrent::span<char const>{(char const*)&buffer[0], (long)buffer.size()};
+        auto buffer_span = libtorrent::span<char const>{(char const*)buffer.data(), (long)buffer.size()};
         return libtorrent::load_torrent_buffer(buffer_span, ec, cfg);
     }
 SWIGINTERN libtorrent::add_torrent_params libtorrent_add_torrent_params_load_torrent_buffer__SWIG_1(std::vector< std::int8_t > &buffer,libtorrent::error_code &ec){
-        auto buffer_span = libtorrent::span<char const>{(char const*)&buffer[0], (long)buffer.size()};
+        auto buffer_span = libtorrent::span<char const>{(char const*)buffer.data(), (long)buffer.size()};
         return libtorrent::load_torrent_buffer(buffer_span, ec, {});
     }
 SWIGINTERN libtorrent::add_torrent_params libtorrent_add_torrent_params_load_torrent_native_buffer__SWIG_0(std::int64_t buffer_ptr,int size,libtorrent::error_code &ec,libtorrent::load_torrent_limits const &cfg){
@@ -3936,7 +3936,7 @@ SWIGINTERN libtorrent::flags::bitfield_flag< std::uint8_t,libtorrent::pex_flags_
             return lt::flags::bitfield_flag<std::uint8_t, libtorrent::pex_flags_tag>(static_cast<std::uint8_t>(val));
         }
 SWIGINTERN void libtorrent_torrent_handle_add_piece_bytes__SWIG_0(libtorrent::torrent_handle *self,int piece,std::vector< int8_t > const &data,libtorrent::add_piece_flags_t flags={}){
-        self->add_piece(piece_index_t(piece), (char const*)&data[0], flags);
+        self->add_piece(piece_index_t(piece), (char const*)data.data(), flags);
     }
 SWIGINTERN libtorrent::torrent_info const *libtorrent_torrent_handle_torrent_file_ptr(libtorrent::torrent_handle *self){
         return self->torrent_file().get();
