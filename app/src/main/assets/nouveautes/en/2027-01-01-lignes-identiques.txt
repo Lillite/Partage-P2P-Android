@@ -1,3 +1,4 @@
 ## 2027-01-01
 # Sturdier lists
-- Uploads, waiting queue, sources, peers and messages: two identical lines now show normally
+- Uploads, waiting queue, sources, feeds and messages: two identical lines now show normally
+- eMule: a download that ends no longer shows twice for a second

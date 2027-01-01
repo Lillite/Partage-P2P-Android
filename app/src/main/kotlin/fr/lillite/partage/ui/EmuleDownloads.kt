@@ -239,7 +239,7 @@ fun Ed2kDownloadsTab(vm: MainViewModel) {
                 if (all.isEmpty()) EmuleFirstSteps(vm)
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.id }) { d ->
+                    itemsByKey(list, key = { it.id }) { d ->
                         val isSel = d.id in selected
                         val paused = d.status == fr.lillite.partage.ed2k.DownloadStatus.PAUSED || d.status == fr.lillite.partage.ed2k.DownloadStatus.STOPPED
                         // swipe sideways: pause or resume (CF-33)

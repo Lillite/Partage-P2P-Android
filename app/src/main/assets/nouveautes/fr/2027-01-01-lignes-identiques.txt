@@ -1,3 +1,4 @@
 ## 2027-01-01
 # Listes plus solides
-- Envois, file d'attente, sources, pairs et messages : deux lignes identiques s'affichent normalement
+- Envois, file d'attente, sources, flux et messages : deux lignes identiques s'affichent normalement
+- eMule : un téléchargement qui se termine n'apparaît plus deux fois pendant une seconde

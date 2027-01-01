@@ -2166,8 +2166,10 @@ class Ed2kEngine(
     private fun publishDownloads() {
         val s = session
         val handles = runCatching { s?.transfers?.filter { it.isValid }.orEmpty() }.getOrDefault(emptyList()).associateBy { it.hash.toString().lowercase() }
+        val listed = ListedDownloads.of(handles.keys, HashMap(metas), unreachable)
         val list = ArrayList<Ed2kDownload>()
-        for ((id, h) in handles) {
+        for (id in listed.running) {
+            val h = handles.getValue(id)
             val m = metas[id] ?: DownloadMeta(id, h.file?.name ?: id, size = h.size)
             val st = h.status
             val view = h.with { t ->
@@ -2190,7 +2192,7 @@ class Ed2kEngine(
                 maxSources = m.maxSources, dropNoNeeded = m.dropNoNeeded, forbiddenCount = m.forbidden.size,
             )
         }
-        for (m in metas.values.filter { it.finishedAt > 0 }) {
+        for (m in listed.finished) {
             list += Ed2kDownload(
                 id = m.id, name = m.name, size = m.size, done = m.size, downRate = 0, status = m.status, finished = true, error = null,
                 category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = m.priority,
@@ -2200,7 +2202,7 @@ class Ed2kEngine(
                 warnings = m.warnings.mapNotNull { w -> runCatching { FileCheck.Problem.valueOf(w).label }.getOrNull() },
             )
         }
-        list += metas.values.filter { it.id in unreachable && it.id !in handles }.map { m ->
+        list += listed.away.map { m ->
             Ed2kDownload(
                 id = m.id, name = m.name, size = m.size, done = 0, downRate = 0, status = m.status, finished = false, error = problem(m.id),
                 category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = m.priority,
