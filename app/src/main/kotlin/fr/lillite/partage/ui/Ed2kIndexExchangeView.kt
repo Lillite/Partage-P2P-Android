@@ -48,13 +48,14 @@ internal fun Ed2kPullSection(vm: MainViewModel, m: DirectoryEntry) {
 /** How a pull ended, in words. */
 internal fun pullEnd(v: Ed2kIndexPulls.View): String {
     val p = v.progress
+    val error = p.error
     val received = num(p.received)
     val added = num(p.added)
     return when {
         v.stopped -> appText(R.string.index_emule_echange_arrete, received, added)
         p.complete -> appText(R.string.index_emule_echange_fini, received, added)
-        p.error == null -> appText(R.string.index_emule_echange_limite, num(Ed2kIndexPull.MAX_FILES), received, added)
-        else -> appText(R.string.index_emule_echange_echec, why(p.error), received, added)
+        error == null -> appText(R.string.index_emule_echange_limite, num(Ed2kIndexPull.MAX_FILES), received, added)
+        else -> appText(R.string.index_emule_echange_echec, why(error), received, added)
     }
 }
 

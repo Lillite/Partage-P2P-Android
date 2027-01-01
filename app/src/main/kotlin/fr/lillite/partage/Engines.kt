@@ -713,7 +713,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
 
     /** RS-143: for the export, also the words of works forgotten since the app started (in memory only). */
-    fun ed2kExportPrivate(): List<String> = ed2kPrivateNames() + ed2kShared.forgottenWords
+    fun ed2kExportPrivate(): Set<String> = (ed2kPrivateNames() + ed2kShared.forgottenWords).toSet()
 
     /** RS-143, part 2: the pull the user starts from a member's card (one at a time; it goes on when the card closes). */
     val ed2kPulls by lazy {
