@@ -103,7 +103,8 @@ object PageRegistry {
             ),
         )
         add(route("app", "Application, batterie et stockage", Place(S), keywords = listOf("batterie", "chargeur", "démarrage", "dossier", "thème", "notifications", "dossier de téléchargement", "démarrage automatique")))
-        add(route("display", "Apparence et affichage", Place(S), keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème", "langue", "anglais", "français", "english", "mode sombre", "couleur", "zoom", "navigateur", "pages web", "exception")))
+        add(route("display", "Apparence et affichage", Place(S),
+            keywords = listOf("police", "taille", "échelle", "compact", "accent", "thème", "langue", "anglais", "français", "english", "mode sombre", "couleur", "zoom", "navigateur", "pages web", "exception")))
         add(route("protection", "Protection", Place(S), keywords = listOf("verrou", "empreinte", "vpn", "traces", "fuite", "chiffré", "code", "code pin", "mot de passe", "verrouillage", "empreinte digitale", "confidentialité")))
         add(route("changes", "Ce que j'ai changé", Place(S), keywords = listOf("modifié", "historique", "défaut", "réglages modifiés", "réinitialiser", "valeurs par défaut")))
         add(route("fullbackup", "Sauvegarde complète", Place(S), keywords = listOf("chiffré", "mot de passe", "automatique")))
