@@ -24,6 +24,7 @@ import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.Random
 
 /** What eMule servers, clients and Kad nodes send to the readers of net-ed2k, above jed2k's own. */
 class EmuleFuzzTest {
@@ -62,13 +63,24 @@ class EmuleFuzzTest {
         }
     }
 
+    /** Random bytes never pass the 32-bit mark of a packet: each input is also sealed, then cut short. */
     @FuzzTest(maxDuration = "5m")
     fun obfuscation(data: FuzzedDataProvider) {
-        val key = data.consumeInt()
+        val key = data.consumeInt().takeIf { it != 0 } ?: 1 // 0: no key at all, nothing is sealed
+        val cut = data.consumeInt(0, 40)
+        val random = Random(data.consumeLong())
         val bytes = data.consumeRemainingAsBytes()
+        val ip = byteArrayOf(8, 8, 8, 8)
         timed {
-            UdpObfuscation.decryptClient(bytes, bytes.size, ByteArray(16), byteArrayOf(8, 8, 8, 8))
-            UdpObfuscation.decryptKadKeys(bytes, bytes.size, ByteArray(16))
+            val client = UdpObfuscation.encryptClient(bytes, US, ip, random)
+            UdpObfuscation.decryptClient(client, maxOf(0, client.size - cut), US, ip)
+            val kad = UdpObfuscation.encryptKad(bytes, US, random)
+            UdpObfuscation.decryptKadKeys(kad, maxOf(0, kad.size - cut), US)
+            val server = UdpObfuscation.encryptFromServer(bytes, key, random)
+            val plain = UdpObfuscation.decryptFromServer(server, maxOf(0, server.size - cut), key)
+            check(cut > 0 || bytes.isEmpty() || plain.contentEquals(bytes)) { "paquet rendu différent" }
+            UdpObfuscation.decryptClient(bytes, bytes.size, US, ip)
+            UdpObfuscation.decryptKadKeys(bytes, bytes.size, US)
             UdpObfuscation.decryptKadVerifyKeyKeys(bytes, bytes.size, key)
             UdpObfuscation.decryptFromServer(bytes, bytes.size, key)
         }
@@ -89,11 +101,12 @@ class EmuleFuzzTest {
         reads { KadNote.of(KadSearchEntry().also { it.get(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)) }) }
     }
 
+    /** As the client reads them: a line too long is skipped, a refused one does not stop the next. */
     @FuzzTest(maxDuration = "5m")
     fun ircLines(data: FuzzedDataProvider) {
-        val lines = data.grownText().lineSequence().take(MAX_LINES).toList()
+        val lines = data.grownText().lineSequence().filter { it.length <= LONGEST_LINE }.take(MAX_LINES).toList()
         val irc = IrcClient()
-        reads { lines.forEach(irc::handle) }
+        timed { lines.forEach { reads { irc.handle(it) } } }
     }
 
     @FuzzTest(maxDuration = "5m")
@@ -114,6 +127,8 @@ class EmuleFuzzTest {
 
     private companion object {
         const val MAX_LINES = 500
+        val US = ByteArray(16) { (it + 1).toByte() }
+        const val LONGEST_LINE = 4096
         val udp by lazy { ServerUdp(0, object : ServerUdpListener {}, bind = InetAddress.getLoopbackAddress()) }
         val community by lazy {
             Community(Files.createTempDirectory("essai-emule").toFile().apply { deleteOnExit() }, { emptyList() }, { null }, { 0 }, { 0 })

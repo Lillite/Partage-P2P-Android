@@ -8,21 +8,22 @@ class FeedProbeTest {
     @Test
     fun theTitleIsTheOneOfTheChannel() {
         assertEquals("Mes & flux", FeedProbe.title("<rss><channel><title><![CDATA[<b>Mes</b> &amp; flux]]></title><item><title>x</title></item></channel></rss>"))
-        assertEquals("Atom", FeedProbe.title("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title type=\"text\">Atom</title><entry><title>x</title></entry></feed>"))
+        assertEquals("Atom", FeedProbe.title("""<feed xmlns="http://www.w3.org/2005/Atom"><title type="text">Atom</title><entry><title>x</title></entry></feed>"""))
         // no item yet: the title of the page is still found
         assertEquals("Vide", FeedProbe.title("<rss><channel><title>Vide</title></channel></rss>"))
         // a channel without a title does not take the one of its first item
         assertNull(FeedProbe.title("<rss><channel><item><title>x</title></item></channel></rss>"))
-        assertEquals(FeedProbe.Kind.ATOM, FeedProbe.kind("<feed xml:lang=\"fr\" xmlns=\"http://www.w3.org/2005/Atom\">"))
+        assertEquals(FeedProbe.Kind.ATOM, FeedProbe.kind("""<feed xml:lang="fr" xmlns="http://www.w3.org/2005/Atom">"""))
     }
 
     @Test(timeout = 10_000)
     fun longTextsAreReadQuickly() {
         listOf("<", "<channel ", "<channel>", "<title>", "<title ", "<feed ", "<![CDATA[").forEach { piece ->
             val text = piece.repeat(20_000)
+            val inATitle = piece.repeat(60_000 / piece.length)
             FeedProbe.kind(text)
             FeedProbe.title(text)
-            FeedProbe.title("<channel><title>$text</title><item>")
+            FeedProbe.title("<channel><title>$inATitle></title><item>")
         }
     }
 

@@ -47,7 +47,7 @@ object SubtitleVtt {
         val end = parts.getOrNull(fields.indexOf("end"))?.let(::clock)
         if (parts.size < fields.size || start == null || end == null) return null
         val t = parts[fields.indexOf("text").takeIf { it >= 0 } ?: (fields.size - 1)]
-            .let { TAGS.replaceClosed(it, '}', "") }.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+            .let { TAGS.replaceClosed(it, "}", "") }.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
             .replace("&", "&amp;").replace("<", "&lt;")
         if (t.isBlank()) return null
         return vtt(start) + " --> " + vtt(end) + "\n" + t
@@ -60,7 +60,7 @@ object SubtitleVtt {
     }
 
     /** A bare « & » or « < » ends a WebVTT cue early: written as entities; tags such as <i> kept. */
-    private fun text(line: String): String = SRT_ONLY_TAGS.replaceClosed(line, '>', "").replace(BARE_AMP, "&amp;").replace(BARE_LT, "&lt;")
+    private fun text(line: String): String = SRT_ONLY_TAGS.replaceClosed(line, ">", "").replace(BARE_AMP, "&amp;").replace(BARE_LT, "&lt;")
 
     private fun clock(v: String): Long? = ASS_TIME.matchEntire(v.trim())?.destructured?.let { (h, m, s, cs) ->
         ((h.toLong() * 60 + m.toLong()) * 60 + s.toLong()) * 1000 + cs.padEnd(3, '0').take(3).toLong()
@@ -77,6 +77,6 @@ object SubtitleVtt {
     private val SRT_ONLY_TAGS = Regex("""</?(?:font|br)\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val BARE_AMP = Regex("""&(?![a-zA-Z]+;|#\d+;)""")
     private val BARE_LT = Regex("""<(?!/?(?:i|b|u|c|v|lang|ruby|rt)\b[^<>]*>)""")
-    private val ASS_TIME = Regex("""(\d+):(\d{2}):(\d{2})[.:](\d{1,3})""")
+    private val ASS_TIME = Regex("""(\d{1,9}):(\d{2}):(\d{2})[.:](\d{1,3})""")
     private val TAGS = Regex("""\{[^}]*\}""")
 }

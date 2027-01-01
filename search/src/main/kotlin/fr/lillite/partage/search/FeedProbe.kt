@@ -26,7 +26,7 @@ object FeedProbe {
             Regex("(?i)xmlns:torznab=|<torznab:attr").containsMatchIn(head) -> Kind.TORZNAB
             Regex("(?i)xmlns:newznab=|<newznab:attr|application/x-nzb").containsMatchIn(head) -> Kind.NEWZNAB
             Regex("(?i)<rss[\\s>]|<rdf:RDF").containsMatchIn(head) -> Kind.RSS
-            Regex("(?i)<feed[^<>]*xmlns=\"http://www\\.w3\\.org/2005/Atom\"").containsMatchIn(head) -> Kind.ATOM
+            Regex("""(?i)<feed[^<>]*xmlns="http://www\.w3\.org/2005/Atom"""").containsMatchIn(head) -> Kind.ATOM
             else -> Kind.NOT_A_FEED
         }
     }
@@ -36,7 +36,7 @@ object FeedProbe {
         val head = xml.take(64_000)
         val channel = between(head, CHANNEL, ITEM) ?: head
         return between(channel, TITLE, TITLE_END)
-            ?.let { CDATA.replaceClosed(it, '>', "$1") }?.let { TAG.replaceClosed(it, '>', "") }
+            ?.let { CDATA.replaceClosed(it, "]]>", "$1") }?.let { TAG.replaceClosed(it, ">", "") }
             ?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")?.replace("&quot;", "\"")?.replace("&#39;", "'")
             ?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
     }

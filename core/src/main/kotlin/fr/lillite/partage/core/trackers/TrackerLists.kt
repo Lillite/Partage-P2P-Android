@@ -23,7 +23,7 @@ object TrackerLists {
     fun parseHtml(html: String): List<String> {
         val plain = html
             .replace("&amp;", "&").replace("&#58;", ":").replace("&#47;", "/").replace("&colon;", ":").replace("&sol;", "/")
-        val text = TAG.replaceClosed(plain, '>', " ")
+        val text = TAG.replaceClosed(plain, ">", " ")
         val decoded = html.replace("&amp;", "&").replace("&#58;", ":").replace("&#47;", "/")
         // Text first (in reading order), then addresses only found in attributes (links).
         return (ADDRESS.findAll(text) + ADDRESS.findAll(decoded)).map { it.value.trimEnd('.', ')', ']', '}') }.distinct().toList()
