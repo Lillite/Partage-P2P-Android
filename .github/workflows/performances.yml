@@ -143,7 +143,7 @@ jobs:
           # voit toute baisse de la semaine, même déjà fondue dans la médiane des passages de main.
           PARTAGE_REFERENCE_PARTIELLE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'oui' || '' }}
       - name: Ce qu'a vu la garde du démarrage (#352)
-        if: failure()
+        if: always()
         run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Comparer avec main
         id: comparaison

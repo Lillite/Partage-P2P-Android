@@ -95,7 +95,7 @@ jobs:
           disable-animations: true
           script: .github/scripts/vitrine-emulateur.sh
       - name: Ce qu'a vu la garde du démarrage (#352)
-        if: failure()
+        if: always()
         run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
       - name: Sorties brutes
         if: always()
