@@ -1,5 +1,6 @@
 # Android Lint : erreurs Android (permissions, API trop récentes, fuites, accessibilité…).
-# Les résultats arrivent dans Security > Code scanning et sur les PR, sans bloquer la compilation.
+# Les résultats arrivent dans Security > Code scanning et sur les PR. Une erreur bloque la fusion (PN-33) ;
+# un avertissement, non.
 name: Android Lint
 on:
   # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
@@ -39,7 +40,12 @@ jobs:
       # Constats dans le journal et en annotations : lisibles sans accès à l'onglet Security.
       - name: Résumé d'Android Lint
         if: always()
-        run: python3 .github/scripts/resume-sarif.py "Android Lint" app/build/reports/lint-results-debug.sarif --max 20
+        run: |
+          code=0
+          for module in app extension-rar extension-python; do
+            python3 .github/scripts/resume-sarif.py "Android Lint ($module)" "$module/build/reports/lint-results-debug.sarif" --max 20 --bloquant || code=1
+          done
+          exit "$code"
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always() && hashFiles('app/build/reports/lint-results-debug.sarif') != ''
         with:
