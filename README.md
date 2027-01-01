@@ -22,10 +22,10 @@ n'est copié dans le dépôt, et chaque APK publié se recompile au bit près.
 **Documentation** : [index](docs/README.md) ·
 **Questions** : [Discussions](https://github.com/Lillite/Partage-P2P-Android/discussions)
 
-> **Projet en développement actif (pré-versions 1.0.0-alpha).** Les fonctions arrivent par lots,
-> chacun testé en CI (tests JVM, émulateurs Android 9 et 17, interopérabilité réelle avec d'autres
-> clients). La version 1.0.0 stable sera publiée une fois tous les chantiers terminés. L'ancienne
-> version d'avant la refonte reste dans l'historique de la branche `main`.
+> **Quelle version choisir ?** La version stable est celle que GitHub marque « Latest », à partir de
+> la 1.0.0. Les pré-versions reçoivent les nouveautés plus tôt, par lots, chacun testé en CI (tests
+> JVM, émulateurs Android 9 et 17, interopérabilité réelle avec d'autres clients). L'ancienne version
+> d'avant la refonte reste dans l'historique de la branche `main`.
 
 ## Réseaux et sources
 
@@ -51,7 +51,6 @@ montre la même liste, consultable hors ligne.
   téléchargement direct.
 - **Version pour ordinateur** (Windows, macOS, Linux) : les moteurs ne dépendent pas d'Android pour
   cela.
-- **Version 1.0.0 stable**, après une passe finale sur tout le code et tous les composants.
 
 Les fonctions prévues ou en cours ont le statut « À faire » ou « En cours » dans
 [docs/ORIGINES.md](docs/ORIGINES.md) ; la [feuille de route](https://lillite.github.io/Partage-P2P-Android/feuille-de-route.html)

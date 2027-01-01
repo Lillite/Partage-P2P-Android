@@ -29,4 +29,8 @@
     <string name="panne_dossier_aide">New downloads go to the app\'s own folder meanwhile. Check the memory card and the permission to access files, or choose another folder.</string>
     <string name="panne_dossier_canal">Download folders</string>
     <string name="panne_flux_vider">The Feed is damaged: it will be cleared the next time the app starts.</string>
+    <string name="deplacement_refuse">Torrent not moved</string>
+    <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
+    <string name="deplacement_refuse_journal">Move refused, at least in part. Nothing was replaced. The reason is in the torrent\'s log.</string>
+    <string name="renommage_refuse_journal">File not renamed. Nothing was replaced. The reason is in the torrent\'s log.</string>
 </resources>

@@ -1,0 +1,4 @@
+## 2027-01-01
+# I2P : le routeur intégré ne s'arrête plus tout seul
+- Un défaut du moteur I2P pouvait l'arrêter d'un coup après quelques minutes, surtout avec la DHT et les trackers I2P : il est corrigé
+- L'arrêt du routeur pendant des envois est plus sûr lui aussi

@@ -122,7 +122,7 @@ android {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
     }
-    // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI (lint.yml), sans bloquer la compilation.
+    // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI, où une erreur arrête lint.yml, pas la compilation.
     lint {
         sarifReport = true
         abortOnError = false

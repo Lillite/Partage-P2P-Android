@@ -62,7 +62,8 @@ class PartageLinksTest {
         waitFor("traversée de NAT prête", 20_000) { (e.links.natTraversal()?.localPort ?: 0) > 0 }
         val port = e.links.natTraversal()!!.localPort
         e.mute()
-        DatagramSocket(port, lo).close()
+        // the system frees the port once the thread blocked on it has left
+        waitFor("port de la traversée de NAT fermé", 5_000) { runCatching { DatagramSocket(port, lo).close() }.isSuccess }
         e.links.tick()
         DatagramSocket(port, lo).close()
         e.stop()

@@ -136,7 +136,7 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
                 Button({ pick.launch(arrayOf("*/*")) }, Modifier.padding(vertical = 8.dp).testTag("irc-annonces-ajouter")) { Text(stringResource(R.string.irc_annonces_ajouter)) }
                 if (feeds.isEmpty()) Text(stringResource(R.string.irc_annonces_aucune), Modifier.padding(vertical = 8.dp).testTag("irc-annonces-vide"))
             }
-            items(feeds, key = { it.id }) { f ->
+            itemsByKey(feeds, key = { it.id }) { f ->
                 IrcFeedCard(f, states[f.id], onSwitch = { on ->
                     scope.launch {
                         vm.saving {
