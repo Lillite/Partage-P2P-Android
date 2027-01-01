@@ -34,7 +34,10 @@ class SeenCompleteTest {
             bundledNodes = { null },
             options = Ed2kOptions(tcpPort = port, kadPort = DatagramSocket(InetSocketAddress(US, 0)).use { it.localPort }, kad = false, portMapping = false),
             bindAddress = { InetAddress.getByName(US) },
-        ).also { open += it; it.start() }
+        ).also {
+            open.add(AutoCloseable { it.close() })
+            it.start()
+        }
     }
 
     private fun waitFor(what: String, timeoutMs: Long = 30_000, ok: () -> Boolean) {
@@ -49,12 +52,13 @@ class SeenCompleteTest {
         assumeTrue("adresses 10.77.0.x absentes : test ignoré", listOf(US, SOURCE).all { a -> runCatching { ServerSocket(0, 1, InetAddress.getByName(a)).close() }.isSuccess })
         val f = ContenuFactice(Ed2kHasher.PART_SIZE.toInt() * 3)
         // neither sends anything: only the parts they announce matter
-        fun source(id: Int, has: Set<Int>) = FausseSource(SOURCE, f, id, Envoi(blocks = 0, has = has)).also { open += it }
+        fun source(id: Int, has: Set<Int>) = FausseSource(SOURCE, f, id, Envoi(blocks = 0, has = has)).also { open.add(it) }
         val some = source(1, setOf(0, 1))
         val e = engine()
         val t = { e.downloads.value.single { it.id == f.hex } }
-        kotlinx.coroutines.runBlocking { e.add(f.link(listOf(some))) }
-        waitFor("première source vue") { t().availability.sum() == 2 }
+        val listed = { x: Ed2kEngine -> x.downloads.value.any { it.id == f.hex } }
+        kotlinx.coroutines.runBlocking { e.add(fr.lillite.partage.core.Links.parse(f.link(listOf(some)))!!) }
+        waitFor("première source vue") { listed(e) && t().availability.sum() == 2 }
         assertFalse("la partie 3 manque partout", t().wholeNow)
         assertEquals(0, t().lastSeenComplete)
         val before = System.currentTimeMillis()
@@ -67,7 +71,7 @@ class SeenCompleteTest {
         open.asReversed().forEach { it.close() }
         open.clear()
         val again = engine()
-        waitFor("téléchargement repris") { again.downloads.value.any { it.id == f.hex } }
+        waitFor("téléchargement repris") { listed(again) }
         val d = again.downloads.value.single { it.id == f.hex }
         assertFalse(d.wholeNow)
         assertEquals(date, d.lastSeenComplete)

@@ -131,7 +131,7 @@ class ShareRecheckTest {
     @Test fun filesSharedBeforeAreSpreadOverTheDaysToCome() {
         val now = clock
         val dates = (1..300).map { i ->
-            val k = KnownFile("/$i", "$i", 1, 1, ByteArray(16) { b -> (i * 31 + b * 7).toByte() }, emptyList(), null)
+            val k = KnownFile("/$i", "$i", 1, 1, kotlin.random.Random(i).nextBytes(16), emptyList(), null)
             ShareRecheck.firstDate(k, 30, now).also { assertFalse(ShareRecheck.due(k.copy(checked = it), 30, now)) }
         }
         assertTrue("jamais pris pour une vraie vérification", dates.all { it < 0 })

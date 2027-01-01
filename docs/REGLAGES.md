@@ -238,6 +238,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
 | `shareIncomplete` | `Boolean` | `true` | personnel | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
 | `hashOnlyCharging` | `Boolean` | `false` | personnel | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
+| `recheckSharedDays` | `Int` | `30` | personnel | Revérifier les fichiers partagés | Jours entre deux vérifications du contenu d'un fichier partagé, un fichier à la fois et seulement sur chargeur. Un fichier abîmé est retiré du partage. 0 = jamais. |
 | `uploadEnabled` | `Boolean` | `true` | technique | Envoi activé | Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite. |
 | `uploadOnMobile` | `Boolean` | `true` | personnel | Envoi en données mobiles | Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé. |
 | `uploadLimitWifi` | `Int` | `AUTO_LIMIT` | technique | Limite d'envoi en Wi-Fi | Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide. |

@@ -1,0 +1,6 @@
+## 2027-01-01
+# eMule: fairer sharing and checked files
+- A single Internet address can no longer fill your upload queue: three clients at most, and half of the uploads while others wait
+- Each download tells whether the file is complete at your sources, or when it last was
+- Your shared files are read again every 30 days, while charging; a damaged file is no longer shared, never deleted
+- BitTorrent: the list of peers banned for a while shows the reason and the end time, and lets you unban them

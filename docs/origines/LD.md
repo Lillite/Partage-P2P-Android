@@ -1,6 +1,6 @@
 # Famille LD de docs/ORIGINES.md
 
-Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026). LD-39 à LD-44 viennent au lot 3c, en trois PR : recherche sur I2P (LD-41), extensions qBittorrent (LD-39), DHT Vuze (LD-40).
+Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers et sécurité, LD-1 à LD-38 (accepté d'avance le 14 déc. 2026). LD-39 à LD-44 viennent au lot 3c, en trois PR : recherche sur I2P (LD-41), extensions qBittorrent (LD-39), DHT Vuze (LD-40). LD-45 : bannis pour un moment (1er janv. 2027).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -48,3 +48,4 @@ Cahier du lot 3b de l'inventaire BitTorrent : automatisation, débits, trackers 
 | LD-42 | Torrent privé : rien du lot 3c ne s'applique à un torrent privé (la recherche I2P ne touche aucun torrent ; la DHT Vuze n'annoncera jamais un torrent privé) | Règles du projet | — | — | — | — | net-bittorrent, search | — | Réimplémentation | Fait (PR 176, PR 186) |
 | LD-43 | Captures clair et sombre des écrans du lot 3c | Règles du projet | — | — | — | — | app (androidTest RechercheI2pTest, DhtVuzeEcranTest) et CI | — | Réimplémentation | Fait (PR 176, PR 178, PR 186) |
 | LD-44 | Documentation (ORIGINES, PROJETS, REGLAGES) et relecture indépendante du lot 3c | Règles du projet | — | — | — | — | docs, PR | — | Réimplémentation | Fait (PR 176, PR 178, PR 186) |
+| LD-45 | Pairs bannis pour un moment affichés avec la raison et l'heure de fin, et levée avant la fin | Nouveau (conçu pour Partage P2P) | — | — | — | — | net-bittorrent (TemporaryBans), app (ToolsScreens) | — | Réimplémentation | Écrit, PR en brouillon (TemporaryBansTest) |
