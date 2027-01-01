@@ -51,6 +51,7 @@ class SeenCompleteTest {
     @Test fun twoHalvesMakeAWholeAndTheDateOutlivesThem() {
         assumeTrue("adresses 10.77.0.x absentes : test ignoré", listOf(US, SOURCE).all { a -> runCatching { ServerSocket(0, 1, InetAddress.getByName(a)).close() }.isSuccess })
         val f = ContenuFactice(Ed2kHasher.PART_SIZE.toInt() * 3)
+
         // neither sends anything: only the parts they announce matter
         fun source(id: Int, has: Set<Int>) = FausseSource(SOURCE, f, id, Envoi(blocks = 0, has = has)).also { open.add(it) }
         val some = source(1, setOf(0, 1))
@@ -82,7 +83,11 @@ class SeenCompleteTest {
         val s = SeenComplete { t }
         var looks = 0
         var since = 0L
-        val look = { from: Long -> looks++; since = from; true }
+        val look = { from: Long ->
+            looks++
+            since = from
+            true
+        }
         assertTrue(s.now("a", look))
         assertEquals("une réponse de moins d'une heure compte", t - 3_600_000, since)
         t += 59_000

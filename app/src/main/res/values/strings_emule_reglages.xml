@@ -576,5 +576,4 @@
     <string name="emr_reverifier_partages">Revérifier les fichiers partagés</string>
     <string name="emr_reverifier_partages_aide">Chaque fichier est relu à cet intervalle, un à la fois et seulement sur chargeur. Un fichier abîmé est retiré du partage.</string>
     <string name="emr_reverifier_partages_jamais">Jamais : un fichier abîmé continue d\'être proposé</string>
-    <string name="emr_unite_jours">" j"</string>
 </resources>

@@ -35,7 +35,10 @@ class ShareRecheckTest {
 
     private fun shared(vararg files: File, days: () -> Int = { 0 }): SharedFiles {
         open?.stop()
-        return SharedFiles(File(root, "data"), { files.map { FileShareSource(it) } }, now = { clock }, recheckDays = days).also { open = it; it.start() }
+        return SharedFiles(File(root, "data"), { files.map { FileShareSource(it) } }, now = { clock }, recheckDays = days).also {
+            open = it
+            it.start()
+        }
     }
 
     private fun names(s: SharedFiles) = s.files.value.map { it.known.name }
@@ -43,7 +46,10 @@ class ShareRecheckTest {
     /** Other bytes, same size and same date: what a worn memory card does. */
     private fun spoil(f: File, at: Long = part + 5) {
         val date = f.lastModified()
-        RandomAccessFile(f, "rw").use { it.seek(at); it.write(7) }
+        RandomAccessFile(f, "rw").use {
+            it.seek(at)
+            it.write(7)
+        }
         assertTrue(f.setLastModified(date))
         assertEquals(date, f.lastModified())
     }
@@ -75,7 +81,10 @@ class ShareRecheckTest {
         waitFor("dossiers relus") { names(s) == listOf("son.mp3") && s.damaged.value.size == 1 }
         // put back as it was: one check is enough
         val date = film.lastModified()
-        RandomAccessFile(film, "rw").use { it.seek(part + 5); it.write(0) }
+        RandomAccessFile(film, "rw").use {
+            it.seek(part + 5)
+            it.write(0)
+        }
         film.setLastModified(date)
         checkNow(s, film)
         waitFor("de nouveau partagé") { s.get(md4) != null && s.damaged.value.isEmpty() }
@@ -114,7 +123,10 @@ class ShareRecheckTest {
         val s = shared(film, days = { days })
         waitFor("haché") { s.files.value.size == 1 }
         spoil(film)
-        fun look() { s.recheck(emptyList()); Thread.sleep(400) }
+        fun look() {
+            s.recheck(emptyList())
+            Thread.sleep(400)
+        }
         days = 30
         clock += 29 * ShareRecheck.DAY
         look()

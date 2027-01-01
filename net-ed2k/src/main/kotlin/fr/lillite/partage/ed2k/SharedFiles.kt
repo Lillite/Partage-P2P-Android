@@ -177,29 +177,39 @@ class SharedFiles(
         val bad = HashMap<String, ShareSource>()
         for (src in sources) {
             val k = hashed(src)
-            if (k == null) {
-                unhashed += src
-                if (queuedPaths.add(src.path)) queue.add(src)
-                continue
+            when {
+                k == null -> {
+                    unhashed += src
+                    if (queuedPaths.add(src.path)) queue.add(src)
+                }
+
+                k.badParts > 0 -> bad[src.path] = src
+
+                else -> live[k.md4Hex] = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
+                    ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
             }
-            if (k.badParts > 0) { bad[src.path] = src; continue }
-            val existing = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
-            live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
         }
         val changed = synchronized(liveLock) {
             val before = byHash.keys.toSet()
             // hashed while this reading went on: already in the list, and it stays there
             unhashed.forEach { src -> hashed(src)?.let { k -> byHash[k.md4Hex]?.let { live.putIfAbsent(k.md4Hex, it) } } }
-            // found damaged while this reading went on: it does not come back
-            live.values.filter { (cache[it.source.path]?.badParts ?: 0) > 0 }.forEach { bad[it.source.path] = it.source; live.remove(it.known.md4Hex) }
-            damagedSources.keys.retainAll(bad.keys)
-            damagedSources.putAll(bad)
+            keepOut(bad, live)
             byHash.keys.retainAll(live.keys)
             byHash.putAll(live)
             before != live.keys
         }
         publish()
         if (changed) onChange()
+    }
+
+    /** ED-98: the damaged files of this reading, with those found while it went on: they do not come back. */
+    private fun keepOut(bad: MutableMap<String, ShareSource>, live: MutableMap<String, SharedEntry>) {
+        live.values.filter { (cache[it.source.path]?.badParts ?: 0) > 0 }.forEach {
+            bad[it.source.path] = it.source
+            live.remove(it.known.md4Hex)
+        }
+        damagedSources.keys.retainAll(bad.keys)
+        damagedSources.putAll(bad)
     }
 
     /** What we know of [src], null when it is new or has changed. */
@@ -440,27 +450,36 @@ class SharedFiles(
 
     private fun checked(src: ShareSource, known: KnownFile, bad: Int) {
         val entry = byHash[known.md4Hex]?.takeIf { it.source.path == src.path }
-        when {
-            bad == 0 && entry != null -> noteCheck(entry, now())
-            bad == 0 -> { // damaged before, whole again
-                synchronized(liveLock) { cache[src.path] = known.copy(checked = now(), badParts = 0); damagedSources.remove(src.path) }
-                dirty = true
-                rescan()
-            }
-            else -> {
-                synchronized(liveLock) {
-                    if (entry != null) { noteCheck(entry, now(), bad); byHash.remove(known.md4Hex, entry) }
-                    else cache[src.path] = known.copy(checked = now(), badParts = bad)
-                    damagedSources[src.path] = src
-                }
-                dirty = true
-                Journal.w(TAG, "Fichier partagé abîmé, retiré du partage : ${Journal.hidden(src.name)} ($bad partie(s) sur ${known.parts.size.coerceAtLeast(1)})")
-                rescan() // another copy of the file may take its place
-                onChange()
-            }
-        }
+        if (bad == 0 && entry != null) noteCheck(entry, now())
+        else if (bad == 0) wholeAgain(src, known)
+        else withdraw(src, known, entry, bad)
         publish()
         save()
+    }
+
+    /** Damaged before, the same as when it was hashed now. */
+    private fun wholeAgain(src: ShareSource, known: KnownFile) {
+        synchronized(liveLock) {
+            cache[src.path] = known.copy(checked = now(), badParts = 0)
+            damagedSources.remove(src.path)
+        }
+        dirty = true
+        rescan()
+    }
+
+    private fun withdraw(src: ShareSource, known: KnownFile, entry: SharedEntry?, bad: Int) {
+        synchronized(liveLock) {
+            if (entry == null) cache[src.path] = known.copy(checked = now(), badParts = bad)
+            else {
+                noteCheck(entry, now(), bad)
+                byHash.remove(known.md4Hex, entry)
+            }
+            damagedSources[src.path] = src
+        }
+        dirty = true
+        Journal.w(TAG, "Fichier partagé abîmé, retiré du partage : ${Journal.hidden(src.name)} ($bad partie(s) sur ${known.parts.size.coerceAtLeast(1)})")
+        rescan() // another copy of the file may take its place
+        onChange()
     }
 
     /** True when [src] left the shared folders while it waited; allowed again later, it is queued again. */

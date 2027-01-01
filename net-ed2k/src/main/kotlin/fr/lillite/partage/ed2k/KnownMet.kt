@@ -54,10 +54,11 @@ data class KnownFile(
         aichBase32?.let { l.removeSuffix("/") + "h=$it|/" } ?: l
     }
 
-    override fun equals(other: Any?) = other is KnownFile && other.path == path && other.md4.contentEquals(md4) && other.size == size &&
-        other.modified == modified && other.priority == priority && other.requests == requests && other.accepts == accepts &&
-        other.transferred == transferred && other.lastRequest == lastRequest && other.name == name &&
-        other.rating == rating && other.comment == comment && other.checked == checked && other.badParts == badParts
+    override fun equals(other: Any?) = other is KnownFile && other.md4.contentEquals(md4) && other.compared() == compared()
+
+    private fun compared(): List<Any> =
+        listOf(path, name, size, modified, priority, requests, accepts, transferred, lastRequest, rating, comment, checked, badParts)
+
     override fun hashCode() = path.hashCode() * 31 + md4.contentHashCode()
 }
 

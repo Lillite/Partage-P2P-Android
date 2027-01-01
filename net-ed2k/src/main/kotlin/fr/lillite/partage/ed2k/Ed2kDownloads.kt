@@ -204,6 +204,8 @@ internal class DownloadStore(private val dir: File) {
     private val catFile = File(dir, "categories.properties")
     private val historyFile = File(dir, "history.tsv")
 
+    private fun Properties.long(key: String): Long = getProperty(key)?.toLongOrNull() ?: 0
+
     fun load(id: String): DownloadMeta? {
         val f = File(metaDir, "$id.properties")
         if (!f.isFile) return null
@@ -221,16 +223,16 @@ internal class DownloadStore(private val dir: File) {
                 added = p.getProperty("added")?.toLongOrNull() ?: System.currentTimeMillis(),
                 folder = p.getProperty("folder")?.takeIf { it.isNotEmpty() },
                 a4af = p.getProperty("a4af") == "true",
-                lastStarted = p.getProperty("lastStarted")?.toLongOrNull() ?: 0,
-                finishedAt = p.getProperty("finishedAt")?.toLongOrNull() ?: 0,
-                size = p.getProperty("size")?.toLongOrNull() ?: 0,
+                lastStarted = p.long("lastStarted"),
+                finishedAt = p.long("finishedAt"),
+                size = p.long("size"),
                 path = p.getProperty("path")?.takeIf { it.isNotEmpty() },
                 maxSources = p.getProperty("maxSources")?.toIntOrNull() ?: 0,
                 dropNoNeeded = p.getProperty("dropNoNeeded")?.toIntOrNull() ?: -1,
                 forbidden = p.getProperty("forbidden").orEmpty().split(',').filter { it.contains(':') },
                 warnings = p.getProperty("warnings").orEmpty().split(',').filter { it.isNotBlank() },
                 movingTo = p.getProperty("movingTo")?.takeIf { it.isNotEmpty() },
-                lastSeenComplete = p.getProperty("lastSeenComplete")?.toLongOrNull() ?: 0,
+                lastSeenComplete = p.long("lastSeenComplete"),
             )
         }.getOrNull()
     }

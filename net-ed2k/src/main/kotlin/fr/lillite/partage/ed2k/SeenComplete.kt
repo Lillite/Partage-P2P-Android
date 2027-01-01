@@ -26,6 +26,7 @@ internal class SeenComplete(private val now: () -> Long = System::currentTimeMil
 
     private companion object {
         const val EVERY_MS = 60_000L
+
         /** eMule asks a source again every 29 minutes: an hour leaves room for one answer missed. */
         const val ANSWER_MS = 3_600_000L
         const val SAVE_MS = 10 * 60_000L
