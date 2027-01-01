@@ -600,7 +600,9 @@ public class Session extends Thread {
             listen();
 
             while(!aborted && !interrupted()) {
-                int channelCount = selector.select(throttled.isEmpty() && waitingBuffer.isEmpty() ? 1000 : 50);
+                long pause = throttled.isEmpty() && waitingBuffer.isEmpty() ? 1000 : 50;
+                if (contactsWaiting) pause = Math.min(pause, Math.max(1, lastContacts + CONTACTS_EVERY - Time.currentTimeHiRes()));
+                int channelCount = selector.select(pause);
                 Time.updateCachedTime();
                 try {
                     // before anything is read: the buffers just written to disk are free again
@@ -1449,6 +1451,7 @@ public class Session extends Thread {
 
     /** A connection to this client exists already (for any file, or an upload). */
     boolean hasConnectionTo(Endpoint ep) {
+        if (connectedTo != null) return connectedTo.contains(ep);
         for (PeerConnection c : connections) {
             if (c.isDisconnecting()) continue;
             if (ep.equals(c.getEndpoint())) return true;
@@ -1623,16 +1626,22 @@ public class Session extends Thread {
      * VT-E7: a source that does not answer held its place for 30 s, and a hundred of them kept every good one
      * waiting. When all places are taken and sources never tried wait, the oldest contacts give theirs: after
      * 4 s for a first contact (three tries of TCP), 10 s later on. They are tried again in their turn, and with
-     * the whole delay when nobody waits. Through a proxy, which answers for them late, nothing changes.
+     * the whole delay when nobody waits. Through a proxy, which answers for them late, nothing changes, and
+     * a user who allows more than 30 s for an answer has these delays longer in proportion.
      */
     private int givePlaces(int wanted) {
         if (proxy != null) return 0;
         long now = Time.currentTime();
+        long patience = Math.max(30, settings.connectTimeout);
         List<PeerConnection> old = new ArrayList<PeerConnection>();
         for (PeerConnection c : connections) {
             if (!c.isConnecting() || c.isDisconnecting() || c.getPeer() == null) continue;
-            if (now - c.lastReceive >= (c.getPeer().getFailCount() == 0 ? FIRST_TRY_KEPT : LATER_TRY_KEPT)) old.add(c);
+            long kept = (c.getPeer().getFailCount() == 0 ? FIRST_TRY_KEPT : LATER_TRY_KEPT) * patience / 30;
+            if (now - c.lastReceive >= kept) old.add(c);
         }
+        if (old.isEmpty()) return 0;
+        // counted only now, and no further than needed: it looks at every source
+        wanted = Math.min(wanted, neverTried(Math.min(wanted, old.size())));
         Collections.sort(old, new Comparator<PeerConnection>() {
             @Override
             public int compare(PeerConnection a, PeerConnection b) { return Long.compare(a.lastReceive, b.lastReceive); }
@@ -1642,14 +1651,44 @@ public class Session extends Thread {
         return given;
     }
 
-    /** Sources never tried, of the files that may open contacts. */
-    private int neverTried() {
+    /** Sources never tried, of the files that may open contacts; counted up to [enough]. */
+    private int neverTried(int enough) {
         int n = 0;
-        for (Transfer t : transfers.values()) if (!t.isPaused() && !t.isFinished()) n += t.neverTried();
+        for (Transfer t : transfers.values()) {
+            if (n >= enough) break;
+            if (!t.isPaused() && !t.isFinished()) n += t.neverTried(enough - n);
+        }
         return n;
     }
 
+    /** Addresses we have a connection with, during a turn of contacts: each candidate looked at every connection. */
+    private Set<Endpoint> connectedTo = null;
+
+    /** A connection was opened in this turn. */
+    void nowConnectedTo(Endpoint ep) { if (connectedTo != null) connectedTo.add(ep); }
+
+    private Set<Endpoint> connectedEndpoints() {
+        Set<Endpoint> res = new java.util.HashSet<Endpoint>();
+        for (PeerConnection c : connections) {
+            if (c.isDisconnecting()) continue;
+            if (c.getEndpoint() != null) res.add(c.getEndpoint());
+            if (!c.hasNoTransfer() || c.userHash() != null) res.add(c.remoteListenEndpoint());
+        }
+        return res;
+    }
+
+    /** The file that goes first changes at every turn: with one place to give at a time, the same took them all. */
+    private int contactTurn = 0;
+
     void connectNewPeers() {
+        try {
+            openContacts();
+        } finally {
+            connectedTo = null;
+        }
+    }
+
+    private void openContacts() {
         contactsWaiting = false;
         lastContacts = Time.currentTime();
         if (muted) return;
@@ -1661,15 +1700,21 @@ public class Session extends Thread {
 
         int halfOpen = 0;
         for (PeerConnection c : connections) if (c.isConnecting()) halfOpen++;
-        if (halfOpen >= settings.maxHalfOpen) {
-            int waiting = neverTried();
-            if (waiting > 0) halfOpen -= givePlaces(Math.min(waiting, maxConnectionsPerSecond));
-            contactsWaiting = waiting > 0;
+        int given = 0;
+        if (halfOpen > 0 && (halfOpen >= settings.maxHalfOpen || connections.size() >= settings.sessionConnectionsLimit)) {
+            given = givePlaces(maxConnectionsPerSecond);
+            halfOpen -= given;
         }
         if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit && halfOpen < settings.maxHalfOpen) {
             //log.finest("connectNewPeers with transfers count " + numTransfers);
             // high priority files get the connections first (eMule's download priority)
+            connectedTo = connectedEndpoints();
             List<Transfer> ordered = new ArrayList<Transfer>(transfers.values());
+            Collections.rotate(ordered, contactTurn++);
+            if (given > 0) {
+                // places given for sources never tried: not for another file's second tries
+                for (Iterator<Transfer> i = ordered.iterator(); i.hasNext(); ) if (i.next().neverTried(1) == 0) i.remove();
+            }
             Collections.sort(ordered, new Comparator<Transfer>() {
                 @Override
                 public int compare(Transfer a, Transfer b) { return Integer.compare(b.effectivePriority(), a.effectivePriority()); }
@@ -1709,7 +1754,7 @@ public class Session extends Thread {
                 }
 
                 // must not happen :) but still
-                if (transfers.isEmpty()) break;
+                if (ordered.isEmpty()) break;
             }
         }
     }

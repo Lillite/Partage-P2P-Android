@@ -55,6 +55,8 @@ class MonteeRapideTest {
 
     private fun mute() = SourceMuette(SOURCE).also { closers += it }
 
+    private fun give(e: Ed2kEngine, f: ContenuFactice, all: List<String>) = all.chunked(100).forEach { e.addSources(f.hex, it) }
+
     private fun add(e: Ed2kEngine, f: ContenuFactice) = kotlinx.coroutines.runBlocking {
         e.add(checkNotNull(Links.parse("ed2k://|file|debit.bin|${f.data.size}|${f.hex}|/")))
     }
@@ -91,6 +93,35 @@ class MonteeRapideTest {
         e.addSources(f.hex, List(10) { mute() }.map { "${it.host}:${it.port}" })
         Thread.sleep(8_000)
         assertEquals(0, e.sources(f.hex).count { it.failures > 0 })
+    }
+
+    /** VT-E7: the places given for a file's new source are not taken by the other files' second tries. */
+    @Test fun e7TheOtherFilesDoNotTakeThePlaceGiven() {
+        val silent = List(3) { ContenuFactice((6 + it) * BLOCK) }
+        val f = ContenuFactice(5 * BLOCK)
+        val e = engine(perSecond = 20, halfOpen = 5)
+        silent.forEach { s ->
+            add(e, s)
+            give(e, s, List(10) { mute() }.map { "${it.host}:${it.port}" })
+        }
+        // every silent source had its first try: only second tries are left
+        waitFor("premiers essais", 60_000) { silent.sumOf { s -> e.sources(s.hex).count { it.failures > 0 } } >= 25 }
+        add(e, f)
+        val good = source(f, 1)
+        give(e, f, listOf("${good.host}:${good.port}"))
+        waitFor("la bonne source est contactée", 13_000) { good.asked.isNotEmpty() }
+    }
+
+    /** VT-E25: two questions at once, two refusals at once: eMule bans at six, so such a source is left alone. */
+    @Test fun e25ASourceWithoutTheFileIsNotAskedAgainSoon() {
+        val f = ContenuFactice(2 * Ed2kHasher.PART_SIZE.toInt())
+        val s = source(f, 1, Envoi(blocks = 0, gone = true))
+        val e = engine(perSecond = 20, halfOpen = 10)
+        add(e, f)
+        give(e, f, listOf("${s.host}:${s.port}"))
+        waitFor("question", 5_000) { s.questions.any { it.first == 0xE358 } }
+        Thread.sleep(25_000)
+        assertEquals("un seul contact", 1, s.questions.count { it.first == 0xE358 })
     }
 
     /** VT-E24: the pace of five seconds is used at once, and never passed. */
@@ -132,6 +163,7 @@ class MonteeRapideTest {
         repeat(4) { c.second(0) }
         assertEquals(0, c.rate())
         assertEquals("nouveau départ", 500, c.second(500))
+        assertEquals("rien la seconde d'après : pas zéro d'un coup", 250, c.second(0))
     }
 
     /** VT-E27: five sources one after the other, each contacted at once and not at the next second. */

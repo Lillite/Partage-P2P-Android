@@ -46,6 +46,8 @@ internal data class Envoi(
     val packed: Boolean = false,
     /** Round trip of the questions that come before the first block (hello, name, parts, slot). */
     val answerMs: Long = 0,
+    /** It no longer has the file: OP_FILEREQANSNOFIL to each question about it. */
+    val gone: Boolean = false,
     /** The parts it has, told as eMule does (first part: lowest bit); null: the whole file. */
     val has: Set<Int>? = null,
 )
@@ -141,8 +143,8 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
             questions.add(question to System.nanoTime())
             when (question) {
                 0xE301 -> answer(s, helloAnswer())
-                0xE358 -> answer(s, byteArrayOf(0x59) + f.hash + byteArrayOf(9, 0) + "debit.bin".toByteArray())
-                0xE34F -> answer(s, byteArrayOf(0x50) + f.hash + status())
+                0xE358 -> if (how.gone) answer(s, byteArrayOf(0x48) + f.hash) else answer(s, byteArrayOf(0x59) + f.hash + byteArrayOf(9, 0) + "debit.bin".toByteArray())
+                0xE34F -> if (how.gone) answer(s, byteArrayOf(0x48) + f.hash) else answer(s, byteArrayOf(0x50) + f.hash + status())
                 0xE351 -> answer(s, byteArrayOf(0x52) + f.hash + byteArrayOf(f.parts.size.toByte(), 0) + f.parts.reduce { a, b -> a + b })
                 0xE354 -> answer(s, byteArrayOf(0x55))
                 0xE347 -> ranges(body, 4).forEach { ask(l, it) }

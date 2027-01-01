@@ -72,7 +72,7 @@ public class StatChannel {
 	    if (sum == 0) seconds = 0; else if (seconds < 6) ++seconds;
 	    if (seconds == 1) first = sample;
 	    if (seconds <= 1) average5Sec = sum;
-	    else if (seconds <= 5) average5Sec = (sum - first) / (seconds - 1);
+	    else if (seconds <= 5) average5Sec = Math.max(sum / seconds, (sum - first) / (seconds - 1));
 	    else average5Sec = sum / 5;
 	    //m_5_sec_average = size_type(m_5_sec_average) * 4 / 5 + sample / 5;
 	    average30Sec = average30Sec * 29 / 30 + sample / 30;

@@ -357,10 +357,19 @@ public class Policy extends AbstractCollection<Peer> {
         return res;
     }
 
-    /** VT-E7: sources never contacted yet, and that can be. */
-    int neverTried() {
+    /** {@link #numConnectCandidates} > 0, without looking at every source. */
+    boolean hasConnectCandidate() {
+        if (!transfer.isFinished()) for (final Peer p : peers) if (isConnectCandidate(p)) return true;
+        return false;
+    }
+
+    /** VT-E7: sources never contacted yet, and that can be; counted up to [enough]. */
+    int neverTried(int enough) {
         int res = 0;
-        for (final Peer p : peers) if (p.getFailCount() == 0 && p.getLastConnected() == 0 && p.getNextConnection() == 0 && isConnectCandidate(p)) ++res;
+        for (final Peer p : peers) {
+            if (res >= enough) break;
+            if (p.getFailCount() == 0 && p.getLastConnected() == 0 && p.getNextConnection() == 0 && isConnectCandidate(p)) ++res;
+        }
         return res;
     }
 

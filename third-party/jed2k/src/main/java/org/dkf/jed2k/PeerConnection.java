@@ -1374,6 +1374,8 @@ public class PeerConnection extends Connection {
     public void onClientNoFileStatus(NoFileStatus value)
             throws JED2KException {
         log.debug("{} << no file", getEndpoint());
+        // it no longer has the file: asked again at eMule's pace (29 min), not every half minute, which bans
+        if (getPeer() != null) getPeer().setNextConnection(Time.currentTime() + QueuedSources.reaskAfter());
         close(ErrorCode.FILE_NOT_FOUND);
     }
 

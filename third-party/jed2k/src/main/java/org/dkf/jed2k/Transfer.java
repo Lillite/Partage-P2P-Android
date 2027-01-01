@@ -310,7 +310,7 @@ public class Transfer {
     }
 
     final boolean wantMorePeers() {
-        return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
+        return !isPaused() && !isFinished() && policy.hasConnectCandidate();
     }
 
     void addStats(Statistics s) {
@@ -325,8 +325,8 @@ public class Transfer {
         if (policy.addPeer(p)) session.contactsWaiting = true;
     }
 
-    /** VT-E7: sources that were never contacted, and can be. */
-    int neverTried() { return policy.neverTried(); }
+    /** VT-E7: sources that were never contacted, and can be; counted up to [enough]. */
+    int neverTried(int enough) { return policy.neverTried(enough); }
 
     /** Priority used now (auto: from the number of sources, like eMule: ≤ 100 high, < 200 normal). */
     public int effectivePriority() {
@@ -430,6 +430,7 @@ public class Transfer {
         session.connections.add(c);
         connections.add(c);
         policy.setConnection(peerInfo, c);
+        session.nowConnectedTo(peerInfo.getEndpoint());
         c.connect();
         return peerInfo.getConnection();
     }
