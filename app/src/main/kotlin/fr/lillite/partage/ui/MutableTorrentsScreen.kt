@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -293,7 +294,7 @@ private fun SubscriptionCard(
             // LF-27: the link kept alive from here
             if (s.keptAt > 0) {
                 val ago = Format.eta(((System.currentTimeMillis() - s.keptAt) / 1000).coerceAtLeast(0))
-                Text(stringResource(R.string.lf_mutable_entretenu, ago, s.keptBy), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("mutable-entretenu"))
+                Text(pluralStringResource(R.plurals.lf_mutable_entretenu, s.keptBy, ago, s.keptBy), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("mutable-entretenu"))
             }
             Text(stringResource(R.string.lf_mutable_nouvelle_version), style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
