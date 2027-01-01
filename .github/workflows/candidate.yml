@@ -1,6 +1,6 @@
 # Essais de la version candidate avant sa publication (cahier « Vérification finale », VE-1, VE-19 à VE-23,
 # VE-26, VE-32 et la répétition de l'essai de 24 heures). L'APK est celui de la pré-version : rien n'est
-# compilé. Chaque Android de 9 à 17, puis une marche de plusieurs heures, tous les réseaux allumés.
+# compilé, donc jamais lancé par une PR : il ne dirait rien de son code. Chaque Android de 9 à 17, puis une marche de plusieurs heures, tous les réseaux allumés.
 name: Essais de la candidate
 on:
   workflow_dispatch:
@@ -11,21 +11,10 @@ on:
       marche:
         description: "Cinq heures d'affilée, au lieu des essais courts"
         type: boolean
-  pull_request:
-    # Brouillon compris : ces essais servent justement pendant que main est gelé.
-    types: [opened, synchronize]
-    paths:
-      - '.github/workflows/candidate.yml'
-      - '.github/scripts/candidate-*'
-      - '.github/scripts/candidate-webrtc/**'
 permissions:
   contents: read
-concurrency:
-  # Un nouveau commit de la PR annule les essais du précédent.
-  group: candidate-fin-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
+  ETIQUETTE: ${{ inputs.etiquette }}
   ANCIENNE: v1.0.0-alpha1-build.02691  # la version de test d'où part la mise à jour intégrée
 jobs:
   candidate:
@@ -38,7 +27,27 @@ jobs:
         # « marche » : cinq heures, seulement à la demande. Sinon, tous les autres essais.
         include: >-
           ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || '[
-            {"quoi":"quotidien","api":37},{"quoi":"maj","api":37}
+            {"quoi":"essais","api":28},
+            {"quoi":"essais","api":29},
+            {"quoi":"essais","api":30},
+            {"quoi":"essais","api":31},
+            {"quoi":"essais","api":32},
+            {"quoi":"essais","api":33},
+            {"quoi":"essais","api":34},
+            {"quoi":"essais","api":35},
+            {"quoi":"essais","api":36},
+            {"quoi":"essais","api":37},
+            {"quoi":"services","api":30},
+            {"quoi":"services","api":37},
+            {"quoi":"pages","api":37,"voie":"francais"},
+            {"quoi":"pages","api":35,"voie":"anglais"},
+            {"quoi":"pages","api":36,"voie":"grand"},
+            {"quoi":"maj","api":30},
+            {"quoi":"maj","api":37},
+            {"quoi":"carte","api":30},
+            {"quoi":"carte","api":36},
+            {"quoi":"quotidien","api":30},
+            {"quoi":"quotidien","api":37}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
