@@ -181,7 +181,7 @@ public class Session extends Thread {
 
         @Override
         public void process(final List<KadSearchEntry> data) {
-            session.commands.add(new Runnable() {
+            session.postNow(new Runnable() {
                 @Override
                 public void run() {
                     Transfer transfer = weakTransfer.get();
@@ -509,6 +509,18 @@ public class Session extends Thread {
         if (tickIntervalMs >= 1000) {
             lastTick = Time.currentTime();
             secondTick(Time.currentTime(), tickIntervalMs);
+        } else {
+            // VT-E27: sources just given are contacted now, and a place just freed is used now
+            runCommands();
+            if (contactsWaiting && Time.currentTime() - lastContacts >= CONTACTS_EVERY) connectNewPeers();
+        }
+    }
+
+    private void runCommands() {
+        Runnable r = commands.poll();
+        while(r != null) {
+            r.run();
+            r = commands.poll();
         }
     }
 
@@ -573,11 +585,7 @@ public class Session extends Thread {
         heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
 
         // execute user's commands
-        Runnable r = commands.poll();
-        while(r != null) {
-            r.run();
-            r = commands.poll();
-        }
+        runCommands();
 
         accumulator.secondTick(tickIntervalMS);
         connectNewPeers();
@@ -953,6 +961,13 @@ public class Session extends Thread {
 
     public void post(final Runnable r) {
         commands.add(r);
+    }
+
+    /** VT-E27: as {@link #post}, without waiting for the next second. Any thread. */
+    void postNow(final Runnable r) {
+        commands.add(r);
+        Selector s = selector;
+        if (s != null) s.wakeup();
     }
 
     void closeConnection(PeerConnection p) {
@@ -1585,15 +1600,72 @@ public class Session extends Thread {
         return false;
     }
 
+    /** VT-E24: when the contacts of the last {@link #CONTACT_WINDOW} ms were started, oldest first. */
+    private final java.util.ArrayDeque<Long> contactTimes = new java.util.ArrayDeque<>();
+    /** eMule counts its new connections over five seconds (MaxConperFive), and so does the app's setting. */
+    static final long CONTACT_WINDOW = 5000;
+    /** VT-E7: how long a first contact, then a later one, keeps its place while sources never tried wait for one. */
+    static final long FIRST_TRY_KEPT = 4000;
+    static final long LATER_TRY_KEPT = 10_000;
+    /** VT-E27: between two turns of contacts within a second. */
+    static final long CONTACTS_EVERY = 200;
+    private long lastContacts = 0;
+    /** Sources came, or some wait for a place among the contacts being opened. */
+    boolean contactsWaiting = false;
+
+    /** VT-E24: contacts that may start now: as many as the pace allows in five seconds, at once if none was. */
+    private int contactsAllowed(long now) {
+        while (!contactTimes.isEmpty() && now - contactTimes.peekFirst() >= CONTACT_WINDOW) contactTimes.pollFirst();
+        return (int) Math.max(0, settings.maxConnectionsPerSecond * CONTACT_WINDOW / 1000 - contactTimes.size());
+    }
+
+    /**
+     * VT-E7: a source that does not answer held its place for 30 s, and a hundred of them kept every good one
+     * waiting. When all places are taken and sources never tried wait, the oldest contacts give theirs: after
+     * 4 s for a first contact (three tries of TCP), 10 s later on. They are tried again in their turn, and with
+     * the whole delay when nobody waits. Through a proxy, which answers for them late, nothing changes.
+     */
+    private int givePlaces(int wanted) {
+        if (proxy != null) return 0;
+        long now = Time.currentTime();
+        List<PeerConnection> old = new ArrayList<PeerConnection>();
+        for (PeerConnection c : connections) {
+            if (!c.isConnecting() || c.isDisconnecting() || c.getPeer() == null) continue;
+            if (now - c.lastReceive >= (c.getPeer().getFailCount() == 0 ? FIRST_TRY_KEPT : LATER_TRY_KEPT)) old.add(c);
+        }
+        Collections.sort(old, new Comparator<PeerConnection>() {
+            @Override
+            public int compare(PeerConnection a, PeerConnection b) { return Long.compare(a.lastReceive, b.lastReceive); }
+        });
+        int given = Math.min(wanted, old.size());
+        for (int i = 0; i < given; i++) old.get(i).close(ErrorCode.CONNECTION_TIMEOUT);
+        return given;
+    }
+
+    /** Sources never tried, of the files that may open contacts. */
+    private int neverTried() {
+        int n = 0;
+        for (Transfer t : transfers.values()) if (!t.isPaused() && !t.isFinished()) n += t.neverTried();
+        return n;
+    }
+
     void connectNewPeers() {
+        contactsWaiting = false;
+        lastContacts = Time.currentTime();
         if (muted) return;
         int stepsSinceLastConnect = 0;
-        int maxConnectionsPerSecond = settings.maxConnectionsPerSecond;
+        int maxConnectionsPerSecond = contactsAllowed(lastContacts);
+        if (maxConnectionsPerSecond == 0) return;
         int numTransfers = transfers.size();
         boolean enumerateCandidates = true;
 
         int halfOpen = 0;
         for (PeerConnection c : connections) if (c.isConnecting()) halfOpen++;
+        if (halfOpen >= settings.maxHalfOpen) {
+            int waiting = neverTried();
+            if (waiting > 0) halfOpen -= givePlaces(Math.min(waiting, maxConnectionsPerSecond));
+            contactsWaiting = waiting > 0;
+        }
         if (numTransfers > 0 && connections.size() < settings.sessionConnectionsLimit && halfOpen < settings.maxHalfOpen) {
             //log.finest("connectNewPeers with transfers count " + numTransfers);
             // high priority files get the connections first (eMule's download priority)
@@ -1610,7 +1682,8 @@ public class Session extends Thread {
                         try {
                             if (t.tryConnectPeer(Time.currentTime())) {
                                 --maxConnectionsPerSecond;
-                                if (++halfOpen >= settings.maxHalfOpen) { enumerateCandidates = false; break; }
+                                contactTimes.addLast(lastContacts);
+                                if (++halfOpen >= settings.maxHalfOpen) { contactsWaiting = true; enumerateCandidates = false; break; }
                                 stepsSinceLastConnect = 0;
                             }
                         } catch (JED2KException e) {
@@ -1872,7 +1945,7 @@ public class Session extends Thread {
      */
     /** One source whose user hash is known (obfuscation keys on it). */
     public void addPeer(final Hash h, final Endpoint ep, final byte sourceFlag, final byte[] userHash, final int cryptOptions) {
-        commands.add(() -> {
+        postNow(() -> {
             Transfer t = transfers.get(h);
             if (t == null) return;
             try {
@@ -1884,7 +1957,7 @@ public class Session extends Thread {
     }
 
     public void addPeers(final Hash h, final List<Endpoint> points, final byte sourceFlag) {
-        commands.add(new Runnable() {
+        postNow(new Runnable() {
             @Override
             public void run() {
                 Transfer t = transfers.get(h);

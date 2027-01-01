@@ -357,6 +357,13 @@ public class Policy extends AbstractCollection<Peer> {
         return res;
     }
 
+    /** VT-E7: sources never contacted yet, and that can be. */
+    int neverTried() {
+        int res = 0;
+        for (final Peer p : peers) if (p.getFailCount() == 0 && p.getLastConnected() == 0 && p.getNextConnection() == 0 && isConnectCandidate(p)) ++res;
+        return res;
+    }
+
     public void newConnection(PeerConnection c) throws JED2KException {
         Peer p = get(c.getEndpoint());
 

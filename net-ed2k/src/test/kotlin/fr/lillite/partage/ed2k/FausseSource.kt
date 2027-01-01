@@ -11,7 +11,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.Deflater
 import kotlin.random.Random
@@ -42,6 +44,8 @@ internal data class Envoi(
     val rate: Int = 0,
     /** Blocks sent compressed (OP_COMPRESSEDPART), as eMule does for most files that are not already. */
     val packed: Boolean = false,
+    /** Round trip of the questions that come before the first block (hello, name, parts, slot). */
+    val answerMs: Long = 0,
     /** The parts it has, told as eMule does (first part: lowest bit); null: the whole file. */
     val has: Set<Int>? = null,
 )
@@ -71,6 +75,9 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
     /** Time spent between two blocks with nothing to send: every request had come too late. */
     @Volatile var idleMs = 0L
         private set
+
+    /** Every question received (protocol and opcode), with its System.nanoTime(). */
+    val questions = ConcurrentLinkedQueue<Pair<Int, Long>>()
 
     @Volatile private var closing = false
 
@@ -130,12 +137,14 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         while (true) {
             val proto = input.readUnsignedByte()
             val body = ByteArray(Integer.reverseBytes(input.readInt())).also { input.readFully(it) }
-            when ((proto shl 8) or (body[0].toInt() and 0xFF)) {
-                0xE301 -> send(s, helloAnswer())
-                0xE358 -> send(s, byteArrayOf(0x59) + f.hash + byteArrayOf(9, 0) + "debit.bin".toByteArray())
-                0xE34F -> send(s, byteArrayOf(0x50) + f.hash + status())
-                0xE351 -> send(s, byteArrayOf(0x52) + f.hash + byteArrayOf(f.parts.size.toByte(), 0) + f.parts.reduce { a, b -> a + b })
-                0xE354 -> send(s, byteArrayOf(0x55))
+            val question = (proto shl 8) or (body[0].toInt() and 0xFF)
+            questions.add(question to System.nanoTime())
+            when (question) {
+                0xE301 -> answer(s, helloAnswer())
+                0xE358 -> answer(s, byteArrayOf(0x59) + f.hash + byteArrayOf(9, 0) + "debit.bin".toByteArray())
+                0xE34F -> answer(s, byteArrayOf(0x50) + f.hash + status())
+                0xE351 -> answer(s, byteArrayOf(0x52) + f.hash + byteArrayOf(f.parts.size.toByte(), 0) + f.parts.reduce { a, b -> a + b })
+                0xE354 -> answer(s, byteArrayOf(0x55))
                 0xE347 -> ranges(body, 4).forEach { ask(l, it) }
                 0xC5A3 -> ranges(body, 8).forEach { ask(l, it) }
             }
@@ -219,6 +228,12 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         .put(InetAddress.getByName(host).address).putShort(port.toShort()).putInt(0)
         .putInt(0).putShort(0).array()
 
+    private val later by lazy { Executors.newSingleThreadScheduledExecutor { Thread(it).apply { isDaemon = true } } }
+
+    private fun answer(s: Socket, body: ByteArray) {
+        if (how.answerMs == 0L) send(s, body) else later.schedule({ runCatching { send(s, body) } }, how.answerMs, TimeUnit.MILLISECONDS)
+    }
+
     private fun send(s: Socket, body: ByteArray, proto: Int = 0xE3) {
         val out = ByteBuffer.allocate(5 + body.size).order(ByteOrder.LITTLE_ENDIAN).put(proto.toByte()).putInt(body.size).put(body).array()
         synchronized(s) {
@@ -230,6 +245,7 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
     override fun close() {
         closing = true
         runCatching { server.close() }
+        if (how.answerMs > 0) later.shutdownNow()
         sockets.forEach { runCatching { it.close() } }
     }
 

@@ -762,6 +762,9 @@ public class PeerConnection extends Connection {
     private void requestFile(Transfer t) {
         if (!supportsFileIdentifiers()) {
             write(fileRequest(t));
+            // VT-E25: eMule's SendFileRequest sends both at once; waiting for the name cost a round trip
+            statusAsked = t.size() > Constants.PIECE_SIZE;
+            if (statusAsked) write(new FileStatusRequest(t.getHash()));
             return;
         }
         boolean status = t.size() > Constants.PIECE_SIZE;
@@ -772,6 +775,9 @@ public class PeerConnection extends Connection {
         }
         write(new MultiPacketExt2(identifierOf(t), fileRequest(t), status, sx));
     }
+
+    /** VT-E25: the part status was asked for with the name: its answer comes by itself. */
+    private boolean statusAsked = false;
 
     /** Our identifier of [t]: its MD4 and size, and its AICH root only when a link gave it. */
     private FileIdentifier identifierOf(Transfer t) {
@@ -1099,7 +1105,7 @@ public class PeerConnection extends Connection {
                 , value);
 
         if (transfer != null && value.hash.equals(transfer.getHash())) {
-            askStatus();
+            if (statusAsked) statusAsked = false; else askStatus();
         } else {
             close(ErrorCode.NO_TRANSFER);
         }
