@@ -387,8 +387,12 @@ data class BtSettings(
     val triblerAnswer: Boolean = true,
     /** How many torrents learned on Tribler are kept, to find them again at once and to answer others. */
     val triblerStoreSize: Int = 20_000,
-    /** Tribler peers kept at most (Tribler keeps 30 in its search community). */
-    val triblerMaxPeers: Int = 30,
+    /**
+     * Tribler peers kept at most. BD-5, measured on the « reseaux » bench (20 min): 30 peers, 1 813 torrents learned and
+     * 643 answers to one search; 60, 2 046 and 738; 100, 2 915 and 822, for about 14 packets a second in all. Each
+     * search still goes to 20 of them only, so no peer gets more from us.
+     */
+    val triblerMaxPeers: Int = 100,
     /** The UDP port of the Tribler node; 0: drawn once and kept. */
     val triblerPort: Int = 0,
     // ---- fin LH-7 à LH-10
@@ -536,6 +540,8 @@ data class BtSettings(
     val activeRev: Int = 0,
     /** [CONNECT_REV] once the connection delays saved before were moved (OPT-13, [withFasterConnects]). */
     val connectRev: Int = 0,
+    /** 1 once the Tribler peers saved at the old default were moved to the measured one (BD-5, [withMeasuredTribler]). */
+    val triblerPeersRev: Int = 0,
     /** Any libtorrent setting by name, for example `"unchoke_interval" to "10"`. */
     val rawOverrides: Map<String, String> = emptyMap(),
     /** Lot 3a: incomplete folder, exclusions, suffix, copies of the .torrent, rules, presets, watched folders, end actions (Réglages › BitTorrent › Organisation). */
@@ -618,6 +624,10 @@ data class BtSettings(
      * held its slot up to two minutes). Set again afterwards, it stays. « Connexion faible » keeps its own.
      * OPT-17 (revision 2): settings saved before the two values of the fast start get their profile's.
      */
+    /** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
+    fun withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) this
+    else copy(triblerMaxPeers = if (triblerMaxPeers == TRIBLER_PEERS_BEFORE) TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
+
     fun withFasterConnects(): BtSettings {
         if (connectRev >= CONNECT_REV) return this
         if (connectRev < 1) return withShorterDelays().copy(connectRev = 1).withFasterConnects()
@@ -934,6 +944,12 @@ data class BtSettings(
     }
 
     companion object {
+        /** BD-5: Tribler peers by default, the best measured on the bench (see [triblerMaxPeers]). */
+        const val TRIBLER_PEERS = 100
+
+        /** BD-5: the default before the measure, moved once by [withMeasuredTribler]. */
+        const val TRIBLER_PEERS_BEFORE = 30
+
         /** Connections on mobile data (see [preset], MOBILE_DATA). */
         const val MOBILE_CONNECTIONS = 500
         const val MOBILE_CONNECTIONS_PER_TORRENT = 200

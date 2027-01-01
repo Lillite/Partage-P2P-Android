@@ -2,3 +2,4 @@
 # Tribler: known torrents kept
 - The torrents the Tribler network told you about stay on the phone after a restart
 - A search finds them as soon as the app opens, without waiting for other users to answer
+- The app stays in touch with 100 Tribler users instead of 30: measured, this makes 60% more torrents known and gives about 28% more answers to a search
