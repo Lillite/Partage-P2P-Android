@@ -65,6 +65,12 @@ object Backups {
     private const val MAX_FILE = 16L * 1024 * 1024
 
     /**
+     * RS-105: the eMule catalogue, a SQLite base open while the app runs: never copied byte for byte
+     * (RS-71); it is made again by importing its collections and lists.
+     */
+    internal val CATALOG_FILES = Regex("""ed2k/catalogue-emule\.db(-wal|-shm|-journal)?""")
+
+    /**
      * RS-71: the SQLite index is never copied from its live files (a copy taken while it writes
      * is not consistent, and it often passes [MAX_FILE]); a consistent copy made by the index
      * itself goes in [INDEX_PART], compressed, when it fits in [MAX_INDEX_MIB].
@@ -140,7 +146,7 @@ object Backups {
     internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer)""")
 
     private fun saved(path: String, f: File): Boolean {
-        val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path)
+        val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path) || CATALOG_FILES.matches(path)
         val passing = f.name.endsWith(".tmp") || DAMAGED.containsMatchIn(f.name) || f.name.endsWith(".passage")
         return path !in SKIP_FILES && f.length() <= MAX_FILE && !ownCopy && !passing
     }

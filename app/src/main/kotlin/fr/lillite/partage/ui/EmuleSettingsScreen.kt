@@ -230,6 +230,8 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             val indexed by produceState<Int?>(null, indexGen) { value = vm.localIndexSize() }
             Clickable(appText(R.string.emr_contenu_index), (indexed?.let { appText(R.string.emr_fichier, it) } ?: appText(R.string.emr_lecture)) + appText(R.string.emr_appuie_vider)) { vm.clearLocalIndex(); indexGen++ }
         }
+        // RS-105: collections and lists of ed2k links, searched offline
+        Ed2kCatalogSection(vm)
 
         Heading(appText(R.string.emr_ports))
         Text(

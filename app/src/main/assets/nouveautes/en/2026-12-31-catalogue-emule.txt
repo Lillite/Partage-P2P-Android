@@ -1,0 +1,4 @@
+## 2026-12-31
+# Offline eMule catalogue
+- eMule settings, “eMule catalogue”: an imported eMule collection or list of ed2k links can then be searched from the eMule tab, even without a network, and downloaded in one gesture with its sources.
+- A file from several lists shows once; each list is removed in one go.

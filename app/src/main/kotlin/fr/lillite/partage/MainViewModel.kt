@@ -125,6 +125,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun linksState(): fr.lillite.partage.ed2k.LinksState = app.engines.ed2k.linksState()
     suspend fun localIndexSize(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.size }
     fun clearLocalIndex() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.engines.ed2k.localIndex.clear() } }
+
+    /** RS-105: the lists of the eMule catalogue, by name (empty while nothing was imported). */
+    suspend fun ed2kCatalogLists(): List<fr.lillite.partage.core.index.Ed2kCatalog.Origin> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.engines.ed2kCatalog()?.origins() }.getOrNull().orEmpty() }
     fun vpnUp(): Boolean = app.engines.vpnUp()
 
     fun setSharePriority(md4Hex: String, p: fr.lillite.partage.ed2k.SharePriority) {
@@ -2091,6 +2095,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace(), resumeKey, importPause(null)) }
         }
 
+    /**
+     * RS-105: an eMule collection or a list of ed2k links picked at [uri] into the eMule catalogue,
+     * as the list named after the file (picked again, it is the same list: its files merge).
+     */
+    fun importEd2kList(uri: android.net.Uri) = runIndexImport(
+        running = appText(R.string.catalogue_emule_titre),
+        done = { appText(R.string.catalogue_emule_fini, it, lastEd2kImport?.merged ?: 0, lastEd2kImport?.unreadable ?: 0) },
+        inForeground = true,
+        reading = { appText(R.string.catalogue_emule_cours, it) },
+    ) { progress ->
+        val name = pickedName(uri)
+        val catalog = engines.ed2kCatalog(create = true) ?: error(appText(R.string.catalogue_emule_illisible))
+        val tally = fr.lillite.partage.ed2k.Ed2kCatalogImport.Tally()
+        val stream = app.contentResolver.openInputStream(uri) ?: error(appText(R.string.catalogue_emule_illisible_fichier))
+        val r = stream.use { input ->
+            catalog.importAll(name, fr.lillite.partage.ed2k.Ed2kCatalogImport.rows(input, tally), between = progress)
+        }
+        lastEd2kImport = r.copy(unreadable = r.unreadable + tally.unreadable)
+        r.added
+    }
+
+    /** RS-105: the list [name] out of the eMule catalogue (what another list gives stays). */
+    fun removeEd2kList(name: String) = runIndexImport(
+        running = appText(R.string.listes_retrait_cours, name),
+        done = { app.resources.getQuantityString(R.plurals.catalogue_emule_retire, it, name, it) },
+    ) { _ -> engines.ed2kCatalog()?.removeOrigin(name) ?: 0 }
+
+    @Volatile private var lastEd2kImport: fr.lillite.partage.core.index.Ed2kCatalog.Imported? = null
+
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
     fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->
@@ -2179,6 +2212,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         failed: (String) -> String = { appText(R.string.zf_mvm_import_impossible, it) },
         /** RS-99: an import of a list goes on with the app in the background, shown in its own notification. */
         inForeground: Boolean = false,
+        /** What the import says while it reads (RS-105: links of the eMule catalogue, not torrents). */
+        reading: (Int) -> String = { appText(R.string.zf_mvm_import_cours_torrents, it) },
         block: ((Int) -> Unit) -> Int,
     ) {
         if (_indexImport.value != null) return
@@ -2208,7 +2243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = try {
                     runCatching {
-                        done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+                        done(block { read -> _indexImport.value = reading(read) })
                     }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
                 } finally {
                     if (shown != null) ImportService.stop(app)
