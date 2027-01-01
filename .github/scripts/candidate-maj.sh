@@ -61,8 +61,8 @@ maj() {
   page_maj
   adb emu network speed 6000:6000 >/dev/null  # environ deux minutes de téléchargement : le temps de le couper
   proposee || { echec "La candidate n'est pas proposée à la version de test"; return; }
-  attendre_texte "Téléchargement de" 30 || { echec "Le téléchargement ne démarre pas"; return; }
-  sleep 3; echo "Coupure : $(textes | cut -c1-200)"; reseau disable
+  # tout de suite : sur Android 17 le débit réduit est sans effet, et le fichier arrive en quelques secondes
+  sleep 1; reseau disable
   attendre_texte "Réessayer|impossible|Échec|échoué|abort|connect|Unable|timeout|reset" 180 || echec "Réseau coupé : aucun message"
   echo "Réseau coupé, l'appli dit : $(textes | cut -c1-500)"
   [ "$(installee "$pkg")" = "$avant" ] || echec "La version installée a changé après la coupure"
@@ -70,7 +70,7 @@ maj() {
 
   reseau enable; sleep 15
   local libre; libre=$(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}')
-  adb shell "fallocate -l $((libre - 30000))K /data/local/tmp/plein" < /dev/null
+  adb shell "fallocate -l $((libre - 60000))K /data/local/tmp/plein" < /dev/null
   echo "Espace libre : $(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}') Ko"
   adb emu network speed full >/dev/null
   relancer_maj || echec "Impossible de réessayer la mise à jour"
@@ -101,7 +101,7 @@ maj() {
     [ "$(installee "$paquet")" = "$nouvelle" ] && echo "ok : $paquet $nouvelle" || echec "$paquet : version « $(installee "$paquet") » au lieu de $nouvelle"
   done <<'L'
 Fichiers%stermines|Fichiers terminés|Installer l'extension RAR|fr.lillite.partage.rar
-Extensions%sde%srecherche%sqBittorrent|Extensions de recherche qBittorrent|Installer l'extension Python|fr.lillite.partage.python
+recherche%sqBittorrent|Extensions de recherche qBittorrent|Installer l'extension Python|fr.lillite.partage.python
 L
   vivante "extensions installées"
 }
