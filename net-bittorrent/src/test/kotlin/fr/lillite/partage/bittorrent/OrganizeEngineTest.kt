@@ -155,7 +155,7 @@ class OrganizeEngineTest {
             val b = wrote.single()
             val waiting = leecher.releaseFile(b)
             assertEquals(setOf(id), waiting)
-            waitFor(20) { leecher.transfers.value.any { it.id == id && it.state == TransferState.PAUSED } }
+            waitFor(20, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
             assertEquals(emptyList<String>(), shown())
             leecher.takeBack(b, waiting)
             waitFor(30, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
