@@ -40,6 +40,25 @@ class ServerRestsTest {
         assertFalse(rests.resting("a:1", t0 + 1440 * minute))
     }
 
+    @Test fun onlyRefusalsThatAreSureStopTheApp() {
+        val rests = ServerRests(file)
+        // down for days, then full once: not given up
+        repeat(6) { rests.refused("a:1", RefusalKind.SILENT, t0) }
+        assertFalse(rests.refused("a:1", RefusalKind.REFUSED, t0).stopped)
+        // closed by who knows what (a captive portal): rests, never given up
+        repeat(8) { rests.refused("b:2", RefusalKind.REFUSED, t0, sure = false) }
+        assertFalse(rests["b:2"]!!.stopped)
+        rests.refused("c:3", RefusalKind.BANNED, t0)
+        rests.save()
+        // another network: only what the servers did for sure is kept
+        ServerRests(file).apply {
+            networkChanged()
+            assertEquals(setOf("a:1", "c:3"), all().map { it.id }.toSet())
+        }
+        // refused long ago: counted from one again
+        assertEquals(1, rests.refused("a:1", RefusalKind.REFUSED, t0 + 10L * 1440 * minute).refusals)
+    }
+
     @Test fun keptAfterARestartWithItsReason() {
         ServerRests(file).apply { refused("a:1", RefusalKind.BANNED, t0, "You are\tbanned\n"); refused("b:2", RefusalKind.CUT, t0); save() }
         val again = ServerRests(file)
@@ -56,11 +75,11 @@ class ServerRestsTest {
     @Test fun onlyARealBanIsTakenForOne() {
         listOf(
             "You are banned", "ERROR : You have been blacklisted from this server.", "Your IP is temporarily banned",
-            "Your ip address has been blocked", "Vous êtes banni", "Votre adresse IP a été bloquée",
+            "Your ip address has been blocked", "Your IP 1.2.3.4 is banned", "Your IP (1.2.3.4) has been banned.", "You've been banned", "ERROR: IP banned", "Vous êtes banni", "Votre adresse IP a été bloquée",
         ).forEach { assertTrue(it, ServerRests.saysBanned(it)) }
         listOf(
             "Welcome! Spammers will be banned.", "If you are banned, write to admin", "Fake files are blocked here",
-            "Les tricheurs seront bannis", "Bienvenue", "Do not ask why you were kicked",
+            "Les tricheurs seront bannis", "You are not banned", "Your client is not blocked", "Vous êtes jamais banni", "Bienvenue", "Do not ask why you were kicked",
         ).forEach { assertFalse(it, ServerRests.saysBanned(it)) }
         assertTrue(ServerRests.explains("ERROR : too many connections from your address"))
         assertTrue(ServerRests.explains("Server is full"))

@@ -76,7 +76,7 @@ object ServerTrust {
      * name). The user's own servers, static ones and those the user forced are always used.
      */
     fun quarantine(e: ServerEntry, all: List<ServerEntry>): String? {
-        if (e.origin == ServerOrigin.USER || e.static || e.forced || e.link == ServerLinkChoice.ALWAYS) return null
+        if (e.origin == ServerOrigin.USER || e.static || e.forced) return null
         return checks(e, all)
     }
 
@@ -149,7 +149,7 @@ internal object ServerVerdicts {
         val learnt = e.origin in ServerTrust.QUARANTINED
         val answered = e.answers >= ServerTrust.ANSWERS_NEEDED
         val risky = riskyReason(e, all, ipFiltered, learnt && answered)
-        val chosen = e.static || e.forced || e.link == ServerLinkChoice.ALWAYS
+        val chosen = e.static || e.forced
         return when {
             risky != null -> SafetyVerdict(ServerSafety.RISKY, risky.first, signals, risky.second)
             learnt && !answered && !chosen -> SafetyVerdict(ServerSafety.CHECKING, ServerTrust.checkingReason(e), signals)

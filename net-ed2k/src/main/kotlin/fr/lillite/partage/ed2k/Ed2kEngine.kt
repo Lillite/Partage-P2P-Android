@@ -3160,7 +3160,7 @@ class Ed2kEngine(
         val p = srv.primary?.takeIf { relog && serverClock() >= advertisedChangedAt } ?: return
         if (advertisedChangedAt == 0L || !p.loggedIn || p.since >= advertisedChangedAt) return
         // a reconnection for a high ID (CX-8) or by the user since: nothing more; else at most one per 2 min
-        if (srv.reconnectPrimary() == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
+        if (srv.reconnectPrimary(byUser = false) == 0L) Journal.i(TAG, "Port public changé après la connexion à ${p.entry.name} : nouvelle connexion")
     }
 
     /** From when the server must know of the port that just changed; Kad tries the new one now, not in an hour. */

@@ -501,8 +501,10 @@
     <string name="em_emuleserverstab_connexion_choix_aide">Automatique : l\'appli choisit, dans la limite du réglage. Toujours : connecté en plus de cette limite, aussi en données mobiles. Jamais : l\'appli ne contacte plus ce serveur.</string>
     <string name="em_emuleserverstab_reessayer">Réessayer</string>
     <string name="em_emuleserverstab_tous_toujours">Rester connecté à tous</string>
-    <string name="em_emuleserverstab_tous_toujours_aide">Tous les serveurs sûrs passent sur « Toujours ». Les connexions se font une par une, en quelques minutes. Les serveurs sur « Jamais » et les moins sûrs ne changent pas.\n\nUn serveur peut ne pas apprécier et refuser la connexion. L\'appli cesse alors d\'insister et affiche lequel. Le gain en sources peut être faible : l\'appli interroge déjà tous les serveurs.</string>
+    <string name="em_emuleserverstab_tous_toujours_aide">Tous les serveurs sûrs passent sur « Toujours ». Les connexions se font une par une, une toutes les 15 secondes. Les serveurs sur « Jamais » et les moins sûrs ne changent pas.\n\nUn serveur peut ne pas apprécier et refuser la connexion. L\'appli cesse alors d\'insister et affiche lequel. Le gain en sources peut être faible : l\'appli interroge déjà tous les serveurs.</string>
     <string name="em_emuleserverstab_tous_automatique">Tout remettre en automatique</string>
+    <string name="em_emuleserverstab_tous_automatique_aide">Tous tes choix « Toujours » et « Jamais » sont effacés : l\'appli choisit de nouveau elle-même, et peut contacter les serveurs que tu avais mis sur « Jamais ».</string>
+    <string name="em_emuleserverstab_confirmer_automatique">Tout remettre</string>
     <string name="em_emuleserverstab_confirmer_tous">Rester connecté</string>
     <string name="em_emuleserverstab_au_repos">Serveurs laissés au repos : %1$d</string>
     <string name="em_emuleserverstab_au_repos_aide">Ces serveurs ne répondent pas ou refusent la connexion. L\'appli attend de plus en plus longtemps avant de réessayer, pour ne pas se faire bannir.</string>
@@ -700,6 +702,7 @@
     <string name="em_emuleserverstable_comme_autres">Il sera utilisé comme les autres serveurs (connexions, recherche globale, sources), jusqu\'à ce que tu l\'arrêtes.</string>
     <string name="em_emuleserverstable_partages_proteges">Tes fichiers partagés ne lui seront pas publiés (Réglages › eMule › Serveurs).</string>
     <string name="em_emuleserverstable_partages_publies">Attention : la publication de tes fichiers partagés sur les serveurs moins sûrs est activée dans les réglages.</string>
+    <string name="em_emuleserverstable_partages_choisi">La liste de tes fichiers partagés lui sera envoyée, comme aux autres serveurs que tu choisis.</string>
     <string name="em_emuleserverstable_a_tes_risques">Tu t\'y connectes à tes risques et périls.</string>
     <string name="em_emuleserverstable_compris">J\'ai compris les risques</string>
     <string name="em_emuleserverstable_annuler">Annuler</string>

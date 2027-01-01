@@ -65,7 +65,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
     fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
     /** SV-30: the user's choice for the login to a server. */
-    fun setServerLink(id: String, choice: fr.lillite.partage.ed2k.ServerLinkChoice) { background { engines.ed2kServers.setLink(id, choice); engines.ed2kServers.save() } }
+    fun setServerLink(id: String, choice: fr.lillite.partage.ed2k.ServerLinkChoice) { background { engines.ed2kServers.choose(id, choice); engines.ed2kServers.save() } }
     /** SV-40: every safe server on « Always », or every choice back to automatic. */
     fun setAllServerLinks(always: Boolean) { background { engines.ed2kServers.setLinkOfAll(always); engines.ed2kServers.save() } }
     /** SV-37: tries again a server left alone after it refused us. */

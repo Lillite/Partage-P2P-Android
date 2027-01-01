@@ -190,10 +190,12 @@ fun RiskyServerDialog(name: String, verdict: SafetyVerdict, action: RiskyAction,
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    if (protectShares) appText(R.string.em_emuleserverstable_partages_proteges)
+                    // a server the user chooses for good gets the shares, as their other servers (SV-15)
+                    if (action != RiskyAction.CONNECT) appText(R.string.em_emuleserverstable_partages_choisi)
+                    else if (protectShares) appText(R.string.em_emuleserverstable_partages_proteges)
                     else appText(R.string.em_emuleserverstable_partages_publies),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (protectShares) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    color = if (protectShares && action == RiskyAction.CONNECT) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
                 Text(appText(R.string.em_emuleserverstable_a_tes_risques), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                 Row(

@@ -80,6 +80,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
     var selected by remember { mutableStateOf<ServerEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var allAlways by remember { mutableStateOf(false) }
+    var allAuto by remember { mutableStateOf(false) }
     var showMessages by rememberSaveable { mutableStateOf(false) }
     // SV-20, SV-23: the table's sort and the trust filter.
     var column by rememberSaveable { mutableStateOf(ServerColumn.USERS) }
@@ -163,7 +164,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                             else {
                                 // never a less safe or unchecked server on its own (SV-11)
                                 val first = (if (e.serversTable) tableRows.map { it.entry } else shown)
-                                    .firstOrNull { ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
+                                    .firstOrNull { it.link != ServerLinkChoice.NEVER && it.id !in resting && ServerTrust.quarantine(it, servers) == null && verdict(it).level != ServerSafety.RISKY }
                                 TextButton({ first?.let { vm.connectEd2k(it) } }, enabled = first != null) { Text(appText(R.string.em_emuleserverstab_connecter)) }
                             }
                             if (e.showServerMessages && state.messages.isNotEmpty()) TextButton({ showMessages = true }) { Text(appText(R.string.em_emuleserverstab_messages, state.messages.size)) }
@@ -179,7 +180,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 AssistChip({ importer.launch("*/*") }, label = { Text(appText(R.string.em_emuleserverstab_importer_server_met)) })
                 // SV-40
                 AssistChip({ allAlways = true }, label = { Text(appText(R.string.em_emuleserverstab_tous_toujours)) })
-                if (servers.any { it.link != ServerLinkChoice.AUTO }) AssistChip({ vm.setAllServerLinks(false) }, label = { Text(appText(R.string.em_emuleserverstab_tous_automatique)) })
+                if (servers.any { it.link != ServerLinkChoice.AUTO }) AssistChip({ allAuto = true }, label = { Text(appText(R.string.em_emuleserverstab_tous_automatique)) })
                 AssistChip({ exporter.launch("server.met") }, label = { Text(appText(R.string.em_emuleserverstab_exporter)) })
                 // SV-18, SV-24
                 FilterChip(e.serversTable, { vm.updateEmule { it.copy(serversTable = !it.serversTable) } }, label = { Text(appText(R.string.em_emuleserverstab_tableau)) })
@@ -249,6 +250,15 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 }, enabled = text.isNotBlank()) { Text(appText(R.string.em_emuledownloads_ajouter)) }
             },
             dismissButton = { TextButton({ adding = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
+        )
+    }
+    if (allAuto) {
+        AlertDialog(
+            onDismissRequest = { allAuto = false },
+            title = { Text(appText(R.string.em_emuleserverstab_tous_automatique)) },
+            text = { Text(appText(R.string.em_emuleserverstab_tous_automatique_aide)) },
+            confirmButton = { TextButton({ vm.setAllServerLinks(false); allAuto = false }) { Text(appText(R.string.em_emuleserverstab_confirmer_automatique)) } },
+            dismissButton = { TextButton({ allAuto = false }) { Text(appText(R.string.em_emuledownloads_annuler)) } },
         )
     }
     if (allAlways) {

@@ -47,10 +47,12 @@ data class ServerRest(
     val kind: RefusalKind,
     /** What the server said, in its own words; empty when it gave no reason. */
     val said: String = "",
+    /** Among [refusals], those that came from the server for sure, while the network worked. */
+    val sure: Int = 0,
 ) {
     /** The app no longer tries by itself: it was told no too often, or told that we are banned. */
     val stopped: Boolean
-        get() = kind == RefusalKind.BANNED || kind != RefusalKind.SILENT && refusals >= ServerRests.MAX_REFUSALS
+        get() = kind == RefusalKind.BANNED || sure >= ServerRests.MAX_REFUSALS
 
     fun resting(t: Long): Boolean = stopped || t < until
 }
@@ -71,15 +73,19 @@ internal class ServerRests(private val file: File?) {
 
     fun resting(id: String, t: Long): Boolean = get(id)?.resting(t) == true
 
-    fun refused(id: String, kind: RefusalKind, t: Long, said: String = ""): ServerRest {
-        val old = get(id)
+    fun refused(id: String, kind: RefusalKind, t: Long, said: String = "", sure: Boolean = kind != RefusalKind.SILENT): ServerRest {
+        // a refusal of long ago says nothing any more
+        val old = get(id)?.takeIf { it.stopped || t < it.until + LADDER.last() }
         if (old?.stopped == true) return old
         val n = (old?.refusals ?: 0) + 1
-        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(LADDER.lastIndex)], kind, clean(said).ifEmpty { old?.said.orEmpty() })
+        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(LADDER.lastIndex)], kind, clean(said).ifEmpty { old?.said.orEmpty() }, (old?.sure ?: 0) + if (sure) 1 else 0)
         rests[id] = rest
         dirty = true
         return rest
     }
+
+    /** The phone is on another network: what may have been the fault of the old one is forgotten. */
+    fun networkChanged() { if (read().values.removeIf { it.sure == 0 && !it.stopped }) dirty = true }
 
     /** It took us in and kept us, or the user wants to try again. */
     fun clear(id: String) { if (read().remove(id) != null) dirty = true }
@@ -88,7 +94,7 @@ internal class ServerRests(private val file: File?) {
         if (!dirty) return
         dirty = false
         runCatching {
-            file?.writeTextAtomically(rests.values.sortedBy { it.id }.joinToString("") { "${it.id}\t${it.refusals}\t${it.until}\t${it.kind.name}\t${it.said}\n" })
+            file?.writeTextAtomically(rests.values.sortedBy { it.id }.joinToString("") { "${it.id}\t${it.refusals}\t${it.until}\t${it.kind.name}\t${it.said}\t${it.sure}\n" })
         }.onFailure { Journal.w("eMule serveur", "Serveurs au repos non mémorisés : ${it.message}") }
     }
 
@@ -103,7 +109,7 @@ internal class ServerRests(private val file: File?) {
                 val n = p[1].toIntOrNull()?.coerceIn(1, 1000) ?: return@forEach
                 // a clock moved back must not leave a server alone for years
                 val until = p[2].toLongOrNull()?.coerceAtMost(soonest) ?: return@forEach
-                rests.putIfAbsent(p[0], ServerRest(p[0], n, until, kind, p.getOrElse(4) { "" }))
+                rests.putIfAbsent(p[0], ServerRest(p[0], n, until, kind, p.getOrElse(4) { "" }, p.getOrNull(5)?.toIntOrNull()?.coerceIn(0, 1000) ?: 0))
             }
             loaded = true
         }
@@ -118,8 +124,8 @@ internal class ServerRests(private val file: File?) {
 
         /** "You are banned", "your IP has been blacklisted"; never a rule such as "spammers will be banned". */
         private val BANNED = Regex(
-            """\b(you|your\s+(ip|address|ip\s+address|client|account))\s+(are|is|were|was|have\s+been|has\s+been)\s+(\w+\s+)?(banned|blacklisted|black-listed|blocked)\b""" +
-                """|\b(vous\s+(êtes|avez\s+été)|votre\s+(ip|adresse(\s+ip)?)\s+(est|a\s+été))\s+(\w+\s+)?(bannie?|bloquée?|blacklistée?)\b""",
+            """\b(you|you['’](re|ve)|your\s+(ip|address|ip\s+address|client|account))(\s+\(?[\d.:]+\)?)?(\s+(are|is|were|was|have|has|been))*\s+((?!not\b|never\b)\w+\s+)?(banned|blacklisted|black-listed|blocked)\b|^\W*(error\W*)?ip\s+(banned|blacklisted|blocked)\b""" +
+                """|\b(vous\s+(êtes|avez\s+été)|votre\s+(ip|adresse(\s+ip)?)\s+(est|a\s+été))\s+((?!pas\b|jamais\b)\w+\s+)?(bannie?|bloquée?|blacklistée?)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val CONDITION = Regex("""\b(if|when|unless|once|until|si|quand|lorsque)\b[^.!?\n]*$""", RegexOption.IGNORE_CASE)

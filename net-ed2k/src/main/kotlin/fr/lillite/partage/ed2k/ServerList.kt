@@ -112,7 +112,10 @@ class ServerList(
                 if (!acceptable(e, origin)) continue
                 val old = byId[e.id]
                 if (old == null) {
-                    byId[e.id] = e.copy(origin = origin, static = e.static && origin == ServerOrigin.USER)
+                    // a list, whoever wrote it, never brings choices the user did not make here
+                    byId[e.id] = e.copy(
+                        origin = origin, static = e.static && origin == ServerOrigin.USER, forced = false, link = ServerLinkChoice.AUTO,
+                    )
                     added++
                 } else if (origin != ServerOrigin.SERVER && origin != ServerOrigin.CLIENT && origin != ServerOrigin.RISKY) {
                     // A main list vouches for a server learnt elsewhere: it leaves quarantine.
@@ -196,7 +199,7 @@ class ServerList(
     fun isRisky(id: String): Boolean = get(id)?.let { safety(it).level == ServerSafety.RISKY } ?: false
 
     /** The user chose this server (added it, made it static or forced it): used as before (SV-5). */
-    private fun chosen(e: ServerEntry) = e.origin == ServerOrigin.USER || e.static || e.forced || e.link == ServerLinkChoice.ALWAYS
+    private fun chosen(e: ServerEntry) = e.origin == ServerOrigin.USER || e.static || e.forced
 
     /**
      * SV-13, SV-15: less safe and not chosen by the user: reached only by a one-off connection,
@@ -204,8 +207,34 @@ class ServerList(
      */
     fun isRiskyForAuto(id: String): Boolean = get(id)?.let { !chosen(it) && safety(it).level == ServerSafety.RISKY } ?: false
 
-    /** SV-30: the user's choice for the login to this server; kept until they change it (SV-33). */
-    fun setLink(id: String, choice: ServerLinkChoice) = change(id) { it.copy(link = choice) }
+    /**
+     * SV-30: the user's choice for the login to this server; kept until they change it (SV-33).
+     * [accepted]: a server not used on its own (less safe, being checked) is used from now on, the user
+     * having read the warning (SV-34). Without it « Always » waits while the server is so.
+     */
+    fun setLink(id: String, choice: ServerLinkChoice, accepted: Boolean = false) = change(id) {
+        it.copy(link = choice, forced = if (choice == ServerLinkChoice.ALWAYS) it.forced || accepted else it.forced && it.link != ServerLinkChoice.ALWAYS)
+    }
+
+    /**
+     * The user picks [choice] in the list: a server listed twice, by its name and by its address, gets
+     * « Never » (or loses it) under both. Looks names up: never on the interface thread.
+     */
+    fun choose(id: String, choice: ServerLinkChoice) {
+        val e = get(id) ?: return
+        setLink(id, choice, accepted = choice == ServerLinkChoice.ALWAYS && (isRisky(id) || quarantine(e) != null))
+        val named = !e.host.first().isDigit()
+        val mine = addresses(e.host)
+        _servers.value.filter { it.id != id && it.port == e.port && (named || !it.host.first().isDigit()) && addresses(it.host).any(mine::contains) }.forEach {
+            if (choice == ServerLinkChoice.NEVER) setLink(it.id, choice)
+            else if (it.link == ServerLinkChoice.NEVER) setLink(it.id, ServerLinkChoice.AUTO)
+        }
+    }
+
+    private fun addresses(host: String): Set<InetAddress> = runCatching { InetAddress.getAllByName(host).toSet() }.getOrDefault(emptySet())
+
+    /** The user wants it tried again: its failures no longer count. */
+    fun forgive(id: String) = change(id) { it.copy(fails = 0) }
 
     /**
      * SV-40: every server the app may use by itself is set to « Always » ([all]), or every choice goes
@@ -219,7 +248,7 @@ class ServerList(
             n = 0
             list.map { e ->
                 val link = if (!all) ServerLinkChoice.AUTO else if (e.link == ServerLinkChoice.AUTO && e.id in usable) ServerLinkChoice.ALWAYS else e.link
-                if (link == e.link) e else e.copy(link = link).also { n++ }
+                if (link == e.link) e else e.copy(link = link, forced = e.forced && e.link != ServerLinkChoice.ALWAYS).also { n++ }
             }
         }
         return n
@@ -274,9 +303,9 @@ class ServerList(
      * failures, then the busiest (more sources), then the closest.
      */
     fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.let { all ->
-        // SV-32: « Never » is out of everything; SV-34: « Always » was chosen behind the warning.
+        // SV-32: « Never » is out of everything; SV-34: « Always » on a less safe one was chosen behind the warning.
         all.filter {
-            it.link != ServerLinkChoice.NEVER && (it.link == ServerLinkChoice.ALWAYS || !ipFiltered(it)) && ServerTrust.quarantine(it, all) == null
+            it.link != ServerLinkChoice.NEVER && (it.link == ServerLinkChoice.ALWAYS && it.forced || !ipFiltered(it)) && ServerTrust.quarantine(it, all) == null
         }
     }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }

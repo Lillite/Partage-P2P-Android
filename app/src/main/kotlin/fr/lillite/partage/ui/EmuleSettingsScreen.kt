@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
@@ -1111,7 +1112,8 @@ private fun Count(title: String, summary: String, value: Int, max: Int = 10, uni
             Text(if (isAll) appText(R.string.emr_tous_serveurs) else "${v.roundToInt()}$unit", style = MaterialTheme.typography.titleMedium)
         }
         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(v, { v = it }, valueRange = 0f..last.toFloat(), steps = last - 1, onValueChangeFinished = { onChange(if (isAll) all ?: last else v.roundToInt()) })
+        val spoken = if (isAll) appText(R.string.emr_tous_serveurs) else "${v.roundToInt()}$unit"
+        Slider(v, { v = it }, Modifier.semantics { stateDescription = spoken }, valueRange = 0f..last.toFloat(), steps = last - 1, onValueChangeFinished = { onChange(if (isAll) all ?: last else v.roundToInt()) })
     }
 }
 

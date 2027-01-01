@@ -230,6 +230,9 @@ class FakeEd2kServer(
         }, "faux-serveur-0x61").apply { isDaemon = true }.start()
     }
 
+    /** A server message (OP_SERVERMESSAGE) to everyone logged in. */
+    fun say(text: String) = logged.values.forEach { l -> synchronized(l.out) { send(l.out, 0x38) { val m = text.toByteArray(); putShort(m.size.toShort()).put(m) } } }
+
     fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }
 
     override fun close() { closed = true; runCatching { server.close() }; runCatching { udp?.close() }; dropClients() }

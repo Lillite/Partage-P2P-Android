@@ -46,10 +46,10 @@ class TousLesServeursTest {
         }
     }
 
-    private fun start(secondary: Int, now: () -> Long = { System.currentTimeMillis() + ahead.get() }) = Ed2kEngine(
+    private fun start(secondary: Int, udp: Boolean = false) = Ed2kEngine(
         File(root, "data"), File(root, "dl"), serverList = list, bundledNodes = { null },
-        options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false),
-        serverPolicy = { ServerPolicy(secondary = secondary, udpSources = false) }, serverClock = now,
+        options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false, serverPingSeconds = 1),
+        serverPolicy = { ServerPolicy(secondary = secondary, udpSources = udp) }, serverClock = { System.currentTimeMillis() + ahead.get() },
     ).also { engine = it; it.start() }
 
     private fun Ed2kEngine.linked() = (listOfNotNull(state.value.server) + state.value.secondary).map { it.server.name }.toSet()
@@ -135,8 +135,97 @@ class TousLesServeursTest {
         assertEquals(null, list.get("9.9.9.7:4661"))
         // chosen behind the warning: used, and still shown as less safe
         list.setLink(fake.id, ServerLinkChoice.ALWAYS)
+        assertFalse("sans l'avertissement, rien", list.candidates().any { it.id == fake.id })
+        list.choose(fake.id, ServerLinkChoice.ALWAYS)
         assertTrue(list.candidates().any { it.id == fake.id })
         assertTrue(list.isRisky(fake.id))
+        list.choose(fake.id, ServerLinkChoice.AUTO)
+        assertFalse(list.candidates().any { it.id == fake.id })
+        // a downloaded or imported list brings no choice of its own
+        val met = ServerMet.write(listOf(ServerEntry("X", "9.9.9.6", 4661, forced = true, link = ServerLinkChoice.ALWAYS)))
+        list.import(met)
+        assertEquals(ServerLinkChoice.AUTO, list.get("9.9.9.6:4661")!!.link)
+        assertFalse(list.get("9.9.9.6:4661")!!.forced)
+    }
+
+    @Test fun neverHoldsUnderBothNamesAndByUdp() {
+        servers(3)
+        val file = File(root, "data/server.met").apply { parentFile.mkdirs() }
+        file.writeBytes(ServerMet.write(list.servers.value + ServerEntry("S2", "localhost", fakes[2].port)))
+        list = ServerList(file, { emptyList() }).also { it.load() }
+        list.choose("localhost:${fakes[2].port}", ServerLinkChoice.NEVER)
+        assertEquals(ServerLinkChoice.NEVER, list.get(id(2))!!.link)
+        val packets = List(3) { java.util.concurrent.atomic.AtomicInteger() }
+        val sockets = fakes.mapIndexed { i, f ->
+            java.net.DatagramSocket(java.net.InetSocketAddress("127.0.0.1", f.port + 4)).also { s ->
+                Thread { runCatching { while (true) { s.receive(java.net.DatagramPacket(ByteArray(2048), 2048)); packets[i].incrementAndGet() } } }.apply { isDaemon = true }.start()
+            }
+        }
+        try {
+            val e = start(ServerPolicy.ALL_SERVERS, udp = true)
+            waitFor(what = "les autres interrogés") { e.linked().size == 2 && packets[0].get() > 0 && packets[1].get() > 0 }
+            Thread.sleep(3_000)
+            assertEquals(0, packets[2].get())
+            assertEquals(0, fakes[2].logins.get())
+        } finally {
+            sockets.forEach { it.close() }
+        }
+    }
+
+    @Test fun aServerPickedByHandThatCutsIsNotCalledBackAtOnce() {
+        servers(3)
+        val e = start(secondary = 1)
+        waitFor(what = "connectés") { e.linked().size == 2 }
+        e.connect(list.get(id(2))!!)
+        waitFor(what = "serveur choisi") { e.state.value.server?.server?.name == "S2" }
+        fakes[2].dropClients()
+        waitFor(what = "un autre prend la place") { e.state.value.server?.server?.name.let { it != null && it != "S2" } }
+        waitFor(what = "coupure notée") { e.state.value.restingServers.singleOrNull()?.kind == RefusalKind.CUT }
+        assertEquals(1, fakes[2].logins.get())
+    }
+
+    @Test fun aBanAnnouncedLaterIsNotForgotten() {
+        servers(3)
+        val e = start(secondary = 2)
+        waitFor(what = "connectés") { e.linked().size == 3 }
+        ahead.addAndGet(11 * 60_000L)
+        Thread.sleep(1_500)
+        fakes[2].say("You have been banned")
+        waitFor(what = "bannissement noté") { e.state.value.restingServers.singleOrNull()?.stopped == true }
+        Thread.sleep(2_500)
+        fakes[2].dropClients()
+        waitFor(what = "lien fermé") { e.linked().size == 2 }
+        ahead.addAndGet(3 * 24 * 3_600_000L)
+        Thread.sleep(3_000)
+        assertEquals(1, fakes[2].logins.get())
+    }
+
+    @Test fun linksCutTogetherAreTheNetworkAndNoRefusal() {
+        servers(4)
+        val e = start(secondary = 3)
+        waitFor(what = "connectés") { e.linked().size == 4 }
+        fakes[1].dropClients(); fakes[2].dropClients()
+        waitFor(what = "deux liens fermés") { e.linked().size == 2 }
+        Thread.sleep(3_000)
+        ahead.addAndGet(Ed2kServers.JUDGE_AFTER + 1_000)
+        Thread.sleep(2_500)
+        assertEquals(emptyList<ServerRest>(), e.state.value.restingServers)
+        ahead.addAndGet(Ed2kServers.RETRY_DELAY)
+        waitFor(what = "tous de retour") { e.linked().size == 4 }
+    }
+
+    @Test fun aServerAlwaysJoinedBecomesTheMainOneWhenItIsLost() {
+        servers(3)
+        repeat(3) { list.setLink(id(it), ServerLinkChoice.ALWAYS) }
+        val e = start(secondary = 0)
+        waitFor(what = "connectés") { e.linked().size == 3 }
+        fakes[0].close()
+        waitFor(what = "deuxième principal") { e.state.value.server?.server?.name.let { it == "S1" || it == "S2" } }
+        val second = e.state.value.server!!.server.name
+        fakes[second.last().digitToInt()].close()
+        ahead.addAndGet(Ed2kServers.PROMOTION_GAP)
+        val third = if (second == "S1") "S2" else "S1"
+        waitFor(what = "troisième principal") { e.state.value.server?.server?.name == third }
     }
 
     @Test fun aServerThatRefusesIsLeftAlone() {
