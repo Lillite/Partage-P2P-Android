@@ -1,5 +1,7 @@
 package fr.lillite.partage.core.backup
 
+import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /** The folder the user chose for the scheduled backups. */
@@ -8,6 +10,9 @@ interface BackupFolder {
     fun list(): Map<String, Long?>
 
     fun write(name: String, content: (OutputStream) -> Unit)
+
+    /** What is in the folder under [name], just written there. */
+    fun read(name: String): InputStream
 
     /** False when this folder cannot rename. */
     fun rename(from: String, to: String): Boolean
@@ -24,6 +29,7 @@ class ScheduledBackup(
     private val folder: BackupFolder,
     /** Kept on disk: the name being written directly, in a folder that cannot rename. */
     private val direct: Direct,
+    private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
     interface Direct {
         fun get(): String?
@@ -33,15 +39,18 @@ class ScheduledBackup(
         var complete: String?
     }
 
-    /** [complete] false: something could not be taken; the last backup that has it all then stays, whatever [keep] says. */
-    fun run(name: String, keep: Int, complete: Boolean = true, content: (OutputStream) -> Unit) {
+    /**
+     * [complete] false: something could not be taken; the last backup that has it all then stays, whatever [keep] says.
+     * PN-27: [check] reads it back from the folder; it takes its name, and older ones go, only after that.
+     */
+    fun <T> run(name: String, keep: Int, complete: Boolean = true, check: (InputStream) -> T, content: (OutputStream) -> Unit): T {
         clean()
         val partial = name + PARTIAL
-        put(partial, content)
+        var seen = put(partial, check, content)
         if (!folder.rename(partial, name)) {
             runCatching { folder.delete(partial) }
             direct.set(name)
-            put(name, content)
+            seen = put(name, check, content)
             direct.set(null)
         }
         // nothing noted yet (a first run of this version): the one before may be the last complete one
@@ -49,6 +58,7 @@ class ScheduledBackup(
         if (complete) direct.complete = name else if (direct.complete == null) direct.complete = before
         // Only our own files of this form are ever deleted from the folder, and only whole ones count.
         BackupRotation.toDelete(whole().toList(), keep).filter { it != name && it != direct.complete }.forEach { old -> runCatching { folder.delete(old) } }
+        return seen
     }
 
     private fun whole() = folder.list().filterValues { it == null || it > BackupArchive.HEADER_BYTES }.keys
@@ -62,16 +72,27 @@ class ScheduledBackup(
         direct.set(null)
     }
 
-    private fun put(name: String, content: (OutputStream) -> Unit) {
+    private fun <T> put(name: String, check: (InputStream) -> T, content: (OutputStream) -> Unit): T =
         runCatching {
             folder.write(name, content)
-        }.onFailure { e ->
-            runCatching { folder.delete(name) }
-            throw e
+            readBack(name, check)
+        }.onFailure { runCatching { folder.delete(name) } }.getOrThrow()
+
+    /** An online folder may need a moment before it gives back what it just took. */
+    private fun <T> readBack(name: String, check: (InputStream) -> T): T {
+        repeat(READS - 1) { n ->
+            try {
+                return folder.read(name).use(check)
+            } catch (_: IOException) {
+                sleep(READ_PAUSE_MS * (n + 1))
+            }
         }
+        return folder.read(name).use(check)
     }
 
     companion object {
         const val PARTIAL = ".partiel"
+        private const val READS = 3
+        private const val READ_PAUSE_MS = 2_000L
     }
 }

@@ -76,6 +76,10 @@ object HealthCenter {
         val backup: fr.lillite.partage.core.backup.BackupState? = null,
         /** PN-6, PN-8: the state files found damaged in the last seven days. */
         val damaged: List<String> = emptyList(),
+        /** PN-28: the bases found damaged, repaired at the next start. */
+        val toRepair: List<String> = emptyList(),
+        /** PN-25: bytes received by a passage from another phone that was cut. */
+        val passage: Long = 0,
         /** PN-14: the download folders that cannot be written to. */
         val folders: List<fr.lillite.partage.files.FolderChoice.Problem> = emptyList(),
         /** PN-23: connected to a network that leads nowhere, or that waits for its login page. */
@@ -116,7 +120,8 @@ object HealthCenter {
     fun lines(i: Input): List<Line> = with(HealthLines) {
         listOfNotNull(
             HealthFiles.internet(i), networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i),
-            HealthFiles.exposed(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.damaged(i), crashes(i),
+            HealthFiles.exposed(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.passage(i),
+            HealthFiles.toRepair(i), HealthFiles.damaged(i), crashes(i),
         )
     }
 
@@ -302,6 +307,16 @@ private object HealthFiles {
             else -> return null
         }
         return Line("backup", light, appText(R.string.panne_sauvegarde_canal), text, why, "fullbackup")
+    }
+
+    /** PN-25: only while a cut passage waits to go on. */
+    fun passage(i: Input): Line? = i.passage.takeIf { it > 0 }?.let {
+        Line("passage", Light.ORANGE, appText(R.string.reprise_titre), appText(R.string.reprise_sante), "", "passage")
+    }
+
+    /** PN-28: only until the next start. */
+    fun toRepair(i: Input): Line? = i.toRepair.takeIf { it.isNotEmpty() }?.let {
+        Line("repair", Light.ORANGE, appText(R.string.panne_abimes), appText(R.string.bases_abimees, it.joinToString()), "", "fullbackup")
     }
 
     /** Only when a file was found damaged lately. */

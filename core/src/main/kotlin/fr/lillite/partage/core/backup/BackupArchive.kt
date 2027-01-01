@@ -50,9 +50,11 @@ object BackupArchive {
         val files = LinkedHashMap<String, File>()
         val z = ZipInputStream(input)
         var total = 0L
+        var at = 0L
 
         // Names are keys, never paths: nothing in a backup can write outside its place.
-        fun next() = generateSequence { z.nextEntry }.firstOrNull { !it.isDirectory && !it.name.contains("..") && !it.name.startsWith("/") }?.name
+        fun next() = generateSequence { z.nextEntry }.firstOrNull { !it.isDirectory && !it.name.contains("..") && !it.name.startsWith("/") }
+            ?.also { at = maxOf(at, it.time) }?.name
         try {
             while (true) {
                 val name = next() ?: break
@@ -63,7 +65,14 @@ object BackupArchive {
             files.values.forEach { it.delete() }
             throw e
         }
-        return BackupContent(parts, files)
+        return BackupContent(parts, files, at = at)
+    }
+
+    /** The names in a zip and the date of the newest, nothing kept of what it holds. */
+    internal fun names(input: InputStream): Pair<List<String>, Long> {
+        val z = ZipInputStream(input)
+        val all = generateSequence { z.nextEntry }.map { it.name to it.time }.toList()
+        return all.map { it.first } to (all.maxOfOrNull { it.second } ?: 0L)
     }
 
     /** Counted while reading: a small archive can never inflate past the limit. Returns the new total. */

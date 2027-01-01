@@ -36,4 +36,16 @@
     <string name="reprise_termines">Avec les fichiers terminés encore partagés (%1$s), pour continuer leur partage</string>
     <string name="reprise_coupure">Coupure : le passage reprend dès que l\'autre téléphone répond. Si son code a changé, lis-le de nouveau.</string>
     <string name="reprise_arreter">Arrêter et garder ce qui est reçu</string>
+    <string name="sauvegarde_relue">Dernière sauvegarde écrite puis relue en entier : %1$s, %2$s. %3$s</string>
+    <string name="sauvegarde_contenu">Torrents : %1$d, téléchargements eMule : %2$d, éléments en tout : %3$d.</string>
+    <string name="sauvegarde_proposee">Mettre tes données à l\'abri ?</string>
+    <string name="sauvegarde_proposee_texte">La sauvegarde automatique garde tes réglages, tes torrents, ton identité eMule et tes conversations dans un dossier de ton choix, chiffrés. Sans elle, un téléphone cassé ou une désinstallation fait tout perdre.</string>
+    <string name="sauvegarde_proposee_oui">Régler la sauvegarde</string>
+    <string name="sauvegarde_proposee_tard">Plus tard</string>
+    <string name="sauvegarde_proposee_jamais">Ne plus proposer</string>
+    <string name="sauvegarde_manque_tout">Il manque un dossier et un mot de passe, à choisir ci-dessous : aucune sauvegarde ne se fait encore.</string>
+    <string name="sauvegarde_manque_dossier">Il manque un dossier, à choisir ci-dessous : aucune sauvegarde ne se fait encore.</string>
+    <string name="sauvegarde_manque_mdp">Il manque un mot de passe, à enregistrer ci-dessous : aucune sauvegarde ne se fait encore.</string>
+    <string name="bases_abimees">%1$s : abîmé. Rien à faire : l\'appli reprend ce qui se lit encore à son prochain démarrage.</string>
+    <string name="reprise_sante">Une partie des fichiers de l\'ancien téléphone est déjà là. Montre un nouveau code sur l\'ancien pour finir, ou efface ce qui a été reçu.</string>
 </resources>

@@ -27,6 +27,7 @@ class PassageTelephoneTest {
         Handovers.close(app.engines)
         mine.delete()
         received.delete()
+        HandoverArrival.forget(app)
     }
 
     private fun waitFor(ok: () -> Boolean): Boolean {
@@ -91,6 +92,43 @@ class PassageTelephoneTest {
         assertFalse("end said before the restore", ended)
         assertEquals("à moi", mine.readText())
         assertEquals("reçu", received.readText())
+    }
+
+    /** PN-25: cut in the middle of a file, the passage ends later with a new code, and what came does not come again. */
+    @Test fun aCutPassageGoesOnWithANewCode() {
+        val backup = BackupArchive.zip(mapOf("reglages.json" to "{}".toByteArray()))
+        val file = kotlin.random.Random(4).nextBytes(5 shl 20)
+        val name = "transferts/bt/${mine.name}"
+        fun server(cutAt: Int) = Handover.Server(
+            { listOf(Handover.Item("sauvegarde", backup.size.toLong()), Handover.Item(name, file.size.toLong(), 7)) },
+            { n -> if (n == "sauvegarde") backup.inputStream() else Short(file, cutAt) }, bind = home,
+        )
+        server(3 shl 20).use { assertFalse(HandoverArrival.fetch(app, app.engines, app.prefs, it.offer("127.0.0.1", "move").link()) { error("not ready") }) }
+        assertTrue("${HandoverArrival.waiting.value}", HandoverArrival.waiting.value >= 2 shl 20)
+        // the app starts again
+        HandoverArrival.cleanLeftovers(app)
+        assertTrue(HandoverArrival.waiting.value >= 2 shl 20)
+        server(Int.MAX_VALUE).use { assertTrue(HandoverArrival.fetch(app, app.engines, app.prefs, it.offer("127.0.0.1", "move").link()) { }) }
+        assertTrue(file.contentEquals(mine.readBytes()))
+        assertEquals(0L, HandoverArrival.waiting.value)
+    }
+
+    /** [bytes] that stop being readable at [end]. */
+    private class Short(private val bytes: ByteArray, private val end: Int) : java.io.InputStream() {
+        private var at = 0
+
+        override fun skip(n: Long): Long = n.also { at += it.toInt() }
+
+        override fun read(): Int = error("by blocks")
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (at >= bytes.size) return -1
+            if (at >= end) throw java.io.IOException("cut")
+            val n = minOf(len, minOf(end, bytes.size) - at)
+            bytes.copyInto(b, off, at, at + n)
+            at += n
+            return n
+        }
     }
 
     /** PN-5: a restore that fails never tells the old phone that everything passed. */

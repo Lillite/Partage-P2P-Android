@@ -51,6 +51,9 @@ object BackupNotices {
         if (missing.isEmpty()) nm?.cancel(ID_PARTIAL) else notify(context, ID_PARTIAL, appText(R.string.prot_sauvegarde_incomplete), appText(R.string.prot_secours_sauvegarde_partielle, now))
     }
 
+    /** PN-24: the user puts the proposal of scheduled backups off, or wants no more of it. */
+    fun proposalAnswered(context: Context, never: Boolean) = file(context).run { if (never) proposeNever() else proposeLater(System.currentTimeMillis()) }
+
     /** The restore goes on at the next start: what is changed until then may be replaced. */
     internal fun restoreWaits(context: Context) {
         file(context).restoreWaits()

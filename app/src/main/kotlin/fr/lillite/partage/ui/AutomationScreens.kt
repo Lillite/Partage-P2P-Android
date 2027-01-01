@@ -206,6 +206,7 @@ fun FullBackupScreen(vm: MainViewModel) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
+        state.checked?.let { ASmall(Backups.checked(ctx, it)) }
         if (state.waiting) {
             ASmall(appText(R.string.panne_restauration_partielle) + "\n" + appText(R.string.panne_restauration_attend))
             TextButton({ scope.launch(Dispatchers.IO) { Backups.restart(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.ui_allnetworksscreen_redemarrer)) }
@@ -221,6 +222,10 @@ fun FullBackupScreen(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth().selectable(s.backupEveryDays == d) { vm.update { it.copy(backupEveryDays = d) } }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(s.backupEveryDays == d, null); Text(label, Modifier.padding(start = 8.dp))
             }
+        }
+        // PN-24: on, but nothing can be written yet
+        if (s.backupEveryDays > 0 && (s.backupFolder.isBlank() || !hasSchedPass)) {
+            ASmall(appText(if (!s.backupFolder.isBlank()) R.string.sauvegarde_manque_mdp else if (hasSchedPass) R.string.sauvegarde_manque_dossier else R.string.sauvegarde_manque_tout))
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(appText(R.string.auto_ecran_dossier) + if (s.backupFolder.isBlank()) appText(R.string.auto_ecran_aucun) else Uri.decode(s.backupFolder.substringAfterLast('/')), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

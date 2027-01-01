@@ -277,6 +277,7 @@ object HandoverArrival {
                 !name.startsWith("fichiers/") -> bytes
                 file.startsWith("bittorrent/") && MovedTorrents.isState(file.substringAfter('/')) -> MovedTorrents.attach(bytes, byPath) { f, taken -> Arrivals.freeName(f, PartSuffix.SUFFIX, taken) }
                 file.startsWith("ed2k/") && MovedDownloads.isState(file.substringAfter('/')) -> MovedDownloads.attach(bytes, byPath) { free(it, file.substringBeforeLast('.')) }
+                file.startsWith("ed2k/") && MovedDownloads.isMemory(file.substringAfter('/')) -> MovedDownloads.attachFinished(bytes, byPath)
                 else -> bytes
             }
         } + folders(mine, engines.emuleFolder())

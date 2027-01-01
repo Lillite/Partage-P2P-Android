@@ -147,6 +147,44 @@ class ProtectionsEcranTest {
         assertEquals(listOf(StartMode.OFFLINE, StartMode.CAREFUL), choix)
     }
 
+    /** PN-24: the three answers, each with its button. */
+    @Test fun laSauvegardeProposee() {
+        val reponses = mutableListOf<String>()
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) { Column(Modifier.padding(12.dp)) { fr.lillite.partage.ui.BackupProposalCard({ reponses += "oui" }) { reponses += "$it" } } }
+            capturer("sauvegarde-proposee-$nom")
+        }
+        listOf(R.string.sauvegarde_proposee_oui, R.string.sauvegarde_proposee_tard, R.string.sauvegarde_proposee_jamais).forEach { compose.onNode(hasText(app.getString(it))).performClick() }
+        assertEquals(listOf("oui", "false", "true"), reponses)
+    }
+
+    /** PN-24 to PN-27: the pages with what they now say. */
+    @Test fun lesPagesSauvegardeEtPassage() {
+        val f = java.io.File(app.cacheDir, "relue-essai.ppsav")
+        fr.lillite.partage.automation.Backups.exportTo(app, null, app.prefs, android.net.Uri.fromFile(f), "motdepasse".toCharArray())
+        f.delete()
+        val vue = androidx.lifecycle.ViewModelProvider(compose.activity)[MainViewModel::class.java]
+        listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
+            montrer(sombre) { fr.lillite.partage.ui.FullBackupScreen(vue) }
+            val relue = app.getString(R.string.sauvegarde_relue, "", "", "").substringBefore(" :")
+            compose.onNode(hasText(relue, substring = true)).performScrollTo().assertExists()
+            capturer("sauvegarde-relue-$nom")
+            montrer(sombre) { fr.lillite.partage.ui.HandoverScreen(vue) }
+            compose.onNode(hasText(app.getString(R.string.reprise_explication))).assertExists()
+            capturer("passage-reprise-$nom")
+        }
+    }
+
+    /** PN-28: read only while the phone charges with its screen off, and once a week. */
+    @Test fun lesBasesSontControleesAuRepos() {
+        val garde = app.getSharedPreferences("controle-bases", android.content.Context.MODE_PRIVATE)
+        garde.edit().clear().commit()
+        assertEquals(false, fr.lillite.partage.health.BaseWatch.runIfDue(app) { false })
+        assertTrue(fr.lillite.partage.health.BaseWatch.runIfDue(app) { true })
+        assertEquals("pas deux fois la même semaine", false, fr.lillite.partage.health.BaseWatch.runIfDue(app) { true })
+        assertEquals(emptyList<String>(), fr.lillite.partage.health.BaseWatch.damaged(app))
+    }
+
     /** PN-21: a backup made without the engines says what it lacks. */
     @Test fun laSauvegardeDitCeQuiManque() {
         val f = java.io.File(app.cacheDir, "secours-essai.partage")
