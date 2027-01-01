@@ -114,6 +114,19 @@ class AddressShareTest {
         waitFor("six clients du réseau local servis ou en file") { all.all { accepted(it) || ranked(it) } }
     }
 
+    /** ED-99: the same nickname for all, as most users keep the default one; a score of zero says why. */
+    @Test fun clientsWithOneNicknameStayApartAndAZeroScoreSaysWhy() {
+        val (k, port) = start(slots = 1, localToo = false)
+        (1..4).forEach { ask(k, port, MANY, it) }
+        waitFor("un servi, trois en file") { engine!!.uploadState.value.let { it.uploads.size == 1 && it.queue.size == 3 } }
+        val up = engine!!.uploadState.value
+        assertEquals(1, (up.uploads.map { it.client } + up.queue.map { it.client }).toSet().size)
+        assertEquals(4, (up.uploads.map { it.user } + up.queue.map { it.user }).filter { it.length == 32 }.toSet().size)
+        up.queue.forEach { w -> assertEquals("${w.score} ${w.note}", w.score == 0L, w.note.orEmpty().startsWith("score nul")) }
+        assertTrue(up.queue.any { it.score == 0L })
+        waitFor("la raison part quand le score monte") { engine!!.uploadState.value.queue.all { it.score == 0L || !it.note.orEmpty().startsWith("score nul") } && engine!!.uploadState.value.queue.any { it.score > 0 } }
+    }
+
     @Test fun onlyPublicAddressesCount() {
         fun ip(a: String) = Endpoint.fromInet(InetSocketAddress(InetAddress.getByName(a), 1)).ip
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.4", "172.20.0.1", "169.254.3.3", "100.64.0.1", "100.127.255.1", "0.0.0.0").forEach { assertFalse(it, AddressShare.counts(ip(it))) }

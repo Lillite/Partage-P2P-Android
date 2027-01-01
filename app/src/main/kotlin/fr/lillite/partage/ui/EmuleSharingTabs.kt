@@ -420,6 +420,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
     val link by vm.link.collectAsState()
     val e = settings.emule
+    val friends = vm.friends.collectAsState().value.mapNotNull { it.userHash }.toSet()
     val mobile = link == fr.lillite.partage.Link.MOBILE
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -442,14 +443,14 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Text(appText(R.string.em_emulesharingtabs_envois_cours), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         if (up.uploads.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_cours), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        items(up.uploads, key = { "u" + it.client }) { u ->
+        items(up.uploads, key = { "u" + it.user }) { u ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    appText(R.string.em_emulesharingtabs_credits, vm.flagOf(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
+                ClientLine(
+                    u.software, friend = u.user in friends,
+                    text = appText(R.string.em_emulesharingtabs_credits, vm.flagOf(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
                         (u.remainingSec?.let { appText(R.string.em_emulesharingtabs_fin_session, duration(it)) } ?: "") +
                         (u.reason?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             HorizontalDivider()
@@ -463,17 +464,30 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             )
         }
         if (up.queue.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_attente), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        items(up.queue, key = { "q" + it.client }) { w ->
+        items(up.queue, key = { "q" + it.user }) { w ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    appText(R.string.em_emulesharingtabs_attend_depuis_score, vm.flagOf(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
+                ClientLine(
+                    w.software, friend = w.user in friends,
+                    text = appText(R.string.em_emulesharingtabs_attend_depuis_score, vm.flagOf(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
                         (if (w.lowId) appText(R.string.em_emulesharingtabs_basse) else "") + (w.note?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             HorizontalDivider()
         }
+    }
+}
+
+/** ED-99: a client we send to or that waits: the mark of its software, a star and the accent colour for a friend. */
+@Composable
+private fun ClientLine(software: String, friend: Boolean, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SoftwareBadge(software)
+        Text(
+            if (friend) appText(R.string.em_client_ami, text) else text, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (friend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

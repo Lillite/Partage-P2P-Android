@@ -721,6 +721,9 @@
     <string name="em_libelle_valeur_pourcent">%1$s : %2$s (%3$s %%)</string>
     <string name="em_citation">« %1$s »</string>
     <string name="em_vu">vu %1$s</string>
+    <string name="em_client_ami">★ Ami · %1$s</string>
+    <string name="em_source_partie">" · envoie la partie %1$d"</string>
+    <string name="em_source_parties">" · envoie les parties %1$s"</string>
     <string name="em_complet_titre">Fichier complet</string>
     <string name="em_complet_maintenant">complet avec vos sources en ce moment</string>
     <string name="em_complet_vu">vu complet %1$s</string>

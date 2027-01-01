@@ -119,12 +119,21 @@ class FinDeTourTest {
         assertEquals("échecs comptés", 0, failures(e, id))
     }
 
+    /** ED-99: the source list says which parts each one is sending. */
+    @Test fun thePartsAskedFromASourceAreShown() {
+        val source = FakeSource(turns = 1, holds = true).also { closers += it }
+        val (e, id) = downloadFrom(source)
+        waitFor("partie demandée affichée", 30_000) { e.sources(id).singleOrNull()?.askedParts == listOf(0) }
+        source.close()
+        waitFor("plus rien après la fermeture", 30_000) { e.sources(id).all { it.askedParts.isEmpty() } }
+    }
+
     /**
      * A complete source with one slot: each turn it sends the first block asked, says the turn is over
      * (OP_OUTOFPARTREQS) and our rank, 7, then gives the next turn on the same connection, [turns] in all.
-     * [lateData]: the second block asked still comes after the end of the turn. [closesAfter]: it closes after its last turn.
+     * [lateData]: the second block asked still comes after the end of the turn. [closesAfter]: it closes after its last turn. [holds]: it never sends what it is asked.
      */
-    private class FakeSource(private val turns: Int, private val lateData: Boolean = false, private val closesAfter: Boolean = false) : AutoCloseable {
+    private class FakeSource(private val turns: Int, private val lateData: Boolean = false, private val closesAfter: Boolean = false, private val holds: Boolean = false) : AutoCloseable {
         private val server = ServerSocket().apply { bind(InetSocketAddress(SOURCE, 0)) }
         val port: Int get() = server.localPort
 
@@ -178,7 +187,7 @@ class FinDeTourTest {
                     0xE347, 0xC5A3 -> {
                         val blocks = ranges(body, if (proto == 0xE3) 4 else 8)
                         asked += blocks.map { it.first }
-                        if (!inTurn) continue
+                        if (!inTurn || holds) continue
                         inTurn = false
                         oneTurn(s, blocks)
                         if (turnsGiven < turns) inTurn = give(s) else if (closesAfter) return s.close()

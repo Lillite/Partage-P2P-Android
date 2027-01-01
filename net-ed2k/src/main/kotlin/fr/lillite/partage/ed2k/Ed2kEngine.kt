@@ -2297,6 +2297,7 @@ class Ed2kEngine(
                     failures = r.failCount,
                     lastSeen = r.lastSeen,
                     reached = r.answered,
+                    askedParts = r.askedParts.toList(),
                 )
             }
         }.orEmpty()

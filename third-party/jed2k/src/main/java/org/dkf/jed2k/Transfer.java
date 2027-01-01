@@ -981,6 +981,8 @@ public class Transfer {
         /** Live connection only: speed (bytes/s) and bytes received. */
         public long downloadRate;
         public long downloaded;
+        /** Live connection only: the parts asked from it now. */
+        public int[] askedParts = new int[0];
         /** Live connection only: obfuscated, and the client's software. */
         public boolean obfuscated;
         /** The source is asked for another file now (A4AF). */
@@ -1020,6 +1022,7 @@ public class Transfer {
                 r.downloadRate = (long) c.statistics().downloadPayloadRate();
                 r.downloaded = c.statistics().totalPayloadDownload();
                 r.obfuscated = c.isObfuscated();
+                r.askedParts = c.askedParts();
                 if (c.remoteName() != null) r.clientName = c.remoteName();
                 if (c.software() != null) r.software = c.software();
                 if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();

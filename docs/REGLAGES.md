@@ -543,6 +543,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
 | **LF-10 : torrents mutables (BEP 46)** | | | | |
 | `mutableCheckMinutes` | `Int` | `30` | — | Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). |
+| `mutableKeepAlive` | `Boolean` | `true` | — | LF-27: the signed item of each link followed is put again in the DHT every hour, so that it outlives an absent publisher. |
 | **LF-15 : fusion d'essaims (BiglyBT)** | | | | |
 | `swarmMerge` | `Boolean` | `true` | — | Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). |
 | `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |

@@ -86,6 +86,8 @@ data class UploadInfo(
     val remainingSec: Long? = null,
     /** Why the slot was given, when it was not the plain queue order. */
     val reason: String? = null,
+    /** ED-99: who it is (user hash in hex when known): several clients share a nickname, never this. */
+    val user: String = "",
 )
 
 /** One client waiting in our queue. */
@@ -94,6 +96,8 @@ data class WaitingInfo(
     val country: String? = null, val connected: Boolean = false,
     /** What changes the score, e.g. why it is zero (identity not verified, release bonus…). */
     val note: String? = null,
+    /** ED-99: see [UploadInfo.user]. */
+    val user: String = "",
 )
 
 data class UploadState(
@@ -847,9 +851,13 @@ class Ed2kUploads(
     /** Full copies of a file sent (the least-sent block), for the PowerShare copy limit. */
     fun copiesSent(hex: String): Int = spread[hex]?.minOrNull() ?: 0
 
-    private fun noteOf(w: Waiting): String? = when {
+    /** ED-99: why the score is zero, then what else changes the turn of this client. */
+    private fun noteOf(w: Waiting, score: Long): String? =
+        listOfNotNull(Texts.get("ed2k.ed2kUploads.scoreNul").takeIf { score == 0L }, turnNote(w)).joinToString(" · ").ifEmpty { null }
+
+    private fun turnNote(w: Waiting): String? = when {
         config.credits && !creditGate(w.user) -> Texts.get("ed2k.ed2kUploads.identiteNonVerifiee")
-        w.file in config.releaseFiles -> "bonus de sortie (×2)"
+        w.file in config.releaseFiles -> Texts.get("ed2k.ed2kUploads.bonusSortie")
         config.payBackFirst && owed(w.user) -> Texts.get("ed2k.ed2kUploads.luiDoitDonnees")
         powerShared(w.file) -> "PowerShare"
         w.retryAt > now() -> Texts.get("ed2k.ed2kUploads.injoignableNouvelEssai")
@@ -1095,10 +1103,10 @@ class Ed2kUploads(
             uploads = slots.values.map {
                 val left = (SESSION_BYTES - it.sent).coerceAtLeast(0)
                 UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point),
-                    remainingSec = if (it.rate > 0) left / it.rate else null, reason = it.reason)
+                    remainingSec = if (it.rate > 0) left / it.rate else null, reason = it.reason, user = it.user)
             },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
-                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true, noteOf(w))
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true, noteOf(w, sc), w.user)
             },
             slots = wantedSlots(),
             rate = rate,
