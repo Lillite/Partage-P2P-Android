@@ -224,6 +224,8 @@ data class EmuleSettings(
     val lanCast: Boolean = false,
     /** Let other users of the app search our DHT index (needs the directory; off by default). */
     val directoryShareIndex: Boolean = false,
+    /** RS-143: members of the directory may receive the public part of our eMule index (off by default). */
+    val directoryShareEd2kIndex: Boolean = false,
     /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
     val proxy: String = "",
     val proxyUser: String = "",
@@ -339,7 +341,8 @@ data class EmuleSettings(
     val harvestServerRound: Boolean = false,
     /**
      * RS-146: a TCP harvest word whose server has more answers asks for its next pages (4 at most) at
-     * the same pace, instead of a new word. Off until the bench shows the 10 % the cahier asks.
+     * the same pace, instead of a new word. Off by default: the lot19d bench of 1 Jan. measured under 1 %
+     * more files (6 063 against 6 050), under the 10 % the cahier asks.
      */
     val harvestServerMore: Boolean = false,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */

@@ -4,8 +4,10 @@
 
 - **Statut** : en service (version 2, qui lit et sert aussi la version 1).
 - **Code** : `net-ed2k/…/ed2k/IndexExchange.kt` (transport), `core/…/core/SharedIndex.kt`
-  (messages, validation, limite de débit).
-- **Tests** : `IndexExchangeTest`, `SharedIndexTest`, `SpecExamplesTest`.
+  (messages, validation, limite de débit) ; index eMule (RS-143) : `core/…/core/index/Ed2kIndexShare.kt`,
+  `net-ed2k/…/ed2k/Ed2kIndexShared.kt`.
+- **Tests** : `IndexExchangeTest`, `SharedIndexTest`, `SpecExamplesTest`, `Ed2kIndexShareTest`,
+  `Ed2kIndexSharedTest`.
 
 ## Motivation
 
@@ -24,6 +26,8 @@ local (torrents vus sur la DHT BitTorrent). Pas de serveur : la requête va dire
 | `1` | requête | requête d'index |
 | `2` | réponse | réponse d'index (64 Kio au plus) |
 | `3` | refus | vide : index non partagé ou limite de débit atteinte |
+| `4` | requête | page de l'index eMule public (RS-143) |
+| `5` | réponse | page de l'index eMule public (64 Kio au plus) |
 
 La réponse et le refus reprennent l'id de la requête.
 
@@ -67,6 +71,43 @@ puis la même chose, avec après les chemins de chaque entrée les sources compl
    leurs métadonnées auprès de l'essaim : ce qu'un membre dit n'est jamais enregistré tel quel.
    Un torrent connu seulement par son nom n'est jamais servi aux autres.
 
+## Index eMule public (types 4 et 5, RS-143)
+
+Un membre qui le choisit (coupé par défaut) laisse les autres membres **recevoir** la partie
+publique de son index eMule : les fichiers vus par la moisson des serveurs et de Kad, jamais ceux
+qu'une recherche de l'utilisateur a apportés ni ceux dont le nom contient un mot de ses recherches
+ou des œuvres cherchées, jamais une adresse de source. Quand une œuvre quitte l'historique (retirée,
+historique vidé, ou poussée par de plus récentes), ses fichiers, mot entier, reçoivent une marque
+« non partageable » qui les garde au téléphone, avant que l'historique change ; le mot lui-même
+n'est pas écrit (gardé en mémoire jusqu'à l'arrêt de l'appli, pour les fichiers qui arrivent
+ensuite). Un historique coupé garde ses œuvres, toujours écartées. Sa fiche le dit par `PPde`
+([PP-02](PP-02-annuaire-kad.md)). Rien n'est demandé sans que l'utilisateur appuie sur
+« Recevoir son index eMule ».
+
+**Requête** : version `u8` (`1`), curseur `i64` (0 au début, puis celui de la réponse précédente).
+Aucun texte : le demandeur ne dit rien de ce qu'il cherche.
+
+**Réponse** : version `u8` (`1`), « il y en a d'autres » `u8`, curseur suivant `i64`, nombre `u16`
+(1 000 au plus), puis pour chaque fichier : MD4 (16 octets), nom (chaîne, 300 au plus), taille
+`i64`, sources `i32`, sources complètes `i32`, dernière fois vu `i64` (millisecondes depuis 1970,
+`0` si inconnu).
+
+1. L'émetteur lit 1 000 lignes au plus et coupe la page avant 64 Kio ; un fichier écarté fait
+   quand même avancer le curseur, un fichier qui ne tient plus ne le fait pas.
+2. La page est lue hors du fil réseau, 8 pages en attente au plus ; 30 pages par minute par
+   membre et par adresse, 90 pour tous les membres ensemble ; au-delà, un refus. Un fichier
+   seulement reçu d'un autre membre n'est jamais servi.
+3. Le lecteur DOIT rejeter toute la réponse si elle ne se décode pas, a des octets en trop, ou si
+   son curseur recule (ou n'avance pas alors qu'elle en annonce d'autres). Il écarte un MD4 nul,
+   un nom vide, une taille hors de 1 octet à 256 Gio, un nom interdit et un MD4 déjà vu ; il borne
+   les sources complètes aux sources et ignore une date de plus d'un jour dans le futur.
+4. Ce qui est reçu n'ajoute que des fichiers **nouveaux** chez le lecteur (jamais un renommage
+   ni une taille changée), marqués « reçus de membres », avec 50 sources et 10 sources complètes
+   au plus (pour qu'ils ne passent pas devant la moisson quand l'index est plein). Une réception
+   s'arrête à 500 000 fichiers ou 2 000 pages, après 20 pages vides de suite, à la première
+   réponse manquante ou illisible, ou quand l'utilisateur l'arrête ; le lecteur demande une page
+   toutes les 3 s, et rien si son index local est coupé.
+
 ## Exemples
 
 Requête id 7 : « ubuntu », position 0, 50 résultats :
@@ -90,6 +131,22 @@ La même réponse en version 2, avec 12 sources complètes, vue le 6 décembre 2
 <!-- exemple: index-reponse-v2 -->
 ```text
 02 07 00 00 00 02 00 00 01 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 00 10 75 62 75 6e 74 75 2d 32 36 2e 30 34 2e 69 73 6f 00 00 00 01 2a 05 f2 00 00 00 00 01 00 03 69 73 6f 00 00 00 00 0c 00 00 01 9a f2 32 b2 00
+```
+
+Page de l'index eMule, requête id 7 depuis le début :
+
+<!-- exemple: index-emule-requete -->
+```text
+04 07 00 00 00 01 00 00 00 00 00 00 00 00
+```
+
+Réponse id 7 : un fichier `ubuntu-26.04.iso` de MD4 `0123456789abcdef0123456789abcdef`,
+5 000 000 000 octets, 12 sources dont 3 complètes, vu le 6 décembre 2025 à 05:46:40 UTC ;
+curseur suivant 1, rien après :
+
+<!-- exemple: index-emule-reponse -->
+```text
+05 07 00 00 00 01 00 00 00 00 00 00 00 00 01 00 01 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 00 10 75 62 75 6e 74 75 2d 32 36 2e 30 34 2e 69 73 6f 00 00 00 01 2a 05 f2 00 00 00 00 0c 00 00 00 03 00 00 01 9a f2 32 b2 00
 ```
 
 Refus id 7 :

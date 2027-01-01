@@ -27,7 +27,7 @@ code. Each specification is written from the code and its tests, never from memo
 | Hello and Kad source tag `PPv6` | reachable IPv6 address | eD2k Hello, Kad sources | [PP-01](PP-01-reconnaissance.en.md) |
 | Hello and Kad source tag `PPnt` | public UDP address of the NAT traversal | eD2k Hello, Kad sources | [PP-01](PP-01-reconnaissance.en.md), [PP-05](PP-05-traversee-nat-udp.en.md) |
 | Kad keyword `partagep2pannuaire` | user directory | Kad keyword publication | [PP-02](PP-02-annuaire-kad.en.md) |
-| Kad tags `PPdv`, `PPda`, `PPdn`, `PPdc`, `PPdl`, `PPdf`, `PPdi`, `PPdb`, `PPdt`, `PPdr`, `PPds` | directory profile | Kad keyword entry | [PP-02](PP-02-annuaire-kad.en.md) |
+| Kad tags `PPdv`, `PPda`, `PPdn`, `PPdc`, `PPdl`, `PPdf`, `PPdi`, `PPde`, `PPdb`, `PPdt`, `PPdr`, `PPds` | directory profile | Kad keyword entry | [PP-02](PP-02-annuaire-kad.en.md) |
 | Opcode `0xE8` (`OP_PPCHAT`) | messaging | eMule extended protocol `0xC5`, TCP | [PP-03](PP-03-messagerie.en.md) |
 | Opcode `0xE7` (`OP_SHAREDINDEX`) | searching another user's index | eMule extended protocol `0xC5`, TCP | [PP-04](PP-04-echange-index.en.md) |
 | Leading byte `0xA9` | NAT traversal over UDP | UDP, dedicated port | [PP-05](PP-05-traversee-nat-udp.en.md) |

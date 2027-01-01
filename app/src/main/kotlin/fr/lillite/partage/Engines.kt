@@ -679,6 +679,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
                 country = java.util.Locale.getDefault().country,
                 sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
+                // RS-143: the last count (made every hour off the engine thread); 0 until the first one
+                sharedEd2kIndex = if (e.directoryEnabled && e.directoryShareEd2kIndex && e.localIndex) roughCount(ed2kShared.publicCount) else 0,
                 bio = e.directoryBio, interests = e.directoryInterests, rooms = e.directoryRooms,
                 reports = if (e.sharedSpamList) e.spamReports else emptyList(),
                 // LF-14: the list of torrents is tied to the profile only while the user publishes it
@@ -693,6 +695,38 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         var p = 1
         while (p <= n / 10) p *= 10
         return n / p * p
+    }
+
+    /**
+     * RS-143, part 2: the public part of the eMule index between members of the directory, the same
+     * files as the export (never what the user's searches or works searched name).
+     */
+    val ed2kShared by lazy {
+        fr.lillite.partage.ed2k.Ed2kIndexShared(ed2k.localIndex, ::ed2kPrivateNames, onForget = ed2k.harvest.words::forget, scope = scope)
+    }
+
+    /**
+     * RS-143: the works searched, as long as the history holds them, even turned off (it then records
+     * nothing more, but keeps them): files named with their words never leave the phone.
+     */
+    fun ed2kPrivateNames(): List<String> =
+        searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+
+    /** RS-143: for the export, also the words of works forgotten since the app started (in memory only). */
+    fun ed2kExportPrivate(): Set<String> = (ed2kPrivateNames() + ed2kShared.forgottenWords).toSet()
+
+    /** RS-143, part 2: the pull the user starts from a member's card (one at a time; it goes on when the card closes). */
+    val ed2kPulls by lazy {
+        fr.lillite.partage.ed2k.Ed2kIndexPulls(scope, { m, body ->
+            ed2k.indexExchange.ask(m.host, m.port, body, fr.lillite.partage.ed2k.IndexExchange.KIND_ED2K_REQUEST)
+        }, { ed2kShared.receive(it) }, ready = { prefs.settings.value.emule.localIndex && ed2k.localIndex.onDisk })
+    }
+
+    /** RS-143: answers a member's page of our public eMule index, while the user shares it. */
+    private fun serveEd2kIndex(request: ByteArray): ByteArray? {
+        val e = prefs.settings.value.emule
+        if (!e.directoryEnabled || !e.directoryShareEd2kIndex || !e.localIndex) return null
+        return ed2kShared.serve(request)
     }
 
     /** Answers other users' searches in our DHT index, while the user shares it. */
@@ -2840,6 +2874,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             while (isActive) {
                 kotlinx.coroutines.delay(ED2K_INDEX_FLUSH_MS)
                 runCatching { ed2k.localIndex.flush() }
+                // RS-143: the count the profile shows, while the user shares the index (once an hour at most)
+                if (prefs.settings.value.emule.let { it.directoryEnabled && it.directoryShareEd2kIndex && it.localIndex }) runCatching { ed2kShared.refreshCount() }
+                // RS-143: files come in named with a work forgotten since the app started: marked before it stops
+                runCatching { ed2kShared.markAgain() }
             }
         }
     }
@@ -3295,6 +3333,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff
         scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
+        // RS-143: works leaving the history: their files in the eMule index are marked never to leave the
+        // phone before the words are gone (none is kept); this runs where the history changes (off the main thread)
+        searchHistory.onForget = { gone ->
+            val works = gone.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+            // the history still changes (the user asked for it); the reason alone is written, never a word
+            if (works.isNotEmpty()) {
+                runCatching { ed2kShared.forgetWorks(works) }
+                    .onFailure { Journal.w("Index eMule", "Fichiers d'une œuvre oubliée non marqués : ${it.javaClass.simpleName}") }
+            }
+        }
     }
 
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
@@ -4126,6 +4174,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     init {
         ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
         ed2k.indexExchange.serve = ::serveIndex
+        ed2k.indexExchange.serveEd2k = ::serveEd2kIndex
     }
 
     /** RS-74, RS-76: false while the engines are being built ([harvestConfig] reads fields declared late). */

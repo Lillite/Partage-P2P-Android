@@ -54,6 +54,10 @@ class Ed2kIndex(
     @Volatile private var appended = 0
     @Volatile var enabled = true
 
+    /** RS-143: how many times the user's answers came in: what is kept of their words is read again after one. */
+    @Volatile var userAnswers = 0L
+        private set
+
     /** RS-137: the SQLite file of the index. */
     val dbFile = File(file.parentFile, file.name.substringBeforeLast('.') + ".db")
     private val capacityOf: () -> Int = capacity ?: CachedCapacity(dbFile)
@@ -62,6 +66,28 @@ class Ed2kIndex(
     /** RS-138: files waiting for [flush] (bounded: the oldest go when it is full). */
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<IndexDisk.Pending>()
     private val pendingCount = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * RS-143: the base even while the index is off, where files must be marked never to leave the
+     * phone: they would leave once it is turned on again. Null in memory (nothing then stays on disk
+     * once the app stops: see [dropBase]).
+     */
+    internal val markStore: Ed2kStore? get() {
+        ensureLoaded()
+        flush()
+        return store
+    }
+
+    /**
+     * RS-143: the base on disk with every queued file written, for what leaves the phone (the export,
+     * the exchange with members); null when the index is off or in memory.
+     */
+    internal val publicStore: Ed2kStore? get() {
+        if (!enabled) return null
+        ensureLoaded()
+        flush()
+        return store
+    }
 
     /** Whether the index is on disk (SQLite opened), false when it is the old in-memory one. */
     val onDisk: Boolean get() {
@@ -94,6 +120,7 @@ class Ed2kIndex(
         val now = System.currentTimeMillis()
         val fresh = hits.mapNotNull { IndexDisk.entryOf(it, now) }.distinctBy { it.md4 }
         if (fresh.isEmpty()) return
+        userAnswers++
         synchronized(this) {
             if (store != null) fresh.forEach { queue(IndexDisk.Pending(it, Ed2kStore.Origin.USER, user = true)) }
             else fresh.forEach { e -> entries[e.md4] = e to Ed2kStore.normOf(e.name) }
@@ -158,13 +185,8 @@ class Ed2kIndex(
      * written to [out] as ed2k links; the count. Nothing without the base on disk.
      */
     fun exportPublic(out: java.io.Writer, date: String, alsoPersonal: Set<String> = emptySet(), between: (Int) -> Unit = {}): Int {
-        if (!enabled) return 0
-        ensureLoaded()
-        flush()
-        val st = store ?: return 0
-        // the words the harvest takes from the user's answers (the fixed ones every list uses say nothing of them)
-        val fromUser = frequentWords() - HarvestWords.FIXED.toSet()
-        val personal = (fromUser + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+        val st = publicStore ?: return 0
+        val personal = personalWords(this, alsoPersonal)
         val page = { after: Long -> st.publicPage(after, fr.lillite.partage.core.index.Ed2kIndexExport.PAGE) }
         return fr.lillite.partage.core.index.Ed2kIndexExport.write(out, date, page, personal, between)
     }
@@ -370,6 +392,34 @@ private object IndexDisk {
     }
 
     fun stored(e: Ed2kIndexEntry, origin: Int, user: Boolean) = Ed2kStoredFile(e.md4, e.name, e.size, e.sources, e.complete, e.seen, e.seen, origin, user)
+}
+
+/**
+ * RS-143: with no base open (the index in memory), a base left on disk from before holds files that
+ * could not be marked: it goes (its files are seen again by the harvest), so that it never comes back
+ * unmarked. Only its own files, one by one.
+ */
+internal fun Ed2kIndex.dropBase() {
+    if (markStore != null) return
+    for (suffix in listOf("", "-wal", "-shm", "-journal")) File(dbFile.path + suffix).takeIf { it.isFile }?.delete()
+}
+
+/**
+ * RS-143: the words that tell what the user looks for: those the harvest takes from the user's
+ * answers (the fixed ones every list uses say nothing of them) and those of [alsoPersonal] (the
+ * works searched). A file named with one of them never leaves the phone.
+ */
+internal fun personalWords(index: Ed2kIndex, alsoPersonal: Collection<String>): Set<String> =
+    // every word of the user's answers, not only the most frequent the harvest asks for now: a word it asked before
+    // and dropped since still named the files it brought
+    ((index.frequentWords(Int.MAX_VALUE) - HarvestWords.FIXED.toSet()) + wordsOf(alsoPersonal)).toSet()
+
+/** RS-143: the words of [names] that could have been asked by the harvest (lowered, accent-free). */
+internal fun wordsOf(names: Collection<String>): Set<String> {
+    // the harvest's own rule (3 bytes, accents kept, then made accent-free), and the index's (3 letters once accent-free)
+    val asked = HarvestText.wordsOf(names.toList(), Int.MAX_VALUE).flatMap { Ed2kStore.normOf(it).split(' ') }
+    val named = names.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)
+    return (asked + named).filter { it.isNotBlank() }.toSet()
 }
 
 private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)

@@ -70,4 +70,19 @@ class DirectoryTest {
         val newer = Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "c"), me).apply { info.add(Tag.tag(0.toByte(), "PPzz", "plus tard")) }
         assertEquals("c", Directory.parse(listOf(wire(newer))).single().pseudo)
     }
+
+    /** RS-143: the profile says how many files of its public eMule index the member gives; nothing when not shared. */
+    @Test fun rs143TheProfileCarriesTheSharedEmuleIndexAndKeepsIt() {
+        val shared = Directory.parse(listOf(wire(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x", sharedEd2kIndex = 20_000), me)))).single()
+        assertEquals(20_000, shared.ed2kEntries)
+        val not = Directory.parse(listOf(wire(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x"), me)))).single()
+        assertEquals(0, not.ed2kEntries)
+        assertFalse(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x"), me).info.any { it.name() == Directory.TAG_ED2K_INDEX })
+        // kept on the phone between launches; a line of an older version (15 fields) reads as « not shared »
+        val line = DirectoryLine.encode(shared)
+        assertEquals(20_000, DirectoryLine.decode(line)!!.ed2kEntries)
+        val old = line.substringBeforeLast('\t')
+        assertEquals(0, DirectoryLine.decode(old)!!.ed2kEntries)
+        assertEquals(shared.copy(ed2kEntries = 0), DirectoryLine.decode(old))
+    }
 }

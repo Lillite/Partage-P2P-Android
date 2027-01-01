@@ -29,7 +29,7 @@ lire notre code. Chaque spécification est écrite depuis le code et ses tests, 
 | Tag de Hello et de source Kad `PPv6` | adresse IPv6 joignable | Hello eD2k, sources Kad | [PP-01](PP-01-reconnaissance.md) |
 | Tag de Hello et de source Kad `PPnt` | adresse UDP publique de la traversée de NAT | Hello eD2k, sources Kad | [PP-01](PP-01-reconnaissance.md), [PP-05](PP-05-traversee-nat-udp.md) |
 | Mot-clé Kad `partagep2pannuaire` | annuaire des utilisateurs | publication de mot-clé Kad | [PP-02](PP-02-annuaire-kad.md) |
-| Tags Kad `PPdv`, `PPda`, `PPdn`, `PPdc`, `PPdl`, `PPdf`, `PPdi`, `PPdb`, `PPdt`, `PPdr`, `PPds` | fiche d'annuaire | entrée de mot-clé Kad | [PP-02](PP-02-annuaire-kad.md) |
+| Tags Kad `PPdv`, `PPda`, `PPdn`, `PPdc`, `PPdl`, `PPdf`, `PPdi`, `PPde`, `PPdb`, `PPdt`, `PPdr`, `PPds` | fiche d'annuaire | entrée de mot-clé Kad | [PP-02](PP-02-annuaire-kad.md) |
 | Opcode `0xE8` (`OP_PPCHAT`) | messagerie | protocole étendu eMule `0xC5`, TCP | [PP-03](PP-03-messagerie.md) |
 | Opcode `0xE7` (`OP_SHAREDINDEX`) | recherche dans l'index d'un autre utilisateur | protocole étendu eMule `0xC5`, TCP | [PP-04](PP-04-echange-index.md) |
 | Octet de tête `0xA9` | traversée de NAT par UDP | UDP, port dédié | [PP-05](PP-05-traversee-nat-udp.md) |

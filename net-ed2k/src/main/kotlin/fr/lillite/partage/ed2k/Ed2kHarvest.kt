@@ -61,6 +61,7 @@ class HarvestWords(
     private val queue = ArrayDeque<String>()
     private val tally = LinkedHashMap<String, WordTally>()
     private var turns = 0
+    private val forgotten = HashSet<String>()
 
     private class WordTally(var asked: Int = 0, var fresh: Long = 0, var empty: Int = 0)
 
@@ -88,6 +89,21 @@ class HarvestWords(
         if (tally.size > MAX_TALLY) tally.remove(tally.keys.first())
     }
 
+    /**
+     * RS-143: [words] (accent-free) leave the list and what is known of them: the works they came from
+     * are no longer searched, and nothing of them is kept.
+     */
+    @Synchronized
+    fun forget(words: Set<String>) {
+        forgotten += words
+        queue.removeAll(::isForgotten)
+        tally.keys.removeAll(::isForgotten)
+    }
+
+    /** RS-143: a word of a work forgotten (in memory only, until the app stops): never asked again. */
+    @Synchronized
+    fun isForgotten(w: String): Boolean = w in forgotten || fr.lillite.partage.core.index.Ed2kStore.normOf(w) in forgotten
+
     /** Words left in this turn of the list. */
     @get:Synchronized val waiting: Int get() = queue.size
 
@@ -106,7 +122,8 @@ class HarvestWords(
         // the index's words first (they change with what the user meets), then the names', then the fixed ones
         val all = (found + fixed).map { it.lowercase().trim() }
             .filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && !(varied && it in HarvestText.STOP) }.distinct()
-        queue.addAll((if (varied) ordered(all) else all).ifEmpty { fixed })
+        // RS-143: names read before a work was forgotten may still hold its words
+        queue.addAll((if (varied) ordered(all) else all).filterNot(::isForgotten).ifEmpty { fixed })
     }
 
     /** The best yield first (a word never tried counts [UNTRIED] fresh file a search), the rested last, or left for this turn. */
@@ -493,7 +510,7 @@ class Ed2kHarvest(
     private suspend fun tcpStep(server: String, nextPages: Boolean) {
         messagesBefore = serverMessages()
         // RS-146: the next page of the same word while the server has more, else a new word
-        val again = moreWord?.takeIf { nextPages && morePages < MORE_PAGES && moreServer == server && serverHasMore() }
+        val again = moreWord?.takeIf { nextPages && morePages < MORE_PAGES && moreServer == server && !words.isForgotten(it) && serverHasMore() }
         val word = again ?: words.next()
         val hits = (if (again != null) serverMore() else serverSearch(word)) ?: return
         // RS-146: a next page unanswered (the server may not keep the search between two pages) stops the pages, never the server

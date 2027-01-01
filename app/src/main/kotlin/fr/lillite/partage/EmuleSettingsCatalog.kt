@@ -231,6 +231,7 @@ object EmuleSettingsCatalog {
         s("randomPort", P, "Port au hasard à chaque démarrage", "Un nouveau port à chaque lancement. Déconseillé si tu as redirigé un port sur ta box ou ton VPN.")
         s("lanCast", P, "LanCast (même Wi-Fi)", "Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources. Coupé par défaut : cela annonce l'appli sur ton réseau local.")
         s("directoryShareIndex", P, "Partager mon index avec l'annuaire", "Les autres membres de l'annuaire peuvent chercher dans ton index local. Coupé par défaut.")
+        s("directoryShareEd2kIndex", P, "Partager mon index eMule public avec l'annuaire", "Les membres qui le demandent reçoivent les fichiers vus par la moisson, jamais ceux de tes recherches. Coupé par défaut.")
         s("proxy", P, "Proxy SOCKS5", "Les connexions eMule sortantes passent par ce proxy (hôte:port ; vide : aucun).")
         s("proxyUser", P, "Identifiant du proxy", "Si le proxy en demande un.")
         s("proxyPassword", P, "Mot de passe du proxy", "Gardé sur le téléphone seulement.")

@@ -27,6 +27,8 @@ class IndexExchange(
     private val session: () -> Session?,
     /** Answers a request from our own index; null when we do not share it. */
     @Volatile var serve: ((ByteArray) -> ByteArray?)? = null,
+    /** RS-143: answers a page of the public part of our eMule index; null when we do not share it. */
+    @Volatile var serveEd2k: ((ByteArray) -> ByteArray?)? = null,
 ) : ClientExtension {
     private val waiting = ConcurrentHashMap<Int, CompletableDeferred<ByteArray>>()
     private val ids = AtomicInteger((Math.random() * 1_000_000).toInt())
@@ -39,6 +41,18 @@ class IndexExchange(
     private val opening = ConcurrentHashMap<String, PeerConnection>()
 
     private val limit = SharedIndex.RateLimit(20)
+
+    /**
+     * RS-143: pages of the eMule index, counted apart (a member receiving the index asks 20 a
+     * minute): per member, per address (a member may change its user hash) and for everyone.
+     */
+    private val ed2kLimit = SharedIndex.RateLimit(ED2K_PER_MINUTE)
+    private val ed2kAll = SharedIndex.RateLimit(ED2K_ALL_PER_MINUTE)
+
+    /** RS-143: where the pages of the eMule index are read: one at a time, off the session thread, a few waiting at most. */
+    private val worker = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue(ED2K_WAITING),
+    ) { r -> Thread(r, "eMule index partagé").apply { isDaemon = true } }
     @Volatile var served = 0L
         private set
 
@@ -48,13 +62,16 @@ class IndexExchange(
         override suspend fun ask(request: ByteArray): ByteArray = this@IndexExchange.ask(e.host, e.port, request)
     }
 
-    /** Sends a request and waits for its answer (the caller's timeout ends the wait). */
-    suspend fun ask(host: String, port: Int, request: ByteArray): ByteArray {
+    /**
+     * Sends a request and waits for its answer (the caller's timeout ends the wait); [kind]
+     * [KIND_ED2K_REQUEST] asks for a page of the member's public eMule index (RS-143).
+     */
+    suspend fun ask(host: String, port: Int, request: ByteArray, kind: Byte = KIND_REQUEST): ByteArray {
         val id = ids.incrementAndGet()
         val d = CompletableDeferred<ByteArray>()
         waiting[id] = d
         try {
-            toClient(host, port, packet(KIND_REQUEST, id, request), id)
+            toClient(host, port, packet(kind, id, request), id)
             return d.await()
         } finally {
             // ended (answer, failure or the caller's timeout): nothing of it stays queued (#121).
@@ -71,7 +88,7 @@ class IndexExchange(
         opening.remove(key)
         val list = pending.remove(key) ?: return
         // A plain eMule client would not understand: drop what we meant to send.
-        if (!partage(c)) { list.forEach { failFor(it.second) }; return }
+        if (!Ed2kLinks.isPartage(c)) { list.forEach { failFor(it.second) }; return }
         list.forEach { (p, id) -> sentOn[id] = c; c.send(p) }
     }
 
@@ -95,25 +112,48 @@ class IndexExchange(
 
     override fun onPacket(c: PeerConnection, protocol: Byte, opcode: Byte, payload: ByteArray) {
         if (protocol != EMULE || opcode != OP_SHAREDINDEX || payload.size < 5) return
-        if (!partage(c)) return
+        if (!Ed2kLinks.isPartage(c)) return
         val kind = payload[0]
         val id = ByteBuffer.wrap(payload, 1, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
         val body = payload.copyOfRange(5, payload.size)
         when (kind) {
-            KIND_REQUEST -> {
-                val who = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
-                val s = serve
-                val answer = if (s == null || !limit.allow(who)) null else runCatching { s(body) }.getOrNull()
-                if (answer == null) { c.send(packet(KIND_REFUSED, id, ByteArray(0))); return }
-                served++
-                c.send(packet(KIND_ANSWER, id, answer))
-            }
-            KIND_ANSWER -> if (body.size <= SharedIndex.MAX_ANSWER) waiting.remove(id)?.complete(body)
+            KIND_REQUEST -> answer(c, id, body, ed2k = false)
+            KIND_ED2K_REQUEST -> answer(c, id, body, ed2k = true)
+            KIND_ANSWER, KIND_ED2K_ANSWER -> if (body.size <= SharedIndex.MAX_ANSWER) waiting.remove(id)?.complete(body)
             KIND_REFUSED -> waiting.remove(id)?.completeExceptionally(IllegalStateException(Texts.get("ed2k.indexExchange.indexNonPartage")))
         }
     }
 
-    private fun partage(c: PeerConnection) = Ed2kLinks.isPartage(c)
+    /**
+     * Answers a request ([ed2k]: a page of the eMule index, RS-143) or refuses it. A page of the
+     * eMule index reads the base on disk: it is made on [worker], never on the session thread, and
+     * sent from the session thread once ready.
+     */
+    private fun answer(c: PeerConnection, id: Int, body: ByteArray, ed2k: Boolean) {
+        val who = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
+        val s = if (ed2k) serveEd2k else serve
+        val allowed = if (ed2k) ed2kAllowed(c, who) else limit.allow(who)
+        if (s == null || !allowed) { c.send(packet(KIND_REFUSED, id, ByteArray(0))); return }
+        val reply = { a: ByteArray? ->
+            if (a == null) c.send(packet(KIND_REFUSED, id, ByteArray(0))) else { served++; c.send(packet(if (ed2k) KIND_ED2K_ANSWER else KIND_ANSWER, id, a)) }
+        }
+        if (!ed2k) { reply(runCatching { s(body) }.getOrNull()); return }
+        val session = session() ?: return
+        // too many pages waiting: refused, never queued without end
+        val queued = runCatching {
+            worker.execute {
+                val a = runCatching { s(body) }.getOrNull()
+                session.post { if (!c.isClosed) reply(a) }
+            }
+        }
+        if (queued.isFailure) c.send(packet(KIND_REFUSED, id, ByteArray(0)))
+    }
+
+    /** RS-143: a page for this member, from this address, within what everyone may ask. */
+    private val ed2kAllowed = { c: PeerConnection, who: String ->
+        val ip = c.socketAddress()?.address?.hostAddress
+        if (ip == null) false else ed2kLimit.allow(who) && ed2kLimit.allow("ip:$ip") && ed2kAll.allow("*")
+    }
 
     private fun failFor(id: Int) = fail(id, Texts.get("ed2k.indexExchange.clientPartage"))
 
@@ -136,7 +176,7 @@ class IndexExchange(
             val point = Endpoint.fromInet(addr)
             val live = s.findPeerConnection(point)?.takeIf { !it.isClosed && it.remote().handshake }
             if (live != null) {
-                if (partage(live)) { sentOn[id] = live; live.send(packet) } else failFor(id)
+                if (Ed2kLinks.isPartage(live)) { sentOn[id] = live; live.send(packet) } else failFor(id)
                 return@post
             }
             if (!waiting.containsKey(id)) return@post // the caller gave up before this job ran
@@ -170,5 +210,14 @@ class IndexExchange(
         const val KIND_REQUEST: Byte = 1
         const val KIND_ANSWER: Byte = 2
         const val KIND_REFUSED: Byte = 3
+
+        /** RS-143: a page of the public eMule index (a cursor), and its answer. */
+        const val KIND_ED2K_REQUEST: Byte = 4
+        const val KIND_ED2K_ANSWER: Byte = 5
+
+        /** RS-143: pages of the eMule index one member (and one address) may ask a minute, all members together, and waiting at most. */
+        const val ED2K_PER_MINUTE = 30
+        const val ED2K_ALL_PER_MINUTE = 90
+        const val ED2K_WAITING = 8
     }
 }

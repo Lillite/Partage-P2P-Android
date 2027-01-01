@@ -45,6 +45,15 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         const val KAD = 2
         const val SERVER = 4
         const val PUBLISHED = 8
+
+        /** RS-143: received from another user of the app who shares the public part of their index. */
+        const val EXCHANGE = 16
+
+        /**
+         * RS-143: never leaves the phone (export, exchange): its name holds a word of a work the user
+         * searched, and the user then cleared or turned off the history. Only the mark is kept, never the word.
+         */
+        const val PRIVATE = 32
     }
 
     val count: Int get() = synchronized(lock) { rows.toInt() }
@@ -60,7 +69,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     /** RS-138, RS-145: [Stats] at [now], over [hours] hours; two queries, each one pass over the files. */
     fun stats(now: Long, hours: Int = HOURS): Stats = synchronized(lock) {
-        val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED)
+        val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED, Origin.EXCHANGE)
         // a pass over every file: read again at most once every few minutes (the page asks every 10 s)
         val byOrigin = originsRead?.takeIf { (at, _) -> now in at until at + ORIGINS_MS }?.second ?: HashMap<Int, Int>().also { by ->
             db.prepare("SELECT origins, count(*) FROM files GROUP BY origins").use { st ->
@@ -90,12 +99,14 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
      * Records [files] in one transaction: a known file takes the newest answer (name, sources,
      * complete sources, last seen) and keeps its first sighting, every origin it came by and the
      * user's mark. Then the index is held to its capacity. The count of new files is returned.
+     * RS-143: with [onlyNew] (what another user sent), a known file is left as it is: a member never
+     * renames nor changes a file this phone saw itself.
      */
-    fun put(files: List<Ed2kStoredFile>): Int = synchronized(lock) {
+    fun put(files: List<Ed2kStoredFile>, onlyNew: Boolean = false): Int = synchronized(lock) {
         if (files.isEmpty()) return@synchronized 0
         var added = 0
-        transaction {
-            for (f in files) if (upsert(f)) added++
+        StoreSql.transaction(db) {
+            for (f in files) if (upsert(f, onlyNew)) added++
         }
         rows += added
         prune()
@@ -141,7 +152,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     /** Every file out (the caller deletes the files of the base for their room: see [Ed2kStore.delete]). */
     fun clear() = synchronized(lock) {
-        transaction {
+        StoreSql.transaction(db) {
             db.execSQL("DELETE FROM files")
             db.execSQL("DELETE FROM words")
         }
@@ -154,10 +165,11 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     /**
      * RS-143: the public part of the index by pages, from the row after [afterId]: the files the
      * harvest brought, never one that a search of the user brought too (that would tell what they
-     * looked for). The row ids come with them, for the next page.
+     * looked for), nor one only received from another member (it would go on from member to member,
+     * and tell a third what this one received). The row ids come with them, for the next page.
      */
     fun publicPage(afterId: Long, limit: Int): List<Pair<Long, Ed2kStoredFile>> = synchronized(lock) {
-        db.prepare("SELECT id, $COLUMNS FROM files WHERE id > ? AND user = 0 AND (origins & ${Origin.USER}) = 0 ORDER BY id LIMIT ?").use { st ->
+        db.prepare("SELECT id, $COLUMNS FROM files WHERE id > ? AND $PUBLIC ORDER BY id LIMIT ?").use { st ->
             st.bindLong(1, afterId)
             st.bindLong(2, limit.toLong())
             buildList {
@@ -174,11 +186,36 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
     }
 
+    /**
+     * RS-143: marks [Origin.PRIVATE] every file whose (lowered, accent-free) name holds one of [words]
+     * as a whole word, as the export tells them apart: found through the trigram index from three
+     * letters, over every name below; the count marked.
+     * A transaction per [StoreSql.MARK_BATCH] files, so that searches and writes go on in between;
+     * a stop leaves what is marked marked, and the next call goes on (marked files are passed over).
+     */
+    fun markPrivate(words: Collection<String>): Int {
+        var marked = 0
+        for (t in words.filter { it.isNotBlank() }.distinct()) {
+            val like = "% " + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " %"
+            val trigram = t.codePointCount(0, t.length) >= TRIGRAM
+            do {
+                val n = synchronized(lock) { StoreSql.markBatch(db, t.takeIf { trigram }, like) }
+                marked += n
+            } while (n >= StoreSql.MARK_BATCH)
+        }
+        return marked
+    }
+
+    /** RS-143: how many files [publicPage] gives in all (one pass over the files: the caller keeps it). */
+    val publicCount: Int get() = synchronized(lock) {
+        StoreSql.scalar(db, "SELECT count(*) FROM files WHERE $PUBLIC").toInt()
+    }
+
     /** RS-137: [files] of the text journal taken in, then [mark] kept (so the same bytes are never read twice). */
     fun merge(files: Sequence<Ed2kStoredFile>, mark: String) = synchronized(lock) {
         files.chunked(CHUNK).forEach { chunk ->
             var added = 0
-            transaction { chunk.forEach { if (upsert(it)) added++ } }
+            StoreSql.transaction(db) { chunk.forEach { if (upsert(it)) added++ } }
             rows += added
         }
         db.prepare("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)").use { st ->
@@ -191,7 +228,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     override fun close() = synchronized(lock) { db.close() }
 
-    private fun upsert(f: Ed2kStoredFile): Boolean {
+    private fun upsert(f: Ed2kStoredFile, onlyNew: Boolean = false): Boolean {
         val old = db.prepare("SELECT id, norm, first, origins, user FROM files WHERE md4 = ?").use { st ->
             st.bindText(1, f.md4)
             if (st.step()) Old(st.getLong(0), st.getText(1), st.getLong(2), st.getLong(3).toInt(), st.getLong(4) == 1L) else null
@@ -215,6 +252,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
             StoreSql.words(db, StoreSql.scalar(db, "SELECT last_insert_rowid()"), norm)
             return true
         }
+        if (onlyNew) return false
         db.prepare("UPDATE files SET name = ?, norm = ?, size = ?, sources = ?, complete = ?, seen = max(seen, ?), first = ?, origins = ?, user = ?, weight = ? WHERE id = ?").use { st ->
             st.bindText(1, f.name)
             st.bindText(2, norm)
@@ -252,7 +290,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         while (drop > 0) {
             val n = minOf(drop, CHUNK_DROP)
             var gone = 0L
-            transaction {
+            StoreSql.transaction(db) {
                 db.execSQL("DELETE FROM gone")
                 db.prepare("INSERT INTO gone SELECT id FROM files ORDER BY user ASC, weight ASC, seen ASC LIMIT ?").use { st ->
                     st.bindLong(1, n)
@@ -269,22 +307,14 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
     }
 
-    private inline fun transaction(body: () -> Unit) {
-        db.execSQL("BEGIN")
-        try {
-            body()
-            db.execSQL("COMMIT")
-        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
-            runCatching { db.execSQL("ROLLBACK") }
-            throw t
-        }
-    }
-
     private class Old(val id: Long, val norm: String, val first: Long, val origins: Int, val user: Boolean)
 
     companion object {
         /** Many sources, and complete ones twice: kept before the poorly sourced when the index is full. */
         private fun weightOf(f: Ed2kStoredFile): Long = f.sources.coerceAtLeast(0).toLong() + 2L * f.complete.coerceAtLeast(0)
+
+        /** RS-143: what may leave the phone: no file of the user's searches, none only received from a member. */
+        private const val PUBLIC = "user = 0 AND (origins & ${Origin.USER}) = 0 AND (origins & ${Origin.PRIVATE}) = 0 AND origins != ${Origin.EXCHANGE}"
 
         private const val COLUMNS = "md4, name, size, sources, complete, seen, first, origins, user"
 
@@ -365,6 +395,17 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
 /** RS-137: the plain SQL steps of [Ed2kStore]. */
 private object StoreSql {
+    inline fun transaction(db: SQLiteConnection, body: () -> Unit) {
+        db.execSQL("BEGIN")
+        try {
+            body()
+            db.execSQL("COMMIT")
+        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
+            runCatching { db.execSQL("ROLLBACK") }
+            throw t
+        }
+    }
+
     fun words(db: SQLiteConnection, id: Long, norm: String) = db.prepare("INSERT INTO words(rowid, norm) VALUES (?, ?)").use { st ->
         st.bindLong(1, id)
         st.bindText(2, norm)
@@ -375,6 +416,30 @@ private object StoreSql {
         st.bindText(1, k)
         if (st.step()) st.getText(0) else null
     }
+
+    /**
+     * RS-143: marks private up to [MARK_BATCH] unmarked files whose name, between spaces, matches [like], found through
+     * the trigram index by [term] (null: over every name, for words shorter than a trigram); the count.
+     */
+    fun markBatch(db: SQLiteConnection, term: String?, like: String): Int {
+        val p = Ed2kStore.Origin.PRIVATE
+        val found = if (term == null) "" else "AND id IN (SELECT rowid FROM words WHERE words MATCH ?) "
+        val sql = "UPDATE files SET origins = origins | $p WHERE id IN (SELECT id FROM files WHERE (origins & $p) = 0 " +
+            found + "AND (' ' || norm || ' ') LIKE ? ESCAPE '\\' LIMIT $MARK_BATCH)"
+        var n = 0
+        transaction(db) {
+            db.prepare(sql).use { st ->
+                var i = 1
+                if (term != null) st.bindText(i++, "\"" + term.replace("\"", "\"\"") + "\"")
+                st.bindText(i, like)
+                st.step()
+            }
+            n = scalar(db, "SELECT changes()").toInt()
+        }
+        return n
+    }
+
+    const val MARK_BATCH = 10_000
 
     fun scalar(db: SQLiteConnection, sql: String): Long = db.prepare(sql).use { st -> if (st.step()) st.getLong(0) else 0 }
 

@@ -1,0 +1,4 @@
+## 2027-01-01
+# Exchange the eMule index with the directory
+- New choice on your directory profile: « Share my public eMule index ». Off by default. Members who ask for it receive the files the harvest saw, never those of your searches nor any address.
+- On the card of a member who shares theirs: « Receive their eMule index ». Their files join your local index, marked « from members ». Nothing of your searches is sent to them, and you can stop at any time.

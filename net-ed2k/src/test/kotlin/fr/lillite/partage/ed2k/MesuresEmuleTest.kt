@@ -22,6 +22,9 @@ import java.nio.file.Files
  * server, the list of RS-74 in its order) against V (a word for each server, the productive words
  * sooner), Kad harvest off in both; V is kept only with at least 10 % more distinct files than R.
  * The bench has no BitTorrent engine nor Flux: the words of their names (RS-139) are not measured here.
+ * With MESURES_VARIANTES=lot19d (RS-146): P (one page of answers a word) against M (the next pages
+ * while the server has more, up to 4), RS-139, RS-140 and the Kad harvest off in both; M is kept only
+ * with at least 10 % more distinct files than P.
  * The variants A, B and S keep RS-139 and RS-140 off, so that they stay comparable with the runs before.
  */
 class MesuresEmuleTest {
@@ -44,7 +47,7 @@ class MesuresEmuleTest {
         val kadContacts: Int = 0,
     )
 
-    private fun run(harvest: Boolean, minutes: Int, kadHarvest: Boolean = harvest, warmUp: Int = 0, lot19b: Boolean? = null): Row {
+    private fun run(harvest: Boolean, minutes: Int, kadHarvest: Boolean = harvest, warmUp: Int = 0, lot19b: Boolean? = null, more: Boolean? = null): Row {
         val root = Files.createTempDirectory("mesure-emule").toFile()
         val list = ServerList(File(root, "server.met"), { ServerMet.read(File(assets, "server.met").readBytes(), ServerOrigin.BUNDLED) })
         val e = Ed2kEngine(
@@ -56,8 +59,8 @@ class MesuresEmuleTest {
                     harvest = HarvestConfig(
                         kad = kadHarvest, servers = harvest, held = warming,
                         variedWords = lot19b ?: false, serverRound = lot19b ?: false,
-                        // RS-146: off in these benches (its own A/B to come)
-                        serverMore = false,
+                        // RS-146: off but in its own A/B (lot19d)
+                        serverMore = more ?: false,
                     ),
                 )
             },
@@ -82,13 +85,7 @@ class MesuresEmuleTest {
             Thread.sleep(minutes * 60_000L)
             val s = e.harvest.status()
             return Row(
-                when {
-                    lot19b == false -> "R (un mot pour tous)"
-                    lot19b == true -> "V (un mot par serveur)"
-                    !harvest -> "A (avant)"
-                    kadHarvest -> "B (moisson)"
-                    else -> "S (serveurs seuls)"
-                },
+                variantOf(harvest, kadHarvest, lot19b, more),
                 minutes, seen.size, s.publishedLastHour - publishedBefore, s.kadFiles, s.serverFiles,
                 s.unnamedNamed, e.state.value.server != null, e.kadOpenForPublishes,
                 s.kadSearches, e.state.value.kad?.contacts ?: 0,
@@ -123,6 +120,8 @@ class MesuresEmuleTest {
         when (System.getenv("MESURES_VARIANTES")) {
             "lot19b" -> repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = false, lot19b = it) } }
 
+            "lot19d" -> repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = false, more = it) } }
+
             "kad" -> {
                 val warmUp = (System.getenv("MESURES_CHAUFFE")?.toIntOrNull() ?: 3).coerceIn(0, 15)
                 repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = it, warmUp = warmUp) } }
@@ -144,14 +143,28 @@ class MesuresEmuleTest {
         }
         fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.files }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         val ref = when {
+            rows.any { it.variant.startsWith("P") } -> "P"
             rows.any { it.variant.startsWith("R") } -> "R"
             rows.any { it.variant.startsWith("S") } -> "S"
             else -> "A"
         }
-        val top = if (ref == "R") "V" else "B"
+        val top = when (ref) {
+            "P" -> "M"
+            "R" -> "V"
+            else -> "B"
+        }
         val a = med(ref)
         val b = med(top)
         appendLine()
         appendLine("Médiane des fichiers distincts : $ref = $a, $top = $b, gain = ${if (a > 0) "${(b - a) * 100 / a} %" else "n.c. ($ref = 0)"} (seuil de garde : 10 %).")
     }
+}
+
+/** The name of a variant of [MesuresEmuleTest] from what it turns on. */
+private fun variantOf(harvest: Boolean, kadHarvest: Boolean, lot19b: Boolean?, more: Boolean?): String = when {
+    more != null -> if (more) "M (pages suivantes)" else "P (une page)"
+    lot19b != null -> if (lot19b) "V (un mot par serveur)" else "R (un mot pour tous)"
+    !harvest -> "A (avant)"
+    kadHarvest -> "B (moisson)"
+    else -> "S (serveurs seuls)"
 }

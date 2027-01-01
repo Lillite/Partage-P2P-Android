@@ -28,6 +28,21 @@ class Ed2kStoreTest {
         assertEquals(1, Ed2kStore.open(f) { 1000 }!!.count)
     }
 
+    @Test fun rs143MarksWholeWordsAndTakesNoSignAsAPattern() {
+        val f = Files.createTempDirectory("rs143p").resolve("i.db").toFile()
+        val s = Ed2kStore.open(f) { 1000 }!!
+        s.put(listOf("Axb.avi", "Dune.mkv", "Dunes sauvages.mkv", "Ca va.mkv", "Vacances.mkv").mapIndexed { i, n ->
+            Ed2kStoredFile(md4(i + 1), n, 10, 5, 0, seen = 100, origins = Ed2kStore.Origin.KAD)
+        })
+        assertEquals(0, s.markPrivate(listOf("a_b", "a%b")))
+        assertEquals(1, s.markPrivate(listOf("dune")))
+        assertEquals(1, s.markPrivate(listOf("ca")))
+        // marked once only
+        assertEquals(0, s.markPrivate(listOf("dune", "ca")))
+        assertEquals(setOf(md4(1), md4(3), md4(5)), s.publicPage(0, 10).map { it.second.md4 }.toSet())
+        s.close()
+    }
+
     @Test fun rs137NormalisedNames() {
         assertEquals("le fabuleux destin d amelie poulain avi", Ed2kStore.normOf("Le Fabuleux Destin d'Amélie\tPoulain.avi"))
     }

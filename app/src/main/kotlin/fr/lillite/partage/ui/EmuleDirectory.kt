@@ -169,6 +169,8 @@ private fun MemberDialog(vm: MainViewModel, m: DirectoryEntry, onChat: () -> Uni
                 }
                 TextButton(onChat) { Text(appText(R.string.em_emuledownloads_envoyer_message)) }
                 TextButton({ vm.askShared(m.host, m.port, m.pseudo, m.userHash) }) { Text(appText(R.string.em_emuledirectory_voir_ses_fichiers)) }
+                // RS-143: the member shares the public part of their eMule index; received only on this press
+                Ed2kPullSection(vm, m)
                 // LF-14: the member publishes their list of public torrents; followed and shown on its page
                 if (m.torrentList.isNotEmpty()) {
                     TextButton({
@@ -201,6 +203,7 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
     var country by rememberSaveable { mutableStateOf(e.directoryShowCountry) }
     var open by rememberSaveable { mutableStateOf(e.directoryOpenList) }
     var index by rememberSaveable { mutableStateOf(e.directoryShareIndex) }
+    var ed2kIndex by rememberSaveable { mutableStateOf(e.directoryShareEd2kIndex) }
     var bio by rememberSaveable { mutableStateOf(e.directoryBio) }
     var interests by rememberSaveable { mutableStateOf(e.directoryInterests.joinToString(", ")) }
     AlertDialog(
@@ -220,6 +223,9 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                     appText(R.string.em_emuledirectory_membres_peuvent_chercher),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                // RS-143: off by default; nothing of the eMule index leaves the phone before this
+                Toggle(appText(R.string.index_emule_echange_partager), ed2kIndex) { ed2kIndex = it }
+                if (ed2kIndex) Text(appText(R.string.index_emule_echange_partager_aide), style = MaterialTheme.typography.bodySmall)
                 Text(
                     appText(R.string.em_emuledirectory_fiche_contient_aussi),
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
@@ -232,6 +238,7 @@ private fun ProfileDialog(vm: MainViewModel, close: () -> Unit) {
                     it.copy(
                         directoryEnabled = true, directoryPseudo = pseudo.trim(), directoryShowFiles = files,
                         directoryShowCountry = country, directoryOpenList = open, directoryShareIndex = index,
+                        directoryShareEd2kIndex = ed2kIndex,
                         directoryBio = fr.lillite.partage.ed2k.Directory.cleanText(bio, fr.lillite.partage.ed2k.Directory.MAX_BIO),
                         directoryInterests = fr.lillite.partage.ed2k.Directory.words(interests.split(','), fr.lillite.partage.ed2k.Directory.MAX_INTERESTS),
                     )

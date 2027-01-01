@@ -204,7 +204,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
         runCatching { e.ed2k.localIndex.stats(load = false) }.getOrNull()?.let { s ->
             val by = { bit: Int -> s.byOrigin[bit] ?: 0 }
             w("Index eMule : ${s.files}/${s.capacity} fichiers · ${s.bytes / MB} Mo · Kad ${by(Ed2kStore.Origin.KAD)} · serveurs ${by(Ed2kStore.Origin.SERVER)}" +
-                " · publiés ${by(Ed2kStore.Origin.PUBLISHED)} · recherches ${by(Ed2kStore.Origin.USER)} · ${s.lastHour} en 1 h, ${s.lastDay} en 24 h")
+                " · publiés ${by(Ed2kStore.Origin.PUBLISHED)} · reçus ${by(Ed2kStore.Origin.EXCHANGE)} · recherches ${by(Ed2kStore.Origin.USER)} · ${s.lastHour} en 1 h, ${s.lastDay} en 24 h")
         }
         val rows = e.ed2k.harvest.serverYields.rows()
         if (rows.isNotEmpty()) {
