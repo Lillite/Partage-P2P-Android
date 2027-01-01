@@ -52,7 +52,7 @@ object Library {
      * default, also holds the user's own files: they are never listed, since a listed file can be deleted.
      */
     fun scan(e: Engines, limit: Int = 50_000): List<Item> {
-        val bt = runCatching { e.torrent.finishedFiles() }.getOrDefault(emptyList()) + e.torrent.history.entries.value.flatMap(RemovedLeftovers::stillThere)
+        val bt = runCatching { e.torrent.finishedFiles() }.getOrDefault(emptyList()) + e.torrent.history.entries.value.filter { it.finishedAt > 0 }.flatMap(RemovedLeftovers::stillThere)
         return list(
             e.downloadRoot, busy(e),
             mapOf(NetworkId.ED2K to runCatching { e.ed2k.finishedFiles() }.getOrDefault(emptyList()), NetworkId.BITTORRENT to bt),

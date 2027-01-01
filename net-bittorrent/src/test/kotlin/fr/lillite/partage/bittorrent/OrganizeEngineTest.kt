@@ -27,7 +27,7 @@ class OrganizeEngineTest {
     private fun BtSettings.slowed() = copy(downloadLimit = 400 * 1024, limitLanPeers = true)
 
     /** A folder torrent « pack » with two data files and a .txt, seeded. */
-    private class Pack(root: File) {
+    private class Pack(root: File, v1: Boolean = false) {
         val dir = File(root, "seed/dl").apply { mkdirs() }
         val a = Random(1).nextBytes(1024 * 1024 + 7)
         val b = Random(2).nextBytes(512 * 1024 + 3)
@@ -37,7 +37,7 @@ class OrganizeEngineTest {
             File(pack, "a.bin").writeBytes(a)
             File(pack, "b.bin").writeBytes(b)
             File(pack, "notes.txt").writeText("lisez-moi")
-            bytes = TorrentBuilder().path(pack).generate().entry().bencode()
+            bytes = TorrentBuilder().path(pack).let { if (v1) it.flags(TorrentBuilder.V1_ONLY) else it }.generate().entry().bencode()
         }
     }
 
@@ -154,9 +154,53 @@ class OrganizeEngineTest {
         drop()
         waitFor(20) { waits() }
         leecher.stop()
+        // not that one: a file of the user's own put there meanwhile is never written over
+        b.writeText("à moi")
+        leecher.start()
+        waitFor(60) { leecher.detail(id) != null && waits() }
+        leecher.resume(id)
+        delay(3_000)
+        assertEquals("à moi", b.readText())
+        assertFalse(listed())
+        leecher.stop()
+        b.delete()
         undo()
         leecher.start()
+        waitFor(60) { leecher.detail(id) != null }
+        leecher.resume(id)
         waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
+    }
+
+    /** PN-35: without padding, the piece across the user's file and the next one is written again in both; the first stays the user's. */
+    @Test fun aFileTheUserHadStaysTheirsWhenASharedPieceIsWrittenAgain() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val dl = File(root, "leech/dl")
+        val mine = File(dl, "pack/a.bin").apply { parentFile.mkdirs() }.apply { writeBytes(pack.a) }
+        val old = System.currentTimeMillis() - 86_400_000
+        mine.setLastModified(old)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort).slowed())
+        try {
+            seeder.start()
+            leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+            assertTrue("la pièce commune est réécrite", mine.lastModified() > old + 1_000)
+            assertFalse(leecher.finishedFiles().any { it.name == "a.bin" })
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left.map { File(it.path).name }
+            assertTrue(left.toString(), "b.bin" in left && "a.bin" !in left)
+        } finally {
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
+        }
     }
 
     /** « Restes inutilisés »: a file the user already had is never noted as left by the torrent that completed the pack. */
