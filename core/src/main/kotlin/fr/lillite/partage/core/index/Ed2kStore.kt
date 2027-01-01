@@ -48,6 +48,12 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
         /** RS-143: received from another user of the app who shares the public part of their index. */
         const val EXCHANGE = 16
+
+        /**
+         * RS-143: never leaves the phone (export, exchange): its name holds a word of a work the user
+         * searched, and the user then cleared or turned off the history. Only the mark is kept, never the word.
+         */
+        const val PRIVATE = 32
     }
 
     val count: Int get() = synchronized(lock) { rows.toInt() }
@@ -99,7 +105,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     fun put(files: List<Ed2kStoredFile>, onlyNew: Boolean = false): Int = synchronized(lock) {
         if (files.isEmpty()) return@synchronized 0
         var added = 0
-        transaction {
+        StoreSql.transaction(db) {
             for (f in files) if (upsert(f, onlyNew)) added++
         }
         rows += added
@@ -146,7 +152,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     /** Every file out (the caller deletes the files of the base for their room: see [Ed2kStore.delete]). */
     fun clear() = synchronized(lock) {
-        transaction {
+        StoreSql.transaction(db) {
             db.execSQL("DELETE FROM files")
             db.execSQL("DELETE FROM words")
         }
@@ -180,6 +186,29 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
     }
 
+    /**
+     * RS-143: marks [Origin.PRIVATE] every file whose (lowered, accent-free) name contains one of
+     * [words] (three letters or more, through the trigram index); the count marked.
+     */
+    fun markPrivate(words: Collection<String>): Int = synchronized(lock) {
+        var marked = 0
+        val terms = words.filter { it.codePointCount(0, it.length) >= TRIGRAM }.distinct()
+        if (terms.isEmpty()) return@synchronized 0
+        StoreSql.transaction(db) {
+            for (t in terms) {
+                val sql = "UPDATE files SET origins = origins | ${Origin.PRIVATE} WHERE (origins & ${Origin.PRIVATE}) = 0 " +
+                    "AND id IN (SELECT rowid FROM words WHERE words MATCH ?) AND norm LIKE ? ESCAPE '\\'"
+                db.prepare(sql).use { st ->
+                    st.bindText(1, "\"" + t.replace("\"", "\"\"") + "\"")
+                    st.bindText(2, "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+                    st.step()
+                }
+                marked += StoreSql.scalar(db, "SELECT changes()").toInt()
+            }
+        }
+        marked
+    }
+
     /** RS-143: how many files [publicPage] gives in all (one pass over the files: the caller keeps it). */
     val publicCount: Int get() = synchronized(lock) {
         StoreSql.scalar(db, "SELECT count(*) FROM files WHERE $PUBLIC").toInt()
@@ -189,7 +218,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     fun merge(files: Sequence<Ed2kStoredFile>, mark: String) = synchronized(lock) {
         files.chunked(CHUNK).forEach { chunk ->
             var added = 0
-            transaction { chunk.forEach { if (upsert(it)) added++ } }
+            StoreSql.transaction(db) { chunk.forEach { if (upsert(it)) added++ } }
             rows += added
         }
         db.prepare("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)").use { st ->
@@ -264,7 +293,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         while (drop > 0) {
             val n = minOf(drop, CHUNK_DROP)
             var gone = 0L
-            transaction {
+            StoreSql.transaction(db) {
                 db.execSQL("DELETE FROM gone")
                 db.prepare("INSERT INTO gone SELECT id FROM files ORDER BY user ASC, weight ASC, seen ASC LIMIT ?").use { st ->
                     st.bindLong(1, n)
@@ -281,17 +310,6 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
     }
 
-    private inline fun transaction(body: () -> Unit) {
-        db.execSQL("BEGIN")
-        try {
-            body()
-            db.execSQL("COMMIT")
-        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
-            runCatching { db.execSQL("ROLLBACK") }
-            throw t
-        }
-    }
-
     private class Old(val id: Long, val norm: String, val first: Long, val origins: Int, val user: Boolean)
 
     companion object {
@@ -299,7 +317,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         private fun weightOf(f: Ed2kStoredFile): Long = f.sources.coerceAtLeast(0).toLong() + 2L * f.complete.coerceAtLeast(0)
 
         /** RS-143: what may leave the phone: no file of the user's searches, none only received from a member. */
-        private const val PUBLIC = "user = 0 AND (origins & ${Origin.USER}) = 0 AND origins != ${Origin.EXCHANGE}"
+        private const val PUBLIC = "user = 0 AND (origins & ${Origin.USER}) = 0 AND (origins & ${Origin.PRIVATE}) = 0 AND origins != ${Origin.EXCHANGE}"
 
         private const val COLUMNS = "md4, name, size, sources, complete, seen, first, origins, user"
 
@@ -380,6 +398,17 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
 /** RS-137: the plain SQL steps of [Ed2kStore]. */
 private object StoreSql {
+    inline fun transaction(db: SQLiteConnection, body: () -> Unit) {
+        db.execSQL("BEGIN")
+        try {
+            body()
+            db.execSQL("COMMIT")
+        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
+            runCatching { db.execSQL("ROLLBACK") }
+            throw t
+        }
+    }
+
     fun words(db: SQLiteConnection, id: Long, norm: String) = db.prepare("INSERT INTO words(rowid, norm) VALUES (?, ?)").use { st ->
         st.bindLong(1, id)
         st.bindText(2, norm)

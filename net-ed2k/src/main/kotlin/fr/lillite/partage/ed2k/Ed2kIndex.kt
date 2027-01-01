@@ -391,7 +391,10 @@ private object IndexDisk {
 internal fun personalWords(index: Ed2kIndex, alsoPersonal: Collection<String>): Set<String> =
     // every word of the user's answers, not only the most frequent the harvest asks for now: a word it asked before
     // and dropped since still named the files it brought
-    ((index.frequentWords(Int.MAX_VALUE) - HarvestWords.FIXED.toSet()) + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+    ((index.frequentWords(Int.MAX_VALUE) - HarvestWords.FIXED.toSet()) + wordsOf(alsoPersonal)).toSet()
+
+/** RS-143: the words of [names] that could have been asked by the harvest (lowered, accent-free). */
+internal fun wordsOf(names: Collection<String>): Set<String> = names.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord).toSet()
 
 private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
 

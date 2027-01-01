@@ -53,6 +53,19 @@ class Ed2kIndexShared(
         counted = t to (st?.let { runCatching { it.publicCount }.getOrDefault(0) } ?: 0)
     }
 
+    /**
+     * The works searched [names] are about to be forgotten (taken out of the history, or the
+     * history cleared or turned off): the files named with their words are marked never to leave
+     * the phone, since nothing will tell them apart afterwards. Only the mark is kept, never a word.
+     */
+    fun forgetWorks(names: Collection<String>): Int {
+        val words = wordsOf(names) - HarvestWords.FIXED.toSet()
+        if (words.isEmpty()) return 0
+        val st = index.publicStore ?: return 0
+        personal = null
+        return runCatching { st.markPrivate(words) }.getOrDefault(0)
+    }
+
     /** Keeps what a member sent (already checked), marked as received; the count of files new here. */
     fun receive(entries: List<Ed2kIndexShare.Entry>): Int {
         if (entries.isEmpty()) return 0

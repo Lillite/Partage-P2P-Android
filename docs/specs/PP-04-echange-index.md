@@ -76,7 +76,9 @@ puis la même chose, avec après les chemins de chaque entrée les sources compl
 Un membre qui le choisit (coupé par défaut) laisse les autres membres **recevoir** la partie
 publique de son index eMule : les fichiers vus par la moisson des serveurs et de Kad, jamais ceux
 qu'une recherche de l'utilisateur a apportés ni ceux dont le nom contient un mot de ses recherches
-ou des œuvres cherchées, jamais une adresse de source. Sa fiche le dit par `PPde`
+ou des œuvres cherchées, jamais une adresse de source. Quand une œuvre quitte l'historique (retirée,
+historique vidé ou coupé), ses fichiers reçoivent une marque « non partageable » qui les garde au
+téléphone ; le mot lui-même n'est pas gardé. Sa fiche le dit par `PPde`
 ([PP-02](PP-02-annuaire-kad.md)). Rien n'est demandé sans que l'utilisateur appuie sur
 « Recevoir son index eMule ».
 

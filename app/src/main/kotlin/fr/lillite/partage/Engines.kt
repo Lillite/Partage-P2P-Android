@@ -3319,6 +3319,20 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff
         scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
+        // RS-143: works leaving the history (one taken out, all cleared, the history turned off): their files
+        // in the eMule index are marked never to leave the phone before the words are gone; none is kept
+        scope.launch(Dispatchers.IO) {
+            // read from the setting itself: the history's own switch may change after this runs
+            val works = { items: List<fr.lillite.partage.core.PastSearch>, off: Boolean ->
+                if (off) emptySet() else items.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }.toSet()
+            }
+            var before = works(searchHistory.items.value, prefs.settings.value.searchHistoryOff)
+            kotlinx.coroutines.flow.combine(searchHistory.items, prefs.settings) { items, s -> works(items, s.searchHistoryOff) }.collect { now ->
+                val gone = before - now
+                before = now
+                if (gone.isNotEmpty()) runCatching { ed2kShared.forgetWorks(gone) }
+            }
+        }
     }
 
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */

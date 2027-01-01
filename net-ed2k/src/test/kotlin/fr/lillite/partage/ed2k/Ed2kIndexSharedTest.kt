@@ -125,6 +125,29 @@ class Ed2kIndexSharedTest {
         assertEquals(listOf(md4(2)), pullAll(Ed2kIndexShared(idx)).map { it.md4 })
     }
 
+    @Test fun rs143AWorkForgottenLeavesAMarkOnItsFilesNeverTheWord() {
+        val idx = index()
+        var works = listOf("Astérix et Obélix")
+        val shared = Ed2kIndexShared(idx, { works })
+        idx.harvested(hit("Asterix Mission Cleopatre.avi", md4(1)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Sans rapport.mkv", md4(2)), Ed2kStore.Origin.SERVER)
+        assertEquals(listOf(md4(2)), pullAll(shared).map { it.md4 })
+        // the history is cleared: the work is no longer known, its file stays home all the same
+        assertEquals(1, shared.forgetWorks(works))
+        works = emptyList()
+        assertEquals(listOf(md4(2)), pullAll(shared).map { it.md4 })
+        // seen again by the harvest: the mark stays; the export leaves it out too
+        idx.harvested(hit("Asterix Mission Cleopatre.avi", md4(1)), Ed2kStore.Origin.KAD)
+        assertEquals(listOf(md4(2)), pullAll(shared).map { it.md4 })
+        val out = java.io.StringWriter()
+        assertEquals(1, idx.exportPublic(out, "2027-01-01"))
+        assertFalse(md4(1) in out.toString())
+        // nothing of it in the figures: no count for the mark
+        assertEquals(setOf(Ed2kStore.Origin.USER, Ed2kStore.Origin.KAD, Ed2kStore.Origin.SERVER, Ed2kStore.Origin.PUBLISHED, Ed2kStore.Origin.EXCHANGE), idx.stats()!!.byOrigin.keys)
+        // the fixed words of every list (« avi ») mark nothing
+        assertEquals(0, shared.forgetWorks(listOf("avi")))
+    }
+
     @Test fun rs143NothingIsAskedWhenNothingCouldBeKept() = runBlocking {
         var asked = 0
         val pulls = Ed2kIndexPulls(this, { _, _ ->
