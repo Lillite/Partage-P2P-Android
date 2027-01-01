@@ -35,7 +35,8 @@ class Step10Test {
     @Test fun localIndexCompactsPastItsLimit() {
         val dir = Files.createTempDirectory("idx").toFile()
         val f = java.io.File(dir, "index.tsv")
-        val idx = Ed2kIndex(f, maxEntries = 100)
+        // the in-memory index (used when SQLite cannot open) keeps its own limit and file
+        val idx = Ed2kIndex(f, maxEntries = 100, inMemory = true)
         repeat(150) { i -> idx.add(listOf(hit("fichier $i", "%032x".format(i)))) }
         assertTrue(idx.size <= 100)
         assertTrue(f.readLines().size <= 100)

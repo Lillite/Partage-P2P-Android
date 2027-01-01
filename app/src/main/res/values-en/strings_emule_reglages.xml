@@ -103,7 +103,7 @@
     <string name="emr_amorcage_nodes_dat">Bootstrap: nodes.dat</string>
     <string name="emr_aucune_adresse">No address</string>
     <string name="emr_index_kad_local">Local Kad index</string>
-    <string name="emr_garde_reponses_recherches">Keeps the answers of eMule searches on the phone: a search finds them again later, even offline</string>
+    <string name="emr_garde_reponses_recherches">Keeps on the phone the answers of eMule searches and the files of the live feed harvest (servers, Kad): a search finds them again later, even offline. Up to 10 % of the free space</string>
     <string name="emr_contenu_index">Content of the index</string>
     <string name="emr_fichier">%1$s file(s)</string>
     <string name="emr_lecture">Reading…</string>

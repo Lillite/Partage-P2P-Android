@@ -1,0 +1,4 @@
+## 2026-12-31
+# Index eMule sur le téléphone
+- L'index eMule local garde maintenant aussi les fichiers de la moisson du Flux (serveurs, Kad), sur le disque, jusqu'à 10 % de la place libre : une recherche les retrouve même hors ligne.
+- L'ancien index est repris en entier, sans rien perdre.

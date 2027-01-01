@@ -14,6 +14,12 @@ class Ed2kCatalogPageTest {
         listOf("ed2k/index-emule.tsv", "ed2k/known.met", "autre/catalogue-emule.db").forEach { assertFalse(it, Backups.CATALOG_FILES.matches(it)) }
     }
 
+    @Test fun rs137TheBackupNeverCopiesTheLiveEmuleIndexButKeepsItsJournal() {
+        listOf("ed2k/index-emule.db", "ed2k/index-emule.db-wal", "ed2k/index-emule.db-shm", "ed2k/index-emule.db-journal")
+            .forEach { assertTrue(it, Backups.EMULE_INDEX_FILES.matches(it)) }
+        assertFalse(Backups.EMULE_INDEX_FILES.matches("ed2k/index-emule.tsv"))
+    }
+
     @Test fun rs113TheImportPageIsFoundForDelugeAndTheCatalogue() {
         val words = PageRegistry.resolve("bt-import")!!.keywords
         listOf("deluge", "libtorrent", "fastresume", "catalogue").forEach { w -> assertTrue(w, w in words) }
