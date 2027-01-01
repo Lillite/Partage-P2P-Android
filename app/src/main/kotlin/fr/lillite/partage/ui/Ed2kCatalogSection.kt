@@ -31,7 +31,7 @@ import fr.lillite.partage.core.index.Ed2kCatalog
 /**
  * RS-105: the eMule catalogue in the eMule settings: an eMule collection or a list of ed2k links
  * imported, then found from the eMule tab even offline; each list shown with its files, removed
- * after a confirmation.
+ * after a confirmation. RS-143: the public eMule index exported as ed2k links, read back here.
  */
 @Composable
 internal fun Ed2kCatalogSection(vm: MainViewModel) {
@@ -46,6 +46,16 @@ internal fun Ed2kCatalogSection(vm: MainViewModel) {
     Text(stringResource(R.string.catalogue_emule_aide), style = MaterialTheme.typography.bodySmall)
     OutlinedButton({ pick.launch(arrayOf("*/*")) }, Modifier.testTag("catalogue-emule-importer"), enabled = idle) {
         Text(stringResource(R.string.catalogue_emule_importer))
+    }
+    // RS-143: the public part of the eMule index, for another user of the app (or eMule); only with the index on disk
+    var onDisk by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { onDisk = vm.ed2kIndexOnDisk() }
+    if (onDisk) {
+        val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri -> if (uri != null) vm.exportEd2kIndex(uri) }
+        Text(stringResource(R.string.index_emule_exporter_aide), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton({ export.launch("index-emule-${java.time.LocalDate.now()}.txt.gz") }, Modifier.testTag("index-emule-exporter"), enabled = idle) {
+            Text(stringResource(R.string.index_emule_exporter))
+        }
     }
     running?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
     lists?.forEach { o ->

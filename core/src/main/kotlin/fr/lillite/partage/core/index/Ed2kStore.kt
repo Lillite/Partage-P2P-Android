@@ -122,7 +122,30 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     }
 
     /** RS-137: what was last taken in of the text journal of the user's answers ([mark]), null when never. */
-    fun merged(): String? = synchronized(lock) { StoreSql.meta(db, MERGED) }
+    val merged: String? get() = synchronized(lock) { StoreSql.meta(db, MERGED) }
+
+    /**
+     * RS-143: the public part of the index by pages, from the row after [afterId]: the files the
+     * harvest brought, never one that a search of the user brought too (that would tell what they
+     * looked for). The row ids come with them, for the next page.
+     */
+    fun publicPage(afterId: Long, limit: Int): List<Pair<Long, Ed2kStoredFile>> = synchronized(lock) {
+        db.prepare("SELECT id, $COLUMNS FROM files WHERE id > ? AND user = 0 AND (origins & ${Origin.USER}) = 0 ORDER BY id LIMIT ?").use { st ->
+            st.bindLong(1, afterId)
+            st.bindLong(2, limit.toLong())
+            buildList {
+                while (st.step()) {
+                    add(
+                        st.getLong(0) to Ed2kStoredFile(
+                            md4 = st.getText(1), name = st.getText(2), size = st.getLong(3), sources = st.getLong(4).toInt(),
+                            complete = st.getLong(5).toInt(), seen = st.getLong(6), first = st.getLong(7), origins = st.getLong(8).toInt(),
+                            user = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     /** RS-137: [files] of the text journal taken in, then [mark] kept (so the same bytes are never read twice). */
     fun merge(files: Sequence<Ed2kStoredFile>, mark: String) = synchronized(lock) {

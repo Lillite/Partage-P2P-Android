@@ -147,6 +147,23 @@ class Ed2kIndex(
         return counts.entries.sortedByDescending { it.value }.take(limit).map { it.key }
     }
 
+    /**
+     * RS-143: the public part of the index (what the harvest saw, never what the user's searches
+     * brought, nor a file named with a word the harvest took from them or from [alsoPersonal])
+     * written to [out] as ed2k links; the count. Nothing without the base on disk.
+     */
+    fun exportPublic(out: java.io.Writer, date: String, alsoPersonal: Set<String> = emptySet(), between: (Int) -> Unit = {}): Int {
+        if (!enabled) return 0
+        ensureLoaded()
+        flush()
+        val st = store ?: return 0
+        // the words the harvest takes from the user's answers (the fixed ones every list uses say nothing of them)
+        val fromUser = frequentWords() - HarvestWords.FIXED.toSet()
+        val personal = (fromUser + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+        val page = { after: Long -> st.publicPage(after, fr.lillite.partage.core.index.Ed2kIndexExport.PAGE) }
+        return fr.lillite.partage.core.index.Ed2kIndexExport.write(out, date, page, personal, between)
+    }
+
     /** Every term must appear in the name; accents and case are ignored. */
     fun search(text: String, limit: Int = 500, offset: Int = 0): List<Ed2kIndexEntry> {
         val terms = Ed2kStore.normOf(text).split(' ').filter { it.isNotEmpty() }
@@ -185,7 +202,10 @@ class Ed2kIndex(
 
     private fun queue(p: IndexDisk.Pending) {
         pending.add(p)
-        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.poll() != null) pendingCount.decrementAndGet()
+        // past the limit the oldest harvest file goes, never an answer of the user (its mark keeps it private, RS-143)
+        if (pendingCount.incrementAndGet() > MAX_PENDING && pending.firstOrNull { !it.user }?.let(pending::remove) == true) {
+            pendingCount.decrementAndGet()
+        }
     }
 
     private fun ensureLoaded() {
@@ -193,14 +213,14 @@ class Ed2kIndex(
         synchronized(this) {
             if (loaded) return
             // RS-137: SQLite first; then the journal, from where the base last stopped
-            store = if (inMemory) null else Ed2kStore.open(dbFile, capacityOf)?.also { st -> runCatching { IndexDisk.merge(st, file, ::parse) } }
+            store = if (inMemory) null else Ed2kStore.open(dbFile, capacityOf)?.also { st -> runCatching { IndexDisk.merge(st, file, IndexDisk::parse) } }
             if (store != null) {
                 loaded = true
                 return
             }
             if (file.isFile) runCatching {
                 file.forEachLine { l ->
-                    parse(l)?.let { e ->
+                    IndexDisk.parse(l)?.let { e ->
                         val old = entries[e.md4]?.first
                         if (old == null || old.seen <= e.seen) entries[e.md4] = e to Ed2kStore.normOf(e.name)
                         appended++
@@ -238,12 +258,6 @@ class Ed2kIndex(
         appended = keep.size
     }
 
-    private fun parse(l: String): Ed2kIndexEntry? {
-        val f = l.split('\t', limit = 6)
-        if (f.size < 6 || f[0].length != 32) return null
-        return Ed2kIndexEntry(f[0], f[5], f[1].toLongOrNull() ?: return null, f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 0, f[4].toLongOrNull() ?: 0)
-    }
-
     private companion object {
         const val MAX_PENDING = 20_000
         const val WORD_NAMES = 20_000
@@ -253,6 +267,13 @@ class Ed2kIndex(
 
 /** RS-137, RS-138: the steps of [Ed2kIndex] on disk. */
 private object IndexDisk {
+    /** One line of the text journal, null when it is not one. */
+    fun parse(l: String): Ed2kIndexEntry? {
+        val f = l.split('\t', limit = 6)
+        if (f.size < 6 || f[0].length != 32) return null
+        return Ed2kIndexEntry(f[0], f[5], f[1].toLongOrNull() ?: return null, f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 0, f[4].toLongOrNull() ?: 0)
+    }
+
     const val MD4_HEX = 32
     const val MAX_NAME = 300
     const val HEAD = 4096
@@ -279,7 +300,7 @@ private object IndexDisk {
         if (!file.isFile) return
         val len = file.length()
         val head = headOf(file)
-        val from = resumeAt(st.merged(), head, len)
+        val from = resumeAt(st.merged, head, len)
         if (from == len) return
         java.io.RandomAccessFile(file, "r").use { raf ->
             raf.seek(from)

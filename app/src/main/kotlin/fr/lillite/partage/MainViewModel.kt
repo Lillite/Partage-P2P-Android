@@ -11,6 +11,7 @@ import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.files.openToReplace
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.ui.saving
 import kotlinx.coroutines.Job
@@ -29,6 +30,9 @@ const val MAX_WORK_TITLES = 30
 
 /** RS-42: gap between two sources asked when the live feed opens (dozens of indexers behind one Prowlarr). */
 private const val SCREEN_STAGGER_MS = 1_000L
+
+/** RS-143: the gzip buffer of the eMule index export. */
+private const val EXPORT_BUFFER = 1 shl 16
 
 
 /** RS-35: the notes of a search result are asked of Kad again after this (eMule: one notes search per file and 29 min). */
@@ -2123,6 +2127,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) { _ -> engines.ed2kCatalog()?.removeOrigin(name) ?: 0 }
 
     @Volatile private var lastEd2kImport: fr.lillite.partage.core.index.Ed2kCatalog.Imported? = null
+
+    /** RS-143: the export needs the eMule index on disk (in memory or off, there is nothing to give). */
+    suspend fun ed2kIndexOnDisk(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching { engines.ed2k.localIndex.onDisk }.getOrDefault(false)
+    }
+
+    /**
+     * RS-143: the public part of the eMule index (the harvest's files, never those of the user's
+     * searches, nor one named with a word taken from them) written to [uri] as ed2k links, compressed when its name ends with .gz.
+     */
+    fun exportEd2kIndex(uri: android.net.Uri) = runIndexImport(
+        running = appText(R.string.index_emule_export_cours),
+        done = { appPlural(R.plurals.index_emule_exporte, it, it) },
+        failed = { appText(R.string.index_emule_export_impossible, it) },
+        inForeground = true,
+        reading = { appPlural(R.plurals.index_emule_export_ecrits, it, it) },
+    ) { progress ->
+        val gz = pickedName(uri).endsWith(".gz", ignoreCase = true)
+        try {
+            // "wt": a file chosen again is emptied first (plain "w" leaves the old end on some providers)
+            app.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
+                val packed = if (gz) java.util.zip.GZIPOutputStream(raw, EXPORT_BUFFER) else null
+                val w = (packed ?: raw).bufferedWriter(Charsets.UTF_8)
+                val personal = engines.ed2kHarvestNames()
+                engines.ed2k.localIndex.exportPublic(w, java.time.LocalDate.now().toString(), personal, progress).also {
+                    // closes the deflater (its native memory) and writes the end of the gzip
+                    w.close()
+                }
+            } ?: error(appText(R.string.index_emule_export_ouvrir))
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // never a cut file left behind as if it were whole
+            runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) }
+            throw e
+        }
+    }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
