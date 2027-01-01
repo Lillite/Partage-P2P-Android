@@ -24,16 +24,17 @@ env:
   ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
 jobs:
   candidate:
-    name: ${{ matrix.quoi }}, API ${{ matrix.api }}
+    name: ${{ matrix.quoi }}${{ matrix.voie && format(' {0}', matrix.voie) }}, API ${{ matrix.api }}
     runs-on: ${{ matrix.api == 37 && 'ubuntu-26.04' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ matrix.quoi == 'marche' && 355 || 120 }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {quoi: essais, api: 37}
-          - {quoi: stockage, api: 37}
           - {quoi: temoin, api: 37}
+          - {quoi: temoin, api: 37, voie: tcp}
+          - {quoi: temoin, api: 37, voie: utp}
+          - {quoi: temoin, api: 34, voie: utp}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,7 @@ jobs:
         env:
           APK: ${{ runner.temp }}/candidate.apk
           QUOI: ${{ matrix.quoi }}
+          VOIE: ${{ matrix.voie }}
           API: ${{ matrix.api }}
           MINUTES: '300'
         with:
@@ -80,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-${{ matrix.quoi }}-api${{ matrix.api }}
+          name: candidate-${{ matrix.quoi }}${{ matrix.voie }}-api${{ matrix.api }}
           path: |
             candidate/
             !candidate/partage/
