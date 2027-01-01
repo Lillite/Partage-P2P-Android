@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget « Recherche » (CF-72) : une barre qui ouvre la recherche de l'appli. -->
+<!-- Widget « Recherche » (CF-72) : une barre qui ouvre la recherche de l'appli.
+     android:tint est voulu : l'écran d'accueil dessine ce widget sans AppCompat, et ignorerait app:tint. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_racine"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -14,7 +16,8 @@
         android:layout_height="22dp"
         android:contentDescription="@null"
         android:src="@android:drawable/ic_menu_search"
-        android:tint="@color/widget_texte" />
+        android:tint="@color/widget_texte"
+        tools:ignore="UseAppTint" />
     <TextView
         android:layout_width="0dp"
         android:layout_height="wrap_content"

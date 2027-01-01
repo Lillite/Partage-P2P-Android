@@ -241,11 +241,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
-    private fun thermalOk(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return true
-        val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return true
-        return pm.currentThermalStatus < android.os.PowerManager.THERMAL_STATUS_MODERATE
-    }
+    private fun thermalOk(): Boolean = fr.lillite.partage.diag.thermalStatus(context) < android.os.PowerManager.THERMAL_STATUS_MODERATE
 
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
@@ -4191,9 +4187,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                     val delta = if (lastEd2kBytes in 0..bytes) bytes - lastEd2kBytes else 0L
                     lastEd2kBytes = bytes
                     if (link == Link.MOBILE && delta > 0) mobileUsage.add(delta)
-                    val pm = context.getSystemService(android.os.PowerManager::class.java)
                     val wasHot = hot
-                    hot = pm != null && pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+                    hot = fr.lillite.partage.diag.thermalStatus(context) >= android.os.PowerManager.THERMAL_STATUS_SEVERE
                     if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
                     kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
                     applyEd2kLink()

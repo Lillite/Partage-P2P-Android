@@ -2,3 +2,4 @@
 # Sturdier lists
 - Uploads, waiting queue, sources, feeds and messages: two identical lines now show normally
 - eMule: a download that ends no longer shows twice for a second
+- Android 9: eMule's regular checks run to the end again
