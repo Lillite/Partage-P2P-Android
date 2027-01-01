@@ -3917,32 +3917,38 @@ class TorrentEngine(
      */
     fun finishedFiles(): List<File> {
         val past = history.entries.value.associateBy { it.id.lowercase() }
-
-        fun ours(id: String) = wroteItsFiles(id, past[id.lowercase()])
         val seen = HashSet<String>()
-        val found = ArrayList<Pair<Set<String>, Long>>()
-        synchronized(sessionLock) {
-            if (!session.isRunning) return@synchronized
-            (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { h ->
-                val id = idOf(h)
-                seen += id.lowercase()
-                if (!ours(id) || isTemporary(h)) return@forEach
-                val st = h.status()
-                if (st.isFinished && st.allTimeDownload() > 0) found += wantedPathsOf(h) to meta[id].addedAt
-            }
-        }
-        // BitTorrent stopped, or the torrent still being restored: read from what is saved
-        resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().forEach { f ->
-            val id = f.name.removeSuffix(".resume")
-            if (id.lowercase() in seen || !ours(id) || (past[id.lowercase()]?.finishedAt ?: meta[id].completedAt) == 0L) return@forEach
-            savedTorrent(f)?.takeIf { it.downloaded > 0 }?.let { found += it.wanted to meta[id].addedAt }
-        }
         val out = LinkedHashSet<File>()
-        found.forEach { (paths, added) -> if (added > 0) paths.map(::File).filterTo(out) { it.isFile && it.lastModified() >= added - FILE_CLOCK_MS } }
+        (finishedInSession(past, seen) + finishedWhileStopped(past, seen)).forEach { (paths, added) ->
+            if (added > 0) paths.map(::File).filterTo(out) { it.isFile && it.lastModified() >= added - FILE_CLOCK_MS }
+        }
         // added again over what it had left: those files are older than its new line, and still ours
-        past.values.filter { wroteItsFiles(it.id, it) }.forEach { e -> e.left.map { File(it.path) to it.modified }.filter { (f, at) -> e.removedAt == 0L && f.isFile && f.lastModified() == at }.mapTo(out) { it.first } }
+        past.values.filter { it.removedAt == 0L && wroteItsFiles(it.id, it) }.flatMap { it.left }
+            .filter { File(it.path).isFile && File(it.path).lastModified() == it.modified }.mapTo(out) { File(it.path) }
         return out.toList()
     }
+
+    /** The wanted files of each finished torrent of the session, with the time it was added; [seen] gets the ids of all of them. */
+    private fun finishedInSession(past: Map<String, BtHistoryEntry>, seen: MutableSet<String>): List<Pair<Set<String>, Long>> = synchronized(sessionLock) {
+        if (!session.isRunning) return emptyList()
+        (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.mapNotNull { h ->
+            val id = idOf(h)
+            seen += id.lowercase()
+            if (!wroteItsFiles(id, past[id.lowercase()]) || isTemporary(h)) return@mapNotNull null
+            val st = h.status()
+            if (st.isFinished && st.allTimeDownload() > 0) wantedPathsOf(h) to meta[id].addedAt else null
+        }
+    }
+
+    /** The same for those not [seen]: BitTorrent stopped, or the torrent still being restored. Read from what is saved. */
+    private fun finishedWhileStopped(past: Map<String, BtHistoryEntry>, seen: Set<String>): List<Pair<Set<String>, Long>> =
+        resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().mapNotNull { f ->
+            val id = f.name.removeSuffix(".resume")
+            val entry = past[id.lowercase()]
+            if (id.lowercase() in seen || !wroteItsFiles(id, entry)) return@mapNotNull null
+            if ((entry?.finishedAt ?: meta[id].completedAt) == 0L) return@mapNotNull null
+            savedTorrent(f)?.takeIf { it.downloaded > 0 }?.let { it.wanted to meta[id].addedAt }
+        }
 
     /**
      * Whether the app downloads the files of [id]: its own line says it, or the history ([past]) for a torrent added
@@ -4237,9 +4243,7 @@ class TorrentEngine(
         val wipe = deleteFiles && own != null && !meta[id].inPlace && !sharedWhileStopped(own, ids) && !usedInSession(own)
         if (deleteFiles && !wipe) torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.inPlace.kept"))
         Journal.i(TAG, "Suppression de $id, hors session" + if (wipe) ", avec les fichiers" else "")
-        val since = meta[id].addedAt
-        val left = if (own == null || wipe || !wroteItsFiles(id, history[id]) || since <= 0) emptyList() else own.wanted.map { BtLeftFile(it, File(it).lastModified()) }
-            .filter { it.modified >= since - FILE_CLOCK_MS }.take(BtHistoryEntry.MAX_LEFT)
+        val left = if (own == null || wipe) emptyList() else leftBySaved(id, own)
         runCatching { history.recordRemoved(id, history.torrentFile(id) ?: exportTorrent(id), downloaded = own?.downloaded ?: -1, left = left) }
         synchronized(resumeLock) { resumeWriter.forget(ids) }
         if (wipe && own != null) StoppedRemoval.delete(own.folder, own.files.map(::File) + ids.map { File(own.folder, ".$it.parts") })
@@ -4247,6 +4251,13 @@ class TorrentEngine(
         forgetTorrent(id)
         _torrents.value = _torrents.value.filter { it.id != id }
         _transfers.value = _transfers.value.filter { it.id != id }
+    }
+
+    /** What [filesLeftBy] says, for a torrent in no session. */
+    private fun leftBySaved(id: String, own: SavedTorrent): List<BtLeftFile> {
+        val since = meta[id].addedAt
+        if (since <= 0 || !wroteItsFiles(id, history[id])) return emptyList()
+        return own.wanted.map { BtLeftFile(it, File(it).lastModified()) }.filter { it.modified >= since - FILE_CLOCK_MS }.take(BtHistoryEntry.MAX_LEFT)
     }
 
     /** What a resume file says of its torrent: its ids, its folder and where its files are, renames included (pad files left out). */

@@ -126,6 +126,39 @@ class OrganizeEngineTest {
         }
     }
 
+    /** One file to the trash, then back: the torrent waits without it, then goes on. */
+    private suspend fun oneFileToTheTrashThenBack(leecher: TorrentEngine, id: String, b: File, trash: File, listed: () -> Boolean) {
+        val waits = { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
+        val seeds = { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && listed() }
+        fun drop() {
+            leecher.releaseFile(b.absolutePath)
+            java.nio.file.Files.move(b.toPath(), trash.toPath())
+        }
+        fun undo() { java.nio.file.Files.move(trash.toPath(), b.toPath()) }
+        drop()
+        waitFor(20, { leecher.transfers.value.toString() }) { waits() }
+        assertFalse(listed())
+        undo()
+        leecher.takeBack(b.absolutePath)
+        waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+        // the user pauses it meanwhile: it stays paused
+        drop()
+        leecher.pause(id)
+        undo()
+        leecher.takeBack(b.absolutePath)
+        delay(3_000)
+        assertTrue(waits())
+        leecher.resume(id)
+        waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+        // back while BitTorrent is stopped
+        drop()
+        waitFor(20) { waits() }
+        leecher.stop()
+        undo()
+        leecher.start()
+        waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
+    }
+
     /** « Restes inutilisés »: a file the user already had is never noted as left by the torrent that completed the pack. */
     @Test fun aFileThatWasAlreadyThereIsNotLeftByTheTorrent() = runBlocking {
         val root = Files.createTempDirectory("bt3a").toFile()
@@ -152,38 +185,7 @@ class OrganizeEngineTest {
             // the history erased: still known as downloaded here
             leecher.history.clear()
             assertEquals("historique effacé", wrote, shown())
-            // one file to the trash, then back: the torrent waits without it, then goes on
-            val b = File(wrote.single())
-            val trash = File(root, "corbeille.bin")
-            val waits = { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
-            val seeds = { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && shown() == wrote }
-            fun drop() {
-                leecher.releaseFile(b.absolutePath)
-                java.nio.file.Files.move(b.toPath(), trash.toPath())
-            }
-            fun undo() { java.nio.file.Files.move(trash.toPath(), b.toPath()) }
-            drop()
-            waitFor(20, { leecher.transfers.value.toString() }) { waits() }
-            assertEquals(emptyList<String>(), shown())
-            undo()
-            leecher.takeBack(b.absolutePath)
-            waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
-            // the user pauses it meanwhile: it stays paused
-            drop()
-            leecher.pause(id)
-            undo()
-            leecher.takeBack(b.absolutePath)
-            delay(3_000)
-            assertTrue(waits())
-            leecher.resume(id)
-            waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
-            // back while BitTorrent is stopped
-            drop()
-            waitFor(20) { waits() }
-            leecher.stop()
-            undo()
-            leecher.start()
-            waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
+            oneFileToTheTrashThenBack(leecher, id, File(wrote.single()), File(root, "corbeille.bin")) { shown() == wrote }
             leecher.stop()
             waitFor(30) { !leecher.isRunning }
             assertEquals("arrêté", wrote, shown())

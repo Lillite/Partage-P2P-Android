@@ -64,27 +64,20 @@ object Library {
     internal fun list(own: File, busy: Set<String>, known: Map<NetworkId, List<File>>, extracted: List<File>, limit: Int = 50_000): List<Item> {
         val from = HashMap<String, NetworkId>()
         known.forEach { (net, files) -> files.forEach { from.putIfAbsent(it.absolutePath, net) } }
-        val ed2kDir = File(own, "eMule").absolutePath + File.separator
-        val btDir = File(own, "BitTorrent").absolutePath + File.separator
-        val out = LinkedHashMap<String, Item>()
-        fun add(f: File) {
-            val p = f.absolutePath
-            if (out.size >= limit || p in out || generateSequence(f.absoluteFile) { it.parentFile }.any { it.path in busy } || f.name.startsWith(".") || !f.isFile) return
-            val net = from[p] ?: if (p.startsWith(ed2kDir)) NetworkId.ED2K else if (p.startsWith(btDir)) NetworkId.BITTORRENT else null
-            out[p] = Item(f, f.length(), f.lastModified(), typeOf(f.name), net)
-        }
-        fun walk(d: File, depth: Int) {
-            for (f in d.listFiles() ?: return) {
-                if (out.size >= limit) return
-                if (f.name.startsWith(".") || f.absolutePath in busy) continue
-                if (f.isDirectory) { if (depth < 24) walk(f, depth + 1) } else add(f)
-            }
-        }
-        walk(own, 0)
-        known.values.forEach { files -> files.forEach(::add) }
-        extracted.forEach(::add)
-        return out.values.toList()
+        val folders = mapOf("eMule" to NetworkId.ED2K, "BitTorrent" to NetworkId.BITTORRENT).mapKeys { File(own, it.key).absolutePath + File.separator }
+        fun networkOf(path: String) = from[path] ?: folders.entries.firstOrNull { path.startsWith(it.key) }?.value
+        return (finishedIn(own, busy) + known.values.asSequence().flatten() + extracted)
+            .filter { isFinished(it, busy) }.distinctBy { it.absolutePath }.take(limit)
+            .map { Item(it, it.length(), it.lastModified(), typeOf(it.name), networkOf(it.absolutePath)) }.toList()
     }
+
+    /** The files below [d], without going into hidden folders nor those still downloading. */
+    private fun finishedIn(d: File, busy: Set<String>, depth: Int = 0): Sequence<File> = d.listFiles().orEmpty().asSequence()
+        .filterNot { it.name.startsWith(".") || it.absolutePath in busy }
+        .flatMap { if (!it.isDirectory) sequenceOf(it) else if (depth < 24) finishedIn(it, busy, depth + 1) else emptySequence() }
+
+    private fun isFinished(f: File, busy: Set<String>): Boolean =
+        !f.name.startsWith(".") && f.isFile && generateSequence(f.absoluteFile) { it.parentFile }.none { it.path in busy }
 
     /**
      * What to move to the trash for [files]: a folder below one of [roots] is taken whole, to come back in one go,
@@ -165,7 +158,7 @@ object Library {
             .sortedByDescending { it.bytes }.take(30)
         val used = e.torrent.pathsInUse()
         return Space(
-            parts, folders, leftovers(e, used, busy, e.files.extractedFolders()), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace,
+            parts, folders, leftovers(e, used, busy, e.files.extractedFolders), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace,
             torrentsKnown = used != null,
         )
     }

@@ -267,12 +267,12 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     }
 
     /** Folders made by an extraction: never taken for leftovers of a removed torrent. */
-    fun extractedFolders(): Set<String> = done.getStringSet("extraits", emptySet()).orEmpty()
+    val extractedFolders: Set<String> get() = done.getStringSet("extraits", emptySet()).orEmpty()
 
     /** The traces are erased: what is gone is not noted any more. */
     fun forgetGone() {
         extracted.forgetGone()
-        synchronized(done) { done.edit { putStringSet("extraits", extractedFolders().filterTo(HashSet()) { File(it).isDirectory }) } }
+        synchronized(done) { done.edit { putStringSet("extraits", extractedFolders.filterTo(HashSet()) { File(it).isDirectory }) } }
     }
 
     /** What the app unpacked, for « Mes fichiers ». */

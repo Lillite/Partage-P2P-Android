@@ -2584,7 +2584,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         // one file of a torrent: the torrent lets go of it first, else it stops on an error for all its files
         if (whole == null && f.isFile) runCatching { engines.torrent.releaseFile(f.absolutePath) }
-        engines.files.trash.put(f).also { if (it == null) runCatching { engines.torrent.takeBack(f.absolutePath) } }.also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
+        val item = engines.files.trash.put(f)
+        if (item == null) {
+            runCatching { engines.torrent.takeBack(f.absolutePath) }
+            _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name)
+        } else {
+            runCatching { engines.ed2k.shared.rescan() }
+        }
+        item
     }
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
