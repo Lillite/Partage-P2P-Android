@@ -1,0 +1,5 @@
+## 2027-01-01
+# Moving a torrent never overwrites
+- Moving or renaming a torrent no longer replaces a file of the same name: nothing moves and the app says why
+- The same at the end of a download, by category and from a remote control
+- A move cut short (storage full, app stopped) can be started again

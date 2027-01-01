@@ -29,4 +29,8 @@
     <string name="panne_dossier_aide">Les nouveaux téléchargements vont dans le dossier de l\'appli en attendant. Vérifie la carte mémoire et l\'autorisation d\'accès aux fichiers, ou choisis un autre dossier.</string>
     <string name="panne_dossier_canal">Dossiers de téléchargement</string>
     <string name="panne_flux_vider">Le Flux est abîmé : il sera effacé au prochain démarrage de l\'appli.</string>
+    <string name="deplacement_refuse">Torrent non déplacé</string>
+    <string name="deplacement_refuse_texte">« %1$s » reste à sa place : des fichiers du même nom existent déjà dans %2$s. Rien n\'a été remplacé.</string>
+    <string name="deplacement_refuse_journal">Déplacement refusé, au moins en partie. Rien n\'a été remplacé. La raison est dans le journal du torrent.</string>
+    <string name="renommage_refuse_journal">Fichier non renommé. Rien n\'a été remplacé. La raison est dans le journal du torrent.</string>
 </resources>
