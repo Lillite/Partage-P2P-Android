@@ -513,6 +513,22 @@ class PannesEmuleTest {
         assertArrayEquals(byteArrayOf(1, 2), MovedDownloads.attach(byteArrayOf(1, 2), emptyMap()) { it })
     }
 
+    /** PN-26: a finished download that came with its file knows where it is on the new phone. */
+    @Test fun aFinishedDownloadKnowsItsNewPlace() {
+        val there = File(root, "ancien/é film.mkv")
+        val here = File(root, "ici/é film (1).mkv")
+        val store = DownloadStore(data)
+        store.save(DownloadMeta("a".repeat(32), "é film.mkv", finishedAt = 5, size = 3, path = there.path))
+        val f = File(data, "downloads/${"a".repeat(32)}.properties")
+        assertTrue(MovedDownloads.isMemory("downloads/" + f.name))
+        val before = f.readBytes()
+        assertArrayEquals("its file did not come", before, MovedDownloads.attachFinished(before, emptyMap()))
+        f.writeBytes(MovedDownloads.attachFinished(before, mapOf(there.path to here)))
+        val now = store.load("a".repeat(32))!!
+        assertEquals(here.path, now.path)
+        assertEquals("é film.mkv" to 5L, now.name to now.finishedAt)
+    }
+
     /** PN-16: an old backup put back over a download finished since would download it all again. */
     @Test fun anOldBackupDoesNotTakeBackADownloadFinishedSince() {
         val bytes = content((2 * PART).toInt())

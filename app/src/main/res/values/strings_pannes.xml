@@ -4,7 +4,7 @@
     <string name="panne_pas_de_place_texte">« %1$s » fait %2$s et il reste %3$s. Le téléchargement commence, puis attendra que de la place se libère.</string>
     <string name="sauvegarde_mdp_perdu">Le mot de passe tapé a été perdu pendant le choix du fichier. Tape-le de nouveau, puis recommence.</string>
     <string name="passage_preparation">Préparation de la sauvegarde…</string>
-    <string name="panne_passage_expire">Code fermé : 15 minutes sans signe de l\'autre appareil. Montre un nouveau code pour recommencer.</string>
+    <string name="panne_passage_expire">Code fermé : 15 minutes sans signe de l\'autre appareil. Montre un nouveau code : le passage reprend où il s\'est arrêté.</string>
     <string name="panne_passage_place">Pas assez de place sur ce téléphone : il arrive %1$s et il manque %2$s. Libère de la place, puis relis le code.</string>
     <string name="panne_sauvegarde_canal">Sauvegarde</string>
     <string name="panne_sauvegarde_auto">La sauvegarde automatique échoue</string>
@@ -29,4 +29,11 @@
     <string name="panne_dossier_aide">Les nouveaux téléchargements vont dans le dossier de l\'appli en attendant. Vérifie la carte mémoire et l\'autorisation d\'accès aux fichiers, ou choisis un autre dossier.</string>
     <string name="panne_dossier_canal">Dossiers de téléchargement</string>
     <string name="panne_flux_vider">Le Flux est abîmé : il sera effacé au prochain démarrage de l\'appli.</string>
+    <string name="reprise_titre">Changement de téléphone à terminer</string>
+    <string name="reprise_attend">Le passage s\'est coupé. Ce téléphone a déjà reçu %1$s, gardés 7 jours. Montre un nouveau code sur l\'ancien téléphone et lis-le ici : le passage reprend où il s\'est arrêté.</string>
+    <string name="reprise_effacer">Effacer ce qui a été reçu</string>
+    <string name="reprise_explication">Si le Wi-Fi se coupe, le passage attend et reprend tout seul, même au milieu d\'un fichier. Si l\'attente est trop longue, montre un nouveau code : ce qui est passé n\'est pas renvoyé.</string>
+    <string name="reprise_termines">Avec les fichiers terminés encore partagés (%1$s), pour continuer leur partage</string>
+    <string name="reprise_coupure">Coupure : le passage reprend dès que l\'autre téléphone répond. Si son code a changé, lis-le de nouveau.</string>
+    <string name="reprise_arreter">Arrêter et garder ce qui est reçu</string>
 </resources>

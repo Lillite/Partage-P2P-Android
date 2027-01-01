@@ -24,14 +24,23 @@ object MovedTorrents {
 
     private val PARTS = Regex("""\.[0-9a-f]{40}\.parts""")
 
-    /** One file of [torrent], in progress: [path] from the folder of its torrent (its name only when it was put elsewhere). */
+    /** One file of [torrent]: [path] from the folder of its torrent (its name only when it was put elsewhere). */
     class Unfinished(val torrent: String, val file: File, val path: String)
 
     /** The files on this phone of the torrents whose resume data are in [dir] and that miss something. */
-    internal fun unfinished(dir: File): List<Unfinished> = dir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().sorted().flatMap { f ->
-        val atp = runCatching { read(f.readBytes()) }.getOrNull() ?: return@flatMap emptyList()
-        try {
-            if (complete(atp)) return@flatMap emptyList()
+    internal fun unfinished(dir: File): List<Unfinished> = files(dir) { !complete(it) }
+
+    /** PN-26: the files on this phone of the complete torrents that [shared] accepts (by the name of their resume data). */
+    internal fun finished(dir: File, shared: (String) -> Boolean): List<Unfinished> =
+        files(dir, { shared(it.name.removeSuffix(".resume")) }) { complete(it) }
+
+    private fun files(dir: File, state: (File) -> Boolean = { true }, which: (add_torrent_params) -> Boolean): List<Unfinished> =
+        dir.listFiles { f -> f.name.endsWith(".resume") && state(f) }.orEmpty().sorted().flatMap { filesOf(it, which) }
+
+    private fun filesOf(f: File, which: (add_torrent_params) -> Boolean): List<Unfinished> {
+        val atp = runCatching { read(f.readBytes()) }.getOrNull() ?: return emptyList()
+        return try {
+            if (!which(atp)) return emptyList()
             val save = atp.save_path.orEmpty()
             val id = atp.info_hashes.get_best().to_hex()
             (paths(atp) + ".$id.parts").map { p -> Unfinished(id, at(save, p), File(p).let { if (it.isAbsolute) it.name else p }) }.filter { it.file.isFile }

@@ -52,6 +52,12 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
 
     @Synchronized operator fun get(name: String): Part? = parts[name]
 
+    /** Bytes of [item] that are here; the others are still to come. */
+    fun here(item: Handover.Item): Long = get(item.name)?.file?.length()?.coerceAtMost(item.size) ?: 0
+
+    /** Nothing of [item] has to come again. */
+    fun complete(item: Handover.Item): Boolean = get(item.name)?.let { it.whole && it.size == item.size && it.stamp == item.stamp } ?: false
+
     /** The next name free in the waiting folders. */
     @Synchronized fun next(): String = ((parts.values.mapNotNull { it.file.name.toIntOrNull() }.maxOrNull() ?: -1) + 1).toString()
 

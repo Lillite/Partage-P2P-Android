@@ -530,6 +530,29 @@ class PannesBitTorrentTest {
         assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { f, _ -> f }.contentEquals(byteArrayOf(1, 2)))
     }
 
+    /** PN-26: the files of a complete torrent sent too, the sharing goes on at once on the new phone. */
+    @Test fun aCompleteTorrentIsSharedAgainFromTheNewPhone() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue(waitFor { row(id)?.wantedDone == 900_000L })
+        engine!!.stop()
+        val sent = engine!!.savedFinishedFiles()
+        assertEquals(setOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), sent.map { it.path }.toSet())
+        val state = resumeOf(id).readBytes()
+        engine!!.close()
+        val here = File(root, "ici").apply { mkdirs() }
+        val placed = sent.associate { u -> u.file.path to u.file.copyTo(File(here, u.path)) }
+        File(dl, "pack").deleteTree()
+        data.deleteTree()
+        resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { f, _ -> f })
+        start(here)
+        assertTrue("shared", waitFor { row(id)?.let { it.wantedDone == 900_000L && it.state == TransferState.SEEDING } ?: false })
+        // stopped by the user: no longer shared, not sent
+        engine!!.pause(id)
+        assertTrue(waitFor { engine!!.savedFinishedFiles().isEmpty() })
+    }
+
     /** PN-2: neither « a.bin » nor « a (1).bin » of the torrent begun, « a.bin » here: each still has its own name. */
     @Test fun twoFilesOfATorrentNeverGetTheSameName() {
         val dir = File(root, "ailleurs/pack").apply { mkdirs() }

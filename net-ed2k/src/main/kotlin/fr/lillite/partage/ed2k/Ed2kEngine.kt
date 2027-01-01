@@ -4052,6 +4052,10 @@ class Ed2kEngine(
         .mapNotNull { id -> runCatching { File(savedParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }.getOrNull() }
         .filterTo(LinkedHashSet()) { it.isFile }
 
+    /** PN-26: files of the finished downloads that are still where eMule put them, and shared there. */
+    fun savedFinishedFiles(): Set<File> = store.all().filter { it.finishedAt > 0 }.mapNotNull { it.path?.let(::File) }
+        .filterTo(LinkedHashSet()) { it.isFile && inOurFolders(it) }
+
     private fun inOurFolders(f: File) = downloadFolders().any { f.canonicalPath.startsWith(it.canonicalPath + File.separator) }
 
     /** The state in [f]; a file full of zeros (power cut) reads too, but is not that of [id]. */

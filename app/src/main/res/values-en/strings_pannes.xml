@@ -29,4 +29,11 @@
     <string name="panne_dossier_aide">New downloads go to the app\'s own folder meanwhile. Check the memory card and the permission to access files, or choose another folder.</string>
     <string name="panne_dossier_canal">Download folders</string>
     <string name="panne_flux_vider">The Feed is damaged: it will be cleared the next time the app starts.</string>
+    <string name="reprise_titre">Phone change to finish</string>
+    <string name="reprise_attend">The passage was cut. This phone already received %1$s, kept for 7 days. Show a new code on the old phone and read it here: the passage goes on where it stopped.</string>
+    <string name="reprise_effacer">Delete what was received</string>
+    <string name="reprise_explication">If the Wi-Fi is cut, the passage waits and goes on by itself, even in the middle of a file. If the wait is too long, show a new code: what has passed is not sent again.</string>
+    <string name="reprise_termines">With the finished files still shared (%1$s), to go on sharing them</string>
+    <string name="reprise_coupure">Cut: the passage goes on as soon as the other phone answers. If its code changed, read it again.</string>
+    <string name="reprise_arreter">Stop and keep what was received</string>
 </resources>

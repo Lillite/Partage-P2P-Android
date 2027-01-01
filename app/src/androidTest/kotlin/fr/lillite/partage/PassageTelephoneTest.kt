@@ -37,7 +37,7 @@ class PassageTelephoneTest {
     /** PN-5: the code closed before the end, the old phone's downloads go on. */
     @Test fun theOldPhoneStartsItsNetworksAgain() {
         if (!app.engines.started) app.engines.start()
-        val link = Handovers.offer(app, app.engines, app.prefs, "move", withTransfers = true, at = home)!!
+        val link = Handovers.offer(app, app.engines, app.prefs, "move", Handovers.Files.UNFINISHED, home)!!
         assertFalse(app.engines.started)
         assertTrue(Handovers.offering)
         // the app comes back to the screen meanwhile: the files being sent still do not change
@@ -51,7 +51,7 @@ class PassageTelephoneTest {
 
     /** The code outlives its page; it is shown once the backup is ready, and goes with the offer. */
     @Test fun theCodeGoesWithTheOffer() {
-        val link = Handovers.offer(app, app.engines, app.prefs, "move", withTransfers = false, at = home)
+        val link = Handovers.offer(app, app.engines, app.prefs, "move", Handovers.Files.NONE, home)
         assertEquals(link, Handovers.code.value)
         val asked = System.nanoTime()
         Handover.Client(Handover.Offer.parse(link!!)!!).list()
@@ -62,7 +62,7 @@ class PassageTelephoneTest {
 
     /** What came back unreadable is said on both devices. */
     @Test fun aFailedSyncIsSaidOnBothSides() {
-        val link = Handovers.offer(app, app.engines, app.prefs, "sync", withTransfers = false, at = home)!!
+        val link = Handovers.offer(app, app.engines, app.prefs, "sync", Handovers.Files.NONE, home)!!
         assertTrue(runCatching { Handover.Client(Handover.Offer.parse(link)!!).send("fusion", "abîmé".toByteArray()) }.isFailure)
         assertTrue(waitFor { Handovers.progress.value?.error != null })
         assertTrue(Handovers.offering)

@@ -6237,6 +6237,9 @@ class TorrentEngine(
     /** Files of the torrents in progress, from their resume data: the engine is stopped (moving to another phone). */
     fun savedUnfinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.unfinished(resumeDir)
 
+    /** PN-26: files of the complete torrents still shared (not stopped by the user), from their resume data. */
+    fun savedFinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.finished(resumeDir) { !meta[it].paused }
+
     /** What [meta] knows of a stop goes before the resume data: a kill, or a full storage, may have kept the last of it from being written. */
     private fun runAsBefore(id: String, atp: add_torrent_params) {
         val m = meta[id]
