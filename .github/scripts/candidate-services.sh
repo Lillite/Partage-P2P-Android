@@ -48,6 +48,15 @@ ecoutes() { # ports ouverts par l'appli : TCP en écoute, et UDP
 service() { adb shell dumpsys activity services "$pkg" < /dev/null | grep -q 'ServiceRecord.*TransferService'; }
 memoire() { adb shell dumpsys meminfo "$(processus)" < /dev/null | tr -d '\r' | awk '/TOTAL PSS:/{print $3; exit} /^ *TOTAL:/{print $2; exit}'; }
 
+detail() { # mémoire Java et native, en Ko, le ramasse-miettes passé (SIGUSR1)
+  adb shell "kill -10 $(processus)" < /dev/null; sleep 5
+  adb shell dumpsys meminfo "$(processus)" < /dev/null | tr -d '\r' | awk '/Java Heap:/{j=$3} /Native Heap:/{n=$3} /TOTAL PSS:/{t=$3} /^ *TOTAL:/{if(!t)t=$2} END{print "Java " j+0 ", natif " n+0 ", total " t+0}'
+}
+tas() { # nom : les objets Java gardés, pour savoir ce qu'un arrêt laisse derrière lui
+  adb shell "am dumpheap $(processus) /data/local/tmp/$1.hprof" < /dev/null; sleep 20
+  adb pull "/data/local/tmp/$1.hprof" "$sortie/$1.hprof" < /dev/null >/dev/null; adb shell rm -f "/data/local/tmp/$1.hprof" < /dev/null
+}
+
 telecommande() { # VE-18
   connecter 90 || { echec "Télécommande : connexion impossible"; api auth/login --data-urlencode "password=$passe" -i | head -5; return 1; }
   echo "ok : connexion à la télécommande, $(api app/version)"
@@ -76,10 +85,11 @@ vingt_arrets() { # VE-17 : tout arrêter, tout relancer, 20 fois
     connecter 90 || { echec "Relance $i : la télécommande ne répond plus"; return 1; }
     attendre_etat service-b.bin '^(downloading|forcedDL|stalledDL|checking|queuedDL)' 60 || { echec "Relance $i : transfert absent ou arrêté ($(etat service-b.bin))"; return 1; }
     sleep 10
-    [ "$i" = 3 ] && avant=$(memoire)
-    echo "relance $i : $(ecoutes) ports, $(memoire) Ko, $(etat service-b.bin)"
+    echo "relance $i : $(ecoutes) ports, $(detail), $(etat service-b.bin)"
+    [ "$i" = 3 ] && { avant=$(memoire); [ "$VOIE" = arrets ] && tas apres-3; }
   done
-  sleep 30; apres=$(memoire)
+  sleep 30; detail; apres=$(memoire)
+  [ "$VOIE" = arrets ] && tas apres-20
   echo "Mémoire : $avant Ko après 3 relances, $apres Ko après 20"
   [ "$apres" -gt $((avant * 13 / 10 + 20000)) ] && echec "La mémoire ne revient pas après 20 arrêts"
   [ "$(processus)" = "$debut" ] || echec "L'appli s'est arrêtée pendant les 20 relances"
@@ -167,19 +177,21 @@ limite_memoire() { # VE-31 : Android 17 tient l'appli sous une limite plus basse
   local pid; pid=$(processus)
   adb shell am memory-limiter status < /dev/null 2>&1 | head -20
   echo "Mémoire avant la limite : $(memoire) Ko"
-  adb shell am memory-limiter manual "$pid" 512 < /dev/null 2>&1 | head -3
+  adb shell am memory-limiter manual "$pid" 512MB < /dev/null 2>&1 | head -3
   adb shell "cat /proc/$pid/cgroup; cat /sys/fs/cgroup\$(cut -d: -f3 /proc/$pid/cgroup | tail -1)/memory.max /sys/fs/cgroup\$(cut -d: -f3 /proc/$pid/cgroup | tail -1)/memory.high" < /dev/null 2>&1 | tail -4
   for t in "Plus tard" Torrents eMule Flux Accueil Torrents eMule Flux Accueil; do toucher "$t" 1; sleep 5; done
   sleep 120
   echo "Mémoire sous la limite : $(memoire) Ko"
+  adb logcat -d | grep "onLimitExceeded.*$pkg" | tail -3
   [ "$(processus)" = "$pid" ] || { echec "Android a arrêté l'appli sous une limite de 512 Mo"; adb shell dumpsys activity exit-info "$pkg" < /dev/null | head -25; }
   vivante "limite de mémoire de 512 Mo"
 }
 
-services() { # « sauvegarde » : sans les arrêts répétés ni les redémarrages
+services() { # « sauvegarde » : sans arrêts ni redémarrages ; « arrets » : les 20 arrêts seuls, objets gardés relevés
   partager service-a.bin:40:3000 service-b.bin:400:250 || return
   preparer || return
   telecommande || return
+  [ "$VOIE" = arrets ] && { vingt_arrets; return; }
   [ "$VOIE" = sauvegarde ] || { vingt_arrets; telephone_redemarre; }
   sauvegarde_restauree
   limite_memoire
