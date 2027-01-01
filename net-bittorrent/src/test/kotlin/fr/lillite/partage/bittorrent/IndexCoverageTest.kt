@@ -167,7 +167,7 @@ class IndexCoverageTest {
 
     /**
      * RS-94, RS-95: a gzipped zip holding magnet links and a JSON export is read in one go; a private
-     * torrent stays out and is counted; a zstd archive is refused with its own reason.
+     * torrent stays out and is counted; a 7z archive is refused with its own reason.
      */
     @Test fun rs94rs95ArchivesOfEveryFormatAreImported() {
         val e = engine()
@@ -189,8 +189,8 @@ class IndexCoverageTest {
         assertEquals("Lien un", e.dhtIndex.get(h(40))!!.name)
         assertNull("torrent privé jamais dans l'index public", e.dhtIndex.get(h(43)))
         assertEquals(1, e.lastImport!!.privates)
-        val zstd = byteArrayOf(0x28, 0xb5.toByte(), 0x2f, 0xfd.toByte(), 0, 0, 0, 0)
-        val refused = runCatching { e.importDataSet(zstd.inputStream(), File(root, "z.db")) }.exceptionOrNull()
+        val sevenZ = byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xbc.toByte(), 0xaf.toByte(), 0x27, 0x1c, 0, 4)
+        val refused = runCatching { e.importDataSet(sevenZ.inputStream(), File(root, "z.db")) }.exceptionOrNull()
         assertTrue(refused is fr.lillite.partage.core.index.DataSetArchive.Unsupported)
     }
 

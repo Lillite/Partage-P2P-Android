@@ -1,0 +1,3 @@
+## 2026-12-31
+# Listes de torrents importées : fichiers zstd
+- Les listes compressées en zstd, même une archive tar compressée en zstd, s'importent maintenant directement, sans les décompresser d'abord

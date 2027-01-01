@@ -14,8 +14,8 @@ import java.io.InputStream
  * RS-95: a list of torrents may come compressed or packed, several times over (a .tar.gz of CSV
  * files, a zip of .torrent files, a .csv.bz2). Each layer is told by its magic bytes and opened as
  * a stream: nothing is unpacked on the disk, and each file inside is handed over in turn.
- * Zstandard and 7z are recognised and refused with a clear reason (a zstd decoder is still
- * to be chosen; 7z needs random access to the whole file).
+ * RS-98: Zstandard is read by zstd-jni (native libzstd), when the app brings it; without it,
+ * a zstd file is refused with its reason. 7z is refused too: it needs random access to the whole file.
  */
 object DataSetArchive {
     enum class Layer { GZIP, BZIP2, XZ, ZSTD, SEVEN_Z, ZIP, TAR }
@@ -56,12 +56,14 @@ object DataSetArchive {
         val layer = layerOf(peek(input, HEAD_BYTES))
         val refused = refusal(layer, depth)
         // A plain file alone is refused at once; inside an archive, the files after it still come.
+        // RS-98: a zstd decoder holds native memory (up to its 128 MB window): freed as soon as its files are read.
         when {
             refused != null && depth == 0 -> throw refused
             refused != null -> yield(Entry(path, empty(), refused))
             layer == null -> yield(Entry(path, input))
             layer == Layer.ZIP -> walkZip(ZipArchiveInputStream(input), path, depth)
             layer == Layer.TAR -> walkTar(TarArchiveInputStream(input), path, depth)
+            layer == Layer.ZSTD -> ZstdDecoder.open(Shield(input)).use { walk(buffered(it), path, depth + 1) }
             else -> walk(buffered(unpack(layer, input)), path, depth + 1)
         }
     }
@@ -70,7 +72,8 @@ object DataSetArchive {
     private fun refusal(layer: Layer?, depth: Int): Unsupported? = when {
         layer == null -> null
         depth >= MAX_DEPTH -> Unsupported(layer, "Plus de $MAX_DEPTH couches de compression : fichier refusé")
-        layer == Layer.ZSTD || layer == Layer.SEVEN_Z -> Unsupported(layer, reason(layer))
+        layer == Layer.ZSTD && !ZstdDecoder.available -> Unsupported(layer, reason(layer))
+        layer == Layer.SEVEN_Z -> Unsupported(layer, reason(layer))
         else -> null
     }
 
@@ -101,7 +104,7 @@ object DataSetArchive {
     }
 
     private fun reason(layer: Layer) = when (layer) {
-        Layer.ZSTD -> "Fichier compressé en zstd : son décodeur n'est pas encore dans l'appli. Décompressez-le d'abord."
+        Layer.ZSTD -> "Fichier compressé en zstd : le décodeur n'a pas pu se charger sur cet appareil. Décompressez-le d'abord."
         Layer.SEVEN_Z -> "Archive 7z : elle ne se lit pas au fil de l'eau. Extrayez-la d'abord."
         else -> "Format d'archive non lu : $layer"
     }
