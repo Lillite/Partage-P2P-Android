@@ -80,20 +80,27 @@ jobs:
       # libasan d'abord, puis libstdc++ (sinon la première exception C++ de libtorrent arrête la
       # JVM dans real___cxa_throw), puis libjsig (ajouté par net-bittorrent/build.gradle.kts).
       # handle_segv=0, handle_sigbus=0 : la JVM et libtorrent (fichiers en mémoire) gèrent ces
-      # signaux eux-mêmes. detect_leaks=0 : la JVM ne libère pas tout à la sortie. log_path : Gradle
-      # peut perdre la sortie d'une JVM arrêtée, les rapports restent dans des fichiers.
+      # signaux eux-mêmes. handle_abort=1 : un contrôle de bornes de libstdc++ raté (abort) a sa pile
+      # dans le rapport. detect_leaks=0 : la JVM ne libère pas tout à la sortie. log_path : Gradle
+      # peut perdre la sortie d'une JVM arrêtée, les rapports restent dans des fichiers, nommés par
+      # programme (log_exe_name : un outil lancé par un test, qui hérite du préchargement, se voit).
       - name: Tests de net-bittorrent sous AddressSanitizer
         env:
-          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=0:allow_user_segv_handler=1:detect_stack_use_after_return=0:malloc_context_size=30:log_path=${{ runner.temp }}/asan/asan
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=1:allow_user_segv_handler=1:malloc_context_size=30:log_exe_name=1:log_path=${{ runner.temp }}/asan/asan
           TESTS: ${{ inputs.tests }}
         run: |
           mkdir -p "$RUNNER_TEMP/asan"
           PARTAGE_ASAN_PRELOAD="$(readlink -f "$(gcc -print-file-name=libasan.so)"):$(readlink -f "$(g++ -print-file-name=libstdc++.so.6)")"
+          for f in ${PARTAGE_ASAN_PRELOAD//:/ }; do
+            test -f "$f" || { echo "::error::Bibliothèque à précharger absente : $f"; exit 1; }
+          done
           export PARTAGE_ASAN_PRELOAD
           echo "LD_PRELOAD des tests : $PARTAGE_ASAN_PRELOAD:…/libjsig.so"
           filtres=()
-          for t in $TESTS; do filtres+=(--tests "$t"); done
-          .github/scripts/veille-tests.sh 150 ./gradlew :net-bittorrent:testDebugUnitTest "${filtres[@]}" --continue
+          read -ra liste <<< "$TESTS"
+          for t in "${liste[@]}"; do filtres+=(--tests "$t"); done
+          # --no-build-cache : un résultat de test sous le détecteur ne remplace jamais un résultat normal.
+          .github/scripts/veille-tests.sh 150 ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest "${filtres[@]}" --continue
       - name: Rapports d'AddressSanitizer
         if: always()
         run: .github/scripts/asan-rapports.sh "$RUNNER_TEMP/asan"

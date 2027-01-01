@@ -59,7 +59,8 @@ android.testOptions.unitTests.all {
     // Robot AddressSanitizer (asan.yml) : PARTAGE_ASAN_PRELOAD (libasan puis libstdc++) passe avant
     // libjsig, sinon le détecteur n'est pas le premier chargé ; ASAN_OPTIONS vient de l'environnement.
     val asanPreload = System.getenv("PARTAGE_ASAN_PRELOAD")?.takeIf { p -> p.isNotBlank() }
-    if (jsig.isFile) it.environment("LD_PRELOAD", listOfNotNull(asanPreload, jsig.absolutePath).joinToString(":"))
+    listOfNotNull(asanPreload, jsig.takeIf { f -> f.isFile }?.absolutePath)
+        .takeIf { l -> l.isNotEmpty() }?.let { l -> it.environment("LD_PRELOAD", l.joinToString(":")) }
     // Speed benches (VT-M1): never taken as « up to date », a speed not measured says nothing
     if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") it.outputs.upToDateWhen { false }
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }

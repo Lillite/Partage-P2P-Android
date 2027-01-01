@@ -49,17 +49,82 @@ class CompilationInstrumentee(unittest.TestCase):
         self.assertIn("__asan_", SCRIPT)
 
 
+def lancer_b2(sanitizer):
+    """Le bloc du script qui prépare et lance b2, avec un faux b2 qui écrit ses arguments."""
+    debut = SCRIPT.index("bin=$WORK/bin/$target\n")
+    fin = SCRIPT.index('"cflags=$PREFIX_MAP" "linkflags=$lto_link"\n') + len('"cflags=$PREFIX_MAP" "linkflags=$lto_link"\n')
+    with tempfile.TemporaryDirectory() as d:
+        faux = pathlib.Path(d, "boost")
+        faux.mkdir()
+        (faux / "b2").write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$SORTIE"\n')
+        (faux / "b2").chmod(0o755)
+        lt = pathlib.Path(d, "lt")
+        lt.mkdir()
+        subprocess.run(["bash", "-euo", "pipefail", "-c", SCRIPT[debut:fin]], check=True, env={
+            "PATH": "/usr/bin:/bin", "repo": str(RACINE), "WORK": d, "target": "linux-x86_64",
+            "jam": "linux-x86_64-config.jam", "toolset": "gcc-x86_64", "JOBS": "4", "PREFIX_MAP": "-ffile-prefix-map=X=/p",
+            "SANITIZER": sanitizer, "BOOST_ROOT": str(faux), "LIBTORRENT_ROOT": str(lt), "SORTIE": str(pathlib.Path(d, "args"))})
+        return pathlib.Path(d, "args").read_text().splitlines(), d
+
+
+class ArgumentsDeB2(unittest.TestCase):
+    def test_compilation_normale(self):
+        args, _ = lancer_b2("")
+        self.assertEqual(args, ["-j4", "--user-config=config/linux-x86_64-config.jam", "lto=on", "variant=release",
+                                "toolset=gcc-x86_64", "target-os=linux", "location=" + _ + "/bin/linux-x86_64",
+                                "iostream=on", "cxxflags=-ffunction-sections -fdata-sections -ffile-prefix-map=X=/p",
+                                "cflags=-ffile-prefix-map=X=/p", "linkflags=-Wl,--gc-sections -Wl,--exclude-libs,ALL"])
+
+    def test_compilation_instrumentee(self):
+        args, d = lancer_b2("address")
+        self.assertNotIn("lto=on", args)
+        self.assertIn("--user-config=" + d + "/address-linux-x86_64-config.jam", args)
+        self.assertIn("address-sanitizer=on", args)
+        self.assertIn("debug-symbols=on", args)
+        self.assertIn("location=" + d + "/bin-address/linux-x86_64", args)
+        drapeaux = "-ffile-prefix-map=X=/p -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS"
+        self.assertIn("cxxflags=-ffunction-sections -fdata-sections " + drapeaux, args)
+
+
+class ControleDInstrumentation(unittest.TestCase):
+    def lancer(self, symbole):
+        debut = SCRIPT.index('if [ -n "$SANITIZER" ]; then\n  cp "$so"')
+        fin = SCRIPT.index("  exit 0\nfi\n", debut) + len("  exit 0\nfi\n")
+        with tempfile.TemporaryDirectory() as d:
+            so = pathlib.Path(d, "lib.so")
+            so.write_text("x")
+            nm = pathlib.Path(d, "nm")
+            # Beaucoup de symboles après celui qui compte : grep -q s'arrête tôt, nm écrit encore.
+            nm.write_text(f'#!/bin/bash\necho "U {symbole}"\nseq 1 300000 | sed "s/^/U __cxa_x/"\n')
+            nm.chmod(0o755)
+            out = pathlib.Path(d, "out")
+            out.mkdir()
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", SCRIPT[debut:fin]], capture_output=True, text=True,
+                                  env={"PATH": "/usr/bin:/bin", "SANITIZER": "address", "so": str(so), "OUT": str(out),
+                                       "NM": str(nm)})
+
+    def test_instrumentee_acceptee_meme_avec_beaucoup_de_symboles(self):
+        self.assertEqual(self.lancer("__asan_init").returncode, 0)
+
+    def test_non_instrumentee_refusee(self):
+        r = self.lancer("malloc")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("n'est pas instrumentée", r.stderr)
+
+
 class Prechargement(unittest.TestCase):
     def test_libasan_puis_libstdcxx_puis_libjsig(self):
         gradle = (RACINE / "net-bittorrent" / "build.gradle.kts").read_text(encoding="utf-8")
-        self.assertIn('listOfNotNull(asanPreload, jsig.absolutePath).joinToString(":")', gradle)
+        self.assertIn('listOfNotNull(asanPreload, jsig.takeIf { f -> f.isFile }?.absolutePath)', gradle)
+        self.assertIn('it.environment("LD_PRELOAD", l.joinToString(":"))', gradle)
         m = re.search(r'PARTAGE_ASAN_PRELOAD="\$\(readlink -f "\$\(gcc -print-file-name=libasan\.so\)"\):'
                       r'\$\(readlink -f "\$\(g\+\+ -print-file-name=libstdc\+\+\.so\.6\)"\)"', WORKFLOW)
         self.assertIsNotNone(m)
 
     def test_options_du_detecteur(self):
         opts = re.search(r"ASAN_OPTIONS: (\S+)", WORKFLOW).group(1)
-        for o in ("handle_segv=0", "handle_sigbus=0", "allow_user_segv_handler=1", "detect_leaks=0", "log_path="):
+        for o in ("handle_segv=0", "handle_sigbus=0", "allow_user_segv_handler=1", "detect_leaks=0", "handle_abort=1",
+                  "log_exe_name=1", "log_path="):
             self.assertIn(o, opts)
         self.assertNotIn("halt_on_error=0", opts)  # la première faute arrête le test
 
@@ -87,6 +152,21 @@ class Rapports(unittest.TestCase):
         self.assertIn("::error title=AddressSanitizer::==4242==ERROR: AddressSanitizer: heap-use-after-free", r.stdout)
         self.assertIn("session_impl.cpp:123", r.stdout)
         self.assertIn("1 rapport(s)", r.stdout)
+
+    def test_avertissement_seul_affiche_sans_echec(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "asan.python3.77").write_text("==77==WARNING: ASan is ignoring requested __asan_handle_no_return\n")
+            r = self.lancer(d)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("::warning title=AddressSanitizer::==77==WARNING", r.stdout)
+        self.assertIn("(asan.python3.77)", r.stdout)
+
+    def test_annotation_echappee(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "asan.java.9").write_bytes(b"==9==ERROR: AddressSanitizer: 100% perdu\r\n")
+            r = self.lancer(d)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("::error title=AddressSanitizer::==9==ERROR: AddressSanitizer: 100%25 perdu%0D (asan.java.9)", r.stdout)
 
 
 class Branchements(unittest.TestCase):

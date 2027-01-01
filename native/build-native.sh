@@ -155,6 +155,8 @@ if [ -n "$SANITIZER" ]; then
   bin=$WORK/bin-$SANITIZER/$target
   sed -e '/-static-libstdc++/d' -e '/-static-libgcc/d' "$repo/third-party/libtorrent4j/swig/config/$jam" > "$WORK/$SANITIZER-$jam"
   b2_args=(--user-config="$WORK/$SANITIZER-$jam" debug-symbols=on "$SANITIZER-sanitizer=on")
+  # Copies de usrsctp/libjuice d'un essai raté : refaites (même réparation que la ligne rm ci-dessous).
+  rm -f "${bin:?}"/libusrsctp.a "${bin:?}"/libjuice-*.a
   PREFIX_MAP="$PREFIX_MAP -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS"
 fi
 # libdatachannel builds usrsctp and libjuice with CMake in fixed folders of the libtorrent tree
@@ -196,8 +198,9 @@ manque_boost() {
 manque_boost "$so"
 if [ -n "$SANITIZER" ]; then
   cp "$so" "$OUT/libtorrent4j.so"
-  "$NM" -D --undefined-only "$OUT/libtorrent4j.so" | grep -q ' __asan_' \
-    || { echo "libtorrent4j.so n'est pas instrumentée par $SANITIZER" >&2; exit 1; }
+  # Lu en entier avant grep -q (sinon nm peut recevoir SIGPIPE et l'erreur serait fausse).
+  u=$("$NM" -D --undefined-only "$OUT/libtorrent4j.so")
+  grep -q ' __asan_' <<<"$u" || { echo "libtorrent4j.so n'est pas instrumentée par $SANITIZER" >&2; exit 1; }
   ls -la "$OUT"
   exit 0
 fi
