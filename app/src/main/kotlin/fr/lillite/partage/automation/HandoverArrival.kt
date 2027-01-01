@@ -52,12 +52,24 @@ object HandoverArrival {
     private val busy = MutableStateFlow(Running.NO)
     val running: StateFlow<Running> = busy
 
-    /** The links being received, or waiting for the one before to stop. */
-    private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** A code read by the user. */
+    private class Asked(val link: String)
+
+    /** The last one, being received or waiting for the one before to stop. */
+    private var asked: Asked? = null
 
     /** The user stops the passage; what came stays for the next one. */
+    @Synchronized
     fun stop() {
+        asked = null
         current?.reception?.stop()
+    }
+
+    @Synchronized private fun wanted(a: Asked) = asked === a
+
+    @Synchronized
+    private fun ended(a: Asked) {
+        if (asked === a) asked = null
     }
 
     /** The user does not want what a cut passage received. */
@@ -76,31 +88,39 @@ object HandoverArrival {
      * this phone's download folders until everything arrived, then take their place there, under
      * another name when a file of this phone already has theirs (PN-2).
      */
+    @Synchronized
     fun receive(context: Context, engines: Engines, prefs: Prefs, link: String) {
         // the code read again while the passage waits for the old phone, back under another address
         val offer = Handover.Offer.parse(link)
         current?.let { now ->
-            if (offer != null && offer.key.contentEquals(now.client.offer.key)) {
+            if (offer != null && !now.reception.stopped && offer.key.contentEquals(now.client.offer.key)) {
                 now.client.offer = offer
                 now.client.cut()
                 return
             }
         }
-        if (!asked.add(link)) return
+        // the same code again, or one that says nothing while another is being received
+        if (asked != null && (offer == null || asked?.link == link)) return
         // another code: what came with the one before is taken up by this one
-        if (offer != null) stop()
+        stop()
+        val mine = Asked(link).also { asked = it }
         scope.launch {
             try {
                 while (!receiving.compareAndSet(false, true)) kotlinx.coroutines.delay(100)
                 try {
-                    if (fetch(context, engines, prefs, link)) kotlinx.coroutines.withContext(Dispatchers.IO) { Backups.restart(context) }
+                    if (wanted(mine) && fetch(context, engines, prefs, link, { wanted(mine) })) kotlinx.coroutines.withContext(Dispatchers.IO) { Backups.restart(context) }
                 } finally {
                     receiving.set(false)
                 }
             } finally {
-                asked.remove(link)
+                ended(mine)
             }
         }
+    }
+
+    /** PN-25: what a cut passage received goes after its seven days, even when the app never stops. */
+    fun cleanExpired(context: Context) {
+        if (KeptParts(list(context)).expired) cleanLeftovers(context)
     }
 
     /** Deletes what a passage cut by the end of the app left (PN-12). */
@@ -110,7 +130,7 @@ object HandoverArrival {
             val parts = KeptParts(list(context))
             Arrivals.takeBack(marker(context), parts)
             Arrivals.clean(marker(context), parts.folders)
-            if (parts.bytes == 0L) parts.forget()
+            if (parts.empty) parts.forget()
             kept.value = parts.bytes
             File(context.filesDir, "passage").listFiles { f -> f.name.startsWith("recu-") }.orEmpty().forEach { it.delete() }
         } finally {
@@ -147,7 +167,7 @@ object HandoverArrival {
 
     /** True when the app must restart: everything was moved here, and put in place by [restore]. */
     internal fun fetch(
-        context: Context, engines: Engines, prefs: Prefs, link: String,
+        context: Context, engines: Engines, prefs: Prefs, link: String, wanted: () -> Boolean = { true },
         restore: (BackupContent) -> Unit = { Restores.prepare(context, engines, prefs, it, keepOwn = false) },
     ): Boolean {
         val parts = KeptParts(list(context))
@@ -159,6 +179,8 @@ object HandoverArrival {
             val c = Handover.Client(offer, device = device(context))
             val r = Reception(c, parts)
             current = Receiving(c, r)
+            // stopped just before
+            if (!wanted()) r.stop()
             busy.value = if (c.pieces) Running.KEEPS else Running.LOSES
             r.onWaiting = { if (it) progress.value = Handovers.Progress(appText(R.string.reprise_sans_reponse)) }
             progress.value = Handovers.Progress("Connexion à l'autre appareil…")
@@ -222,7 +244,7 @@ object HandoverArrival {
                     item.name.removePrefix(Handovers.BIG) in Backups.BIG_PARTS -> {
                         val f = spool()
                         big[item.name.removePrefix(Handovers.BIG)] = f
-                        r.again { c.fetchToFile(item, i, f) }
+                        r.fetchWhole(item, i, f)
                         follow.whole(item)
                     }
 
@@ -251,7 +273,7 @@ object HandoverArrival {
                 r.fetch(item, i)
             } else {
                 val f = arrivals.waiting(item.name, to, base)
-                r.again { c.fetchToFile(item, i, f) }
+                r.fetchWhole(item, i, f)
                 follow.whole(item)
             }
         }

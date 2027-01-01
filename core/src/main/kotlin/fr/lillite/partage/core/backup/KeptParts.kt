@@ -28,6 +28,9 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
 
     private val parts = LinkedHashMap<String, Part>()
 
+    /** Those on a card that is not in the phone now: they stay noted. */
+    private val away: List<Part>
+
     /** Those written by this run of the app: their end is surely what was received. */
     private val fresh = HashSet<String>()
 
@@ -38,19 +41,25 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
                 runCatching { json.decodeFromString<Part>(line) }.getOrNull()?.let { parts[it.name] = it }
             }
         }
-        if (now() - list.lastModified() > KEPT_MS) parts.clear()
-        // its card was taken out
-        parts.values.removeAll { !it.file.isFile && it.placed?.let(::File)?.isFile != true }
+        if (expired) parts.clear()
+        away = parts.values.filter { !File(it.base).isDirectory }
+        parts.values.removeAll { it in away || (!it.file.isFile && it.placed?.let(::File)?.isFile != true) }
     }
 
-    /** The app ended while the files took their place: those [listed], not yet used by a download, wait again. */
+    /** What was received waited too long. */
+    val expired: Boolean get() = list.isFile && now() - list.lastModified() > KEPT_MS
+
+    /** Nothing waits, not even on a card taken out. */
+    val empty: Boolean get() = bytes == 0L && away.isEmpty()
+
+    /** The app ended while the files took their place: those [listed], not yet used by a download, wait again. Gives where they were. */
     @Synchronized
-    fun takeBack(listed: Set<String>) {
-        parts.values.forEach { p ->
-            val there = p.placed?.takeIf { it in listed && !p.file.exists() }?.let(::File)
-            if (there != null && there.length() == p.size) there.renameTo(p.file)
+    fun takeBack(listed: Set<String>): Set<String> {
+        val back = parts.values.mapNotNullTo(HashSet()) { p ->
+            p.placed?.takeIf { it in listed && !p.file.exists() && File(it).length() == p.size && File(it).renameTo(p.file) }
         }
         parts.values.removeAll { !it.file.isFile }
+        return back
     }
 
     @get:Synchronized val all: List<Part> get() = parts.values.toList()
@@ -91,7 +100,8 @@ class KeptParts(private val list: File, private val now: () -> Long = System::cu
             it.file.delete()
             parts.remove(it.name)
         }
-        if (stay.isEmpty()) list.delete() else list.writeTextAtomically(stay.joinToString("") { json.encodeToString(it) + "\n" })
+        val noted = away + stay
+        if (noted.isEmpty()) list.delete() else list.writeTextAtomically(noted.joinToString("") { json.encodeToString(it) + "\n" })
     }
 
     /** Nothing is kept any more; the files themselves are left to [Arrivals]. */

@@ -278,10 +278,69 @@ class ReprisePassageTest {
         file("a", 2)
         server().use { receive(it.offer("127.0.0.1", "move")) }
         val waiting = KeptParts(list)["a"]!!.file
+        assertEquals("0", waiting.name)
+        // « b » had « 1 »; its line is gone
+        File(waiting.parentFile, "1").writeBytes(ByteArray(mib) { 7 })
         file("b", 2, seed = 50)
-        list.writeText(list.readLines().first().replace("\"a\"", "\"autre\"").replace("/0\"", "/9\"") + "\n")
-        File(waiting.parentFile, "9").writeText("x")
         server().use { assertSame(receive(it.offer("127.0.0.1", "move")).settle()) }
+    }
+
+    /** The storage too full to note that the files went back: no name free again stays noted as one to delete. */
+    @Test fun anOldListNeverDeletesAFileOfThisPhone() {
+        file("a", 1)
+        val a = Arrivals(marker, KeptParts(list), write = { _, _ -> throw java.io.IOException("No space left on device") })
+        a.waiting(Handover.Item("a", 3, 1), File(base, "a"), base).writeText("abc")
+        a.settle()
+        assertTrue(File(base, "a").isFile)
+        a.undo()
+        File(base, "a").writeText("à moi")
+        Arrivals.clean(marker, KeptParts(list).folders)
+        assertEquals("à moi", File(base, "a").readText())
+        // taken back by a start: the same
+        val b = Arrivals(marker, KeptParts(list))
+        b.waiting(Handover.Item("a", 3, 1), File(base, "b"), base)
+        b.settle()
+        Arrivals.takeBack(marker, KeptParts(list))
+        File(base, "b").writeText("à moi")
+        Arrivals.clean(marker, KeptParts(list).folders)
+        assertEquals("à moi", File(base, "b").readText())
+    }
+
+    /** The card taken out for a while: what it holds still waits when it is back. */
+    @Test fun aCardTakenOutKeepsWhatCame() {
+        file("a", 1)
+        server().use { receive(it.offer("127.0.0.1", "move")) }
+        val out = File(dir, "retirée")
+        assertTrue(base.renameTo(out))
+        val without = KeptParts(list)
+        assertEquals(0L, without.bytes)
+        assertFalse(without.empty)
+        Arrivals.clean(marker, without.folders)
+        without.only { true }
+        assertTrue(out.renameTo(base))
+        assertTrue(KeptParts(list)["a"]!!.whole)
+        assertTrue(marker.readText().isNotEmpty())
+    }
+
+    /** Stopped, nothing more is asked, whatever the moment; the end is still told. */
+    @Test fun nothingIsAskedOnceStopped() {
+        file("a", 20)
+        server().use { s ->
+            val c = Handover.Client(s.offer("127.0.0.1", "move").copy(version = 2))
+            val r = Reception(c, KeptParts(list))
+            val item = c.list()[0]
+            val target = File(dir, "recu-0")
+            val waits = ArrayList<Boolean>()
+            r.onWaiting = {
+                waits += it
+                r.stop()
+            }
+            assertTrue(runCatching { r.fetchWhole(item, 0, target) }.exceptionOrNull() is Reception.Stopped)
+            assertFalse("said at its first bytes", waits.first())
+            assertTrue(target.length() < 20L * mib)
+            assertTrue(runCatching { c.list() }.exceptionOrNull() is java.io.IOException)
+            assertTrue(c.finish())
+        }
     }
 
     @Test fun stoppedByTheUserWhatCameStays() {

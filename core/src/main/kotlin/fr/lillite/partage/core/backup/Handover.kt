@@ -469,6 +469,7 @@ object Handover {
     }
 
     /** The new phone's side. [device]: the name this phone gives itself, the same when it comes back. */
+    @Suppress("TooManyFunctions") // one function per route of the offer
     class Client(offer: Offer, private val timeoutMs: Int = 30_000, private val device: String = newToken()) {
         /** Changes when the code is read again: the other phone came back under another address. */
         @Volatile var offer: Offer = offer
@@ -481,12 +482,29 @@ object Handover {
 
         @Volatile private var asking: Socket? = null
 
+        @Volatile private var ended = false
+
         /** Ends the request under way, if any: it fails as when the network is cut. */
         fun cut() {
             runCatching { asking?.close() }
         }
 
+        /** [cut], and no request after it but [finish]. */
+        fun end() {
+            ended = true
+            cut()
+        }
+
+        /** Known to [cut] before the offer is read: a change of it never goes unseen. */
+        private fun asking(): Socket {
+            val s = Socket()
+            asking = s
+            if (ended) throw java.io.IOException(Texts.get("handover.stopped"))
+            return s
+        }
+
         private fun request(method: String, route: String, name: String = "", body: ((OutputStream) -> Unit)? = null): Pair<Socket, InputStream> {
+            val s = asking()
             val offer = offer
             val asked = if (offer.version > 1) {
                 "a=" + HandoverRequest.seal(offer.key, method, route, name) + "&d=" + HandoverRequest.seal(offer.key, DEVICE, "", device)
@@ -494,8 +512,6 @@ object Handover {
                 // the other device has an earlier version of the app
                 "t=" + URLEncoder.encode(offer.token, "UTF-8") + if (name.isEmpty()) "" else "&n=" + URLEncoder.encode(name, "UTF-8")
             }
-            val s = Socket()
-            asking = s
             try {
                 s.connect(InetSocketAddress(offer.host, offer.port), timeoutMs)
                 s.soTimeout = timeoutMs
@@ -559,7 +575,7 @@ object Handover {
         }
 
         /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk. */
-        fun fetchToFile(item: Item, index: Int, target: File): Long = Blocks.Writer(target, 0).emptied().use { out ->
+        fun fetchToFile(item: Item, index: Int, target: File, written: (Int) -> Unit = {}): Long = Blocks.Writer(target, 0, written).emptied().use { out ->
             fetch(item, index, out).also { out.sync() }
         }
 
@@ -570,9 +586,12 @@ object Handover {
         }
 
         /** Tells the other device that everything arrived: it closes its offer. */
-        fun finish(): Boolean = (1..FINISH_TRIES).any { n ->
-            if (n > 1) Thread.sleep(FINISH_PAUSE_MS)
-            runCatching { request("GET", "/fin").first.close() }.isSuccess
+        fun finish(): Boolean {
+            ended = false
+            return (1..FINISH_TRIES).any { n ->
+                if (n > 1) Thread.sleep(FINISH_PAUSE_MS)
+                runCatching { request("GET", "/fin").first.close() }.isSuccess
+            }
         }
     }
 

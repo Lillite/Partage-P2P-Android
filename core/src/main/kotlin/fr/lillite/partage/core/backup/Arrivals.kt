@@ -14,7 +14,12 @@ import java.io.IOException
  * received waits for the next passage instead.
  */
 @Suppress("TooManyFunctions") // one function per step of a file, from its first byte to its place
-class Arrivals(private val marker: File, private val kept: KeptParts? = null, private val freeBytes: (File) -> Long = File::getUsableSpace) {
+class Arrivals(
+    private val marker: File,
+    private val kept: KeptParts? = null,
+    private val write: (File, String) -> Unit = { f, text -> f.writeTextAtomically(text) },
+    private val freeBytes: (File) -> Long = File::getUsableSpace,
+) {
     /** One file received: [waiting] here, wanted at [target] (inside [base]). */
     private class Arrived(val name: String, val waiting: File, val target: File, val base: File)
 
@@ -140,13 +145,14 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
     /** Known before it exists: a kill never leaves it forgotten. */
     private fun note(f: File) {
         marker.parentFile?.mkdirs()
-        marker.appendText(f.absolutePath + "\n")
+        java.io.FileOutputStream(marker, true).use {
+            it.write((f.absolutePath + "\n").toByteArray())
+            it.fd.sync()
+        }
     }
 
     /** The files placed belong to the downloads of this phone from now on. */
-    fun done() {
-        if (marker.isFile) marker.writeTextAtomically(folders.values.joinToString("") { it.absolutePath + "\n" })
-    }
+    fun done() = rewrite(marker, folders.values.map { it.absolutePath }, write)
 
     /** Deletes what still waits. */
     fun clear() {
@@ -161,7 +167,27 @@ class Arrivals(private val marker: File, private val kept: KeptParts? = null, pr
         const val MARGIN = 256L * 1024 * 1024
 
         /** What the end of the app left in its place, before any download knew it, waits again for the next passage. */
-        fun takeBack(marker: File, kept: KeptParts) = kept.takeBack(if (marker.isFile) marker.readLines().toSet() else emptySet())
+        fun takeBack(marker: File, kept: KeptParts) {
+            val lines = if (marker.isFile) marker.readLines() else emptyList()
+            val back = kept.takeBack(lines.toSet())
+            // their names are free: a file of this phone may take them
+            if (back.isNotEmpty()) rewrite(marker, lines - back)
+        }
+
+        /**
+         * Only [lines] stay in [marker]. A storage too full for that: the old list goes first. It would name
+         * files that are no longer those of a passage, to be deleted at the next start.
+         */
+        private fun rewrite(marker: File, lines: List<String>, write: (File, String) -> Unit = { f, text -> f.writeTextAtomically(text) }) {
+            if (!marker.isFile) return
+            val text = lines.joinToString("") { it + "\n" }
+            try {
+                write(marker, text)
+            } catch (_: IOException) {
+                marker.delete()
+                runCatching { write(marker, text) }
+            }
+        }
 
         /** [done], by a start that comes after the end of the app. */
         fun keepPlaced(marker: File) {

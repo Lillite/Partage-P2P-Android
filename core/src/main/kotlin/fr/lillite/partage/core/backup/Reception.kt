@@ -30,7 +30,8 @@ class Reception(
 
     @Volatile var onWaiting: (Boolean) -> Unit = {}
 
-    @Volatile private var stopped = false
+    @Volatile var stopped = false
+        private set
 
     /** Grows with each byte received and each group of blocks compared. */
     private var advance = 0L
@@ -38,7 +39,7 @@ class Reception(
     /** The user stops: what came stays for a later passage. */
     fun stop() {
         stopped = true
-        client.cut()
+        client.end()
     }
 
     class Stopped : Exception(Texts.get("handover.stopped"))
@@ -66,6 +67,16 @@ class Reception(
             append(item, index, file)
         }
         kept.put(part.copy(size = item.size, stamp = item.stamp, whole = true))
+    }
+
+    /** Receives [item] in one go into [target]: a big part of the backup, or a file of an earlier version. Cut, it starts again. */
+    fun fetchWhole(item: Handover.Item, index: Int, target: File) {
+        again {
+            client.fetchToFile(item, index, target) {
+                if (stopped) throw Stopped()
+                onWaiting(false)
+            }
+        }
     }
 
     private fun cut(file: File, length: Long) {
