@@ -31,6 +31,7 @@ CLASSES = [
     ("FilesSettings", PREFS, "Fichiers terminés", "Réglages › Fichiers ; champ `files` de UserSettings"),
     ("BtTabSettings", PREFS, "Onglet BitTorrent (affichage, notifications, graphiques)", "Onglet Torrents › Outils › Affichage de la liste ; champ `btTab` de UserSettings"),
     ("DisplaySettings", "app/src/main/kotlin/fr/lillite/partage/Display.kt", "Apparence et affichage", "Réglages › Apparence et affichage ; champ `display` de UserSettings"),
+    ("WebPageSettings", "app/src/main/kotlin/fr/lillite/partage/WebPages.kt", "Pages web ouvertes dans l'appli", "Réglages › Apparence et affichage › Pages web ; champ `webPages` de UserSettings"),
     ("BtOrganizeSettings", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Organisation des torrents (dossiers, règles, actions de fin)", "Réglages › BitTorrent › Organisation ; champ `organize` de BtSettings"),
     ("BtAddPreset", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganizeSettings.kt", "Préréglages d'ajout de torrents", "Réglages › BitTorrent › Organisation › Préréglages"),
     ("BtRule", "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtOrganize.kt", "Règles d'ajout de torrents", "Réglages › BitTorrent › Organisation › Règles"),

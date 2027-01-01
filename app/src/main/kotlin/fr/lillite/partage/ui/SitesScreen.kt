@@ -59,11 +59,15 @@ import kotlinx.coroutines.withContext
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit) {
+fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit) {
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(url) }
     val agent = remember { arrayOf(fr.lillite.partage.search.Http.BROWSER_UA) }
+    val prefs by vm.settings.collectAsState()
+    val pages = prefs.webPages
+    val look = remember { WebPageLook() }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dark = appIsDark()
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -74,6 +78,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
                     TextButton(onCancel) { Text(appText(R.string.ui_searchextras_annuler)) }
                     TextButton({
                         val page = current
@@ -93,7 +98,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                 held?.let { Text(it, Modifier.padding(16.dp)) } ?: AndroidView(
                     modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     factory = { ctx ->
-                        val view = WebView(ctx)
+                        val view = look.create(ctx, pages, dark, url)
                         view.readableByServices()
                         // Settings set on the view itself, by explicit calls, so that code analysis follows them.
                         view.getSettings().setAllowContentAccess(false)
@@ -116,11 +121,14 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
 
                             // LD-41: this page goes straight to the Internet: nothing on I2P (scripts and images included),
                             // which would be asked of a DNS server and reached without the router.
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
-                                if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host) && fr.lillite.partage.core.net.NetGuard.why() == null) null
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                                look.requested(request)
+                                return if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host) && fr.lillite.partage.core.net.NetGuard.why() == null) null
                                 else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
-                            override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
+                            }
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: android.webkit.WebResourceResponse) { look.failed(request) }
+                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { look.started(u); u?.let { current = it } }
+                            override fun onPageFinished(view: WebView, u: String?) { look.finished(u); u?.let { current = it } }
                         }
                         view.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
@@ -128,6 +136,7 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                         view.loadUrl(url)
                         view
                     },
+                    update = { look.apply(pages, dark) },
                     onRelease = { v ->
                         // Already off since creation; repeated here because code analysis looks at each WebView on its own.
                         v.getSettings().setAllowContentAccess(false)

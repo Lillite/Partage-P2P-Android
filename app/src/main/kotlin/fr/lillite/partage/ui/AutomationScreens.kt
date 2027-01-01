@@ -774,7 +774,7 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
     var open by remember { mutableStateOf<RemoteDevice?>(null) }
     var addName by remember { mutableStateOf("") }
     var addUrl by remember { mutableStateOf("") }
-    open?.let { d -> RemoteWebView(d) { open = null }; return }
+    open?.let { d -> RemoteWebView(vm, d) { open = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->
             val u = l.toUri()
@@ -825,16 +825,21 @@ internal fun remoteOk(url: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
-private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
+private fun RemoteWebView(vm: MainViewModel, d: RemoteDevice, onClose: () -> Unit) {
+    val s by vm.settings.collectAsState()
+    val pages = s.webPages
+    val look = remember { WebPageLook() }
+    val dark = appIsDark()
     androidx.activity.compose.BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(d.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            WebPageMenu(d.url, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
             TextButton(onClose) { Text(appText(R.string.outils_ecran_fermer)) }
         }
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { c ->
-                val w = android.webkit.WebView(c)
+                val w = look.create(c, pages, dark, d.url)
                 w.readableByServices()
                 // The other device's web interface is a script page: it needs JavaScript. Only local
                 // addresses are loaded (checked again on every navigation), no file access.
@@ -848,12 +853,18 @@ private fun RemoteWebView(d: RemoteDevice, onClose: () -> Unit) {
                         !remoteOk(request.url.toString())
 
                     // Scripts, images and requests too: nothing leaves the local network.
-                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
-                        if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                    override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+                        look.requested(request)
+                        return if (remoteOk(request.url.toString())) null else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                    }
+                    override fun onReceivedHttpError(view: android.webkit.WebView, request: android.webkit.WebResourceRequest, answer: android.webkit.WebResourceResponse) { look.failed(request) }
+                    override fun onPageStarted(view: android.webkit.WebView, u: String?, icon: android.graphics.Bitmap?) { look.started(u) }
+                    override fun onPageFinished(view: android.webkit.WebView, u: String?) { look.finished(u) }
                 }
                 if (remoteOk(d.url)) w.loadUrl(d.url)
                 w
             },
+            update = { look.apply(pages, dark) },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.destroy() },
         )

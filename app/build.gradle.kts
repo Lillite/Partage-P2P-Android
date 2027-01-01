@@ -316,6 +316,7 @@ dependencies {
     implementation(libs.material.color.utilities)
     // App lock (CF-78): fingerprint, face or the phone's code
     implementation(libs.biometric)
+    implementation(libs.androidx.webkit)
 
     // Installe le profil de démarrage au premier lancement, même hors Play Store (APK installé à la main).
     implementation(libs.profileinstaller)

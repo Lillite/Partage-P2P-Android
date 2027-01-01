@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pages_web_titre">Web pages</string>
+    <string name="pages_web_ou">Site pages opened in the app: signing in to a site, another device\'s interface. The \"Display\" button above a page sets an exception for that site.</string>
+    <string name="pages_web_sombres">Dark pages</string>
+    <string name="pages_web_suivre_appli">Like the app</string>
+    <string name="pages_web_toujours">Always</string>
+    <string name="pages_web_jamais">Never</string>
+    <string name="pages_web_sombres_detail">A site with its own dark theme uses it; the others are darkened, except the few that forbid it. Pictures keep their colours.</string>
+    <string name="pages_web_moteur_ancien">This phone\'s web engine is too old to darken pages: update \"Android System WebView\" in the Play Store.</string>
+    <string name="pages_web_forcer_zoom">Force zoom</string>
+    <string name="pages_web_forcer_zoom_detail">Zoom with two fingers even on sites that forbid it. Anti-robot check pages are left unchanged.</string>
+    <string name="pages_web_taille_texte">Text size of web pages</string>
+    <string name="pages_web_exceptions">Exceptions (tap a site to remove it)</string>
+    <string name="pages_web_exception_claire">Keeps its light colours</string>
+    <string name="pages_web_exception_zoom">Zoom not forced</string>
+    <string name="pages_web_affichage">Display</string>
+    <string name="pages_web_sombre_ce_site">Dark page on this site</string>
+    <string name="pages_web_zoom_ce_site">Forced zoom on this site</string>
+    <string name="pages_web_controle">Check or error page: zoom not forced</string>
+</resources>
