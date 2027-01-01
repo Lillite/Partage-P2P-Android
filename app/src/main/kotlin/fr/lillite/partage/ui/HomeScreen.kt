@@ -77,6 +77,7 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         return
     }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AfterFailureCards(vm)
         // OA-16: two search doors on the Accueil; the Recherche page is no longer in the bar by default
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

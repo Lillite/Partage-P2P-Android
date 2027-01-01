@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,7 +44,9 @@ class AutoUploadEngineTest {
             // A free line: no limit set.
             assertEquals(0, a.autoUploadApplied)
         } finally {
-            engines.forEach { it.close() }; r.close(); root.deleteRecursively()
+            engines.forEach { it.close() }
+            r.close()
+            root.deleteTree()
         }
     }
 }

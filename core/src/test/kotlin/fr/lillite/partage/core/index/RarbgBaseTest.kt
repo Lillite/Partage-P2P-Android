@@ -2,6 +2,7 @@ package fr.lillite.partage.core.index
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,7 +35,7 @@ class RarbgBaseTest {
         assertEquals(read[0].published, read[0].seen)
         assertEquals(null, read[2].published)
         assertEquals(0L, read[2].size)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun rs108OtherBasesAreNotTakenForIt() {
@@ -43,6 +44,6 @@ class RarbgBaseTest {
         BundledSQLiteDriver().open(f.path).use { db -> db.execSQL("CREATE TABLE torrents(id INTEGER PRIMARY KEY, info_hash BLOB, name TEXT)") }
         assertFalse(RarbgBase.isRarbg(f))
         assertFalse(RarbgBase.isRarbg(File(dir, "absent.sqlite")))
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

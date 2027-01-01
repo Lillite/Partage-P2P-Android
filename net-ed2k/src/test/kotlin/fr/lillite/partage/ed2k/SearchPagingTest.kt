@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.PagedSearchSource
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,7 +28,7 @@ class SearchPagingTest {
         engine?.close()
         fake?.close()
         fakes.forEach { it.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun serverPagesUntilTheServerHasNoMore() = runBlocking {
@@ -62,9 +63,9 @@ class SearchPagingTest {
         assertEquals(5 + 5 + 1, srv.moreRequests.get())
     }
 
-    private fun twoServers(allServers: Boolean): Pair<Ed2kEngine, List<FakeEd2kServer>> {
+    private fun twoServers(allServers: Boolean, sameFiles: Boolean = false): Pair<Ed2kEngine, List<FakeEd2kServer>> {
         val a = FakeEd2kServer("A", searchPages = 2, searchPageSize = 25)
-        val b = FakeEd2kServer("B", searchPages = 2, searchPageSize = 25, fileBase = 1_000)
+        val b = FakeEd2kServer("B", searchPages = 2, searchPageSize = 25, fileBase = if (sameFiles) 0 else 1_000)
         fakes += a
         fakes += b
         val list = ServerList(File(root, "data/server.met"), { emptyList() })
@@ -99,6 +100,20 @@ class SearchPagingTest {
         assertEquals(100, got.map { it.link }.toSet().size)
         assertEquals(listOf(1, 1), servers.map { it.moreRequests.get() })
         assertEquals(50L, e.searchGains.secondaryServers.get())
+    }
+
+    /** RS-147: the same files on both servers: each file once as new, told again with the second server. */
+    @Test fun aFileOfBothServersNamesBoth() = runBlocking {
+        val (e, servers) = twoServers(allServers = true, sameFiles = true)
+        val got = ArrayList<SearchHit>()
+        (e.serverSearch as PagedSearchSource).pager(SearchQuery("film")).next { h -> got += h }
+        val ids = servers.map { "127.0.0.1:${it.port}" }.toSet()
+        val byLink = got.groupBy { it.link }.mapValues { (_, hs) -> hs.flatMap { it.via }.toSet() }
+        assertEquals(25, byLink.size)
+        assertTrue(byLink.values.all { it == ids })
+        // each (file, server) told once
+        assertEquals(50, got.size)
+        assertEquals(0L, e.searchGains.secondaryServers.get())
     }
 
     /** RS-1 off (the search of before): the primary server alone. */

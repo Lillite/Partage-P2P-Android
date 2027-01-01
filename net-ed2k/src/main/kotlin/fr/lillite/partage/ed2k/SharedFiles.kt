@@ -106,6 +106,10 @@ class SharedFiles(
     private val queuedPaths = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var running = false
     @Volatile private var dirty = false
+
+    /** Paths the last scan allowed: a file taken out while it waits or is being hashed is never shared (CM-3). */
+    private var allowed: Set<String> = emptySet()
+    private val liveLock = Any()
     private var worker: Thread? = null
 
     private val _files = MutableStateFlow<List<SharedEntry>>(emptyList())
@@ -137,25 +141,55 @@ class SharedFiles(
         save(force = true)
     }
 
-    /** Lists the shared folders again: new files are hashed, gone ones leave the list. */
+    private val scanLock = Any()
+    private val scansAsked = AtomicLong()
+    private var scansDone = 0L
+
+    /**
+     * Lists the shared folders again: new files are hashed, gone ones leave the list. One reading at a time:
+     * a long one begun before a folder was held back or removed never puts its files back (CM-3). Returns
+     * once a reading begun after this call is over.
+     */
     fun rescan() {
+        val mine = scansAsked.incrementAndGet()
+        synchronized(scanLock) {
+            if (scansDone >= mine) return // a reading begun after this call has just ended
+            val covers = scansAsked.get()
+            scan()
+            scansDone = covers
+        }
+    }
+
+    private fun scan() {
         val sources = runCatching { scanner() }.onFailure { Journal.w(TAG, "Lecture des dossiers partagés impossible : ${it.message}") }.getOrNull() ?: return
+        // before anything is queued: the hashing thread takes a file at once
+        synchronized(liveLock) { allowed = sources.mapTo(HashSet()) { it.path } }
         val live = HashMap<String, SharedEntry>()
+        val unhashed = ArrayList<ShareSource>()
         for (src in sources) {
-            val k = cache[src.path]?.takeIf { it.size == src.size && it.modified == src.modified }
+            val k = hashed(src)
             if (k == null) {
+                unhashed += src
                 if (queuedPaths.add(src.path)) queue.add(src)
                 continue
             }
             val existing = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
             live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
         }
-        val changed = live.keys != byHash.keys
-        byHash.keys.retainAll(live.keys)
-        byHash.putAll(live)
+        val changed = synchronized(liveLock) {
+            val before = byHash.keys.toSet()
+            // hashed while this reading went on: already in the list, and it stays there
+            unhashed.forEach { src -> hashed(src)?.let { k -> byHash[k.md4Hex]?.let { live.putIfAbsent(k.md4Hex, it) } } }
+            byHash.keys.retainAll(live.keys)
+            byHash.putAll(live)
+            before != live.keys
+        }
         publish()
         if (changed) onChange()
     }
+
+    /** What we know of [src], null when it is new or has changed. */
+    private fun hashed(src: ShareSource): KnownFile? = cache[src.path]?.takeIf { it.size == src.size && it.modified == src.modified }
 
     fun setPriority(md4Hex: String, p: SharePriority) {
         val e = byHash[md4Hex] ?: return
@@ -272,6 +306,10 @@ class SharedFiles(
     private fun hashLoop() {
         while (running) {
             val src = try { queue.take() } catch (_: InterruptedException) { return }
+            if (droppedIfTakenOut(src)) {
+                if (queue.isEmpty()) _hashing.value = null
+                continue
+            }
             if (!hashAllowed()) {
                 queue.addFirst(src)
                 _hashing.value = HashingState(src.name, 0, src.size, queue.size, paused = true)
@@ -293,21 +331,26 @@ class SharedFiles(
                 val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0)
                 cache[src.path] = k
                 if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
-                byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src))
+                synchronized(liveLock) { if (src.path in allowed) byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src)) }
                 if (importedStats.isNotEmpty()) byHash[k.md4Hex]?.let { applyImported(it) }
                 byHash[k.md4Hex]?.let { applyPendingNote(it) }
                 dirty = true
-                Journal.i(TAG, "Haché : ${src.name} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
+                Journal.i(TAG, "Haché : ${Journal.hidden(src.name)} (${fr.lillite.partage.core.Format.size(size)}, ${System.currentTimeMillis() - t0} ms)")
                 publish()
                 onChange()
             } catch (_: HashCancelledException) {
                 requeue(src, front = true)
             } catch (e: Exception) {
                 queuedPaths.remove(src.path)
-                Journal.w(TAG, "Hachage impossible de ${src.name} : ${e.message}")
+                Journal.w(TAG, "Hachage impossible de ${Journal.hidden(src.name)} : ${e.message}")
             }
             if (queue.isEmpty()) { _hashing.value = null; save() }
         }
+    }
+
+    /** True when [src] left the shared folders while it waited; allowed again later, it is queued again. */
+    private fun droppedIfTakenOut(src: ShareSource): Boolean = synchronized(liveLock) {
+        (src.path !in allowed).also { if (it) queuedPaths.remove(src.path) }
     }
 
     private fun requeue(src: ShareSource, front: Boolean = false) {

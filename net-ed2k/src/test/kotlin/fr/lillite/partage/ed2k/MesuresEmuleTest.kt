@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -55,6 +56,8 @@ class MesuresEmuleTest {
                     harvest = HarvestConfig(
                         kad = kadHarvest, servers = harvest, held = warming,
                         variedWords = lot19b ?: false, serverRound = lot19b ?: false,
+                        // RS-146: off in these benches (its own A/B to come)
+                        serverMore = false,
                     ),
                 )
             },
@@ -92,7 +95,7 @@ class MesuresEmuleTest {
             )
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

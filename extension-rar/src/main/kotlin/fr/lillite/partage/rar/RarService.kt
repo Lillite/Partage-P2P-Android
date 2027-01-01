@@ -34,6 +34,7 @@ import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.io.path.deleteRecursively
 
 /**
  * The extension's only door: Partage P2P binds it and sends archives (see [RarContract]).
@@ -133,7 +134,8 @@ class RarService : Service() {
         } finally {
             password?.fill('\u0000')
             volumes.forEach { runCatching { it.close() } }
-            session.deleteRecursively()
+            // Links to the volumes (/proc/self/fd): removed as links, never followed.
+            deleteTree(session)
             busy.set(false)
         }
         Log.i(TAG, "Extraction terminée : résultat ${result[0]}, ${result[1]} fichier(s)")
@@ -197,5 +199,18 @@ class RarService : Service() {
         const val SKIP = -1
         const val ABORT = -2
         const val ANSWER_TIMEOUT_S = 120L
+    }
+}
+
+/**
+ * Erases [dir] without following any symbolic link (same rule as deleteTree in core, which this
+ * separate APK does not carry; checked by .github/scripts/verifier-suppressions.py).
+ */
+@OptIn(kotlin.io.path.ExperimentalPathApi::class)
+private fun deleteTree(dir: File) {
+    try {
+        dir.toPath().deleteRecursively()
+    } catch (_: java.io.IOException) {
+        // Left in the private cache; the next extraction uses another folder.
     }
 }

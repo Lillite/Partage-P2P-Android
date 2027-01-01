@@ -102,10 +102,14 @@ object Restores {
     fun putFilesBack(context: Context, prefs: Prefs) {
         val staged = staged(context)
         if (!staged.isReady) return
-        HandoverArrival.keepArrived(context)
+        // a full storage may stop one of these: the files, only moved, are put in place all the same
+        runCatching { HandoverArrival.keepArrived(context) }.onFailure { Journal.w(TAG, "Fichiers reçus non notés", it) }
         prefs.commitWrites = true
-        staged.give(SETTINGS) { settings(context, prefs, it) }
-        prefs.commitWrites = false
+        try {
+            runCatching { staged.give(SETTINGS) { settings(context, prefs, it) } }.onFailure { Journal.w(TAG, "Réglages à reprendre au prochain démarrage", it) }
+        } finally {
+            prefs.commitWrites = false
+        }
         // a sealed file of this phone that does not open is never lost, whatever replaces it
         staged.placeFiles { f -> if (PrivateStore.isSealed(f) && PrivateStore.readBytes(f) == null) PrivateStore.keepUnreadable(f) }
     }
@@ -117,10 +121,13 @@ object Restores {
             staged.clear()
             return
         }
-        (KEPT - SETTINGS).forEach { part -> staged.give(part) { take(context, engines, part, it) } }
-        val missing = staged.finish()
+        val missing = runCatching {
+            (KEPT - SETTINGS).forEach { part -> staged.give(part) { take(context, engines, part, it) } }
+            staged.finish()
+        }.onFailure { Journal.w(TAG, "Restauration arrêtée", it) }.getOrNull()
         if (missing == null) {
             Journal.w(TAG, "Restauration à finir au prochain démarrage")
+            BackupNotices.restoreWaits(context)
             return
         }
         Journal.i(TAG, "Sauvegarde restaurée, ${missing.size} élément(s) non repris" + if (missing.isEmpty()) "" else " : ${missing.joinToString()}")

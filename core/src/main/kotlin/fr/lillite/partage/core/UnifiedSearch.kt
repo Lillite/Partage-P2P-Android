@@ -190,7 +190,7 @@ class UnifiedSearch(
             }
         }
         val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
-        Journal.i("Recherche", "« ${query.text} » (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
+        Journal.i("Recherche", "${Journal.hidden(query.text)} (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
         for (source in sources) launch {
             var count = 0
@@ -223,10 +223,11 @@ class UnifiedSearch(
                 val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
                 if (kept != null) lock.withLock { keptPrivate += kept }
                 if (!keep(hit, by)) return@accept
-                count++
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit, private = source.withAccount)
+                    // RS-147: a copy naming one more server is not one more result of this source
+                    if (!merger.copy) count++
                     if (added) { dirty = true; have.value = merger.size }
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
@@ -241,7 +242,8 @@ class UnifiedSearch(
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
                     val added = merger.add(hit, live = true, private = source.withAccount)
-                    if (added) { fresh++; dirty = true; have.value = merger.size }
+                    if (added && !merger.copy) fresh++
+                    if (added) { dirty = true; have.value = merger.size }
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
                 }
             }
@@ -329,14 +331,14 @@ class UnifiedSearch(
                         }
                         Unit
                     }
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${count - before} résultats")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, ${count - before} résultats")
                     false
                 } catch (e: CancellationException) {
                     if (e !is TimeoutCancellationException) throw e
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », délai dépassé")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, délai dépassé")
                     false
                 } catch (e: Exception) {
-                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles « ${other.text} », ${e.message ?: e.javaClass.simpleName}")
+                    Journal.d("Recherche", "${source.name} : titre ${i + 2}/$titles ${Journal.hidden(other.text)}, ${e.message ?: e.javaClass.simpleName}")
                     true
                 }
                 end = SourceState.Done(count, pagers.isNotEmpty())
@@ -546,6 +548,26 @@ class UnifiedSearch(
     }
 }
 
+/** What [addedTo] did. */
+private enum class Added { NEW, SERVERS, NOTHING }
+
+/**
+ * [hit] joins [list] (the results of one file) unless a copy of it (same origin, same link) is there;
+ * RS-147: a copy that names an eD2k server the listed one lacks gives it that server.
+ */
+private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Added {
+    val i = list.indexOfFirst { it.origin == hit.origin && it.link == hit.link }
+    if (i < 0) return Added.NEW.also { list.add(hit) }
+    val had = list[i]
+    val more = hit.via.filter { it !in had.via }.take(maxOf(0, LIVE_FEED_MAX_VIA - had.via.size))
+    if (more.isEmpty()) return Added.NOTHING
+    list[i] = had.copy(via = had.via + more)
+    return Added.SERVERS
+}
+
+/** RS-147: [hit], placed as [placed], is a result already listed given again by an eD2k server (see [Merger.copy]). */
+private fun isServerCopy(placed: Added, hit: SearchHit): Boolean = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
+
 internal class Merger(
     private val query: SearchQuery,
     private val maxHits: Int,
@@ -591,6 +613,14 @@ internal class Merger(
     private var lastSorted: List<MergedHit> = emptyList()
 
     /**
+     * RS-147: the last [add] was a result already listed, given again by an eD2k server (one more
+     * server, or the same one again): not a new result of its source. A copy that names no server
+     * (the same file given again under another title, OE-3) still counts, as before.
+     */
+    var copy = false
+        private set
+
+    /**
      * True when the results changed. [private]: the result comes from a site with an account; like
      * a magnet naming a private tracker, its group is never fused with the other network's results
      * nor hinted (RS-15, RS-16).
@@ -601,13 +631,16 @@ internal class Merger(
         val joined = noteVersion(own, group)
         val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
         val list = groups[key]
+        copy = false
         if (list == null) {
             if (groups.size >= maxHits) return false
             groups[key] = mutableListOf(hit)
             if (epoch > 0 && !live) waves[key] = epoch
-        } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
-            list += hit
-        } else return joined
+        } else {
+            val placed = addedTo(list, hit)
+            copy = isServerCopy(placed, hit)
+            if (placed == Added.NOTHING) return joined
+        }
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
         } else {

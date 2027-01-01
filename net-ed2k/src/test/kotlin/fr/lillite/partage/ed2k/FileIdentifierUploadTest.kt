@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EDONKEY
 import fr.lillite.partage.ed2k.EmuleWire.Companion.EMULE
 import fr.lillite.partage.ed2k.EmuleWire.Companion.ident
@@ -228,12 +229,34 @@ class FileIdentifierUploadTest {
         assertEquals("calculés une fois, puis en cache", before + 1, engine.aich.partHashComputations.get())
     }
 
+    /** CM-3: a file made private while a client downloads it: its turn ends, nothing more leaves. */
+    @Test fun aFileTakenOutOfTheSharesStopsLeaving() {
+        val file = File(root, "partage/$MADE_PRIVATE")
+        val k = engine.shared.files.value.first { it.known.name == MADE_PRIVATE }.known
+        val (w, _) = connect(user = 8)
+        w.send(EDONKEY, 0x58, k.md4 + byteArrayOf(0, 0))
+        w.expect(EDONKEY, 0x59)
+        w.send(EDONKEY, 0x54, k.md4)
+        w.expect(EDONKEY, 0x55)
+        fun ask(from: Int) = w.send(EDONKEY, 0x47, k.md4 + ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).putInt(from).putInt(0).putInt(0).putInt(from + 1000).putInt(0).putInt(0).array())
+        ask(0)
+        assertNotNull(w.next(EDONKEY, 0x46, 10_000) ?: w.next(EMULE, 0x40, 1_000))
+        assertTrue(file.delete())
+        engine.shared.rescan()
+        w.expect(EDONKEY, 0x57)
+        w.seen.clear()
+        ask(5000)
+        assertNull(w.next(EDONKEY, 0x46, 2_000))
+        assertTrue(w.seen.none { it.op == 0x40 })
+    }
+
     private fun sx(): Long = session().sourceExchange.requestsReceived
 
     private companion object {
         val FAKE: String = System.getProperty("vf.a", "10.77.0.1")
         val US: String = System.getProperty("vf.c", "10.77.0.4")
         const val MULTI_NAME = "trois-parties.bin"
+        const val MADE_PRIVATE = "prive.bin"
         lateinit var root: File
         lateinit var engine: Ed2kEngine
         var port = 0
@@ -257,7 +280,7 @@ class FileIdentifierUploadTest {
         /** Sparse files of zeros; those of other sizes (other MD4s) each serve one test only (the AICH cache). */
         private fun zeros(share: File) {
             val part = Ed2kHasher.PART_SIZE
-            val sizes = mapOf("exact.bin" to part, "large.bin" to LARGE_SIZE, "unverified.bin" to part + 1000, "off.bin" to 2 * part + 7, "twice.bin" to 2 * part + 9)
+            val sizes = mapOf("exact.bin" to part, "large.bin" to LARGE_SIZE, "unverified.bin" to part + 1000, "off.bin" to 2 * part + 7, "twice.bin" to 2 * part + 9, MADE_PRIVATE to 3_000_000L)
             sizes.forEach { (name, size) -> RandomAccessFile(File(share, name), "rw").use { it.setLength(size) } }
         }
 
@@ -306,7 +329,7 @@ class FileIdentifierUploadTest {
             check(ready) { "fichiers partagés non hachés" }
         }
 
-        private val NAMES = listOf(MULTI_NAME, "exact.bin", "large.bin", "unverified.bin", "off.bin", "twice.bin")
+        private val NAMES = listOf(MULTI_NAME, "exact.bin", "large.bin", "unverified.bin", "off.bin", "twice.bin", MADE_PRIVATE)
 
         private fun pick(files: Map<String, KnownFile>) {
             multi = files.getValue(MULTI_NAME)
@@ -322,7 +345,7 @@ class FileIdentifierUploadTest {
         @JvmStatic
         fun stop() {
             if (::engine.isInitialized) runCatching { engine.close() }
-            if (::root.isInitialized) root.deleteRecursively()
+            if (::root.isInitialized) root.deleteTree()
         }
     }
 }

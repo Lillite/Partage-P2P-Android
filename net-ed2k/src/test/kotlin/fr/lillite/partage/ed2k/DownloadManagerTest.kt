@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -36,7 +37,7 @@ class DownloadManagerTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     private fun engine(name: String, address: String, shareDir: File? = null, downloads: DownloadConfig = DownloadConfig()): Ed2kEngine {

@@ -428,6 +428,7 @@ if [ -n "$rejouer" ]; then
     done
   done
 else
+  .github/scripts/essai-secours.sh emulateur || status=1
   while read -r graine gestes _ <&3; do
     case "$graine" in ''|'#'*) continue ;; esac
     singe "$graine" "${gestes:-3000}"

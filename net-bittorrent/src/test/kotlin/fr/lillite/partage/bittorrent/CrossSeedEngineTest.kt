@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -121,7 +122,7 @@ class CrossSeedEngineTest {
         } finally {
             server?.close()
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -191,7 +192,7 @@ class CrossSeedEngineTest {
         } finally {
             server?.close()
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -219,7 +220,7 @@ class CrossSeedEngineTest {
             assertEquals(0L, e.crossSeeds.searchedAt(id))
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

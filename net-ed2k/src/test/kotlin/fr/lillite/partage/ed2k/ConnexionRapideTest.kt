@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.Chrono
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.MethodMemory
 import fr.lillite.partage.core.net.PortMapper
 import kotlinx.coroutines.launch
@@ -41,7 +42,7 @@ class ConnexionRapideTest {
     @After fun tearDown() {
         engine?.close()
         closers.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     /**

@@ -76,7 +76,8 @@ public class Session extends Thread {
     /** True when [c] was waiting for a buffer. */
     boolean noLongerWaiting(PeerConnection c) { return waitingBuffer.remove(c); }
 
-    private void refillDownload() {
+    /** Under the session lock: lending buffers changes what pause and close change too. */
+    private synchronized void refillDownload() {
         long now = Time.currentTime();
         long limit = downloadRateLimit;
         long elapsed = Math.max(0, now - lastRefill);
@@ -89,7 +90,7 @@ public class Session extends Thread {
         }
         if (!waitingBuffer.isEmpty()) {
             // first come, first served: as many as there are buffers
-            int free = bufferPool.getMaxBuffersCount() - bufferPool.getAllocatedBuffersCount();
+            int free = bufferPool.availableCount(now);
             for (Iterator<PeerConnection> it = waitingBuffer.iterator(); it.hasNext() && free > 0; free--) {
                 PeerConnection c = it.next();
                 it.remove();
@@ -97,8 +98,35 @@ public class Session extends Thread {
                 if (downloadPaused()) throttle(c); else c.resumeReading();
             }
             for (PeerConnection c : waitingBuffer) c.stillWaiting();
+            if (!waitingBuffer.isEmpty() && now >= nextLending) {
+                nextLending = now + 50;
+                int wanted = waitingBuffer.size() - partsBeingWritten;
+                for (int i = 0; i < connections.size() && wanted > 0; i++) wanted -= connections.get(i).lendBuffers(now);
+            }
         }
     }
+
+    /**
+     * VT-E5: sources wait for a buffer while slow ones hold theirs for half a minute per block. What the
+     * slow ones received goes to the file and their buffers to those who wait, in turn.
+     */
+    private long nextLending = 0;
+    private int partsBeingWritten = 0;
+
+    /** Writes part of a block to the file; its buffer comes back after that. */
+    void writePart(org.dkf.jed2k.disk.AsyncWritePart task) {
+        partsBeingWritten++;
+        submitDiskTask(task);
+    }
+
+    void partWritten() {
+        partsBeingWritten--;
+        partsWritten++;
+    }
+
+    /** Starts of blocks written before their end came (tests and diagnostic). */
+    public volatile long partsWritten = 0;
+
     HashMap<Integer, Hash> callbacks = new HashMap<Integer, Hash>();
     /** Kad callbacks (firewalled sources): user hash of the source → file, until it connects. */
     final HashMap<Hash, Hash> hashCallbacks = new HashMap<Hash, Hash>();
@@ -264,6 +292,14 @@ public class Session extends Thread {
                         }
                         // firewalled source reachable over UDP: OP_DIRECTCALLBACKREQ to its Kad port
                         if (sourceType == 6 && ip != 0 && sourceUPort != 0 && dht != null) {
+                            if (ext != null) {
+                                try {
+                                    // TM-10: nobody can connect to us either: a meeting over UDP instead
+                                    if (ext.onDirectKadSource(transfer, new Hash(target), ip, sourceUPort, cryptOptions)) continue;
+                                } catch (RuntimeException e) {
+                                    log.warn("[session] extension on direct kad source {}", e.toString());
+                                }
+                            }
                             {
                                 if (session.hashCallbacks.size() >= 500) session.hashCallbacks.clear();
                                 session.hashCallbacks.put(new Hash(target), transfer.getHash());
@@ -346,9 +382,11 @@ public class Session extends Thread {
     public Session(final Settings st) {
         // TODO - validate settings before usage
         settings = st;
-        bufferPool = new BufferPool(st.bufferPoolSize);
+        // VT-E6: whatever the settings ask for, half of the memory stays for the rest of the application
+        int buffers = (int) Math.max(Pool.MIN_BUFFERS, Math.min(st.bufferPoolSize, Runtime.getRuntime().maxMemory() / 2 / Constants.BLOCK_SIZE));
+        bufferPool = new BufferPool(buffers);
         // the other half always stays for the blocks being received
-        heldBlocks = new org.dkf.jed2k.disk.HeldBlocks(st.bufferPoolSize / 2);
+        heldBlocks = new org.dkf.jed2k.disk.HeldBlocks(buffers / 2);
     }
 
     void closeListenSocket() {
@@ -367,6 +405,12 @@ public class Session extends Thread {
     public ServerConnection getServerConnection() {
         return serverConection;
     }
+
+    /** TM-11: told of each listening socket once it is bound. Set before the session starts. */
+    public volatile java.util.function.Consumer<ServerSocketChannel> onListening = null;
+
+    /** TM-11: told of the address of each client that connects to us. */
+    public volatile java.util.function.Consumer<java.net.InetAddress> onIncoming = null;
 
     /**
      * start listening server socket
@@ -392,6 +436,9 @@ public class Session extends Thread {
                 ssc.socket().bind(bind != null ? new InetSocketAddress(bind, settings.listenPort) : new InetSocketAddress(settings.listenPort));
                 ssc.configureBlocking(false);
                 ssc.register(selector, SelectionKey.OP_ACCEPT);
+                // TM-11: the app may start connections from this very port
+                java.util.function.Consumer<ServerSocketChannel> l = onListening;
+                if (l != null) l.accept(ssc);
                 pushAlert(new ListenAlert("", settings.listenPort));
             } else {
                 log.info("no listen mode, listen port is {}", settings.listenPort);
@@ -522,6 +569,8 @@ public class Session extends Thread {
         }
 
         processDiskTasks();
+        bufferPool.secondTick(currentSessionTime);
+        heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
 
         // execute user's commands
         Runnable r = commands.poll();
@@ -545,8 +594,10 @@ public class Session extends Thread {
             while(!aborted && !interrupted()) {
                 int channelCount = selector.select(throttled.isEmpty() && waitingBuffer.isEmpty() ? 1000 : 50);
                 Time.updateCachedTime();
-                refillDownload();
                 try {
+                    // before anything is read: the buffers just written to disk are free again
+                    completeDiskTasks();
+                    refillDownload();
                     on_tick(ErrorCode.NO_ERROR, channelCount);
                 } catch(RuntimeException e) {
                     // une erreur inattendue ne doit pas arrêter le thread Session
@@ -704,6 +755,8 @@ public class Session extends Thread {
             }
             PeerConnection p = PeerConnection.make(sc, this);
             connections.add(p);
+            java.util.function.Consumer<java.net.InetAddress> in = onIncoming;
+            if (in != null && sc.getRemoteAddress() instanceof java.net.InetSocketAddress) in.accept(((java.net.InetSocketAddress) sc.getRemoteAddress()).getAddress());
             if (log.isDebugEnabled()) {
                 try { log.debug("[session] incoming connection from {} on {}", sc.getRemoteAddress(), sc.getLocalAddress()); } catch (IOException ignored) { }
             }
@@ -1444,6 +1497,32 @@ public class Session extends Thread {
         return false;
     }
 
+    /**
+     * TM-1: the same when nobody can connect to us either: the server introduces the two of us (hole
+     * punch), whether we are logged in there or not. Session thread.
+     */
+    public boolean requestUploadPunch(Endpoint server, int lowId) {
+        final ServerNatTHook natt = serverNatT;
+        if (natt == null || server == null || server.getIP() == 0 || !Utils.isLowId(lowId) || lowId == 0) return false;
+        List<ServerConnection> all = new ArrayList<>(secondaryServers);
+        if (serverConection != null) all.add(0, serverConection);
+        for (ServerConnection sc : all) {
+            Endpoint se = sc.serverEndpoint();
+            if (se != null && se.getIP() == server.getIP() && sc.isHandshakeCompleted()) {
+                return sc.getClientId() != 0 && Utils.isLowId(sc.getClientId()) && natt.lowToLowUpload(sc, lowId);
+            }
+        }
+        return natt.foreignLowId(server, lowId, null);
+    }
+
+    /** TM-1: the client [user] will connect to us, and we want [file] from it. Any thread. */
+    public void expectCallback(final Hash user, final Hash file) {
+        commands.add(() -> {
+            if (hashCallbacks.size() >= 500) hashCallbacks.clear();
+            hashCallbacks.put(user, file);
+        });
+    }
+
     /** LowID to LowID NAT traversal through servers that coordinate it; null: off. */
     public volatile ServerNatTHook serverNatT = null;
     /** eMule Qt's IPv6 extension on the server link; null: off. */
@@ -1485,7 +1564,9 @@ public class Session extends Thread {
                 return sc.lowToLow(lowId, h);
             }
         }
-        return false;
+        // TM-1: on another server, which may introduce us all the same
+        final ServerNatTHook natt = serverNatT;
+        return natt != null && natt.foreignLowId(server, lowId, h);
     }
 
     /** Low ID source from an exchange: a callback through its server, if we are on it with a high ID. */
@@ -1565,12 +1646,31 @@ public class Session extends Thread {
      * @return byte buffer from common session buffer pool
      */
     public ByteBuffer allocatePoolBuffer() throws JED2KException {
-        return bufferPool.allocate();
+        try {
+            return bufferPool.allocate();
+        } catch (JED2KException e) {
+            if (e.getErrorCode() == ErrorCode.NO_MEMORY && bufferPool.getAllocatedBuffersCount() < bufferPool.getMaxBuffersCount()) memoryIsShort();
+            throw e;
+        }
     }
+
+    /** VT-E4: no memory for one more buffer, though the settings allow it: go on with those we have. */
+    private void memoryIsShort() {
+        bufferPool.outOfMemory(Time.currentTime());
+        log.warn("memory is short: {}", bufferPool);
+        heldBlocks.setMax(bufferPool.getMaxBuffersCount() / 2);
+        // blocks kept out of order could hold every buffer left, waiting for one that has none to come in
+        if (heldBlocks.tooMany()) {
+            for (Transfer t : transfers.values()) if (!t.isFinished() && !t.isAborted()) submitDiskTask(new org.dkf.jed2k.disk.AsyncGiveBack(t));
+        }
+    }
+
+    /** The buffers and their state (tests and diagnostic). */
+    public BufferPool buffers() { return bufferPool; }
 
     /** A buffer is free for one more block. */
     boolean hasPoolBuffer() {
-        return bufferPool.getAllocatedBuffersCount() < bufferPool.getMaxBuffersCount();
+        return bufferPool.available(Time.currentTime());
     }
 
     /**
@@ -1600,6 +1700,15 @@ public class Session extends Thread {
         return zBuffer;
     }
 
+    private java.util.zip.Inflater inflater = null;
+
+    /** The same one for every compressed block (session thread): its native memory is not taken again each time. */
+    java.util.zip.Inflater inflater() {
+        if (inflater == null) inflater = new java.util.zip.Inflater();
+        inflater.reset();
+        return inflater;
+    }
+
     /**
      * execute async disk operation
      * @param task special task
@@ -1607,7 +1716,17 @@ public class Session extends Thread {
      */
     public void submitDiskTask(TransferCallable<AsyncOperationResult> task) {
         assert task.getTransfer() != null;
-        aioFutures.add(diskIOService.submit(task));
+        // VT-E1: the session wakes up as soon as the task is done. Its result (and its buffer) used to
+        // wait for the next second, which held all of eMule to one pool of buffers per second.
+        FutureTask<AsyncOperationResult> f = new FutureTask<AsyncOperationResult>(task) {
+            @Override
+            protected void done() {
+                Selector s = selector;
+                if (s != null) s.wakeup();
+            }
+        };
+        diskIOService.execute(f);
+        aioFutures.add(f);
         aioOrigins.add(task.getTransfer());
         assert aioFutures.size() == aioOrigins.size();
     }
@@ -1627,6 +1746,10 @@ public class Session extends Thread {
                 fItr.remove();
             }
         }
+    }
+
+    private synchronized void completeDiskTasks() {
+        if (!aioFutures.isEmpty()) processDiskTasks();
     }
 
     private void processDiskTasks() {

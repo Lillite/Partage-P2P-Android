@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +17,7 @@ import kotlin.random.Random
 class IpFilterCacheTest {
     private val dir: File = Files.createTempDirectory("ipcache").toFile()
 
-    @After fun tearDown() { dir.deleteRecursively() }
+    @After fun tearDown() { dir.deleteTree() }
 
     /** A list the size of eMule-Security's (176 000 ranges), with levels and descriptions. */
     private fun bigList(n: Int = 176_000): ByteArray {

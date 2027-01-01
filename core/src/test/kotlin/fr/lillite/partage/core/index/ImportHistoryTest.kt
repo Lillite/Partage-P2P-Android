@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
@@ -19,7 +20,7 @@ class ImportHistoryTest {
         assertEquals(listOf("B", "A"), read.map { it.origin })
         assertEquals("erreur gardée, coupée", ImportHistory.ERROR_MAX, read[0].error!!.length)
         assertEquals(ImportHistory.Entry(1, "A", added = 10, stoppedForSpace = true, resumedAt = 4_000), read[1])
-        d.deleteRecursively()
+        d.deleteTree()
     }
 
     @Test fun rs111KeepsTheLastOnesAndSkipsABrokenLine() {
@@ -33,6 +34,6 @@ class ImportHistoryTest {
         h.add(ImportHistory.Entry(9_999, "après"))
         assertEquals("après", h.read().first().origin)
         assertEquals(ImportHistory.MAX, h.read().size)
-        d.deleteRecursively()
+        d.deleteTree()
     }
 }

@@ -41,7 +41,12 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0016-port-filter-skip-webrtc-peers | +63 / −0 | `peer_list.cpp`, `test_peer_list.cpp` | reprise de libtorrent RC_2_1 (RS-48) ; tests C++ `test_peer_list`, `FiltresWebRtcTest.ignorerLesPortsPrivilegiesNeCoupePasUnPairWebRtc` |
 | libtorrent 0017-ca-certificates-from-the-app | +67 / −0 | `ca_certificates.hpp`, `session_impl.cpp` | `TrackerHttpsTest` (DG-39) |
 | libtorrent 0018-bound-webrtc-negotiations | +71 / −1 | `rtc_signaling.cpp`, `rtc_signaling.hpp` | mesure : 60 torrents et 4 trackers WebTorrent, 4 808 sockets à la fois → 776 ; `OffresWebRtcTest` |
+| libtorrent 0020-retry-over-tcp-after-utp | +39 / −10 | `peer_list.hpp`, `torrent.hpp`, `peer_connection.cpp`, `peer_list.cpp`, `torrent.cpp` | `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` (OPT-17) |
+| libtorrent 0021-pace-dht-pings-to-peers | +33 / −1 | `session_impl.hpp`, `session_interface.hpp`, `session_impl.cpp`, `torrent.cpp` | `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` (OPT-16) |
+| libtorrent 0022-unanswered-connections-apart | +48 / −12 | `torrent.hpp`, `peer_connection.cpp`, `settings_pack.cpp`, `torrent.cpp` | `DemarrageRapideTest.silentPeersNoLongerHoldEveryPlace`, `theMaximumPerTorrentStillHolds`, `theMaximumHoldsWhenPeersCallUsToo` (OPT-17) |
+| libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
+| libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
@@ -465,6 +470,50 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   descripteurs deux fois sur trois.
 - **Amont.** Non proposé.
 
+### 0020-retry-over-tcp-after-utp
+
+- **Problème.** Un pair qui n'accepte pas µTP devait être rappelé aussitôt en TCP. Le code le prévoyait,
+  mais lisait la fiche du pair après la fermeture de la connexion, qui venait de l'effacer : le rappel
+  n'avait jamais lieu, et le pair attendait le délai ordinaire entre deux essais.
+- **Correctif.** La fiche est lue avant la fermeture, et le pair est rappelé en TCP dans la foulée s'il
+  peut encore l'être (places du torrent et limite générale respectées).
+- **Vérification.** `DemarrageRapideTest.aPeerWithoutUtpIsCalledOverTcpAtOnce` : premières données d'un
+  pair sans µTP perdu parmi 150 pairs muets, à 5 appels par seconde, en 2 à 3 s ; sans le correctif,
+  36 à 58 s, car il attend que son tour revienne.
+- **Amont.** Non proposé.
+
+### 0021-pace-dht-pings-to-peers
+
+- **Problème.** Chaque pair annoncé par un tracker est aussi interrogé pour savoir s'il est un nœud DHT.
+  Avec 1 400 pairs, 1 400 paquets partaient en un dixième de seconde, chacun prenant une entrée dans la
+  table de connexions de la box.
+- **Correctif.** Cinquante d'un coup, puis dix par seconde, tous torrents confondus.
+- **Vérification.** `DemarrageRapideTest.peersAreAskedForTheDhtLittleByLittle` : 50 pairs sur 300
+  interrogés dans la première seconde.
+- **Amont.** Non proposé.
+
+### 0022-unanswered-connections-apart
+
+- **Problème.** Un pair appelé qui n'a pas encore répondu prend une place dans le maximum de connexions
+  du torrent. La plupart des pairs connus sont partis : ils empêchaient d'appeler les autres.
+- **Correctif.** Le réglage `half_open_limit` donne le nombre de pairs en attente de réponse, par torrent,
+  qui ne comptent pas dans ce maximum. 0, la valeur du moteur, garde le comportement d'origine. Le
+  maximum reste vrai pour les pairs connectés, et la limite générale compte toujours tout.
+- **Vérification.** `DemarrageRapideTest` : `silentPeersNoLongerHoldEveryPlace` (150 pairs muets pour
+  40 places, premières données en 1 s environ), `theMaximumPerTorrentStillHolds` et
+  `theMaximumHoldsWhenPeersCallUsToo` (le maximum tient aussi quand les pairs nous appellent).
+- **Amont.** Non proposé.
+
+### 0023-one-connect-boost-for-all-torrents
+
+- **Problème.** Chaque torrent qui démarre appelle d'un coup jusqu'à 255 pairs. Vingt torrents relancés
+  ensemble en appelaient plus de 5 000 dans la même seconde.
+- **Correctif.** Les torrents qui démarrent ensemble se partagent une seule rafale. Chacun garde le reste
+  de la sienne pour les réponses suivantes des trackers.
+- **Vérification.** `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` : 8 torrents et 1 200 pairs
+  connus, 200 appelés d'un coup.
+- **Amont.** Non proposé.
+
 ### 0019-webrtc-follows-listen-interfaces
 
 - **But.** Un seul réglage d'interface, `listen_interfaces`, pour TCP, uTP et WebRTC.
@@ -473,6 +522,19 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   la boucle locale ; une adresse marquée locale (`l`) n'est pas prise.
 - **Vérification.** `AdressesAnnonceesTest` : les offres reçues par un tracker local portent l'adresse
   réglée (à lancer sur une machine à deux adresses).
+- **Amont.** Non proposé.
+
+### 0024-shared-listen-port-and-announce-port
+
+- **But.** TM-11 : ouvrir le port TCP sans la box (données mobiles, deux box), puis annoncer ce port public.
+- **Correctif.** (1) Le port d'écoute TCP est marqué `SO_REUSEPORT` une fois pris : l'appli garde des
+  connexions STUN depuis ce même port ; un port déjà pris est toujours refusé. (2) `announce_port` n'est
+  donné qu'en IPv4 et en clair : ni aux trackers I2P, ni en IPv6, ni pour le port SSL. (3) Il est aussi
+  donné aux pairs dans la poignée de main étendue (« p »), sauf sur le réseau local. (4) Les nœuds DHT
+  IPv4 reçoivent en plus l'annonce `implied_port`, dans la même recherche, pour que le port uTP reste
+  connu ; ceux d'IPv6 gardent le port d'écoute. Avec `announce_port` à 0, seul (1) change.
+- **Vérification.** `PortSansBoxBtTest` : connexions STUN parties du port d'écoute, port public reçu par un
+  tracker et par un nœud DHT locaux, annonce uTP toujours présente, port d'origine annoncé à nouveau ensuite.
 - **Amont.** Non proposé.
 
 ## i2pd

@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.deleteTree
 import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -26,7 +27,7 @@ object PublicImages {
 
     /** Called once by the app with its cache folder (emptied first); before that, no cache. */
     fun install(dir: File, maxBytes: Long = MAX_BYTES) {
-        dir.deleteRecursively()
+        dir.deleteTree()
         client = Http.client.newBuilder().cache(Cache(dir, maxBytes)).addNetworkInterceptor(NeverKeepPrivate).build()
     }
 

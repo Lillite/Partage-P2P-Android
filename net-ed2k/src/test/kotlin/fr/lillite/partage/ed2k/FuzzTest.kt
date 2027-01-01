@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.net.Stun
 import org.dkf.jed2k.exception.JED2KException
 import org.dkf.jed2k.protocol.PacketHeader
 import org.dkf.jed2k.protocol.PacketKey

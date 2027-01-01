@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,7 +64,7 @@ class AnonymousSessionsTest {
             again.forget(id)
             assertFalse(AnonymousSessions(dir, none).isAnonymous(id))
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

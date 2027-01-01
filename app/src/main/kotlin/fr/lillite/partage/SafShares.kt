@@ -30,8 +30,14 @@ class SafShares(private val context: Context) {
         }
     }
 
-    /** Every file under the given tree URIs, minus the excluded patterns. */
-    fun list(trees: List<String>, recursive: Boolean, exclude: List<String>): List<ShareSource> {
+    /**
+     * Every file under the given tree URIs, minus the excluded patterns and what [accept] refuses
+     * (CM-3; it gets the tree, the file's folder and its name).
+     */
+    fun list(
+        trees: List<String>, recursive: Boolean, exclude: List<String>,
+        accept: (tree: String, folder: String, name: String) -> Boolean = { _, _, _ -> true },
+    ): List<ShareSource> {
         val patterns = exclude.map { ShareScan.glob(it) }
         val out = ArrayList<ShareSource>()
         for (t in trees) {
@@ -41,15 +47,20 @@ class SafShares(private val context: Context) {
                 continue
             }
             runCatching {
-                walk(tree, DocumentsContract.getTreeDocumentId(tree), recursive, patterns, out, depth = 0)
+                walk(Walk(tree, recursive, patterns, out) { folder, name -> accept(t, folder, name) }, DocumentsContract.getTreeDocumentId(tree), label(t), depth = 0)
             }.onFailure { Journal.w(TAG, "Lecture impossible du dossier partagé $t", it) }
         }
         return out
     }
 
-    private fun walk(tree: Uri, docId: String, recursive: Boolean, exclude: List<Regex>, out: MutableList<ShareSource>, depth: Int) {
+    private class Walk(
+        val tree: Uri, val recursive: Boolean, val exclude: List<Regex>, val out: MutableList<ShareSource>,
+        val accept: (folder: String, name: String) -> Boolean,
+    )
+
+    private fun walk(w: Walk, docId: String, folder: String, depth: Int) {
         if (depth > 32) return
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(w.tree, docId)
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -64,14 +75,14 @@ class SafShares(private val context: Context) {
                 val mime = c.getString(2)
                 if (name.startsWith(".")) continue
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    if (recursive) walk(tree, id, true, exclude, out, depth + 1)
+                    if (w.recursive) walk(w, id, "$folder/$name", depth + 1)
                     continue
                 }
-                if (exclude.any { it.matches(name) }) continue
+                if (w.exclude.any { it.matches(name) }) continue
                 val size = if (c.isNull(3)) 0L else c.getLong(3)
-                if (size <= 0) continue
+                if (size <= 0 || !w.accept(folder, name)) continue
                 val modified = if (c.isNull(4)) 0L else c.getLong(4)
-                out += Doc(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, size, modified)
+                w.out += Doc(DocumentsContract.buildDocumentUriUsingTree(w.tree, id), name, size, modified)
             }
         }
     }

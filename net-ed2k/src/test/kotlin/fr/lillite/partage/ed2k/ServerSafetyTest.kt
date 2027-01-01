@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,7 +20,7 @@ class ServerSafetyTest {
         try {
             val f = File(dir, "server.met")
             block(ServerList(f, { bundled }, now = { clock }), f)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     private fun status(users: Long, files: Long, obfuscation: Boolean = true) = ServerUdpStatus(
@@ -209,7 +210,7 @@ class ServerSafetyTest {
             b.load()
             assertNull(b.get(id))
             assertNotNull(b.get(RiskyServers.ALL.last().id))
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun anEntryDroppedFromTheCatalogueStaysLessSafe() = withList { list, f ->

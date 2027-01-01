@@ -41,7 +41,7 @@ internal fun ArchiveHarvestSection(vm: MainViewModel, running: String?) {
     Text(stringResource(R.string.ia_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.ia_chaque_jour), Modifier.weight(1f))
-        Switch(s.archiveHarvest, vm::setArchiveHarvest, Modifier.testTag("ia-chaque-jour"))
+        Switch(s.archiveHarvest, vm::setArchiveHarvest, Modifier.testTag("ia-chaque-jour").named(stringResource(R.string.ia_chaque_jour)))
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         (ArchiveHarvest.DEFAULT_COLLECTIONS + s.archiveCollections).distinct().forEach { c ->

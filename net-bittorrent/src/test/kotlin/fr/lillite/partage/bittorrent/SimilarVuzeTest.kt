@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.social.FileRootCodec
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -113,7 +114,7 @@ class SimilarVuzeTest {
             a.close()
             b.close()
             dhts.forEach { it.first.close() }
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -172,7 +173,7 @@ class SimilarVuzeTest {
         } finally {
             e.close()
             alone.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

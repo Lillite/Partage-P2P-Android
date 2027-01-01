@@ -107,6 +107,8 @@ class MultiPacketExt2Test {
         for (body in listOf(ours, emule)) {
             val s = FileStatusAnswer().apply { get(ByteBuffer.wrap(md4.getValue() + body).order(ByteOrder.LITTLE_ENDIAN)) }
             assertEquals(9, s.bitfield.size())
+            // 0xF7: every part but the fourth, the first one being the lowest bit
+            assertEquals(listOf(3, 8), (0 until 9).filterNot { s.bitfield.getBit(it) })
             assertEquals(7, bits(s))
         }
         // in OP_MULTIPACKETANSWER_EXT2, our writer, then a sub-answer after the short form

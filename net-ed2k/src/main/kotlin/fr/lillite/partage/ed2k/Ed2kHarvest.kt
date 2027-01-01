@@ -29,7 +29,16 @@ data class HarvestConfig(
     val serverRound: Boolean = true,
     /** RS-149: the servers the harvest may ask (ids « host:port »); empty = every server. */
     val chosenServers: Set<String> = emptySet(),
+    /**
+     * RS-146: a TCP harvest search whose server has more answers asks for its next page
+     * (OP_QUERY_MORE_RESULT) instead of a new word, [MORE_PAGES] pages at most a word, at the same pace.
+     */
+    val serverMore: Boolean = true,
 )
+
+/** RS-147: [h] naming [server] too, [fr.lillite.partage.core.LIVE_FEED_MAX_VIA] servers at most. */
+internal fun viaAdded(h: SearchHit, server: String): SearchHit =
+    if (server in h.via || h.via.size >= fr.lillite.partage.core.LIVE_FEED_MAX_VIA) h else h.copy(via = h.via + server)
 
 /**
  * RS-74: the words the harvest asks for, in turn: the most frequent words of the local index (what
@@ -346,6 +355,12 @@ class Ed2kHarvest(
     private val roundOpen: () -> Boolean = { true },
     /** RS-149: every server of the list, to see which chosen ones are still in it. */
     private val knownServers: () -> Collection<String> = { emptyList() },
+    /**
+     * RS-146: the next page of the last TCP harvest search, as [serverSearch] answers; asked only when
+     * [serverHasMore] says the connected server still holds that search and has more of it.
+     */
+    private val serverMore: suspend () -> List<SearchHit>? = { null },
+    private val serverHasMore: () -> Boolean = { false },
 ) {
     /** RS-139: the files seen, to count what each word brings that is new (2 MB, made at the first harvest answer). */
     val seen by lazy { SeenHashes() }
@@ -378,6 +393,11 @@ class Ed2kHarvest(
     private var tcpServer: String? = null
     private var tcpAt = 0L
     private var messagesBefore: List<String> = emptyList()
+
+    /** RS-146: the word of the last TCP harvest search, its server, and how many next pages it had. */
+    private var moreWord: String? = null
+    private var moreServer: String? = null
+    private var morePages = 0
 
     fun status(): HarvestStatus = HarvestStatus(
         kadSearches, kadFiles, servers.searches, servers.files, refused ?: tcpOff,
@@ -466,14 +486,28 @@ class Ed2kHarvest(
         if (!c.servers || c.held || refused != null) return
         // RS-149: the connected server only when chosen (or when none of the chosen is still in the list)
         val chosen = HarvestRound.effective(knownServers(), c.chosenServers)
-        if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer && (chosen.isEmpty() || it in chosen) }?.let { tcpStep(it) }
+        if (pace.tcpReady()) connectedServer()?.takeIf { it != muteServer && (chosen.isEmpty() || it in chosen) }?.let { tcpStep(it, c.serverMore) }
         if (refused == null && pace.udpReady()) udpStep(c.serverRound, chosen)
     }
 
-    private suspend fun tcpStep(server: String) {
+    private suspend fun tcpStep(server: String, nextPages: Boolean) {
         messagesBefore = serverMessages()
-        val word = words.next()
-        val hits = serverSearch(word) ?: return
+        // RS-146: the next page of the same word while the server has more, else a new word
+        val again = moreWord?.takeIf { nextPages && morePages < MORE_PAGES && moreServer == server && serverHasMore() }
+        val word = again ?: words.next()
+        val hits = (if (again != null) serverMore() else serverSearch(word)) ?: return
+        // RS-146: a next page unanswered (the server may not keep the search between two pages) stops the pages, never the server
+        if (again != null && hits === NO_ANSWER) {
+            // it was sent: it counts in the pace
+            pace.tcpRan()
+            moreWord = null
+            return
+        }
+        if (again != null) morePages++ else {
+            moreWord = word
+            moreServer = server
+            morePages = 0
+        }
         if (hits === NO_ANSWER) {
             // a mute server kept the user's search waiting: never again this launch
             muteServer = server
@@ -606,6 +640,9 @@ class Ed2kHarvest(
         }
 
         private val OPERATORS = setOf("OR", "AND", "NOT")
+
+        /** RS-146: next pages asked at most for one TCP harvest word. */
+        const val MORE_PAGES = 4
 
         /** What [serverSearch] returns when the server did not answer (compared by identity). */
         val NO_ANSWER: List<SearchHit> = java.util.Collections.unmodifiableList(ArrayList())

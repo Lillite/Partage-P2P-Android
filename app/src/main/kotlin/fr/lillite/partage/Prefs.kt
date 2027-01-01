@@ -118,6 +118,9 @@ data class EmuleSettings(
     /** Folders shared besides finished downloads: Storage Access Framework tree URIs. */
     val shareFolders: List<String> = emptyList(),
     val shareSubfolders: Boolean = true,
+    /** CM-3: shared folders whose personal documents are held back, and those the user shares whole; in neither list: not asked yet. */
+    val shareHeld: List<String> = emptyList(),
+    val shareWhole: List<String> = emptyList(),
     /** Extra exclusion patterns (* and ?), on top of the built-in ones (.part, .tmp…). */
     val shareExclude: List<String> = emptyList(),
     /** Share the verified parts of files still downloading (eMule does, it helps rare files). */
@@ -334,6 +337,11 @@ data class EmuleSettings(
     val harvestVariedWords: Boolean = false,
     /** RS-140: the UDP harvest asks each server its own word (each server still gets one search every 3 min at most); off by default, as above. */
     val harvestServerRound: Boolean = false,
+    /**
+     * RS-146: a TCP harvest word whose server has more answers asks for its next pages (4 at most) at
+     * the same pace, instead of a new word. Off until the bench shows the 10 % the cahier asks.
+     */
+    val harvestServerMore: Boolean = false,
     /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
     val harvestServers: List<String> = emptyList(),
     /** Default nodes.dat addresses already offered to this install (see [withSources]). */
@@ -532,6 +540,8 @@ data class UserSettings(
     val instanceDaily: Boolean = true,
     /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
     val ipv6Firewall: Boolean = true,
+    /** TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). */
+    val openWithoutBox: Boolean = true,
     /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */
     val autoPortTest: Boolean = true,
     /** Start the transfer service when the phone boots: transfers go on after a restart. */
@@ -631,6 +641,10 @@ data class UserSettings(
     val diagnosticClean: Boolean = true,
     /** The diagnostic file is saved and shared compressed, .txt.gz (JD-12). */
     val diagnosticGzip: Boolean = false,
+    /** Period of the diagnostic file, by id (JD-34, JD-41): « tout », « heure », « jour » or « lancement »; a precise period is not kept. */
+    val diagnosticPeriod: String = "tout",
+    /** The diagnostic file is split in pieces of at most this many bytes (JD-42); 0 = never split. */
+    val diagnosticSplit: Long = fr.lillite.partage.core.DiagnosticFile.SPLIT_DEFAULT,
     // ---- Search (eMule step 7) ----
     /** Network selector of the search screen (Tout = both), remembered between searches. */
     val searchEmule: Boolean = true,
@@ -1141,16 +1155,11 @@ class Prefs(context: Context) {
     /** A JSON document back to settings; what is missing takes its default value. */
     fun fromJson(o: kotlinx.serialization.json.JsonElement): UserSettings = json.decodeFromJsonElement(UserSettings.serializer(), o)
 
-    /** Writes which settings changed to the log (secrets are masked by the log itself). */
+    /** Writes which settings changed to the log; the names, addresses and secrets of the user stay out of it. */
     private fun logChanges(a: UserSettings, b: UserSettings) {
-        fun flat(o: kotlinx.serialization.json.JsonElement, prefix: String, out: MutableMap<String, String>) {
-            if (o is kotlinx.serialization.json.JsonObject) o.forEach { (k, v) -> flat(v, if (prefix.isEmpty()) k else "$prefix.$k", out) }
-            else out[prefix] = o.toString()
-        }
-        val x = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), a), "", x)
-        val y = mutableMapOf<String, String>(); flat(json.encodeToJsonElement(UserSettings.serializer(), b), "", y)
-        val changed = (x.keys + y.keys).filter { x[it] != y[it] }
-        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "$it=${y[it]?.take(200)}" })
+        val defaults = fr.lillite.partage.core.automation.SettingsDiff.flatten(toJson(freshSettings()))
+        val changed = fr.lillite.partage.core.automation.SettingsDiff.diff(toJson(a), toJson(b))
+        fr.lillite.partage.core.Journal.i("Réglages", changed.joinToString(", ") { "${it.path}=${fr.lillite.partage.core.automation.PublicSettings.publicValue(it.path, defaults[it.path], it.after).content}" })
     }
 }
 

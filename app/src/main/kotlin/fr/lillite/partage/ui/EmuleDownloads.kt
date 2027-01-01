@@ -797,6 +797,10 @@ private fun SourcesTab(vm: MainViewModel, d: Ed2kDownload) {
                 Text(appText(R.string.em_emuledownloads_sources_connectees_envoient, sources.size, sources.count { it.connected }, sources.count { it.downRate > 0 }), fontWeight = FontWeight.SemiBold)
                 val byOrigin = fr.lillite.partage.ed2k.SourceOrigin.entries.map { o -> o to sources.count { o in it.origins } }.filter { it.second > 0 }
                 if (byOrigin.isNotEmpty()) Text(appText(R.string.em_emuledownloads_origine) + byOrigin.joinToString(" · ") { "${it.first.label} ${it.second}" }, style = MaterialTheme.typography.bodySmall)
+                // BD-13: what each origin brings, and what only it brought
+                fr.lillite.partage.ed2k.SourceTally.of(sources).forEach { o ->
+                    Text(appText(R.string.origine_personnes, o.origin.label, o.found, o.reached, o.alone), style = MaterialTheme.typography.bodySmall)
+                }
                 sx?.let { s ->
                     Text(
                         appText(R.string.em_emuledownloads_echange_sources_toute, s.requestsSent, s.sourcesReceived, s.requestsReceived, s.sourcesSent),

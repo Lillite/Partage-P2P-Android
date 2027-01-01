@@ -2,6 +2,8 @@
 <resources>
     <string name="panne_pas_de_place">Pas assez de place</string>
     <string name="panne_pas_de_place_texte">« %1$s » fait %2$s et il reste %3$s. Le téléchargement commence, puis attendra que de la place se libère.</string>
+    <string name="sauvegarde_mdp_perdu">Le mot de passe tapé a été perdu pendant le choix du fichier. Tape-le de nouveau, puis recommence.</string>
+    <string name="passage_preparation">Préparation de la sauvegarde…</string>
     <string name="panne_passage_expire">Code fermé : 15 minutes sans signe de l\'autre appareil. Montre un nouveau code pour recommencer.</string>
     <string name="panne_passage_place">Pas assez de place sur ce téléphone : il arrive %1$s et il manque %2$s. Libère de la place, puis relis le code.</string>
     <string name="panne_sauvegarde_canal">Sauvegarde</string>
@@ -13,6 +15,7 @@
     <string name="panne_restauration_rien">Rien n\'a été changé sur ce téléphone. %1$s</string>
     <string name="panne_restauration_partielle">Restauration incomplète</string>
     <string name="panne_restauration_partielle_texte">Éléments non repris (%1$d) : %2$s. Le reste est en place.</string>
+    <string name="panne_restauration_attend">La restauration se finira au prochain démarrage de l\'appli. Si le stockage est plein, libère de la place, puis utilise « Redémarrer » dans Sauvegarde complète. Ce que tu changes avant peut être remplacé par la sauvegarde.</string>
     <string name="panne_restauration_vu">C\'est noté</string>
     <string name="panne_webui_coffre">ses mots de passe et ses clés, gardés chiffrés, ne s\'ouvrent pas pour l\'instant. L\'appli réessaie seule. Si cela dure, choisis un nouveau mot de passe ci-dessous</string>
     <string name="panne_abimes">Fichiers abîmés</string>

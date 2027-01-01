@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -73,6 +74,6 @@ class AichTest {
             assertNull(s.load(h.md4Hex, size + block)) // wrong size: ignored
             s.retain(emptySet())
             assertNull(s.load(h.md4Hex, size))
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

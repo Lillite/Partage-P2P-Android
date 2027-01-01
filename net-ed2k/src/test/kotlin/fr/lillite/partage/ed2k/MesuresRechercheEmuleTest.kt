@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -95,7 +96,7 @@ class MesuresRechercheEmuleTest {
             )
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -136,11 +137,7 @@ class MesuresRechercheEmuleTest {
 
     companion object {
         /** Legal content only: free software, public domain works, free licences. */
-        val QUERIES = listOf(
-            "ubuntu", "debian", "linux iso", "libreoffice", "gimp", "blender", "big buck bunny", "sintel",
-            "elephants dream", "tears of steel", "librivox", "gutenberg", "creative commons", "domaine public",
-            "musique libre", "été", "noël", "opéra", "nasa", "wikipedia",
-        )
+        val QUERIES = MesuresFixes.searches()
         private const val GAP_MS = 15_000L
     }
 }

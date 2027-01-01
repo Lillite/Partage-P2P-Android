@@ -334,12 +334,51 @@ CONNEXION = {
     "cx_premier_octet_bt_ms": ("1res données BitTorrent malgré des pairs morts (CX-30)", "First BitTorrent data despite dead peers (CX-30)", "ms"),
     "cx_pairs_retenus_ms": ("1res données par un pair retenu (CX-23)", "First data from a remembered peer (CX-23)", "ms"),
 }
+# Cahier de vitesse, lignes VT-M1 à VT-M4 : bancs avec de faux essaims (BancVitesseTest), comparés aussi
+# à config/vitesse.txt par le test lui-même, qui refuse une baisse. Mio/s : plus grand = mieux ;
+# secondes et pourcentage : plus petit = mieux.
+VITESSE = {
+    "vt_bt_lointaine_mio_s": ("BitTorrent, une source rapide mais lointaine", "BitTorrent, one fast but far seeder", "Mio/s"),
+    "vt_bt_lointaine_moyenne_mio_s": ("BitTorrent, une source lointaine, fichier entier", "BitTorrent, one far seeder, whole file", "Mio/s"),
+    "vt_bt_essaim_mio_s": ("BitTorrent, 400 sources", "BitTorrent, 400 seeders", "Mio/s"),
+    "vt_bt_essaim_moyenne_mio_s": ("BitTorrent, 400 sources, fichier entier", "BitTorrent, 400 seeders, whole file", "Mio/s"),
+    "vt_bt_essaim_montee_s": ("BitTorrent, 400 sources, temps pour atteindre 90 % du débit", "BitTorrent, 400 seeders, time to 90% of the speed", "s"),
+    "vt_bt_muets_mio_s": ("BitTorrent, 400 sources et 1 000 pairs muets", "BitTorrent, 400 seeders and 1,000 silent peers", "Mio/s"),
+    "vt_bt_muets_moyenne_mio_s": ("BitTorrent, pairs muets, fichier entier", "BitTorrent, silent peers, whole file", "Mio/s"),
+    "vt_bt_muets_montee_s": ("BitTorrent, pairs muets, temps pour atteindre 90 % du débit", "BitTorrent, silent peers, time to 90% of the speed", "s"),
+    "vt_bt_melange_mio_s": ("BitTorrent, sources lentes et rapides mêlées", "BitTorrent, slow and fast seeders together", "Mio/s"),
+    "vt_bt_melange_moyenne_mio_s": ("BitTorrent, sources mêlées, fichier entier", "BitTorrent, mixed seeders, whole file", "Mio/s"),
+    "vt_bt_melange_en_trop_pct": ("BitTorrent, sources mêlées, données reçues en trop", "BitTorrent, mixed seeders, data received twice", "%"),
+    "vt_bt_perte_mio_s": ("BitTorrent, liaisons qui perdent des paquets", "BitTorrent, links losing packets", "Mio/s"),
+    "vt_bt_perte_moyenne_mio_s": ("BitTorrent, pertes, fichier entier", "BitTorrent, losses, whole file", "Mio/s"),
+    "vt_bt_mobiles_mio_s": ("BitTorrent, sources sur téléphone, coupées souvent", "BitTorrent, seeders on phones, often cut", "Mio/s"),
+    "vt_bt_mobiles_moyenne_mio_s": ("BitTorrent, sources sur téléphone, fichier entier", "BitTorrent, seeders on phones, whole file", "Mio/s"),
+    "vt_bt_utp_perte_moyenne_mio_s": ("BitTorrent en uTP avec pertes, fichier entier", "BitTorrent over uTP with losses, whole file", "Mio/s"),
+    "vt_bt_chiffre_part_du_clair": ("BitTorrent chiffré, part du débit en clair", "BitTorrent encrypted, part of the plain speed", "% du clair"),
+    "vt_ed2k_lointaine_moyenne_mio_s": ("eMule, une source rapide mais lointaine", "eMule, one fast but far source", "Mio/s"),
+    "vt_ed2k_rapides_moyenne_mio_s": ("eMule, 20 sources sans limite", "eMule, 20 unlimited sources", "Mio/s"),
+    "vt_ed2k_petits_tampons_moyenne_mio_s": ("eMule, tampons de 4 Mio", "eMule, 4 MiB buffers", "Mio/s"),
+    "vt_ed2k_egales_moyenne_mio_s": ("eMule, 40 sources égales", "eMule, 40 equal sources", "Mio/s"),
+    "vt_ed2k_egales_en_double_pct": ("eMule, sources égales, blocs reçus en double", "eMule, equal sources, blocks received twice", "%"),
+    "vt_ed2k_melange_moyenne_mio_s": ("eMule, 50 sources lentes et rapides mêlées", "eMule, 50 slow and fast sources together", "Mio/s"),
+    "vt_ed2k_melange_en_double_pct": ("eMule, sources mêlées, blocs reçus en double", "eMule, mixed sources, blocks received twice", "%"),
+    "vt_ed2k_compresse_moyenne_mio_s": ("eMule, blocs compressés", "eMule, compressed blocks", "Mio/s"),
+}
 SEUIL = 0.25
 
 
 def sens(cle: str) -> int:
     """+1 si une valeur plus grande est meilleure, -1 sinon."""
-    return 1 if cle in DEBITS else -1
+    return 1 if cle in DEBITS or VITESSE.get(cle, ("", "", ""))[2] in ("Mio/s", "% du clair") else -1
+
+
+def seuil(cle: str) -> float:
+    """Écart signalé d'une version à l'autre : 25 %, ou la marge de config/vitesse.txt si elle est plus large."""
+    for ligne in (pathlib.Path(__file__).resolve().parents[2] / "config/vitesse.txt").read_text(encoding="utf-8").splitlines() if cle in VITESSE else []:
+        champs = [c.strip() for c in ligne.split("|")]
+        if champs[0] == cle:
+            return max(SEUIL, float(champs[3]) / 100)
+    return SEUIL
 
 
 def lire_macrobenchmark(dossier: pathlib.Path) -> dict[str, float]:
@@ -399,6 +438,8 @@ def libelle_mesure(cle: str) -> tuple[str, str, str]:
         return DEBITS[cle]
     if cle in CONNEXION:
         return CONNEXION[cle]
+    if cle in VITESSE:
+        return VITESSE[cle]
     if cle.startswith("apk_"):
         quoi = cle[4:].replace("_octets", "")
         noms = {"arm64-v8a": "arm64-v8a (téléphones récents)", "armeabi-v7a": "armeabi-v7a", "x86_64": "x86_64",
@@ -426,7 +467,7 @@ def performances(args) -> int:
     if args.debits and pathlib.Path(args.debits).is_file():
         try:
             for k, v in json.loads(pathlib.Path(args.debits).read_text(encoding="utf-8")).items():
-                if (k in DEBITS or k in CONNEXION) and isinstance(v, (int, float)):
+                if (k in DEBITS or k in CONNEXION or k in VITESSE) and isinstance(v, (int, float)):
                     valeurs[k] = float(v)
         except ValueError:
             pass
@@ -467,7 +508,7 @@ def performances(args) -> int:
         if ref:
             r = (v - ref) / ref
             ecart = f"{r:+.0%}"
-            if sens(k) * r < -SEUIL:
+            if sens(k) * r < -seuil(k):
                 ecart += " (dégradé)"
                 degradees.append(f"- {fr} : {afficher(k, ref)} → {afficher(k, v)} ({r:+.0%})")
         print(f"| {fr} | {afficher(k, v)} | {afficher(k, ref) if ref is not None else '–'} | {ecart} |")
@@ -761,6 +802,7 @@ def site_performances(donnees: pathlib.Path, sortie: pathlib.Path) -> str:
     groupes = [("Démarrage et fluidité", "Startup and smoothness", lambda k: "Ms" in k and not k.startswith("apk_")),
                ("Mémoire", "Memory", lambda k: k.endswith("Kb")),
                ("Débit BitTorrent", "BitTorrent throughput", lambda k: k in DEBITS),
+               ("Vitesse contre de faux essaims", "Speed against fake swarms", lambda k: k in VITESSE),
                ("Connexion et démarrage des réseaux", "Network connection and startup", lambda k: k in CONNEXION),
                ("Taille de l'APK", "APK size", lambda k: k.startswith("apk_"))]
     corps = ["<p class=\"note\">Mesures de la CI : démarrage, fluidité et mémoire sur un émulateur Android (API 36), débits entre "

@@ -49,6 +49,25 @@ class PassageTelephoneTest {
         assertTrue("networks left stopped", waitFor { app.engines.started })
     }
 
+    /** The code outlives its page; it is shown once the backup is ready, and goes with the offer. */
+    @Test fun theCodeGoesWithTheOffer() {
+        val link = Handovers.offer(app, app.engines, app.prefs, "move", withTransfers = false, at = home)
+        assertEquals(link, Handovers.code.value)
+        val asked = System.nanoTime()
+        Handover.Client(Handover.Offer.parse(link!!)!!).list()
+        assertTrue("the backup was not ready", System.nanoTime() - asked < 5_000_000_000)
+        Handovers.close(app.engines)
+        assertEquals(null, Handovers.code.value)
+    }
+
+    /** What came back unreadable is said on both devices. */
+    @Test fun aFailedSyncIsSaidOnBothSides() {
+        val link = Handovers.offer(app, app.engines, app.prefs, "sync", withTransfers = false, at = home)!!
+        assertTrue(runCatching { Handover.Client(Handover.Offer.parse(link)!!).send("fusion", "abîmé".toByteArray()) }.isFailure)
+        assertTrue(waitFor { Handovers.progress.value?.error != null })
+        assertTrue(Handovers.offering)
+    }
+
     private fun arriving(restore: (Handover.Server) -> Unit): Boolean {
         val backup = BackupArchive.zip(mapOf("reglages.json" to "{}".toByteArray()))
         val file = "reçu".toByteArray()

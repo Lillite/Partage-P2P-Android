@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.interop
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
@@ -8,12 +9,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
-import java.nio.file.LinkOption
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -52,19 +48,7 @@ object Outils {
      * "/" inside a container's folder made File.deleteRecursively() erase the machine).
      */
     fun effacer(dir: File) {
-        val start = dir.toPath()
-        if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) return
-        Files.walkFileTree(start, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(f: Path, a: BasicFileAttributes): FileVisitResult {
-                runCatching { Files.deleteIfExists(f) }; return FileVisitResult.CONTINUE
-            }
-            override fun visitFileFailed(f: Path, e: java.io.IOException): FileVisitResult {
-                runCatching { Files.deleteIfExists(f) }; return FileVisitResult.CONTINUE
-            }
-            override fun postVisitDirectory(d: Path, e: java.io.IOException?): FileVisitResult {
-                runCatching { Files.deleteIfExists(d) }; return FileVisitResult.CONTINUE
-            }
-        })
+        dir.deleteTree()
     }
 
     fun attendre(secondes: Int, quoi: String, condition: () -> Boolean) {

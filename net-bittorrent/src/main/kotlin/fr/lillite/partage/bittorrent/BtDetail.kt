@@ -76,6 +76,8 @@ data class BtDetail(
     val magnetShort: String? = null,
     /** Public trackers resting for this torrent (they know nobody for it; back in 24 h or when it lacks peers). */
     val restingTrackers: Int = 0,
+    /** OPT-18: what holds the download back now; null when there is no speed to explain. */
+    val brake: SpeedBrake? = null,
 ) {
     companion object { const val MAP_CELLS = 600 }
 }
@@ -103,6 +105,9 @@ object PeerFlags {
     )
 
     // peer_info flag bits (libtorrent 2.1 peer_info.hpp; RTC is our patch 0002).
+    const val OUTGOING = 1 shl 5
+    const val HANDSHAKE = 1 shl 6
+    const val CONNECTING = 1 shl 7
     const val HOLEPUNCHED = 1 shl 15
     const val I2P = 1 shl 16
     const val UTP = 1 shl 17

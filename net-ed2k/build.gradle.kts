@@ -55,7 +55,17 @@ tasks.withType<Test>().configureEach {
             // le banc sur les vrais réseaux (RS-83) n'est jamais relancé : une heure par passage
             excludeClasses.add("fr.lillite.partage.ed2k.MesuresEmuleTest")
             excludeClasses.add("fr.lillite.partage.ed2k.MesuresRechercheEmuleTest")
+            excludeClasses.add("fr.lillite.partage.ed2k.MesuresTableauEmuleTest")
+            // les bancs de vitesse (VT-M2) confirment eux-mêmes une baisse par une seconde mesure
+            excludeClasses.add("fr.lillite.partage.ed2k.BancVitesse*")
+            excludeClasses.add("fr.lillite.partage.ed2k.Comparaison*")
         }
+    }
+    // Bancs de vitesse : fichiers de 190 Mo gardés en mémoire, résultats dans le journal, jamais « à jour »
+    if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") {
+        maxHeapSize = "2g"
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
     }
     // Le message complet d'un échec (assertion, journal d'aMule joint au message) dans le journal
     // du job : sans lui, un échec seulement vu en CI se résume à « AssertionError at Test.kt:31 »

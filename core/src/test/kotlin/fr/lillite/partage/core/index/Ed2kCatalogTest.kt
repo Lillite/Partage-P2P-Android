@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,7 +24,7 @@ class Ed2kCatalogTest {
 
     @After fun close() {
         runCatching { catalog.close() }
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun rs105ImportedFilesAreFoundByTheirWordsEvenWithAccents() {

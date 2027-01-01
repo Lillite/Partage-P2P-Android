@@ -128,7 +128,8 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     var advanced by rememberSaveable { mutableStateOf(false) }
     var pickError by remember { mutableStateOf<String?>(null) }
     // CT-9: files of the chosen folder, and those left out (unchecked); kept across a rotation
-    var excluded by rememberSaveable(source, saver = listSaver<MutableState<Set<String>>, String>({ it.value.toList() }, { mutableStateOf(it.toSet()) })) { mutableStateOf<Set<String>>(emptySet()) }
+    val leftOut: LeftOutModel = viewModel()
+    var excluded by rememberSaveable(source, saver = listSaver<MutableState<Set<String>>, String>({ leftOut.saved(it.value) }, { mutableStateOf(leftOut.restored(it)) })) { mutableStateOf<Set<String>>(emptySet()) }
     // a share's files are checked once, when the folder is first listed (not again on later changes)
     var keepApplied by rememberSaveable(source) { mutableStateOf(launch?.keep == null || source != launch?.source) }
     var showList by remember { mutableStateOf(false) }
@@ -151,6 +152,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     // Shared from another app: only the shared files of their folder are checked (CT-6).
     LaunchedEffect(files) {
         val all = files ?: return@LaunchedEffect
+        if (LeftOutModel.LOST in excluded) excluded = all.map { it.first }.toSet()
         if (keepApplied) return@LaunchedEffect
         val keep = launch?.keep ?: return@LaunchedEffect
         excluded = CreateRules.excludedFor(all.map { it.first }, keep)
@@ -160,7 +162,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val kept = remember(files, excluded) { files.orEmpty().filter { it.first !in excluded } }
     val totalSize = remember(kept) { kept.sumOf { it.second } }
     // Nothing may be created before the folder is read and a share's selection applied (no whole folder by mistake).
-    val ready = source != null && listing != null && keepApplied && listing?.readable == true && kept.isNotEmpty()
+    val ready = source != null && listing != null && keepApplied && LeftOutModel.LOST !in excluded && listing?.readable == true && kept.isNotEmpty()
     val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,6 +232,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
             }
         }
 
+        CreatePrivacyWarning(remember(kept) { kept.map { it.first } }) { excluded = excluded + it }
         Text(appText(R.string.outils_ecran_version), style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TorrentVersion.entries.forEach { v -> FilterChip(v == version, { version = v }, { Text(v.label.substringBefore(" (")) }) }

@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.importer.ClientCatalog
 import fr.lillite.partage.bittorrent.importer.DiskImportFolder
 import fr.lillite.partage.core.Bencoding
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.DataSetFormats
 import fr.lillite.partage.core.index.SqliteTorrentStore
 import org.junit.After
@@ -28,7 +29,7 @@ class ClientCatalogIndexTest {
 
     @After fun close() {
         runCatching { store.close() }
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun torrent(name: String, private: Boolean = false): ByteArray {

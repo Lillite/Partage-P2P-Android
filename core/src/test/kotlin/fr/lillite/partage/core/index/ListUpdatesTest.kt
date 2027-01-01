@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,6 +26,6 @@ class ListUpdatesTest {
         assertNull(again.get("https://b"))
         File(d, "m.json").writeText("abîmé")
         assertNull("un fichier illisible se lit vide", ListUpdates(File(d, "m.json")).get("https://a"))
-        d.deleteRecursively()
+        d.deleteTree()
     }
 }

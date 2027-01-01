@@ -8,6 +8,7 @@ import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.StreamSource
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,7 +53,7 @@ class AdressesEtCertificatsAndroidTest {
             assertTrue("autorités données : $nombres", nombres.isNotEmpty() && nombres.last() > 50)
         } finally {
             moteur.close()
-            racine.deleteRecursively()
+            racine.deleteTree()
         }
     }
 }

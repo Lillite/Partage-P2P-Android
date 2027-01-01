@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.security
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,7 +115,7 @@ class PrivateStoreTest {
         } finally {
             PrivateStore.sealer = null
             PrivateStore.sealWrites = true
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }
@@ -147,7 +148,7 @@ class CoffreIndisponibleTest {
             assertEquals("au lancement suivant", "ami\n", PrivateStore.readText(f))
         } finally {
             PrivateStore.sealer = null
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

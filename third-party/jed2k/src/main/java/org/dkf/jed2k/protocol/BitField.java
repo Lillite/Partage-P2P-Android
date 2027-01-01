@@ -76,17 +76,11 @@ public class BitField implements Iterable<Boolean>, Serializable {
 
     public int count() {
         assert(m_bytes != null);
-        // 0000, 0001, 0010, 0011, 0100, 0101, 0110, 0111,
-        // 1000, 1001, 1010, 1011, 1100, 1101, 1110, 1111
-        byte[] num_bits = {
-            0, 1, 1, 2, 1, 2, 2, 3,
-            1, 2, 2, 3, 2, 3, 3, 4
-        };
-
         int ret = 0;
         int num_bytes = m_size / 8;
         for (int i = 0; i < num_bytes; ++i) {
-            ret += num_bits[m_bytes[i] & 0xf] + num_bits[m_bytes[i] >> 4];
+            // a byte is signed in Java: its first bit must not become a negative index
+            ret += Integer.bitCount(m_bytes[i] & 0xff);
         }
 
         int rest = m_size - num_bytes * 8;
@@ -186,16 +180,42 @@ public class BitField implements Iterable<Boolean>, Serializable {
         };
     }
 
+    /** As {@link #put} writes it, in our resume files: first bit highest, every byte there. */
     @Override
-    public ByteBuffer get(ByteBuffer src) throws JED2KException {
+    public ByteBuffer get(ByteBuffer src) throws JED2KException { return read(src, false); }
+
+    /**
+     * A part status as eD2k clients send it: the first part is the lowest bit of its byte (eMule's
+     * WritePartStatus), and a writer counting only the real parts may put one byte less (see ed2kBitBytes).
+     */
+    public ByteBuffer getEd2k(ByteBuffer src) throws JED2KException { return read(src, true); }
+
+    /** The part status eD2k clients read (see {@link #getEd2k}), after a count of [count] parts. */
+    public ByteBuffer putEd2k(ByteBuffer dst, int count) {
+        dst.putShort((short) count);
+        for (int i = 0; i < bitsToBytes(m_size); ++i) dst.put(mirrored(m_bytes[i]));
+        return dst;
+    }
+
+    /**
+     * Forgets what comes after the [parts] real parts: for a size that is a multiple of the part size, eMule
+     * tells one more, empty and always complete.
+     */
+    public void onlyFirst(int parts) {
+        if (parts > 0 && m_size > parts) resize(parts);
+    }
+
+    private static byte mirrored(byte b) { return (byte) (Integer.reverse(b) >>> 24); }
+
+    private ByteBuffer read(ByteBuffer src, boolean ed2k) throws JED2KException {
         int size;
         byte[] temp;
         try {
             // taille non signée : évite un tableau de taille négative
             size = src.getShort() & 0xFFFF;
             temp = new byte[bitsToBytes(size)];
-            // a writer counting only the real parts may put one byte less (see ed2kBitBytes)
-            src.get(temp, 0, ed2kBitBytes(src, size));
+            src.get(temp, 0, ed2k ? ed2kBitBytes(src, size) : temp.length);
+            if (ed2k) for (int i = 0; i < temp.length; ++i) temp[i] = mirrored(temp[i]);
         } catch(BufferUnderflowException e) {
             throw new JED2KException(ErrorCode.BUFFER_UNDERFLOW_EXCEPTION);
         } catch(Exception e) {

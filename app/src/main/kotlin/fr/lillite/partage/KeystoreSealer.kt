@@ -16,8 +16,10 @@ import javax.crypto.spec.GCMParameterSpec
 class KeystoreSealer(private val alias: String = "partage-emule-identite") : SecretSealer {
     private fun existingKey(): SecretKey? = KeyStore.getInstance(STORE).apply { load(null) }.getKey(alias, null) as? SecretKey
 
-    private fun key(): SecretKey {
-        existingKey()?.let { return it }
+    /** One creation at a time: a second key would replace the first, and what it had sealed could not be opened any more. */
+    private fun key(): SecretKey = existingKey() ?: synchronized(CREATION) { existingKey() ?: newKey() }
+
+    private fun newKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
         gen.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -44,6 +46,7 @@ class KeystoreSealer(private val alias: String = "partage-emule-identite") : Sec
     }
 
     private companion object {
+        val CREATION = Any()
         const val STORE = "AndroidKeyStore"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV = 12

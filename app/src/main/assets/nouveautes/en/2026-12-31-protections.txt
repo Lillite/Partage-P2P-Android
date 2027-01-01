@@ -1,0 +1,10 @@
+## 2026-12-31
+# Safeguards: personal documents, crashes, battery and Wi-Fi without Internet
+- Before sharing a folder, the app checks whether it holds personal documents (papers, passwords, mail, photos) and lets you keep them private
+- A folder already shared that holds some is pointed out in eMule › Shared and in the Health center; nothing changes without your answer
+- “Create a torrent” warns you too, and can leave them out
+- After a single crash, torrents resume by themselves; they only come back paused after a second crash close to the first
+- After three crashes in a row, a rescue page opens without starting anything: backup, log, report and two ways to restart
+- Battery almost empty or phone turning off: everything is saved first
+- Home says “Connected, but no Internet”, with a button to the Wi-Fi login page
+- After a failure, one line says what resumed and what is waiting

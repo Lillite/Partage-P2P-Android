@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.i18n.Texts
+import fr.lillite.partage.core.net.Stun
 import fr.lillite.partage.core.net.WhileOpen
 import java.io.IOException
 import java.io.InputStream
@@ -18,46 +19,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-
-/** STUN (RFC 5389) binding request: our public address as a server sees it. */
-object Stun {
-    private const val MAGIC = 0x2112A442
-
-    fun request(txId: ByteArray): ByteArray =
-        ByteBuffer.allocate(20).putShort(0x0001).putShort(0).putInt(MAGIC).put(txId).array()
-
-    fun isStun(p: ByteArray, len: Int): Boolean =
-        len >= 20 && (p[0].toInt() and 0xC0) == 0 && ByteBuffer.wrap(p, 4, 4).int == MAGIC
-
-    /** XOR-MAPPED-ADDRESS (or MAPPED-ADDRESS) of a binding success for [txId]; null otherwise. */
-    fun parse(p: ByteArray, len: Int, txId: ByteArray): InetSocketAddress? {
-        if (!isStun(p, len)) return null
-        val b = ByteBuffer.wrap(p, 0, len)
-        if (b.getShort(0).toInt() and 0xFFFF != 0x0101) return null
-        if (!p.copyOfRange(8, 20).contentEquals(txId)) return null
-        var pos = 20
-        var plain: InetSocketAddress? = null
-        while (pos + 4 <= len) {
-            val type = b.getShort(pos).toInt() and 0xFFFF
-            val l = b.getShort(pos + 2).toInt() and 0xFFFF
-            val v = pos + 4
-            if (v + l > len) break
-            if ((type == 0x0020 || type == 0x0001) && l >= 8 && p[v + 1].toInt() == 1) {
-                var port = b.getShort(v + 2).toInt() and 0xFFFF
-                val ip = p.copyOfRange(v + 4, v + 8)
-                if (type == 0x0020) {
-                    port = port xor (MAGIC ushr 16)
-                    val m = ByteBuffer.allocate(4).putInt(MAGIC).array()
-                    for (i in 0..3) ip[i] = (ip[i].toInt() xor m[i].toInt()).toByte()
-                    return InetSocketAddress(InetAddress.getByAddress(ip), port)
-                }
-                plain = InetSocketAddress(InetAddress.getByAddress(ip), port)
-            }
-            pos = v + ((l + 3) and 3.inv())
-        }
-        return plain
-    }
-}
 
 /**
  * UDP NAT traversal between Partage P2P clients (step 9), in the spirit of NeoMule's NAT-T:
@@ -80,7 +41,8 @@ class NatTraversal(
     /** Data bytes per segment: the packet less our 10-byte header. */
     internal val segment: Int = packetSize.coerceIn(576, 1_472) - 10
     private val random = SecureRandom()
-    private var socket: DatagramSocket? = null
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var silent = false
     private val conns = ConcurrentHashMap<String, UdpStream>()
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "nat-t").apply { isDaemon = true } }
     @Volatile private var stunTx: ByteArray? = null
@@ -105,10 +67,18 @@ class NatTraversal(
             bind(at)
         }
         socket = s
+        if (silent) { s.close(); return } // cut while it opened
         Thread({ receiveLoop(s) }, "nat-t-réception").apply { isDaemon = true; start() }
         timer.scheduleWithFixedDelay({ runCatching { tick() } }, 20, 20, TimeUnit.MILLISECONDS)
         // STUN at once, then every 4 minutes: it also keeps the NAT mapping alive.
         timer.scheduleWithFixedDelay({ runCatching { refreshExternal() } }, 0, 240, TimeUnit.SECONDS)
+    }
+
+    /** VP-4: nothing goes out any more, not even the end of the streams. Never waits; [close] tidies up later. */
+    fun cut() {
+        silent = true
+        socket?.close()
+        timer.shutdownNow()
     }
 
     fun close() {

@@ -1,0 +1,9 @@
+## 2026-12-31
+# eMule: reach more people when the ports are closed
+- Two users with closed ports can now exchange a file if the other one also has an app that allows it (Partage P2P, eMuleAI): a server introduces them to each other, even a server you are not connected to
+- The Kad relay, which lets the others reach you, is found faster; good relays are remembered for next time
+- When only the UDP port is open, the others reach you directly, without a relay
+- The high ID comes back by itself when the port opens after the connection to the server
+- A file added or resumed is asked of every server at once, instead of waiting up to 20 minutes
+# Networks: reachable or not, and why
+- Settings › All networks says for each network whether the others can reach you, the likely cause if not, how to open the ports and what it costs

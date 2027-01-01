@@ -118,17 +118,27 @@ public class QueuedSources {
         e.tries = 0;
         e.waiting = false;
         e.nextReask = now + reaskAfter();
-        e.peer = c.getPeer();
+        e.peer = t.listedPeer(c);
         // no new TCP connection before the next reask
-        if (e.peer != null) {
-            e.peer.setNextConnection(now + REASK + Time.minutes(1));
-            e.peer.queueRank = rank;
-            e.peer.queueFull = false;
+        noConnectionYet(e);
+        for (Peer p : new Peer[]{e.peer, c.getPeer()}) {
+            if (p == null) continue;
+            p.queueRank = rank;
+            p.queueFull = false;
         }
         boolean keep = !session.isReachable() && (e.kept == c || keptCount() < MAX_KEPT);
         e.kept = keep ? c : null;
         log.debug("[queue] {} rank {} for {}{}", e.endpoint, rank, t.getHash(), keep ? " (connection kept)" : "");
         return keep ? KEPT : QUEUED;
+    }
+
+    /**
+     * The source just told us where we stand: no TCP connection before the next reask. An answer over UDP
+     * left the date of the last one, so the source was asked again over TCP within a minute (VT-E20).
+     * Not before every UDP try either: {@link #tick} allows it as soon as they all failed.
+     */
+    private static void noConnectionYet(Entry e) {
+        if (e.peer != null) e.peer.setNextConnection(e.nextReask + UDP_TRIES * UDP_WAIT + Time.minutes(1));
     }
 
     private int keptCount() {
@@ -218,9 +228,8 @@ public class QueuedSources {
         BitField parts = t.partStatus();
         ByteBuffer b = ByteBuffer.allocate(16 + 2 + (parts.size() + 7) / 8 + 2).order(ByteOrder.LITTLE_ENDIAN);
         b.put(t.getHash().getValue());
-        if (v > 3) {
-            try { parts.put(b); } catch (Exception ex) { b.putShort((short) 0); }
-        }
+        // eMule's part count is one more when the size is a multiple of the part size; another count is refused
+        if (v > 3) parts.putEd2k(b, (int) (t.size() / Constants.PIECE_SIZE) + 1);
         if (v > 2) b.putShort((short) Math.min(0xFFFF, t.completeSources()));
         byte[] out = new byte[b.position()];
         b.flip();
@@ -239,8 +248,13 @@ public class QueuedSources {
                 try {
                     // our UDP version is 4: the source puts its part status first
                     BitField parts = new BitField();
-                    parts.get(b);
+                    // the rank is always the last two bytes: never one more byte of parts
+                    b.limit(Math.max(2, payload.length - 2));
+                    parts.getEd2k(b);
+                    b.limit(payload.length);
                     if (b.remaining() >= 2) e.rank = b.getShort() & 0xFFFF;
+                    Transfer t = session == null ? null : session.transfers.get(e.transfer);
+                    if (t != null) parts.onlyFirst(t.numPieces());
                     if (e.peer != null && parts.size() > 0) e.peer.parts = parts;
                 } catch (Exception ex) {
                     if (payload.length >= 2) e.rank = ByteBuffer.wrap(payload, payload.length - 2, 2).order(ByteOrder.LITTLE_ENDIAN).getShort() & 0xFFFF;
@@ -248,17 +262,19 @@ public class QueuedSources {
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
+                noConnectionYet(e);
                 e.lastAck = now;
                 e.acks++;
-                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.lastSeen = now; }
+                if (e.peer != null) { e.peer.queueRank = e.rank; e.peer.queueFull = false; e.peer.answers(); }
                 log.debug("[queue] {} reask ack, rank {}", from, e.rank);
                 return true;
             }
             case OP_QUEUEFULL:
-                if (e.peer != null) e.peer.queueFull = true;
+                if (e.peer != null) { e.peer.queueFull = true; e.peer.answers(); }
                 e.tries = 0;
                 e.waiting = false;
                 e.nextReask = now + reaskAfter();
+                noConnectionYet(e);
                 return true;
             case OP_FILENOTFOUND:
                 entries.remove(e.userHash);

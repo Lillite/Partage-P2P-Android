@@ -19,6 +19,7 @@ class MessageActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra(EXTRA_CHAT) ?: return
         val app = context.applicationContext as? PartageApp ?: return
+        if (app.rescue) return
         val community = runCatching { app.engines.ed2k.community }.getOrNull() ?: return
         val pending = goAsync()
         Thread {
@@ -28,7 +29,7 @@ class MessageActions : BroadcastReceiver() {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim().orEmpty()
                         val c = community.conversations.value.firstOrNull { it.key == key }
                         if (text.isNotEmpty() && c != null) {
-                            if (c.room) community.sendToRoom(c.key.removePrefix(fr.lillite.partage.ed2k.Community.ROOM), text) else community.sendMessage(c.host, c.port, c.name, text)
+                            if (c.room) community.sendToRoom(c.key.removePrefix(fr.lillite.partage.ed2k.Community.ROOM), text) else community.sendMessage(c.host, c.port, c.name, text, c.key)
                             community.markRead(key)
                             // shows the answer in the notification, as Android asks, then lets it go
                             community.conversations.value.firstOrNull { it.key == key }?.let { app.engines.notifyMessage(it, text) }

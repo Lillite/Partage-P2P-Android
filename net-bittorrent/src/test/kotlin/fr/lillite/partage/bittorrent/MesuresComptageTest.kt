@@ -8,6 +8,7 @@ import fr.lillite.partage.core.feed.FeedItem
 import fr.lillite.partage.core.feed.FeedNetwork
 import fr.lillite.partage.core.feed.FeedSeen
 import fr.lillite.partage.core.feed.FeedStore
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -69,7 +70,7 @@ class MesuresComptageTest {
             }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-lot4b.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->
@@ -161,7 +162,7 @@ class MesuresComptageTest {
             }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val out = File("build/mesures").apply { mkdirs() }
         File(out, "rs-43.json").writeText(rows.joinToString(",\n", "[\n", "\n]\n") { r ->

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.ListUpdates
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -60,7 +61,7 @@ class ListDownloadTest {
 
     @After fun stop() {
         server.stop(0)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private val url get() = "http://127.0.0.1:${server.address.port}/liste.csv"

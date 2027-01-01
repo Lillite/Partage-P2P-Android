@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.ContentId
+import fr.lillite.partage.core.LIVE_FEED_MAX_VIA
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,9 @@ class Ed2kHarvestRoundTest {
     private var open = true
     private var connected: String? = "srv1"
     private var counter = 0
+    private var hasMore = false
+    private var morePages = 0
+    private var moreAnswer: (() -> List<SearchHit>)? = null
 
     private fun hit(n: Int) =
         SearchHit("fichier $n.mkv", 1000L + n, "ed2k://|file|fichier $n.mkv|${1000 + n}|%032x|/".format(n), NetworkId.ED2K, "x", ContentId.Ed2kHash("%032x".format(n)))
@@ -47,6 +51,8 @@ class Ed2kHarvestRoundTest {
         round = { asked -> answer(asked.also { rounds += it }) },
         roundOpen = { open },
         knownServers = { targets + "srv1" },
+        serverMore = { moreAnswer?.invoke() ?: listOf(hit(8_000 + ++morePages)) },
+        serverHasMore = { hasMore },
     )
 
     private fun Ed2kHarvest.stepFor(ms: Long) = runBlocking {
@@ -158,6 +164,63 @@ class Ed2kHarvestRoundTest {
         val tcp = serverSeen.filter { it.link.contains("|%032x|".format(5_001)) }
         assertTrue(tcp.isNotEmpty())
         assertTrue(tcp.all { it.via == listOf("srv1") })
+    }
+
+    @Test fun rs146AWordWhoseServerHasMoreGetsItsNextPagesFourAtMostThenANewWord() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"))
+        hasMore = true
+        // one TCP search a minute: the first word, then its next 4 pages, then a new word
+        harvest().stepFor(5 * 60_000L + Ed2kHarvest.TICK_MS)
+        assertEquals(Ed2kHarvest.MORE_PAGES, morePages)
+        assertEquals(2, tcpWords.size)
+        // the pages come from the same server and are named by it
+        assertTrue(serverSeen.filter { it.link.contains("|%032x|".format(8_001)) }.all { it.via == listOf("srv1") })
+    }
+
+    @Test fun rs146NoNextPageWhenTheServerHasNoMoreOrTheSettingIsOff() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"))
+        harvest().stepFor(3 * 60_000L)
+        assertEquals(0, morePages)
+        hasMore = true
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"), serverMore = false)
+        tcpWords.clear()
+        harvest().stepFor(3 * 60_000L)
+        assertEquals(0, morePages)
+        assertTrue(tcpWords.size >= 2)
+    }
+
+    @Test fun rs146ANextPageUnansweredStopsThePagesNeverTheServer() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"))
+        hasMore = true
+        moreAnswer = { Ed2kHarvest.NO_ANSWER }
+        val h = harvest()
+        h.stepFor(3 * 60_000L)
+        // the first word, its unanswered next page, then a new word on the same server (not muted)
+        assertEquals(2, tcpWords.size)
+        assertEquals(0L, h.serverYields.rows().count { it.refusal == ServerYields.Refusal.MUTE }.toLong())
+    }
+
+    @Test fun rs146AnotherServerStartsWithANewWord() {
+        config = HarvestConfig(kad = false)
+        hasMore = true
+        targets = listOf("s1", "srv2")
+        val h = harvest()
+        h.stepFor(60_000L)
+        // srv1 no longer chosen, then (past the watch of a server lost just after a harvest search) srv2 connected
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv2"))
+        h.stepFor(Ed2kHarvest.WATCH_MS + Ed2kHarvest.TICK_MS)
+        connected = "srv2"
+        tcpWords.clear()
+        h.stepFor(60_000L)
+        assertEquals(0, morePages)
+        assertEquals(1, tcpWords.size)
+    }
+
+    @Test fun rs147AServerIsNamedOnceAndTwentyAtMost() {
+        var h = hit(1)
+        repeat(LIVE_FEED_MAX_VIA + 5) { h = viaAdded(viaAdded(h, "s$it"), "s$it") }
+        assertEquals(LIVE_FEED_MAX_VIA, h.via.size)
+        assertEquals(h.via.distinct(), h.via)
     }
 
     @Test fun rs140EachServerGetsItsOwnWordAndOneSearchEvery3MinutesAtMost() {

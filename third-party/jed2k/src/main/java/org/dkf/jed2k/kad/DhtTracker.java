@@ -37,7 +37,7 @@ public class DhtTracker extends Thread {
     private volatile DatagramChannel channel = null;
     private SelectionKey key = null;
     private int listenPort;
-    private boolean aborted = false;
+    private volatile boolean aborted = false;
     private long lastTick = Time.currentTimeHiRes();
     private ByteBuffer incomingBuffer = null;
     private ByteBuffer outgoingBuffer = null;
@@ -253,6 +253,7 @@ public class DhtTracker extends Thread {
 
             while (!aborted && !interrupted()) {
                 int channelCount = selector.select(1000);
+                if (aborted) break; // no last round: its packets would still go out
                 // TODO - do not update global time here when we work in main session scope
                 Time.updateCachedTime();
                 tick(channelCount);
@@ -417,6 +418,8 @@ public class DhtTracker extends Thread {
                 // keyed with our Kad ID (the one in our hello) or with the verify key we gave the sender
                 byte[] raw = new byte[incomingBuffer.remaining()];
                 incomingBuffer.get(raw);
+                final ServerDatagramHandler sh = serverDatagramHandler;
+                if (sh != null && sh.onServerDatagram(raw, address)) return;
                 org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[] keys = new org.dkf.jed2k.crypt.UdpObfuscation.KadPlain[1];
                 byte[] plain = decryptIncoming(raw, address, keys);
                 if (plain == null) {
@@ -631,6 +634,15 @@ public class DhtTracker extends Thread {
     public synchronized void abort() {
         if (aborted) return;
         aborted = true;
+        // closed here and not by the thread, which may wait a second more: nothing goes out after this
+        try {
+            if (channel != null) channel.close();
+            java.net.Socket p = probing;
+            if (p != null) p.close();
+        } catch (IOException e) {
+            log.error("[tracker] socket close error {}", e);
+        }
+        if (selector != null) selector.wakeup();
     }
 
     public synchronized boolean isAborted() {
@@ -653,13 +665,7 @@ public class DhtTracker extends Thread {
     public void addEntries(final List<NodeEntry> entries) {
         assert entries != null;
         commands.add(() -> {
-            for(final NodeEntry e: entries) {
-                try {
-                    node.addNode(e.getEndpoint(), e.getId());
-                } catch(JED2KException ex) {
-                    log.error("[tracker] unable to add node {} due to error {}", e, ex);
-                }
-            }
+            for (final NodeEntry e : entries) node.greet(e);
         });
     }
 
@@ -670,16 +676,8 @@ public class DhtTracker extends Thread {
     public void addKadEntries(final List<KadEntry> entries) {
         assert entries != null;
         commands.add(() -> {
-            int i = 0;
-            for(final KadEntry e: entries) {
-                try {
-                    node.addKadNode(e);
-                    log.trace("add kad entry {}", e.toString());
-                    ++i;
-                    //if (i > 100) break;
-                } catch(JED2KException ex) {
-                    log.error("[tracker] unable to add kad node {} due to error {}", e, ex);
-                }
+            for (final KadEntry e : entries) {
+                node.greet(new NodeEntry(e.getKid(), e.getKadEndpoint().getEndpoint(), false, e.getKadEndpoint().getPortTcp().intValue(), e.getVersion()));
             }
         });
     }
@@ -810,13 +808,39 @@ public class DhtTracker extends Thread {
         return sendNow((byte) 0xC5, opcode, payload, to);
     }
 
+    /** TM-1: a server packet (0xE3 keepalive) that must leave from the client UDP port, at once. */
+    public boolean sendServerUdpNow(final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        return sendNow((byte) 0xE3, opcode, payload, to);
+    }
+
+    /** TM-1: a whole datagram as it is (already obfuscated), from the client UDP port, at once. */
+    public boolean sendRawNow(final byte[] datagram, final InetSocketAddress to) {
+        return sendBytes(datagram, to);
+    }
+
+    /**
+     * TM-1: datagrams from eD2k servers on the client UDP port (NAT callbacks, obfuscated with the
+     * server's key). Offered each datagram first; true when it was the server's, and was handled.
+     */
+    public interface ServerDatagramHandler {
+        boolean onServerDatagram(byte[] datagram, InetSocketAddress from);
+    }
+
+    public volatile ServerDatagramHandler serverDatagramHandler = null;
+
     private boolean sendNow(final byte protocol, final byte opcode, final byte[] payload, final InetSocketAddress to) {
+        final byte[] b = new byte[2 + payload.length];
+        b[0] = protocol;
+        b[1] = opcode;
+        System.arraycopy(payload, 0, b, 2, payload.length);
+        return sendBytes(b, to);
+    }
+
+    private boolean sendBytes(final byte[] datagram, final InetSocketAddress to) {
         DatagramChannel c = channel;
         if (c == null || !c.isOpen() || to == null || to.isUnresolved()) return false;
-        ByteBuffer b = ByteBuffer.allocate(2 + payload.length);
-        b.put(protocol).put(opcode).put(payload).flip();
         try {
-            return c.send(b, to) > 0;
+            return c.send(ByteBuffer.wrap(datagram), to) > 0;
         } catch (IOException | RuntimeException e) {
             log.debug("[tracker] direct send to {} failed {}", to, e.toString());
             return false;
@@ -852,13 +876,21 @@ public class DhtTracker extends Thread {
     // ---- buddies and callbacks ----
 
     /** eMule's buddy search; the answers reach {@link #buddyListener}. */
-    public void findBuddy() {
+    public void findBuddy(final boolean elsewhere) {
         commands.add(() -> {
             try {
-                node.findBuddy();
+                node.findBuddy(elsewhere);
             } catch (JED2KException e) {
                 log.debug("[tracker] find buddy failed {}", e);
             }
+        });
+    }
+
+    /** TM-2: asks a node that was a good buddy before to be ours again. */
+    public void askBuddy(final InetSocketAddress node) {
+        commands.add(() -> {
+            Kad2FindBuddyReq req = this.node.buddyRequest();
+            if (req != null) write(req, node);
         });
     }
 
@@ -879,6 +911,9 @@ public class DhtTracker extends Thread {
     }
 
     // ---- firewall checks ----
+
+    /** The connection of the probe under way, closed by {@link #abort}. */
+    private volatile java.net.Socket probing = null;
 
     private final java.util.concurrent.ExecutorService probes = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "kad-tcp-probe");
@@ -909,12 +944,15 @@ public class DhtTracker extends Thread {
         probes.execute(() -> {
             boolean ok = false;
             try (java.net.Socket sock = new java.net.Socket()) {
+                probing = sock;
+                if (aborted) return;
                 if (bind != null) sock.bind(new InetSocketAddress(bind, 0));
                 sock.connect(new InetSocketAddress(ip, tcpPort), 10_000);
                 ok = true;
             } catch (IOException e) {
                 log.debug("[tracker] tcp probe {}:{} failed {}", ip, tcpPort, e.getMessage());
             } finally {
+                probing = null;
                 pendingProbes.decrementAndGet();
             }
             if (ok) commands.add(() -> write(new org.dkf.jed2k.protocol.kad.Kad2FirewalledAck(), kadAddress));
@@ -945,6 +983,14 @@ public class DhtTracker extends Thread {
         commands.add(node::startFirewallCheck);
     }
 
+    /** TM-11: others reach us by another TCP port: what was proved of the old one is forgotten, and checked again now. */
+    public void tcpPortChanged() {
+        commands.add(() -> {
+            node.getFirewall().tcpPortChanged();
+            node.startFirewallCheck();
+        });
+    }
+
     /** CX-56: new network: Kad's reachability is unknown again, and checked again now. */
     public void networkChanged() {
         commands.add(() -> {
@@ -965,6 +1011,16 @@ public class DhtTracker extends Thread {
 
     public synchronized boolean isUdpOpen() {
         return node.getFirewall().isUdpOpen();
+    }
+
+    /** AE-1: enough nodes wrote to us first for our UDP port to be announced as open. */
+    public synchronized boolean isUdpProven() {
+        return node.getFirewall().isUdpProven();
+    }
+
+    /** Our UDP port as the nodes see it, 0 when unknown. */
+    public synchronized int getExternalUdpPort() {
+        return node.getFirewall().externalUdpPort();
     }
 
     public synchronized boolean isFirewallCheckRunning() {
@@ -1030,6 +1086,8 @@ public class DhtTracker extends Thread {
     public synchronized Container<UInt32, NodeEntry> getTrackerState() {
         DhtState stateCollector = new DhtState();
         node.getTable().forEach(stateCollector);
+        // stopped before every saved contact was greeted: they are kept for the next start
+        node.addWaiting(stateCollector.getEntries());
         return stateCollector.getEntries();
     }
 

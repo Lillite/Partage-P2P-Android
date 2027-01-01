@@ -11,6 +11,7 @@ gradlew text eol=lf
 *.met binary
 *.resume binary
 *.torrent binary
+*.fastresume binary
 *.dat binary
 *.png binary
 *.jpg binary

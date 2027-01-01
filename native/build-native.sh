@@ -145,9 +145,9 @@ fi
 # (« libusrsctp.a(...) is incompatible with armelf_linux_eabi », 25 Dec). Each target starts them
 # afresh. b2 only reruns them when this target's libusrsctp.a / libjuice-*.a are missing, so those
 # copies go too: a tree where a wrong one was already copied (a failed run) is repaired.
-rm -rf "$LIBTORRENT_ROOT"/deps/libdatachannel/deps/usrsctp/build-* \
-  "$LIBTORRENT_ROOT"/deps/libdatachannel/deps/libjuice/build-* \
-  "$WORK/bin/$target"/libusrsctp.a "$WORK/bin/$target"/libjuice-*.a
+rm -rf "${LIBTORRENT_ROOT:?}"/deps/libdatachannel/deps/usrsctp/build-* \
+  "${LIBTORRENT_ROOT:?}"/deps/libdatachannel/deps/libjuice/build-* \
+  "${WORK:?}/bin/$target"/libusrsctp.a "${WORK:?}/bin/$target"/libjuice-*.a
 cd "$repo/third-party/libtorrent4j/swig"
 # iostream=on: libtorrent 2.1.3 prints a sha1_hash to a stringstream in torrent.cpp (debug log)
 # and does not build with BOOST_NO_IOSTREAM.
@@ -218,7 +218,7 @@ ls -la "$OUT"
 
 # i2pd's certificates (reseed and family signatures), copied into the APK assets
 mkdir -p "$here/out/i2pd-assets/i2pd"
-rm -rf "$here/out/i2pd-assets/i2pd/certificates"
+rm -rf "${here:?}/out/i2pd-assets/i2pd/certificates"
 cp -r "$WORK/i2pd-$I2PD/contrib/certificates" "$here/out/i2pd-assets/i2pd/certificates"
 
 # Android: also lay it out as jniLibs/<abi>/ for the Gradle build of :net-bittorrent

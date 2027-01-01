@@ -90,6 +90,10 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as PartageApp
+        if (app.rescue) {
+            finish()
+            return
+        }
         settings = app.prefs.settings.value.player.clamped()
         request = PlayRequests.take(intent.getStringExtra(EXTRA_TICKET))
         openTv = request?.tv == true

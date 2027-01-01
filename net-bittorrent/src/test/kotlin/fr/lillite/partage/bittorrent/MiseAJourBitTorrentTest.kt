@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,7 +48,7 @@ class MiseAJourBitTorrentTest(private val build: String) {
 
     @After fun tearDown() {
         engine?.close()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun row(id: String) = engine!!.torrents.value.firstOrNull { it.id == id }

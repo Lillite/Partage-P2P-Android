@@ -12,6 +12,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.SearchDownloads
 import kotlinx.coroutines.CancellationException
@@ -317,7 +318,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
     private fun shareFile(ready: Ready): File {
         val dir = File(app.cacheDir, "partage/torrents").apply { mkdirs() }
         // Only the last shared files are kept: the share target has read them by then.
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.deleteRecursively() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.deleteTree() }
         // One folder per torrent: two torrents with the same name never overwrite each other.
         val own = File(dir, ready.info.v1Hash ?: ready.info.v2Hash ?: "torrent").apply { mkdirs() }
         return File(own, ready.info.fileName).apply { writeBytes(ready.bytes) }
