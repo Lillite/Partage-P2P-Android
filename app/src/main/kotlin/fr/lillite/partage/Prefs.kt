@@ -346,7 +346,7 @@ data class EmuleSettings(
      */
     val harvestServerMore: Boolean = false,
     /**
-     * RS-168: one harvest word in three from the language table (33 languages, each in turn), at the same
+     * RS-168: one harvest word in three from the language table (35 languages, each in turn), at the same
      * pace. On until the lot20 bench decides (RS-171).
      */
     val harvestLanguageTour: Boolean = true,

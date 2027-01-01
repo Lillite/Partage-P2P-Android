@@ -75,6 +75,9 @@ class HarvestWords(
 
     private var languageTurn = 0
 
+    /** RS-168: for each language, the index of its next word in the table. */
+    private val wordTurns = HashMap<String, Int>()
+
     private val queue = ArrayDeque<String>()
     private val tally = LinkedHashMap<String, WordTally>()
     private var turns = 0
@@ -146,25 +149,41 @@ class HarvestWords(
     }
 
     /**
-     * RS-168: one word of the language table after every [LANGUAGE_EVERY] - 1 words of [turn], each
-     * language in turn and, from one turn of the list to the next, its next word: every language is
-     * asked at least once a turn, at the pace the harvest already keeps (no search more).
+     * RS-168: one word in [LANGUAGE_EVERY] from the language table, over the whole turn: the languages
+     * in turn (from where the last turn stopped), each with its next word; a word already in the turn
+     * or already placed is not asked twice. Every language comes at least once a turn (its words are
+     * added at the end of a short turn), at the pace the harvest already keeps (no search more).
      */
     private fun withLanguages(turn: List<String>): List<String> {
         if (!languageTour || languages.isEmpty()) return turn
-        val have = turn.toHashSet()
-        val picks = languages.mapNotNull { l ->
-            val asked = l.ask.map { it.lowercase().trim() }.filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && it !in have && !isForgotten(it) }
-            asked.takeIf { it.isNotEmpty() }?.let { it[languageTurn % it.size] }
-        }.distinct()
-        languageTurn++
-        val out = ArrayList<String>(turn.size + picks.size)
-        val rest = picks.iterator()
+        val placed = turn.toHashSet()
+        val words = languages.map { l ->
+            l.code to l.ask.map { it.lowercase().trim() }.filter { it.toByteArray(Charsets.UTF_8).size >= MIN_BYTES && !isForgotten(it) }
+        }.filter { it.second.isNotEmpty() }
+        if (words.isEmpty()) return turn
+        val pick = {
+            // the next language that still has a word not placed in this turn, and that word
+            var found: String? = null
+            var tries = 0
+            while (found == null && tries++ < words.size) {
+                val (code, list) = words[languageTurn % words.size]
+                languageTurn = languageTurn % words.size + 1
+                val from = wordTurns.getOrDefault(code, 0)
+                found = list.indices.map { list[(from + it) % list.size] }.firstOrNull { it !in placed }?.also { w ->
+                    wordTurns[code] = list.indexOf(w) + 1
+                    placed += w
+                }
+            }
+            found
+        }
+        val out = ArrayList<String>(turn.size + turn.size / (LANGUAGE_EVERY - 1) + words.size)
         turn.forEachIndexed { i, w ->
             out += w
-            if ((i + 1) % (LANGUAGE_EVERY - 1) == 0 && rest.hasNext()) out += rest.next()
+            if ((i + 1) % (LANGUAGE_EVERY - 1) == 0) pick()?.let(out::add)
         }
-        rest.forEachRemaining(out::add)
+        // a turn shorter than the languages: the ones not reached yet come at its end
+        val atEnd = words.size - (turn.size / (LANGUAGE_EVERY - 1)).coerceAtMost(words.size)
+        repeat(atEnd) { pick()?.let(out::add) }
         return out
     }
 

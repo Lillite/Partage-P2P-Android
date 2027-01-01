@@ -317,7 +317,7 @@ object EmuleSettingsCatalog {
         )
         s(
             "harvestLanguageTour", P, "Toutes les langues dans la moisson",
-            "Un mot de moisson sur trois vient de la table des langues (33 langues, chacune à son tour). Même rythme de recherche.",
+            "Un mot de moisson sur trois vient de la table des langues (35 langues, chacune à son tour). Même rythme de recherche.",
         )
         s(
             "harvestLanguageBrake", P, "Freiner la langue dominante",

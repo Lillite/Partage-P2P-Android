@@ -121,7 +121,8 @@ private fun IndexLanguages(l: fr.lillite.partage.ed2k.Ed2kLanguages) {
 /** « français 41 % · anglais 30 % · … · autres 3 % » ; the language named in the phone's language. */
 internal fun languageLine(counts: List<Pair<String, Int>>, total: Int, none: String, others: String): String {
     if (total <= 0) return "—"
-    val pct = { n: Int -> "${n * PERCENT / total} %" }
+    // rounded, not cut: the parts shown add up to about 100 %
+    val pct = { n: Int -> "${(n * PERCENT + total / 2) / total} %" }
     val shown = counts.take(INDEX_EMULE_LANGUAGES).map { (code, n) ->
         val name = if (code.isEmpty()) none else java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault()).ifBlank { code }
         "$name ${pct(n)}"

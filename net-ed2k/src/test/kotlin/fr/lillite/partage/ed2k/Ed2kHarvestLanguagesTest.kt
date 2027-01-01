@@ -25,8 +25,8 @@ class Ed2kHarvestLanguagesTest {
         return out
     }
 
-    @Test fun rs167TheTableHas33LanguagesAndEveryWordIsAKadKeywordAndEveryMarkIsNormalised() {
-        assertEquals(33, table.size)
+    @Test fun rs167TheTableHas35LanguagesAndEveryWordIsAKadKeywordAndEveryMarkIsNormalised() {
+        assertEquals(35, table.size)
         assertEquals(table.size, table.map { it.code }.toSet().size)
         table.forEach { l ->
             assertTrue(l.code, l.ask.isNotEmpty() && l.marks.isNotEmpty())
@@ -38,24 +38,39 @@ class Ed2kHarvestLanguagesTest {
         }
     }
 
-    @Test fun rs168EveryLanguageIsAskedInATurnOneWordInThreeFirst() {
+    @Test fun rs168EveryLanguageIsAskedInATurnOneWordInThreeOverTheWholeTurn() {
         val w = HarvestWords({ (1..200).map { "mot$it" } }, 2026)
         val turn = w.turn()
         table.forEach { l -> assertTrue(l.code, turn.any { t -> l.ask.any { it.lowercase() == t } }) }
-        // in the first words of the turn, every third one is a language word
         val fromTable = table.flatMap { l -> l.ask.map { it.lowercase() } }.toSet()
-        (0 until table.size).forEach { i -> assertTrue(turn[i * 3 + 2], turn[i * 3 + 2] in fromTable) }
-        assertTrue(turn.take(6).count { it.startsWith("mot") } == 4)
+        // every third word is a language word, past the first round of the 35 languages too
+        (0 until 60).forEach { i -> assertTrue("${i * 3 + 2} ${turn[i * 3 + 2]}", turn[i * 3 + 2] in fromTable) }
+        assertEquals(4, turn.take(6).count { it.startsWith("mot") })
+        // never the same word twice in a turn
+        assertEquals(turn.size, turn.toSet().size)
     }
 
-    @Test fun rs168EachTurnTakesTheNextWordOfEachLanguage() {
-        val w = HarvestWords({ listOf("aaa") }, 2026)
-        val de = table.first { it.code == "de" }.ask.filter { it !in HarvestWords.FIXED }
-        val first = w.turn().filter { it in de }
-        val second = w.turn().filter { it in de }
-        assertEquals(1, first.size)
-        assertEquals(1, second.size)
-        assertTrue(first != second)
+    @Test fun rs168AShortTurnStillHasEveryLanguage() {
+        val w = HarvestWords({ listOf("aaa") }, 2026).apply { varied = false }
+        val turn = w.turn()
+        table.forEach { l -> assertTrue(l.code, turn.any { t -> l.ask.any { it.lowercase() == t } || t in HarvestWords.FIXED }) }
+    }
+
+    @Test fun rs168EachTurnTakesTheNextWordOfEachLanguageAndSkipsTheWordsAlreadyInTheTurn() {
+        // 40 languages of 3 words, more than the turn has places: each comes once a turn, with its next word
+        val many = (0 until 40).map { n -> fr.lillite.partage.core.lang.HarvestLanguage("l$n", ask = listOf("l${n}a", "l${n}b", "l${n}c")) }
+        val w = HarvestWords({ listOf("aaa") }, 2026, languages = many).apply { varied = false }
+        val first = w.turn()
+        val second = w.turn()
+        many.forEach { l ->
+            assertEquals(l.code, 1, first.count { it.startsWith(l.code) && it.length == l.code.length + 1 })
+            assertTrue(l.code, "${l.code}a" in first && "${l.code}b" in second)
+        }
+        // a word of the table already in the turn (« german » is a fixed word) is not asked a second time
+        val de = listOf(fr.lillite.partage.core.lang.HarvestLanguage("de", ask = listOf("german", "deutsch")))
+        val t = HarvestWords({ listOf("aaa") }, 2026, languages = de).turn()
+        assertEquals(1, t.count { it == "german" })
+        assertEquals(1, t.count { it == "deutsch" })
     }
 
     @Test fun rs168OffAsksNoWordOfTheTable() {
@@ -71,18 +86,29 @@ class Ed2kHarvestLanguagesTest {
     }
 
     @Test fun rs168TheHarvestKeepsItsPaceWithTheLanguageTour() {
-        fun searchesIn10Minutes(tour: Boolean): Int {
+        fun searchesIn10Minutes(tour: Boolean): Triple<Int, Int, Int> {
             var now = 0L
             val asked = mutableListOf<String>()
+            val tcp = mutableListOf<String>()
+            val udp = mutableListOf<String>()
             val h = Ed2kHarvest(
-                config = { HarvestConfig(servers = false, languageTour = tour) },
+                config = { HarvestConfig(languageTour = tour) },
                 words = HarvestWords({ listOf("aaa", "bbb") }, 2026),
-                kadSearch = { word -> asked += word; emptyList() },
+                kadSearch = { word ->
+                    asked += word
+                    emptyList()
+                },
                 notesName = { _, _ -> null },
-                serverSearch = { emptyList() },
-                globalSearch = { emptyList() },
+                serverSearch = { word ->
+                    tcp += word
+                    emptyList()
+                },
+                globalSearch = { word ->
+                    udp += word
+                    emptyList()
+                },
                 serverMessages = { emptyList() },
-                connectedServer = { null },
+                connectedServer = { "1.2.3.4:4661" },
                 onKad = {},
                 onServer = {},
                 pace = HarvestPace { now },
@@ -94,9 +120,12 @@ class Ed2kHarvestLanguagesTest {
                     now += Ed2kHarvest.TICK_MS
                 }
             }
-            return asked.size
+            return Triple(asked.size, tcp.size, udp.size)
         }
-        assertEquals(searchesIn10Minutes(false), searchesIn10Minutes(true))
+        val (kad, tcp, udp) = searchesIn10Minutes(true)
+        assertEquals(searchesIn10Minutes(false), Triple(kad, tcp, udp))
+        // eMule's limits: 3 Kad keyword searches a minute, one TCP search a minute, one UDP round in 3 min
+        assertTrue(kad <= 10 * 3 && tcp <= 10 && udp <= 4)
     }
 
     @Test fun rs169TheUsersOwnLanguageNoLongerFillsTheList() {
@@ -113,7 +142,10 @@ class Ed2kHarvestLanguagesTest {
 
     @Test fun rs169TheBrakeAsksTheBalancedListAndOffTheFrequentOne() {
         val shares = mutableListOf<Double>()
-        val w = HarvestWords({ listOf("plain") }, 2026, balanced = { shares += it; listOf("balanced") })
+        val w = HarvestWords({ listOf("plain") }, 2026, balanced = {
+            shares += it
+            listOf("balanced")
+        })
         w.languageTour = false
         assertEquals("balanced", w.next())
         assertEquals(listOf(HarvestWords.LANGUAGE_SHARE), shares)
@@ -124,10 +156,11 @@ class Ed2kHarvestLanguagesTest {
         assertEquals("plain", off.next())
     }
 
-    @Test fun rs169ChineseWordsOfTwoLettersAreKadKeywordsToo() {
+    @Test fun rs169ChineseJapaneseAndKoreanWordsOfTwoLettersAreKadKeywordsToo() {
         // 电影 is 6 bytes: a Kad keyword (3 bytes at least), no longer left out as « shorter than 3 letters »
-        assertTrue("电影" in weightedWords((1..10).map { "电影 $it" }, 1.0, 5))
-        assertTrue("ab" !in weightedWords((1..10).map { "ab $it" }, 1.0, 5))
+        listOf("电影", "映画", "영화").forEach { assertTrue(it, it in weightedWords((1..10).map { n -> "$it $n" }, 1.0, 5)) }
+        // but not the short words of the other alphabets, nor one CJK letter (« на », « の », « là »: they say nothing)
+        listOf("ab", "на", "το", "في", "の", "的", "là").forEach { assertTrue(it, it !in weightedWords((1..10).map { n -> "$it $n" }, 1.0, 5)) }
     }
 
     @Test fun rs161TheLanguageOfANameFromItsLettersThenItsWords() {
@@ -136,9 +169,12 @@ class Ed2kHarvestLanguagesTest {
             "ταινία" to "el", "ภาพยนตร์" to "th", "फिल्म" to "hi", "தமிழ் படம்" to "ta", "فيلم عربي" to "ar", "فیلم دوبله" to "fa",
             "סרט ישראלי" to "he", "Film.FRENCH.720p" to "fr", "Der.Film.German.DL" to "de", "Pelicula Castellano" to "es",
             "Serie.Dublado.1080p" to "pt", "Film Lektor PL" to "pl", "Dizi Turkce Dublaj" to "tr",
+            "Film Hrvatski Prijevod" to "hr", "Filem Sarikata Melayu" to "ms", "Film Srpski Titlovi" to "sr",
         )
         cases.forEach { (name, code) -> assertEquals(name, code, HarvestLanguages.languageOf(name)) }
         assertNull(HarvestLanguages.languageOf("Matrix 1999 1080p"))
+        // words that say nothing of a language are not marks
+        listOf("WWE.Raw.2024", "Dual Audio 1080p", "Spa Music").forEach { assertNull(it, HarvestLanguages.languageOf(it)) }
         // the index keeps names accent-free: the language is still told
         assertEquals("uk", HarvestLanguages.languageOf(Ed2kStore.normOf("Тіні забутих предків")))
         assertEquals("ja", HarvestLanguages.languageOf(Ed2kStore.normOf("ガンダム")))

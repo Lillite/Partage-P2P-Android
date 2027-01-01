@@ -141,20 +141,15 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     /**
      * RS-74, RS-137: the files the user's own searches brought, newest first, at most [limit]: the
      * harvest takes its words from their names only (so that it never feeds on itself), and the
-     * text journal of the index is written again from them.
+     * text journal of the index is written again from them. RS-170: with [since], every file (the
+     * harvest's too) first seen at [since] or later, the latest first: the languages of the index.
      */
-    /** RS-170: the names of the [limit] files first seen last, none before [since] (the latest first). */
-    fun recentNames(since: Long, limit: Int): List<String> = synchronized(lock) {
-        db.prepare("SELECT name FROM files WHERE first >= ? ORDER BY first DESC LIMIT ?").use { st ->
-            st.bindLong(1, since)
-            st.bindLong(2, limit.toLong())
-            buildList { while (st.step()) add(st.getText(0)) }
-        }
-    }
-
-    fun userFiles(limit: Int): List<Ed2kStoredFile> = synchronized(lock) {
-        db.prepare("SELECT $COLUMNS FROM files WHERE user = 1 ORDER BY seen DESC LIMIT ?").use { st ->
-            st.bindLong(1, limit.toLong())
+    fun userFiles(limit: Int, since: Long? = null): List<Ed2kStoredFile> = synchronized(lock) {
+        // RS-170: with [since], every file first seen since then (the latest first), not only the user's
+        val sql = if (since == null) "SELECT $COLUMNS FROM files WHERE user = 1 ORDER BY seen DESC LIMIT ?" else "SELECT $COLUMNS FROM files WHERE first >= ? ORDER BY first DESC LIMIT ?"
+        db.prepare(sql).use { st ->
+            if (since != null) st.bindLong(1, since)
+            st.bindLong(if (since == null) 1 else 2, limit.toLong())
             StoreSql.rows(st)
         }
     }

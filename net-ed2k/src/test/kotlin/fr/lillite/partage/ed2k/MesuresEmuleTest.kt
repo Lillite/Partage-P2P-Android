@@ -26,9 +26,9 @@ import java.nio.file.Files
  * while the server has more, up to 4), RS-139, RS-140 and the Kad harvest off in both; M is kept only
  * with at least 10 % more distinct files than P.
  * With MESURES_VARIANTES=lot20 (RS-168, RS-169, RS-171): L0 (no language word, no brake) against L1
- * (the language tour and the brake), the server harvest as the app has it by default (Kad harvest,
- * RS-139, RS-140 and RS-146 off), both starting from the same very French index of the user's answers
- * ([FRENCH_SEED] names). The table gives the distinct files and the part of each language among them;
+ * (the language tour and the brake), the server harvest as the app has it by default (Prefs: Kad
+ * harvest, RS-139, RS-140 and RS-146 off), both starting from the same index of the user's answers,
+ * 70 % French and 30 % without a language told ([FRENCH_SEED] names), so that the brake has words to weigh. The table gives the distinct files and the part of each language among them;
  * L1 is kept if its distinct files are not 2 % under L0's and the part of the languages other than
  * French and English grows.
  * The variants A, B and S keep RS-139 and RS-140 off, so that they stay comparable with the runs before.
@@ -158,19 +158,7 @@ class MesuresEmuleTest {
             appendLine("| ${r.variant} | ${r.files} | ${r.files * 60 / r.minutes} | ${r.published} | ${r.kadFiles} | ${r.serverFiles} | ${r.named} | ${yes(r.server)} | ${yes(r.kadOpen)} | ${r.kadSearches} | ${r.kadContacts} |")
         }
         fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.files }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
-        val ref = when {
-            rows.any { it.variant.startsWith("L0") } -> "L0"
-            rows.any { it.variant.startsWith("P") } -> "P"
-            rows.any { it.variant.startsWith("R") } -> "R"
-            rows.any { it.variant.startsWith("S") } -> "S"
-            else -> "A"
-        }
-        val top = when (ref) {
-            "L0" -> "L1"
-            "P" -> "M"
-            "R" -> "V"
-            else -> "B"
-        }
+        val (ref, top) = referenceOf(rows)
         val a = med(ref)
         val b = med(top)
         appendLine()
@@ -192,12 +180,17 @@ class MesuresEmuleTest {
         }
     }
 
-    /** RS-171: [FRENCH_SEED] answers of a French user (French titles and tags), the same in each run. */
+    /** RS-171: [FRENCH_SEED] answers of a French user, 70 % French (titles and tags) and 30 % untold, the same in each run. */
     private fun frenchSeed(): List<fr.lillite.partage.core.SearchHit> {
         val words = listOf("amour", "nuit", "guerre", "enfants", "maison", "retour", "histoire", "monde", "secret", "vie", "temps", "femme", "homme", "ville", "roi")
         val tags = listOf("FRENCH", "TRUEFRENCH", "VOSTFR", "VFF", "FRENCH.Integrale")
+        val untold = listOf("concert", "live", "documentary", "linux", "ubuntu", "album", "discography", "tutorial", "course", "podcast")
         return (0 until FRENCH_SEED).map { i ->
-            val name = "${words[i % words.size]}.${words[(i / words.size) % words.size]}.${tags[i % tags.size]}.720p.mkv"
+            val name = if (i % 10 < 7) {
+                "${words[i % words.size]}.${words[(i / words.size) % words.size]}.${tags[i % tags.size]}.720p.mkv"
+            } else {
+                "${untold[i % untold.size]}.${untold[(i / untold.size) % untold.size]}.$i.mp4"
+            }
             val md4 = "f%031x".format(i)
             fr.lillite.partage.core.SearchHit(name, 700_000_000L + i, "ed2k://|file|$name|${700_000_000L + i}|$md4|/", fr.lillite.partage.core.NetworkId.ED2K, "banc", fr.lillite.partage.core.ContentId.Ed2kHash(md4))
         }
@@ -206,6 +199,15 @@ class MesuresEmuleTest {
     private companion object {
         const val FRENCH_SEED = 2_000
     }
+}
+
+/** The variant measured against and the one measured, from the rows of the bench. */
+private fun referenceOf(rows: List<MesuresEmuleTest.Row>): Pair<String, String> = when {
+    rows.any { it.variant.startsWith("L0") } -> "L0" to "L1"
+    rows.any { it.variant.startsWith("P") } -> "P" to "M"
+    rows.any { it.variant.startsWith("R") } -> "R" to "V"
+    rows.any { it.variant.startsWith("S") } -> "S" to "B"
+    else -> "A" to "B"
 }
 
 /** The name of a variant of [MesuresEmuleTest] from what it turns on. */

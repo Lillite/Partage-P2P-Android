@@ -41,45 +41,42 @@ object HarvestLanguages {
     /** The language code of the file [name], or null when nothing in it tells. */
     fun languageOf(name: String, marks: Map<String, String> = byMark): String? =
         Scripts.languageOf(name) ?: normalize(name).split(' ').firstNotNullOfOrNull { marks[it] }
-
-    /** The language of a harvest [word] (its letters, or the table's words), or null. */
-    fun languageOfWord(word: String, langs: List<HarvestLanguage> = ALL): String? =
-        Scripts.languageOf(word) ?: langs.firstOrNull { l -> l.ask.any { it.equals(word, ignoreCase = true) } || normalize(word) in l.marks }?.code
 }
 
 /** RS-161: the language an alphabet gives, the letters counted once each. */
-internal object Scripts {
+object Scripts {
     private val UKRAINIAN = setOf('і', 'ї', 'є', 'ґ')
     private val SERBIAN = setOf('ђ', 'ћ', 'џ', 'љ', 'њ', 'ј')
     private val PERSIAN = setOf('پ', 'چ', 'ژ', 'گ', 'ی', 'ک')
 
-    @Suppress("CyclomaticComplexMethod")
+    /** Alphabets of a single language: the first letter of one of them gives it at once. */
+    private val DIRECT = mapOf(
+        Character.UnicodeScript.HANGUL to "ko", Character.UnicodeScript.HIRAGANA to "ja", Character.UnicodeScript.KATAKANA to "ja",
+        Character.UnicodeScript.THAI to "th", Character.UnicodeScript.GREEK to "el", Character.UnicodeScript.HEBREW to "he",
+        Character.UnicodeScript.DEVANAGARI to "hi", Character.UnicodeScript.TAMIL to "ta", Character.UnicodeScript.TELUGU to "te",
+    )
+
+    /** Alphabets several languages share: read to the end (kana after Han letters make it Japanese). */
+    private val SHARED = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.CYRILLIC, Character.UnicodeScript.ARABIC)
+
     fun languageOf(text: String): String? {
-        var han = false
-        var cyrillic = false
-        var arabic = false
+        val seen = HashSet<Character.UnicodeScript>()
         for (c in text) {
-            when (Character.UnicodeScript.of(c.code)) {
-                Character.UnicodeScript.HANGUL -> return "ko"
-                Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> return "ja"
-                Character.UnicodeScript.THAI -> return "th"
-                Character.UnicodeScript.GREEK -> return "el"
-                Character.UnicodeScript.HEBREW -> return "he"
-                Character.UnicodeScript.DEVANAGARI -> return "hi"
-                Character.UnicodeScript.TAMIL -> return "ta"
-                Character.UnicodeScript.TELUGU -> return "te"
-                Character.UnicodeScript.HAN -> han = true
-                Character.UnicodeScript.CYRILLIC -> cyrillic = true
-                Character.UnicodeScript.ARABIC -> arabic = true
-                else -> Unit
-            }
+            val script = Character.UnicodeScript.of(c.code)
+            DIRECT[script]?.let { return it }
+            if (script in SHARED) seen += script
         }
         return when {
-            han -> "zh"
-            cyrillic -> cyrillicLanguage(text.lowercase())
-            arabic -> if (text.any { it in PERSIAN }) "fa" else "ar"
+            Character.UnicodeScript.HAN in seen -> "zh"
+            Character.UnicodeScript.CYRILLIC in seen -> cyrillicLanguage(text.lowercase())
+            Character.UnicodeScript.ARABIC in seen -> if (text.any { it in PERSIAN }) "fa" else "ar"
             else -> null
         }
+    }
+
+    /** RS-169: a letter of an alphabet written without spaces, whose words are often of 1 or 2 letters. */
+    fun isIdeographic(c: Char): Boolean = Character.UnicodeScript.of(c.code).let {
+        it == Character.UnicodeScript.HAN || it == Character.UnicodeScript.HIRAGANA || it == Character.UnicodeScript.KATAKANA || it == Character.UnicodeScript.HANGUL
     }
 
     private fun cyrillicLanguage(t: String) = when {

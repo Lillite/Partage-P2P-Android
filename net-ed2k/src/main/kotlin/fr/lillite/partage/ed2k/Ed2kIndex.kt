@@ -211,6 +211,7 @@ class Ed2kIndex(
 
     /** Empties the index; on disk the base is deleted (its room given back) and made again empty. */
     fun clear() = synchronized(this) {
+        languagesRead = null
         ensureLoaded()
         entries.clear()
         appended = 0
@@ -421,7 +422,10 @@ internal fun wordsOf(names: Collection<String>): Set<String> {
     return (asked + named).filter { it.isNotBlank() }.toSet()
 }
 
-private fun harvestWord(w: String): Boolean = w.toByteArray(Charsets.UTF_8).size >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
+private fun harvestWord(w: String): Boolean = (w.length >= 3 || cjkWord(w)) && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
+
+/** RS-169: a Chinese, Japanese or Korean word of 2 letters (6 bytes: a Kad keyword); 1 letter says too little. */
+private fun cjkWord(w: String): Boolean = w.length == 2 && w.all(fr.lillite.partage.core.lang.Scripts::isIdeographic)
 
 /**
  * RS-74, RS-169: the [limit] words found in most of [names], a name of a language holding more than
@@ -458,8 +462,8 @@ fun Ed2kIndex.languages(now: Long = System.currentTimeMillis()): Ed2kLanguages? 
     languagesRead?.takeIf { (at, _) -> now in at until at + LANGUAGES_MS }?.let { return it.second }
     val st = publicStore ?: return null
     return runCatching {
-        val all = st.recentNames(0, LANGUAGE_SAMPLE)
-        val day = st.recentNames(now - DAY_MS, LANGUAGE_SAMPLE)
+        val all = st.userFiles(LANGUAGE_SAMPLE, since = 0).map { it.name }
+        val day = st.userFiles(LANGUAGE_SAMPLE, since = now - DAY_MS).map { it.name }
         Ed2kLanguages(languageCounts(all), languageCounts(day), all.size, day.size)
     }.getOrNull()?.also { languagesRead = now to it }
 }
