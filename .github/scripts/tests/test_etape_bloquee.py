@@ -61,7 +61,9 @@ class Etape(unittest.TestCase):
                     (3678, 480, "/sdk/platform-tools/adb -s emulator-5554 install -t --user 0 /w/app-x86_64-debug.apk"))
 
     def executer_etape(self, reponses, procs):
-        with tempfile.TemporaryDirectory() as d:
+        # Comme veille-progression.py après un arrêt sans progrès, sauf si le test dit autre chose.
+        motif = {"VEILLE_MOTIF": os.environ.get("VEILLE_MOTIF", "sans-progres")}
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, motif):
             with contextlib.redirect_stdout(io.StringIO()) as sortie:
                 eb.principal(d, lister=lambda: list(procs), lancer=faux_lancer(reponses))
             return sortie.getvalue(), pathlib.Path(d, "etape.txt").read_text(encoding="utf-8")
@@ -94,6 +96,13 @@ class Etape(unittest.TestCase):
                 eb.principal(d, lister=lambda: list(self.HOTE_INSTALL),
                              lancer=faux_lancer({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps}))
             etape = pathlib.Path(d, "etape.txt").read_text(encoding="utf-8")
+        self.assertNotIn("perdue", etape)
+
+    def test_sans_motif_de_la_veille_pas_de_perte_annoncee(self):
+        ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"
+        with unittest.mock.patch.dict(os.environ, {"VEILLE_MOTIF": ""}):
+            _, etape = self.executer_etape({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps},
+                                           self.HOTE_INSTALL)
         self.assertNotIn("perdue", etape)
 
     def test_arret_pour_duree_maximale_pas_de_perte_annoncee(self):

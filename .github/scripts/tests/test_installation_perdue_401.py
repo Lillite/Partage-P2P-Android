@@ -44,7 +44,6 @@ class InstallationPerdue(unittest.TestCase):
         script = f"""set -uo pipefail
 bloque={bloque_avant}
 status=1
-relance_401=0
 logcat=999999
 lancer_tests() {{ echo "lancer_tests" >> "$RACINE/appels"; {"bloque=1; status=1" if seconde_bloque else "status=0"}; }}
 {bloc()}
@@ -88,6 +87,9 @@ echo "bloque=$bloque status=$status relance_401=$relance_401"
         s = SCRIPT.read_text(encoding="utf-8")
         self.assertRegex(s, re.escape("lancer_tests\n# #401"))
         self.assertLess(s.index(DEBUT), s.index("systeme_tombe() {"))
+
+    def test_le_compteur_de_relance_est_dans_le_bloc(self):
+        self.assertTrue(bloc().startswith(DEBUT + "relance_401=0\n"))
 
     def test_pas_de_troisieme_serie_apres_la_relance(self):
         s = SCRIPT.read_text(encoding="utf-8")

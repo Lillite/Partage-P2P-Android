@@ -112,10 +112,14 @@ lancer_tests
 # n'installe plus rien ; vu deux fois sur Android 9). L'appli n'a jamais tourné : on relance le
 # serveur adb et la série, une fois. Si la seconde série passe, c'est un avertissement, pas un
 # échec ; si elle bloque encore, le job échoue comme avant. Le diagnostic reste dans le journal.
-relance_401=0
 # début #401
+relance_401=0
 if [ "$bloque" -eq 1 ] && grep -qs '^installation perdue par adb' emulateur/etape.txt; then
   echo "::warning::Installation des APK perdue par adb avant le premier test (#401) : l'appli n'a pas tourné. Relance d'adb et seconde série."
+  sleep 5
+  if pgrep -af 'adb .*install' >/dev/null 2>&1; then
+    echo "Processus d'installation encore présents avant la relance :"; pgrep -af 'adb .*install' || true
+  fi
   adb kill-server >/dev/null 2>&1 || true
   adb start-server >/dev/null 2>&1 || true
   timeout 120 adb wait-for-device || { echo "::error::L'émulateur ne revient pas après la relance d'adb."; exit 1; }

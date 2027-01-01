@@ -175,7 +175,7 @@ def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer, horloge=
     # Le processus de l'appli elle-même, pas celui de l'APK de test (fr.lillite.partage.test).
     lancee = any(re.search(r"(^|\s)fr\.lillite\.partage(\s|$)", l) for l in utiles)
     demarre = test_demarre(os.path.join(dossier, "logcat.txt"))
-    install_hote = any(re.search(r"(^|/)adb\s.*\binstall(-multiple)?\s", ligne) for _, _, ligne in procs)
+    install_hote = any(re.search(r"(^|/)adb\s.*\binstall(-multiple|-multi-package)?\s", ligne) for _, _, ligne in procs)
     # Toutes les lignes de ps, pas seulement « utiles » : « cmd package install » (Android 9) et « abb »
     # n'y sont pas. installd est un service toujours présent : il ne compte pas (« \binstall\b » ne
     # le prend pas).
@@ -186,7 +186,7 @@ def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer, horloge=
     install_appareil = bool(en_installation)
     # Seulement pour une série arrêtée faute de progrès (pas pour la durée maximale de la série).
     sans_suite = (install_hote and ps_lu and not install_appareil
-                  and os.environ.get("VEILLE_MOTIF", "sans-progres") == "sans-progres")
+                  and os.environ.get("VEILLE_MOTIF", "") == "sans-progres")
     etape = conclusion(etat, lancee, demarre, adb_repond, ps_lu, sans_suite)
     print("Étape bloquée : " + etape)
     # Pour tests-emulateur.sh : la même conclusion, lisible par un script.
