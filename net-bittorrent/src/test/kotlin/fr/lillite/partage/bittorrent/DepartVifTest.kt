@@ -27,7 +27,8 @@ class DepartVifTest {
 
     @Test fun tooFewAnswersOrASmallChangeKeepTheWaitInForce() {
         assertNull(UtpWait.of(listOf(20, 30), set, null))
-        assertEquals(800, UtpWait.of(emptyList(), set, 800))
+        assertEquals(800, UtpWait.of(listOf(20), set, 800))
+        assertNull("plus personne ne répond", UtpWait.of(emptyList(), set, 800))
         assertEquals(800, UtpWait.of(listOf(200, 200, 200, 200), set, 800))
     }
 

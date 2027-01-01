@@ -37,7 +37,8 @@ class BoxGuard(memory: Memory = Memory()) {
 
     /**
      * What the settings ask for. [hurry]: peers are wanted now for a download and the line has room for
-     * more; [dht]: its nodes can be asked; [utpWaitMs]: how long a peer has to answer over µTP.
+     * more; [dht]: its nodes can be asked; [utpWaitMs]: how long a peer has to answer over µTP;
+     * [answerMs]: how long the DHT nodes of this line take to answer, null when unknown.
      */
     data class Wanted(
         val perSecond: Int,
@@ -47,6 +48,7 @@ class BoxGuard(memory: Memory = Memory()) {
         val protect: Boolean = true,
         val dht: Boolean = true,
         val utpWaitMs: Int = BtSettings.UTP_CONNECT_MS,
+        val answerMs: Int? = null,
     )
 
     /** What the engine may do until the next step. */
@@ -118,7 +120,7 @@ class BoxGuard(memory: Memory = Memory()) {
         if (!wanted.protect) {
             saturatedAt = 0
             endDoubt()
-            return Pace(if (wanted.hurry && load < BURST_LOAD) maxOf(wanted.perSecond, wanted.burst) else wanted.perSecond, wanted.boost)
+            return paceNow(now, wanted)
         }
         ageLimit(now)
         // in doubt, only what was sent since: the calls are stopped, a few pings lost by chance do not come twice
@@ -136,16 +138,24 @@ class BoxGuard(memory: Memory = Memory()) {
                 if (doubtSince == 0L) proveSoon(now, wanted.utpWaitMs + UTP_TICK_MS)
             }
         }
-        return if (silentWhileClimbing(now)) Pace(0, 0) else pace(wanted)
+        return paceNow(now, wanted)
+    }
+
+    /** The pace for [wanted] from what the last [step] saw: nothing new is learnt, however often it is asked. */
+    fun paceNow(now: Long, wanted: Wanted): Pace = when {
+        !wanted.protect -> Pace(if (wanted.hurry && load < BURST_LOAD) maxOf(wanted.perSecond, wanted.burst) else wanted.perSecond, wanted.boost)
+        silentWhileClimbing(now, wanted.answerMs) -> Pace(0, 0)
+        else -> pace(wanted)
     }
 
     /**
      * OPT-21: the last new nodes asked are silent while more than ever is being tried. Too few of them
-     * to give a verdict, enough to wait for the next answers before calling anyone else.
+     * to give a verdict, enough to wait for the next answers before calling anyone else. A line that answers late is given
+     * its time, up to that of the verdict.
      */
-    private fun silentWhileClimbing(now: Long): Boolean {
+    private fun silentWhileClimbing(now: Long, answerMs: Int?): Boolean {
         if (!canary || !climbing) return false
-        val last = nodes.fresh.last(now, DOUBTFUL_MS) ?: return false
+        val last = nodes.fresh.last(now, if (answerMs == null) WINDOW_TO_MS else (1_000L + answerMs * 2).coerceIn(DOUBTFUL_MS, WINDOW_TO_MS)) ?: return false
         return last.count.share <= nodes.usual * SILENT
     }
 
@@ -174,7 +184,7 @@ class BoxGuard(memory: Memory = Memory()) {
     private fun proveSoon(now: Long, secondEntryMs: Long) {
         if (!canary || memory.ceiling > 0) return
         val last = nodes.fresh.last(now, QUICK_MS) ?: return
-        if (last.count.share < nodes.usual * HEALTHY) return
+        if (last.count.share < nodes.usual * QUICK_HEALTHY) return
         val held = table.takenAt(last.since, secondEntryMs)
         if (held > memory.proven) memory = memory.copy(proven = held)
     }
@@ -315,7 +325,10 @@ class BoxGuard(memory: Memory = Memory()) {
         const val QUICK_PINGS = 8
         const val QUICK_MS = 900L
 
-        /** The same pings all silent for this long hold the calls back until others answer. */
+        /** So few pings must do better than a whole window ([HEALTHY]): a box that refuses half of the new entries must not pass. */
+        const val QUICK_HEALTHY = 0.85
+
+        /** The same pings silent for this long, or longer on a slow line, hold the calls back until others answer. */
         const val DOUBTFUL_MS = 1_500L
 
         /** libtorrent gives up on µTP a little after the time set. */

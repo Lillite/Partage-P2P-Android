@@ -10,7 +10,7 @@ class BoxGuardTest {
     private val wanted = BoxGuard.Wanted(perSecond = 100, burst = 500, boost = 255, hurry = true)
 
     /** A box of [size] entries; unanswered calls stay two minutes; [answering] of the nodes answer on a calm line. */
-    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, var dht: Boolean = true, seed: Long = 7, var stock: Int = Int.MAX_VALUE) {
+    private class House(val size: Int, val guard: BoxGuard, val answering: Double = 0.8, var dht: Boolean = true, seed: Long = 7, var stock: Int = Int.MAX_VALUE, val late: Int = 0) {
         var now = 1_000_000L
         var called = 0L
         var peak = 0
@@ -23,12 +23,16 @@ class BoxGuardTest {
         var pace = BoxGuard.Pace(100, 0)
         private val entries = ArrayDeque<Pair<Long, Int>>()
         private var seq = 0L
+
+        /** Answers on their way, [late] ms after the question. */
+        private val coming = ArrayDeque<Pair<Long, Long>>()
         private val known = BoxWitnesses<Long>()
         private val random = java.util.Random(seed)
 
         /** [peers]: how many are left to call. */
         fun second(wanted: BoxGuard.Wanted, peers: Int = 1_000_000) {
             now += 1000
+            while (coming.isNotEmpty() && coming.first().first <= now) guard.nodes.answered(coming.removeFirst().second)
             while (entries.isNotEmpty() && now - entries.first().first >= 120_000) entries.removeFirst()
             val calls = minOf(pace.perSecond, peers)
             called += calls
@@ -46,7 +50,7 @@ class BoxGuardTest {
                 pings++
                 guard.nodes.asked(++seq, now)
                 if (!full && !down && random.nextDouble() < answering) {
-                    guard.nodes.answered(seq)
+                    if (late == 0) guard.nodes.answered(seq) else coming.addLast(now + late to seq)
                     known.asked(seq, seq)
                     known.answered(seq, now)
                 }
@@ -171,10 +175,36 @@ class BoxGuardTest {
         val guard = BoxGuard()
         val house = House(1_000, guard)
         repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
-        while (house.fullSeconds == 0) house.second(wanted)
-        repeat(3) { house.second(wanted) }
-        assertEquals(BoxGuard.Pace(0, 0), house.pace)
-        assertFalse("pas encore de verdict", guard.saturated)
+        var seconds = 0
+        while (house.fullSeconds == 0 && seconds++ < 60) house.second(wanted.copy(answerMs = 100))
+        assertEquals("pleine", 1, house.fullSeconds)
+        while (house.pace != BoxGuard.Pace(0, 0) && house.fullSeconds < 10) house.second(wanted.copy(answerMs = 100))
+        println("OPT-21 : appels suspendus ${house.fullSeconds} s après le début du silence")
+        assertTrue("${house.fullSeconds} s", house.fullSeconds <= 4)
+        assertFalse("pas encore de verdict ni de doute : $guard", guard.saturated || "doute" in guard.toString())
+    }
+
+    /** OPT-21: a satellite or a loaded phone line answers late, which is not silence. */
+    @Test fun aSlowLineIsNotHeldBack() {
+        val quick = House(100_000, BoxGuard(), answering = 0.9)
+        val slow = House(100_000, BoxGuard(), answering = 0.9, late = 2_200)
+        for (house in listOf(quick, slow)) {
+            val line = wanted.copy(answerMs = if (house === slow) 2_200 else 100)
+            repeat(20) { house.second(line.copy(hurry = false), peers = 0) }
+            repeat(30) { house.second(line) }
+        }
+        println("OPT-21 : après 30 s, ${quick.peak} entrées sur une ligne vive, ${slow.peak} sur une ligne lente")
+        assertTrue("${slow.peak} contre ${quick.peak}", slow.peak > quick.peak / 2)
+    }
+
+    /** OPT-21: asking for the pace again, for each torrent resumed together, teaches nothing. */
+    @Test fun askingForThePaceTeachesNothing() {
+        val house = House(100_000, BoxGuard(), answering = 0.5)
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        repeat(5) { house.second(wanted) }
+        val before = house.guard.toString()
+        repeat(100) { house.guard.paceNow(house.now, wanted) }
+        assertEquals(before, house.guard.toString())
     }
 
     /** Short or long, a cut is not the box's doing: nothing is remembered, and the calls go on once the line is back. */
