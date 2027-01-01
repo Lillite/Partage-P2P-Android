@@ -154,6 +154,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override fun originsOf(hash: String): List<String> = synchronized(lock) { ListOrigins.of(db, hash) }
 
+    override fun originsOfAll(hashes: Collection<String>): Map<String, List<String>> = synchronized(lock) { ListOrigins.ofAll(db, hashes) }
+
     override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
 
     override fun hasOrigin(name: String): Boolean = synchronized(lock) {

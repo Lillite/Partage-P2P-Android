@@ -43,12 +43,20 @@ fun DhtEntry.toHit(origin: String, group: String? = null): SearchHit? {
  * RS-62: the entry and its other versions as results shown together: all of them carry the key of
  * the first (its hash's key), so a site's result of that hash joins them too.
  */
-fun DhtEntry.toHits(origin: String): List<SearchHit> {
-    val head = toHit(origin) ?: return emptyList()
+fun DhtEntry.toHits(origin: String, listsOf: (String) -> List<String> = { emptyList() }): List<SearchHit> {
+    val head = toHit(origin)?.withLists(listsOf(hash)) ?: return emptyList()
     if (versions.isEmpty()) return listOf(head)
     // RS-114: a v2 head alone has no v1 key: the first v1 among its versions gives it, else its v2 hash
     val key = head.id?.key ?: versions.firstNotNullOfOrNull { Links.btih(it.hash)?.key } ?: "btmh:$hash"
-    return listOf(head.copy(groupKey = key)) + versions.mapNotNull { it.toHit(origin, key) }
+    // RS-112: each version with its own lists (another torrent, from the DHT or another list)
+    return listOf(head.copy(groupKey = key)) + versions.mapNotNull { v -> v.toHit(origin, key)?.withLists(listsOf(v.hash)) }
+}
+
+/** RS-112: the lists a result came from, as a note of its detail (none: unchanged). */
+fun SearchHit.withLists(lists: List<String>): SearchHit {
+    if (lists.isEmpty()) return this
+    val note = fr.lillite.partage.core.i18n.Texts.get(if (lists.size == 1) "index.list" else "index.lists", lists.joinToString(", "))
+    return copy(check = check.copy(notes = check.notes + note))
 }
 
 /** RS-58: added to the title of a torrent known by its name only. */
@@ -353,6 +361,9 @@ class DhtIndex(
     /** RS-97: forgets an imported list (its torrents no other list or the DHT gave go); the number taken out. */
     fun removeOrigin(name: String): Int = runCatching { store.removeOrigin(name) }.getOrDefault(0)
 
+    /** RS-112: the lists each of [hashes] came from (empty when the index cannot tell). */
+    fun listsOf(hashes: Collection<String>): Map<String, List<String>> = runCatching { store.originsOfAll(hashes) }.getOrDefault(emptyMap())
+
     /** RS-111: [removeOrigin] asked from the screen, whose failure is told instead of « 0 removed ». */
     fun removeOriginOrFail(name: String): Int = store.removeOrigin(name)
 
@@ -508,7 +519,9 @@ class DhtIndexSource(
         // RS-68: the search's filters (size, kind, sources, extension) applied by the index itself.
         val found = index.search(IndexQuery.of(query), PAGE, page * PAGE)
         runCatching { onShown(found.take(SCRAPED_PER_PAGE).map { it.hash }) }
-        found.flatMap { e -> e.toHits(name) }
+        // RS-112: the lists each result came from, told in its detail (one query for the page)
+        val lists = index.listsOf(found.flatMap { e -> listOf(e.hash) + e.versions.map { it.hash } })
+        found.flatMap { e -> e.toHits(name) { h -> lists[h.lowercase()].orEmpty() } }
     }
 
     companion object {

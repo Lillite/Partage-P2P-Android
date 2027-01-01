@@ -6,3 +6,4 @@
 - The room an import leaves free can be set, in GB and as a share of the storage
 - New part « Public lists in one tap »: torrents-csv, Academic Torrents and the magnetico backup, with their size, their date and the room they will take
 - Backups of closed sites (RARBG, The Pirate Bay) have their own section; the RARBG base is now read directly
+- In the search, the detail of a result tells which imported lists it came from

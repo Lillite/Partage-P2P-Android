@@ -148,6 +148,9 @@ interface TorrentStore : AutoCloseable {
     /** RS-97: the imported lists a torrent came from. */
     fun originsOf(hash: String): List<String> = emptyList()
 
+    /** RS-112: the lists each of [hashes] came from (none for a torrent seen only in the DHT). */
+    fun originsOfAll(hashes: Collection<String>): Map<String, List<String>> = emptyMap()
+
     /** RS-97: every imported list, with its torrents. */
     fun origins(): List<ListOrigin> = emptyList()
 

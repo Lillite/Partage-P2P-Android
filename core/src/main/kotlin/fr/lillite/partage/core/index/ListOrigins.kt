@@ -106,11 +106,30 @@ internal object ListOrigins {
         }
 
     fun of(db: SQLiteConnection, hash: String): List<String> = db.prepare(
-        "SELECT n.name FROM torrents t JOIN torrent_origins o ON o.torrent = t.id JOIN origins n ON n.id = o.origin WHERE t.hash = ? ORDER BY n.first, n.id",
+        // RS-112: a list being removed is no longer named, here as in the search
+        "SELECT n.name FROM torrents t JOIN torrent_origins o ON o.torrent = t.id JOIN origins n ON n.id = o.origin WHERE t.hash = ? AND n.removing = 0 ORDER BY n.first, n.id",
     ).use { st ->
         st.bindText(1, hash.lowercase())
         buildList { while (st.step()) add(st.getText(0)) }
     }
+
+    /** RS-112: the lists of each of [hashes] (lists being removed left out), in one query per 500; keyed by the hash as stored (always lowercase). */
+    fun ofAll(db: SQLiteConnection, hashes: Collection<String>): Map<String, List<String>> {
+        val out = HashMap<String, MutableList<String>>()
+        hashes.map { it.lowercase() }.distinct().chunked(OF_ALL_CHUNK).forEach { part ->
+            db.prepare(
+                "SELECT t.hash, n.name FROM torrents t JOIN torrent_origins o ON o.torrent = t.id JOIN origins n ON n.id = o.origin " +
+                    "WHERE n.removing = 0 AND t.hash IN (${part.joinToString(",") { "?" }}) ORDER BY n.first, n.id",
+            ).use { st ->
+                part.forEachIndexed { i, h -> st.bindText(i + 1, h) }
+                while (st.step()) out.getOrPut(st.getText(0)) { ArrayList() } += st.getText(1)
+            }
+        }
+        return out
+    }
+
+    /** RS-112: hashes per query (well under SQLite's limit of bound values). */
+    private const val OF_ALL_CHUNK = 500
 
     fun all(db: SQLiteConnection): List<ListOrigin> = db.prepare(
         "SELECT n.name, count(o.torrent), n.first, n.last, coalesce(sum(t.suspect != 0), 0) FROM origins n " +
