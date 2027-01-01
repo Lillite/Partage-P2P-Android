@@ -1,81 +1,81 @@
 {
-  "build": 2685,
-  "commit": "634824d6a49929df3b5b35b8d9ca835bd55f1c72",
-  "date": "2027-01-01T05:52:11+00:00",
-  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/53090866886",
+  "build": 2686,
+  "commit": "681d465101d6c113d83f4c90db26f62cb1389ac7",
+  "date": "2027-01-01T07:42:27+00:00",
+  "execution": "https://github.com/Lillite/Partage-P2P-Android/actions/runs/53101471631",
   "fichiers": [
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "ExtensionPython-v1.0.0-alpha1-build.02685.apk",
-      "sha256": "0cb9053e61576f93818139d2a067c9a52619ba36482c37285c80ba330b2e0101"
+      "nom": "ExtensionPython-v1.0.0-alpha1-build.02686.apk",
+      "sha256": "b564b1209cd9166285e9b38b4c07dd14fcb726a7f7be38bbfb393d7e34733bdc"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "ExtensionRAR-v1.0.0-alpha1-build.02685.apk",
-      "sha256": "e36ab12c8b60b7133662472eefc57ec09a0197fd663627cb306f0411728604f6"
+      "nom": "ExtensionRAR-v1.0.0-alpha1-build.02686.apk",
+      "sha256": "59894fcb37ebf24ec2772343e3815b97a38cc4ac05d5892838d1587f8db8f4bf"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-arm64-v8a-debug.apk",
-      "sha256": "e2001840e3d6d959c4d01e7d9e6b3c15a18031bdd6be916993698cba943d8ab6"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-arm64-v8a-debug.apk",
+      "sha256": "73ff141bac85d87032707e0c8909bd8d0548cfbf7d0a8217db5a744e9fc9afb4"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-arm64-v8a.apk",
-      "sha256": "6100c5500eb084c890d9e37e8cf2fbf7f4a91ad9a20f1bf9fc92de4500898ae2"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-arm64-v8a.apk",
+      "sha256": "39295cab595f5afab31ee5362c45519f2f059b467adedd80012b40ecd1ad6229"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-armeabi-v7a-debug.apk",
-      "sha256": "a21731878d117da351e78da92ec41e101e7827c87a4b19f4306488e57f7dca88"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-armeabi-v7a-debug.apk",
+      "sha256": "cafa9dd23d0f18fb337b790b1f4c4d3fb0d8cd9c64f0d8fa0cbd45eeb7b50e73"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-armeabi-v7a.apk",
-      "sha256": "d4d448fb29b3bb80ead0a591de650d46332b61a0976ecec3e85f418ec9ad12b1"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-armeabi-v7a.apk",
+      "sha256": "54c49e98bd9a9cf8b3211baa4e1997e0ae58afc23c2a44875f35c9f4301823a5"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-universal-debug.apk",
-      "sha256": "9b084a06d3677e537d408580e85f1848c4da2571835790bcd1c3aa2d90df3929"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-universal-debug.apk",
+      "sha256": "87f2021f4b267112de621458394c22ee4687c7ab258b31ed89b4c7da3bf30079"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-universal.apk",
-      "sha256": "e137b9d2675a0d78da30a9ef8e1e47803ab2c4ae908bee7d8b21b28fd8473efe"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-universal.apk",
+      "sha256": "c59964ed0b3d7747906b62d1dd03db9c261bb64a837845154c8d787bd7a88cbb"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-x86_64-debug.apk",
-      "sha256": "144a49644a238724bbaec15ca9b70494ac220aa5a1cc5603d111b69402c8098e"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-x86_64-debug.apk",
+      "sha256": "b550dca5d5bd402e1c7749ba8ce3985204fc96d71a1165146b93585de693004d"
     },
     {
       "apksigcopier": true,
       "detail": "",
       "identique": true,
-      "nom": "PartageP2P-v1.0.0-alpha1-build.02685-x86_64.apk",
-      "sha256": "cd2569eeb0ef83af0705d0d15f41132924ba70f29c9beeed3222cba258c625f5"
+      "nom": "PartageP2P-v1.0.0-alpha1-build.02686-x86_64.apk",
+      "sha256": "04b904156ebf1dd9d47e76bbe14c17d0582442c539016f66ff23e927bb5e6210"
     }
   ],
   "mode": "release",
   "reproductible": true,
-  "tag": "v1.0.0-alpha1-build.02685"
+  "tag": "v1.0.0-alpha1-build.02686"
 }
