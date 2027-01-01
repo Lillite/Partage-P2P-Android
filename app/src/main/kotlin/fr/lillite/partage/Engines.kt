@@ -4181,24 +4181,31 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Every 30 s: counts eMule's mobile data and follows the thermal state. */
     private fun watchQuotaAndHeat() {
         scope.launch(Dispatchers.Default) {
+            var failed = false
             while (true) {
-                runCatching {
-                    val bytes = ed2k.stats.sessionBytes()
-                    val delta = if (lastEd2kBytes in 0..bytes) bytes - lastEd2kBytes else 0L
-                    lastEd2kBytes = bytes
-                    if (link == Link.MOBILE && delta > 0) mobileUsage.add(delta)
-                    val wasHot = hot
-                    hot = fr.lillite.partage.diag.thermalStatus(context) >= android.os.PowerManager.THERMAL_STATUS_SEVERE
-                    if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
-                    kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
-                    applyEd2kLink()
-                    ed2k.stats.measureLine = link == Link.WIFI
-                    measureLineIfDue()
+                runCatching { checkQuotaAndHeat() }.onFailure {
+                    if (!failed) Journal.w("Réseaux", "Contrôles réguliers interrompus", it)
+                    failed = true
                 }
                 // Idle eMule: once a minute is enough (NF-06), it is then only waiting to be allowed again.
                 kotlinx.coroutines.delay(if (ed2k.status.value.running) 30_000 else 60_000)
             }
         }
+    }
+
+    /** One pass of [watchQuotaAndHeat], up to its end on every Android (PN-33). */
+    internal suspend fun checkQuotaAndHeat() {
+        val bytes = ed2k.stats.sessionBytes()
+        val delta = if (lastEd2kBytes in 0..bytes) bytes - lastEd2kBytes else 0L
+        lastEd2kBytes = bytes
+        if (link == Link.MOBILE && delta > 0) mobileUsage.add(delta)
+        val wasHot = hot
+        hot = fr.lillite.partage.diag.thermalStatus(context) >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+        if (hot != wasHot) Journal.i("Réseaux", if (hot) "Le téléphone chauffe : eMule en pause" else "Température revenue à la normale")
+        kotlinx.coroutines.withContext(Dispatchers.IO) { checkVpnGuard(); updateAntiLeechList() }
+        applyEd2kLink()
+        ed2k.stats.measureLine = link == Link.WIFI
+        measureLineIfDue()
     }
 
     /** Downloads the IP filter again when the weekly update is due, off the caller's thread. */

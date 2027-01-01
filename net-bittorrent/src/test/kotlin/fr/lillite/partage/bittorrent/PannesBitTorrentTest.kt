@@ -375,6 +375,45 @@ class PannesBitTorrentTest {
         assertEquals("grand", told.await()?.name)
     }
 
+    /** A move never takes the place of a file already there (PN-34). */
+    @Test fun aMoveNeverReplacesAFileOfTheUser(): Unit = runBlocking {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        val taken = File(root, "pris")
+        val mine = File(taken, "pack/b.bin").also { it.parentFile!!.mkdirs() }.apply { writeText("à moi") }
+        val refused = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(5_000) { engine!!.moveRefused.first() } }
+        engine!!.move(id, taken.path)
+        assertEquals(taken.path, refused.await()?.folder)
+        assertFalse(engine!!.moveFile(id, 1, mine.parent!!))
+        Thread.sleep(1_000)
+        assertEquals("à moi", mine.readText())
+        assertEquals(dl.path, row(id)?.savePath)
+        assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        // the copies of a move cut short are its own; an older file, or one without its original, is not
+        val cut = File(root, "coupe")
+        File(cut, "pack").mkdirs()
+        val copy = File(cut, "pack/a.bin").apply { writeBytes(ByteArray(1_000)) }
+        val older = File(cut, "pack/c.bin").apply { writeText("à moi") }
+        assertTrue(older.setLastModified(System.currentTimeMillis() - 3_600_000))
+        engine!!.noteMoving(id, cut.path, System.currentTimeMillis() - 60_000)
+        assertFalse(engine!!.move(id, cut.path))
+        assertFalse("its own copy stayed", copy.exists())
+        assertEquals("à moi", older.readText())
+        assertTrue(older.delete())
+        // the same for a rename: never over a file of the user, nor over another file of the torrent
+        val beside = File(dl, "pack/mien.bin").apply { writeText("à moi") }
+        assertFalse(engine!!.renameFile(id, 1, "pack/mien.bin"))
+        assertFalse(engine!!.renameFile(id, 1, "pack/a.bin"))
+        Thread.sleep(500)
+        assertEquals("à moi", beside.readText())
+        assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        // a free folder: moved
+        val free = cut
+        engine!!.move(id, free.path)
+        assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
+    }
+
     @Test fun aResumeFileThatCannotBeWrittenKeepsTheOldOneAndIsWrittenLater() {
         val dir = File(root, "ecriture").apply { mkdirs() }
         val lock = Any()
