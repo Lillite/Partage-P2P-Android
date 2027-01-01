@@ -106,6 +106,27 @@ if [ -n "$rejouer" ]; then
   echo "Rejeu de la graine ${rejouer}, ${fois} fois : tests sur l'émulateur sautés."
 else
 lancer_tests
+# #401 : l'installation des APK perdue par adb (la machine attend « adb install », l'émulateur
+# n'installe plus rien ; vu deux fois sur Android 9). L'appli n'a jamais tourné : on relance le
+# serveur adb et la série, une fois. Si la seconde série passe, c'est un avertissement, pas un
+# échec ; si elle bloque encore, le job échoue comme avant. Le diagnostic reste dans le journal.
+if [ "$bloque" -eq 1 ] && grep -qs '^installation perdue par adb' emulateur/etape.txt; then
+  echo "::warning::Installation des APK perdue par adb avant le premier test (#401) : l'appli n'a pas tourné. Relance d'adb et seconde série."
+  adb kill-server >/dev/null 2>&1 || true
+  adb start-server >/dev/null 2>&1 || true
+  adb wait-for-device
+  .github/scripts/attendre-android.sh || exit 1
+  rm -rf app/build/outputs/androidTest-results/connected
+  sleep 2  # adb kill-server a coupé « adb logcat » : le laisser finir avant de le vérifier
+  if ! kill -0 "$logcat" 2>/dev/null; then
+    adb logcat -v threadtime >> emulateur/logcat.txt 2>&1 &
+    logcat=$!
+  fi
+  adb shell log -t PartageCI "Seconde série après une installation perdue par adb" >/dev/null 2>&1 || true
+  mv emulateur/etape.txt emulateur/etape-premiere-serie.txt
+  bloque=0
+  lancer_tests
+fi
 # Le système de l'émulateur a lâché en cours de route (« System has crashed ») : ce n'est pas
 # l'appli, mais l'émulateur Android 17 de la CI est fragile. On montre pourquoi, on attend qu'il
 # revienne, et on relance les tests une fois.

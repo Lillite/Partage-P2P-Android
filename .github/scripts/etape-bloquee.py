@@ -86,16 +86,27 @@ def installes(liste_pm):
     return {nom: nom in presents for nom, _ in PAQUETS}
 
 
-def conclusion(etat, appli_lancee, test_demarre=False, adb_repond=True, ps_lu=True):
+# Installation côté émulateur : commande pm ou install de la machine distante, ou compilation dex2oat.
+MOTIF_INSTALLATION_APPAREIL = re.compile(r"\bpm\b|\binstall\b|install-create|install-write|dex2oat|app_process")
+
+
+def conclusion(etat, appli_lancee, test_demarre=False, adb_repond=True, ps_lu=True, adb_sans_suite=False):
     """L'étape où la série s'est arrêtée, déduite de ce qui est installé sur l'émulateur.
 
     etat None : « pm list packages » n'a pas répondu. Si adb répond encore, c'est le gestionnaire de
-    paquets qui attend, donc l'installation."""
+    paquets qui attend, donc l'installation.
+
+    adb_sans_suite : la machine attend encore un « adb install » alors que l'émulateur n'a plus
+    aucune commande d'installation en cours (#401, 31 déc.) : l'échange entre adb et l'émulateur
+    s'est perdu. L'appli n'a jamais tourné ; tests-emulateur.sh relance alors adb et la série."""
     if not adb_repond:
         return "émulateur muet : adb ne répond plus, l'étape ne peut pas être déduite"
     if etat is None:
         return "installation : le gestionnaire de paquets ne répond pas (adb, lui, répond)"
     manquants = [texte for nom, texte in PAQUETS if not etat.get(nom)]
+    if manquants and adb_sans_suite:
+        return ("installation perdue par adb : la machine attend encore « adb install », mais "
+                "l'émulateur n'installe plus rien ; il manque " + ", ".join(manquants))
     if manquants:
         return "installation : il manque " + ", ".join(manquants)
     if test_demarre:
@@ -162,7 +173,15 @@ def principal(dossier, adb="adb", lister=processus_hote, lancer=lancer, horloge=
     # Le processus de l'appli elle-même, pas celui de l'APK de test (fr.lillite.partage.test).
     lancee = any(re.search(r"(^|\s)fr\.lillite\.partage(\s|$)", l) for l in utiles)
     demarre = test_demarre(os.path.join(dossier, "logcat.txt"))
-    print("Étape bloquée : " + conclusion(etat, lancee, demarre, adb_repond, ps_lu))
+    install_hote = any(re.search(r"(^|/)adb\s.*\binstall(-multiple)?\s", ligne) for _, _, ligne in procs)
+    # installd est un service toujours présent : il ne compte pas (« \binstall\b » ne le prend pas).
+    install_appareil = any(MOTIF_INSTALLATION_APPAREIL.search(l) for l in utiles)
+    sans_suite = install_hote and ps_lu and not install_appareil
+    etape = conclusion(etat, lancee, demarre, adb_repond, ps_lu, sans_suite)
+    print("Étape bloquée : " + etape)
+    # Pour tests-emulateur.sh : la même conclusion, lisible par un script.
+    with open(os.path.join(dossier, "etape.txt"), "w", encoding="utf-8") as f:
+        f.write(etape + "\n")
     return 0
 
 

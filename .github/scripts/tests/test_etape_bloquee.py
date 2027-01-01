@@ -54,6 +54,45 @@ class Etape(unittest.TestCase):
             fichiers = sorted(p.name for p in pathlib.Path(d).iterdir())
         return code, sortie.getvalue(), fichiers
 
+    # #401, 31 déc. 08:41 UTC : UTP attendait « adb install » depuis 8 min ; côté émulateur, seul le
+    # service installd tournait, aucune commande d'installation.
+    HOTE_INSTALL = ((101, 480, "/usr/bin/java -jar utp.jar"),
+                    (3678, 480, "/sdk/platform-tools/adb -s emulator-5554 install -t --user 0 /w/app-x86_64-debug.apk"))
+
+    def executer_etape(self, reponses, procs):
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()) as sortie:
+                eb.principal(d, lister=lambda: list(procs), lancer=faux_lancer(reponses))
+            return sortie.getvalue(), pathlib.Path(d, "etape.txt").read_text(encoding="utf-8")
+
+    def test_installation_perdue_par_adb_du_31_decembre(self):
+        ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"
+        texte, etape = self.executer_etape({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps},
+                                           self.HOTE_INSTALL)
+        self.assertIn("Étape bloquée : installation perdue par adb", texte)
+        self.assertTrue(etape.startswith("installation perdue par adb"), etape)
+        self.assertIn("il manque l'appli", etape)
+
+    def test_installation_en_cours_sur_l_emulateur_n_est_pas_perdue(self):
+        for ligne in (" 4100 07:50 pm pm install -t -S 12345", " 4101 07:50 dex2oat /system/bin/dex2oat --dex-file=base.apk"):
+            with self.subTest(ligne=ligne):
+                texte, etape = self.executer_etape(
+                    {"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": "PID ETIME NAME ARGS\n" + ligne + "\n"},
+                    self.HOTE_INSTALL)
+                self.assertTrue(etape.startswith("installation : il manque"), etape)
+                self.assertNotIn("perdue", texte)
+
+    def test_sans_adb_install_sur_la_machine_pas_de_perte_annoncee(self):
+        ps = "PID ETIME NAME ARGS\n 1700 08:37 installd installd\n"
+        _, etape = self.executer_etape({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": ps},
+                                       ((101, 480, "/usr/bin/java -jar utp.jar"),))
+        self.assertTrue(etape.startswith("installation : il manque"), etape)
+
+    def test_liste_des_processus_illisible_pas_de_perte_annoncee(self):
+        _, etape = self.executer_etape({"Thread.print": PILES, "list": "package:com.android.shell\n", "ps": "(pas de réponse en 20 s)"},
+                                       self.HOTE_INSTALL)
+        self.assertNotIn("perdue", etape)
+
     def test_apk_de_test_absent_veut_dire_installation(self):
         pm = "package:fr.lillite.partage\npackage:androidx.test.services\n"
         code, texte, _ = self.executer({"Thread.print": PILES, "list": pm, "ps": "PID ETIME NAME ARGS\n"})
@@ -105,7 +144,7 @@ class Etape(unittest.TestCase):
         procs = ((101, 300, "/usr/bin/java a"), (102, 300, "/usr/bin/java b"))
         _, texte, fichiers = self.executer({"Thread.print": PILES, "list": TOUS, "ps": "PID\n"},
                                            procs=procs, horloge=lambda: next(temps, 200))
-        self.assertEqual(fichiers, ["piles-101.txt"])
+        self.assertEqual(fichiers, ["etape.txt", "piles-101.txt"])
         self.assertIn("Piles du processus 102 non relevées", texte)
 
     def test_les_fils_d_ecriture_ne_sont_pas_pris_pour_utp(self):
@@ -118,14 +157,14 @@ class Etape(unittest.TestCase):
 
     def test_piles_completes_gardees_et_fils_utiles_montres(self):
         _, texte, fichiers = self.executer({"Thread.print": PILES, "list": TOUS, "ps": "PID\n"})
-        self.assertEqual(fichiers, ["piles-101.txt"])
+        self.assertEqual(fichiers, ["etape.txt", "piles-101.txt"])
         self.assertIn("installPackage", texte)
         self.assertNotIn("Reference Handler", texte)
 
     def test_adb_seul_n_est_pas_vide_de_ses_piles(self):
         _, texte, fichiers = self.executer({"list": TOUS, "ps": "PID\n"},
                                            procs=((7, 60, "/sdk/platform-tools/adb -L tcp:5037 fork-server"),))
-        self.assertEqual(fichiers, [])
+        self.assertEqual(fichiers, ["etape.txt"])
         self.assertIn("7 60 s /sdk/platform-tools/adb", texte)
 
     def test_ancien_ps_sans_colonnes(self):
