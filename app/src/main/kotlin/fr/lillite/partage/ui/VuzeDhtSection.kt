@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,9 +31,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun VuzeDhtSection(vm: MainViewModel) {
     var view by remember { mutableStateOf(VuzeDhtView(null, null)) }
+    var chatOn by remember { mutableStateOf(false) }
     WhileVisible {
         while (true) {
             view = runCatching { vm.engines.vuzeDhtView() }.getOrDefault(view)
+            // 1.24: the settings are read off the main thread (they may be moved and saved once)
+            chatOn = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.btSettings().vuzeChat }.getOrDefault(chatOn) }
             delay(VUZE_REFRESH_MS)
         }
     }
@@ -57,7 +61,22 @@ fun VuzeDhtSection(vm: MainViewModel) {
 
             else -> Text(stringResource(R.string.vuze_demarrage), Modifier.padding(top = 4.dp).testTag("dht-vuze-etat"), style = MaterialTheme.typography.titleSmall)
         }
+        // 1.24: the BiglyBT chat rooms ride on this DHT: switching it off stops them too, said before and after
+        vuzeChatNote(chatOn, stoppedBySetting = b?.kind == VuzeDhtStopKind.SETTINGS && (b.reason == VuzeStopReason.OFF || b.reason == null))?.let { note ->
+            Text(stringResource(note), Modifier.padding(top = 6.dp).testTag("dht-vuze-salons"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = { vm.openSettings(null, VUZE_SETTING_QUERY) }, Modifier.testTag("dht-vuze-regler")) { Text(stringResource(R.string.vuze_regler)) }
     }
+}
+
+/**
+ * 1.24: what the page says about the BiglyBT chat rooms, which run on the Vuze DHT: nothing when the chat is
+ * off; that they stopped with it, when the DHT is switched off in the settings; else that switching it off stops them.
+ */
+internal fun vuzeChatNote(chatOn: Boolean, stoppedBySetting: Boolean): Int? = when {
+    !chatOn -> null
+    stoppedBySetting -> R.string.vuze_salons_coupes
+    else -> R.string.vuze_salons_avertissement
 }
 
 @Composable
@@ -79,3 +98,6 @@ private fun stopWords(b: VuzeDhtBlock): String = when (b.kind) {
 }
 
 private const val VUZE_REFRESH_MS = 2_000L
+
+/** The settings search that finds the switch of the Vuze DHT, its only place (BitTorrent › Découverte de pairs). */
+internal const val VUZE_SETTING_QUERY = "Vuze"

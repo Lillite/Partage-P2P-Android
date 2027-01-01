@@ -1,0 +1,3 @@
+## 2027-01-01
+# Vuze DHT and BiglyBT rooms
+- Switching the Vuze DHT off also stops the BiglyBT chat rooms: the Vuze DHT page says so before and after, with a button to its setting

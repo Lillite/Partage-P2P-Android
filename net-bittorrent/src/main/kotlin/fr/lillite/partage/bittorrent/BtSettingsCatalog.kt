@@ -287,7 +287,8 @@ object BtSettingsCatalog {
             "vuzeDht", S.DISCOVERY, "DHT Vuze/BiglyBT",
             "Cherche et annonce aussi les torrents publics sur la DHT de BiglyBT et Vuze, à côté de la DHT habituelle : " +
                 "des pairs que seuls leurs utilisateurs annoncent là. Jamais pour un torrent privé ou I2P. " +
-                "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN).",
+                "Se coupe seule avec un proxy ou le mode anonyme, suit l'interface choisie (VPN). " +
+                "L'éteindre coupe aussi les salons de chat BiglyBT, qui passent par elle.",
             { it.vuzeDht }, { b, v -> b.copy(vuzeDht = v) },
         )
         bool(
