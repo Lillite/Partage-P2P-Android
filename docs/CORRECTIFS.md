@@ -662,7 +662,7 @@ Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dan
 - Tampons vides (robot AddressSanitizer, 1er janv.) : `read_resume_data_ex`, `bdecode`,
   `load_torrent_buffer` et `add_piece_bytes` prenaient l'adresse du premier octet (`&buffer[0]`),
   ce qui n'est pas défini sur un tampon vide (fichier de reprise vide) : les contrôles de bornes
-  de libstdc++ arrêtaient la JVM. Ils passent `buffer.data()`, sans rien changer d'autre. Vérifié
+  de libstdc++ arrêtaient la JVM. Ils passent `buffer.data()`, sans rien changer d'autre (pour `add_piece_bytes`, l'appelant doit toujours donner une pièce entière, ce que l'appli vérifie). Vérifié
   par `TamponsVidesTest` (sous le robot `asan.yml`, qui l'aurait arrêté avant).
 
 ## Ajouter un correctif

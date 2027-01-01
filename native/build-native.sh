@@ -220,12 +220,14 @@ if [ ! -d "i2pd-$I2PD" ]; then
 fi
 # Our fixes to i2pd (native/patches/i2pd, explained in native/README.md).
 apply_patches "i2pd-$I2PD" "$here/patches/i2pd"
-boost_libs=$WORK/boost-libs-$target
+# Instrumenté : Boost d'i2pd à part, pour que les drapeaux du détecteur (PREFIX_MAP) n'entrent
+# jamais dans les bibliothèques de la compilation normale, qui partage ce dossier de travail.
+boost_libs=$WORK/boost-libs-$target${SANITIZER:+-$SANITIZER}
 if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
   (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \
     toolset="$toolset" target-os="${target%%-*}" link=static runtime-link=shared variant=release \
     "cxxflags=-fPIC $PREFIX_MAP" "cflags=-fPIC $PREFIX_MAP" --with-filesystem --with-program_options --with-atomic \
-    --build-dir="$WORK/boost-build-$target" --stagedir="$boost_libs" stage >/dev/null)
+    --build-dir="$WORK/boost-build-$target${SANITIZER:+-$SANITIZER}" --stagedir="$boost_libs" stage >/dev/null)
 fi
 cmake_args=()
 case "$target" in
@@ -244,6 +246,8 @@ fi
 i2build=$WORK/i2pd-build-$target
 if [ -n "$SANITIZER" ]; then
   i2build=$WORK/i2pd-build-$target-$SANITIZER
+  # CMake ne relit CFLAGS/CXXFLAGS qu'à la création de son cache : cache refait à chaque passage.
+  rm -f "${i2build:?}/CMakeCache.txt"
   cmake_args+=(-DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=$SANITIZER")
   PREFIX_MAP="$PREFIX_MAP -fsanitize=$SANITIZER -g"
 fi

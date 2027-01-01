@@ -1,7 +1,7 @@
 # Robot AddressSanitizer : libtorrent et nos liaisons JNI (libtorrent4j.so), le routeur I2P i2pd et
 # son pont JNI (libi2pd4j.so) compilés avec le
 # détecteur d'erreurs mémoire de GCC (lecture ou écriture après libération, débordement de tampon,
-# double libération), puis tous les tests de net-bittorrent lancés dessus, dans la JVM. Une seule
+# double libération), puis tous les tests de net-bittorrent et de net-i2p lancés dessus, dans la JVM. Une seule
 # faute signalée fait échouer le robot, avec la pile complète (fichiers asan.<pid>).
 # Chaque nuit sur main, à la main (tests choisis possibles), et sur les PR prêtes qui changent le
 # code natif. Jamais dans l'APK : la bibliothèque instrumentée reste dans native/out-address.
@@ -27,6 +27,7 @@ on:
       - 'native/i2pd/**'
       - 'third-party/libtorrent4j/**'
       - 'net-bittorrent/build.gradle.kts'
+      - 'net-i2p/build.gradle.kts'
       - '.github/workflows/asan.yml'
       - '.github/scripts/asan-rapports.sh'
 permissions:
@@ -103,7 +104,23 @@ jobs:
           read -ra liste <<< "$TESTS"
           for t in "${liste[@]}"; do filtres+=(--tests "$t"); done
           # --no-build-cache : un résultat de test sous le détecteur ne remplace jamais un résultat normal.
-          .github/scripts/veille-tests.sh 150 ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest "${filtres[@]}" --continue
+          # :net-i2p:test charge le routeur I2P instrumenté (I2pRouterTest…) ; les filtres ne visent
+          # que net-bittorrent (--tests suit sa tâche).
+          .github/scripts/veille-tests.sh 150 ./gradlew --no-build-cache :net-i2p:test :net-bittorrent:testDebugUnitTest "${filtres[@]}" --continue
+      # La nuit et à la main : le banc des vrais réseaux (BitTorrent, I2P…), seul à reproduire le
+      # plantage d'i2pd du 31 décembre (accès concurrent du pont SAM, environ un passage sur 15 :
+      # rare, mais une faute vue ici a toute sa pile). Jamais sur une PR (réseau réel, durée).
+      - name: Banc des vrais réseaux sous AddressSanitizer
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        env:
+          ASAN_OPTIONS: detect_leaks=0:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=1:allow_user_segv_handler=1:malloc_context_size=30:log_exe_name=1:log_path=${{ runner.temp }}/asan/asan
+          MESURES: '1'
+          MESURES_BANC: reseaux
+          MESURES_MINUTES: '6'
+        run: |
+          PARTAGE_ASAN_PRELOAD="$(readlink -f "$(gcc -print-file-name=libasan.so)"):$(readlink -f "$(g++ -print-file-name=libstdc++.so.6)")"
+          export PARTAGE_ASAN_PRELOAD
+          ./gradlew --no-build-cache :net-bittorrent:testDebugUnitTest --tests '*MesuresReseauxTest.everyNetworkWithDefaults' --continue
       - name: Rapports d'AddressSanitizer
         if: always()
         run: .github/scripts/asan-rapports.sh "$RUNNER_TEMP/asan"

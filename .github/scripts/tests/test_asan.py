@@ -127,6 +127,28 @@ class Prechargement(unittest.TestCase):
                       r'\$\(readlink -f "\$\(g\+\+ -print-file-name=libstdc\+\+\.so\.6\)"\)"', WORKFLOW)
         self.assertIsNotNone(m)
 
+    def test_routeur_i2p_teste_sous_le_detecteur(self):
+        i2p = (RACINE / "net-i2p" / "build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('System.getenv("PARTAGE_ASAN_PRELOAD")', i2p)
+        self.assertIn('environment("LD_PRELOAD", p)', i2p)
+        self.assertIn(":net-i2p:test :net-bittorrent:testDebugUnitTest", WORKFLOW)
+        self.assertIn("'net-i2p/build.gradle.kts'", WORKFLOW)
+        self.assertIn("native/out-address/linux-x86_64/libi2pd4j.so", WORKFLOW)
+
+    def test_banc_des_vrais_reseaux_la_nuit_seulement(self):
+        etape = WORKFLOW[WORKFLOW.index("- name: Banc des vrais réseaux sous AddressSanitizer"):]
+        etape = etape[:etape.index("- name: Rapports")]
+        self.assertIn("github.event_name != 'pull_request'", etape)
+        self.assertIn("MESURES: '1'", etape)
+        self.assertIn("MesuresReseauxTest.everyNetworkWithDefaults", etape)
+        # mêmes options que les tests, rapports dans le même dossier
+        opts = re.findall(r"ASAN_OPTIONS: (\S+)", WORKFLOW)
+        self.assertEqual(len(set(opts)), 1, opts)
+
+    def test_boost_d_i2pd_a_part(self):
+        self.assertIn("boost_libs=$WORK/boost-libs-$target${SANITIZER:+-$SANITIZER}", SCRIPT)
+        self.assertIn('--build-dir="$WORK/boost-build-$target${SANITIZER:+-$SANITIZER}"', SCRIPT)
+
     def test_options_du_detecteur(self):
         opts = re.search(r"ASAN_OPTIONS: (\S+)", WORKFLOW).group(1)
         for o in ("handle_segv=0", "handle_sigbus=0", "allow_user_segv_handler=1", "detect_leaks=0", "handle_abort=1",
