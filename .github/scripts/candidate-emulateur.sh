@@ -72,12 +72,19 @@ regler() { # nom, ancienne valeur, nouvelle valeur ; appli arrêtée
   adb shell cat "$reglages" < /dev/null | grep -q "&quot;$1&quot;:$3" || echec "Réglage $1 impossible à poser"
 }
 
+# (Sans --enable-peer-exchange=false : aria2 ne donnerait plus les métadonnées d'un lien magnet.)
 # Un petit tracker et un client de partage sur la machine : l'appli retrouve le partageur après chaque coupure.
 servir() { # nom, taille en Mo, débit d'envoi, port
   head -c "$2M" /dev/urandom > "$sortie/partage/$1"
   mktorrent -a "http://10.0.2.2:6969/announce" -o "$sortie/$1.torrent" "$sortie/partage/$1" >/dev/null || { echec "Torrent d'essai impossible à créer"; return 1; }
-  aria2c -q --enable-dht=false --enable-dht6=false --enable-peer-exchange=false --bt-enable-lpd=false --bt-exclude-tracker='*' \
-    --listen-port="$4" --max-upload-limit="$3" --seed-ratio=0 --check-integrity=true --file-allocation=none -d "$sortie/partage" "$sortie/$1.torrent" &
+  aria2c --summary-interval=0 --enable-dht=false --enable-dht6=false --bt-enable-lpd=false --bt-exclude-tracker='*' \
+    --listen-port="$4" --max-upload-limit="$3" --seed-ratio=0 --check-integrity=true --file-allocation=none -d "$sortie/partage" "$sortie/$1.torrent" > "$sortie/partage-$1.txt" 2>&1 &
+}
+demarre() { # le premier Mo reçu, ou ce qu'en disent le tracker, le partageur et l'appli
+  for _ in $(seq 18); do [ "$(octets)" -gt 1000 ] && return 0; sleep 10; done
+  echec "Le transfert d'essai ne démarre pas : la suite ne prouverait rien"
+  tail -5 "$sortie/tracker.txt" "$sortie"/partage-*.txt; adb logcat -d | grep -iE "partage|torrent" | tail -40
+  return 1
 }
 demander() { # nom, port
   local h; h=$(python3 -I -c '
@@ -131,8 +138,7 @@ essais() {
   premier_lancement || return
   ouvrir
   demander essai-coupures.bin 51501 || return
-  sleep 30
-  [ "$(octets)" -gt 1000 ] || { echec "Le transfert d'essai ne démarre pas : la suite ne prouverait rien"; return; }
+  demarre || return
   for i in $(seq 20); do reseau disable; sleep 5; reseau enable; sleep 12; done  # VE-21
   vivante "réseau coupé puis rétabli 20 fois"
   for i in $(seq 20); do  # VE-23
@@ -176,7 +182,7 @@ marche() {
   adb shell dumpsys deviceidle whitelist "+$pkg" < /dev/null >/dev/null  # « Garder l'appli active »
   ouvrir
   demander marche-a.bin 51501 || return; demander marche-b.bin 51502 || return
-  sleep 60
+  demarre || return
   pid=$(processus); echo "Processus : $pid"
   adb shell dumpsys battery unplug < /dev/null; adb shell input keyevent SLEEP < /dev/null
   echo "minute java_Ko natif_Ko total_Ko fils fichiers recu_Ko" | tee "$sortie/memoire.txt"
