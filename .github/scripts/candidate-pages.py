@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 PKG = "fr.lillite.partage"
 REGISTRE = "app/src/main/kotlin/fr/lillite/partage/nav/PageRegistry.kt"
 FERMER = ("Compris", "Got it", "Plus tard", "Later", "Passer", "Skip", "C'est noté")
+FENETRES = ("Fermer", "Close", "Annuler", "Cancel")
 MOT = "essai7"
 sortie, saisie = sys.argv[1], "saisie" in sys.argv[2:]
 os.makedirs(sortie, exist_ok=True)
@@ -94,6 +95,15 @@ def degager():
     return ecran()
 
 
+def refermer():
+    """La fenêtre laissée par la page précédente, qui couvrirait la suivante."""
+    for _ in range(3):
+        bouton = next((n for n in ecran() or [] if n.get("text") in FENETRES), None)
+        if bouton is None:
+            return
+        toucher(bouton)
+
+
 def ascii_seul(texte):
     sans = unicodedata.normalize("NFD", texte)
     return re.sub(r"[^A-Za-z0-9-]+", " ", "".join(c for c in sans if not unicodedata.combining(c))).strip()
@@ -137,15 +147,24 @@ def chercher(titre, chemin):
     return False, vus
 
 
-def sans_nom(noeuds):
-    """Ce qui se touche sans rien que TalkBack puisse lire (ni sur lui, ni dedans)."""
+def sans_nom(racines):
+    """Ce qui se touche sans rien que TalkBack puisse lire (ni sur lui, ni dedans), hors du bord d'une liste qui défile :
+    un élément à moitié sorti n'y montre pas encore son texte, et passera en entier au défilement suivant."""
     mauvais = []
-    for n in noeuds:
+
+    def voir(n, cadre):
+        a, b, c, d = map(int, re.findall(r"-?\d+", n.get("bounds") or "[0,0][0,0]"))
+        if n.get("scrollable") == "true":
+            cadre = (a, b, c, d)
+        gauche, haut, droite, bas = cadre
+        coupe = b <= haut or d >= bas or ((a <= gauche) != (c >= droite))
         if n.get("package") == PKG and "true" in (n.get("clickable"), n.get("checkable")) and n.get("enabled") == "true" \
-                and not n.get("class", "").endswith("EditText") and not textes(n.iter("node")):
-            a, b, c, d = map(int, re.findall(r"-?\d+", n.get("bounds")))
-            if c - a > 8 and d - b > 8:  # le bord d'une ligne à moitié sortie de l'écran ne montre pas encore son texte
-                mauvais.append(n.get("class", "") + n.get("bounds"))
+                and not coupe and not n.get("class", "").endswith("EditText") and not textes(n.iter("node")):
+            mauvais.append(n.get("class", "") + n.get("bounds"))
+        for e in n:
+            voir(e, cadre)
+    for n in racines:
+        voir(n, (-1, -1, 99999, 99999))
     return mauvais
 
 
@@ -159,7 +178,7 @@ def descendre(page):
         if vus is None:
             break
         tous.update(textes(vus))
-        for x in sans_nom(vus):
+        for x in sans_nom(vus[:1]):
             muets[x] = muets.get(x, 0) + 1
         if avant is not None and textes(avant) == textes(vus):
             break
@@ -212,6 +231,7 @@ def main():
     for rang, (genre, ident, titre, chemin) in enumerate(liste, 1):
         page = f"{titre} ({chemin})"
         debut = time.time()
+        refermer()
         if genre == "tab":
             shell(f"am start -n {PKG}/.MainActivity --es onglet {ident}")
         else:
