@@ -156,6 +156,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
 
     override fun originsOfAll(hashes: Collection<String>): Map<String, List<String>> = synchronized(lock) { ListOrigins.ofAll(db, hashes) }
 
+    override fun putLinks(links: Map<String, String>) = synchronized(lock) { transaction { TorrentLinks.put(db, links) } }
+
+    override fun linksOfAll(hashes: Collection<String>): Map<String, String> = synchronized(lock) { TorrentLinks.ofAll(db, hashes) }
+
     override fun origins(): List<ListOrigin> = synchronized(lock) { ListOrigins.all(db) }
 
     override fun hasOrigin(name: String): Boolean = synchronized(lock) {
@@ -470,6 +474,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty ON torrents(seen) WHERE $EMPTY_ROWS")
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_size ON torrents(size)")
             ListOrigins.schema(db)
+            TorrentLinks.schema(db)
             // RS-99: brought by a list (a link in torrent_origins), never trimmed by the index itself; an
             // index made before knows its listed torrents by their links: the column and its filling
             // in one transaction (cut half-way, both are done again at the next opening)

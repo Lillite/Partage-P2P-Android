@@ -65,4 +65,18 @@
         <item quantity="one">Le torrent vu il y a le plus longtemps sera retiré de l\'index. Ceux des listes importées restent.</item>
         <item quantity="other">Les %1$s torrents vus il y a le plus longtemps seront retirés de l\'index. Ceux des listes importées restent.</item>
     </plurals>
+    <string name="ia_titre">Internet Archive</string>
+    <string name="ia_aide">Plus d\'un million d\'éléments d\'Internet Archive ont un torrent, toujours téléchargeable grâce aux serveurs de l\'archive. L\'appli les lit par collection, un appel par seconde au plus, en Wi-Fi seulement, et reprend là où elle s\'était arrêtée.</string>
+    <string name="ia_chaque_jour">Moissonner chaque jour (Wi-Fi et en charge)</string>
+    <string name="ia_autre_collection">Autre collection (identifiant)</string>
+    <string name="ia_ajouter">Ajouter</string>
+    <string name="ia_maintenant">Moissonner maintenant</string>
+    <string name="ia_moisson_cours">Moisson d\'Internet Archive en cours…</string>
+    <string name="ia_collection_invalide">« %1$s » n\'est pas un identifiant de collection (lettres, chiffres, point, tiret, souligné)</string>
+    <plurals name="ia_moisson_finie">
+        <item quantity="one">Moisson finie : %1$d torrent ajouté</item>
+        <item quantity="other">Moisson finie : %1$d torrents ajoutés</item>
+    </plurals>
+    <string name="ia_arreter">Arrêter la moisson</string>
+    <string name="ia_moisson_arretee">Moisson arrêtée : elle reprendra à sa page la prochaine fois</string>
 </resources>

@@ -66,6 +66,20 @@ class IndexPageTest {
         }
     }
 
+    @Test fun rs101TheArchiveHarvestIsOnByDefaultOnTheFiveCollectionsAndTranslated() {
+        val d = fr.lillite.partage.UserSettings()
+        assertEquals(true, d.archiveHarvest)
+        assertEquals(listOf("feature_films", "opensource_movies", "etree", "librivoxaudio", "softwarelibrary"), d.archiveCollections)
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/ArchiveHarvestSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/ArchiveHarvestSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+            assertTrue(xml.contains("name=\"ia_moisson_finie\""))
+        }
+    }
+
     @Test fun rs109TheIndexSizeStaysAutomaticByDefault() {
         assertEquals(0, fr.lillite.partage.UserSettings().indexMaxTorrents)
     }

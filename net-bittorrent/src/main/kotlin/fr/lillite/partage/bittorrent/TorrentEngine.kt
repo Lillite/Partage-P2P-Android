@@ -5254,6 +5254,38 @@ class TorrentEngine(
     /** RS-103: what is known of each list read by its address (ETag, date, last look). */
     val listUpdates by lazy { fr.lillite.partage.core.index.ListUpdates(File(dataDir, LIST_UPDATES)) }
 
+    /** RS-101: where each Internet Archive collection's harvest stands. */
+    private val archiveState by lazy { fr.lillite.partage.core.index.ArchiveState(File(dataDir, ARCHIVE_STATE)) }
+
+    /**
+     * RS-101: harvests the Internet Archive [collections] (on Wi-Fi only, looked at before each
+     * call; one call a second at most; through the side proxy when one is set, never around it):
+     * each page enters the index under the list « Internet Archive », with its pastilles and the
+     * item's exact .torrent, within the room an import leaves ([space], looked at before each page).
+     * [pause] waits while the user's battery rule holds and ends it as a cancel once stopped; the
+     * harvest goes on at its page next time. A collection that fails is told and the next one goes
+     * on; the first failure is thrown at the end. Returns the torrents added; told in the history.
+     */
+    fun harvestArchive(
+        collections: List<String>,
+        pause: ImportPause = ImportPause.NEVER,
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        get: ((String) -> String)? = null,
+        metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
+    ): Int {
+        if (metered()) error(ArchivePass.WIFI)
+        val read: (String) -> String = get ?: run {
+            val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : moisson impossible")
+            val reader: (String) -> String = { url -> ArchiveFetch.read(url) { NetGuard.open(it, proxy) } }
+            reader
+        }
+        return ArchivePass(dhtIndex, archiveState, importHistory).run(collections, read, pause, onProgress, space, metered)
+    }
+
+    /** RS-101: the list « Internet Archive » removed: its harvest starts again from the beginning. */
+    fun forgetArchiveHarvest() = archiveState.clear()
+
     /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
     fun fetchTorrentFile(url: String): ByteArray {
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
@@ -8250,6 +8282,9 @@ internal const val IMPORT_HISTORY = "import-historique.jsonl"
 
 /** RS-103: what is known of the lists read by their address (in the engine's data folder). */
 internal const val LIST_UPDATES = "listes-editions.json"
+
+/** RS-101: where each Internet Archive collection's harvest stands (in the engine's data folder). */
+internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
 
 /** RS-108: the biggest .torrent file of a list fetched by its address. */
 private const val TORRENT_FILE_MAX = 10 shl 20

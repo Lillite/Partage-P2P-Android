@@ -1827,7 +1827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * transfers (« seulement en charge », or below the « pause batterie faible » level, not charging);
      * its time left does not count the wait.
      */
-    private fun importPause(clock: fr.lillite.partage.core.index.ImportClock?) = fr.lillite.partage.bittorrent.ImportPause(
+    private fun importPause(clock: fr.lillite.partage.core.index.ImportClock?, stopped: () -> Boolean = { false }) = fr.lillite.partage.bittorrent.ImportPause(
         blocked = {
             val prefs = app.prefs.settings.value
             val bm = app.getSystemService(android.os.BatteryManager::class.java)
@@ -1850,6 +1850,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _importPaused.value = false
             _indexImport.value = appText(R.string.zf_mvm_import_repart)
         },
+        stopped = stopped,
     )
 
     /** RS-99: « Importer quand même »: the import paused by the battery rule goes on (for this import only). */
@@ -1917,12 +1918,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeList(name: String) = runIndexImport(
         running = appText(R.string.listes_retrait_cours, name),
         done = { app.resources.getQuantityString(R.plurals.listes_retire, it, name, it) },
-    ) { _ -> engines.torrent.dhtIndex.removeOriginOrFail(name) }
+    ) { _ ->
+        val removed = engines.torrent.dhtIndex.removeOriginOrFail(name)
+        // RS-101: its harvest starts again from the beginning (else only the new items would come back)
+        if (name == fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN) engines.torrent.forgetArchiveHarvest()
+        removed
+    }
 
     /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
     fun setListUpdateDays(days: Int) {
         update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
-        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX))
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), settings.value.archiveHarvest)
+    }
+
+    /** RS-101: Internet Archive harvested every day on Wi-Fi and charging, or not. */
+    fun setArchiveHarvest(on: Boolean) {
+        update { it.copy(archiveHarvest = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, on)
+    }
+
+    /** RS-101: a collection harvested, or no longer (only valid identifiers; never fewer than one). */
+    fun toggleArchiveCollection(name: String) {
+        val c = name.trim()
+        if (!fr.lillite.partage.core.index.ArchiveHarvest.validCollection(c)) {
+            _message.value = appText(R.string.ia_collection_invalide, c)
+            return
+        }
+        update { s ->
+            val now = if (c in s.archiveCollections) s.archiveCollections - c else s.archiveCollections + c
+            s.copy(archiveCollections = now.ifEmpty { s.archiveCollections })
+        }
+    }
+
+    /** RS-101: the harvest started from the screen is to end at its next page (the « Arrêter » button). */
+    private val archiveStop = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val _archiveRunning = MutableStateFlow(false)
+
+    /** RS-101: a harvest started from the screen is under way (its « Arrêter » button shows). */
+    val archiveRunning: StateFlow<Boolean> = _archiveRunning
+
+    fun stopArchiveHarvest() = archiveStop.set(true)
+
+    /**
+     * RS-101: a pass of the Internet Archive harvest now, in its notification: it waits while the
+     * battery rule holds (« Importer quand même » lifts it), stops on the « Arrêter » button and
+     * goes on at its page next time.
+     */
+    fun harvestArchiveNow() = runIndexImport(
+        running = appText(R.string.ia_moisson_cours),
+        done = { app.resources.getQuantityString(R.plurals.ia_moisson_finie, it, it) },
+        failed = { if (archiveStop.get()) appText(R.string.ia_moisson_arretee) else appText(R.string.zf_mvm_import_impossible, it) },
+        inForeground = true,
+    ) { progress ->
+        val s = settings.value
+        archiveStop.set(false)
+        _archiveRunning.value = true
+        try {
+            engines.torrent.harvestArchive(
+                s.archiveCollections, onProgress = progress, pause = importPause(null) { archiveStop.get() },
+                space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+            )
+        } finally {
+            _archiveRunning.value = false
+        }
     }
 
     /** RS-109: the size of the index (torrents; 0 = automatic). */

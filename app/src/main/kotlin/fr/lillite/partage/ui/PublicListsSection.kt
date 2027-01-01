@@ -32,6 +32,8 @@ internal fun PublicListsSection(vm: MainViewModel, running: String?, skip: Set<S
     Text(stringResource(R.string.listes_publiques_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.listes_publiques_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     c.public.forEach { PublicList(vm, it, running) }
+    // RS-101: Internet Archive, harvested by collections rather than downloaded as one list
+    ArchiveHarvestSection(vm, running)
     if (c.closed.isNotEmpty()) {
         Text(stringResource(R.string.listes_publiques_fermes), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.listes_publiques_fermes_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
