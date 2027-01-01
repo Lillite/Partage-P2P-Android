@@ -71,7 +71,13 @@ class NatTraversalTest {
         assertEquals(7, sb.input.read())
         val port = a.localPort
         a.cut()
-        java.net.DatagramSocket(port, lo).close() // free at once
+        // closed by the cut itself; the system frees the port once the thread blocked on it has left
+        val until = System.currentTimeMillis() + 5_000
+        fun free() = runCatching { java.net.DatagramSocket(port, lo).close() }.isSuccess
+        while (!free()) {
+            assertTrue("port encore pris après la coupure", System.currentTimeMillis() < until)
+            Thread.sleep(50)
+        }
         sa.close()
         a.close()
         val end = java.util.concurrent.CompletableFuture.supplyAsync { sb.input.read() }

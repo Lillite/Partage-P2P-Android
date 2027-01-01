@@ -824,6 +824,7 @@ class TorrentEngine(
         runCatching { anonymous.stop() }
         joinedSwarms.clear()
         session.stop()
+        forgetMoves()
         closing = false
         silent = false
         Journal.i(TAG, "Arrêté ($missing données de reprise non reçues)")
@@ -3198,6 +3199,8 @@ class TorrentEngine(
         val final = meta[id].finalPath
         if (final.isNotBlank() && File(final).absolutePath != File(h.savePath()).absolutePath) {
             endAfterMove[id] = first
+            // another move is under way: the end comes after it, and the final folder is kept
+            if (id in moving) return
             // LC-2: files of the same names already there: nothing is moved, nothing of theirs can be deleted
             if (!startMove(h, id, final)) {
                 endAfterMove.remove(id)
@@ -3243,15 +3246,17 @@ class TorrentEngine(
 
     /** The only way files leave for [folder]. False when nothing moves. */
     private fun startMove(h: TorrentHandle, id: String, folder: String): Boolean {
-        if (id in moving) {
+        if (!moving.add(id)) {
             torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.already"))
             return false
         }
         removeCutCopies(h, id)
-        if (!mayMoveTo(h, id, folder)) return false
+        if (!mayMoveTo(h, id, folder)) {
+            moving -= id
+            return false
+        }
         File(folder).mkdirs()
         noteMoving(id, folder)
-        moving += id
         h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
         return true
     }
@@ -3262,20 +3267,23 @@ class TorrentEngine(
 
     /**
      * A move to another storage copies; cut short (storage full, card out, app killed), it leaves copies there
-     * that would refuse the next one. Only a file made since that move began, whose original is still whole here, goes.
+     * that would refuse the next one. Only a file made since that move began goes, with nothing in it that its
+     * original, complete, does not have here, and that no other torrent uses.
      */
     private fun removeCutCopies(h: TorrentHandle, id: String) {
         val m = meta[id]
-        if (m.movingTo.isBlank()) return
+        // torrents not back yet: it is not known what they use
+        if (m.movingTo.isBlank() || restoring.isNotEmpty()) return
         val here = h.savePath()
         val fs = h.torrentFile()?.files()
         if (fs != null && !sameFolder(here, m.movingTo)) {
             val names = namesOf(h, fs)
-            for (i in 0 until fs.numFiles()) {
-                if (fs.padFileAt(i) || File(names.path(i)).isAbsolute) continue
-                val copy = File(m.movingTo, names.path(i))
-                if (StorageReach.isCutCopy(copy, File(here, names.path(i)), m.movingSince)) copy.delete()
-            }
+            val done = h.fileProgress()
+            val copies = (0 until fs.numFiles()).filter { i -> !fs.padFileAt(i) && !File(names.path(i)).isAbsolute && done.getOrElse(i) { 0 } >= fs.fileSize(i) }
+                .associate { i -> File(m.movingTo, names.path(i)).absoluteFile to File(here, names.path(i)) }.filterKeys { it.isFile }
+            val others = HashSet<String>()
+            if (copies.isNotEmpty()) forEachHandle(anonymousToo = true) { o -> if (idOf(o) != id) others += pathsOf(o) }
+            copies.forEach { (copy, original) -> if (copy.path !in others && StorageReach.isCutCopy(copy, original, m.movingSince)) copy.delete() }
         }
         meta.update(id) { it.copy(movingTo = "", movingSince = 0) }
     }
@@ -3808,8 +3816,8 @@ class TorrentEngine(
     /** False when nothing moves: see [moveRefused]. */
     fun move(id: String, path: String): Boolean {
         if (keepsFiles(id)) return false
-        // a move chosen by the user wins over the final folder of the lot 3a
         return withHandle(id) { h ->
+            // a move chosen by the user wins over the final folder of the lot 3a
             val done = sameFolder(h.savePath(), path) || startMove(h, id, path)
             if (done && meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
             done
@@ -4067,6 +4075,7 @@ class TorrentEngine(
         Journal.i(TAG, "Suppression de $id" + if (wipe) " avec les fichiers" else "")
         if (!isTemporary(h)) noteRemoval(id, h, wipe)
         val ids = idsBeforeMetadata(h)
+        moving -= ids.toSet() + id
         synchronized(resumeLock) {
             removeFromSession(id, h, wipe)
             // the one written under a magnet's first id too, or the torrent would be back at the next start
@@ -6200,8 +6209,15 @@ class TorrentEngine(
         session.removeListener(listener)
         runCatching { anonymous.stop() }
         session.stop()
+        forgetMoves()
         closing = false
         _status.value = EngineStatus(false, "BitTorrent arrêté")
+    }
+
+    /** PN-34: the session is stopped: the answers to its moves will not come. */
+    private fun forgetMoves() {
+        moving.clear()
+        endAfterMove.clear()
     }
 
     /** PN-22: writes everything now, the session going on; waits for libtorrent's answers at most [waitMs]. True when all came. */
@@ -6284,6 +6300,7 @@ class TorrentEngine(
         val (f, atp) = r
         val id = atp.info_hashes.get_best().to_hex()
         if (atp.save_path.isNullOrEmpty()) atp.save_path = downloadDir.absolutePath
+        moving -= id
         backfillHistory(atp)
         if (!runCatching { reachable(File(atp.save_path)) }.getOrDefault(true)) {
             Journal.w(TAG, "Stockage absent pour $id : gardé tel quel jusqu'à son retour")

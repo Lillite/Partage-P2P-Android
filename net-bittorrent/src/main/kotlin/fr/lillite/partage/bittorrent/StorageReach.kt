@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import java.io.File
+import java.io.RandomAccessFile
 
 /** How a torrent was running when its storage went away, to start it again the same way. */
 enum class AwayPause { NONE, QUEUED, FORCED }
@@ -16,9 +17,36 @@ internal object StorageReach {
     /** The dates of a card go by two seconds. */
     private const val CLOCK_STEP_MS = 2_000L
 
-    /** Whether [copy] was made by a move begun at [since] and cut short: its [original] is still here, no shorter. */
-    fun isCutCopy(copy: File, original: File, since: Long): Boolean =
-        copy.isFile && original.isFile && original.length() >= copy.length() && copy.lastModified() >= since - CLOCK_STEP_MS
+    private const val PIECE = 65_536
+    private const val PIECES = 16
+
+    /**
+     * Whether [copy] was made by a move begun at [since] and cut short, its complete [original] still here:
+     * nothing is in it that is not in the original. libtorrent gives the copy its full size first: what it
+     * had no time to write is zeros.
+     */
+    fun isCutCopy(copy: File, original: File, since: Long): Boolean {
+        if (!copy.isFile || !original.isFile || copy.length() > original.length()) return false
+        if (copy.lastModified() < since - CLOCK_STEP_MS) return false
+        // in doubt (the same file under two names, unreadable): not ours
+        return runCatching { !java.nio.file.Files.isSameFile(copy.toPath(), original.toPath()) && partOf(copy, original) }.getOrDefault(false)
+    }
+
+    /** Pieces spread over [copy], the first and the last ones included: each as in [original], or still empty. */
+    private fun partOf(copy: File, original: File): Boolean = RandomAccessFile(copy, "r").use { c ->
+        RandomAccessFile(original, "r").use { o ->
+            val last = (c.length() - PIECE).coerceAtLeast(0)
+            (0 until PIECES).map { last * it / (PIECES - 1) }.distinct().all { at ->
+                val mine = ByteArray(minOf(PIECE.toLong(), c.length() - at).toInt())
+                val theirs = ByteArray(mine.size)
+                c.seek(at)
+                c.readFully(mine)
+                o.seek(at)
+                o.readFully(theirs)
+                mine.indices.all { mine[it] == theirs[it] || mine[it] == 0.toByte() }
+            }
+        }
+    }
 
     /**
      * True when [dir] is there, or can be made (a folder the user deleted, a new one): libtorrent would

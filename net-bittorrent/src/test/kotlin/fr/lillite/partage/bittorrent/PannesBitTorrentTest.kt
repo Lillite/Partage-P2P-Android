@@ -393,7 +393,9 @@ class PannesBitTorrentTest {
         // the copies of a move cut short are its own; an older file, or one without its original, is not
         val cut = File(root, "coupe")
         File(cut, "pack").mkdirs()
-        val copy = File(cut, "pack/a.bin").apply { writeBytes(ByteArray(1_000)) }
+        // as libtorrent leaves it: its full size, and zeros where it had no time to write
+        val whole = File(dl, "pack/a.bin").readBytes()
+        val copy = File(cut, "pack/a.bin").apply { writeBytes(whole.copyOf(150_000).copyOf(whole.size)) }
         val older = File(cut, "pack/c.bin").apply { writeText("à moi") }
         assertTrue(older.setLastModified(System.currentTimeMillis() - 3_600_000))
         engine!!.noteMoving(id, cut.path, System.currentTimeMillis() - 60_000)
@@ -412,6 +414,33 @@ class PannesBitTorrentTest {
         val free = cut
         engine!!.move(id, free.path)
         assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
+    }
+
+    /** PN-34: a file as recent as the cut copies, but with something of its own, is the user's. */
+    @Test fun onlyTheCopyOfACutMoveIsTakenForOne() {
+        val original = File(root, "original.bin").apply { writeBytes(ByteArray(2_000_000) { (it % 250 + 1).toByte() }) }
+        val bytes = original.readBytes()
+        val since = System.currentTimeMillis() - 60_000
+        fun left(name: String, content: ByteArray) = File(root, name).apply { writeBytes(content) }
+        assertTrue(StorageReach.isCutCopy(left("coupe.bin", bytes.copyOf(700_000).copyOf(bytes.size)), original, since))
+        assertTrue(StorageReach.isCutCopy(left("vide.bin", ByteArray(0)), original, since))
+        assertFalse(StorageReach.isCutCopy(left("autre.bin", "à moi".toByteArray()), original, since))
+        assertFalse(StorageReach.isCutCopy(left("fin.bin", bytes.clone().also { it[it.size - 1] = 0x7F }), original, since))
+        assertFalse(StorageReach.isCutCopy(left("long.bin", bytes + 1), original, since))
+        assertFalse("the same file", StorageReach.isCutCopy(original, original, since))
+        assertFalse("older", StorageReach.isCutCopy(left("vieux.bin", bytes).also { it.setLastModified(since - 60_000) }, original, since))
+    }
+
+    /** PN-34: BitTorrent stopped in the middle of a move, whose answer never comes: the next move is not refused for it. */
+    @Test fun aStopDuringAMoveDoesNotRefuseTheNextOne() {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        assertTrue(engine!!.move(id, File(root, "un").path))
+        engine!!.stop()
+        engine!!.start()
+        assertTrue(waitFor(30_000) { row(id) != null })
+        assertTrue(waitFor(10_000) { engine!!.move(id, File(root, "deux").path) })
     }
 
     @Test fun aResumeFileThatCannotBeWrittenKeepsTheOldOneAndIsWrittenLater() {
