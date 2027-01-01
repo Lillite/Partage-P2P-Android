@@ -90,7 +90,15 @@ data class BtHistoryEntry(
      * added in place, created from the user's files, taken over from another client.
      */
     val left: List<BtLeftFile> = emptyList(),
+    /** [removedAt] before it was added again: the time of [left]. */
+    val leftAt: Long = 0,
 ) {
+    /** Whether the file of [l], now written at [at], is the one it left: its last blocks can reach the disk a little after its removal. */
+    fun stillLeft(l: BtLeftFile, at: Long): Boolean {
+        val since = if (removedAt > 0) removedAt else leftAt
+        return at > 0 && (at == l.modified || (since > 0 && at in since..since + LATE_WRITE_MS))
+    }
+
     /** LD-24: ratio when it was removed, null when not known. */
     val finalRatio: Float? get() {
         if (uploadedAtRemoval < 0 || downloadedAtRemoval < 0) return null
@@ -103,6 +111,7 @@ data class BtHistoryEntry(
 
     companion object {
         const val MAX_LEFT = 1_000
+        private const val LATE_WRITE_MS = 60_000L
     }
 }
 
@@ -157,6 +166,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
                     savePath = entry.savePath.ifBlank { old.savePath },
                     lastAddedAt = now,
                     removedAt = 0,
+                    leftAt = if (old.removedAt > 0) old.removedAt else old.leftAt,
                 )
             }
         }

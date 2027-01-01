@@ -10,9 +10,6 @@ import java.util.Locale
  * noted when a torrent was removed ([BtHistoryEntry.left]) can be listed.
  */
 internal object RemovedLeftovers {
-    /** The last blocks of a torrent can reach the disk a little after its removal. */
-    private const val LATE_WRITE_MS = 60_000L
-
     /** What one torrent left: [files] to clean, shown as [shown] (the only file, or the folder they are in). */
     data class Left(val shown: File, val files: List<File>)
 
@@ -42,8 +39,7 @@ internal object RemovedLeftovers {
     /** The files the removed torrent [e] left that are still there: with another date, it is another file under the same name. */
     fun stillThere(e: BtHistoryEntry): List<File> = if (e.removedAt <= 0) emptyList() else e.left.mapNotNull { l ->
         val f = File(l.path).absoluteFile
-        val at = f.lastModified()
-        f.takeIf { it.isFile && (at == l.modified || at in e.removedAt..e.removedAt + LATE_WRITE_MS) }
+        f.takeIf { it.isFile && e.stillLeft(l, it.lastModified()) }
     }
 
     private fun key(f: File) = f.absolutePath.lowercase(Locale.ROOT)

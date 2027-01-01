@@ -1736,8 +1736,8 @@ class Ed2kEngine(
 
     /** « Mes fichiers »: the finished downloads still on the disk, those taken off the list included. */
     fun finishedFiles(): List<File> {
-        val listed = metas.values.filter { it.finishedAt > 0 }.mapNotNull { m -> m.path?.let(::File) }
-        // off the list: only its name is known, a file of another size is another one
+        // only its name is known: a file of another size is another one
+        val listed = metas.values.filter { it.finishedAt > 0 }.mapNotNull { m -> m.path?.let(::File)?.takeIf { m.size <= 0 || it.length() == m.size } }
         val before = _history.value.filter { it.path.isNotEmpty() }.map { File(it.path) to it.size }.filter { (f, size) -> f.length() == size }.map { it.first }
         return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
     }

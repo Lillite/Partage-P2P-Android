@@ -590,7 +590,8 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.StorageMovedFailedAlert -> if (alert.handle().isValid) onStorageMoveFailed(alert.handle(), alert.error().message)
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
-                    if (h.isValid && !isTemporary(h)) noteAlreadyThere(h)
+                    // its own time: the first blocks may be there already when it is read here
+                    if (h.isValid && !isTemporary(h)) noteAlreadyThere(h, System.currentTimeMillis() - (System.nanoTime() / 1_000_000 - alert.timestamp()).coerceIn(0, 60_000))
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
                     if (h.isValid && onlyChecked.remove(idOf(h))) stopNow(h, idOf(h), "Fichiers revérifiés à la demande")
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].rebuilt) rebuiltChecked(h, idOf(h))
@@ -3442,6 +3443,7 @@ class TorrentEngine(
             }
             if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.RESET_SAVE_PATH)
+            lookAgainAtFiles(id)
             checkAgain(id, h)
             torrentLog.add(id, "Données cherchées dans $folder, vérification lancée")
         }
@@ -3806,6 +3808,8 @@ class TorrentEngine(
 
     fun recheck(id: String) {
         withHandle(id) {
+            // nothing received yet: whatever is found was put there by the user
+            if (it.status().allTimeDownload() == 0L) lookAgainAtFiles(id)
             checkAgain(id, it)
         }
     }
@@ -3921,30 +3925,33 @@ class TorrentEngine(
         val past = history.entries.value.associateBy { it.id.lowercase() }
         val seen = HashSet<String>()
         val out = LinkedHashSet<File>()
-        (finishedInSession(past, seen) + finishedWhileStopped(past, seen)).forEach { (paths, added) ->
-            // another size: another file, put there under the same name
-            if (added > 0) paths.filter { (path, size) -> File(path).let { it.isFile && it.length() == size && it.lastModified() >= added - FILE_CLOCK_MS } }.keys.mapTo(out, ::File)
+        (finishedInSession(past, seen) + finishedWhileStopped(past, seen)).forEach { (id, paths) ->
+            val added = meta[id].addedAt
+            val entry = past[id.lowercase()]
+            val left = entry?.left.orEmpty().associateBy { it.path }
+            // another size: another file, put there under the same name. Older than the add: only what the torrent had left before it
+            if (added > 0) paths.filter { (path, size) ->
+                val at = File(path).lastModified()
+                File(path).let { it.isFile && it.length() == size } && (at >= added - FILE_CLOCK_MS || left[path]?.let { entry?.stillLeft(it, at) } == true)
+            }.keys.mapTo(out, ::File)
         }
-        // added again over what it had left: those files are older than its new line, and still ours
-        past.values.filter { it.removedAt == 0L && wroteItsFiles(it.id, it) }.flatMap { it.left }
-            .filter { File(it.path).isFile && File(it.path).lastModified() == it.modified }.mapTo(out) { File(it.path) }
         return out.toList()
     }
 
-    /** The wanted files of each finished torrent of the session, with the time it was added; [seen] gets the ids of all of them. */
-    private fun finishedInSession(past: Map<String, BtHistoryEntry>, seen: MutableSet<String>): List<Pair<Map<String, Long>, Long>> = synchronized(sessionLock) {
+    /** Each finished torrent of the session with its wanted files; [seen] gets the ids of all of them. */
+    private fun finishedInSession(past: Map<String, BtHistoryEntry>, seen: MutableSet<String>): List<Pair<String, Map<String, Long>>> = synchronized(sessionLock) {
         if (!session.isRunning) return emptyList()
         (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.mapNotNull { h ->
             val id = idOf(h)
             seen += id.lowercase()
             if (!wroteItsFiles(id, past[id.lowercase()]) || isTemporary(h)) return@mapNotNull null
             val st = h.status()
-            if (st.isFinished && st.allTimeDownload() > 0) wantedPathsOf(h) to meta[id].addedAt else null
+            if (st.isFinished && (st.allTimeDownload() > 0 || past[id.lowercase()]?.left?.isNotEmpty() == true)) id to wantedPathsOf(h) else null
         }
     }
 
     /** The same for those not [seen]: BitTorrent stopped, or the torrent still being restored. Read from what is saved. */
-    private fun finishedWhileStopped(past: Map<String, BtHistoryEntry>, seen: Set<String>): List<Pair<Map<String, Long>, Long>> =
+    private fun finishedWhileStopped(past: Map<String, BtHistoryEntry>, seen: Set<String>): List<Pair<String, Map<String, Long>>> =
         resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().mapNotNull { f ->
             val id = f.name.removeSuffix(".resume")
             val entry = past[id.lowercase()]
@@ -3952,7 +3959,7 @@ class TorrentEngine(
             // finished since this add: the history also remembers the time before
             val m = meta[id]
             if (m.completedAt == 0L && (entry?.finishedAt ?: 0L) < maxOf(m.addedAt, 1L)) return@mapNotNull null
-            savedTorrent(f)?.takeIf { it.downloaded > 0 }?.let { it.written(m) to m.addedAt }
+            savedTorrent(f)?.takeIf { it.downloaded > 0 || entry?.left?.isNotEmpty() == true }?.let { id to it.written(m) }
         }
 
     /**
@@ -3962,21 +3969,29 @@ class TorrentEngine(
     private fun wroteItsFiles(id: String, past: BtHistoryEntry?): Boolean = !meta[id].inPlace &&
         (meta[id].downloadedHere ?: (past != null && past.downloadedHere && past.origin != TorrentOrigin.UNKNOWN))
 
-    /** Once, when a new torrent was checked and before it writes: its files the user already had. */
-    private fun noteAlreadyThere(h: TorrentHandle) {
-        val m = meta[idOf(h)]
-        if (m.downloadedHere != true || m.alreadyThere != null || m.addedAt <= 0) return
+    /**
+     * Once, when a new torrent was checked at [checked] and nothing of it was written yet: its files the user already
+     * had. Not those the torrent itself had left there before it was added again.
+     */
+    private fun noteAlreadyThere(h: TorrentHandle, checked: Long) {
+        val id = idOf(h)
+        if (meta[id].downloadedHere != true || meta[id].alreadyThere != null) return
         val fs = h.torrentFile()?.files() ?: return
         val names = namesOf(h, fs)
         val save = h.savePath()
-        // what the torrent itself left there before it was added again is not the user's
-        val left = history[idOf(h)]?.left.orEmpty().associate { it.path to it.modified }
+        val entry = history[id]
+        val left = entry?.left.orEmpty().associateBy { it.path }
         val users = (0 until fs.numFiles()).filterTo(HashSet()) { i ->
             val f = File(names.path(i, save)).absoluteFile
             val at = f.lastModified()
-            !fs.padFileAt(i) && at in 1L until m.addedAt - FILE_CLOCK_MS && left[f.path] != at
+            !fs.padFileAt(i) && at in 1L until checked && left[f.path]?.let { entry?.stillLeft(it, at) } != true
         }
-        meta.update(idOf(h)) { it.copy(alreadyThere = users) }
+        meta.update(id) { it.copy(alreadyThere = users) }
+    }
+
+    /** The files of [id] are not those it had: looked at again after the check that follows. */
+    private fun lookAgainAtFiles(id: String) {
+        if (wroteItsFiles(id, history[id])) meta.update(id) { it.copy(downloadedHere = true, alreadyThere = null) }
     }
 
     /** The files of [h] the user wants and did not have before, with the size of each. */

@@ -171,6 +171,42 @@ class OrganizeEngineTest {
         waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
     }
 
+    /** PN-35: the user's own files put there after the add, or found where the user says the data is. */
+    @Test fun filesTheUserBringsLaterStayTheirs() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        try {
+            seeder.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            for (elsewhere in listOf(false, true)) {
+                val dl = File(root, "leech-$elsewhere/dl")
+                val there = if (elsewhere) File(root, "ailleurs") else dl
+                val leecher = TorrentEngine(File(root, "leech-$elsewhere/data"), dl, options(leechPort).slowed())
+                try {
+                    leecher.start()
+                    leecher.addTorrentBytes(pack.bytes, AddOptions(startPaused = true))
+                    waitFor(30) { leecher.transfers.value.any { it.id == id } }
+                    delay(1_000)
+                    File(there, "pack/a.bin").apply { parentFile.mkdirs() }.writeBytes(pack.a)
+                    if (elsewhere) leecher.relocate(id, there.path) else leecher.recheck(id)
+                    delay(1_500)
+                    leecher.resume(id)
+                    leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+                    waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+                    waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+                    assertFalse("ailleurs : $elsewhere", leecher.finishedFiles().any { it.name == "a.bin" })
+                } finally {
+                    leecher.close()
+                }
+            }
+        } finally {
+            seeder.close()
+            root.deleteTree()
+        }
+    }
+
     /** PN-35: without padding, the piece across the user's file and the next one is written again in both; the first stays the user's. */
     @Test fun aFileTheUserHadStaysTheirsWhenASharedPieceIsWrittenAgain() = runBlocking {
         val root = Files.createTempDirectory("bt3a").toFile()
@@ -198,12 +234,12 @@ class OrganizeEngineTest {
             assertTrue(left.toString(), "b.bin" in left && "a.bin" !in left)
             // added again over its own unfinished file: that one is still a download
             val b = File(dl, "pack/b.bin")
-            val at = b.lastModified()
             java.io.RandomAccessFile(b, "rw").use { f ->
                 f.seek(b.length() / 2)
                 f.write(ByteArray(100_000))
             }
-            b.setLastModified(at)
+            // its last blocks reached the disk just after it was removed
+            b.setLastModified(leecher.history[id]!!.removedAt + 100)
             delay(2_500)
             leecher.addTorrentBytes(pack.bytes)
             waitFor(30) { leecher.transfers.value.any { it.id == id } }
