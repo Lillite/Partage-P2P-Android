@@ -279,7 +279,8 @@ private fun WebPagesSection(s: WebPageSettings, set: ((WebPageSettings) -> WebPa
     Heading(appText(R.string.pages_web_titre))
     Note(appText(R.string.pages_web_ou))
     Label(appText(R.string.pages_web_sombres))
-    Segmented(
+    // chips, not one row in three equal parts: « Comme l'appli » was cut there
+    Chips(
         listOf("app" to appText(R.string.pages_web_suivre_appli), "always" to appText(R.string.pages_web_toujours), "never" to appText(R.string.pages_web_jamais)),
         s.dark,
     ) { v -> set { it.copy(dark = v) } }

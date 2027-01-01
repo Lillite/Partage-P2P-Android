@@ -120,11 +120,16 @@ class PagesWebTest {
     private fun verifierZoomImpossible(page: String) {
         repeat(3) {
             ecarterLesDoigts()
-            compose.waitForIdle()
-            val fin = System.currentTimeMillis() + 1_200
-            compose.waitUntil(5_000) { System.currentTimeMillis() > fin }
+            laisserPasser(1_200)
         }
         assertEquals("zoom sur $page", 1f, etat!!.zoom, 0.05f)
+    }
+
+    /** Time for what was asked to be drawn: under this test rule the screens only move on while it waits. */
+    private fun laisserPasser(ms: Long) {
+        compose.waitForIdle()
+        val fin = System.currentTimeMillis() + ms
+        compose.waitUntil(ms + 5_000) { System.currentTimeMillis() > fin }
     }
 
     private fun couleur(): Int {
@@ -142,7 +147,8 @@ class PagesWebTest {
     private fun toucher(texte: Int) = compose.onAllNodes(hasText(app.getString(texte))).onFirst().performClick()
 
     private fun capturer(nom: String) {
-        compose.waitForIdle()
+        // the phone's own screenshot can be one drawing behind what the test already knows
+        laisserPasser(1_500)
         val image = instrumentation.uiAutomation.takeScreenshot()
         TestStorage().openOutputFile("captures/$nom.png").use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
