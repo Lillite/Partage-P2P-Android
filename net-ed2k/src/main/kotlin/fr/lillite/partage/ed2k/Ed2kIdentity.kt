@@ -38,6 +38,7 @@ class Ed2kIdentity(
     private val credits: Credits,
     /** Our ID on the eD2k network (= public IP when high), 0 when unknown. */
     private val ourId: () -> Int,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : ClientExtension {
     @Volatile var enabled = true
     private val random = SecureRandom()
@@ -51,9 +52,108 @@ class Ed2kIdentity(
         /** Challenge we last signed: eMule sends a new one with each Hello, and checks only the latest. */
         var signedFor = 0L
         var verified = false
+        /** The user hash all this is about: a second Hello with another one starts again. */
+        var user = ""
+        /** Its key: the one we know, or the one it just gave. */
+        var theirKey = ByteArray(0)
+        /** The challenge before [challengeFor]: its answer may cross a second Hello. */
+        var challengeBefore = 0L
+        var failed = false
+        var since = 0L
+        /** What waits for the end of the check, in order (ED-94). */
+        val waiting = ArrayDeque<() -> Unit>()
     }
 
+    /** Does this connection come from where we know this user? Null: a stranger. Set by the engine (ED-94). */
+    @Volatile var atKnownAddress: (PeerConnection, String) -> KnownContacts.Place? = { _, _ -> null }
+
+    /** Connections with something waiting (session thread only). */
+    private val held = LinkedHashSet<PeerConnection>()
+
     private fun tag(c: PeerConnection): Tag = (c.extTag as? Tag) ?: Tag().also { c.extTag = it }
+
+    /** The keys of our contacts, set by the engine. */
+    @Volatile var keys: ContactKeys? = null
+
+    private fun signs() = enabled && key() != null
+    private fun confirmed(u: String) = signs() && keys?.has(u) == true
+
+    /**
+     * Is the client of [c] really the user its Hello names (ED-94)? A user hash is public: anybody
+     * can send it. The proof is a signature on this very connection by the key of that contact;
+     * without any key yet, the address we know for it. Null: the check is under way.
+     */
+    fun proven(c: PeerConnection): Boolean? {
+        val u = user(c)
+        val t = (c.extTag as? Tag)?.takeIf { it.user == u }
+        if (t?.verified == true) return provenKey(c, u, t)
+        val wait = t != null && t.challengeFor != 0L && !t.failed && now() - t.since < CHECK_MS
+        val here = atKnownAddress(c, u)
+        if (!confirmed(u) && (here == KnownContacts.Place.CHOSEN || here == KnownContacts.Place.DIRECTORY)) {
+            // the contact itself, unsigned: a key somebody else only showed is not its own
+            if (here == KnownContacts.Place.CHOSEN) keys?.forget(u, all = false)
+            return true
+        }
+        return if (wait) null else false
+    }
+
+    /** It owns the key it gave: is it the key of our contact? */
+    private fun provenKey(c: PeerConnection, u: String, t: Tag): Boolean {
+        val key = ContactKeys.hex(t.theirKey)
+        if (confirmed(u)) return keys?.differs(u, key) == false
+        return when (atKnownAddress(c, u)) {
+            KnownContacts.Place.CHOSEN -> {
+                keys?.confirm(u, key)
+                true
+            }
+
+            // good for a first meeting; the key counts for this contact until another is shown at its own address
+            KnownContacts.Place.DIRECTORY -> {
+                keys?.heard(u, key)
+                keys?.differs(u, key) != true
+            }
+
+            KnownContacts.Place.ELSEWHERE -> keys?.of(u) == key
+
+            null -> keys?.differs(u, key) != true
+        }
+    }
+
+    /** Accepted on the word of the directory alone. */
+    fun unsure(c: PeerConnection): Boolean = provedKey(c) == null && atKnownAddress(c, user(c)) == KnownContacts.Place.DIRECTORY
+
+    /** The key the client of [c] proved it owns, on this connection; null when it did not. */
+    fun provedKey(c: PeerConnection): String? =
+        (c.extTag as? Tag)?.takeIf { it.verified && it.user == user(c) }?.let { ContactKeys.hex(it.theirKey) }
+
+    /** True when [c] names a user we know, without proving it is that one. */
+    fun doubtful(c: PeerConnection): Boolean =
+        proven(c) != true && ((signs() && keys?.differs(user(c), null) == true) || atKnownAddress(c, user(c)) == KnownContacts.Place.ELSEWHERE)
+
+    /** Runs [action] when the identity of [c] is settled either way: now, or in a moment, in order. */
+    fun whenSettled(c: PeerConnection, action: () -> Unit) {
+        val t = tag(c)
+        if (t.waiting.isEmpty() && proven(c) != null) {
+            action()
+            return
+        }
+        if (t.waiting.size >= MAX_WAITING) return // a flood: nobody asks that much in a few seconds
+        t.waiting.addLast(action)
+        held.add(c)
+    }
+
+    private fun settle(c: PeerConnection) {
+        val t = c.extTag as? Tag ?: return
+        while (proven(c) != null) {
+            val action = t.waiting.removeFirstOrNull() ?: break
+            // what a client sent may be unreadable: only that packet is lost
+            runCatching(action).onFailure { Journal.d(TAG, "Paquet en attente illisible : ${it.message}") }
+        }
+        if (t.waiting.isEmpty()) held.remove(c)
+    }
+
+    /** Once a second: a client that never answers does not make anything wait for ever. */
+    fun tick() = held.toList().forEach(::settle)
 
     private fun user(c: PeerConnection) = c.remote().userHash.getValue().joinToString("") { "%02x".format(it) }
 
@@ -71,13 +171,19 @@ class Ed2kIdentity(
 
     override fun onHelloDone(c: PeerConnection) {
         val u = user(c)
+        if (tag(c).user != u) c.extTag = Tag().also { n -> n.user = u; n.since = tag(c).since }
         if (!enabled || key() == null || c.remote().secureIdent() == 0) {
             if (states[u] != IdentState.VERIFIED) states[u] = IdentState.NOT_SUPPORTED
+            settle(c)
             return
         }
         val t = tag(c)
         if (t.verified) return
-        val known = credits.get(u).publicKey.isNotEmpty()
+        t.theirKey = credits.get(u).publicKey
+        // the key of a contact is certain; another one is asked again, the credits may hold anybody's
+        val known = confirmed(u) && keys?.differs(u, ContactKeys.hex(t.theirKey)) == false
+        if (t.since == 0L) t.since = now()
+        t.challengeBefore = t.challengeFor
         t.challengeFor = (random.nextInt().toLong() and 0xFFFFFFFFL).coerceAtLeast(1)
         if (states[u] != IdentState.VERIFIED && states[u] != IdentState.BAD_GUY) states[u] = IdentState.PENDING
         c.send(RawPacket(EMULE, OP_SECIDENTSTATE, le(5) { put((if (known) IS_SIGNATURENEEDED else IS_KEYANDSIGNEEDED).toByte()).putInt(t.challengeFor.toInt()) }))
@@ -91,7 +197,7 @@ class Ed2kIdentity(
                 OP_PUBLICKEY -> onPublicKey(c, payload)
                 OP_SIGNATURE -> onSignature(c, payload)
             }
-        }.onFailure { Journal.d(TAG, "Identification de ${c.remoteName() ?: "?"} : ${it.message}") }
+        }.onFailure { Journal.d(TAG, "Identification de ${Journal.hidden(c.remoteName() ?: "?")} : ${it.message}") }
     }
 
     private fun onState(c: PeerConnection, p: ByteArray) {
@@ -111,12 +217,20 @@ class Ed2kIdentity(
         if (p.isEmpty() || (p[0].toInt() and 0xFF) != p.size - 1 || p.size > 250) return
         val k = p.copyOfRange(1, p.size)
         val u = user(c)
+        val t = tag(c)
+        if (t.verified) return
+        t.theirKey = k
+        if (t.wantSignature) signSoon(c)
         if (!credits.setKey(u, k)) {
+            // the credits may hold the key of somebody who came first under this user hash (ED-94)
+            if (!confirmed(u) && atKnownAddress(c, u) == KnownContacts.Place.CHOSEN) {
+                credits.replaceKey(u, k)
+                states[u] = IdentState.PENDING
+                return
+            }
             states[u] = IdentState.BAD_GUY
-            Journal.i(TAG, "${c.remoteName() ?: u} présente une autre clé que celle connue pour son identifiant : crédits refusés")
-            return
+            Journal.i(TAG, "${Journal.hidden(c.remoteName() ?: u)} présente une autre clé que celle connue pour son identifiant : crédits refusés")
         }
-        if (tag(c).wantSignature) signSoon(c)
     }
 
     private fun onSignature(c: PeerConnection, p: ByteArray) {
@@ -130,7 +244,7 @@ class Ed2kIdentity(
             else -> return
         }
         val u = user(c)
-        val theirKey = credits.get(u).publicKey
+        val theirKey = t.theirKey
         val mine = key() ?: return
         if (theirKey.isEmpty()) return
         val sig = p.copyOfRange(1, 1 + len)
@@ -139,11 +253,17 @@ class Ed2kIdentity(
             CIP_REMOTECLIENT -> idBytes(ourId())
             else -> ByteArray(4)
         }
-        val msg = mine.publicKey + le(4) { putInt(t.challengeFor.toInt()) } + if (ipKind != 0) (ip ?: ByteArray(4)) + byteArrayOf(ipKind.toByte()) else ByteArray(0)
-        val ok = RsaKey.verify(theirKey, msg, sig)
-        if (states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
+        fun signed(challenge: Long): Boolean {
+            val msg = mine.publicKey + le(4) { putInt(challenge.toInt()) } + if (ipKind != 0) (ip ?: ByteArray(4)) + byteArrayOf(ipKind.toByte()) else ByteArray(0)
+            return RsaKey.verify(theirKey, msg, sig)
+        }
+        val ok = signed(t.challengeFor) || (t.challengeBefore != 0L && signed(t.challengeBefore))
+        val credited = credits.get(u).publicKey.contentEquals(theirKey)
+        if (credited && states[u] != IdentState.BAD_GUY) states[u] = if (ok) IdentState.VERIFIED else IdentState.FAILED
         t.verified = ok
-        Journal.d(TAG, "Identification sécurisée de ${c.remoteName() ?: u} : ${if (ok) "vérifiée" else "échec"}")
+        t.failed = !ok
+        settle(c)
+        Journal.d(TAG, "Identification sécurisée de ${Journal.hidden(c.remoteName() ?: u)} : ${if (ok) "vérifiée" else "échec"}")
     }
 
     private fun sendPublicKey(c: PeerConnection) {
@@ -164,7 +284,7 @@ class Ed2kIdentity(
     private fun sendSignature(c: PeerConnection) {
         val t = tag(c)
         if (t.challengeFrom == 0L || t.signedFor == t.challengeFrom) return
-        val theirKey = credits.get(user(c)).publicKey
+        val theirKey = t.theirKey.takeIf { it.isNotEmpty() } ?: credits.get(user(c)).publicKey
         if (theirKey.isEmpty()) return // signed once its key arrives
         val mine = key() ?: return
         val v2 = (c.remote().secureIdent() and 1) == 0
@@ -181,10 +301,23 @@ class Ed2kIdentity(
         t.signedFor = t.challengeFrom
     }
 
-    override fun onDisconnect(c: PeerConnection) { c.extTag = null }
+    override fun onDisconnect(c: PeerConnection) {
+        // a message received just before the end is not lost
+        (c.extTag as? Tag)?.failed = true
+        try {
+            settle(c)
+        } finally {
+            held.remove(c)
+            c.extTag = null
+        }
+    }
 
     private companion object {
         const val SIGN_DELAY_MS = 700L
+
+        /** Longest wait for a signature: two round trips and [SIGN_DELAY_MS], with room to spare. */
+        const val CHECK_MS = 8_000L
+        const val MAX_WAITING = 32
         val signer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "emule-signature").apply { isDaemon = true } }
         const val TAG = "eMule sécurité"
         const val EMULE = 0xC5.toByte()

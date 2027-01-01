@@ -2426,7 +2426,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
 
     /** LE-35: temporary links to finished files, sealed on the disk; each download is logged. */
     val webShares by lazy {
-        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire « ${sh.name} » téléchargé depuis ${d.address}") }
+        fr.lillite.partage.bittorrent.web.WebShares(File(context.filesDir, "webui-shares.bin")) { sh, d -> Journal.i("Interface web", "Lien temporaire ${Journal.hidden(sh.name)} téléchargé depuis ${d.address}") }
     }
 
     /** The web interface's server listens now (RX: read from the server itself, not from the settings). */
@@ -3723,7 +3723,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                     } else torrent.addTorrentBytesEx(torrent.fetchTorrent(link), opts)
                 }.onSuccess { FeedAlerts.notifyRule(context, t, null) }.onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
-                    Journal.w("Flux", "Règle « ${t.rule.name} » : « ${item.title.take(80)} » pas ajouté : ${Journal.redact(it.message.orEmpty())}")
+                    Journal.w("Flux", "Règle ${Journal.hidden(t.rule.name)} : ${Journal.hidden(item.title)} pas ajouté : ${Journal.redact(it.message.orEmpty())}")
                     fluxRules.untake(item.key, t.rule.id)
                     FeedAlerts.notifyRule(context, t, "ajout impossible, à relancer depuis le Flux")
                 }
@@ -3855,7 +3855,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 added += m.item.title
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
-                fr.lillite.partage.core.Journal.w("RSS", "« ${m.item.title.take(80)} » pas ajouté, nouvel essai au prochain passage : ${it.message}")
+                fr.lillite.partage.core.Journal.w("RSS", "${fr.lillite.partage.core.Journal.hidden(m.item.title)} pas ajouté, nouvel essai au prochain passage : ${it.message}")
             }
         }
         // The Flux after the RSS rules' adds: its own rules see them as already downloading (no double fetch)

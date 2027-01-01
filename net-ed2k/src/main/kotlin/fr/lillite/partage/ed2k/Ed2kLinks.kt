@@ -75,6 +75,8 @@ class Ed2kLinks(
     private val ipv6 = Ipv6Link(tcpPort, bridge, ::jed2kAddress, { ownIpv6() }, blocked)
     @Volatile private var nat: NatTraversal? = null
     @Volatile private var natOn = 0
+    /** VP-4: cut until [resume]. */
+    @Volatile private var silent = false
     @Volatile private var natPacket = 0
     /** What other Partage clients told us in their Hello, by user hash. */
     private val known = ConcurrentHashMap<String, Pair<String?, String?>>()
@@ -92,14 +94,20 @@ class Ed2kLinks(
     /** Every few seconds from the engine loop: follows the settings and the network. */
     @Synchronized
     fun tick() {
+        if (silent) return
         val c = config
         ipv6.refresh(allowed && c.ipv6)
+        if (silent) { ipv6.cut(); return }
         val wantNat = allowed && c.natTraversal
         val n = nat
         if (wantNat && (n == null || natOn != natPort() || natPacket != c.packetSize)) {
             n?.close()
             nat = runCatching {
-                NatTraversal(bind(), natPort(), userHash(), { config.stunServers }, ::onNatIncoming, c.packetSize).also { it.start() }
+                NatTraversal(bind(), natPort(), userHash(), { config.stunServers }, ::onNatIncoming, c.packetSize).also {
+                    nat = it // known before it opens: [cut] finds it, or it is seen here
+                    if (silent) it.cut()
+                    it.start()
+                }
             }.onFailure { Journal.w(TAG, "Traversée de NAT : port UDP ${natPort()} indisponible (${it.message})") }.getOrNull()
             natOn = natPort()
             natPacket = c.packetSize
@@ -109,6 +117,16 @@ class Ed2kLinks(
         val old = System.currentTimeMillis() - RETRY_MS
         bridged.entries.removeIf { it.value < old }
     }
+
+    /** VP-4: IPv6 and NAT traversal closed at once and not opened again before [resume]. Never waits. */
+    fun cut() {
+        silent = true
+        nat?.cut()
+        ipv6.cut()
+    }
+
+    /** eMule starts again. */
+    fun resume() { silent = false }
 
     @Synchronized
     fun stop() {

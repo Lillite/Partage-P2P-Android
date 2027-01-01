@@ -46,6 +46,26 @@ class Ipv6LinkTest {
         }
     }
 
+    /** VP-4: cut, the connections already there close with the listener. */
+    @Test fun cutClosesTheConnections() {
+        assumeTrue("pas d'IPv6 sur cette machine", runCatching { ServerSocket().use { it.bind(InetSocketAddress(v6Loopback, 0)) } }.isSuccess)
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { jed2k ->
+            val port = ServerSocket(0).use { it.localPort }
+            val link = Ipv6Link({ port }, PeerBridge(), { InetSocketAddress("127.0.0.1", jed2k.localPort) }, { listOf(v6Loopback) })
+            link.refresh(true)
+            java.net.Socket(v6Loopback, port).use { client ->
+                client.soTimeout = 5_000
+                jed2k.accept().use { inside ->
+                    inside.getOutputStream().write(7)
+                    assertEquals(7, client.getInputStream().read())
+                    link.cut()
+                    assertEquals(-1, runCatching { client.getInputStream().read() }.getOrElse { if (it is java.net.SocketTimeoutException) throw it else -1 })
+                }
+            }
+            assertNull(link.advertised())
+        }
+    }
+
     /** DG-8: every failed bind closes its socket (it used to leak one per address and per minute). */
     @Test fun failedBindClosesItsSocket() {
         val fds = File("/proc/self/fd")

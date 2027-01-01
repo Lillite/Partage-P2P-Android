@@ -68,10 +68,10 @@ object FinishedFiles {
                 delete = { DocumentsContract.deleteDocument(r, it) },
                 old = { name -> child(context, tree, dirId, name, folder = false)?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) } },
             )
-            Journal.i(TAG, "Copié dans le dossier choisi : ${file.name}")
+            Journal.i(TAG, "Copié dans le dossier choisi : ${Journal.hidden(file.name)}")
             failedCopies(context).done(file.path)
         }.onFailure {
-            Journal.w(TAG, "Copie de ${file.name} impossible : ${it.message}")
+            Journal.w(TAG, "Copie de ${Journal.hidden(file.name)} impossible : ${it.message}")
             failedCopies(context).failed(FailedCopies.One(file.path, categoryFolder, it.message.orEmpty()))
         }.isSuccess
 
@@ -113,5 +113,5 @@ object FinishedFiles {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(Intent.createChooser(i, "Ouvrir avec").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
-    }.getOrElse { Journal.w(TAG, "Ouverture de ${file.name} impossible : ${it.message}"); false }
+    }.getOrElse { Journal.w(TAG, "Ouverture de ${Journal.hidden(file.name)} impossible : ${it.message}"); false }
 }

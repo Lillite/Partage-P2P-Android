@@ -117,7 +117,7 @@ class SavedSearches(private val context: Context, private val file: File) {
             }
             if (!firstRun && newHits.isNotEmpty()) {
                 total += newHits.size
-                Journal.i(TAG, "« ${s.text} » : ${newHits.size} nouveau(x) résultat(s)")
+                Journal.i(TAG, "${Journal.hidden(s.text)} : ${newHits.size} nouveau(x) résultat(s)")
                 notify(s, newHits.map { it.title })
             }
         }
