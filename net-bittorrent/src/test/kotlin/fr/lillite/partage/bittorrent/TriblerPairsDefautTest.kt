@@ -7,7 +7,11 @@ import org.junit.Test
 class TriblerPairsDefautTest {
     @Test fun `BD-5 the default is the measured one`() {
         assertEquals(100, BtSettings().triblerMaxPeers)
-        BtProfile.entries.forEach { assertEquals(it.name, 100, BtSettings.preset(it).triblerMaxPeers) }
+        BtProfile.entries.forEach {
+            assertEquals(it.name, 100, BtSettings.preset(it).triblerMaxPeers)
+            // « Tout rétablir » and a new install: nothing left to move, a 30 chosen afterwards stays
+            assertEquals(it.name, 30, BtSettings.preset(it).copy(triblerMaxPeers = 30).withMeasuredTribler().triblerMaxPeers)
+        }
     }
 
     @Test fun `BD-5 the old default saved before moves once, a value set by hand stays`() {

@@ -624,10 +624,6 @@ data class BtSettings(
      * held its slot up to two minutes). Set again afterwards, it stays. « Connexion faible » keeps its own.
      * OPT-17 (revision 2): settings saved before the two values of the fast start get their profile's.
      */
-    /** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
-    fun withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) this
-    else copy(triblerMaxPeers = if (triblerMaxPeers == TRIBLER_PEERS_BEFORE) TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
-
     fun withFasterConnects(): BtSettings {
         if (connectRev >= CONNECT_REV) return this
         if (connectRev < 1) return withShorterDelays().copy(connectRev = 1).withFasterConnects()
@@ -639,6 +635,10 @@ data class BtSettings(
             connectRev = CONNECT_REV,
         )
     }
+
+    /** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
+    fun withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) this
+    else copy(triblerMaxPeers = if (triblerMaxPeers == TRIBLER_PEERS_BEFORE) TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
 
     /**
      * [connectBurstPerSecond] as used: a pace lowered by hand is meant to spare the box, so the start
@@ -1025,7 +1025,7 @@ data class BtSettings(
         )
 
         /** The preset of [p], its active limits raised to the phone's measured safe value (RS-92, [ActiveLimits.raised]). */
-        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p)).copy(connectRev = CONNECT_REV)
+        fun preset(p: BtProfile): BtSettings = ActiveLimits.raised(presetBeforeRs92(p)).copy(connectRev = CONNECT_REV, triblerPeersRev = 1)
 
         /** The preset of [p] as shipped before RS-92: fixed active limits, for [withMeasuredActive]. */
         fun presetBeforeRs92(p: BtProfile): BtSettings = when (p) {
