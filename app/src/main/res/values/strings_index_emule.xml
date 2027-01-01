@@ -33,4 +33,17 @@
     <string name="index_emule_page_refus_message">A refusé la moisson, arrêtée jusqu\'au prochain lancement (à %1$s) :</string>
     <string name="index_emule_page_refus_detail"> « %1$s »</string>
     <string name="index_emule_page_refus_perdu">Perdu juste après une recherche de moisson, arrêtée jusqu\'au prochain lancement (à %1$s)</string>
+    <string name="index_emule_echange_partager">Partager mon index eMule public (les membres peuvent le recevoir)</string>
+    <string name="index_emule_echange_partager_aide">Les membres qui le demandent reçoivent les fichiers vus par la moisson des serveurs et de Kad : nom, taille, empreinte et nombre de sources. Jamais ceux de tes recherches, ni ceux dont le nom contient un mot de tes recherches ou des œuvres cherchées, ni aucune adresse. 30 pages par minute et par membre au plus.</string>
+    <string name="index_emule_echange_recevoir">Recevoir son index eMule (environ %1$s fichiers)</string>
+    <string name="index_emule_echange_recevoir_aide">Ses fichiers entrent dans ton index eMule local, marqués « reçus de membres ». Rien de tes recherches ne lui est envoyé.</string>
+    <string name="index_emule_echange_en_cours">Réception : %1$s fichiers reçus, %2$s nouveaux</string>
+    <string name="index_emule_echange_arreter">Arrêter la réception</string>
+    <string name="index_emule_echange_fini">Index reçu en entier : %1$s fichiers, %2$s nouveaux.</string>
+    <string name="index_emule_echange_limite">Réception arrêtée à la limite de %1$s fichiers : %2$s reçus, %3$s nouveaux.</string>
+    <string name="index_emule_echange_arrete">Réception arrêtée : %1$s fichiers reçus, %2$s nouveaux.</string>
+    <string name="index_emule_echange_echec">Réception interrompue (%1$s) : %2$s fichiers reçus, %3$s nouveaux.</string>
+    <string name="index_emule_echange_muet">le membre ne répond pas</string>
+    <string name="index_emule_echange_illisible">réponse illisible</string>
+    <string name="index_emule_echange_deja">Une réception d\'index est déjà en cours.</string>
 </resources>

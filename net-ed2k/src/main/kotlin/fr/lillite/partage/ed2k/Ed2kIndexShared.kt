@@ -47,8 +47,8 @@ class Ed2kIndexShared(
     fun refreshCount() {
         val t = now()
         if (counted?.let { t - it.first < COUNT_MS } == true) return
-        val st = index.publicStore ?: run { counted = t to 0; return }
-        counted = t to runCatching { st.publicCount }.getOrDefault(0)
+        val st = index.publicStore
+        counted = t to (st?.let { runCatching { it.publicCount }.getOrDefault(0) } ?: 0)
     }
 
     /** Keeps what a member sent (already checked), marked as received; the count of files new here. */
@@ -146,33 +146,30 @@ class Ed2kIndexPulls(
 
     private val _state = MutableStateFlow<View?>(null)
     val state: StateFlow<View?> = _state
+
     @Volatile private var job: Job? = null
 
     /** Starts receiving [m]'s index; false when a pull is already running. */
     @Synchronized fun start(m: DirectoryEntry): Boolean {
         if (job?.isActive == true) return false
         _state.value = View(m.userHash, m.pseudo, Ed2kIndexPull.Progress(0, 0))
-        job = scope.launch {
-            val pull = Ed2kIndexPull({ ask(m, it) }, keep, paceMs)
-            try {
-                val end = pull.run { p -> _state.value = View(m.userHash, m.pseudo, p) }
-                _state.value = View(m.userHash, m.pseudo, end)
-            } catch (e: CancellationException) {
+        val j = scope.launch {
+            val end = Ed2kIndexPull({ ask(m, it) }, keep, paceMs).run { p -> _state.value = View(m.userHash, m.pseudo, p) }
+            _state.value = View(m.userHash, m.pseudo, end)
+        }
+        // stopped by the user, even before it began: what came stays, the card says it stopped
+        j.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
                 val last = _state.value?.progress ?: Ed2kIndexPull.Progress(0, 0)
                 _state.value = View(m.userHash, m.pseudo, last.copy(done = true), stopped = true)
-                throw e
             }
         }
+        job = j
         return true
     }
 
     /** Stops the pull running, if any (what came stays). */
     fun stop() {
         job?.cancel()
-    }
-
-    /** Forgets how the last pull ended (the card no longer shows it). */
-    fun clear() {
-        if (job?.isActive != true) _state.value = null
     }
 }

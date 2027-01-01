@@ -2,6 +2,8 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.SharedIndex
 import fr.lillite.partage.core.files.deleteTree
+import fr.lillite.partage.core.index.Ed2kIndexShare
+import fr.lillite.partage.core.index.Ed2kStoredFile
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -95,5 +97,30 @@ class IndexExchangeTest {
         assertEquals(10_000, parsed.single().indexEntries)
         val none = Directory.parse(listOf(Directory.entryOf(DirectoryConfig(enabled = true, pseudo = "x"), m)))
         assertEquals(0, none.single().indexEntries)
+    }
+
+    /** RS-143: a page of the public eMule index goes over the link, made off the session thread; refused when not shared. */
+    @Test fun rs143EmuleIndexPagesGoOverTheLink() = runBlocking {
+        val portB = freeTcp()
+        val b = engine("b", portB)
+        val a = engine("a", freeTcp())
+        val rows = (1..3).map { it.toLong() to Ed2kStoredFile("%032x".format(it), "Fichier $it.mkv", 1_000L + it, 2, 1, 1_700_000_000_000L) }
+        var thread = ""
+        b.indexExchange.serveEd2k = { req ->
+            thread = Thread.currentThread().name
+            Ed2kIndexShare.serve(req, { after, n -> rows.filter { it.first > after }.take(n) }, emptySet())
+        }
+        b.start(); a.start()
+        listening(portB)
+        val bytes = withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, Ed2kIndexShare.encodeRequest(0), IndexExchange.KIND_ED2K_REQUEST) }
+        val answer = Ed2kIndexShare.decodeAnswer(bytes, 0)!!
+        assertEquals(listOf("Fichier 1.mkv", "Fichier 2.mkv", "Fichier 3.mkv"), answer.entries.map { it.name })
+        assertEquals("eMule index partagé", thread)
+        // the DHT index is another service: not answered from the eMule one
+        val dht = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, SharedIndex.encodeRequest(SharedIndex.Request("fichier", 0, 50))) } }
+        assertTrue(dht.toString(), dht.isFailure)
+        b.indexExchange.serveEd2k = null
+        val refused = runCatching { withTimeout(30_000) { a.indexExchange.ask("127.0.0.1", portB, Ed2kIndexShare.encodeRequest(0), IndexExchange.KIND_ED2K_REQUEST) } }
+        assertTrue(refused.toString(), refused.exceptionOrNull()?.message?.contains("non partagé") == true)
     }
 }

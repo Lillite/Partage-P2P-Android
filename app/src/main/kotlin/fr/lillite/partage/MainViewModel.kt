@@ -2784,6 +2784,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun directoryRandom(): fr.lillite.partage.ed2k.DirectoryEntry? = engines.ed2k.directory.random()
+
+    /** RS-143: where receiving a member's public eMule index is (null: none since the last one was read). */
+    val ed2kPull get() = engines.ed2kPulls.state
+
+    /** RS-143: receives [m]'s public eMule index into ours; only when the user asks, one member at a time. */
+    fun pullEd2kIndex(m: fr.lillite.partage.ed2k.DirectoryEntry) {
+        if (!engines.ed2kPulls.start(m)) _message.value = appText(R.string.index_emule_echange_deja)
+    }
+    fun stopEd2kPull() = engines.ed2kPulls.stop()
     fun clientCredit(userHash: String): fr.lillite.partage.ed2k.Credit = engines.ed2k.creditOf(userHash)
     val remoteFiles get() = engines.ed2k.community.browse
 

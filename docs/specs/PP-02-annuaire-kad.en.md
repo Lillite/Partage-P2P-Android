@@ -41,6 +41,7 @@ Kad entry tags (Kad form: type, name length `u16` LE, name, value; UTF-8 strings
 | `PPdl` | integer | `1`: list of files open to every member | if the member opens it |
 | `PPdf` | integer | `1`: behind a firewall (low ID) | when that is the case |
 | `PPdi` | integer | number of entries of the shared DHT index ([PP-04](PP-04-echange-index.en.md)) | if the index is shared |
+| `PPde` | integer | number of files of the public part of the eMule index the member gives, rounded to its order of magnitude ([PP-04](PP-04-echange-index.en.md), RS-143) | if the member shares their eMule index (no by default) |
 | `PPdb` | string | introduction, 200 characters at most | if filled in |
 | `PPdt` | string | interests, comma-separated words (10 at most) | if filled in |
 | `PPdr` | string | rooms joined, comma-separated words (10 at most) | if the member joined any |

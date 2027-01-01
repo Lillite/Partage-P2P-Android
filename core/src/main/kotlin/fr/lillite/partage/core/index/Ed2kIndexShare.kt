@@ -66,18 +66,26 @@ object Ed2kIndexShare {
         var full = false
         DataOutputStream(body).use { o ->
             for ((id, f) in rows) {
-                if (Ed2kIndexExport.isPersonal(f.name, personal)) { next = id; continue }
-                val one = entryBytes(f)
-                if (one == null) { next = id; continue }
-                if (HEAD + body.size() + one.size > MAX_ANSWER) { full = true; break }
-                o.write(one)
+                // a file left out (personal, unreadable) still moves the cursor
+                val one = if (Ed2kIndexExport.isPersonal(f.name, personal)) null else entryBytes(f)
+                if (one != null && HEAD + body.size() + one.size > MAX_ANSWER) {
+                    full = true
+                    break
+                }
+                if (one != null) {
+                    o.write(one)
+                    count++
+                }
                 next = id
-                count++
             }
         }
         val more = full || rows.size >= PAGE
         return bytes { o ->
-            o.writeByte(VERSION); o.writeBoolean(more); o.writeLong(next); o.writeShort(count); o.write(body.toByteArray())
+            o.writeByte(VERSION)
+            o.writeBoolean(more)
+            o.writeLong(next)
+            o.writeShort(count)
+            o.write(body.toByteArray())
         }
     }
 
@@ -93,12 +101,17 @@ object Ed2kIndexShare {
             val more = i.readBoolean()
             val next = i.readLong()
             val n = i.readUnsignedShort()
-            if (n > PAGE || next < after || (more && next == after)) return null
+            if (n > PAGE || next < after) return null
+            if (more && next == after) return null
             val list = ArrayList<Entry>(n)
             val seenHashes = HashSet<String>()
             repeat(n) {
                 val h = ByteArray(MD4_BYTES).also { i.readFully(it) }
-                val name = i.readUTF(); val size = i.readLong(); val sources = i.readInt(); val complete = i.readInt(); val seen = i.readLong()
+                val name = i.readUTF()
+                val size = i.readLong()
+                val sources = i.readInt()
+                val complete = i.readInt()
+                val seen = i.readLong()
                 val md4 = h.joinToString("") { "%02x".format(it) }
                 checked(md4, name, size, sources, complete, seen, now)?.takeIf { seenHashes.add(it.md4) }?.let(list::add)
             }
@@ -121,7 +134,10 @@ object Ed2kIndexShare {
         return bytes { x ->
             x.write(md4)
             x.writeUTF(f.name.replace(CONTROL, " ").take(MAX_NAME))
-            x.writeLong(f.size); x.writeInt(f.sources.coerceAtLeast(0)); x.writeInt(f.complete.coerceAtLeast(0)); x.writeLong(f.seen)
+            x.writeLong(f.size)
+            x.writeInt(f.sources.coerceAtLeast(0))
+            x.writeInt(f.complete.coerceAtLeast(0))
+            x.writeLong(f.seen)
         }
     }
 

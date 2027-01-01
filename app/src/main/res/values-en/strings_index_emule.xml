@@ -32,4 +32,17 @@
     <string name="index_emule_page_refus_message">Refused the harvest, stopped until the next start (at %1$s):</string>
     <string name="index_emule_page_refus_detail"> "%1$s"</string>
     <string name="index_emule_page_refus_perdu">Lost just after a harvest search, stopped until the next start (at %1$s)</string>
+    <string name="index_emule_echange_partager">Share my public eMule index (members can receive it)</string>
+    <string name="index_emule_echange_partager_aide">Members who ask for it receive the files the harvest of the servers and of Kad saw: name, size, hash and number of sources. Never those of your searches, nor those whose name holds a word of your searches or of the works searched, nor any address. At most 30 pages a minute per member.</string>
+    <string name="index_emule_echange_recevoir">Receive their eMule index (about %1$s files)</string>
+    <string name="index_emule_echange_recevoir_aide">Their files join your local eMule index, marked « from members ». Nothing of your searches is sent to them.</string>
+    <string name="index_emule_echange_en_cours">Receiving: %1$s files received, %2$s new</string>
+    <string name="index_emule_echange_arreter">Stop receiving</string>
+    <string name="index_emule_echange_fini">Whole index received: %1$s files, %2$s new.</string>
+    <string name="index_emule_echange_limite">Stopped at the limit of %1$s files: %2$s received, %3$s new.</string>
+    <string name="index_emule_echange_arrete">Stopped: %1$s files received, %2$s new.</string>
+    <string name="index_emule_echange_echec">Interrupted (%1$s): %2$s files received, %3$s new.</string>
+    <string name="index_emule_echange_muet">the member does not answer</string>
+    <string name="index_emule_echange_illisible">unreadable answer</string>
+    <string name="index_emule_echange_deja">An index is already being received.</string>
 </resources>

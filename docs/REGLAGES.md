@@ -310,6 +310,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `randomPort` | `Boolean` | `false` | personnel | Port au hasard à chaque démarrage | Un nouveau port à chaque lancement. Déconseillé si tu as redirigé un port sur ta box ou ton VPN. |
 | `lanCast` | `Boolean` | `false` | personnel | LanCast (même Wi-Fi) | Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources. Coupé par défaut : cela annonce l'appli sur ton réseau local. |
 | `directoryShareIndex` | `Boolean` | `false` | personnel | Partager mon index avec l'annuaire | Les autres membres de l'annuaire peuvent chercher dans ton index local. Coupé par défaut. |
+| `directoryShareEd2kIndex` | `Boolean` | `false` | personnel | Partager mon index eMule public avec l'annuaire | Les membres qui le demandent reçoivent les fichiers vus par la moisson, jamais ceux de tes recherches. Coupé par défaut. |
 | `proxy` | `String` | `""` | personnel | Proxy SOCKS5 | Les connexions eMule sortantes passent par ce proxy (hôte:port ; vide : aucun). |
 | `proxyUser` | `String` | `""` | personnel | Identifiant du proxy | Si le proxy en demande un. |
 | `proxyPassword` | `String` | `""` | personnel | Mot de passe du proxy | Gardé sur le téléphone seulement. |
