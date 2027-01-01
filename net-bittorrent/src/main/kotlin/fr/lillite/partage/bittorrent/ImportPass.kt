@@ -152,6 +152,8 @@ class ImportPause(
             if (!waited) runCatching { onPaused(why) }
             waited = true
             sleep(pollMs)
+            // the « Arrêter » button and Android's stop are heard during a battery pause too
+            if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
         }
         if (waited) runCatching(onResumed)
     }

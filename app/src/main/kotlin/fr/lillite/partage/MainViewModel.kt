@@ -1922,19 +1922,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val removed = engines.torrent.dhtIndex.removeOriginOrFail(name)
         // RS-101: its harvest starts again from the beginning (else only the new items would come back)
         if (name == fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN) engines.torrent.forgetArchiveHarvest()
+        // RS-102: the same for the user's own instance
+        engines.torrent.forgetInstance(name)
         removed
     }
 
     /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
     fun setListUpdateDays(days: Int) {
         update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
-        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), settings.value.archiveHarvest)
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), ListUpdateJob.harvests(app))
     }
 
     /** RS-101: Internet Archive harvested every day on Wi-Fi and charging, or not. */
     fun setArchiveHarvest(on: Boolean) {
         update { it.copy(archiveHarvest = on) }
-        ListUpdateJob.schedule(app, settings.value.listUpdateDays, on)
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
     }
 
     /** RS-101: a collection harvested, or no longer (only valid identifiers; never fewer than one). */
@@ -1947,6 +1949,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         update { s ->
             val now = if (c in s.archiveCollections) s.archiveCollections - c else s.archiveCollections + c
             s.copy(archiveCollections = now.ifEmpty { s.archiveCollections })
+        }
+    }
+
+    /** RS-102: the user's own instance (bitmagnet, magneticow), and whether a password is kept (never the password itself). */
+    val instance: StateFlow<InstanceStore.Saved?> by lazy { app.instances.saved.also { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.instances.load() } } }
+
+    /** RS-102: sets the instance (its password sealed; null keeps the one kept); an invalid address or a password in clear is told. */
+    fun saveInstance(kind: fr.lillite.partage.core.index.InstanceHarvest.Kind, url: String, user: String, password: String?) {
+        val i = fr.lillite.partage.core.index.InstanceHarvest.Instance(kind, url.trim(), user.trim())
+        if (!i.valid()) {
+            _message.value = appText(R.string.instance_adresse_invalide)
+            return
+        }
+        if (!fr.lillite.partage.core.index.HomeNetwork.passwordSafe(i.base, password.orEmpty())) {
+            _message.value = appText(R.string.instance_mot_de_passe_en_clair)
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val before = app.instances.load()?.instance
+            runCatching { app.instances.save(i, password) }
+                .onSuccess {
+                    // another instance, or another kind: its import starts from the beginning
+                    if (before != null && before.key != i.copy(url = i.base).key) engines.torrent.forgetInstance(before.origin)
+                    val saved = app.instances.saved.value
+                    _message.value = appText(if (saved?.hasPassword == true) R.string.instance_enregistree else R.string.instance_enregistree_sans)
+                    ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+                }
+                .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message ?: appText(R.string.zf_mvm_erreur)) }
+        }
+    }
+
+    /** RS-102: forgets the instance (its torrents stay in the index, under its list; set again, it is read whole). */
+    fun removeInstance() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            app.instances.load()?.instance?.let { engines.torrent.forgetInstance(it.origin) }
+            app.instances.remove()
+            ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+        }
+    }
+
+    fun setInstanceDaily(on: Boolean) {
+        update { it.copy(instanceDaily = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+    }
+
+    private val _instanceRunning = MutableStateFlow(false)
+
+    /** RS-102: an import of the instance runs (its « Arrêter » button). */
+    val instanceRunning: StateFlow<Boolean> = _instanceRunning
+
+    /** RS-102: an import of the instance now (whole the first time, then the new torrents), stopped by its button. */
+    fun importInstanceNow() {
+        val i = app.instances.saved.value?.instance ?: return
+        runIndexImport(
+            running = appText(R.string.instance_import_cours, i.origin),
+            done = { app.resources.getQuantityString(R.plurals.instance_import_fini, it, it) },
+            failed = { if (archiveStop.get()) appText(R.string.instance_import_arrete) else appText(R.string.zf_mvm_import_impossible, it) },
+            inForeground = true,
+        ) { progress ->
+            val s = settings.value
+            archiveStop.set(false)
+            _instanceRunning.value = true
+            try {
+                engines.torrent.harvestInstance(
+                    i, app.instances.password(), onProgress = progress, pause = importPause(null) { archiveStop.get() },
+                    space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+                )
+            } finally {
+                _instanceRunning.value = false
+            }
         }
     }
 

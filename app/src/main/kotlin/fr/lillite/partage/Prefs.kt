@@ -514,6 +514,8 @@ data class UserSettings(
     val archiveHarvest: Boolean = true,
     /** RS-101: the Internet Archive collections harvested. */
     val archiveCollections: List<String> = fr.lillite.partage.core.index.ArchiveHarvest.DEFAULT_COLLECTIONS,
+    /** RS-102: the user's own instance, once set, gives its new torrents every day (Wi-Fi and charging). */
+    val instanceDaily: Boolean = true,
     /** Ask the box to let incoming IPv6 connections through to our ports (UPnP IGD 2, PCP). */
     val ipv6Firewall: Boolean = true,
     /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */

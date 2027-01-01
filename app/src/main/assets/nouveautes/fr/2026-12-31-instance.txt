@@ -1,0 +1,4 @@
+## 2026-12-31
+# Ton instance bitmagnet ou magneticow
+- L'appli importe tous les torrents de ton instance la première fois, puis seulement les nouveaux, chaque jour en Wi-Fi et en charge.
+- Le mot de passe est chiffré sur le téléphone et n'est jamais envoyé en clair hors de chez toi.

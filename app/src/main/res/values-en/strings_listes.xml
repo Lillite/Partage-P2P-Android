@@ -75,4 +75,31 @@
     </plurals>
     <string name="ia_arreter">Stop the harvest</string>
     <string name="ia_moisson_arretee">Harvest stopped: it will go on at its page next time</string>
+    <!-- RS-102 -->
+    <string name="instance_titre">Your bitmagnet or magneticow instance</string>
+    <string name="instance_aide">If you run bitmagnet or magnetico at home, the app imports all its torrents the first time, then only the new ones. At home it reaches it directly; elsewhere, always through your proxy. On Wi-Fi only.</string>
+    <string name="instance_bitmagnet">bitmagnet</string>
+    <string name="instance_magneticow">magneticow</string>
+    <string name="instance_ou_bitmagnet">The address is the one you open in your browser to see bitmagnet, by default port 3333 of the machine (for example http://192.168.1.20:3333). bitmagnet has no password: leave both fields empty, unless you put it behind a proxy that asks for one.</string>
+    <string name="instance_ou_magneticow">The address is the one of magneticow, by default port 8080 of the machine (for example http://192.168.1.20:8080). The user name and password are those of the credentials file given to magneticow when it starts.</string>
+    <string name="instance_guide">Open the official guide</string>
+    <string name="instance_adresse">Address (http:// or https://)</string>
+    <string name="instance_utilisateur">User name (optional)</string>
+    <string name="instance_mot_de_passe">Password (optional)</string>
+    <string name="instance_mot_de_passe_garde">Password (kept, leave empty not to change it)</string>
+    <string name="instance_enregistrer">Save</string>
+    <string name="instance_oublier">Forget the instance</string>
+    <string name="instance_chaque_jour">Add its new torrents every day (Wi-Fi and charging)</string>
+    <string name="instance_importer">Import now</string>
+    <string name="instance_import_cours">Importing %1$s…</string>
+    <string name="instance_adresse_invalide">Invalid address: it must start with http:// or https://, with no user name in it.</string>
+    <string name="instance_enregistree">Instance saved, its password is encrypted on the phone.</string>
+    <string name="instance_mot_de_passe_en_clair">A password is never sent in clear outside your home: use an https:// address, or your machine\'s address on your network.</string>
+    <string name="instance_enregistree_sans">Instance saved, without a password.</string>
+    <string name="instance_arreter">Stop the import</string>
+    <string name="instance_import_arrete">Import of the instance stopped, it will resume at its page.</string>
+    <plurals name="instance_import_fini">
+        <item quantity="one">Import of the instance done: %1$d torrent added.</item>
+        <item quantity="other">Import of the instance done: %1$d torrents added.</item>
+    </plurals>
 </resources>
