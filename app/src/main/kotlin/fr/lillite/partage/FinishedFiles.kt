@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import android.provider.DocumentsContract
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.files.FailedCopies
+import fr.lillite.partage.files.ProvenCopy
 import java.io.File
 
 /** What happens to a finished file, and how a file is handed to another app. */
@@ -60,15 +61,16 @@ object FinishedFiles {
             }
             val folder = DocumentsContract.buildDocumentUriUsingTree(tree, dirId)
             val r = context.contentResolver
+            var proven = false
             copyWhole(
                 file.name,
                 create = { name -> DocumentsContract.createDocument(r, folder, mime(name), name) ?: error("création impossible") },
-                write = { to -> r.openOutputStream(to, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } } },
+                write = { to -> proven = ProvenCopy.copy(r, file, to, always = false) },
                 rename = { from, name -> DocumentsContract.renameDocument(r, from, name) },
                 delete = { DocumentsContract.deleteDocument(r, it) },
                 old = { name -> child(context, tree, dirId, name, folder = false)?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) } },
             )
-            Journal.i(TAG, "Copié dans le dossier choisi : ${Journal.hidden(file.name)}")
+            Journal.i(TAG, (if (proven) "Copié et vérifié dans le dossier choisi" else "Remis à l'appli du dossier choisi, sans contrôle possible") + " : ${Journal.hidden(file.name)}")
             failedCopies(context).done(file.path)
         }.onFailure {
             Journal.w(TAG, "Copie de ${Journal.hidden(file.name)} impossible : ${it.message}")

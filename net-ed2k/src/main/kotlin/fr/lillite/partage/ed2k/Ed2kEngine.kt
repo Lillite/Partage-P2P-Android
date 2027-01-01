@@ -16,6 +16,7 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.Seal
 import fr.lillite.partage.core.files.TMP_PREFIX
 import fr.lillite.partage.core.files.TMP_SUFFIX
 import fr.lillite.partage.core.files.writeAtomically
@@ -2112,18 +2113,20 @@ class Ed2kEngine(
     private fun moveWhole(src: File, dest: File): File {
         if (src.renameTo(dest)) return dest
         return runCatching {
-            dest.writeAtomically { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } }
-            // The original goes only once the copy is really on the other storage.
-            dest.inputStream().use { it.fd.sync() }
-            if (src.isFile && dest.length() != src.length()) {
-                dest.delete()
-                error("copie incomplète")
-            }
+            // The original goes only once the copy is really on the other storage, and read back the same (DG-71).
+            copyProven(src, dest)
             src.delete()
             dest
         }.getOrElse {
             Journal.w(TAG, "Déplacement impossible de ${Journal.hidden(src.name)} vers ${Journal.hidden(dest.parent)}", it)
             src
+        }
+    }
+
+    private fun copyProven(src: File, dest: File) {
+        var written: Seal? = null
+        dest.writeAtomically(verify = { check(written == Seal.of(it) && it.length() == src.length()) { "copie différente de l'original" } }) { out ->
+            written = src.inputStream().use { Seal.copy(it, out) }
         }
     }
 
@@ -2150,7 +2153,7 @@ class Ed2kEngine(
         val (trd, complete) = pm.resumeData(data)
         val target = uniqueFile(pm.name ?: "$id.bin")
         if (data.canonicalPath != target.canonicalPath) {
-            if (!data.renameTo(target)) { data.copyTo(target); data.delete() }
+            if (!data.renameTo(target)) { copyProven(data, target); data.delete() }
         }
         val atp = AddTransferParams(hash, System.currentTimeMillis(), pm.size, target, false)
         atp.resumeData.setData(trd)

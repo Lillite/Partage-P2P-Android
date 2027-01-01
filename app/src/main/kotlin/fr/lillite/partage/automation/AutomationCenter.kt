@@ -252,15 +252,17 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             }
         }
         val cr = context.contentResolver
+        var proven = true
         fun copy(src: File, parent: android.net.Uri) {
             if (src.isDirectory) {
                 val d = android.provider.DocumentsContract.createDocument(cr, parent, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, src.name) ?: error("dossier refusé")
-                src.listFiles()?.forEach { copy(it, d) }
+                (src.listFiles() ?: error("dossier illisible")).forEach { copy(it, d) }
             } else {
+                var good = false
                 fr.lillite.partage.FinishedFiles.copyWhole(
                     src.name,
                     create = { name -> android.provider.DocumentsContract.createDocument(cr, parent, "application/octet-stream", name) ?: error("fichier refusé") },
-                    write = { to -> cr.openOutputStream(to, "w")?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } } ?: error("écriture refusée") },
+                    write = { to -> good = fr.lillite.partage.files.ProvenCopy.copy(cr, src, to, always = !seeding) },
                     rename = { from, name -> android.provider.DocumentsContract.renameDocument(cr, from, name) },
                     delete = { android.provider.DocumentsContract.deleteDocument(cr, it) },
                     old = { name ->
@@ -268,15 +270,17 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                             ?.let { android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, it) }
                     },
                 )
+                proven = proven && good
             }
         }
         engines.ed2k.keepAsMoved(f.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         copy(f, dir)
-        // Deleted only once the whole copy went through, and never what a torrent still shares.
-        if (!seeding) f.deleteTree()
+        // Deleted only once the whole copy is read back the same (DG-71), and never what a torrent still shares.
+        val moved = !seeding && proven
+        if (moved) f.deleteTree()
         prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
         if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
-        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${Journal.hidden(f.name)}")
+        Journal.i("Automatisation", (if (moved) "Déplacé" else if (seeding) "Copié" else "Copié sans contrôle possible, original gardé,") + " et partagé : ${Journal.hidden(f.name)}")
     }
 
     private fun notify(title: String, text: String) = runCatching {

@@ -13,6 +13,7 @@ import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.TorrentFiles
 import fr.lillite.partage.core.files.deleteTree
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.search.SearchDownloads
 import kotlinx.coroutines.CancellationException
@@ -250,8 +251,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _message.value = runCatching {
                 withContext(Dispatchers.IO) {
-                    val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-                        ?: app.contentResolver.openOutputStream(uri, "w") ?: error(appText(R.string.rq_torrentfilesmodel_emplacement_refuse))
+                    val out = app.contentResolver.openToReplace(uri) ?: error(appText(R.string.rq_torrentfilesmodel_emplacement_refuse))
                     out.use { it.write(ready.bytes) }
                 }
             }.fold(
@@ -280,7 +280,7 @@ class TorrentFilesModel(application: Application) : AndroidViewModel(application
                         val bytes = engines.torrent.exportTorrent(id) ?: error(appText(R.string.rq_torrentfilesmodel_encore_liste_fichiers))
                         val name = TorrentFiles.inspect(bytes).fileName
                         val doc = DocumentsContract.createDocument(app.contentResolver, parent, MIME, name) ?: error(appText(R.string.rq_torrentfilesmodel_dossier_refuse))
-                        app.contentResolver.openOutputStream(doc, "w")!!.use { it.write(bytes) }
+                        app.contentResolver.openToReplace(doc)!!.use { it.write(bytes) }
                     }.onSuccess { ok++ }.onFailure { failed += id.take(8) + " (" + Journal.redact(it.message ?: appText(R.string.rq_torrentfilesmodel_erreur)) + ")" }
                 }
                 ok to failed

@@ -1,0 +1,4 @@
+## 2027-01-01
+# Copies vérifiées avant d'être annoncées
+- Une copie vers un autre dossier ou une autre carte est contrôlée avant de recevoir son nom ; si la place manque, elle est refusée avec un message clair
+- L'original n'est effacé qu'une fois sa copie relue et identique

@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportIdentity(uri: android.net.Uri) {
         background {
-            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
+            runCatching { app.contentResolver.openToReplace(uri)!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
                 .onSuccess { _message.value = appText(R.string.zf_mvm_identite_emule_exportee) }
                 .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
@@ -524,7 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportEmuleSettings(uri: android.net.Uri) {
         background {
-            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
+            runCatching { app.contentResolver.openToReplace(uri)!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
                 .onSuccess { _message.value = appText(R.string.zf_mvm_reglages_emule_exportes) }
                 .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
@@ -538,7 +538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         background {
             runCatching {
                 val files = engines.ed2k.backupFiles()
-                app.contentResolver.openOutputStream(uri, "wt")!!.use { os ->
+                app.contentResolver.openToReplace(uri)!!.use { os ->
                     java.util.zip.ZipOutputStream(os).use { z ->
                         z.putNextEntry(java.util.zip.ZipEntry("reglages-emule.json")); z.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()); z.closeEntry()
                         files.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry("emule/$n")); z.write(b); z.closeEntry() }
@@ -1786,7 +1786,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             tmp.delete()
             val n = engines.torrent.dhtIndex.exportTo(tmp)
-            app.contentResolver.openOutputStream(uri, "wt")!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            app.contentResolver.openToReplace(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
             n
         } finally { tmp.delete() }
     }
@@ -2482,7 +2482,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     fr.lillite.partage.ed2k.CollectionFile(it.name, it.size, it.md4Hex.lowercase(), it.aichBase32)
                 }
                 require(files.isNotEmpty()) { appText(R.string.zf_mvm_aucun_fichier) }
-                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
+                app.contentResolver.openToReplace(uri)!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
                 appText(R.string.zf_mvm_collection_fichier_enregistree, files.size)
             }.getOrElse { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
