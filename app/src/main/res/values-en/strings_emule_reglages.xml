@@ -72,6 +72,8 @@
     <string name="emr_annuaires_serveurs_server">Server directories (server.met)</string>
     <string name="emr_aucun">None</string>
     <string name="emr_ajouter_serveurs_annonces">Add the announced servers</string>
+    <string name="emr_ajouter_serveurs_clients">Add other clients\' servers</string>
+    <string name="emr_serveurs_clients_aide">The server of each client that asks you for a file, checked before use</string>
     <string name="emr_serveurs_connectes_donnent">The connected servers give the list of their neighbours</string>
     <string name="emr_retirer_serveur_mort">Remove a dead server after</string>
     <string name="emr_echecs_suite_jamais">Failures in a row (0 = never); static servers and those you added are never removed</string>

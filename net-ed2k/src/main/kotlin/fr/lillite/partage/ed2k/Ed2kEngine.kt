@@ -428,7 +428,11 @@ class Ed2kEngine(
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
-    private val uploads = Ed2kUploads(shared, credits)
+    private val uploads = Ed2kUploads(shared, credits).also { u ->
+        // AE-9: servers named by clients join the list, in quarantine (eMule's "from clients")
+        val fromClients = ClientServers(serverList)
+        u.serverSeen = { fromClients.seen(it) }
+    }
     private val queueFile = File(dataDir, "file-attente.tsv")
     /** ipfilter.dat, loaded at start, updated from the configured address. */
     val ipFilter = IpFilter(dataDir)

@@ -194,6 +194,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** The eMule server list, kept in server.met; the app's own list fills it on first start. */
     val ed2kServers = fr.lillite.partage.ed2k.ServerList(File(context.filesDir, "ed2k/server.met"), ::bundledServers)
         .also { l -> scope.launch(Dispatchers.IO) { l.ensureLoaded() } }
+        // AE-9: no server left to dial, the directories are read again at once (if updates are on)
+        .also { l -> l.rereadDirectories = { if (prefs.settings.value.emule.updateListOnStart) updateServerList(force = true) } }
 
     val btDownloadDir: File get() = torrent.downloadDir
 
@@ -4040,7 +4042,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     private fun applyServerRules() {
         val e = prefs.settings.value.emule
         ed2kServers.rules = fr.lillite.partage.ed2k.ServerListRules(
-            maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers,
+            maxFails = e.maxServerFails, addFromServers = e.addAnnouncedServers, addFromClients = e.addClientServers,
             protectSharesOnRisky = e.protectSharesOnRisky, statusOfRisky = e.statusOfRiskyServers,
         )
         val patterns = e.blockedServers.map { it.trim() }.filter { it.isNotEmpty() }.map { p ->
