@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -32,7 +33,7 @@ class ServeurIdBasseTest {
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
         closers.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun engine(name: String, host: String, server: FakeEd2kServer, downloads: File): Ed2kEngine {

@@ -1,0 +1,13 @@
+## 2026-12-31
+# Coupure, sauvegarde et page de secours
+- La coupure générale arrête aussi tout de suite les liens directs d'eMule entre clients
+- Une restauration interrompue par un stockage plein reprend au démarrage suivant, prévient, et dit ce qui n'a pas pu être remis
+- Un certificat HTTPS importé pour l'interface web suit la sauvegarde sur un autre téléphone
+- La page de secours a un bouton vers toutes les versions de l'appli
+- Le fichier de diagnostic nettoyé et les rapports de plantage partagés passent par un nettoyage plus complet
+- Passage vers un autre téléphone : le code reste affiché quand l'écran tourne, et un échec est dit sur les deux appareils
+- Créer un torrent d'un dossier de dizaines de milliers de fichiers ne ferme plus l'appli
+- eMule vérifie mieux l'identité des contacts avant les échanges qui leur sont réservés
+- La dernière sauvegarde planifiée complète est toujours gardée, même si les suivantes sont incomplètes
+- eMule : ouvrir le lien d'un téléchargement en cours pendant un démarrage ne le fait plus repartir de zéro
+- eMule : une pièce jointe reçue par message reste entre vous et la personne qui l'a envoyée

@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,7 +51,7 @@ class PerformanceTest {
             mbits to checkMBps
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -88,7 +89,9 @@ class PerformanceTest {
             waitFor(600) { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             total * 8 / 1e6 / ((System.nanoTime() - t) / 1e9)
         } finally {
-            seeder.close(); leecher.close(); root.deleteRecursively()
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 
@@ -131,7 +134,7 @@ class PerformanceTest {
             println("Performance (vérification) : 1 fil ${"%.0f".format(one)} Mo/s, automatique ($cores cœurs) ${"%.0f".format(auto)} Mo/s")
             assertTrue("automatique = ${BtSettings().effectiveHashingThreads} fils", BtSettings().effectiveHashingThreads == cores.coerceIn(1, 8))
             if (cores >= 2) assertTrue("vérification automatique ${auto} Mo/s, pas plus rapide qu'un fil (${one})", auto >= one * 1.3)
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     /**

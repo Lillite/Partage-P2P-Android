@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -90,7 +91,7 @@ class OrganizeEngineTest {
             assertEquals(emptyList<BtLeftFile>(), seeder.history[id]!!.left)
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -120,7 +121,7 @@ class OrganizeEngineTest {
             waitFor(30) { engine.detail(other)?.webSeeds?.contains("https://miroir.example/x") == true }
         } finally {
             engine.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -149,7 +150,7 @@ class OrganizeEngineTest {
             assertFalse(left.toString(), mine.absolutePath in left)
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -182,7 +183,7 @@ class OrganizeEngineTest {
             assertTrue(engine.pathsInUse().toString(), after in engine.pathsInUse().orEmpty())
         } finally {
             engine.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

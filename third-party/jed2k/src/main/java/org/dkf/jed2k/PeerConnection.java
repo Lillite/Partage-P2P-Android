@@ -1183,6 +1183,7 @@ public class PeerConnection extends Connection {
         log.debug("{} << file status answer", endpoint);
         if (availabilityCounted && transfer != null && transfer.hasPicker()) transfer.getPicker().removeAvailability(remotePieces);
         remotePieces = value.bitfield;
+        if (transfer != null) remotePieces.onlyFirst(transfer.numPieces());
         availabilityCounted = false;
         Peer peer = getPeer();
         if (peer != null) {

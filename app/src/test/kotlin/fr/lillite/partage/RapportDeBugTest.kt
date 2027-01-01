@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import android.app.ApplicationExitInfo
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,7 +64,7 @@ class RapportDeBugTest {
             assertEquals("deux", deux.readText())
             assertTrue(deux.name.endsWith(".txt"))
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -20,7 +21,7 @@ class RetraitArreteTest {
     private val data = File(root, "data")
     private val dl = File(root, "dl").apply { mkdirs() }
 
-    @After fun clean() { root.deleteRecursively() }
+    @After fun clean() { root.deleteTree() }
 
     private fun opts() = BtSettings(
         listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,

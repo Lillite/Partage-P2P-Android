@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -219,7 +220,7 @@ class IpFilterMemoireTest {
                     assertTrue(g.loadedFromCache)
                     assertEquals(fs.size, g.size)
                 } finally {
-                    dir.deleteRecursively()
+                    dir.deleteTree()
                 }
             }
         }
@@ -260,7 +261,7 @@ class IpFilterMemoireTest {
             assertEquals("Premier", f.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
             pool.shutdown()
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
@@ -295,7 +296,7 @@ class IpFilterMemoireTest {
             assertEquals("https://liste.example/b", f.info().source)
             pool.shutdown()
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
@@ -311,7 +312,7 @@ class IpFilterMemoireTest {
             assertTrue(!java.io.File(dir, "ipfilter.download.tmp").exists())
             assertEquals("Premier", g.match(java.net.InetAddress.getByName("1.2.3.4"), count = false))
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 
@@ -327,7 +328,7 @@ class IpFilterMemoireTest {
             assertTrue(!java.io.File(dir, "ipfilter.dat.tmp").exists())
             assertEquals("1.2.3.0 - 1.2.3.255 , 0 , Premier\n", java.io.File(dir, "ipfilter.dat").readText())
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

@@ -1,6 +1,7 @@
 package fr.lillite.partage
 
 import fr.lillite.partage.bittorrent.MetaStore
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +52,6 @@ class MiseAJourReglagesTest {
         assertEquals("Films", m.category)
         assertEquals(setOf("hd", "vf"), m.tags)
         assertEquals(listOf(1000L, 2000L), listOf(m.addedAt, m.completedAt))
-        f.parentFile.deleteRecursively()
+        f.parentFile.deleteTree()
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -114,7 +113,7 @@ fun RemoteClientsScreen(model: RemoteModel, openSeedbox: () -> Unit) {
                 if (shown.isEmpty() && v.status != null) Text(stringResource(R.string.distants_aucun_torrent), Modifier.padding(vertical = 8.dp))
             }
         }
-        items(shown, key = { it.hash }) { t ->
+        itemsByKey(shown, key = { it.hash }) { t ->
             TorrentRow(model, t)
             HorizontalDivider()
         }

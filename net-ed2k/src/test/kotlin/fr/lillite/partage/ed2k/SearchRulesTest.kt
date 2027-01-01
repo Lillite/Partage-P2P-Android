@@ -8,6 +8,7 @@ import fr.lillite.partage.core.HitMark
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -76,6 +77,6 @@ class SearchRulesTest {
         assertEquals(123456L, again.list().first { it.md4.startsWith("fedc") }.size)
         again.remove("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         assertFalse(FakeList(f).contains("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

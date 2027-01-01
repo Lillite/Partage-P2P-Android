@@ -246,7 +246,7 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
                 title = appText(R.string.bt_torrentdetailscreen_deplacer_fichiers_vers),
                 start = t?.savePath,
                 close = { dialog = null },
-                pick = { f -> val p = f.absolutePath; vm.background { vm.bt.move(id, p) }; dialog = null },
+                pick = { f -> val p = f.absolutePath; vm.background { if (!vm.bt.move(id, p)) vm.copyMessage(appText(R.string.deplacement_refuse_journal)) }; dialog = null },
             )
         }
     }
@@ -370,7 +370,13 @@ private fun FilesTab(vm: MainViewModel, id: String, d: BtDetail) {
             onDismissRequest = { renaming = null },
             title = { Text(appText(R.string.bt_torrentdetailscreen_renommer_fichier)) },
             text = { OutlinedTextField(name, { name = it }, label = { Text(appText(R.string.bt_torrentdetailscreen_chemin_torrent)) }) },
-            confirmButton = { TextButton({ val n = name.trim(); vm.background { vm.bt.renameFile(id, idx, n) }; renaming = null }, enabled = name.isNotBlank() && !name.contains("..")) { Text(appText(R.string.bt_torrentdetailscreen_renommer2)) } },
+            confirmButton = {
+                TextButton({
+                    val n = name.trim()
+                    vm.background { if (!vm.bt.renameFile(id, idx, n)) vm.copyMessage(appText(R.string.renommage_refuse_journal)) }
+                    renaming = null
+                }, enabled = name.isNotBlank() && !name.contains("..")) { Text(appText(R.string.bt_torrentdetailscreen_renommer2)) }
+            },
             dismissButton = { TextButton({ renaming = null }) { Text(appText(R.string.bt_addtorrentscreen_annuler)) } },
         )
     }
@@ -393,7 +399,7 @@ private fun PeersTab(vm: MainViewModel, id: String, d: BtDetail, view: PeerViewS
             PeerTools(view)
         }
         if (d.peers.isEmpty()) item { Text(appText(R.string.bt_torrentdetailscreen_aucun_pair_connecte), Modifier.padding(16.dp)) }
-        items(sortedPeers(vm, d.peers, view), key = { it.address }) { p ->
+        itemsByKey(sortedPeers(vm, d.peers, view), key = { it.address }) { p ->
             Column(Modifier.fillMaxWidth().clickable { view.card = p.address }.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(vm.flag(peerHost(p.address)) + p.address, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

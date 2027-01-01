@@ -123,7 +123,7 @@ internal class Ed2kServers(
     }
 
     private var session: Session? = null
-    private var udp: ServerUdp? = null
+    @Volatile private var udp: ServerUdp? = null
     private val slots = ConcurrentHashMap<String, ServerSlot>()
     /** Servers the user picked: tried first, in this order. */
     @Volatile private var preferred: ServerEntry? = null
@@ -256,6 +256,9 @@ internal class Ed2kServers(
             .getOrNull()
         connectNext()
     }
+
+    /** VP-4: the UDP channel closed at once, a search under way included; never waits for the lock. */
+    fun cutUdp() { udp?.close() }
 
     @Synchronized
     fun stop() {

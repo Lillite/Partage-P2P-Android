@@ -48,7 +48,7 @@ mettre_a_jour() {
     local source=${1:?dossier de la vitrine}
     python3 -I "$ici/vitrine.py" verifier --dossier "$source" > "$resume"
     if [ "${TABLEAUX_LECTURE_SEULE:-0}" != 1 ]; then
-      rm -rf "$dossier/vitrine"
+      rm -rf "${dossier:?}/vitrine"
       cp -R "$source" "$dossier/vitrine"
     fi
     return

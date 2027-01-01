@@ -42,9 +42,11 @@ internal data class Envoi(
     val rate: Int = 0,
     /** Blocks sent compressed (OP_COMPRESSEDPART), as eMule does for most files that are not already. */
     val packed: Boolean = false,
+    /** The parts it has, told as eMule does (first part: lowest bit); null: the whole file. */
+    val has: Set<Int>? = null,
 )
 
-/** A complete eMule source on [host] that gives a slot at once and sends the blocks asked, as [how] says. */
+/** An eMule source on [host] that gives a slot at once and sends the blocks asked, as [how] says. */
 internal class FausseSource(val host: String, private val f: ContenuFactice, private val id: Int, private val how: Envoi = Envoi(), at: Int = 0) : AutoCloseable {
     private val server = listening(at)
     val port: Int = server.localPort
@@ -131,13 +133,22 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
             when ((proto shl 8) or (body[0].toInt() and 0xFF)) {
                 0xE301 -> send(s, helloAnswer())
                 0xE358 -> send(s, byteArrayOf(0x59) + f.hash + byteArrayOf(9, 0) + "debit.bin".toByteArray())
-                0xE34F -> send(s, byteArrayOf(0x50) + f.hash + byteArrayOf(0, 0))
+                0xE34F -> send(s, byteArrayOf(0x50) + f.hash + status())
                 0xE351 -> send(s, byteArrayOf(0x52) + f.hash + byteArrayOf(f.parts.size.toByte(), 0) + f.parts.reduce { a, b -> a + b })
                 0xE354 -> send(s, byteArrayOf(0x55))
                 0xE347 -> ranges(body, 4).forEach { ask(l, it) }
                 0xC5A3 -> ranges(body, 8).forEach { ask(l, it) }
             }
         }
+    }
+
+    /** As eMule's WritePartStatus: the count of parts, then a bit for each; a count of 0: complete. */
+    private fun status(): ByteArray {
+        val has = how.has ?: return byteArrayOf(0, 0)
+        val count = f.data.size / Ed2kHasher.PART_SIZE.toInt() + 1
+        val bits = ByteArray((count + 7) / 8)
+        has.forEach { bits[it / 8] = (bits[it / 8].toInt() or (1 shl (it % 8))).toByte() }
+        return byteArrayOf(count.toByte(), 0) + bits
     }
 
     private fun ranges(body: ByteArray, width: Int): List<Due> {

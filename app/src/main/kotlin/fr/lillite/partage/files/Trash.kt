@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.files.decodeKeepingTheRest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,7 +66,7 @@ class Trash(
     /** Erased for good, with the hidden folder that held it once it is empty. */
     private fun wipe(item: Item) {
         val f = place(item)
-        f.deleteRecursively()
+        f.deleteTree()
         if (item.at.isNotEmpty()) f.parentFile?.delete()
     }
 
@@ -101,11 +102,11 @@ class Trash(
         if (!moved) {
             save(before)
             target.parentFile?.delete()
-            Journal.w(TAG, "Déplacement dans la corbeille impossible : ${f.name}")
+            Journal.w(TAG, "Déplacement dans la corbeille impossible : ${Journal.hidden(f.name)}")
             return null
         }
         if (item.folder) save(follow(before, f.absoluteFile, target) + item)
-        Journal.i(TAG, "Mis à la corbeille : ${f.name}")
+        Journal.i(TAG, "Mis à la corbeille : ${Journal.hidden(f.name)}")
         return item
     }
 
@@ -122,7 +123,7 @@ class Trash(
         if (!move(src, to)) return null
         if (item.at.isNotEmpty()) src.parentFile?.delete()
         save(follow(_items.value.filter { it.id != item.id }, src, to))
-        Journal.i(TAG, "Restauré : ${to.name}")
+        Journal.i(TAG, "Restauré : ${Journal.hidden(to.name)}")
         return to
     }
 

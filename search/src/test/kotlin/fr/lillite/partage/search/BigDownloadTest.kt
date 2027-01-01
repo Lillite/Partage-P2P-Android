@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -28,7 +29,7 @@ class BigDownloadTest {
                 check(server.url("/gros").toString(), File(dir, "base.gz"))
             }
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

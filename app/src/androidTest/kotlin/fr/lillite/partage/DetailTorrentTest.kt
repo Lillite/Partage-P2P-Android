@@ -36,6 +36,7 @@ import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.TorrentFileEntry
 import fr.lillite.partage.bittorrent.TorrentPreview
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.ListDetailLayout
 import fr.lillite.partage.ui.TorrentDetailPane
@@ -83,7 +84,8 @@ class DetailTorrentTest {
 
     /** A small torrent with folders, created from files on the device and seeded at once. */
     private fun torrentLocal(): String {
-        val racine = File(compose.activity.cacheDir, "lot1b/Série de test").apply { deleteRecursively(); mkdirs() }
+        val racine = File(compose.activity.cacheDir, "lot1b/Série de test").apply { deleteTree()
+            mkdirs() }
         listOf("Saison 1/Épisode 01.mkv", "Saison 1/Épisode 02.mkv", "Saison 2/Épisode 01.mkv", "Sous-titres/fr.srt", "Lisez-moi.txt")
             .forEach { p -> File(racine, p).apply { parentFile?.mkdirs(); writeBytes(ByteArray(300_000) { (it * 31 + p.length).toByte() }) } }
         val octets = runBlocking {

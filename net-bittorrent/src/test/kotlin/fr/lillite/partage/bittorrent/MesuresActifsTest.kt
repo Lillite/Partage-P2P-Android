@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -51,7 +52,7 @@ class MesuresActifsTest {
             }
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val table = table(steps)
         println(table)

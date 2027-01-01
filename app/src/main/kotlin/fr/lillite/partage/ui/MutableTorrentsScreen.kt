@@ -135,7 +135,7 @@ internal fun MutableTorrentsScreen(vm: MainViewModel) {
         item { FollowField(busy) { text -> run { follow(vm, text, context) } } }
         item { SectionHeader(stringResource(R.string.lf_mutable_suivis)) }
         if (subs.isEmpty()) item { Hint(stringResource(R.string.lf_mutable_aucun_suivi)) }
-        items(subs, key = { "s" + it.key }) { s ->
+        itemsByKey(subs, key = { "s" + it.key }) { s ->
             SubscriptionCard(
                 s, torrents, busy, onPolicy = { p -> write { bt.mutables.setPolicy(s.key, p) } },
                 onCheck = {

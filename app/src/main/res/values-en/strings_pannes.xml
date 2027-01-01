@@ -2,6 +2,8 @@
 <resources>
     <string name="panne_pas_de_place">Not enough room</string>
     <string name="panne_pas_de_place_texte">“%1$s” is %2$s and %3$s is left. The download starts, then waits for room.</string>
+    <string name="sauvegarde_mdp_perdu">The password typed was lost while the file was being chosen. Type it again, then start over.</string>
+    <string name="passage_preparation">Preparing the backup…</string>
     <string name="panne_passage_expire">Code closed: 15 minutes without a sign of the other device. Show a new code to start again.</string>
     <string name="panne_passage_place">Not enough room on this phone: %1$s to receive and %2$s missing. Free some room, then read the code again.</string>
     <string name="panne_sauvegarde_canal">Backup</string>
@@ -13,6 +15,7 @@
     <string name="panne_restauration_rien">Nothing was changed on this phone. %1$s</string>
     <string name="panne_restauration_partielle">Incomplete restore</string>
     <string name="panne_restauration_partielle_texte">Items not put back (%1$d): %2$s. Everything else is in place.</string>
+    <string name="panne_restauration_attend">The restore will finish the next time the app starts. If the storage is full, free some space, then use “Restart” in Full backup. What you change before then may be replaced by the backup.</string>
     <string name="panne_restauration_vu">Got it</string>
     <string name="panne_webui_coffre">its passwords and keys, kept encrypted, do not open for now. The app tries again by itself. If it lasts, choose a new password below</string>
     <string name="panne_abimes">Damaged files</string>
@@ -26,4 +29,8 @@
     <string name="panne_dossier_aide">New downloads go to the app\'s own folder meanwhile. Check the memory card and the permission to access files, or choose another folder.</string>
     <string name="panne_dossier_canal">Download folders</string>
     <string name="panne_flux_vider">The Feed is damaged: it will be cleared the next time the app starts.</string>
+    <string name="deplacement_refuse">Torrent not moved</string>
+    <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
+    <string name="deplacement_refuse_journal">Move refused, at least in part. Nothing was replaced. The reason is in the torrent\'s log.</string>
+    <string name="renommage_refuse_journal">File not renamed. Nothing was replaced. The reason is in the torrent\'s log.</string>
 </resources>

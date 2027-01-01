@@ -1,3 +1,6 @@
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -119,7 +122,7 @@ android {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         animationsDisabled = true
     }
-    // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI (lint.yml), sans bloquer la compilation.
+    // Android Lint : rapport SARIF envoyé à l'onglet Security par la CI, où une erreur arrête lint.yml, pas la compilation.
     lint {
         sarifReport = true
         abortOnError = false
@@ -231,10 +234,12 @@ abstract class DocsOrigines : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
+    // Erased without following any symbolic link (rule checked by verifier-suppressions.py).
+    @OptIn(ExperimentalPathApi::class)
     @TaskAction
     fun run() {
         val dir = outputDir.get().asFile.resolve("documentation")
-        dir.deleteRecursively()
+        dir.toPath().deleteRecursively()
         dir.mkdirs()
         sources.files.forEach { f -> f.copyTo(dir.resolve(f.name), overwrite = true) }
         families.files.forEach { f -> f.copyTo(dir.resolve("origines/${f.name}"), overwrite = true) }

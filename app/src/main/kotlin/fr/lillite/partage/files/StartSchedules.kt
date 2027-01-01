@@ -44,7 +44,7 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     @Synchronized fun set(s: Schedule) {
         engines().firstOrNull { it.network == s.network }?.pause(s.id)
         save(_list.value.filter { !(it.network == s.network && it.id == s.id) } + s)
-        Journal.i(TAG, "${s.name} démarrera " + describe(s))
+        Journal.i(TAG, "${Journal.hidden(s.name)} démarrera " + describe(s))
     }
 
     @Synchronized fun cancel(network: NetworkId, id: String) = save(_list.value.filter { !(it.network == network && it.id == id) })
@@ -56,7 +56,7 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
         if (due.isEmpty()) return
         due.forEach { s ->
             runCatching { engines().firstOrNull { it.network == s.network }?.resume(s.id) }
-            Journal.i(TAG, "Démarrage programmé : ${s.name}")
+            Journal.i(TAG, "Démarrage programmé : ${Journal.hidden(s.name)}")
         }
         save(_list.value - due.toSet())
     }

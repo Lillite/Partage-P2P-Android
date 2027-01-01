@@ -180,6 +180,8 @@ class HealthCenterTest {
         val off = line(on.copy(backupOn = false), "backup")
         assertEquals(Light.ORANGE, off.light)
         assertTrue(off.why, "a.json" in off.why)
+        val waiting = line(good.copy(backup = fr.lillite.partage.core.backup.BackupState(waiting = true)), "backup")
+        assertEquals("la restauration pas finie se voit sans notification", Light.ORANGE, waiting.light)
         val fine = good.copy(backup = fr.lillite.partage.core.backup.BackupState())
         assertTrue(HealthCenter.lines(fine).none { it.id == "backup" })
         assertEquals(Light.GREEN, line(fine.copy(backupOn = true), "backup").light)

@@ -7,6 +7,7 @@ import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.DamagedFiles
 import fr.lillite.partage.core.files.decodeKeepingTheRest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.diag.SourcesDuDepot
 import fr.lillite.partage.files.FailedCopies
@@ -36,7 +37,7 @@ class PannesAppliTest {
         encodeDefaults = true
     }
 
-    @After fun tearDown() { dir.deleteRecursively() }
+    @After fun tearDown() { dir.deleteTree() }
 
     @Test fun oneUnreadableSettingDoesNotResetTheOthers() {
         val mine = UserSettings(wifiOnly = true, lowBatteryPercent = 37, emule = EmuleSettings(altPercent = 42))
@@ -194,7 +195,7 @@ class PannesAppliTest {
         }
         fr.lillite.partage.update.deleteOldPackages(cache)
         assertEquals(listOf(false, false, true), listOf(apk, extension, other).map { it.exists() })
-        cache.deleteRecursively()
+        cache.deleteTree()
     }
 
     /** PN-8 : les positions du lecteur illisibles sont gardées à côté, pas écrasées par une liste vide. */
@@ -248,7 +249,7 @@ class PannesAppliTest {
         assertEquals(card, choice.pick("eMule", card, own))
         assertTrue(choice.problems.value.isEmpty())
         // la carte est retirée : dit si cela dure, une seule fois, même après un redémarrage
-        card.deleteRecursively()
+        card.deleteTree()
         card.writeText("pas un dossier")
         assertEquals(own, choice.pick("eMule", card, own))
         assertTrue("la carte est peut-être en cours de lecture", told.isEmpty())
@@ -271,7 +272,7 @@ class PannesAppliTest {
         val f = File(card, "a.mkv").apply { writeText("a") }
         val store = File(dir, "copies.json")
         FailedCopies(store).failed(FailedCopies.One(f.path))
-        card.deleteRecursively()
+        card.deleteTree()
         val copies = FailedCopies(store)
         assertEquals(setOf(f.path), copies.list.value.keys)
         assertTrue(copies.begin(f.path))
@@ -282,7 +283,7 @@ class PannesAppliTest {
 
     /** PN-6, PN-8 : ce qui a été mis de côté ne part pas dans une sauvegarde. */
     @Test fun whatWasPutAsideIsNotSaved() {
-        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "stats.json.illisible-12")) {
+        for (n in listOf("flux.db.abimee", "flux.db.abimee-2-wal", "dht-index.db.a-reparer", "flux.db.a-vider", "stats.json.illisible-12")) {
             assertTrue(n, Backups.DAMAGED.containsMatchIn(n))
         }
         assertFalse(Backups.DAMAGED.containsMatchIn("stats.json"))
