@@ -22,10 +22,10 @@ repository, and every published APK can be rebuilt bit for bit.
 **Documentation**: [index](docs/README.en.md) ·
 **Questions**: [Discussions](https://github.com/Lillite/Partage-P2P-Android/discussions)
 
-> **Project under active development (1.0.0-alpha pre-releases).** Features arrive in batches,
-> each one tested in CI (JVM tests, Android 9 and 17 emulators, real interoperability with other
-> clients). The stable 1.0.0 version will be published once every work stream is finished. The
-> version from before the rewrite stays in the history of the `main` branch.
+> **Which version to choose?** The stable version is the one GitHub marks "Latest", from 1.0.0 on.
+> Pre-releases get new features earlier, in batches, each one tested in CI (JVM tests, Android 9 and
+> 17 emulators, real interoperability with other clients). The version from before the rewrite stays
+> in the history of the `main` branch.
 
 The app itself is in French and English; the original texts of the app and of these documents
 are French, and the names of screens are quoted in French with their English meaning.
@@ -55,7 +55,6 @@ the same list, readable offline.
   download.
 - **Desktop version** (Windows, macOS, Linux): the engines do not depend on Android for that
   reason.
-- **Stable 1.0.0 version**, after a final pass over all the code and all the components.
 
 Planned or ongoing features have the "À faire" (to do) or "En cours" (in progress) status in
 [docs/ORIGINES.md](docs/ORIGINES.md); the site's [roadmap](https://lillite.github.io/Partage-P2P-Android/en/feuille-de-route.html)

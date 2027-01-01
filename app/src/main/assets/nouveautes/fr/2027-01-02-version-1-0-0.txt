@@ -1,0 +1,4 @@
+## 2027-01-02
+# Version 1.0.0, première version stable
+- Partage P2P passe en version stable : vos transferts, vos réglages et votre identité eMule sont gardés
+- Votre choix de recevoir ou non les versions de test ne change pas (Réglages › Mises à jour)

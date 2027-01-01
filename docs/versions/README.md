@@ -8,6 +8,7 @@ Les versions suivantes sont décrites automatiquement depuis `app/src/main/asset
 
 | Date | Version | Thème / Theme |
 | --- | --- | --- |
+| 2027-01-02 | [1.0.0](v1.0.0.md) | première version stable |
 | 2026-12-09 | [1.0.0-alpha1 build 452](v1.0.0-alpha1-build.00452.md) | fichiers .torrent et envoi vers une seedbox |
 | 2026-12-09 | [1.0.0-alpha1 build 434](v1.0.0-alpha1-build.00434.md) | mise à jour en un geste et historique des nouveautés |
 | 2026-12-09 | [1.0.0-alpha1 build 399](v1.0.0-alpha1-build.00399.md) | fichiers terminés et extension RAR |
