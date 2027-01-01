@@ -469,7 +469,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `inactivityTimeout` | `Int` | `600` | Délai sans intérêt mutuel | Temps sans rien à échanger avant de libérer la place d'un pair. |
 | `closeRedundantConnections` | `Boolean` | `true` | Fermer les connexions inutiles | Deux sources complètes n'ont rien à s'échanger : la place est rendue à un pair utile. |
 | `smoothConnects` | `Boolean` | `true` | Connexions étalées | Les nouvelles connexions sont réparties dans le temps plutôt qu'en rafale, ce qui ménage la box. |
-| `utpConnectTimeoutMs` | `Int` | `UTP_CONNECT_MS` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide. |
+| `utpConnectTimeoutMs` | `Int` | `UTP_CONNECT_MS` | µTP : délai de réponse du premier paquet | Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide. À la valeur d'origine, l'appli le raccourcit d'elle-même sur une connexion rapide (600 ms au moins). |
 | `utpSynResends` | `Int` | `2` | µTP : renvois du premier paquet | Nombre de nouveaux envois de la première demande µTP avant d'abandonner. |
 | `pausedPeerlistSize` | `Int` | `0` | Pairs gardés pour un torrent en pause | Taille de la liste de pairs d'un torrent en pause, prête à la reprise. 0 = un quart de la liste d'un torrent actif. |
 | `maxRetryPortBind` | `Int` | `10` | Ports essayés si le port est pris | Si une autre appli écoute déjà sur le port choisi, autant de ports suivants sont essayés. |

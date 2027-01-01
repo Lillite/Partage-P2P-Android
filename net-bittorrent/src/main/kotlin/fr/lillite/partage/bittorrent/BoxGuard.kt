@@ -35,8 +35,19 @@ class BoxGuard(memory: Memory = Memory()) {
     @Serializable
     data class Memory(val proven: Int = 0, val ceiling: Int = 0, val at: Long = 0, val top: Int = MAX_CAP)
 
-    /** What the settings ask for. [hurry]: peers are wanted now for a download and the line has room for more; [dht]: its nodes can be asked. */
-    data class Wanted(val perSecond: Int, val burst: Int, val boost: Int, val hurry: Boolean, val protect: Boolean = true, val dht: Boolean = true)
+    /**
+     * What the settings ask for. [hurry]: peers are wanted now for a download and the line has room for
+     * more; [dht]: its nodes can be asked; [utpWaitMs]: how long a peer has to answer over µTP.
+     */
+    data class Wanted(
+        val perSecond: Int,
+        val burst: Int,
+        val boost: Int,
+        val hurry: Boolean,
+        val protect: Boolean = true,
+        val dht: Boolean = true,
+        val utpWaitMs: Int = BtSettings.UTP_CONNECT_MS,
+    )
 
     /** What the engine may do until the next step. */
     data class Pace(val perSecond: Int, val boost: Int)
@@ -75,17 +86,24 @@ class BoxGuard(memory: Memory = Memory()) {
     /** Entries our calls take in the box's table now, estimated. */
     val load: Int get() = table.load
 
-    /** Pings to send to new nodes before the next step (every two seconds): each costs the box an entry. */
-    val pingsWanted: Int get() = when {
-        doubtSince != 0L -> 12
-        saturated -> 5
-        !canary -> if (nodes.resting) 0 else 8
-        calling || raiseDue -> 8
-        else -> 0
+    /** Pings to send to new nodes for the next [seconds], until the next step: each costs the box an entry. */
+    fun pings(seconds: Int): Int {
+        val perTwoSeconds = when {
+            doubtSince != 0L -> 12
+            saturated -> 5
+            !canary -> if (nodes.resting) 0 else 8
+            climbing -> QUICK_PINGS * 2
+            calling || raiseDue -> 8
+            else -> 0
+        }
+        return (perTwoSeconds * seconds + 1) / 2
     }
 
-    /** Nodes that answered lately to ask again before the next step: only to tell a full table from a cut line. */
-    val witnessesWanted: Int get() = if (doubtSince != 0L) 6 else 0
+    /** Nodes that answered lately to ask again for the next [seconds]: only to tell a full table from a cut line. */
+    fun witnesses(seconds: Int): Int = if (doubtSince != 0L) 3 * seconds else 0
+
+    /** OPT-21: more is being tried than the box has ever shown it takes, so its answer is wanted at once. */
+    private val climbing: Boolean get() = calling && memory.ceiling == 0 && load > memory.proven
 
     /** The limit has been used long enough to be tried a little higher, once the pings say that all is well. */
     private var raiseDue = false
@@ -105,7 +123,7 @@ class BoxGuard(memory: Memory = Memory()) {
         ageLimit(now)
         // in doubt, only what was sent since: the calls are stopped, a few pings lost by chance do not come twice
         val answers = nodes.fresh.count(now, doubtSince)
-        if (answers != null) deafMs = 0 else if (pingsWanted > 0 && steppedAt != 0L) deafMs += now - steppedAt
+        if (answers != null) deafMs = 0 else if (pings(1) > 0 && steppedAt != 0L) deafMs += now - steppedAt
         steppedAt = now
         // nobody to ask: what was usual says nothing any more, the ordinary pace is back
         if (!wanted.dht || deafMs > DEAF_MS) nodes.forgetUsual()
@@ -113,9 +131,22 @@ class BoxGuard(memory: Memory = Memory()) {
         when {
             saturated -> recover(now, answers)
             doubtSince != 0L -> settle(now, answers)
-            answers != null -> watch(now, answers)
+            else -> {
+                if (answers != null) watch(now, answers)
+                if (doubtSince == 0L) proveSoon(now, wanted.utpWaitMs + UTP_TICK_MS)
+            }
         }
-        return pace(wanted)
+        return if (silentWhileClimbing(now)) Pace(0, 0) else pace(wanted)
+    }
+
+    /**
+     * OPT-21: the last new nodes asked are silent while more than ever is being tried. Too few of them
+     * to give a verdict, enough to wait for the next answers before calling anyone else.
+     */
+    private fun silentWhileClimbing(now: Long): Boolean {
+        if (!canary || !climbing) return false
+        val last = nodes.fresh.last(now, DOUBTFUL_MS) ?: return false
+        return last.count.share <= nodes.usual * SILENT
     }
 
     private fun watch(now: Long, answers: BoxPings.Count) {
@@ -133,6 +164,19 @@ class BoxGuard(memory: Memory = Memory()) {
         while (wentWell.size > 1 && now - wentWell[1].first >= WINDOW_MS) wentWell.removeFirst()
         if (held > memory.proven) memory = memory.copy(proven = held)
         raise(now)
+    }
+
+    /**
+     * OPT-21: a new node that answers is an entry the box has just taken. The last [QUICK_PINGS] are
+     * enough to prove the load of that moment, without waiting for the whole window that a silence
+     * needs: on a network never seen, the calls double in two seconds instead of five.
+     */
+    private fun proveSoon(now: Long, secondEntryMs: Long) {
+        if (!canary || memory.ceiling > 0) return
+        val last = nodes.fresh.last(now, QUICK_MS) ?: return
+        if (last.count.share < nodes.usual * HEALTHY) return
+        val held = table.takenAt(last.since, secondEntryMs)
+        if (held > memory.proven) memory = memory.copy(proven = held)
     }
 
     /** The calls are stopped: is the table full, is the line cut, or was it nothing? */
@@ -227,8 +271,8 @@ class BoxGuard(memory: Memory = Memory()) {
         if (saturated || doubtSince != 0L) return Pace(0, 0)
         val cap = cap()
         val room = ((if (cap > 0) cap else maxOf(FIRST_CAP, memory.proven)) - load).coerceAtLeast(0) / ENTRIES_PER_CALL
-        // the counters are up to two seconds old: what is given now must last that long
-        val perSecond = room / 2
+        // the counters are up to two seconds old, and the pace holds until the next step: what is given now must last that long
+        val perSecond = room / 3
         val fast = if (w.hurry && load < BURST_LOAD) maxOf(w.perSecond, w.burst) else w.perSecond
         if (cap == 0) return Pace(maxOf(w.perSecond, minOf(fast, perSecond)), w.boost)
         return Pace(minOf(fast, perSecond), minOf(w.boost, room))
@@ -266,6 +310,16 @@ class BoxGuard(memory: Memory = Memory()) {
         const val WINDOW_TO_MS = 2_500L
         const val WINDOW_MS = WINDOW_FROM_MS - WINDOW_TO_MS
         const val MIN_PINGS = 12
+
+        /** Pings that prove a load at once, and the time they are given to answer. */
+        const val QUICK_PINGS = 8
+        const val QUICK_MS = 900L
+
+        /** The same pings all silent for this long hold the calls back until others answer. */
+        const val DOUBTFUL_MS = 1_500L
+
+        /** libtorrent gives up on µTP a little after the time set. */
+        const val UTP_TICK_MS = 600L
 
         const val FIRST_WINDOWS = 5
 
@@ -404,6 +458,14 @@ internal class BoxPings {
         return if (old.size < atLeast) null else Count(old.count { it.answered }, old.size)
     }
 
+    class Last(val count: Count, val since: Long)
+
+    /** The last [BoxGuard.QUICK_PINGS] sent at least [age] ago, and when the first of them left; null when there are not as many. */
+    fun last(now: Long, age: Long): Last? {
+        val old = all.values.filter { now - it.at >= age }.takeLast(BoxGuard.QUICK_PINGS)
+        return if (old.size < BoxGuard.QUICK_PINGS) null else Last(Count(old.count { it.answered }, old.size), old.first().at)
+    }
+
     override fun toString() = "${all.values.count { it.answered }}/${all.size}"
 }
 
@@ -473,6 +535,13 @@ private class BoxLoad {
         load = connected + BoxGuard.ENTRIES_PER_CALL * (called - calls.first().second).coerceAtMost(1_000_000).toInt()
         loads.addLast(now to load)
         while (loads.size > 1 && now - loads[1].first >= BoxGuard.WINDOW_FROM_MS) loads.removeFirst()
+    }
+
+    /** What was really in the table at [time]: a peer's second entry, over TCP, only comes [secondEntryMs] after the first. */
+    fun takenAt(time: Long, secondEntryMs: Long): Int {
+        val second = calls.lastOrNull { it.first <= time - secondEntryMs }?.second ?: calls.first().second
+        val first = calls.lastOrNull { it.first <= time }?.second ?: calls.first().second
+        return (first + second - 2 * calls.first().second).coerceIn(0, 2_000_000).toInt()
     }
 
     fun at(time: Long): Int = loads.lastOrNull { it.first <= time }?.second ?: loads.first().second

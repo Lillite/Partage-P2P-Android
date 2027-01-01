@@ -394,6 +394,7 @@ class TorrentEngine(
     /** Each torrent's own log and rates (lot 1b, LB-12, LB-13), kept while the app runs. */
     val torrentLog = TorrentLog()
     val torrentRates = TorrentRates()
+    private val recentRate = RecentRate()
     private val torrentLogListener = TorrentLogListener(torrentLog)
 
     /** CF-82: the public addresses (IPv4, IPv6) the other BitTorrent clients report seeing. */
@@ -1167,17 +1168,47 @@ class TorrentEngine(
 
     private fun autoUploadStep() {
         val now = System.nanoTime() / 1_000_000
-        if (settings.dht && !silent) sendPings(now)
+        val seconds = if (starting) 1 else 2
+        if (settings.dht && !silent) sendPings(now, seconds)
         boxStep(now)
         latencyStep(now)
     }
 
+    /** OPT-21: until when a download that starts is followed every second instead of every two. */
+    private var startUntil = 0L
+    private var wasHurried = false
+    private val starting: Boolean get() = System.nanoTime() / 1_000_000 < startUntil
+
+    /** The seconds between two steps of [autoUploadStep]: only the calls are looked at, not the line. */
+    private fun startStep() {
+        val now = System.nanoTime() / 1_000_000
+        if (settings.dht && !silent && settings.protectBox) pingForBox(now, 1)
+        boxStep(now)
+    }
+
+    /** Downloads start to want peers: the next minute decides how fast they get going. */
+    private fun followStart() {
+        val hurried = hurry()
+        if (hurried && !wasHurried) startUntil = System.nanoTime() / 1_000_000 + START_MS
+        wasHurried = hurried
+    }
+
+    /**
+     * OPT-21: a download was just added or resumed (under [sessionLock]). The fast pace is set at
+     * once, not at the next step: the first peers called count against the pace of each second.
+     */
+    private fun startSoon() {
+        startUntil = System.nanoTime() / 1_000_000 + START_MS
+        wasHurried = true
+        runCatching { boxStep(System.nanoTime() / 1_000_000, hurry = true) }
+    }
+
     private fun latencyStep(now: Long) {
+        while (pingTimes.peekFirst()?.let { now - it.first > 4_000 } == true) pingTimes.pollFirst()
         if (!settings.autoUploadLimit || !settings.dht) {
             if (autoUploadApplied != 0) { autoUpload.reset(); autoUploadApplied = 0; session.applySettings(effectivePack()) }
             return
         }
-        while (pingTimes.peekFirst()?.let { now - it.first > 4_000 } == true) pingTimes.pollFirst()
         val rtts = pingTimes.map { it.second }.sorted()
         val rtt = if (rtts.isEmpty()) null else rtts[rtts.size / 2]
         val applied = autoUpload.step(now, rtt, session.uploadRate().toInt(), session.downloadRate().toInt())
@@ -1198,6 +1229,9 @@ class TorrentEngine(
 
     @Volatile private var boxPace: BoxGuard.Pace? = null
 
+    /** [BtSettings.utpConnectTimeoutMs] as the delay of the line allows it now (OPT-21), null = as set. */
+    @Volatile private var utpWait: Int? = null
+
     /** Pings answered since the last step: the alerts' thread never waits for [sessionLock]. */
     private val boxAnswers = java.util.concurrent.ConcurrentLinkedQueue<Long>()
 
@@ -1215,7 +1249,8 @@ class TorrentEngine(
     /** The user's settings with the pace [BoxGuard] allows now. */
     private fun paced(s: BtSettings): BtSettings {
         val pace = boxPace
-        return s.copy(connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost)
+        return s.copy(connectionsPerSecond = pace?.perSecond ?: s.connectionsPerSecond, unansweredPerTorrent = s.effectiveUnanswered, torrentConnectBoost = pace?.boost ?: s.torrentConnectBoost,
+            utpConnectTimeoutMs = utpWait ?: s.utpConnectTimeoutMs)
     }
 
     /** A download wants peers and more of them could help: its line is not full yet. */
@@ -1225,7 +1260,7 @@ class TorrentEngine(
         return !lineFull && _torrents.value.any { it.state == TransferState.DOWNLOADING || it.state == TransferState.STALLED || it.state == TransferState.METADATA }
     }
 
-    private fun boxStep(now: Long) {
+    private fun boxStep(now: Long, hurry: Boolean = hurry()) {
         if (boxNetwork == null) {
             val network = networkKey().orEmpty()
             boxNetwork = network
@@ -1238,24 +1273,27 @@ class TorrentEngine(
         val wasSaturated = boxGuard.saturated
         val next = boxGuard.step(
             now, called, (c["peer.num_peers_connected"] ?: 0).toInt(),
-            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry(), s.protectBox, s.dht),
+            BoxGuard.Wanted(s.connectionsPerSecond, s.effectiveBurst, s.torrentConnectBoost.coerceIn(0, BtSettings.CONNECT_BOOST_MAX), hurry, s.protectBox, s.dht, utpWait ?: s.utpConnectTimeoutMs),
         )
         if (boxGuard.saturated != wasSaturated) {
             Journal.i(TAG, if (wasSaturated) "Box : elle répond de nouveau, les appels reprennent" else "Box saturée (environ ${boxGuard.load} connexions) : appels de pairs suspendus, plafond ${boxGuard.memory.ceiling}")
         }
         boxMemory.save(boxNetwork?.ifEmpty { null }, boxGuard.memory)
-        if (next == boxPace) return
+        val wait = UtpWait.of(pingTimes.map { it.second }, s.utpConnectTimeoutMs, utpWait)
+        if (next == boxPace && wait == utpWait) return
         boxPace = next
-        // only these two: the whole set is built from them too (settingsPackNow)
+        utpWait = wait
+        // only these: the whole set is built from them too (settingsPackNow)
         val pack = SettingsPack()
         val forced = s.rawOverrides.keys
         fun put(name: String, v: Int) { if (name !in forced) RawSettings.apply(pack, name, v.toString()) }
         put("connection_speed", next.perSecond)
         put("torrent_connect_boost", next.boost)
+        put("utp_connect_timeout", (wait ?: s.utpConnectTimeoutMs).coerceIn(100, 60_000))
         session.applySettings(pack)
     }
 
-    private fun sendPings(now: Long) {
+    private fun sendPings(now: Long, seconds: Int) {
         if (!settings.autoUploadLimit && !settings.protectBox) return
         // a young table is read again soon: the same few nodes say nothing of a box, which already knows them
         val readAgain = if (pingNodes.size < BoxGuard.FEW_NODES) 10_000 else 5 * 60_000
@@ -1286,17 +1324,17 @@ class TorrentEngine(
             pingsSentCount++
             query(node, seq, if (guarded) "find_node" else "ping")
         }
-        if (guarded) pingForBox(now)
+        if (guarded) pingForBox(now, seconds)
     }
 
-    /** The questions [boxGuard] wants answered: nodes it knows, then new ones. */
-    private fun pingForBox(now: Long) {
-        for (node in witnesses.take(boxGuard.witnessesWanted, now)) {
+    /** The questions [boxGuard] wants answered in the next [seconds]: nodes it knows, then new ones. */
+    private fun pingForBox(now: Long, seconds: Int) {
+        for (node in witnesses.take(boxGuard.witnesses(seconds), now)) {
             val seq = pingSeq++
             boxGuard.nodes.askedAgain(seq, now)
             query(node, seq, "ping")
         }
-        repeat(boxGuard.pingsWanted) {
+        repeat(boxGuard.pings(seconds)) {
             val node = freshNodes.take() ?: return
             val seq = pingSeq++
             boxGuard.nodes.asked(seq, now)
@@ -1312,6 +1350,8 @@ class TorrentEngine(
     private fun forgetBox() {
         boxNetwork = null
         boxPace = null
+        utpWait = null
+        wasHurried = false
         witnesses.clear()
     }
 
@@ -2886,6 +2926,7 @@ class TorrentEngine(
                 if (opts.topOfQueue) topOfQueue += hash
                 if (!opts.skipHashCheck && !opts.startPaused) runCatching { addRemembered(atp) }
                 session.swig().async_add_torrent(atp)
+                if (!opts.startPaused) startSoon()
                 AddResult(hash, duplicate = false)
             }
         }
@@ -4114,6 +4155,7 @@ class TorrentEngine(
                 // LF-12, LF-16: a torrent added in place stays out of the queue, so it never leaves upload mode
                 if (!meta[id].inPlace) it.setFlags(TorrentFlags.AUTO_MANAGED)
                 it.resume()
+                startSoon()
                 // known at once: a kill right after does not bring it back paused
                 it.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
             }
@@ -4226,7 +4268,7 @@ class TorrentEngine(
         // the pieces known to be on disk: added again later, the torrent starts from nothing
         flushState.remove(id)
         savedTorrents.remove("$id.resume")
-        torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id)
+        torrentLog.forget(id); fieldsCache.remove(id); torrentRates.keepOnly(_torrents.value.map { it.id }.toSet() - id); recentRate.keepOnly(_torrents.value.map { it.id }.toSet() - id)
         torrentErrors.remove(id); forced.remove(id); savedDone.remove(id); rebuiltNotes.remove(id); withoutFiles.remove(id); onlyChecked.remove(id); backAgain.remove(id)
         errors.remove(id); lastBoost.remove(id); boosted.remove(id); fallbackAdded.remove(id)
         publicTrackers.forget(id)
@@ -4742,7 +4784,8 @@ class TorrentEngine(
                         if (n % 60 == 0) Journal.e(TAG, "Actualisation impossible", it)
                         runCatching { publishStatus() }
                     }
-                    if (n % 2 == 0) runCatching { session.postSessionStats() }
+                    runCatching { followStart() }
+                    if (n % 2 == 0 || starting) runCatching { session.postSessionStats() }
                     runCatching { updateStats() }
                     if (n % 30 == 0 && altNow() != altActive) runCatching { session.applySettings(effectivePack()) }
                     if (n % 60 == 59) saveStats()
@@ -4770,7 +4813,7 @@ class TorrentEngine(
                     if (n % 60 == 35) runCatching { checkOverDownloaders() }
                     if (n % 30 == 20) runCatching { recordPeerSpeeds() }
                     if (n % 600 == 320) runCatching { peerSpeeds.save() }
-                    if (n % 2 == 1) runCatching { autoUploadStep() }
+                    if (n % 2 == 1) runCatching { autoUploadStep() } else if (starting) runCatching { startStep() }
                     // FTP cannot go through the BitTorrent proxy: no FTP web seed while one is set
                     if (n % 5 == 2 && settings.sideProxy() == java.net.Proxy.NO_PROXY) runCatching { ftpSeeds.step() }
                     // RS-46: BEP 17 seeds, through the proxy when one is set (HTTP can)
@@ -4785,7 +4828,7 @@ class TorrentEngine(
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
-                    if (n % 300 == 150) runCatching { torrentRates.keepOnly(_torrents.value.map { it.id }.toSet()) }
+                    if (n % 300 == 150) runCatching { _torrents.value.map { it.id }.toSet().let { torrentRates.keepOnly(it); recentRate.keepOnly(it) } }
                     // lot 3b
                     if (n % 5 == 3) runCatching { automationStep() }
                     if (n % 60 == 25) runCatching { automationMinute() }
@@ -4897,6 +4940,7 @@ class TorrentEngine(
         // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
         val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
         val id = idOf(h)
+        val (downRate, upRate) = recentRate.of(id, System.nanoTime() / 1_000_000, s.totalPayloadDownload(), s.totalPayloadUpload())
         if (boost) boostIfStarving(id, h, s)
         val m = meta[id]
         val note = noteOf(h, id, s)
@@ -4915,8 +4959,8 @@ class TorrentEngine(
             totalWanted = s.totalWanted(),
             wantedDone = s.totalWantedDone(),
             totalSize = s.total(),
-            downRate = s.downloadPayloadRate().toLong(),
-            upRate = s.uploadPayloadRate().toLong(),
+            downRate = downRate,
+            upRate = upRate,
             peers = s.numPeers(),
             seeds = s.numSeeds(),
             totalPeersInSwarm = s.listPeers(),
@@ -4947,8 +4991,8 @@ class TorrentEngine(
             state = stateOf(s, id),
             totalBytes = s.totalWanted(),
             doneBytes = s.totalWantedDone(),
-            downRate = s.downloadPayloadRate().toLong(),
-            upRate = s.uploadPayloadRate().toLong(),
+            downRate = downRate,
+            upRate = upRate,
             peers = s.numPeers(),
             seeds = s.numSeeds(),
             etaSeconds = s.downloadPayloadRate().takeIf { it > 0 }?.let { (s.totalWanted() - s.totalWantedDone()) / it },
@@ -4964,7 +5008,7 @@ class TorrentEngine(
             running = true,
             headline = "BitTorrent actif · ${session.dhtNodes()} nœuds DHT",
             details = listOf(
-                "Réception " + Format.rate(session.downloadRate()) + " · envoi " + Format.rate(session.uploadRate()),
+                "Réception " + Format.rate(_torrents.value.sumOf { it.downRate }) + " · envoi " + Format.rate(_torrents.value.sumOf { it.upRate }),
                 if (session.isFirewalled) "Port entrant fermé : les pairs ne peuvent pas vous contacter directement" else "Port entrant ouvert",
                 "Port $sessionPort · profil ${profileText(settings.profile, chosenProfile())} · chiffrement " + when (settings.encryption) {
                     Encryption.DISABLED -> "désactivé"
@@ -8742,6 +8786,9 @@ private const val TOUCHED_MS = 10_000L
 
 /** Older than that, a temporary file is what a kill left. */
 private const val CUT_WRITE_MS = 3_600_000L
+
+/** OPT-21: how long a download that starts is followed every second. */
+private const val START_MS = 60_000L
 
 /** What a kill may cost a download at most, on top of the 30 s between two looks. */
 private const val SAVE_EVERY_BYTES = 32L * 1024 * 1024

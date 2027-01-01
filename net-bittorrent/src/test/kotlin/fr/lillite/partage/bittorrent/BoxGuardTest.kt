@@ -41,7 +41,7 @@ class BoxGuardTest {
                 entries.removeLast()
                 entries.addLast(now to maxOf(0, calls * 2 - (used - size)))
             }
-            if (dht) repeat(minOf(stock, (guard.pingsWanted + 1) / 2)) {
+            if (dht) repeat(minOf(stock, guard.pings(1))) {
                 stock--
                 pings++
                 guard.nodes.asked(++seq, now)
@@ -52,7 +52,7 @@ class BoxGuardTest {
                 }
             }
             // their entries are already in the table: a full one does not silence them, a cut line does
-            if (dht) known.take((guard.witnessesWanted + 1) / 2, now).forEach {
+            if (dht) known.take(guard.witnesses(1), now).forEach {
                 guard.nodes.askedAgain(++seq, now)
                 known.asked(seq, it)
                 if (!down && random.nextDouble() < 0.95) {
@@ -150,6 +150,31 @@ class BoxGuardTest {
         repeat(20) { again.second(wanted.copy(hurry = false), peers = 0) }
         again.second(wanted)
         assertEquals(500, again.pace.perSecond)
+    }
+
+    /** OPT-21: on a network never seen, the answers of the new nodes raise the load within seconds. */
+    @Test fun aNewNetworkIsProvenWithinSeconds() {
+        val house = House(100_000, BoxGuard())
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        var seconds = 0
+        while (house.guard.memory.proven < 2_500 && seconds < 60) {
+            house.second(wanted)
+            seconds++
+        }
+        println("OPT-21 : 2 500 entrées prouvées en $seconds s")
+        assertTrue("$seconds s", seconds <= 16)
+        assertEquals(0, house.guard.memory.ceiling)
+    }
+
+    /** OPT-21: new nodes that fall silent hold the calls back at once, long before the verdict. */
+    @Test fun silentNodesHoldTheCallsBackBeforeTheVerdict() {
+        val guard = BoxGuard()
+        val house = House(1_000, guard)
+        repeat(20) { house.second(wanted.copy(hurry = false), peers = 0) }
+        while (house.fullSeconds == 0) house.second(wanted)
+        repeat(3) { house.second(wanted) }
+        assertEquals(BoxGuard.Pace(0, 0), house.pace)
+        assertFalse("pas encore de verdict", guard.saturated)
     }
 
     /** Short or long, a cut is not the box's doing: nothing is remembered, and the calls go on once the line is back. */
