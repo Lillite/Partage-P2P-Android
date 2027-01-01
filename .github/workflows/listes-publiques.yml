@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Tests du script
-        run: python3 -I -m unittest discover -s .github/scripts -p "test_listes_publiques.py" -v
+        run: .github/scripts/sans-commandes.sh python3 -I -m unittest discover -s .github/scripts -p "test_listes_publiques.py" -v
       # Sur une PR : seule la forme du catalogue (un serveur tiers lent ou hors service ne bloque
       # jamais une PR). Le lundi et à la main : chaque adresse est vraiment essayée.
       - name: Forme du catalogue
