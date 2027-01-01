@@ -25,14 +25,19 @@ class CompilationInstrumentee(unittest.TestCase):
     def test_jamais_dans_native_out(self):
         self.assertIn('OUT=$here/out${SANITIZER:+-$SANITIZER}/$target', SCRIPT)
         self.assertIn('bin=$WORK/bin-$SANITIZER/$target', SCRIPT)
-        # arrêt après libtorrent4j.so : i2pd, les tunnels et jniLibs (APK) ne sont jamais touchés
-        bloc = SCRIPT[SCRIPT.index('if [ -n "$SANITIZER" ]; then\n  cp "$so"'):]
-        self.assertLess(bloc.index("exit 0"), bloc.index("i2pd"))
-        self.assertLess(SCRIPT.index('exit 0\nfi\n"$OBJCOPY"'), SCRIPT.index("jniLibs"))
+        # arrêt après libi2pd4j.so : certificats, jniLibs (APK) et tunnels ne sont jamais touchés
+        arret = SCRIPT.index('  instrumentee "$i2so"\n  ls -la "$OUT"\n  exit 0\nfi\n')
+        for suite in ("i2pd-assets", "jniLibs/$abi", "build-tunnels.sh"):
+            self.assertLess(arret, SCRIPT.index(suite), suite)
+        self.assertIn("i2build=$WORK/i2pd-build-$target-$SANITIZER", SCRIPT)
+        self.assertIn('cmake_args+=(-DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=$SANITIZER")', SCRIPT)
 
     def test_compilation_normale_inchangee(self):
         self.assertIn('b2_args=(--user-config="config/$jam" lto=on)', SCRIPT)
         self.assertIn('bin=$WORK/bin/$target\n', SCRIPT)
+        self.assertIn("i2build=$WORK/i2pd-build-$target\n", SCRIPT)
+        normal = SCRIPT[SCRIPT.index("else\n  \"$OBJCOPY\" --only-keep-debug \"$so\""):]
+        self.assertIn('"$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"', normal)
 
     def test_bibliotheques_cxx_partagees_et_detecteur(self):
         ligne = re.search(r"^  sed -e '/-static-libstdc\+\+/d' -e '/-static-libgcc/d' .*$", SCRIPT, re.M).group(0)
@@ -88,8 +93,8 @@ class ArgumentsDeB2(unittest.TestCase):
 
 class ControleDInstrumentation(unittest.TestCase):
     def lancer(self, symbole):
-        debut = SCRIPT.index('if [ -n "$SANITIZER" ]; then\n  cp "$so"')
-        fin = SCRIPT.index("  exit 0\nfi\n", debut) + len("  exit 0\nfi\n")
+        debut = SCRIPT.index("instrumentee() {")
+        fin = SCRIPT.index("\n}\n", debut) + 3
         with tempfile.TemporaryDirectory() as d:
             so = pathlib.Path(d, "lib.so")
             so.write_text("x")
@@ -99,7 +104,8 @@ class ControleDInstrumentation(unittest.TestCase):
             nm.chmod(0o755)
             out = pathlib.Path(d, "out")
             out.mkdir()
-            return subprocess.run(["bash", "-euo", "pipefail", "-c", SCRIPT[debut:fin]], capture_output=True, text=True,
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", SCRIPT[debut:fin] + 'instrumentee "$so"\n'],
+                                  capture_output=True, text=True,
                                   env={"PATH": "/usr/bin:/bin", "SANITIZER": "address", "so": str(so), "OUT": str(out),
                                        "NM": str(nm)})
 
@@ -109,7 +115,7 @@ class ControleDInstrumentation(unittest.TestCase):
     def test_non_instrumentee_refusee(self):
         r = self.lancer("malloc")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("n'est pas instrumentée", r.stderr)
+        self.assertIn("lib.so n'est pas instrumentée", r.stderr)
 
 
 class Prechargement(unittest.TestCase):

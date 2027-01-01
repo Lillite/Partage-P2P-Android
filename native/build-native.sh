@@ -12,9 +12,9 @@ repo=$(dirname "$here")
 prop() { sed -n "s/^$1=//p" "$here/versions.properties" | tr -d '\r'; }
 LT=$(prop libtorrent); BOOST=$(prop boost); OSSL=$(prop openssl); NDK=$(prop ndk)
 WORK=${WORK:-$here/work}
-# SANITIZER=address (linux-x86_64 seulement, robot AddressSanitizer asan.yml) : libtorrent4j.so
-# instrumentée, avec ses symboles, dans native/out-address/ (jamais native/out, jamais dans l'APK),
-# puis arrêt : i2pd et le moteur des tunnels ne sont pas instrumentés.
+# SANITIZER=address (linux-x86_64 seulement, robot AddressSanitizer asan.yml) : libtorrent4j.so et
+# libi2pd4j.so instrumentées, avec leurs symboles, dans native/out-address/ (jamais native/out,
+# jamais dans l'APK), puis arrêt : le moteur des tunnels (Rust) n'est pas instrumenté.
 SANITIZER=${SANITIZER:-}
 case "$SANITIZER:$target" in
   :*|address:linux-x86_64) ;;
@@ -196,16 +196,20 @@ manque_boost() {
   [ -z "$m" ] || { echo "Symboles Boost non définis dans $(basename "$1") (bibliothèque Boost compilée manquante) :" >&2; echo "$m" >&2; exit 1; }
 }
 manque_boost "$so"
+# Bibliothèque instrumentée copiée telle quelle (symboles gardés) ; le contrôle lit la sortie de nm
+# en entier avant grep -q (sinon nm peut recevoir SIGPIPE et l'erreur serait fausse).
+instrumentee() { # bibliothèque
+  local u
+  cp "$1" "$OUT/$(basename "$1")"
+  u=$("$NM" -D --undefined-only "$OUT/$(basename "$1")")
+  grep -q ' __asan_' <<<"$u" || { echo "$(basename "$1") n'est pas instrumentée par $SANITIZER" >&2; exit 1; }
+}
 if [ -n "$SANITIZER" ]; then
-  cp "$so" "$OUT/libtorrent4j.so"
-  # Lu en entier avant grep -q (sinon nm peut recevoir SIGPIPE et l'erreur serait fausse).
-  u=$("$NM" -D --undefined-only "$OUT/libtorrent4j.so")
-  grep -q ' __asan_' <<<"$u" || { echo "libtorrent4j.so n'est pas instrumentée par $SANITIZER" >&2; exit 1; }
-  ls -la "$OUT"
-  exit 0
+  instrumentee "$so"
+else
+  "$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
+  "$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
 fi
-"$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
-"$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
 ls -la "$OUT"
 # ---- i2pd (I2P router built into the app), same Boost and OpenSSL ----
 I2PD=$(prop i2pd)
@@ -235,12 +239,25 @@ if [ -n "$triple" ]; then
 fi
 # Paths rewritten through CFLAGS/CXXFLAGS (added to the toolchain's own flags): passing
 # -DCMAKE_C_FLAGS would replace the NDK defaults (-DANDROID, stack protector, FORTIFY...).
+# Instrumentée : dossier CMake à part, détecteur à la compilation et à l'édition des liens, avec
+# symboles (PREFIX_MAP porte déjà -fno-omit-frame-pointer et -D_GLIBCXX_ASSERTIONS).
+i2build=$WORK/i2pd-build-$target
+if [ -n "$SANITIZER" ]; then
+  i2build=$WORK/i2pd-build-$target-$SANITIZER
+  cmake_args+=(-DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=$SANITIZER")
+  PREFIX_MAP="$PREFIX_MAP -fsanitize=$SANITIZER -g"
+fi
 CFLAGS="${CFLAGS:+$CFLAGS }$PREFIX_MAP" CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$PREFIX_MAP" \
-cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
+cmake -S "$here/i2pd" -B "$i2build" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
   -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
-cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
-i2so=$WORK/i2pd-build-$target/libi2pd4j.so
+cmake --build "$i2build" -j"$JOBS"
+i2so=$i2build/libi2pd4j.so
 manque_boost "$i2so"
+if [ -n "$SANITIZER" ]; then
+  instrumentee "$i2so"
+  ls -la "$OUT"
+  exit 0
+fi
 "$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"
 "$STRIP" --strip-unneeded -x "$i2so" -o "$OUT/libi2pd4j.so"
 ls -la "$OUT"

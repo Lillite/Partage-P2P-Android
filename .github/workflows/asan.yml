@@ -1,10 +1,11 @@
-# Robot AddressSanitizer : libtorrent et nos liaisons JNI (libtorrent4j.so) compilés avec le
+# Robot AddressSanitizer : libtorrent et nos liaisons JNI (libtorrent4j.so), le routeur I2P i2pd et
+# son pont JNI (libi2pd4j.so) compilés avec le
 # détecteur d'erreurs mémoire de GCC (lecture ou écriture après libération, débordement de tampon,
 # double libération), puis tous les tests de net-bittorrent lancés dessus, dans la JVM. Une seule
 # faute signalée fait échouer le robot, avec la pile complète (fichiers asan.<pid>).
 # Chaque nuit sur main, à la main (tests choisis possibles), et sur les PR prêtes qui changent le
 # code natif. Jamais dans l'APK : la bibliothèque instrumentée reste dans native/out-address.
-# i2pd et le moteur des tunnels ne sont pas instrumentés (bibliothèques normales du moteur natif).
+# Le moteur des tunnels (Rust) n'est pas instrumenté (bibliothèque normale du moteur natif).
 name: AddressSanitizer
 on:
   schedule:
@@ -22,6 +23,8 @@ on:
       - 'native/build-native.sh'
       - 'native/versions.properties'
       - 'native/patches/libtorrent/**'
+      - 'native/patches/i2pd/**'
+      - 'native/i2pd/**'
       - 'third-party/libtorrent4j/**'
       - 'net-bittorrent/build.gradle.kts'
       - '.github/workflows/asan.yml'
@@ -48,7 +51,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      # Moteur natif normal pour Linux (i2pd, moteur des tunnels), lu dans le cache de
+      # Moteur natif normal pour Linux (moteur des tunnels, certificats d'i2pd), lu dans le cache de
       # moteur-natif.yml (même clé), jamais écrit d'ici ; recompilé s'il manque.
       - name: Moteur natif normal (cache)
         id: cache
@@ -59,13 +62,13 @@ jobs:
       - name: Moteur natif normal (compilation, cache absent)
         if: steps.cache.outputs.cache-hit != 'true'
         run: native/build-native.sh linux-x86_64
-      - name: libtorrent4j.so sous AddressSanitizer
+      - name: libtorrent4j.so et libi2pd4j.so sous AddressSanitizer
         env:
           SANITIZER: address
         run: |
           native/build-native.sh linux-x86_64
-          # Les tests chargent native/out/linux-x86_64/libtorrent4j.so : la version instrumentée la remplace ici.
-          cp native/out-address/linux-x86_64/libtorrent4j.so native/out/linux-x86_64/libtorrent4j.so
+          # Les tests chargent native/out/linux-x86_64/ : les versions instrumentées y remplacent les normales.
+          cp native/out-address/linux-x86_64/libtorrent4j.so native/out-address/linux-x86_64/libi2pd4j.so native/out/linux-x86_64/
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
         with:
           cache-read-only: true
