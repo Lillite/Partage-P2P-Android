@@ -3,9 +3,11 @@
 
 L'onglet Security de GitHub n'est visible que des administrateurs : ce résumé met aussi les
 constats dans le journal du job et en annotations (lisibles par l'API, donc par chaque fil de
-travail), et dans le résumé du job. N'échoue jamais : c'est une information, pas un barrage.
+travail), et dans le résumé du job. Par défaut, n'échoue jamais : c'est une information.
+Avec --bloquant, échoue (code 1) s'il reste un constat de niveau erreur, ou si le rapport manque
+ou ne se lit pas : un contrôle qui n'a pas tourné n'est pas un contrôle réussi.
 
-Usage : resume-sarif.py TITRE FICHIER_OU_DOSSIER [--max N]
+Usage : resume-sarif.py TITRE FICHIER_OU_DOSSIER [--max N] [--bloquant]
 """
 import json
 import os
@@ -20,6 +22,15 @@ def fichiers(chemin: Path):
     if chemin.is_dir():
         return sorted(chemin.rglob("*.sarif"))
     return [chemin] if chemin.is_file() else []
+
+
+def lisible(chemin: Path) -> bool:
+    """Au moins un rapport, et chacun se lit et contient une analyse."""
+    trouves = fichiers(chemin)
+    try:
+        return bool(trouves) and all(json.loads(f.read_text(encoding="utf-8"))["runs"] for f in trouves)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def constats(chemin: Path):
@@ -65,13 +76,15 @@ def echapper(texte: str) -> str:
 def main() -> int:
     args = sys.argv[1:]
     maxi = 30
+    bloquant = "--bloquant" in args
+    args = [a for a in args if a != "--bloquant"]
     if "--max" in args:
         i = args.index("--max")
         maxi = int(args[i + 1])
         del args[i:i + 2]
     if len(args) != 2:
         print(__doc__)
-        return 0
+        return 1 if bloquant else 0
     titre, chemin = args[0], Path(args[1])
     liste = list(constats(chemin))
     par_regle = Counter(c["regle"] for c in liste)
@@ -102,7 +115,10 @@ def main() -> int:
                 for regle, n in par_regle.most_common(20):
                     out.write(f"| `{regle}` | {n} |\n")
                 out.write("\n")
-    return 0
+    if bloquant and not lisible(chemin):
+        print(f"::error::{titre} : rapport absent ou illisible ({chemin})")
+        return 1
+    return 1 if bloquant and graves else 0
 
 
 if __name__ == "__main__":

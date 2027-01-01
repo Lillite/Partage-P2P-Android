@@ -105,6 +105,7 @@ import fr.lillite.partage.core.feed.FeedMutable
 import fr.lillite.partage.core.feed.FeedSearch
 import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.ReleaseInfo
+import fr.lillite.partage.core.uniqueKeys
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.debounce
 import java.text.DateFormat
@@ -844,8 +845,9 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         }
         // DG-21: the ready-made feeds, theme by theme
         item(key = "recommandes") { RecommendedFeeds(vm, model, sources.map { it.id }.toSet()) }
+        val folderKeys = uniqueKeys(settings.folders) { it.name }
         settings.folders.forEachIndexed { i, folder ->
-            item(key = "f:" + folder.name) {
+            item(key = "f:" + folderKeys[i]) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val unread = folder.sources.sumOf { unreadBy[it] ?: 0 }
                     Text(folder.name + if (unread > 0) " ($unread)" else "", Modifier.weight(1f).combinedClickableCompat {
@@ -856,13 +858,13 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     IconButton({ model.removeFolder(folder.name) }) { Icon(Icons.Default.Delete, appText(R.string.flux_ecran_supprimer_dossier_flux)) }
                 }
             }
-            items(folder.sources.filter { id -> sources.any { it.id == id } }, key = { "fs:" + folder.name + it }) { SourceRow(it) }
+            itemsByKey(folder.sources.filter { id -> sources.any { it.id == id } }, key = { "fs:" + folderKeys[i] + "\u0000" + it }) { SourceRow(it) }
         }
         val loose = sources.filter { s -> settings.folders.none { s.id in it.sources } }
         if (settings.folders.isNotEmpty() && loose.isNotEmpty()) item {
             Text(appText(R.string.flux_ecran_hors_dossier), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp, 10.dp), style = MaterialTheme.typography.titleSmall)
         }
-        items(loose, key = { "s:" + it.id }) { SourceRow(it.id) }
+        itemsByKey(loose, key = { "s:" + it.id }) { SourceRow(it.id) }
         item {
             // FX-26: the live feed of the search, origin by origin, in the Flux
             HorizontalDivider(Modifier.padding(top = 8.dp))

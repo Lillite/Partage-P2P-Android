@@ -1,0 +1,5 @@
+## 2027-01-01
+# Déplacer un torrent sans rien écraser
+- Déplacer ou renommer un torrent ne remplace plus un fichier du même nom : rien ne bouge et l'appli dit pourquoi
+- Cela vaut aussi en fin de téléchargement, par catégorie et depuis une télécommande
+- Un déplacement coupé (stockage plein, appli arrêtée) peut être recommencé

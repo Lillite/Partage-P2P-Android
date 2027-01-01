@@ -273,7 +273,7 @@ private fun Profiles(model: FeedModel) {
                 Button({ editing = QualityProfile("") }) { Icon(Icons.Default.Add, null); Text(appText(R.string.flux_regles_nouveau_profil)) }
             }
         }
-        items(settings.profiles, key = { it.name }) { p ->
+        itemsByKey(settings.profiles, key = { it.name }) { p ->
             Row(Modifier.fillMaxWidth().clickable { editing = p }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name)

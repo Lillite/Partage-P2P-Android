@@ -224,7 +224,7 @@ fun SearchSitesDialog(vm: MainViewModel, sources: Map<String, SourceState>, onEx
                         }
                     } else {
                         if (shown.isEmpty()) item(key = "vide") { Text(appText(R.string.ui_searchsitesdialog_aucun_site_correspond), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall) }
-                        items(shown, key = { it.key }) { l ->
+                        itemsByKey(shown, key = { it.key }) { l ->
                             val st = sources[l.name]
                             Row(
                                 Modifier.fillMaxWidth().toggleable(l.on, role = Role.Checkbox, onValueChange = { setOne(l, it) }).padding(end = 8.dp),
