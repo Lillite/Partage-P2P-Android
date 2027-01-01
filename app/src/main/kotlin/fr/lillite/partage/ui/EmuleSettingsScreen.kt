@@ -450,6 +450,13 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
             appText(R.string.emr_calcul_empreintes_aich),
             e.hashOnlyCharging,
         ) { v -> vm.updateEmule { it.copy(hashOnlyCharging = v) } }
+        Count(
+            appText(R.string.emr_reverifier_partages),
+            appText(if (e.recheckSharedDays == 0) R.string.emr_reverifier_partages_jamais else R.string.emr_reverifier_partages_aide),
+            e.recheckSharedDays,
+            max = 90,
+            unit = appText(R.string.emr_unite_jours),
+        ) { v -> vm.updateEmule { it.copy(recheckSharedDays = v) } }
         Clickable(appText(R.string.emr_fichiers_publies_serveur), appText(R.string.emr_plus_plus_demandes, e.maxOffered)) { editing = "offered" }
 
         Heading(appText(R.string.emr_fichiers_stockage))

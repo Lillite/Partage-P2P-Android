@@ -25,12 +25,15 @@ class PartMet(
     val gaps: List<LongRange>,
     val paused: Boolean,
     val priority: Int?,
+    /** When eMule last saw the whole file at its sources (Unix s, 0: never). */
+    val lastSeenComplete: Long = 0,
 ) {
     val hashHex: String get() = hash.joinToString("") { "%02x".format(it) }
 
     companion object {
         private const val FT_FILENAME = 0x01
         private const val FT_FILESIZE = 0x02
+        private const val FT_LASTSEENCOMPLETE = 0x05
         private const val FT_STATUS = 0x14
         private const val FT_DLPRIORITY = 0x18
         private const val FT_GAPSTART = 0x09
@@ -49,6 +52,7 @@ class PartMet(
             var name: String? = null
             var size = -1L
             var paused = false
+            var complete = 0L
             var priority: Int? = null
             val starts = HashMap<String, Long>()
             val ends = HashMap<String, Long>()
@@ -88,6 +92,7 @@ class PartMet(
                 } else when (id) {
                     FT_FILENAME -> if (str != null && name == null) name = str
                     FT_FILESIZE -> if (num != null) size = num
+                    FT_LASTSEENCOMPLETE -> complete = num ?: 0
                     FT_STATUS -> paused = num == 1L
                     FT_DLPRIORITY -> priority = num?.toInt()
                 }
@@ -98,7 +103,7 @@ class PartMet(
                 val e = (ends[k] ?: size).coerceAtMost(size)
                 if (e > s) s until e else null
             }.sortedBy { it.first }
-            return PartMet(hash, parts, name, size, gaps, paused, priority)
+            return PartMet(hash, parts, name, size, gaps, paused, priority, complete)
         }
 
         private fun readString(b: ByteBuffer, len: Int): String {

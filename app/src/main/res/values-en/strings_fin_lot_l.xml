@@ -488,4 +488,5 @@
         <item quantity="one">%1$d message held since yesterday. Open eMule › Clients › Spam to see it.</item>
         <item quantity="other">%1$d messages held since yesterday. Open eMule › Clients › Spam to see them.</item>
     </plurals>
+    <string name="zf_mvm_verification_lancee">Check started</string>
 </resources>

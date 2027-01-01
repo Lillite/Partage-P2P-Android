@@ -41,6 +41,10 @@ data class KnownFile(
     /** Our rating, 0 (none) to 5 (excellent), published on Kad with the comment. */
     val rating: Int = 0,
     val comment: String = "",
+    /** ED-98: when its content was last found the same as when hashed (Unix s); 0: unknown; below 0: never, and counted from that date ([ShareRecheck.firstDate]). */
+    val checked: Long = 0,
+    /** ED-98: parts that no longer are what they were: above 0, the file is not shared. */
+    val badParts: Int = 0,
 ) {
     val md4Hex: String get() = md4.joinToString("") { "%02x".format(it) }
     val aichBase32: String? get() = aich?.let { Base32.encode(it) }
@@ -53,7 +57,7 @@ data class KnownFile(
     override fun equals(other: Any?) = other is KnownFile && other.path == path && other.md4.contentEquals(md4) && other.size == size &&
         other.modified == modified && other.priority == priority && other.requests == requests && other.accepts == accepts &&
         other.transferred == transferred && other.lastRequest == lastRequest && other.name == name &&
-        other.rating == rating && other.comment == comment
+        other.rating == rating && other.comment == comment && other.checked == checked && other.badParts == badParts
     override fun hashCode() = path.hashCode() * 31 + md4.contentHashCode()
 }
 
@@ -79,6 +83,8 @@ object KnownMet {
     private const val NAME_LASTREQ = "pp2p_lastreq"
     private const val NAME_RATING = "pp2p_rating"
     private const val NAME_COMMENT = "pp2p_comment"
+    private const val NAME_CHECKED = "pp2p_checked"
+    private const val NAME_BAD = "pp2p_bad"
 
     fun read(bytes: ByteArray): List<KnownFile> {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -116,6 +122,8 @@ object KnownMet {
                     lastRequest = named(NAME_LASTREQ)?.long ?: 0,
                     rating = (named(NAME_RATING)?.long ?: 0).toInt().coerceIn(0, 5),
                     comment = named(NAME_COMMENT)?.string ?: "",
+                    checked = named(NAME_CHECKED)?.long ?: 0,
+                    badParts = (named(NAME_BAD)?.long ?: 0).toInt(),
                 )
             }
         } catch (_: BufferUnderflowException) {
@@ -141,6 +149,8 @@ object KnownMet {
                 if (f.lastRequest > 0) add(Ed2kTag(null, NAME_LASTREQ, TagValue.U32(f.lastRequest)))
                 if (f.rating > 0) add(Ed2kTag(null, NAME_RATING, TagValue.U8(f.rating)))
                 if (f.comment.isNotEmpty()) add(Ed2kTag(null, NAME_COMMENT, TagValue.Str(f.comment)))
+                if (f.checked != 0L) add(Ed2kTag(null, NAME_CHECKED, TagValue.U64(f.checked)))
+                if (f.badParts > 0) add(Ed2kTag(null, NAME_BAD, TagValue.U32(f.badParts.toLong())))
             }
         }
         val size = 5 + entries.sumOf { (f, tags) -> 4 + 16 + 2 + 16 * f.parts.size + 4 + tags.sumOf { Ed2kTags.size(it) } }

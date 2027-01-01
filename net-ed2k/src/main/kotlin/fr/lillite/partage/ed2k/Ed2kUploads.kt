@@ -532,6 +532,12 @@ class Ed2kUploads(
         val w = queue[u]
         if (w == null) {
             if (queue.size >= config.maxQueue) return // eMule: no answer when the queue is full
+            // ED-96: nor for one client too many behind the same address (eMule's rule)
+            val ip = c.socketAddress()?.let { Endpoint.fromInet(it).ip } ?: 0
+            if (!friendSlot(u) && othersAt(ip, u) >= AddressShare.MAX_CLIENTS) {
+                Journal.debug(TAG) { "File refusée à ${Journal.hidden(c.remoteName())} : ${AddressShare.MAX_CLIENTS} clients attendent déjà à cette adresse" }
+                return
+            }
             queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c)).also { udpOf(it, c) }
             if (c.remote().supportsObfuscation()) crypt.add(u) else crypt.remove(u)
         } else {
@@ -815,6 +821,21 @@ class Ed2kUploads(
 
     private var lastSpread = 0L
 
+    /** ED-96: the address several clients may share, null when it stands for no one in particular. */
+    @Volatile internal var addressOf: (Int) -> Int? = { ip -> ip.takeIf(AddressShare::counts) }
+
+    /** ED-96: clients other than [user] that wait or receive at the address [ip]. */
+    private fun othersAt(ip: Int, user: String): Int {
+        val a = addressOf(ip) ?: return 0
+        return queue.values.count { it.ip == a && it.user != user } + slots.values.count { it.ip == a && it.user != user }
+    }
+
+    /** ED-96: the clients at this address already hold their share of the slots. */
+    private fun addressServed(w: Waiting): Boolean {
+        val held = slots.values.count { it.ip == w.ip }
+        return held > 0 && AddressShare.served(held, wantedSlots()) && addressOf(w.ip) != null
+    }
+
     /** Fair Play: this file already holds half the slots (and more than one). */
     private fun crowded(hex: String): Boolean {
         if (!config.fairPlay) return false
@@ -831,6 +852,7 @@ class Ed2kUploads(
         config.payBackFirst && owed(w.user) -> Texts.get("ed2k.ed2kUploads.luiDoitDonnees")
         powerShared(w.file) -> "PowerShare"
         w.retryAt > now() -> Texts.get("ed2k.ed2kUploads.injoignableNouvelEssai")
+        addressServed(w) -> Texts.get("ed2k.ed2kUploads.adresseDejaServie")
         else -> null
     }
 
@@ -845,7 +867,9 @@ class Ed2kUploads(
         val all = queue.values.filter { it.retryAt <= now && it.settleUntil <= now }
         if (all.isEmpty()) return null
         // Fair Play: a file holding half the slots waits, unless nothing else is asked for
-        val ready = all.filter { !crowded(it.file) }.ifEmpty { all }
+        // ED-96: so does an address holding its share of them, unless nobody else waits
+        val fair = all.filter { !addressServed(it) }.ifEmpty { all }
+        val ready = fair.filter { !crowded(it.file) }.ifEmpty { fair }
         // PowerShare first, within its slot limit (ED-48)
         if (config.powerShare.isNotEmpty()) {
             val used = slots.values.count { powerShared(it.file.hex) }

@@ -1101,6 +1101,26 @@ public class Transfer {
         return hasPicker() ? picker.availabilitySnapshot() : new int[numPieces];
     }
 
+    /**
+     * Partage P2P (ED-97): every part is here or at a source that answered since {@code since} (ms by the
+     * calendar). Unlike {@link #availability()}, the sources that wait for their turn without a connection count.
+     */
+    public boolean everyPartSeen(long since) {
+        if (!hasPicker()) return true;
+        boolean[] seen = havePieces();
+        int left = 0;
+        for (boolean b : seen) if (!b) ++left;
+        for (Peer p : policy) {
+            if (left == 0) return true;
+            BitField parts = p.parts;
+            if (parts == null || (p.getConnection() == null && p.lastSeen < since)) continue;
+            for (int i = 0; i < seen.length; ++i) {
+                if (!seen[i] && PiecePicker.remoteHas(parts, i)) { seen[i] = true; --left; }
+            }
+        }
+        return left == 0;
+    }
+
     /** Download order of this file. */
     public void setOrder(boolean sequential, boolean firstLastFirst) {
         if (!hasPicker()) return;

@@ -319,12 +319,21 @@ private fun rowLine(d: Ed2kDownload): String {
             if (d.downRate > 0) parts += "↓ " + Format.rate(d.downRate) + " · " + Format.eta(d.etaSeconds)
             parts += appText(R.string.em_emuledownloads_sources, d.activeSources, d.sources)
             if (d.downRate == 0L && d.bestRank > 0) parts += appText(R.string.em_emuledownloads_rang_file, d.bestRank)
+            // not in the first hour: the sources are still being found
+            if (!d.wholeNow && System.currentTimeMillis() - d.added > 3_600_000L) parts += wholeLabel(d)
         }
         else -> parts += d.status.label
     }
     parts += appText(R.string.em_emuledownloads_priorite3) + d.effectivePriority.label.lowercase() + if (d.autoPriority) " (auto)" else ""
     if (d.sequential) parts += appText(R.string.em_emuledownloads_ordre)
     return parts.joinToString(" · ")
+}
+
+/** ED-97: whether the file can be finished: now, or when it last could. */
+private fun wholeLabel(d: Ed2kDownload): String = when {
+    d.wholeNow -> appText(R.string.em_complet_maintenant)
+    d.lastSeenComplete > 0 -> appText(R.string.em_complet_vu, android.text.format.DateUtils.getRelativeTimeSpanString(d.lastSeenComplete).toString())
+    else -> appText(R.string.em_complet_jamais)
 }
 
 /**
@@ -708,6 +717,7 @@ private fun InfosTab(vm: MainViewModel, d: Ed2kDownload, categories: List<Ed2kCa
                     if (d.bestRank > 0) appText(R.string.em_emuledownloads_meilleur_rang, d.bestRank) else "",
             )
             InfoLine(appText(R.string.em_emuledownloads_parties), appText(R.string.em_emuledownloads_completes, d.parts.count { it.toInt() == 2 }, d.parts.size))
+            InfoLine(appText(R.string.em_complet_titre), wholeLabel(d).replaceFirstChar { it.uppercase() })
         }
         InfoLine(appText(R.string.em_emuledownloads_ajoute), fmt.format(Date(d.added)))
         if (d.finishedAt > 0) InfoLine(appText(R.string.em_emuledownloads_termine3), fmt.format(Date(d.finishedAt)))
@@ -976,6 +986,7 @@ private fun PartsTab(d: Ed2kDownload) {
         Text(appText(R.string.em_emuledownloads_parties_completes_cours, d.parts.size, counts[2], counts[1], counts[0]) + if (counts[3] > 0) appText(R.string.em_emuledownloads_corrompues_reparation, counts[3]) else "")
         val noSource = d.parts.indices.count { d.parts[it].toInt() == 0 && d.availability.getOrElse(it) { 0 } == 0 }
         if (noSource > 0) Text(appText(R.string.em_emuledownloads_partie_manquante_aucune, noSource), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text(wholeLabel(d).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall)
         PartBar(d.parts, d.availability, Modifier.fillMaxWidth().height(24.dp).padding(vertical = 6.dp))
         Legend()
         // one cell per part, 20 per row, with the number of connected sources having it

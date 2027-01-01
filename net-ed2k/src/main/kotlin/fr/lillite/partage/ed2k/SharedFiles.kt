@@ -11,7 +11,9 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /** A file that can be shared: a plain file, or a document the user granted (content://). */
 interface ShareSource {
@@ -66,7 +68,7 @@ object ShareScan {
 }
 
 /** Hashing in progress, for the Shared screen. */
-data class HashingState(val name: String, val done: Long, val size: Long, val waiting: Int, val paused: Boolean)
+data class HashingState(val name: String, val done: Long, val size: Long, val waiting: Int, val paused: Boolean, val checking: Boolean = false)
 
 /** A shared file with its live upload figures (whole life and this session). */
 class SharedEntry(@Volatile var known: KnownFile, val source: ShareSource) {
@@ -97,6 +99,8 @@ class SharedFiles(
     /** False pauses hashing (for instance off the charger). */
     private val hashAllowed: () -> Boolean = { true },
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
+    /** ED-98: days between two checks of a shared file, 0 while none may run (turned off, off the charger). */
+    private val recheckDays: () -> Int = { 0 },
 ) {
     private val knownFile = File(dataDir, "known.met")
     /** Every hash we know, by path, even of files no longer shared (cheap re-share). */
@@ -117,6 +121,10 @@ class SharedFiles(
     val files: StateFlow<List<SharedEntry>> = _files.asStateFlow()
     private val _hashing = MutableStateFlow<HashingState?>(null)
     val hashing: StateFlow<HashingState?> = _hashing.asStateFlow()
+    private val _damaged = MutableStateFlow<List<DamagedFile>>(emptyList())
+    /** ED-98: files of the shared folders found damaged, no longer shared. */
+    val damaged: StateFlow<List<DamagedFile>> = _damaged.asStateFlow()
+    private val damagedSources = ConcurrentHashMap<String, ShareSource>()
     /** Called when the shared list changes (to offer it again to the servers). */
     @Volatile var onChange: () -> Unit = {}
 
@@ -166,6 +174,7 @@ class SharedFiles(
         synchronized(liveLock) { allowed = sources.mapTo(HashSet()) { it.path } }
         val live = HashMap<String, SharedEntry>()
         val unhashed = ArrayList<ShareSource>()
+        val bad = HashMap<String, ShareSource>()
         for (src in sources) {
             val k = hashed(src)
             if (k == null) {
@@ -173,6 +182,7 @@ class SharedFiles(
                 if (queuedPaths.add(src.path)) queue.add(src)
                 continue
             }
+            if (k.badParts > 0) { bad[src.path] = src; continue }
             val existing = byHash[k.md4Hex]?.takeIf { it.source.path == src.path }
             live[k.md4Hex] = existing ?: SharedEntry(k.copy(name = src.name), src).also { applyPendingNote(it) }
         }
@@ -180,6 +190,10 @@ class SharedFiles(
             val before = byHash.keys.toSet()
             // hashed while this reading went on: already in the list, and it stays there
             unhashed.forEach { src -> hashed(src)?.let { k -> byHash[k.md4Hex]?.let { live.putIfAbsent(k.md4Hex, it) } } }
+            // found damaged while this reading went on: it does not come back
+            live.values.filter { (cache[it.source.path]?.badParts ?: 0) > 0 }.forEach { bad[it.source.path] = it.source; live.remove(it.known.md4Hex) }
+            damagedSources.keys.retainAll(bad.keys)
+            damagedSources.putAll(bad)
             byHash.keys.retainAll(live.keys)
             byHash.putAll(live)
             before != live.keys
@@ -301,11 +315,17 @@ class SharedFiles(
 
     private fun publish() {
         _files.value = byHash.values.sortedBy { it.known.name.lowercase() }
+        _damaged.value = damagedSources.values.mapNotNull { src ->
+            cache[src.path]?.takeIf { it.badParts > 0 }?.let { DamagedFile(src.path, src.name, it.size, it.md4Hex, it.badParts, it.parts.size.coerceAtLeast(1), it.checked) }
+        }.sortedBy { it.name.lowercase() }
     }
 
     private fun hashLoop() {
         while (running) {
-            val src = try { queue.take() } catch (_: InterruptedException) { return }
+            val src = try {
+                queue.poll() ?: if (recheckOne()) null else queue.poll(RECHECK_LOOK_MIN, TimeUnit.MINUTES)
+            } catch (_: InterruptedException) { return }
+            if (src == null || src === Wake) continue
             if (droppedIfTakenOut(src)) {
                 if (queue.isEmpty()) _hashing.value = null
                 continue
@@ -328,7 +348,7 @@ class SharedFiles(
                 queuedPaths.remove(src.path)
                 // Changed while we read it: hash again later.
                 if (src.size != size || src.modified != modified) { requeue(src); continue }
-                val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0)
+                val k = KnownFile(src.path, src.name, size, modified, h.md4, h.parts, h.aich, lastRequest = 0, checked = now())
                 cache[src.path] = k
                 if (h.blocks.isNotEmpty()) aichStore.save(k.md4Hex, h.blocks)
                 synchronized(liveLock) { if (src.path in allowed) byHash.putIfAbsent(k.md4Hex, SharedEntry(k, src)) }
@@ -348,6 +368,101 @@ class SharedFiles(
         }
     }
 
+    // ---- ED-98: shared files read again ----
+
+    /** Paths the user asked to check, before any other. */
+    private val asked = LinkedBlockingDeque<String>()
+    /** Files that could not be read again, and when: tried again a day later. */
+    private val unread = HashMap<String, Long>()
+
+    /** Checks these files as soon as the one being read is done, charger or not. */
+    fun recheck(paths: List<String>) {
+        asked.addAll(paths.filter { it !in asked })
+        queue.addFirst(Wake)
+    }
+
+    /** Shares a damaged file as it is now: another file, with its own hash. */
+    fun shareAsNew(path: String) {
+        val src = synchronized(liveLock) { damagedSources.remove(path)?.also { cache.remove(path) } } ?: return
+        dirty = true
+        publish()
+        if (queuedPaths.add(path)) queue.add(src)
+    }
+
+    /** Reads one file again, if one was asked for or is due; false when there is nothing to do. */
+    private fun recheckOne(): Boolean {
+        asked.poll()?.let { path ->
+            val src = damagedSources[path] ?: byHash.values.firstOrNull { it.source.path == path }?.source
+            if (src != null) recheck(src, cancelled = { !running })
+            if (asked.isEmpty()) _hashing.value = null
+            return true
+        }
+        val days = recheckDays()
+        if (days <= 0) return false
+        val t = now()
+        for (e in byHash.values) if (e.known.checked == 0L || abs(e.known.checked) > t) noteCheck(e, ShareRecheck.firstDate(e.known, days, t))
+        unread.values.removeIf { t - it >= ShareRecheck.DAY }
+        val e = byHash.values.filter { ShareRecheck.due(it.known, days, t) && it.source.path !in unread }.minByOrNull { abs(it.known.checked) } ?: return false
+        recheck(e.source, cancelled = { !running || recheckDays() <= 0 || asked.isNotEmpty() })
+        _hashing.value = null
+        return true
+    }
+
+    private fun noteCheck(e: SharedEntry, at: Long, bad: Int = 0) {
+        e.known = e.known.copy(checked = at, badParts = bad)
+        cache[e.source.path] = e.snapshot()
+        dirty = true
+    }
+
+    private fun recheck(src: ShareSource, cancelled: () -> Boolean) {
+        val known = hashed(src)
+        try {
+            if (known == null) { unread[src.path] = now(); return } // gone or changed: the next reading of the folders tells
+            fun read(): Int? {
+                val h = src.open().use { ch ->
+                    Ed2kHasher.hash(ch, known.size, cancelled, paused = { Ed2kHasher.sharingPaused() }) { done ->
+                        _hashing.value = HashingState(src.name, done, known.size, asked.size, paused = false, checking = true)
+                    }
+                }
+                return ShareRecheck.badParts(known, h).takeIf { hashed(src) != null }
+            }
+            // read twice before it is called damaged: a bad read is not a bad file
+            val bad = read()?.let { if (it == 0) 0 else read() }
+            if (bad == null) { unread[src.path] = now(); return }
+            unread.remove(src.path)
+            checked(src, known, bad)
+        } catch (_: HashCancelledException) {
+        } catch (e: Exception) {
+            unread[src.path] = now()
+            Journal.w(TAG, "Revérification impossible de ${Journal.hidden(src.name)} : ${e.message}")
+        }
+    }
+
+    private fun checked(src: ShareSource, known: KnownFile, bad: Int) {
+        val entry = byHash[known.md4Hex]?.takeIf { it.source.path == src.path }
+        when {
+            bad == 0 && entry != null -> noteCheck(entry, now())
+            bad == 0 -> { // damaged before, whole again
+                synchronized(liveLock) { cache[src.path] = known.copy(checked = now(), badParts = 0); damagedSources.remove(src.path) }
+                dirty = true
+                rescan()
+            }
+            else -> {
+                synchronized(liveLock) {
+                    if (entry != null) { noteCheck(entry, now(), bad); byHash.remove(known.md4Hex, entry) }
+                    else cache[src.path] = known.copy(checked = now(), badParts = bad)
+                    damagedSources[src.path] = src
+                }
+                dirty = true
+                Journal.w(TAG, "Fichier partagé abîmé, retiré du partage : ${Journal.hidden(src.name)} ($bad partie(s) sur ${known.parts.size.coerceAtLeast(1)})")
+                rescan() // another copy of the file may take its place
+                onChange()
+            }
+        }
+        publish()
+        save()
+    }
+
     /** True when [src] left the shared folders while it waited; allowed again later, it is queued again. */
     private fun droppedIfTakenOut(src: ShareSource): Boolean = synchronized(liveLock) {
         (src.path !in allowed).also { if (it) queuedPaths.remove(src.path) }
@@ -360,6 +475,16 @@ class SharedFiles(
 
     companion object {
         private const val TAG = "eMule client"
+        private const val RECHECK_LOOK_MIN = 5L
+
+        /** Wakes the hashing thread for a check, nothing to hash. */
+        private object Wake : ShareSource {
+            override val path = ""
+            override val name = ""
+            override val size = 0L
+            override val modified = 0L
+            override fun open(): FileChannel = error("rien à lire")
+        }
         /** eMule's MAXFILECOMMENTLEN. */
         const val MAX_COMMENT = 128
     }

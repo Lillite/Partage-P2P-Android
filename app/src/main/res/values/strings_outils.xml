@@ -468,4 +468,8 @@
     <string name="outils_emule_etat_resume">Ce qui marche, ce qui ne marche pas, et la correction en un appui</string>
     <string name="outils_emule_assistant">Revoir l\'assistant eMule</string>
     <string name="outils_emule_assistant_resume">eMule en trois phrases, le profil choisi, la connexion en direct et les données mobiles</string>
+    <string name="outils_ecran_pairs_bannis_moment">Pairs bannis pour un moment</string>
+    <string name="outils_ecran_aucun_banni_moment">Aucun en ce moment.</string>
+    <string name="outils_ecran_banni_moment_aide">Écartés trois heures par les règles contre les pairs qui prennent sans donner.</string>
+    <string name="outils_ecran_banni_jusqu">Jusqu\'à %1$s · %2$s</string>
 </resources>

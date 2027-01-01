@@ -1125,7 +1125,7 @@ class TorrentEngine(
         val f = org.libtorrent4j.swig.ip_filter()
         val blocked = org.libtorrent4j.swig.ip_filter.access_flags.blocked.swigValue().toLong()
         val rules = (if (settings.ipFilterEnabled) ranges() else emptyList()) +
-            (bannedPeers() + tempBans.keys).mapNotNull { IpFilterParser.parseLine(it) } +
+            (bannedPeers() + tempBans.addresses).mapNotNull { IpFilterParser.parseLine(it) } +
             automationRanges()
         for (r in rules) {
             val ec = error_code()
@@ -5810,7 +5810,7 @@ class TorrentEngine(
     }
 
     /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */
-    private val tempBans = ConcurrentHashMap<String, Long>()
+    private val tempBans = TemporaryBans()
 
     /**
      * CX-22: notes how fast each peer sends each public torrent that is still downloading (payload
@@ -5874,8 +5874,7 @@ class TorrentEngine(
      * us anything is never touched: it is a source, and losing a source costs more than an upload.
      */
     private fun checkOverDownloaders() {
-        val now = System.currentTimeMillis()
-        var changed = tempBans.entries.removeIf { it.value < now }
+        var changed = tempBans.dropEnded()
         if (settings.banOverDownloaders) forEachHandle { h ->
             val size = h.status().total()
             if (size <= 0) return@forEachHandle
@@ -5884,7 +5883,7 @@ class TorrentEngine(
                 if (p.totalDownload() > 0) continue
                 if (p.totalUpload() > size + size / 2 + 16L * 1024 * 1024 && p.progress() < 0.5f) {
                     val ip = hostOf(p.ip())
-                    if (tempBans.put(ip, now + 3 * 3_600_000L) == null) {
+                    if (tempBans.add(ip, Texts.get("bt.temporaryBans.tropRecu", (p.progress() * 100).toInt()))) {
                         changed = true
                         Journal.i(TAG, "Pair $ip banni 3 h : ${p.totalUpload() / 1048576} Mio reçus de nous pour un torrent de ${size / 1048576} Mio, et il annonce ${(p.progress() * 100).toInt()} %")
                     }
@@ -5895,7 +5894,12 @@ class TorrentEngine(
     }
 
     /** Peers banned for a while by the anti-leech rule, with the end of their ban (ms). */
-    fun temporaryBans(): Map<String, Long> = tempBans.toMap()
+    fun temporaryBans(): List<TemporaryBan> = tempBans.list()
+
+    /** LD-45: lets a peer back in before the end of its ban. */
+    fun liftTemporaryBan(address: String) {
+        if (tempBans.lift(address)) reapplyIpFilter()
+    }
 
     // libtorrent4j writes endpoints as « tcp://1.2.3.4:6881 »: the scheme goes first
     private fun hostOf(endpoint: String): String = endpoint.removePrefix("tcp://").let { e ->
@@ -8114,7 +8118,6 @@ class TorrentEngine(
         val a = settings.automation
         val rules = ClientBans.compile(a.clientBans)
         if (!a.leechBan && rules.isEmpty()) { peerSeen.clear(); return }
-        val now = System.currentTimeMillis()
         val seenNow = HashSet<String>()
         var changed = false
         forEachHandle { h ->
@@ -8127,12 +8130,12 @@ class TorrentEngine(
                 seenNow += key
                 val cur = LeechRule.Seen(p.client().orEmpty(), p.progress(), p.totalDownload(), p.totalUpload())
                 val why = when {
-                    ClientBans.banned(cur.client, rules) && cur.gaveUs == 0L -> "client banni par la liste personnelle"
+                    ClientBans.banned(cur.client, rules) && cur.gaveUs == 0L -> Texts.get("bt.temporaryBans.listePersonnelle")
                     a.leechBan -> LeechRule.judge(cur, peerSeen[key], size)?.label
                     else -> null
                 }
                 peerSeen[key] = cur
-                if (why != null && tempBans.put(ip, now + 3 * 3_600_000L) == null) {
+                if (why != null && tempBans.add(ip, why)) {
                     changed = true
                     Journal.i(TAG, "Pair $ip banni 3 h : $why (${cur.client})")
                 }

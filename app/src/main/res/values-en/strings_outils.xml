@@ -468,4 +468,8 @@
     <string name="outils_emule_etat_resume">What works, what does not, and the fix in one tap</string>
     <string name="outils_emule_assistant">Run the eMule assistant again</string>
     <string name="outils_emule_assistant_resume">eMule in three sentences, the chosen profile, the direct connection and mobile data</string>
+    <string name="outils_ecran_pairs_bannis_moment">Peers banned for a while</string>
+    <string name="outils_ecran_aucun_banni_moment">None right now.</string>
+    <string name="outils_ecran_banni_moment_aide">Kept out for three hours by the rules against peers that take without giving.</string>
+    <string name="outils_ecran_banni_jusqu">Until %1$s · %2$s</string>
 </resources>
