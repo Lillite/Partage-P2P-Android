@@ -29,4 +29,16 @@
         <item quantity="one">%1$s torrent added</item>
         <item quantity="other">%1$s torrents added</item>
     </plurals>
+    <string name="listes_publiques_titre">Public lists in one tap</string>
+    <string name="listes_publiques_aide">Harvests of the DHT and legal catalogues. A list read live is imported on Wi-Fi; a list sent by BitTorrent goes to your downloads, then is imported with the file picker button once downloaded.</string>
+    <string name="listes_publiques_fermes">Backups of closed sites</string>
+    <string name="listes_publiques_fermes_aide">Unofficial copies of the catalogue of closed or grey-zone sites. Their addresses change often; suspect torrents carry a badge, as everywhere.</string>
+    <string name="listes_publiques_importer">Import</string>
+    <string name="listes_publiques_telecharger">Download</string>
+    <string name="listes_publiques_torrents">about %1$s torrents</string>
+    <string name="listes_publiques_taille">%1$s to download</string>
+    <string name="listes_publiques_date">(%1$s)</string>
+    <string name="listes_publiques_place">about %1$s in the index</string>
+    <string name="listes_publiques_par_bittorrent">the list « %1$s » (to import once downloaded)</string>
+    <string name="listes_publiques_langue" translatable="false">en</string>
 </resources>

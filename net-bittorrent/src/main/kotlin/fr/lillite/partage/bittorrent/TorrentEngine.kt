@@ -5200,21 +5200,51 @@ class TorrentEngine(
         onProgress: (Int) -> Unit = {},
         pause: ImportPause = ImportPause.NEVER,
         space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+    ): Int = importListUrl(TORRENTS_CSV_URL, TORRENTS_CSV_ORIGIN, scratch, onProgress, pause, space)
+
+    /**
+     * RS-30, RS-100: downloads the list at [url] (only when the user asks, on Wi-Fi, through the
+     * app's proxy) and imports it as it arrives under the name [origin]: nothing is stored but
+     * the index itself. Blocking.
+     */
+    fun importListUrl(
+        url: String,
+        origin: String,
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        pause: ImportPause = ImportPause.NEVER,
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
     ): Int {
-        if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
+        if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : $origin pèse souvent plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
-        val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
+        val c = NetGuard.open(java.net.URI(url).toURL(), proxy)
         c.connectTimeout = 30_000
         c.readTimeout = 60_000
         c.setRequestProperty("Accept-Encoding", "gzip")
         try {
-            if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
+            if (c.responseCode != HttpURLConnection.HTTP_OK) error("$origin a répondu ${c.responseCode}")
             val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
             // RS-99: the same edition downloaded again after a cut resumes at its line
             val key = fr.lillite.partage.core.index.ImportResume.keyOf(
-                TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
+                url, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
             )
-            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause, space = space) }
+            return body.use { importDataSet(it, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
+    fun fetchTorrentFile(url: String): ByteArray {
+        val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
+        val c = NetGuard.open(java.net.URI(url).toURL(), proxy)
+        c.connectTimeout = 30_000
+        c.readTimeout = 60_000
+        try {
+            if (c.responseCode != HttpURLConnection.HTTP_OK) error("$url a répondu ${c.responseCode}")
+            val bytes = c.inputStream.use { it.readUpTo(TORRENT_FILE_MAX + 1) }
+            if (bytes.size > TORRENT_FILE_MAX) error("Fichier .torrent de plus de 10 Mo")
+            return bytes
         } finally {
             c.disconnect()
         }
@@ -8197,6 +8227,9 @@ internal const val IMPORT_RESUME = "import-reprise.txt"
 
 /** RS-111: the history of the imports of lists (in the engine's data folder). */
 internal const val IMPORT_HISTORY = "import-historique.jsonl"
+
+/** RS-108: the biggest .torrent file of a list fetched by its address. */
+private const val TORRENT_FILE_MAX = 10 shl 20
 
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"

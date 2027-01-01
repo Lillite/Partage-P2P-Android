@@ -1,0 +1,56 @@
+# RS-100, RS-108 (cahier RS lot 17) : chaque lundi, vérifie que chaque liste du catalogue de
+# listes publiques (core/src/main/resources/fr/lillite/partage/core/index/listes-publiques.json)
+# répond encore : listes lues en direct, fichiers .torrent, pages d'origine des magnets. Les
+# sauvegardes de sites fermés changent souvent d'adresse : une adresse morte ouvre un ticket (un
+# seul par sujet, complété ensuite), à corriger dans le catalogue. Le rapport est dans le résumé.
+name: Listes publiques
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/listes-publiques.yml'
+      - '.github/scripts/listes_publiques.py'
+      - 'core/src/main/resources/fr/lillite/partage/core/index/listes-publiques.json'
+permissions:
+  contents: read
+concurrency:
+  group: listes-publiques-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write   # ticket quand le passage du lundi trouve une adresse morte
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du script
+        run: python3 -I -m unittest discover -s .github/scripts -p "test_listes_publiques.py" -v
+      # Sur une PR : seule la forme du catalogue (un serveur tiers lent ou hors service ne bloque
+      # jamais une PR). Le lundi et à la main : chaque adresse est vraiment essayée.
+      - name: Forme du catalogue
+        if: github.event_name == 'pull_request'
+        run: python3 -I .github/scripts/listes_publiques.py --hors-ligne | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Adresses du catalogue
+        if: github.event_name != 'pull_request'
+        run: |
+          python3 -I .github/scripts/listes_publiques.py --problemes "$RUNNER_TEMP/problemes.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -s "$RUNNER_TEMP/problemes.txt" ]; then
+            { echo; echo "**Adresses mortes :**"; cat "$RUNNER_TEMP/problemes.txt"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "MORTES=1" >> "$GITHUB_ENV"
+          fi
+      - name: Ticket
+        if: env.MORTES == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Listes publiques : adresse morte" "Le catalogue des listes publiques (RS-100, RS-108) a des adresses qui ne répondent plus, après trois essais :
+
+          $(cat "$RUNNER_TEMP/problemes.txt")
+
+          À corriger dans core/src/main/resources/fr/lillite/partage/core/index/listes-publiques.json."

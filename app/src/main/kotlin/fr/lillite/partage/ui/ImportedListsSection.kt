@@ -78,6 +78,7 @@ internal fun ImportedListsSection(vm: MainViewModel, running: String?) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.listes_annuler)) } },
         )
     }
+    PublicListsSection(vm, running)
     RoomSettings(vm)
     Text(stringResource(R.string.listes_historique), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     if (history.isEmpty()) Text(stringResource(R.string.listes_historique_vide), style = MaterialTheme.typography.bodySmall)

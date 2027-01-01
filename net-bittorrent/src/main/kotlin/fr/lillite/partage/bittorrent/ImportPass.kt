@@ -95,7 +95,14 @@ internal class ImportPass(
      */
     fun base(f: File): Int? {
         if (full) return null
-        return if (IndexImport.isOurs(f)) IndexImport.ours(f) { part(it, keepDates = true) } else IndexImport.magnetico(f) { part(it) }
+        return when {
+            IndexImport.isOurs(f) -> IndexImport.ours(f) { part(it, keepDates = true) }
+
+            // RS-108: the backup of a closed site's catalogue
+            fr.lillite.partage.core.index.RarbgBase.isRarbg(f) -> fr.lillite.partage.core.index.RarbgBase.torrents(f) { part(it) }
+
+            else -> IndexImport.magnetico(f) { part(it) }
+        }
     }
 
     /** What the import met, told to the user; read to its end, nothing is left to resume. */

@@ -32,4 +32,16 @@
         <item quantity="many">%1$s torrents ajoutés</item>
         <item quantity="other">%1$s torrents ajoutés</item>
     </plurals>
+    <string name="listes_publiques_titre">Listes publiques en un bouton</string>
+    <string name="listes_publiques_aide">Moissons de la DHT et catalogues légaux. Une liste lue en direct s\'importe en Wi-Fi ; une liste envoyée par BitTorrent part dans tes téléchargements, puis s\'importe avec le bouton de choix de fichier, une fois téléchargée.</string>
+    <string name="listes_publiques_fermes">Sauvegardes de sites fermés</string>
+    <string name="listes_publiques_fermes_aide">Copies non officielles du catalogue de sites fermés ou en zone grise. Leurs adresses changent souvent ; les torrents suspects y portent une pastille, comme partout.</string>
+    <string name="listes_publiques_importer">Importer</string>
+    <string name="listes_publiques_telecharger">Télécharger</string>
+    <string name="listes_publiques_torrents">environ %1$s torrents</string>
+    <string name="listes_publiques_taille">%1$s à télécharger</string>
+    <string name="listes_publiques_date">(%1$s)</string>
+    <string name="listes_publiques_place">environ %1$s dans l\'index</string>
+    <string name="listes_publiques_par_bittorrent">la liste « %1$s » (à importer une fois téléchargée)</string>
+    <string name="listes_publiques_langue" translatable="false">fr</string>
 </resources>
