@@ -1,0 +1,4 @@
+## 2026-12-31
+# Page de l'index eMule
+- eMule › Outils, « Index eMule » : les fichiers de l'index, la place prise, les arrivées heure par heure et par origine, et les mots de moisson qui rapportent le plus.
+- La même page dit ce que rapporte chaque serveur : fichiers dans l'heure et en tout, part de nouveaux, dernier refus. Elle aide à choisir les serveurs moissonnés.

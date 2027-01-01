@@ -124,7 +124,7 @@ class Ed2kIndexDiskTest {
         assertEquals(2, idx.flush())
         assertEquals(2, idx.size)
         assertEquals(listOf(md4(2)), idx.search("orchestre").map { it.md4 })
-        val by = idx.countsByOrigin()
+        val by = idx.stats()!!.byOrigin
         assertEquals(1, by[Ed2kStore.Origin.USER])
         assertEquals(1, by[Ed2kStore.Origin.SERVER])
         assertEquals(1, by[Ed2kStore.Origin.KAD])

@@ -92,9 +92,10 @@ class HarvestRound(
         ids.forEach { askedAt[it] = now }
     }
 
-    /** The round asked [asked]; [answered] are those that sent at least one answer. */
+    /** The round asked [asked]; [answered] are those that sent at least one answer. The servers set aside now. */
     @Synchronized
-    fun answered(asked: Collection<String>, answered: Set<String>) {
+    fun answered(asked: Collection<String>, answered: Set<String>): List<String> {
+        val aside = ArrayList<String>()
         for (id in asked) {
             if (id in answered) {
                 silent.remove(id)
@@ -106,9 +107,11 @@ class HarvestRound(
             } else {
                 silent.remove(id)
                 restUntil[id] = clock() + REST_MS
+                aside += id
                 Journal.i("eMule moisson", "Serveur $id muet à $SILENT_ROUNDS rondes de moisson de suite : laissé de côté 24 h")
             }
         }
+        return aside
     }
 
     /** Servers left out of the round now. */
@@ -121,6 +124,101 @@ class HarvestRound(
         /** RS-149: the chosen servers still in [known]; empty (every server) when none of them is. */
         fun effective(known: Collection<String>, chosen: Set<String>): Set<String> =
             if (chosen.isEmpty()) chosen else chosen.filterTo(LinkedHashSet()) { it in known }
+    }
+}
+
+/**
+ * RS-150: what each server brought the harvest (UDP rounds and TCP searches): its files in the last
+ * hour and in all, the part of them that was new, and its last refusal. Bounded: [MAX_SERVERS] servers.
+ */
+class ServerYields(private val clock: () -> Long) {
+    /** Why a server is out of the harvest. */
+    enum class Refusal {
+        /** Silent [HarvestRound.SILENT_ROUNDS] rounds in a row: out of the round for a day. */
+        SILENT,
+
+        /** It kept a search of the harvest unanswered: no TCP harvest on it until the next start. */
+        MUTE,
+
+        /** It complained ([Row.detail] holds its message): the server harvest stops until the next start. */
+        MESSAGE,
+
+        /** Lost just after a harvest search: the server harvest stops until the next start. */
+        LOST,
+    }
+
+    /** One server: [lastHour] and [total] files, [fresh] of them new, [refusal] the last one (at [refusedAt], [detail] its message). */
+    data class Row(
+        val server: String,
+        val lastHour: Int,
+        val total: Long,
+        val fresh: Long,
+        val refusal: Refusal?,
+        val refusedAt: Long,
+        val detail: String? = null,
+    ) {
+        /** The part of its files that was new, 0 to 1. */
+        val freshShare: Double get() = if (total == 0L) 0.0 else fresh.toDouble() / total
+    }
+
+    private class Tally {
+        var total = 0L
+        var fresh = 0L
+        val recent = ArrayDeque<Pair<Long, Int>>()
+        var refusal: Refusal? = null
+        var refusedAt = 0L
+        var detail: String? = null
+    }
+
+    private val by = LinkedHashMap<String, Tally>()
+
+    /** [server] answered with [files] files, [fresh] of them new. */
+    @Synchronized
+    fun answered(server: String, files: Int, fresh: Int) {
+        val t = tallyOf(server)
+        t.total += files
+        t.fresh += fresh
+        t.recent.addLast(clock() to files)
+        // answering again with files: its refusal is over
+        if (files > 0) {
+            t.refusal = null
+            t.detail = null
+        }
+        trim(t)
+    }
+
+    /** [server] refused the harvest (or was set aside) for [why], [detail] its message. */
+    @Synchronized
+    fun refused(server: String, why: Refusal, detail: String? = null) {
+        val t = tallyOf(server)
+        t.refusal = why
+        t.refusedAt = clock()
+        t.detail = detail
+    }
+
+    /** Every server, the most productive in the last hour first. */
+    @Synchronized
+    fun rows(): List<Row> = by.map { (id, t) ->
+        trim(t)
+        Row(id, t.recent.sumOf { it.second }, t.total, t.fresh, t.refusal, t.refusedAt, t.detail)
+    }.sortedWith(compareByDescending<Row> { it.lastHour }.thenByDescending { it.total })
+
+    private fun tallyOf(server: String): Tally {
+        val t = by.remove(server) ?: Tally()
+        // the latest heard last: the oldest go first past the bound
+        by[server] = t
+        if (by.size > MAX_SERVERS) by.remove(by.keys.first())
+        return t
+    }
+
+    private fun trim(t: Tally) {
+        val since = clock() - HOUR_MS
+        while (t.recent.firstOrNull()?.let { it.first < since } == true) t.recent.removeFirst()
+    }
+
+    companion object {
+        const val MAX_SERVERS = 2_000
+        private const val HOUR_MS = 3_600_000L
     }
 }
 

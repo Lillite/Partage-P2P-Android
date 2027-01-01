@@ -75,11 +75,16 @@ class Ed2kIndex(
         return store?.count ?: entries.size
     }
 
-    /** RS-138: files per way they came ([Ed2kStore.Origin] bits); empty for the in-memory index. */
-    fun countsByOrigin(): Map<Int, Int> {
+    /** RS-138, RS-145: what the index on disk holds now (files per way they came…), with the bytes it takes; null for the in-memory index. */
+    fun stats(now: Long = System.currentTimeMillis(), load: Boolean = true): Ed2kIndexStats? {
+        // the diagnostic never opens the base for its figures ([load] false)
+        if (!enabled || (!load && !loaded)) return null
         ensureLoaded()
-        flush()
-        return store?.let { st -> runCatching { st.countsByOrigin() }.getOrNull() }.orEmpty()
+        if (pendingCount.get() > 0) flush()
+        val st = store ?: return null
+        val (count, s) = runCatching { st.count to st.stats(now) }.getOrNull() ?: return null
+        val bytes = listOf("", "-wal", "-shm").sumOf { File(dbFile.path + it).length() }
+        return Ed2kIndexStats(count, s.byOrigin, s.perHour, s.hourTotals, bytes, runCatching { capacityOf() }.getOrDefault(0))
     }
 
     /** Records search answers; one write for the batch (on disk: the journal line now, the base at [flush]). */
@@ -263,6 +268,27 @@ class Ed2kIndex(
         const val WORD_NAMES = 20_000
         const val MINUTE = 60_000L
     }
+}
+
+/**
+ * RS-145: the eMule index on disk: [files] in all, per origin bit ([byOrigin], [Ed2kStore.Origin]),
+ * what came in each of the last hours ([perHour], hour 0 = the last one), the [bytes] it takes on the
+ * disk and the [capacity] it may reach.
+ */
+data class Ed2kIndexStats(
+    val files: Int,
+    val byOrigin: Map<Int, Int>,
+    val perHour: List<Map<Int, Int>>,
+    /** Files that came in each of the last hours, every origin. */
+    val hourTotals: List<Int>,
+    val bytes: Long,
+    val capacity: Int,
+) {
+    /** Files that came in the last hour. */
+    val lastHour: Int get() = hourTotals.firstOrNull() ?: 0
+
+    /** Files that came in the last day. */
+    val lastDay: Int get() = hourTotals.sum()
 }
 
 /** RS-137, RS-138: the steps of [Ed2kIndex] on disk. */

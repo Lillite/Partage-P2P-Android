@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RS-145, RS-150 : page « Index eMule » (eMule › Outils). -->
+<resources>
+    <string name="outils_emule_index">Index eMule</string>
+    <string name="outils_emule_index_resume">Fichiers de l\'index, arrivées par heure, mots et serveurs les plus utiles.</string>
+    <string name="index_emule_page_titre">Index eMule</string>
+    <string name="index_emule_page_fermer">Fermer</string>
+    <string name="index_emule_page_lecture">Lecture de l\'index…</string>
+    <string name="index_emule_page_pas_sur_disque">L\'index eMule est éteint ou gardé en mémoire : ses chiffres ne sont lus que lorsqu\'il est sur le disque.</string>
+    <string name="index_emule_page_fichiers">%1$s fichiers, sur %2$s au plus</string>
+    <string name="index_emule_page_place">Place prise : %1$s</string>
+    <string name="index_emule_page_origine_kad">Kad %1$s</string>
+    <string name="index_emule_page_origine_serveurs">serveurs %1$s</string>
+    <string name="index_emule_page_origine_publies">publiés %1$s</string>
+    <string name="index_emule_page_origine_recherches">tes recherches %1$s</string>
+    <string name="index_emule_page_arrivees">Arrivées</string>
+    <string name="index_emule_page_arrivees_resume">%1$s dans la dernière heure, %2$s en 24 h</string>
+    <string name="index_emule_page_heure_derniere">Dernière heure : %1$s (%2$s)</string>
+    <string name="index_emule_page_heure">Il y a %1$d à %2$d h : %3$s (%4$s)</string>
+    <string name="index_emule_page_mots">Mots les plus productifs</string>
+    <string name="index_emule_page_mots_aucun">Aucun mot de moisson n\'a encore servi.</string>
+    <string name="index_emule_page_mot">%1$s : %2$s nouveaux fichiers par recherche</string>
+    <string name="index_emule_page_serveurs">Ce que rapporte chaque serveur</string>
+    <string name="index_emule_page_serveurs_aucun">Aucun serveur n\'a encore répondu à la moisson depuis le lancement.</string>
+    <plurals name="index_emule_page_serveur_rendement">
+        <item quantity="one">%1$s fichier dans l\'heure · %2$s en tout · %3$d %% nouveaux</item>
+        <item quantity="many">%1$s fichiers dans l\'heure · %2$s en tout · %3$d %% nouveaux</item>
+        <item quantity="other">%1$s fichiers dans l\'heure · %2$s en tout · %3$d %% nouveaux</item>
+    </plurals>
+    <string name="index_emule_page_refus_muet">Muet plusieurs rondes de suite, laissé de côté 24 h (à %1$s)</string>
+    <string name="index_emule_page_refus_sans_reponse">N\'a pas répondu à une recherche de moisson, plus de recherche directe avant le prochain lancement (à %1$s)</string>
+    <string name="index_emule_page_refus_message">A refusé la moisson, arrêtée jusqu\'au prochain lancement (à %1$s) :</string>
+    <string name="index_emule_page_refus_detail"> « %1$s »</string>
+    <string name="index_emule_page_refus_perdu">Perdu juste après une recherche de moisson, arrêtée jusqu\'au prochain lancement (à %1$s)</string>
+</resources>

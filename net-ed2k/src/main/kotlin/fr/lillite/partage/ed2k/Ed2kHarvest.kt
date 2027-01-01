@@ -86,6 +86,11 @@ class HarvestWords(
     @Synchronized
     fun yieldOf(word: String): Double? = tally[word]?.let { it.fresh.toDouble() / it.asked }
 
+    /** RS-145: the [n] words that brought the most new files a search (searched at least once). */
+    @Synchronized
+    fun best(n: Int): List<Pair<String, Double>> =
+        tally.entries.filter { it.value.asked > 0 }.map { it.key to it.value.fresh.toDouble() / it.value.asked }.sortedByDescending { it.second }.take(n)
+
     private fun refill(found: List<String>, varied: Boolean) {
         turns++
         val fixed = FIXED + (year downTo year - YEARS).map { it.toString() }
@@ -348,6 +353,9 @@ class Ed2kHarvest(
     /** RS-140, RS-149: the servers of the UDP round. */
     val serverRound = HarvestRound(clock)
 
+    /** RS-150: what each server brought. */
+    val serverYields = ServerYields(clock)
+
     /** RS-77, RS-78: what other clients publish at our node. */
     val node = NodePublishes(onKad, clock) { config().let { it.kad && !it.held } }
     val unnamed: UnnamedHashes get() = node.unnamed
@@ -470,13 +478,16 @@ class Ed2kHarvest(
             // a mute server kept the user's search waiting: never again this launch
             muteServer = server
             tcpOff = "serveur $server muet après une recherche de moisson"
+            serverYields.refused(server, ServerYields.Refusal.MUTE)
             Journal.w(TAG, "Moisson TCP arrêtée sur ce serveur jusqu'au prochain lancement : $tcpOff")
             return
         }
         pace.tcpRan()
         tcpServer = server
         tcpAt = clock()
-        servers.told(word, hits)
+        val fresh = hits.count(seen::add)
+        serverYields.answered(server, hits.size, fresh)
+        servers.told(word, hits, fresh = fresh)
     }
 
     /**
@@ -502,11 +513,7 @@ class Ed2kHarvest(
         pace.udpRan()
         serverRound.sent(asked.keys)
         val answers = r(asked) ?: return
-        serverRound.answered(asked.keys, answers.keys)
-        // a word asked of several servers (one word for all) is told once, with all its answers
-        val byWord = answers.entries.filter { it.key in asked }
-            .groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
-        asked.values.toSet().forEach { servers.told(it, byWord[it].orEmpty(), count = false) }
+        servers.round(asked, answers)
         servers.searches++
     }
 
@@ -515,11 +522,26 @@ class Ed2kHarvest(
         var searches = 0L
         var files = 0L
 
-        fun told(word: String, hits: List<SearchHit>, count: Boolean = true) {
+        /** [fresh]: the new files already counted (RS-150), else counted here. */
+        fun told(word: String, hits: List<SearchHit>, count: Boolean = true, fresh: Int? = null) {
             if (count) searches++
             files += hits.size
-            words.told(word, hits.count(seen::add))
+            words.told(word, fresh ?: hits.count(seen::add))
             hits.forEach { onServer(it.copy(origin = SERVER_HARVEST)) }
+        }
+
+        /** RS-140, RS-150: the answers of a round, per server and per word. */
+        fun round(asked: Map<String, String>, answers: Map<String, List<SearchHit>>) {
+            serverRound.answered(asked.keys, answers.keys).forEach { serverYields.refused(it, ServerYields.Refusal.SILENT) }
+            val mine = answers.entries.filter { it.key in asked }
+            // RS-150: each server's new files, counted once: the first server to bring a file has it, and so does its word
+            val freshBy = HashMap<String, String>()
+            mine.forEach { (id, hits) ->
+                serverYields.answered(id, hits.size, hits.count { h -> seen.add(h).also { new -> if (new) freshBy[h.link] = asked.getValue(id) } })
+            }
+            // a word asked of several servers (one word for all) is told once, with all its answers
+            val byWord = mine.groupBy({ asked.getValue(it.key) }, { it.value }).mapValues { (_, lists) -> lists.flatten().distinctBy { it.link } }
+            asked.values.toSet().forEach { w -> byWord[w].orEmpty().let { hits -> told(w, hits, count = false, fresh = hits.count { freshBy[it.link] == w }) } }
         }
     }
 
@@ -537,6 +559,7 @@ class Ed2kHarvest(
         }
         if (why != null) {
             refused = why
+            tcpServer?.let { serverYields.refused(it, if (complaint != null) ServerYields.Refusal.MESSAGE else ServerYields.Refusal.LOST, complaint?.let { shownMessage(it, MESSAGE_CHARS) }) }
             Journal.w(TAG, "Moisson des serveurs arrêtée jusqu'au prochain lancement : $why")
         }
         if (now - tcpAt > WATCH_MS) tcpServer = null
@@ -605,4 +628,12 @@ private suspend fun harvestLane(block: suspend () -> Unit) {
         runCatching { block() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Journal.d("eMule moisson", "Moisson : ${it.message}") }
         delay(Ed2kHarvest.TICK_MS)
     }
+}
+
+private val UNSHOWN = Regex("""[\p{Cntrl}\p{Cf}\s]+""")
+
+/** RS-150: a server's message as the page shows it: one line, no control nor direction marks, [max] whole characters at most. */
+internal fun shownMessage(message: String, max: Int): String {
+    val flat = message.replace(UNSHOWN, " ").trim()
+    return if (flat.codePointCount(0, flat.length) <= max) flat else flat.substring(0, flat.offsetByCodePoints(0, max)) + "…"
 }
