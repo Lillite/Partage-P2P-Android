@@ -41,8 +41,11 @@ object StunFallback {
                 val rest = t.substring(end + 1)
                 t.substring(1, end) to if (rest.isEmpty()) DEFAULT_PORT else rest.removePrefix(":").toIntOrNull() ?: return null
             }
+
             t.count { it == ':' } == 1 -> t.substringBefore(':') to (t.substringAfter(':').toIntOrNull() ?: return null)
+
             ':' in t -> return null
+
             else -> t to DEFAULT_PORT
         }
         if (host.isEmpty() || port !in 1..65535) return null

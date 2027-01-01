@@ -60,7 +60,8 @@ class StunFallbackTest {
         a.use { b.use {
             val mine = "127.0.0.1:${a.localPort}"
             val asked = ArrayList<Int>()
-            val picked = StunFallback.pick(mine, listOf("127.0.0.1:${b.localPort}")) { s -> asked.add(s.port); StunFallback.answers(s, 300, resolve) }
+            val picked = StunFallback.pick(mine, listOf("127.0.0.1:${b.localPort}")) { s -> asked.add(s.port)
+                StunFallback.answers(s, 300, resolve) }
             assertEquals(mine, picked)
             assertEquals(listOf(a.localPort), asked)
         } }
@@ -77,7 +78,8 @@ class StunFallbackTest {
     @Test fun `BD-7 an answer for another transaction or a non-STUN packet does not count`() {
         val wrongTx = server { success(it, ByteArray(12)) }
         val junk = server { ByteArray(20) { 1 } }
-        val error = server { req -> success(req).also { it[0] = 0x01; it[1] = 0x11 } }
+        val error = server { req -> success(req).also { it[0] = 0x01
+            it[1] = 0x11 } }
         listOf(wrongTx, junk, error).forEach { s ->
             s.use { assertFalse(StunFallback.answers(StunFallback.Server("x", it.localPort), 200, resolve)) }
         }
@@ -85,7 +87,8 @@ class StunFallbackTest {
 
     @Test fun `BD-7 nothing is sent while the network is held`() {
         var asked = 0
-        val good = server { asked++; success(it) }
+        val good = server { asked++
+            success(it) }
         val before = NetGuard.blocked
         NetGuard.blocked = { "VPN perdu" }
         try {
@@ -110,7 +113,8 @@ class StunFallbackTest {
 
     @Test fun `BD-7 duplicates and garbage in the list are skipped`() {
         val asked = ArrayList<StunFallback.Server>()
-        StunFallback.pick("a.example:1", listOf("A.example:1", "", "bad:x", "b.example:2")) { asked.add(it); false }
+        StunFallback.pick("a.example:1", listOf("A.example:1", "", "bad:x", "b.example:2")) { asked.add(it)
+            false }
         assertEquals(listOf(StunFallback.Server("a.example", 1), StunFallback.Server("b.example", 2)), asked)
     }
 
@@ -168,7 +172,8 @@ class StunFallbackTest {
 
     @Test fun `BD-7 at most eight fallbacks are tried`() {
         var asked = 0
-        StunFallback.pick("mine.example:1", (1..50).map { "f$it.example:1" }) { asked++; false }
+        StunFallback.pick("mine.example:1", (1..50).map { "f$it.example:1" }) { asked++
+            false }
         assertEquals(1 + StunFallback.MAX_FALLBACKS, asked)
     }
 
@@ -177,7 +182,8 @@ class StunFallbackTest {
         val before = NetGuard.blocked
         NetGuard.blocked = { "VPN perdu" }
         try {
-            assertFalse(StunFallback.answers(StunFallback.Server("x.example", 1), 200) { resolved++; listOf(loopback) })
+            assertFalse(StunFallback.answers(StunFallback.Server("x.example", 1), 200) { resolved++
+                listOf(loopback) })
         } finally {
             NetGuard.blocked = before
         }
