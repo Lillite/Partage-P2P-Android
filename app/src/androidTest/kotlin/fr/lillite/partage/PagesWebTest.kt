@@ -253,7 +253,11 @@ class PagesWebTest {
         ligne.montrer()
         for (theme in listOf("light" to "clair", "dark" to "sombre")) {
             app.prefs.update { it.copy(theme = theme.first) }
+            // the title brought back at the top: the whole section in the picture
+            compose.onAllNodes(hasText(app.getString(R.string.pages_web_titre))).onFirst().montrer()
             capturer("pages-web-reglages-${theme.second}")
+            ligne.montrer()
+            capturer("pages-web-exceptions-${theme.second}")
         }
         ligne.performClick()
         compose.waitUntil(5_000) { app.prefs.settings.value.webPages.lightSites.isEmpty() }
