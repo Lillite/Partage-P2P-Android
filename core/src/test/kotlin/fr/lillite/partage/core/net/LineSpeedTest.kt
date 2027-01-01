@@ -12,7 +12,9 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** OPT-20: the line over HTTP, and the free image of the trial, against a server of the test. */
 class LineSpeedTest {
@@ -69,9 +71,25 @@ class LineSpeedTest {
         slowFile()
         val stop = IllegalStateException("réseau changé")
         assertEquals(stop, assertThrows(IllegalStateException::class.java) { LineSpeed.measure(site + "f.iso", 1000, 60_000, Long.MAX_VALUE) { throw stop } })
+        assertReceptionEnds()
+    }
+
+    /** A server slow to answer: the end is not seen after the reading delay of ten seconds, but at once. */
+    @Test fun aServerThatHasNotAnsweredYetDoesNotHoldTheEnd() {
+        val asked = CountDownLatch(6)
+        server.createContext("/muet.iso") { asked.countDown(); runCatching { Thread.sleep(60_000) } }
+        val stop = IllegalStateException("réseau changé")
+        assertEquals(stop, assertThrows(IllegalStateException::class.java) {
+            LineSpeed.measure(site + "muet.iso", 1000, 60_000, Long.MAX_VALUE) { if (asked.await(30, TimeUnit.SECONDS)) throw stop }
+        })
+        assertReceptionEnds()
+    }
+
+    private fun assertReceptionEnds() {
+        fun parts() = Thread.getAllStackTraces().keys.filter { it.name.startsWith("debit-") }
         val end = System.currentTimeMillis() + 5_000
-        while (Thread.getAllStackTraces().keys.any { it.name.startsWith("debit-") } && System.currentTimeMillis() < end) Thread.sleep(50)
-        assertTrue(Thread.getAllStackTraces().keys.none { it.name.startsWith("debit-") })
+        while (parts().isNotEmpty() && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertEquals(emptyList<Thread>(), parts())
     }
 
     @Test fun aRefusalIsAnErrorNotASpeed() {
