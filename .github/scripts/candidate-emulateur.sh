@@ -150,17 +150,27 @@ stockage_plein() { # « seul » : sans le premier fichier
 seul() { # stockage ou temoin
   partager essai-stockage.bin:300:3000 || return
   premier_lancement || return
-  adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true; ouvrir
+  adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true
+  [ -z "${CALME:-}" ] || regler indexEverything true false
+  ouvrir
   if [ "$1" = stockage ]; then stockage_plein seul; return; fi
   if [ "${VOIE:-}" = utp ]; then  # les mêmes paquets vus de la machine et d'Android : où se perdent-ils ?
     sudo timeout 420 tcpdump -i lo -s 96 -w "$sortie/machine.pcap" udp port 51501 2>/dev/null &
     adb shell "timeout 420 tcpdump -i any -s 96 -w /data/local/tmp/android.pcap udp port 51501" < /dev/null >/dev/null 2>&1 &
+    adb shell "timeout 420 tcpdump -i any -s 64 -c 400000 -w /data/local/tmp/tout.pcap udp" < /dev/null >/dev/null 2>&1 &
+    # La file de réception de chaque port UDP (en attente, perdus), les compteurs du noyau et les fils les plus actifs.
+    (for _ in $(seq 90); do
+      date -u +%T; adb shell "cat /proc/net/udp /proc/net/udp6 /proc/net/snmp | grep -E ' [0-9]+: |Udp:'; cat /proc/sys/net/core/rmem_max; top -H -b -n 1 -m 6 -p \$(pidof $pkg) | tail -6" < /dev/null
+      sleep 4
+    done > "$sortie/files-udp.txt" 2>&1) &
     sleep 3
   fi
   demander essai-stockage.bin attendre || return
   if [ "${VOIE:-}" = utp ]; then
     attendre_identique essai-stockage.bin 8 || echec "Rien ne passe en uTP seul"
     adb pull /data/local/tmp/android.pcap "$sortie/android.pcap" >/dev/null 2>&1 || echec "Capture d'Android absente"
+    adb pull /data/local/tmp/tout.pcap "$sortie/tout.pcap" >/dev/null 2>&1
+    adb shell "iptables -vnL; ip6tables -vnL; dumpsys connectivity trafficcontroller" < /dev/null > "$sortie/filtres.txt" 2>&1
     sudo chmod a+r "$sortie/machine.pcap"; return
   fi
   attendre_identique essai-stockage.bin 15 || echec "Transfert bloqué alors que le stockage n'a jamais été plein"
