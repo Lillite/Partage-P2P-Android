@@ -41,9 +41,9 @@ class SqlPairsTest {
         assertNull(SqlPairs.tokens("петровы в гриппе"))
         // the alphabets of India: their words keep two or three letters once normalized
         assertEquals("हद द", SqlPairs.tokens(fr.lillite.partage.core.normalize("हिंदी")))
-        assertEquals("\"हद\"", SqlPairs.match(listOf(fr.lillite.partage.core.normalize("हिंदी"))))
-        assertEquals("\"地\"*", SqlPairs.match(listOf("地")))
-        assertEquals("\"地球\" AND \"流浪 浪地\"", SqlPairs.match(listOf("地球", "流浪地")))
+        assertEquals(""""हद"""", SqlPairs.match(listOf(fr.lillite.partage.core.normalize("हिंदी"))))
+        assertEquals(""""地"*""", SqlPairs.match(listOf("地")))
+        assertEquals(""""地球" AND "流浪 浪地"""", SqlPairs.match(listOf("地球", "流浪地")))
         assertNull(SqlPairs.match(listOf("地球", "hd")))
     }
 

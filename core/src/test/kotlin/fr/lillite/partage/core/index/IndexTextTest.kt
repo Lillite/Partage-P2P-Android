@@ -41,7 +41,7 @@ class IndexTextTest {
         assertNull(IndexText.ftsQuery(SearchExpr.parse("NOT linux")))
         assertNull(IndexText.ftsQuery(SearchExpr.parse("   ")))
         // Accents, case and punctuation never reach FTS5's syntax.
-        assertEquals("\"amelie\"* OR \"амелие\"*", IndexText.ftsQuery(SearchExpr.parse("Amélie!")))
+        assertEquals(""""amelie"* OR "амелие"*""", IndexText.ftsQuery(SearchExpr.parse("Amélie!")))
     }
 
     @Test fun rs65SpellingMistakesAreCorrectedByTheKnownWords() {
