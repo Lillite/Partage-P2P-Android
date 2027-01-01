@@ -226,7 +226,7 @@ def decider(runs, attendus, maintenant, regles=None, brouillon=False, noms_lourd
 
 
 # Attente cumulée au plus, par exécution, pour le renouvellement de la limite d'appels : le job a
-# 50 minutes (verdict.yml) pour toutes ses étapes ; au-delà, l'erreur reste visible.
+# 60 minutes (verdict.yml) pour toutes ses étapes ; au-delà, l'erreur reste visible.
 LIMITE_ATTENTE_MAX = 15 * 60
 _attente_limite = [0]
 
@@ -327,9 +327,10 @@ def executions(depot, sha, evenement, avec_cible=True):
                 jobs = api("GET", "repos/%s/actions/runs/%s/attempts/%s/jobs?per_page=100" % (depot, r["id"], r.get("run_attempt", 1)))["jobs"]
                 _jobs_lus[cle] = not any(j.get("steps") for j in jobs)
             except urllib.error.HTTPError as e:
-                # exécution supprimée entre-temps : l'annulation reste bloquante, la revue des autres PR continue
+                # exécution supprimée entre-temps, ou limite encore là : l'annulation reste bloquante
+                # pour cette lecture seulement (rien gardé), la revue des autres PR continue
                 print("::warning::jobs de l'exécution %s illisibles (%s) : annulation gardée" % (r["id"], e.code))
-                _jobs_lus[cle] = False
+                continue
         r["jamais_lancee"] = _jobs_lus[cle]
     return runs
 
@@ -451,7 +452,17 @@ def est_brouillon(depot, sha):
                for pr in prs)
 
 
-def lire_executions(depot, sha, evenement, cible, declencheur, attendre=None):
+def vu_fini(runs, declencheur, tentative=1):
+    """Vrai si l'exécution [declencheur] figure terminée, ou déjà relancée (tentative suivante, quel
+    que soit son état : relance.yml a pu la relancer avant que ce verdict, en file, ne démarre)."""
+    for r in runs:
+        if str(r.get("id")) == declencheur:
+            if r.get("status") == "completed" or r.get("run_attempt", 1) > tentative:
+                return True
+    return False
+
+
+def lire_executions(depot, sha, evenement, cible, declencheur, attendre=None, tentative=1):
     """Exécutions du commit, relues tant que le robot qui a déclenché ce verdict n'y figure pas fini.
 
     Ce verdict part à la fin d'un robot (workflow_run) : la liste contient forcément cette exécution,
@@ -464,7 +475,7 @@ def lire_executions(depot, sha, evenement, cible, declencheur, attendre=None):
     attendre = attendre or time.sleep
     for n in range(5):
         runs = executions(depot, sha, evenement, cible)
-        if not declencheur or any(str(r.get("id")) == declencheur and r.get("status") == "completed" for r in runs):
+        if not declencheur or vu_fini(runs, declencheur, tentative):
             return runs
         if n < 4:
             print("Exécution %s pas encore visible terminée (%d exécution(s) lue(s)) : nouvelle lecture dans %d s."
@@ -489,10 +500,11 @@ def principal():
     noms_lourds = lourds(dossier) if evenement == "pull_request" else frozenset()
     brouillon = evenement == "pull_request" and est_brouillon(depot, sha)
     declencheur = os.environ.get("RUN_ID", "")
+    tentative = int(os.environ.get("RUN_ATTEMPT", "") or 1)
     for passage in range(6):
         try:
             # Seule la première lecture peut être en retard sur la fin du robot déclencheur.
-            runs = lire_executions(depot, sha, evenement, cible, declencheur if passage == 0 else "")
+            runs = lire_executions(depot, sha, evenement, cible, declencheur if passage == 0 else "", tentative=tentative)
         except RuntimeError as e:
             # Aucun statut posé : l'ancien reste, et la veille des blocages signale la PR.
             print("::error::Verdict non calculé : %s." % e)

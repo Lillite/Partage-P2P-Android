@@ -409,8 +409,17 @@ class AppelsApi(unittest.TestCase):
     def test_limite_de_debit_attend_son_renouvellement(self):
         self.assertEqual(ti.attente_debit({"X-RateLimit-Reset": "1100"}, 1000), 105)
         self.assertEqual(ti.attente_debit({"Retry-After": "30"}, 0), 31)
-        self.assertEqual(ti.attente_debit({"X-RateLimit-Reset": "999999"}, 0), ti.ATTENTE_LIMITE_MAX)
+        self.assertEqual(ti.attente_debit({"X-RateLimit-Reset": "900"}, 1000), 1)  # déjà passée
         self.assertEqual(ti.attente_debit({}, 0), ti.ATTENTES[-1])
+
+    def test_limite_trop_lointaine_echoue_sans_attendre(self):
+        refus = urllib.error.HTTPError("u", 403, "x", {"X-RateLimit-Remaining": "0", "Retry-After": str(ti.ATTENTE_LIMITE_MAX)}, None)
+        dormi = []
+        ti._attendu[0] = 0
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), mock.patch.object(ti.urllib.request, "urlopen", side_effect=refus), \
+                mock.patch.object(ti.time, "sleep", side_effect=dormi.append), self.assertRaises(urllib.error.HTTPError):
+            ti.api("GET", "x")
+        self.assertEqual(dormi, [])
 
     def test_un_refus_403_hors_limite_de_debit_n_est_pas_relance(self):
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x"}), \

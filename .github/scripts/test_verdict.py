@@ -820,7 +820,7 @@ class MoinsDAppels(unittest.TestCase):
         self.assertEqual(verdict.attente_limite(self._refus(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1100"}), maintenant=1000), 105)
         self.assertEqual(verdict.attente_limite(self._refus(403, {"Retry-After": "30"})), 31)
         self.assertEqual(verdict.attente_limite(self._refus(429, {})), 60)
-        self.assertIsNone(verdict.attente_limite(self._refus(403, {"X-RateLimit-Remaining": "12"})))  # droit manquant
+        self.assertIsNone(verdict.attente_limite(self._refus(403, {"X-RateLimit-Remaining": "12", "X-RateLimit-Reset": "1100"}), maintenant=1000))  # droit manquant
         self.assertIsNone(verdict.attente_limite(self._refus(404, {})))
 
     def test_api_attend_le_renouvellement_puis_reussit(self):
@@ -829,6 +829,42 @@ class MoinsDAppels(unittest.TestCase):
         with mock.patch.object(verdict, "appel", side_effect=[refus, refus, {"ok": 1}]):
             self.assertEqual(verdict.api("GET", "x", dormir=dormi.append), {"ok": 1})
         self.assertEqual(dormi, [31, 31])
+
+    def test_l_attente_se_cumule_jusqu_au_maximum(self):
+        refus = self._refus(403, {"Retry-After": str(verdict.LIMITE_ATTENTE_MAX // 3)})
+        dormi = []
+        with mock.patch.object(verdict, "appel", side_effect=[refus] * 5 + [{"ok": 1}]), self.assertRaises(verdict.urllib.error.HTTPError):
+            verdict.api("GET", "x", dormir=dormi.append)
+        self.assertEqual(len(dormi), 2)  # la 3e attente dépasserait le maximum
+
+    def test_jobs_relus_pour_une_nouvelle_tentative(self):
+        vu = []
+        self._executions([dict(run("A", conclusion="cancelled"), id=5)], vu)
+        self._executions([dict(run("A", conclusion="cancelled", tentative=2), id=5)], vu)
+        self.assertEqual(sum("/jobs" in c for c in vu), 2)
+
+    def test_une_lecture_des_jobs_ratee_n_est_pas_gardee(self):
+        essais = []
+
+        def faux(methode, chemin, corps=None):
+            if "/jobs" in chemin:
+                essais.append(chemin)
+                if len(essais) == 1:
+                    raise self._refus(403, {"X-RateLimit-Remaining": "0"})
+                return {"jobs": []}
+            return {"workflow_runs": [dict(run("A", conclusion="cancelled"), id=5)]}
+        with mock.patch.object(verdict, "api", side_effect=faux):
+            premiere = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+            seconde = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        self.assertFalse(premiere[0]["jamais_lancee"])
+        self.assertTrue(seconde[0]["jamais_lancee"])
+        self.assertEqual(len(essais), 2)
+
+    def test_declencheur_deja_relance_accepte_des_la_premiere_lecture(self):
+        relance = {"id": 42, "name": "A", "status": "queued", "run_attempt": 2}
+        self.assertTrue(verdict.vu_fini([relance], "42", tentative=1))
+        self.assertFalse(verdict.vu_fini([relance], "42", tentative=2))
+        self.assertFalse(verdict.vu_fini([dict(relance, run_attempt=1)], "42", tentative=1))
 
     def test_api_ne_reessaie_pas_un_vrai_refus(self):
         refus = self._refus(403, {})
