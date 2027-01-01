@@ -77,6 +77,17 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
     private val sockets = ConcurrentLinkedQueue<Socket>()
     private val left = AtomicInteger(how.blocks)
 
+    /** Connections taken since the start. */
+    val links: Int get() = sockets.size
+
+    /** Every connection cut at once, as when a network goes away. */
+    fun cut() = sockets.forEach {
+        runCatching {
+            it.setSoLinger(true, 0)
+            it.close()
+        }
+    }
+
     private class Due(val at: Long, val from: Int, val to: Int)
 
     /** One connection: the blocks it waits for. */

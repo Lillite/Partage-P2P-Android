@@ -24,6 +24,8 @@ public class Peer implements Comparable<Peer> {
     public boolean answered = false;
     /** It called us (BD-13). Kept apart from the source flags, which decide who is asked first. */
     public boolean cameToUs;
+    /** CX-66: when it was last called again at once after a change of network (0: never). */
+    long recalledAt = 0;
     /** Since when the source has no part we need (ms, 0: it has some). */
     public long noNeededSince = 0;
     /** The source said its upload queue is full. */

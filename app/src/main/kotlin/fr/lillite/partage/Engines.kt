@@ -219,6 +219,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         settings = torrentSettings(Link.WIFI),
         outsideWays = outsideWays,
     ).also { t ->
+        t.liveAddresses = ::defaultNetworkAddresses // CX-65
         t.openWithoutBox = { prefs.settings.value.openWithoutBox }
         // the system can also free cached data of other apps for a download
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
@@ -2244,6 +2245,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun onNetworkLost() {
         phoneOnline = false
         networkValidated = false
+        // CX-65, CX-66: who is lost or called in vain from now on is not to blame
+        torrent.networkLost()
+        ed2k.networkLost()
         tellI2pNetwork(I2pService.NETWORK_LOST)
     }
 
@@ -2277,7 +2281,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      * switch: BitTorrent reopens its sockets and announces again, eMule logs in again on the new
      * network and reopens its ports, once, when it settles.
      */
-    fun onNetworkChanged() = networkDebouncer.onAddressesChanged()
+    fun onNetworkChanged() = networkDebouncer.onAddressesChanged(networkValidated)
+
+    /** CX-67: the default network is one Android has not checked yet (the one before may have been). */
+    fun onNetworkNotValidated() { networkValidated = false }
 
     /** Android validated the default network: a pending recovery runs now (CX-4). */
     fun onNetworkValidated() {

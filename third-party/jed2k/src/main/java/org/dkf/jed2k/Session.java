@@ -908,6 +908,11 @@ public class Session extends Thread {
      * servers closed and the number of client connections closed. Runs on the session thread.
      */
     public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.function.BiConsumer<List<String>, Integer> done) {
+        closeStaleConnections(live, 0, done);
+    }
+
+    /** As above; then (CX-66) the sources lost within the last [windowMs] are called again at once (0: none). */
+    public void closeStaleConnections(final java.util.Set<InetAddress> live, final long windowMs, final java.util.function.BiConsumer<List<String>, Integer> done) {
         post(new Runnable() {
             @Override
             public void run() {
@@ -926,8 +931,22 @@ public class Session extends Thread {
                 if (done != null) done.accept(servers, staleClients.size());
                 for (ServerConnection sc : staleServers) sc.close(ErrorCode.NO_ERROR);
                 for (PeerConnection c : staleClients) c.close(ErrorCode.NO_ERROR);
+                if (windowMs <= 0) return;
+                for (Transfer t : transfers.values()) t.networkChanged(Time.currentTime(), windowMs);
+                connectNewPeers();
             }
         });
+        // not at the next turn of the loop, up to a second later
+        Selector s = selector;
+        if (s != null) s.wakeup();
+    }
+
+    /** CX-66: false while the phone has no network: nobody is called then, and no source is to blame. */
+    public volatile java.util.function.BooleanSupplier online = null;
+
+    boolean hasNetwork() {
+        java.util.function.BooleanSupplier o = online;
+        return o == null || o.getAsBoolean();
     }
 
     /** Partage P2P (VP-4): no connection any more, in or out, until this session ends. */

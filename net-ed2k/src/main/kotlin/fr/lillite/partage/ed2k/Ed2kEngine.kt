@@ -1335,6 +1335,8 @@ class Ed2kEngine(
         shared.onChange = { offerWanted = true }
         srv.onLogin = { offerWanted = true; lastOffer = 0; markLogin() }
         srv.online = { online() && !muted } // muted: cut by us, no failure of the server
+        s.online = java.util.function.BooleanSupplier { online() }
+        networkMove.start(runCatching { liveAddresses() }.getOrDefault(emptySet()))
         srv.waitPorts = { portsWaitUntil != 0L && System.currentTimeMillis() < portsWaitUntil }
         shared.start()
         srv.start(s, options.udpPort)
@@ -3277,6 +3279,11 @@ class Ed2kEngine(
         return mapper.boxKey(gw) + "|" + local.joinToString(",")
     }
 
+    private val networkMove = fr.lillite.partage.core.net.NetworkMove()
+
+    /** CX-66: no network any more. The sources lost or called in vain until the next one are not to blame. */
+    fun networkLost() = networkMove.lost()
+
     /** Network changes handled since start (tests, diagnostic). */
     @Volatile var networkChanges = 0
         private set
@@ -3299,7 +3306,9 @@ class Ed2kEngine(
         networkChanges++
         chronoRun = CHRONO_NETWORK
         Chrono.begin(CHRONO_NETWORK)
-        s.closeStaleConnections(live) { servers, clients ->
+        // CX-66: the sources lost with the old network are called again at once, those that were sending first
+        val windowMs = (networkMove.moved(live)?.windowS ?: 0) * 1_000L
+        s.closeStaleConnections(live, windowMs) { servers, clients ->
             srv.onNetworkDropped(servers)
             Journal.i(TAG, "Réseau changé : ${servers.size} lien(s) serveur et $clients connexion(s) client sur l'ancienne adresse fermés, reprise sur la nouvelle")
             if (clients > 0) Chrono.mark(CHRONO_NETWORK, "anciennes connexions fermées")

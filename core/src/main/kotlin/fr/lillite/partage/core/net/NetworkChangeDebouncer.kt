@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
  *   [action] runs.
  * - When Android says the new network is validated (it reaches the Internet) during that wait,
  *   [action] runs at once: no need to wait the rest of the 2 s.
+ * - CX-67: when Android had validated the network before its addresses came (the mobile data kept
+ *   ready behind the Wi-Fi, a Wi-Fi checked before it takes over: the usual case), [action] runs
+ *   at once too.
  * - Events that arrive while a recovery is pending join it; one that comes less than [minGapMs]
  *   after the last recovery is held until that gap has passed (a Wi-Fi that hesitates).
  *
@@ -31,11 +34,14 @@ class NetworkChangeDebouncer(
     @Volatile var runs = 0
         private set
 
-    /** The phone's addresses changed (another network, a new prefix, a VPN). */
+    /** The phone's addresses changed (another network, a new prefix, a VPN); [validated]: on a network Android already checked. */
     @Synchronized
-    fun onAddressesChanged() {
-        if (pending?.isActive == true) return
-        val wait = maxOf(fallbackMs, lastRun + minGapMs - now())
+    fun onAddressesChanged(validated: Boolean = false) {
+        if (pending?.isActive == true) {
+            if (validated) onValidated()
+            return
+        }
+        val wait = maxOf(if (validated) 0 else fallbackMs, lastRun + minGapMs - now())
         pending = scope.launch {
             delay(wait)
             fire()

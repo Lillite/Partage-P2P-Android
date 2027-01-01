@@ -253,7 +253,7 @@ class PartageApp : Application() {
                 engines.onNetworkUp()
                 internet.changed(caps)
                 // CX-4: a recovery waiting for the network to settle runs as soon as Android validates it.
-                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated()
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) engines.onNetworkValidated() else engines.onNetworkNotValidated()
                 val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 // JR-40: a VPN that drops while something downloads.
                 if (lastVpn == true && !vpn && engines.transfers.value.any { it.state == fr.lillite.partage.core.TransferState.DOWNLOADING }) {
@@ -292,6 +292,8 @@ class PartageApp : Application() {
             override fun onLost(network: Network) {
                 Journal.w("Connexion", "Plus de réseau")
                 _link.value = Link.NONE
+                // the same network back is a change too: everything was cut meanwhile (CX-65)
+                lastAddresses = ""
                 engines.onNetworkLost()
                 internet.lost()
                 runCatching { engines.automation.onNetwork(fr.lillite.partage.core.automation.NetContext(fr.lillite.partage.core.automation.NetContext.Kind.NONE)) }
