@@ -30,9 +30,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun TriblerSection(vm: MainViewModel) {
     var view by remember { mutableStateOf(TriblerView(null, null)) }
+    // LH-17: what the torrents sent through the tunnels receive and send now (their own sessions)
+    var anonymousRates by remember { mutableStateOf(0L to 0L) }
     WhileVisible {
         while (true) {
             view = runCatching { vm.engines.triblerView() }.getOrDefault(view)
+            anonymousRates = runCatching { vm.bt.anonymousRates() }.getOrDefault(anonymousRates)
             delay(TRIBLER_REFRESH_MS)
         }
     }
@@ -58,13 +61,13 @@ fun TriblerSection(vm: MainViewModel) {
         // LH-18: with a circuit, the peers see the exit's address and a key drawn for each search
         val privacy = if (view.tunnels?.searchThroughTunnels == true) R.string.tribler_vie_privee_tunnel else R.string.tribler_vie_privee
         Text(stringResource(privacy), Modifier.padding(top = 4.dp).testTag("tribler-vie-privee"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TunnelsBlock(view.tunnels, remember(view) { runCatching { vm.bt.anonymousWaiting().size }.getOrDefault(0) })
+        TunnelsBlock(view.tunnels, remember(view) { runCatching { vm.bt.anonymousWaiting().size }.getOrDefault(0) }, anonymousRates)
     }
 }
 
 /** LH-17: the tunnels: circuits, relays, rates, what we carry for others and why not, torrents waiting. */
 @Composable
-private fun TunnelsBlock(t: fr.lillite.partage.tribler.TunnelView?, waiting: Int) {
+private fun TunnelsBlock(t: fr.lillite.partage.tribler.TunnelView?, waiting: Int, anonymousRates: Pair<Long, Long>) {
     val small = MaterialTheme.typography.bodyMedium
     Text(stringResource(R.string.tribler_tunnels_titre), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
     when {
@@ -79,6 +82,11 @@ private fun TunnelsBlock(t: fr.lillite.partage.tribler.TunnelView?, waiting: Int
             Text(stringResource(R.string.tribler_tunnels_circuits, c.ready, c.building, c.hidden), style = small)
             Text(stringResource(R.string.tribler_tunnels_pairs, c.peers), style = small)
             Text(stringResource(R.string.tribler_tunnels_debit, fr.lillite.partage.core.Format.rate(t.ourRate)), style = small)
+            Text(
+                stringResource(R.string.tribler_torrents_anonymes_debit, fr.lillite.partage.core.Format.rate(anonymousRates.first), fr.lillite.partage.core.Format.rate(anonymousRates.second)),
+                Modifier.testTag("tribler-debit-anonyme"),
+                style = small,
+            )
             val relay = when (t.hold) {
                 null -> stringResource(R.string.tribler_relais_actif, c.relays, c.exits, fr.lillite.partage.core.Format.rate(t.carriedRate))
                 fr.lillite.partage.tribler.tunnels.RelayHold.OFF -> stringResource(R.string.tribler_relais_off)

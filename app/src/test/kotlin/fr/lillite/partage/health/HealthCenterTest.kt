@@ -215,4 +215,40 @@ class HealthCenterTest {
         val r = fr.lillite.partage.core.ResumeReport.of(fr.lillite.partage.core.ResumeReport.Cause.CRASH, 0, states, started = true, online = true, careful = 2, held = 0)
         assertEquals("Après un plantage : transferts repris 12, en pause par prudence après deux plantages 2, en erreur 1", ResumeNotice.text(r))
     }
+
+    /** LH-11 (plan 4.9): Tribler has its line, only when switched on with BitTorrent, at its page. */
+    @Test fun lh11TriblerLine() {
+        assertTrue("off: no line", HealthCenter.lines(good).none { it.id == "tribler" })
+        assertTrue("BitTorrent off: no line", HealthCenter.lines(good.copy(btOn = false, triblerOn = true)).none { it.id == "tribler" })
+        val on = good.copy(triblerOn = true)
+        fun status(peers: Int) = fr.lillite.partage.tribler.TriblerView(fr.lillite.partage.tribler.TriblerNode.Status(true, 7760, peers, 10, 0, 0), null)
+        val ids = HealthCenter.lines(on.copy(tribler = status(12))).map { it.id }
+        assertEquals("right after BitTorrent", ids.indexOf("bittorrent") + 1, ids.indexOf("tribler"))
+        val running = line(on.copy(tribler = status(12)), "tribler")
+        assertEquals(Light.GREEN, running.light)
+        assertTrue(running.text, "12" in running.text)
+        assertNotNull(PageRegistry.resolve(running.route!!))
+        assertEquals(Light.ORANGE, line(on.copy(tribler = status(0)), "tribler").light)
+        assertEquals("not read yet", Light.ORANGE, line(on, "tribler").light)
+        assertEquals("starting", Light.ORANGE, line(on.copy(tribler = fr.lillite.partage.tribler.TriblerView(null, null)), "tribler").light)
+        fun stopped(kind: fr.lillite.partage.tribler.TriblerStopKind) =
+            line(on.copy(tribler = fr.lillite.partage.tribler.TriblerView(null, fr.lillite.partage.tribler.TriblerBlock(kind, "pourquoi $kind"))), "tribler")
+        listOf(fr.lillite.partage.tribler.TriblerStopKind.NO_INTERFACE, fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY).forEach {
+            assertEquals(it.name, Light.RED, stopped(it).light)
+            assertEquals("pourquoi $it", stopped(it).why)
+        }
+        listOf(fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED, fr.lillite.partage.tribler.TriblerStopKind.KILL_SWITCH, fr.lillite.partage.tribler.TriblerStopKind.SETTINGS).forEach {
+            assertEquals(it.name, Light.ORANGE, stopped(it).light)
+        }
+        // the screen reads the switch and the node itself
+        val screen = src("ui/HealthCenterScreen.kt")
+        assertTrue(screen.contains("triblerOn = runCatching { vm.btSettings().tribler }") && screen.contains("tribler = runCatching { vm.engines.triblerView() }"))
+    }
+
+    /** LH-17 (plan 4.9): the rates of the anonymous torrents are shown beside the tunnels. */
+    @Test fun lh17AnonymousRatesShown() {
+        val section = src("ui/TriblerSection.kt")
+        assertTrue(section.contains("vm.bt.anonymousRates()"))
+        assertTrue(section.contains("tribler-debit-anonyme"))
+    }
 }

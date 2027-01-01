@@ -1149,6 +1149,7 @@
     <string name="tribler_tunnels_circuits">Ready circuits: %1$d · being built: %2$d · hidden: %3$d</string>
     <string name="tribler_tunnels_pairs">Known relays: %1$d</string>
     <string name="tribler_tunnels_debit">Through your circuits: %1$s</string>
+    <string name="tribler_torrents_anonymes_debit">Anonymous torrents: ↓ %1$s · ↑ %2$s</string>
     <string name="tribler_relais_actif">For others: circuits relayed: %1$d, exits: %2$d, %3$s</string>
     <string name="tribler_relais_off">For others: nothing (relay and exit off).</string>
     <string name="tribler_relais_wifi">For others: paused away from Wi-Fi.</string>
