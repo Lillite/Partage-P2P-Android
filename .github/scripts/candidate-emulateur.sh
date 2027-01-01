@@ -37,6 +37,9 @@ ecran() {
   rm -f "$sortie/ecran.xml"
   adb shell "rm -f /sdcard/ecran.xml; uiautomator dump /sdcard/ecran.xml" < /dev/null >/dev/null 2>&1
   adb exec-out "cat /sdcard/ecran.xml 2>/dev/null" < /dev/null > "$sortie/ecran.xml"
+  grep -q '</hierarchy>' "$sortie/ecran.xml" && return 0
+  # stockage plein : Android 17 refuse d'écrire le relevé, on le lit sans passer par un fichier du téléphone
+  adb exec-out "uiautomator dump /dev/tty" < /dev/null 2>/dev/null > "$sortie/ecran.xml"
   grep -q '</hierarchy>' "$sortie/ecran.xml"
 }
 textes() { ecran; grep -oE 'text="[^"]+"' "$sortie/ecran.xml" 2>/dev/null | cut -c6- | head -40 | tr '\n' ' '; }
