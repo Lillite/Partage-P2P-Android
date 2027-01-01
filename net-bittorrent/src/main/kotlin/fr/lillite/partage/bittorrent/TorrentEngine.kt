@@ -3899,16 +3899,45 @@ class TorrentEngine(
      * The files [h] wrote and leaves on the disk, the biggest ones first ([BtHistoryEntry.MAX_LEFT] at most),
      * renames included. Not the unticked ones, nor those already there before the add: they are the user's.
      */
-    private fun filesLeftBy(id: String, h: TorrentHandle): List<BtLeftFile> {
+    private fun filesLeftBy(id: String, h: TorrentHandle, most: Int = BtHistoryEntry.MAX_LEFT): List<BtLeftFile> {
         val fs = h.torrentFile()?.files() ?: return emptyList()
         val since = (meta[id].addedAt.takeIf { it > 0 } ?: return emptyList()) - FILE_CLOCK_MS
         val wanted = h.filePriorities()
         val names = namesOf(h, fs)
         val save = h.savePath()
         return (0 until fs.numFiles()).filter { !fs.padFileAt(it) && wanted.getOrNull(it) != org.libtorrent4j.Priority.IGNORE }
-            .sortedByDescending { fs.fileSize(it) }.take(BtHistoryEntry.MAX_LEFT)
+            .sortedByDescending { fs.fileSize(it) }.take(most)
             .map { File(names.path(it, save)).absoluteFile }.map { BtLeftFile(it.path, it.lastModified()) }.filter { it.modified >= since }
     }
+
+    /**
+     * « Mes fichiers »: what the finished torrents of the list wrote here, wherever their folder is, started or
+     * not. Never the user's own files: added in place, created from them, taken over from another client, or
+     * older than the torrent.
+     */
+    fun finishedFiles(): List<File> = synchronized(sessionLock) {
+        val seen = HashSet<String>()
+        val out = LinkedHashSet<File>()
+        if (session.isRunning) {
+            (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { h ->
+                val id = idOf(h)
+                seen += id.lowercase()
+                if (wroteItsFiles(id) && !isTemporary(h) && h.status().isFinished) filesLeftBy(id, h, Int.MAX_VALUE).mapTo(out) { File(it.path) }
+            }
+        }
+        // BitTorrent stopped, or the torrent still being restored: read from what is saved
+        resumeDir.listFiles { f -> f.name.endsWith(".resume") }.orEmpty().forEach { f ->
+            val id = f.name.removeSuffix(".resume")
+            if (id.lowercase() in seen || !wroteItsFiles(id) || (history[id]?.finishedAt ?: 0) == 0L) return@forEach
+            val since = meta[id].addedAt.takeIf { it > 0 }?.minus(FILE_CLOCK_MS) ?: return@forEach
+            val paths = HashMap<String, Boolean>()
+            runCatching { addResume(f, paths) }
+            paths.keys.map(::File).filterTo(out) { it.lastModified() >= since }
+        }
+        out.filter { it.isFile }
+    }
+
+    private fun wroteItsFiles(id: String) = !meta[id].inPlace && history[id]?.downloadedHere != false
 
     /**
      * Every path a torrent of the list uses on disk, renames included, whether it is paused, waiting

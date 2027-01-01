@@ -1128,6 +1128,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wipeTraces(files: Boolean) {
         app.io.launch {
             val done = ArrayList<String>()
+            // before the histories go: they tell which files the app downloaded
+            val items = if (files) runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList()) else emptyList()
             runCatching {
                 engines.searchHistory.clear()
                 // RS-37: the names of the sites asked go too (accounts included)
@@ -1146,7 +1148,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t ->
                     if (runCatching { trash(java.io.File(t.savePath, t.name)) }.getOrNull() != null) moved++
                 }
-                val items = runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList())
                 items.forEach { if (runCatching { trash(it.file) }.getOrNull() != null) moved++ }
                 done += appText(R.string.zf_mvm_fichier_mis_corbeille, moved)
             }
@@ -2571,6 +2572,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun trash(f: java.io.File): fr.lillite.partage.files.Trash.Item? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
             ?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
+            // one file of a torrent: the torrent lets go of it first, else it stops on an error for all its files
+            ?: runCatching { engines.torrent.letGo(setOf(f.absolutePath)) }
         engines.files.trash.put(f).also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
     }
 

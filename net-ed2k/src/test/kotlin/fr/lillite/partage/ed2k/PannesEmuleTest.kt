@@ -322,6 +322,13 @@ class PannesEmuleTest {
         assertArrayEquals(bytes, moved.readBytes())
         assertEquals("un seul fichier au total", listOf(moved.absolutePath), dl.walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList())
         assertEquals(1, restarted.history.value.size)
+        // « Mes fichiers »: in the list, then taken off it, never a file of the user beside it
+        File(moved.parentFile, "à moi.txt").writeText("x")
+        assertEquals(listOf(moved.absolutePath), restarted.finishedFiles().map { it.absolutePath })
+        restarted.clearFinished()
+        assertEquals(listOf(moved.absolutePath), restarted.finishedFiles().map { it.absolutePath })
+        moved.appendText("x")
+        assertEquals("autre taille : un autre fichier", emptyList<File>(), restarted.finishedFiles())
     }
 
     /** Removed, then added again at once: the removal under way does not take the new download with it. */

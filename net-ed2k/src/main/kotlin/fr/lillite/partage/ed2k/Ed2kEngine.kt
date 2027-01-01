@@ -1405,6 +1405,9 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
+        // the hooks left above never saw these connections close: kept, each held its whole old session
+        serverNatT.stopped()
+        serverIpv6.stopped()
         lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false
@@ -1733,6 +1736,14 @@ class Ed2kEngine(
 
     /** Where a finished download's file is now (after a rename or a move), or null while it downloads. */
     fun finishedFile(id: String): File? = metas[id]?.takeIf { it.finishedAt > 0 }?.path?.let(::File)
+
+    /** « Mes fichiers »: the finished downloads still on the disk, those taken off the list included. */
+    fun finishedFiles(): List<File> {
+        val listed = metas.values.filter { it.finishedAt > 0 }.mapNotNull { m -> m.path?.let(::File) }
+        // off the list: only its name is known, a file of another size is another one
+        val before = _history.value.filter { it.path.isNotEmpty() }.map { File(it.path) to it.size }.filter { (f, size) -> f.length() == size }.map { it.first }
+        return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
+    }
 
     /** Renames a download (applied to the file once complete) or a finished file. */
     fun rename(id: String, name: String) {

@@ -144,7 +144,17 @@ class OrganizeEngineTest {
             leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
             waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
             waitFor(10) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
+            // « Mes fichiers »: the same rule while the torrent is in the list, whether BitTorrent runs or not
+            val wrote = listOf(File(dl, "pack/b.bin").absolutePath)
+            val shown = { leecher.finishedFiles().map { it.absolutePath }.filter { it == mine.absolutePath || it in wrote } }
+            assertEquals(wrote, shown())
+            leecher.stop()
+            waitFor(30) { !leecher.isRunning }
+            assertEquals("arrêté", wrote, shown())
+            leecher.start()
+            waitFor(60) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
             leecher.remove(id, deleteFiles = false)
+            assertEquals("retiré : l'historique prend la suite", emptyList<String>(), shown())
             val left = leecher.history[id]!!.left.map { it.path }
             assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
             assertFalse(left.toString(), mine.absolutePath in left)
