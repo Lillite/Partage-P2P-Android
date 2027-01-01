@@ -143,7 +143,8 @@
     <string name="zf_mvm_kad_contact_interroge">Kad : contact %1$s:%2$s interrogé</string>
     <string name="zf_mvm_import_cours">Import en cours…</string>
     <string name="zf_mvm_import_termine_torrents">Import terminé : %1$s torrents ajoutés à l\'index</string>
-    <string name="zf_mvm_import_laisses_cote">%1$s. Laissés de côté : %2$d torrents privés (jamais dans l\'index public), %3$d en BitTorrent v2 seul, %4$d lignes illisibles, %5$d fichiers d\'un format inconnu</string>
+    <string name="zf_mvm_import_dont_v2">%1$s, dont %2$d en BitTorrent v2 seul</string>
+    <string name="zf_mvm_import_laisses_cote">%1$s. Laissés de côté : %2$d torrents privés (jamais dans l\'index public), %3$d lignes illisibles, %4$d fichiers d\'un format inconnu</string>
     <string name="zf_mvm_import_cours_torrents">Import en cours : %1$s torrents lus</string>
     <string name="zf_mvm_test_pare_feu">Test de pare-feu Kad lancé</string>
     <string name="zf_mvm_appli_fermee_brutalement">L\'appli s\'est fermée brutalement la dernière fois : les torrents en cours sont remis en pause. Reprenez-les depuis l\'onglet BitTorrent. Rapport dans Réglages › Centre de santé › Journal, plantages et rapports</string>

@@ -1760,10 +1760,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** RS-94: the end of an import, with what was left aside when anything was. */
     private fun importDone(added: Int): String {
-        val done = appText(R.string.zf_mvm_import_termine_torrents, added)
-        val r = engines.torrent.lastImport ?: return done
-        return if (r.privates + r.v2Only + r.unreadable + r.unknownFiles == 0) done
-        else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.v2Only, r.unreadable, r.unknownFiles)
+        val total = appText(R.string.zf_mvm_import_termine_torrents, added)
+        val r = engines.torrent.lastImport ?: return total
+        // RS-114: the v2 hashes alone are kept now, counted apart
+        val done = if (r.v2Only > 0) appText(R.string.zf_mvm_import_dont_v2, total, r.v2Only) else total
+        return if (r.privates + r.unreadable + r.unknownFiles == 0) done
+        else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.unreadable, r.unknownFiles)
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */

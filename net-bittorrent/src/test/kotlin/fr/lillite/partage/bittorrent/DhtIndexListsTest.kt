@@ -92,4 +92,32 @@ class DhtIndexListsTest {
         assertTrue(h(3) in index)
         assertEquals(listOf("B"), index.origins().map { it.name })
     }
+
+    @Test fun rs114AV2OnlyMagnetIsImportedThenFoundWithItsBtmhLink() {
+        val v2 = "ab".repeat(32)
+        val rows = sequenceOf(
+            IndexedTorrent(v2, "Film en v2 seul", 1_000_000_000, 1, listOf("film.mkv")),
+            // other contents (other sizes and files): never grouped as versions of one another (RS-62)
+            IndexedTorrent(h(1), "Film en v1", 2_000_000_000, 1, listOf("un.mkv")),
+            IndexedTorrent(h(2), "Autre film en v1", 3_000_000_000, 1, listOf("deux.mkv")),
+        )
+        assertEquals(3, index.importAll(rows, origin = "v2.txt"))
+        assertEquals("compté à part", 1, index.lastV2Added)
+        val hit = index.search(fr.lillite.partage.core.index.IndexQuery("v2 seul")).single().toHit("DHT") ?: error("aucun résultat")
+        assertTrue(hit.link.startsWith("magnet:?xt=urn:btmh:1220$v2&dn="))
+        assertEquals("pas d'identité v1", null, hit.id)
+        // never given to other users, and pages keep their size (the store leaves it out)
+        assertEquals(listOf(h(1), h(2)).sorted(), index.shared("film", 10, 0).map { it.hash }.sorted())
+        assertEquals(1, index.shared("film", 1, 0).size)
+        assertEquals(1, index.shared("film", 1, 1).size)
+        // a group whose head is a v2 alone still groups (RS-62)
+        val head = DhtEntry(v2, "Film", 1, 1, versions = listOf(DhtEntry(h(1), "Film", 1, 1)))
+        val hits = head.toHits("DHT")
+        assertEquals(2, hits.size)
+        assertEquals("btih:${h(1)}", hits[0].groupKey)
+        assertEquals(hits[0].groupKey, hits[1].groupKey)
+        assertEquals("réimportée : rien de neuf", 0, index.importAll(sequenceOf(IndexedTorrent(v2, "Film en v2 seul", 1, 1, listOf("f.mkv"))), origin = "v2.txt").let { index.lastV2Added })
+        // the DHT and a backup never bring one (no list)
+        assertEquals(0, index.importAll(sequenceOf(IndexedTorrent("cd".repeat(32), "Autre v2", 1, 0))))
+    }
 }

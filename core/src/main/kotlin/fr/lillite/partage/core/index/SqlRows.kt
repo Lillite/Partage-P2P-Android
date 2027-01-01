@@ -92,6 +92,7 @@ internal object SqlRows {
         if (q.seenSince > 0) append(" AND ${p}seen >= ?")
         if (q.kinds.isNotEmpty()) append(" AND ${p}kind IN (${q.kinds.joinToString(", ") { "?" }})")
         if (q.withFiles) append(" AND ${p}files > 0")
+        if (q.v1Only) append(" AND length(${p}hash) = 40")
         if (q.origin != null) append(" AND ${p}id IN (SELECT o.torrent FROM torrent_origins o JOIN origins n ON n.id = o.origin WHERE n.name = ?)")
         // Only checked hexadecimal hashes are written into the SQL: nothing else can get in.
         val out = q.excluded.map { it.lowercase() }.filter { HEX.matches(it) }

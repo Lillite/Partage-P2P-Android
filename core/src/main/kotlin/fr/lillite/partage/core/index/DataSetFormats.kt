@@ -19,7 +19,7 @@ object DataSetFormats {
         /** Private torrents (BEP 27 flag) of .torrent files and dumps: kept out of the public index, never asked to the DHT. */
         @Volatile var privates = 0
 
-        /** BitTorrent v2 torrents without a v1 hash: the index keys on v1 for now (lot 17 of the RS plan). */
+        /** RS-114: BitTorrent v2 torrents without a v1 hash read in magnets and .torrent files (kept, counted apart). */
         @Volatile var v2Only = 0
 
         /** Rows or files that could not be read. */
@@ -60,16 +60,19 @@ object DataSetFormats {
         }
     }
 
-    /** One magnet link: null without a usable v1 hash or name. */
+    /** One magnet link: null without a usable hash or name; RS-114: a v2 hash alone is kept (a hybrid keeps its v1). */
     fun magnet(link: String, now: Long = System.currentTimeMillis(), tally: Tally = Tally()): IndexedTorrent? {
         val params = link.substringAfter('?').split('&').mapNotNull { p ->
             val k = p.substringBefore('=', "")
             if (k.isEmpty()) null else k.lowercase() to decode(p.substringAfter('='))
         }
-        val xts = params.filter { it.first == "xt" }.map { it.second }
+        val xts = params.filter { it.first == "xt" || it.first.startsWith("xt.") }.map { it.second }
         val v1 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btih:", ignoreCase = true) }?.let { IndexImport.hashOf(it.substring(9)) } }
-        if (v1 == null) {
-            if (xts.any { it.startsWith("urn:btmh:", ignoreCase = true) }) tally.v2Only++ else tally.unreadable++
+            ?.takeIf { !isV2Hash(it) }
+        val v2 = xts.firstNotNullOfOrNull { x -> x.takeIf { it.startsWith("urn:btmh:1220", ignoreCase = true) }?.let(IndexImport::hashOf) }?.takeIf(::isV2Hash)
+        val hash = v1 ?: v2
+        if (hash == null) {
+            tally.unreadable++
             return null
         }
         val name = params.firstOrNull { it.first == "dn" }?.second?.trim().orEmpty()
@@ -77,8 +80,9 @@ object DataSetFormats {
             tally.unreadable++
             return null
         }
+        if (v1 == null) tally.v2Only++
         return IndexedTorrent(
-            hash = v1, name = name, size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+            hash = hash, name = name, size = params.firstOrNull { it.first == "xl" }?.second?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
             files = 0, seen = now, kind = Classifier.classify(name).kind.name,
         )
     }
