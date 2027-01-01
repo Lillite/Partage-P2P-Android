@@ -85,6 +85,8 @@ internal class ImportPass(
         v2 += stats.v2Added
         full = stats.stoppedForSpace
         val cause = stats.writeFailure ?: failure
+        // RS-103: a stop asked is a cancel, not a failure (its resume line is saved above)
+        if (cause is java.util.concurrent.CancellationException) throw cause
         cause?.let { throw IllegalStateException("Import interrompu après $before lignes : ${it.message ?: it.javaClass.simpleName}", it) }
         return n
     }
@@ -124,6 +126,8 @@ data class DataSetReport(
     val unknownFiles: Int,
     val stoppedForSpace: Boolean = false,
     val resumedAt: Long = 0,
+    /** RS-103: the list had not changed since it was last imported whole: nothing was read. */
+    val unchanged: Boolean = false,
 )
 
 /**
@@ -137,8 +141,11 @@ class ImportPause(
     private val onResumed: () -> Unit = {},
     private val pollMs: Long = POLL_MS,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    /** RS-103: the import is to end now (Android stops the update job): thrown as a cancel, its resume line kept. */
+    private val stopped: () -> Boolean = { false },
 ) {
     fun waitWhileBlocked() {
+        if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
         var waited = false
         while (true) {
             val why = runCatching(blocked).getOrNull() ?: break

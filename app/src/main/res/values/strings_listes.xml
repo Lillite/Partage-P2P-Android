@@ -44,4 +44,14 @@
     <string name="listes_publiques_place">environ %1$s dans l\'index</string>
     <string name="listes_publiques_par_bittorrent">la liste « %1$s » (à importer une fois téléchargée)</string>
     <string name="listes_publiques_langue" translatable="false">fr</string>
+    <string name="listes_historique_inchangee">liste inchangée depuis le dernier import : rien relu</string>
+    <string name="listes_maj_titre">Mise à jour des listes</string>
+    <string name="listes_maj_jamais">Jamais</string>
+    <string name="listes_maj_aide">Les listes publiques lues en direct que tu as importées sont relues à ce rythme, en Wi-Fi et en charge seulement. Une liste qui n\'a pas changé n\'est pas relue : rien n\'est écrit.</string>
+    <string name="listes_maj_en_cours">Un autre import de liste est en cours : réessaie dans un moment.</string>
+    <plurals name="listes_maj_jours">
+        <item quantity="one">Tous les %1$d jours</item>
+        <item quantity="many">Tous les %1$d jours</item>
+        <item quantity="other">Tous les %1$d jours</item>
+    </plurals>
 </resources>

@@ -2,10 +2,13 @@ package fr.lillite.partage.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -79,6 +82,7 @@ internal fun ImportedListsSection(vm: MainViewModel, running: String?) {
         )
     }
     PublicListsSection(vm, running)
+    UpdatePace(vm)
     RoomSettings(vm)
     Text(stringResource(R.string.listes_historique), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     if (history.isEmpty()) Text(stringResource(R.string.listes_historique_vide), style = MaterialTheme.typography.bodySmall)
@@ -101,6 +105,21 @@ private fun ListRow(o: ListOrigin, enabled: Boolean, onRemove: () -> Unit) {
             Text(stringResource(R.string.listes_retirer))
         }
     }
+}
+
+/** RS-103: how often the lists of the catalogue imported once are looked at again (Wi-Fi and charging). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UpdatePace(vm: MainViewModel) {
+    val s by vm.settings.collectAsState()
+    Text(stringResource(R.string.listes_maj_titre), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        UPDATE_PACES.forEach { days ->
+            val label = if (days == 0) stringResource(R.string.listes_maj_jamais) else pluralStringResource(R.plurals.listes_maj_jours, days, days)
+            FilterChip(s.listUpdateDays == days, { vm.setListUpdateDays(days) }, { Text(label) }, Modifier.testTag("listes-maj-$days"))
+        }
+    }
+    Text(stringResource(R.string.listes_maj_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** RS-99: the room an import leaves free, in GB and in % of the storage (the bigger wins). */
@@ -128,10 +147,14 @@ private fun RoomSettings(vm: MainViewModel) {
 /** One import of the history: when, which list, what it added or why it failed. */
 @Composable
 private fun HistoryRow(e: ImportHistory.Entry) {
-    val what = e.error?.let { stringResource(R.string.listes_historique_erreur, it) }
-        ?: pluralStringResource(R.plurals.listes_historique_ajoutes, e.added, Format.count(e.added.toLong())) +
+    val added = pluralStringResource(R.plurals.listes_historique_ajoutes, e.added, Format.count(e.added.toLong())) +
         (if (e.stoppedForSpace) " · " + stringResource(R.string.listes_historique_place) else "") +
         (if (e.resumedAt > 0) " · " + stringResource(R.string.listes_historique_repris, Format.count(e.resumedAt)) else "")
+    val what = when {
+        e.error != null -> stringResource(R.string.listes_historique_erreur, e.error.orEmpty())
+        e.unchanged -> stringResource(R.string.listes_historique_inchangee)
+        else -> added
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text("${dateTime(e.at)} · ${e.origin}", style = MaterialTheme.typography.bodySmall)
         Text(
@@ -146,3 +169,6 @@ private fun day(ms: Long): String = DateFormat.getDateInstance(DateFormat.SHORT)
 private fun dateTime(ms: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
 
 private const val HISTORY_SHOWN = 30
+
+/** RS-103: the paces offered (days; 0 = never, 30 by default). */
+private val UPDATE_PACES = listOf(0, 7, 30, 90)

@@ -1,0 +1,5 @@
+## 2026-12-31
+# Imported torrent lists: updates
+- The public lists you imported update themselves, every 30 days by default, on Wi-Fi and charging only
+- A list that has not changed is not read again: nothing is downloaded or written
+- The pace is chosen on the Index page: every 7, 30 or 90 days, or never

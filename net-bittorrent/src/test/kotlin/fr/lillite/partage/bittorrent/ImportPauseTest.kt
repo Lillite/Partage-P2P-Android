@@ -68,6 +68,31 @@ class ImportPauseTest {
         }
     }
 
+    @Test fun rs103AStopEndsTheImportAsACancelAndItResumesAtItsLine() {
+        val dir = Files.createTempDirectory("import-arret").toFile()
+        val store = SqliteTorrentStore.open(File(dir, "i.db"))!!
+        try {
+            val index = DhtIndex(File(dir, "i.jsonl"), disk = store)
+            var looks = 0
+            // Android ends the job at the second look (20 000 rows read)
+            val pause = ImportPause({ null }, stopped = { ++looks >= 2 })
+            val rows = (1..35_000).asSequence().map { IndexedTorrent("%040x".format(it), "Torrent $it", 1, 1) }
+            val pass = ImportPass(index, File(dir, "r.txt"), "cle", null, "liste", {}, pause)
+            val e = runCatching { pass.part(rows) }.exceptionOrNull()
+            assertTrue("un arrêt, pas un échec : $e", e is java.util.concurrent.CancellationException)
+            val written = store.size
+            assertTrue("les paquets d'avant sont écrits : $written", written in 10_000..20_000)
+            // the next run resumes at its line, nothing lost, nothing twice
+            val next = ImportPass(index, File(dir, "r.txt"), "cle", null, "liste", {}, ImportPause.NEVER)
+            assertTrue("reprise : ${next.skip}", next.skip in 10_000L..written.toLong())
+            next.part(rows)
+            assertEquals(35_000, store.size)
+        } finally {
+            store.close()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun rs99AnImportReadToItsEndNeverWaits() {
         val dir = Files.createTempDirectory("import-fin").toFile()
         val store = SqliteTorrentStore.open(File(dir, "i.db"))!!
