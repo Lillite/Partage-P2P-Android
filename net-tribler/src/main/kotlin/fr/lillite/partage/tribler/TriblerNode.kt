@@ -97,7 +97,11 @@ class TriblerNode(
             t.scheduleWithFixedDelay({ runCatching { keepSearchCircuits() } }, KEEP_MS, KEEP_MS, TimeUnit.MILLISECONDS)
         }
         t.scheduleWithFixedDelay({ runCatching { discovery.gossipHealth() } }, HEALTH_MS, HEALTH_MS, TimeUnit.MILLISECONDS)
-        storeFile?.let { f -> t.scheduleWithFixedDelay({ runCatching { store.save(f) } }, SAVE_MS, SAVE_MS, TimeUnit.MILLISECONDS) }
+        storeFile?.let { f ->
+            // new torrents two minutes after the start, then every ten; health alone once an hour
+            var passes = 0
+            t.scheduleWithFixedDelay({ runCatching { store.save(f, healthToo = passes++ % HEALTH_SAVE_EVERY == 0) } }, FIRST_SAVE_MS, SAVE_MS, TimeUnit.MILLISECONDS)
+        }
         timer = t
     }
 
@@ -188,8 +192,10 @@ class TriblerNode(
         const val WALK_MS = 500L
         const val HEALTH_MS = 5_000L
 
-        /** BD-4: the known torrents are written every ten minutes, and at the stop. */
+        /** BD-4: the known torrents are written two minutes after the start, then every ten minutes, and at the stop. */
         const val SAVE_MS = 600_000L
+        const val FIRST_SAVE_MS = 120_000L
+        private const val HEALTH_SAVE_EVERY = 6
         private const val MAX_HOPS = 3
         private const val KEEP_MS = 5_000L
         private const val CLOSE_WAIT_MS = 2_000L
