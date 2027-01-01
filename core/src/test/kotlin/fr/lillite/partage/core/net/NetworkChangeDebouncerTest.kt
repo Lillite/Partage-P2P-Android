@@ -44,7 +44,8 @@ class NetworkChangeDebouncerTest {
     @Test fun validatedWithoutChangeDoesNothing() = runTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
-        d.onValidated(); advanceTimeBy(5_000)
+        d.onValidated()
+        advanceTimeBy(5_000)
         runCurrent()
         assertEquals(emptyList<Long>(), runs)
     }
@@ -61,11 +62,13 @@ class NetworkChangeDebouncerTest {
     @Test fun aChangeRightAfterARecoveryWaitsForTheGap() = runTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
-        d.onAddressesChanged(); d.onValidated()
+        d.onAddressesChanged()
+        d.onValidated()
         runCurrent()
         assertEquals(listOf(0L), runs)
         advanceTimeBy(500)
-        d.onAddressesChanged(); d.onValidated()
+        d.onAddressesChanged()
+        d.onValidated()
         runCurrent()
         // held: the second recovery comes 2 s after the first change's recovery at the earliest
         assertEquals(1, runs.size)
