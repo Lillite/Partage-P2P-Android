@@ -1,0 +1,3 @@
+## 2026-12-31
+# rats-search dumps
+- List import also reads rats-search dumps (.ratsdb), even cut ones: the torrents received before the cut enter the index.

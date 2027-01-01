@@ -7,12 +7,15 @@ import java.net.URLDecoder
 /**
  * RS-94: the lists of torrents [IndexImport] did not read yet, each told by its first bytes, never
  * by the file's name: lines of magnet links, .torrent files, JSON (lines or an array: bitmagnet's
- * import records, apibay's answers), Academic Torrents' RSS (`database.xml`) and PostgreSQL text
- * dumps (`COPY … FROM stdin` blocks of bitmagnet or magnetico). Everything is read row after row:
+ * import records, apibay's answers), Academic Torrents' RSS (`database.xml`), PostgreSQL text
+ * dumps (`COPY … FROM stdin` blocks of bitmagnet or magnetico) and, RS-107, rats-search's `.ratsdb`. Everything is read row after row:
  * nothing of a large list sits in memory. The readers themselves are in DataSetReaders.kt.
  */
 object DataSetFormats {
-    enum class Kind { MAGNETS, TORRENT, JSON, RSS, PGDUMP }
+    enum class Kind { MAGNETS, TORRENT, JSON, RSS, PGDUMP, RATSDB }
+
+    /** RS-107: a file of a known kind that is refused (a newer format, a damaged length): told, the archive's other files still read. */
+    class Refused(message: String) : IllegalArgumentException(message)
 
     /** What a reading met besides the torrents it gave: counted for the user, never silent. */
     class Tally {
@@ -27,8 +30,13 @@ object DataSetFormats {
     }
 
     /** What [head] (the first bytes of a file) is; null when it is none of these kinds. */
-    fun detect(head: ByteArray): Kind? {
-        if (head.isEmpty()) return null
+    fun detect(head: ByteArray): Kind? = when {
+        head.isEmpty() -> null
+        RatsDbRows.isRatsDb(head) -> Kind.RATSDB
+        else -> textKind(head)
+    }
+
+    private fun textKind(head: ByteArray): Kind? {
         val text = String(head, Charsets.UTF_8).removePrefix("\uFEFF")
         val start = text.trimStart()
         return when {
@@ -48,6 +56,7 @@ object DataSetFormats {
         Kind.JSON -> json(input, now, tally)
         Kind.RSS -> rss(input, now, tally)
         Kind.PGDUMP -> pgDump(input, now, tally)
+        Kind.RATSDB -> RatsDbRows.read(input, now, tally)
     }
 
     /** One magnet link per line (`xt=urn:btih:` in hexadecimal or base 32, `dn`, `xl`); other lines are skipped. */

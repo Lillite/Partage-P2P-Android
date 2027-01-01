@@ -1,0 +1,3 @@
+# MagnetDB (RS-106) : fichiers du jeu de données déjà lus, un par ligne : nom<TAB>taille<TAB>date.
+# Vide au départ : le premier rapport mensuel de la veille des réseaux les liste, à recopier ici
+# après avoir lu le README (la version publique de 2025 ne donne pas d'empreintes).

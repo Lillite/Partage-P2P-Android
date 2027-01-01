@@ -26,6 +26,33 @@ class DataSetRunTest {
         assertTrue(failed.message!!, failed.message!!.startsWith("Import interrompu après $read torrents"))
     }
 
+    @Test fun rs107ARefusedRatsDbDoesNotStopTheOtherFilesOfAnArchive() {
+        // a .ratsdb of a newer format, then a list of magnets, in one zip
+        val newer = java.io.ByteArrayOutputStream().also { b ->
+            java.io.DataOutputStream(b).apply {
+                write(byteArrayOf('R'.code.toByte(), 'A'.code.toByte(), 'T'.code.toByte(), 'S'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 0))
+                writeInt(9)
+            }
+        }.toByteArray()
+        val zip = java.io.ByteArrayOutputStream().also { b ->
+            java.util.zip.ZipOutputStream(b).use { z ->
+                z.putNextEntry(java.util.zip.ZipEntry("a.ratsdb"))
+                z.write(newer)
+                z.putNextEntry(java.util.zip.ZipEntry("b.txt"))
+                z.write("magnet:?xt=urn:btih:${h(7)}&dn=Suite\n".toByteArray())
+            }
+        }.toByteArray()
+        val run = DataSetRun(scratch())
+        assertEquals(listOf(h(7)), run.rows(zip.inputStream()).map { it.hash }.toList())
+        assertEquals(1, run.unknown)
+        run.requireSomethingRead(1)
+        // alone, the refused file says why
+        val alone = DataSetRun(scratch())
+        assertEquals(0, alone.rows(newer.inputStream()).count())
+        val e = runCatching { alone.requireSomethingRead(0) }.exceptionOrNull()!!
+        assertTrue(e.message!!, e.message!!.contains("format 9"))
+    }
+
     @Test fun rs99ABaseIsNotCopiedPastTheFreeSpaceFloor() {
         val gb = 1L shl 30
         val run = DataSetRun(scratch(), fr.lillite.partage.core.index.ImportSpace({ gb / 2 }, { 100 * gb }))
