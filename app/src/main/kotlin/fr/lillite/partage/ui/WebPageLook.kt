@@ -181,7 +181,12 @@ internal class WebPageLook {
             (function () {
               if (window.partageZoom) return;
               var before = new Map(), times = 0, waiting = false;
-              function parts(rule) { return Array.from(rule.matchAll(/([\w-]+)\s*=\s*([^\s,;]+)/g)); }
+              function parts(rule) {
+                // no matchAll: the web engine of an Android 9 never updated (2018) does not have it
+                var all = [], each = /([\w-]+)\s*=\s*([^\s,;]+)/g, p;
+                while ((p = each.exec(rule))) all.push(p);
+                return all;
+              }
               function forbids(rule) {
                 return parts(rule).some(function (p) {
                   var name = p[1].toLowerCase(), value = p[2].toLowerCase();
