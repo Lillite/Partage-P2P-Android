@@ -16,6 +16,8 @@ on:
       - '.github/workflows/veille-listes-trackers.yml'
       - '.github/scripts/veille_listes_trackers.py'
       - 'core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt'
+      - 'core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt'
+      - '.github/scripts/tests/test_veille_listes_trackers.py'
 permissions:
   contents: read
 concurrency:

@@ -12,6 +12,11 @@ Usage : veille_listes_trackers.py            rapport Markdown sur la sortie stan
         veille_listes_trackers.py selftest   auto-test sans réseau
 """
 import datetime
+import html
+import http.client
+import ipaddress
+import threading
+import time
 import json
 import os
 import random
@@ -37,6 +42,11 @@ FICHIERS_MAX = 8
 OCTETS_MAX = 1 << 20
 SONDES_MAX = 200
 JOURS_RECENTS = 120
+# Sondes en parallèle, avec une échéance globale : au-delà, les trackers restants sont « non testés ».
+FILS = 16
+ECHEANCE_S = 12 * 60
+LONGUEUR_MAX = 300
+ERREURS = (OSError, ValueError, http.client.HTTPException)
 # Mêmes règles que core/.../PrivateTrackers.kt (clé personnelle dans la requête ou le chemin).
 PARAMS_CLE = {"passkey", "authkey", "torrent_pass", "pk", "pid", "apikey", "api_token", "secure", "uid", "auth"}
 VALEUR_CLE = re.compile(r"[A-Za-z0-9_-]{16,}")
@@ -57,7 +67,7 @@ def read(path):
 def fetch(url, timeout=20, token=None, limite=OCTETS_MAX):
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/vnd.github+json"})
     if token and url.startswith(API):
-        req.add_header("Authorization", "Bearer " + token)
+        req.add_unredirected_header("Authorization", "Bearer " + token)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = r.read(limite + 1)
     if len(data) > limite:
@@ -79,7 +89,7 @@ def hote(url):
 
 def cle_personnelle(url):
     p = urllib.parse.urlsplit(url.strip())
-    for part in p.query.split("&"):
+    for part in re.split("[&;]", p.query):
         k, _, v = part.partition("=")
         if k.lower() in PARAMS_CLE and VALEUR_CLE.fullmatch(v):
             return True
@@ -87,6 +97,15 @@ def cle_personnelle(url):
 
 
 def prive(url, prives):
+    """Tracker privé, ou adresse illisible (traitée comme privée : la liste est écartée, par prudence).
+    Plus strict que PrivateTrackers.kt : une adresse avec « user@ » écarte aussi la liste."""
+    try:
+        return _prive(url, prives)
+    except ValueError:
+        return True
+
+
+def _prive(url, prives):
     h = hote(url)
     if h and any(h == d or h.endswith("." + d) for d in prives):
         return True
@@ -94,18 +113,36 @@ def prive(url, prives):
 
 
 def cle(url):
-    """Identité d'un tracker, comme TrackerUrl.key : UDP et WebSocket sans chemin."""
+    """Identité d'un tracker, comme TrackerUrl.key : UDP et WebSocket sans chemin ; IPv6 compressée,
+    noms internationaux en punycode. None pour ce que TrackerUrl.parse refuse (requête, hôte sans
+    point, adresse trop longue) et pour I2P et Yggdrasil, que cette veille ne compare pas."""
+    url = url.strip()
+    if len(url) > LONGUEUR_MAX:
+        return None
     try:
-        p = urllib.parse.urlsplit(url.strip())
+        p = urllib.parse.urlsplit(url)
         sch = p.scheme.lower()
         h = (p.hostname or "").lower().rstrip(".")
         port = p.port or {"udp": 0, "http": 80, "https": 443, "ws": 80, "wss": 443}.get(sch, 0)
     except ValueError:
         return None
-    if not h or sch not in ("udp", "http", "https", "ws", "wss") or not 0 < port < 65536:
+    if not h or p.query or sch not in ("udp", "http", "https", "ws", "wss") or not 0 < port < 65536:
         return None
-    if ":" in h:
-        h = "[%s]" % h
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if ip.version == 6 and ip in ipaddress.ip_network("200::/7"):
+            return None
+        h = "[%s]" % ip.compressed if ip.version == 6 else ip.compressed
+    else:
+        if "." not in h or h.endswith((".i2p", ".ygg")):
+            return None
+        try:
+            h = h.encode("idna").decode("ascii")
+        except UnicodeError:
+            return None
     if sch in ("udp", "ws", "wss"):
         return "%s://%s:%d" % (sch, h, port)
     chemin = re.sub("/{2,}", "/", p.path).rstrip("/") or "/announce"
@@ -114,6 +151,11 @@ def cle(url):
 
 def adresses(texte):
     return [a.rstrip(".)]") for a in ADRESSE.findall(texte)]
+
+
+def lignes_a_verifier(texte):
+    """Chaque ligne qui porte une adresse, entière : une clé écrite après un « ; » est vue aussi."""
+    return [l.strip() for l in texte.splitlines() if "://" in l]
 
 
 def depots_connus(texte):
@@ -133,10 +175,20 @@ def cles_catalogue(cat):
 # ---------------------------------------------------------------- sondes
 
 
+def adresses_publiques(hote_, port, kind):
+    """Adresses du tracker, ou [] si l'une d'elles n'est pas publique (boucle locale, réseau privé,
+    service de métadonnées) : comme LOCAL_ADDRESS du catalogue, rien n'est envoyé."""
+    infos = socket.getaddrinfo(hote_, port, type=kind)[:2]
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            return []
+    return infos
+
+
 def sonde_udp(url, timeout=4):
     p = urllib.parse.urlsplit(url)
     tid = random.getrandbits(32)
-    for fam, _, _, _, addr in socket.getaddrinfo(p.hostname, p.port, type=socket.SOCK_DGRAM)[:2]:
+    for fam, _, _, _, addr in adresses_publiques(p.hostname, p.port, socket.SOCK_DGRAM):
         s = socket.socket(fam, socket.SOCK_DGRAM)
         s.settimeout(timeout)
         try:
@@ -151,17 +203,37 @@ def sonde_udp(url, timeout=4):
     return False
 
 
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OUVREUR = urllib.request.build_opener(_SansRedirection)
+
+
+def _annonce(url, q, timeout):
+    req = urllib.request.Request(url + ("&" if "?" in url else "?") + q, headers={"User-Agent": "libtorrent/2.1"})
+    with OUVREUR.open(req, timeout=timeout) as r:
+        return r.read(4096)
+
+
 def sonde_http(url, timeout=8):
+    p = urllib.parse.urlsplit(url)
+    if not adresses_publiques(p.hostname, p.port or (443 if p.scheme == "https" else 80), socket.SOCK_STREAM):
+        return False
     h = bytes(random.getrandbits(8) for _ in range(20))
     pid = PEER_PREFIXE + bytes(random.choice(b"0123456789abcdef") for _ in range(12))
     q = "info_hash=%s&peer_id=%s&port=6881&uploaded=0&downloaded=0&left=1&compact=1&numwant=0" % (
         urllib.parse.quote_from_bytes(h), urllib.parse.quote_from_bytes(pid))
-    req = urllib.request.Request(url + ("&" if "?" in url else "?") + q, headers={"User-Agent": "libtorrent/2.1"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            corps = r.read(4096)
-    except (OSError, ValueError, urllib.error.URLError):
+        corps = _annonce(url, q + "&event=started", timeout)
+    except ERREURS:
         return False
+    # Comme le robot du catalogue : on se retire aussitôt, pour ne pas rester inscrit comme pair.
+    try:
+        _annonce(url, q + "&event=stopped", timeout)
+    except ERREURS:
+        pass
     # Une vraie réponse d'annonce est un dictionnaire bencode ; un refus (« failure reason ») ne compte pas.
     return corps.startswith(b"d") and b"failure reason" not in corps and (b"interval" in corps or b"peers" in corps)
 
@@ -173,9 +245,37 @@ def vivant(url):
             return sonde_udp(url)
         if sch in ("http", "https"):
             return sonde_http(url)
-    except (OSError, ValueError):
+    except ERREURS:
         return False
     return None  # WebSocket : le robot du catalogue le testera une fois la liste ajoutée
+
+
+def sonder_en_parallele(cles, sonder, fils=FILS, echeance_s=ECHEANCE_S):
+    """{clé: True/False/None} ; une sonde pas finie à l'échéance compte « non testée » (None)."""
+    res, verrou, file = {}, threading.Lock(), list(cles)
+
+    def travail():
+        while True:
+            with verrou:
+                if not file:
+                    return
+                k = file.pop()
+            try:
+                v = sonder(k)
+            except Exception:  # noqa: BLE001 - une sonde qui casse ne casse pas le rapport
+                v = False
+            with verrou:
+                res[k] = v
+
+    fin = time.monotonic() + echeance_s
+    tous = [threading.Thread(target=travail, daemon=True) for _ in range(min(fils, len(file)) or 0)]
+    for t in tous:
+        t.start()
+    for t in tous:
+        t.join(max(0.0, fin - time.monotonic()))
+    with verrou:
+        file.clear()
+        return {k: res.get(k) for k in cles}
 
 
 # ---------------------------------------------------------------- GitHub
@@ -191,7 +291,7 @@ def chercher_depots(token, aujourdhui):
         url = "%s/search/repositories?q=%s&sort=updated&per_page=30" % (API, urllib.parse.quote(q))
         try:
             items = json.loads(fetch(url, token=token)).get("items", [])
-        except (OSError, ValueError):
+        except ERREURS:
             continue
         for it in items:
             nom = it.get("full_name", "")
@@ -206,16 +306,19 @@ def fichiers_liste(depot, token):
     url = "%s/repos/%s/contents?ref=%s" % (API, depot["nom"], urllib.parse.quote(depot["branche"]))
     try:
         items = json.loads(fetch(url, token=token))
-    except (OSError, ValueError):
+    except ERREURS:
         items = None
     if not isinstance(items, list):
         # Sans la liste des fichiers (API refusée ou limitée), essayer les noms que les listes emploient.
         base = "https://raw.githubusercontent.com/%s/%s/" % (depot["nom"], depot["branche"])
+        depot["devines"] = True
         return [base + n for n in NOMS_COURANTS]
-    out = [it["download_url"] for it in items
-           if it.get("type") == "file" and NOM_LISTE.search(it.get("name", "")) and it.get("download_url")
-           and 0 < it.get("size", 0) <= OCTETS_MAX]
-    return out[:FICHIERS_MAX]
+    listes = [it for it in items if it.get("type") == "file" and NOM_LISTE.search(it.get("name", "")) and it.get("download_url")]
+    out = [it["download_url"] for it in listes if 0 < it.get("size", 0) <= OCTETS_MAX][:FICHIERS_MAX]
+    # Un fichier de liste laissé de côté (trop gros, au-delà de la borne) : le dépôt n'est pas vérifié en entier.
+    if len(out) < len(listes):
+        depot["partiel"] = True
+    return out
 
 
 # ---------------------------------------------------------------- analyse
@@ -223,55 +326,54 @@ def fichiers_liste(depot, token):
 
 def analyser(depots, lire, connus_cat, prives, sonder, sondes_max=SONDES_MAX):
     """Une ligne par dépôt : adresses, nouvelles, nouvelles vivantes ; écartés à part (jamais recopiés)."""
-    lignes, ecartes, budget, deja = [], 0, [sondes_max], {}
+    """Une ligne par dépôt : adresses, nouvelles, nouvelles vivantes. Un dépôt à tracker privé est
+    écarté, et un dépôt qui n'a pas pu être lu en entier n'est pas nommé : seuls leurs nombres sortent."""
+    lus, ecartes, partiels = [], 0, 0
     for d in depots:
-        toutes = set()
-        refuse = False
+        toutes, refuse, lu, partiel = set(), False, 0, bool(d.get("partiel"))
         for f in d["fichiers"]:
             try:
-                texte = lire(f)
-            except (OSError, ValueError):
+                texte = html.unescape(lire(f))
+            except urllib.error.HTTPError as e:
+                if not (d.get("devines") and e.code == 404):
+                    partiel = True
                 continue
-            for a in adresses(texte):
-                if prive(a, prives):
-                    refuse = True
-                    break
-                k = cle(a)
-                if k:
-                    toutes.add(k)
-            if refuse:
+            except ERREURS:
+                partiel = True
+                continue
+            lu += 1
+            if any(prive(x, prives) for x in adresses(texte) + lignes_a_verifier(texte)):
+                refuse = True
                 break
+            toutes.update(k for k in map(cle, adresses(texte)) if k)
         if refuse:
             ecartes += 1
-            continue
-        if not toutes:
-            continue
-        nouvelles = sorted(toutes - connus_cat)
-        vivantes, non_testees = 0, 0
-        for k in nouvelles:
-            if k not in deja:
-                if budget[0] <= 0:
-                    deja[k] = None
-                else:
-                    budget[0] -= 1
-                    deja[k] = sonder(k)
-            if deja[k] is None:
-                non_testees += 1
-            elif deja[k]:
-                vivantes += 1
-        lignes.append({"nom": d["nom"], "maj": d.get("maj", ""), "fichiers": len(d["fichiers"]), "adresses": len(toutes),
-                       "nouvelles": len(nouvelles), "vivantes": vivantes, "non_testees": non_testees})
+        elif toutes and partiel:
+            partiels += 1
+        elif toutes:
+            lus.append((d, lu, toutes, sorted(toutes - connus_cat)))
+    # Chaque tracker n'est sondé qu'une fois pour tous les dépôts, dans la limite du budget.
+    a_sonder = sorted({k for *_, n in lus for k in n})[:sondes_max]
+    etat = sonder_en_parallele(a_sonder, sonder) if a_sonder else {}
+    lignes = []
+    for d, lu, toutes, nouvelles in lus:
+        v = [etat.get(k) for k in nouvelles]
+        lignes.append({"nom": d["nom"], "maj": d.get("maj", ""), "fichiers": lu, "adresses": len(toutes),
+                       "nouvelles": len(nouvelles), "vivantes": sum(1 for x in v if x), "non_testees": sum(1 for x in v if x is None)})
     lignes.sort(key=lambda l: (-l["vivantes"], -l["nouvelles"], l["nom"].lower()))
-    return lignes, ecartes
+    return lignes, ecartes, partiels
 
 
-def rapport(lignes, ecartes, deja_lus, trouves, catalogue_ok):
+def rapport(lignes, ecartes, deja_lus, trouves, catalogue_ok, partiels=0):
     utiles = [l for l in lignes if l["vivantes"] > 0]
     out = ["# Veille des listes de trackers (BD-20)", ""]
     if not catalogue_ok:
         out += ["Catalogue non lu : rien n'est comparé cette semaine.", ""]
     out.append("%d dépôts trouvés, %d déjà lus par le catalogue, %d écartés car ils contiennent des trackers privés "
                "(domaine connu ou clé personnelle ; leurs adresses ne sont pas recopiées)." % (trouves, deja_lus, ecartes))
+    if partiels:
+        out.append("%d dépôts n'ont pas pu être lus en entier : ils ne sont pas nommés, faute d'avoir vérifié "
+                   "qu'ils ne contiennent aucun tracker privé." % partiels)
     out.append("")
     if utiles:
         out.append("**%d listes apportent des trackers vivants que le catalogue n'a pas :**" % len(utiles))
@@ -294,14 +396,14 @@ def main():
     try:
         connus_cat = cles_catalogue(json.loads(fetch(CATALOGUE, limite=64 << 20)))
         catalogue_ok = True
-    except (OSError, ValueError):
+    except ERREURS:
         connus_cat, catalogue_ok = set(), False
     trouves = chercher_depots(token, datetime.date.today())
     nouveaux = [d for d in trouves if d["nom"].lower() not in connus]
     for d in nouveaux:
         d["fichiers"] = fichiers_liste(d, token)
-    lignes, ecartes = analyser(nouveaux, lambda u: fetch(u), connus_cat, prives, vivant if catalogue_ok else (lambda k: None))
-    texte, utile = rapport(lignes, ecartes, len(trouves) - len(nouveaux), len(trouves), catalogue_ok)
+    lignes, ecartes, partiels = analyser(nouveaux, lambda u: fetch(u), connus_cat, prives, vivant if catalogue_ok else (lambda k: None))
+    texte, utile = rapport(lignes, ecartes, len(trouves) - len(nouveaux), len(trouves), catalogue_ok, partiels)
     print(texte)
     sortie = os.environ.get("GITHUB_OUTPUT")
     if sortie:
@@ -323,9 +425,9 @@ def selftest():
     textes = {"a": "udp://a.example:1/announce\nudp://connu.example:2/announce\nwss://w.example/announce\n",
               "b": "udp://b.example:1/announce\nhttps://t.prive.example/announce\n"}
     depots = [{"nom": "x/a", "fichiers": ["a"]}, {"nom": "x/b", "fichiers": ["b"]}]
-    lignes, ecartes = analyser(depots, textes.__getitem__, {"udp://connu.example:2"}, prives,
-                               lambda k: None if k.startswith("wss") else k.startswith("udp://a"))
-    assert ecartes == 1 and len(lignes) == 1, (lignes, ecartes)
+    lignes, ecartes, partiels = analyser(depots, textes.__getitem__, {"udp://connu.example:2"}, prives,
+                                         lambda k: None if k.startswith("wss") else k.startswith("udp://a"))
+    assert ecartes == 1 and partiels == 0 and len(lignes) == 1, (lignes, ecartes)
     l = lignes[0]
     assert (l["adresses"], l["nouvelles"], l["vivantes"], l["non_testees"]) == (3, 2, 1, 1), l
     texte, utile = rapport(lignes, ecartes, 3, 5, True)
