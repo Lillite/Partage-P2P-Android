@@ -5,6 +5,7 @@ import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -375,15 +376,48 @@ class PannesBitTorrentTest {
         assertEquals("grand", told.await()?.name)
     }
 
-    /** BU-78: a card in FAT32. */
-    @Test fun aFileTheCardCannotHoldIsTold() = runBlocking {
-        start { it.largestFile = { 1_000L } }
-        val told = async { withTimeoutOrNull(5_000) { engine!!.tooLarge.first() } }
-        kotlinx.coroutines.yield()
-        engine!!.addTorrentBytes(missing("rien"), AddOptions(filePriorities = List(3) { FilePriority.SKIP }))
-        engine!!.addTorrentBytes(missing("grand"))
-        val e = told.await()!!
-        assertTrue("${e.bytes}", e.bytes > e.limit && e.limit == 1_000L)
+    /** BU-78: a card in FAT32, for the download folder or for the final one; files left out do not count. */
+    @Test fun aFileTheCardCannotHoldIsTold(): Unit = runBlocking {
+        val card = File(root, "carte")
+        val s = opts().let { it.copy(organize = it.organize.copy(incompleteFolder = File(root, "encours").path)) }
+        start(s = s) { it.largestFile = { f -> 1_000L.takeIf { _ -> f == card } } }
+        val told = java.util.concurrent.CopyOnWriteArrayList<TooLarge>()
+        val listening = launch(kotlinx.coroutines.Dispatchers.Default, kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine!!.tooLarge.collect { told += it } }
+        fun only(i: Int) = List(3) { if (it == i) FilePriority.NORMAL else FilePriority.SKIP }
+        engine!!.addTorrentBytes(missing("telephone"))
+        engine!!.addTorrentBytes(missing("rien"), AddOptions(savePath = card.path, filePriorities = only(-1)))
+        val id = add(missing("grand"), AddOptions(savePath = card.path, filePriorities = only(1)))
+        assertTrue(waitFor { told.isNotEmpty() })
+        assertEquals(listOf(TooLarge("b.bin", 300_000, 1_000)), told.toList())
+        // chosen later
+        engine!!.setFilePriorities(id, only(2))
+        assertTrue(waitFor { told.size == 2 })
+        assertEquals("c.bin", told.last().file)
+        listening.cancel()
+    }
+
+    /** A move never takes the place of a file already there, nor starts towards a card that cannot hold it. */
+    @Test fun aMoveNeverReplacesAFileOfTheUser(): Unit = runBlocking {
+        val card = File(root, "carte")
+        start { it.largestFile = { f -> 1_000L.takeIf { _ -> f == card } } }
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        val taken = File(root, "pris")
+        val mine = File(taken, "pack/b.bin").also { it.parentFile!!.mkdirs() }.apply { writeText("à moi") }
+        val refused = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(5_000) { engine!!.moveRefused.first() } }
+        engine!!.move(id, taken.path)
+        assertEquals(taken.path, refused.await()?.folder)
+        assertFalse(engine!!.moveFile(id, 1, mine.parent!!))
+        engine!!.move(id, card.path)
+        Thread.sleep(1_000)
+        assertEquals("à moi", mine.readText())
+        assertEquals(dl.path, row(id)?.savePath)
+        assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        assertFalse(card.exists())
+        // a free folder: moved
+        val free = File(root, "libre")
+        engine!!.move(id, free.path)
+        assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
     }
 
     @Test fun aResumeFileThatCannotBeWrittenKeepsTheOldOneAndIsWrittenLater() {

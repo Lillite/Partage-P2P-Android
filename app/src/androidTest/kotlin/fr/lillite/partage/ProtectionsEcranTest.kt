@@ -151,12 +151,15 @@ class ProtectionsEcranTest {
     @Test fun lesCartesEtLesCles() {
         val cle = fr.lillite.partage.ui.StoragePlace("Clé USB", java.io.File("/mnt/media_rw/6B1C-88F0"), removable = true)
         listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
-            montrer(sombre) { Column(Modifier.padding(12.dp)) { fr.lillite.partage.ui.CardNotes(listOf(cle), listOf(cle), sdk = 29) } }
+            montrer(sombre) { Column(Modifier.padding(12.dp)) { fr.lillite.partage.ui.CardNotes(listOf(cle), listOf(cle), restartHelps = true, sdk = 29) } }
             capturer("cartes-et-cles-$nom")
         }
         compose.onNode(hasText(app.getString(R.string.carte_ancien_android))).assertExists()
         compose.onNode(hasText("Clé USB", substring = true)).assertExists()
         compose.onNode(hasText(app.getString(R.string.carte_redemarrer_bouton))).assertExists()
+        montrer(false) { fr.lillite.partage.ui.CardNotes(listOf(cle), listOf(cle), restartHelps = false) }
+        compose.onNode(hasText(app.getString(R.string.carte_redemarrer_bouton))).assertDoesNotExist()
+        compose.onNode(hasText(app.getString(R.string.carte_fermee, "Clé USB"))).assertExists()
         assertEquals(app.getString(R.string.carte_ou_cle, "77AA-0001") + " › Films", fr.lillite.partage.ui.displayPath("/storage/77AA-0001/Films"))
     }
 

@@ -2683,7 +2683,7 @@ class TorrentEngine(
         return result.also { r ->
             if (isNew && r.duplicate) meta.restore(hash, previous)
             if (!r.duplicate) {
-                roomFor(atp, opts)
+                roomFor(atp, opts, finalPath)
                 copyTorrentTo(settings.organize.copyTorrentOnAdd, r.id, torrentBytes)
             }
             noteAdd(r.id, atp, opts, entry, torrentBytes)
@@ -2742,7 +2742,7 @@ class TorrentEngine(
             val ti = h.torrentFile() ?: return
             // the .torrent itself is kept from the resume data, written right after this alert
             history.recordMetadata(id, ti.name(), ti.totalSize(), ti.numFiles(), isPrivate(h), null)
-            runCatching { tellIfNoRoom(ti, h.savePath(), h.filePriorities().map { FilePriority.of(it.swig().toInt()) }) }
+            runCatching { tellIfNoRoom(ti, h.savePath(), h.filePriorities().map { FilePriority.of(it.swig().toInt()) }, meta[id].finalPath) }
             if (isPrivate(h)) history.markPrivate(id)
         }.onFailure { Journal.w(TAG, "Historique : liste des fichiers non notée : ${it.message}") }
     }
@@ -2952,7 +2952,7 @@ class TorrentEngine(
         // the file priorities reset the piece priorities: first and last pieces again (LB-4)
         applyFirstLast(h)
         clearHeld(heldIds(h, id))
-        runCatching { h.torrentFile()?.let { tellIfNoRoom(it, h.savePath(), next) } }
+        runCatching { h.torrentFile()?.let { tellIfNoRoom(it, h.savePath(), next, meta[id].finalPath) } }
         // the resume data written at the metadata still had the hold's zero priorities
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
         // all its wanted pieces may already be there (files on disk): libtorrent then stays
@@ -3197,8 +3197,7 @@ class TorrentEngine(
         val final = meta[id].finalPath
         if (final.isNotBlank() && File(final).absolutePath != File(h.savePath()).absolutePath) {
             // LC-2: files of the same names already there: nothing is moved, nothing of theirs can be deleted
-            if (collides(h, final)) {
-                torrentLog.add(id, "Des fichiers du même nom existent déjà dans $final : les fichiers restent dans ${h.savePath()}")
+            if (!mayMoveTo(h, id, final)) {
                 meta.update(id) { it.copy(finalPath = "") }
                 endOf(id, first, noDelete = true)
                 return
@@ -3230,6 +3229,30 @@ class TorrentEngine(
         // the « .!pp » renames may still be pending: the plain name is the one that would collide
         val names = namesOf(h, fs)
         return (0 until fs.numFiles()).any { i -> !fs.padFileAt(i) && names.path(i).let { File(folder, it).exists() || File(folder, PartSuffix.remove(it)).exists() } }
+    }
+
+    private val _moveRefused = MutableSharedFlow<MoveRefused>(extraBufferCapacity = 16)
+
+    /** Moves that would have taken the place of other files. */
+    val moveRefused: SharedFlow<MoveRefused> = _moveRefused.asSharedFlow()
+
+    /** Before every move to [folder]: never over files already there, never a file its storage cannot hold (BU-78). */
+    private fun mayMoveTo(h: TorrentHandle, id: String, folder: String): Boolean {
+        if (collides(h, folder)) {
+            torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.exists", folder), error = true)
+            _moveRefused.tryEmit(MoveRefused(h.name, folder))
+            return false
+        }
+        val fs = h.torrentFile()?.files() ?: return true
+        val chosen = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+        return !refusedAsTooLarge(id, fs, wantedOf(fs, chosen), folder)
+    }
+
+    private fun refusedAsTooLarge(id: String, fs: org.libtorrent4j.FileStorage, files: List<Int>, folder: String): Boolean {
+        val e = tooLargeFor(fs, files, folder) ?: return false
+        torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.tooLarge", folder, e.file), error = true)
+        _tooLarge.tryEmit(e)
+        return true
     }
 
     /** LC-2: the move failed (storage full, no right): the files stay, the end goes on from there. */
@@ -3326,7 +3349,7 @@ class TorrentEngine(
         if (meta[id].finalPath.isNotBlank()) { meta.update(id) { it.copy(finalPath = folder) }; return }
         withHandle(id) { h ->
             if (File(h.savePath()).absolutePath == File(folder).absolutePath || keepsFiles(id)) return@withHandle
-            if (collides(h, folder)) { torrentLog.add(id, "Des fichiers du même nom existent déjà dans $folder : rien n'est déplacé"); return@withHandle }
+            if (!mayMoveTo(h, id, folder)) return@withHandle
             File(folder).mkdirs()
             h.moveStorage(folder, org.libtorrent4j.MoveFlags.DONT_REPLACE)
         }
@@ -3336,8 +3359,11 @@ class TorrentEngine(
     fun moveFile(id: String, index: Int, folder: String): Boolean = if (keepsFiles(id)) false else withHandle(id) { h ->
         val fs = h.torrentFile()?.files() ?: return@withHandle false
         if (index !in 0 until fs.numFiles()) return@withHandle false
+        val to = File(folder, File(namesOf(h, fs).path(index)).name)
+        // a rename would take the place of a file already there
+        if (to.exists() || refusedAsTooLarge(id, fs, listOf(index), folder)) return@withHandle false
         File(folder).mkdirs()
-        h.renameFile(index, File(folder, File(namesOf(h, fs).path(index)).name).absolutePath)
+        h.renameFile(index, to.absolutePath)
         torrentLog.add(id, "Fichier ${index + 1} déplacé vers $folder")
         true
     } ?: false
@@ -3745,11 +3771,18 @@ class TorrentEngine(
         }
     }
 
-    fun move(id: String, path: String) {
-        if (keepsFiles(id)) return
+    /** False when nothing moves: see [moveRefused] and [tooLarge]. */
+    fun move(id: String, path: String): Boolean {
+        if (keepsFiles(id)) return false
         // a move chosen by the user wins over the final folder of the lot 3a
         if (meta[id].finalPath.isNotBlank()) meta.update(id) { it.copy(finalPath = "") }
-        withHandle(id) { it.moveStorage(path) }
+        return withHandle(id) { h ->
+            if (File(h.savePath()).absolutePath == File(path).absolutePath) return@withHandle true
+            if (!mayMoveTo(h, id, path)) return@withHandle false
+            File(path).mkdirs()
+            h.moveStorage(path, org.libtorrent4j.MoveFlags.DONT_REPLACE)
+            true
+        } ?: false
     }
 
     fun renameFile(id: String, index: Int, newPath: String) {
@@ -3890,8 +3923,13 @@ class TorrentEngine(
 
     fun setFilePriorities(id: String, priorities: List<FilePriority>) {
         withHandle(id) {
+            val before = it.filePriorities().map { p -> FilePriority.of(p.swig().toInt()) }
             it.prioritizeFiles(priorities.map { p -> org.libtorrent4j.Priority.fromSwig(p.value) }.toTypedArray())
             applyFirstLast(it)
+            // BU-78: a file chosen only now may be too large for where it goes
+            val fs = it.torrentFile()?.files() ?: return@withHandle
+            val added = wantedOf(fs, priorities).filter { i -> before.getOrNull(i) == FilePriority.SKIP }
+            listOf(it.savePath(), meta[id].finalPath).filter(String::isNotBlank).firstNotNullOfOrNull { f -> tooLargeFor(fs, added, f) }?.let(_tooLarge::tryEmit)
         }
     }
 
@@ -4328,7 +4366,7 @@ class TorrentEngine(
 
     /** Moves several torrents to one folder (LB-9). */
     fun moveMany(ids: Collection<String>, path: String) {
-        ids.forEach { id -> move(id, path); torrentLog.add(id, "Déplacement demandé vers $path") }
+        ids.forEach { id -> if (move(id, path)) torrentLog.add(id, "Déplacement demandé vers $path") }
     }
 
     // ---- BitTorrent tab (lot 1a) ----
@@ -5317,17 +5355,27 @@ class TorrentEngine(
     /** The largest file a folder holds, null without a limit (replaced by the tests). */
     @Volatile internal var largestFile: (File) -> Long? = fr.lillite.partage.core.files.FileLimit::of
 
-    private fun roomFor(atp: add_torrent_params, opts: AddOptions) {
+    private fun roomFor(atp: add_torrent_params, opts: AddOptions, finalPath: String) {
         if (opts.inPlace || opts.skipHashCheck) return
-        atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities) } }
+        atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities, finalPath) } }
     }
 
-    /** [chosen]: the file priorities given at the add, null = all of them. */
-    private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?) {
+    /** The files to download; [chosen]: their priorities, null = all of them. */
+    private fun wantedOf(fs: org.libtorrent4j.FileStorage, chosen: List<FilePriority>?) =
+        (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
+
+    /** The largest of [files], when the storage of [folder] cannot hold it. */
+    private fun tooLargeFor(fs: org.libtorrent4j.FileStorage, files: List<Int>, folder: String): TooLarge? {
+        val largest = files.maxByOrNull { fs.fileSize(it) } ?: return null
+        val limit = largestFile(File(folder)) ?: return null
+        return TooLarge(fs.fileName(largest), fs.fileSize(largest), limit).takeIf { it.bytes > limit }
+    }
+
+    /** [chosen]: the file priorities given at the add, null = all of them; [finalPath]: where the files go once complete, if elsewhere. */
+    private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?, finalPath: String) {
         val fs = ti.files()
-        val wanted = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
-        val largest = wanted.maxByOrNull { fs.fileSize(it) }
-        if (largest != null) largestFile(File(savePath))?.let { if (fs.fileSize(largest) > it) _tooLarge.tryEmit(TooLarge(fs.fileName(largest), fs.fileSize(largest), it)) }
+        val wanted = wantedOf(fs, chosen)
+        listOf(savePath, finalPath).filter { it.isNotBlank() }.firstNotNullOfOrNull { tooLargeFor(fs, wanted, it) }?.let(_tooLarge::tryEmit)
         val size = wanted.sumOf { fs.fileSize(it) }
         if (!wouldOverfill(size, savePath)) return
         // what is already there (added again) takes no more room

@@ -5,6 +5,9 @@
     <string name="carte_ou_cle">Carte ou clé %1$s</string>
     <string name="carte_retiree">La carte ou la clé a été retirée. Remets-la, ou choisis un autre dossier.</string>
     <string name="carte_ancien_android">Sur cette version d\'Android, seul le dossier de l\'appli est possible sur une carte mémoire.</string>
-    <string name="carte_redemarrer">%1$s : Android l\'ouvre à l\'appli après un redémarrage de l\'appli. Les téléchargements reprennent ensuite.</string>
+    <string name="carte_redemarrer">%1$s : Android l\'ouvre à l\'appli après un redémarrage de l\'appli. Les téléchargements reprennent ensuite ; un ajout en cours dans cette fenêtre sera à refaire.</string>
     <string name="carte_redemarrer_bouton">Redémarrer l\'appli</string>
+    <string name="carte_fermee">%1$s : Android n\'ouvre pas ce support à l\'appli. Utilise une autre clé, ou formate-la en exFAT (cela efface son contenu).</string>
+    <string name="deplacement_refuse">Torrent non déplacé</string>
+    <string name="deplacement_refuse_texte">« %1$s » reste à sa place : des fichiers du même nom existent déjà dans %2$s. Rien n\'a été remplacé.</string>
 </resources>

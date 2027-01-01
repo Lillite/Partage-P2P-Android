@@ -5,6 +5,9 @@
     <string name="carte_ou_cle">Card or drive %1$s</string>
     <string name="carte_retiree">The card or drive was removed. Put it back, or choose another folder.</string>
     <string name="carte_ancien_android">On this version of Android, only the app\'s own folder can be used on a memory card.</string>
-    <string name="carte_redemarrer">%1$s: Android opens it to the app once the app restarts. Downloads then go on.</string>
+    <string name="carte_redemarrer">%1$s: Android opens it to the app once the app restarts. Downloads then go on; an add under way in this window will have to be done again.</string>
     <string name="carte_redemarrer_bouton">Restart the app</string>
+    <string name="carte_fermee">%1$s: Android does not open this storage to the app. Use another drive, or format it as exFAT (this erases what is on it).</string>
+    <string name="deplacement_refuse">Torrent not moved</string>
+    <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
 </resources>

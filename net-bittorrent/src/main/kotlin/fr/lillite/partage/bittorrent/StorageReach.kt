@@ -11,6 +11,9 @@ data class NoRoom(val name: String, val bytes: Long, val freeBytes: Long)
 /** A file longer than the storage it goes to can hold ([limit]): a card or a key in FAT32. */
 data class TooLarge(val file: String, val bytes: Long, val limit: Long)
 
+/** A torrent left where it was: [folder] has files of the same names, which are not its own. */
+data class MoveRefused(val name: String, val folder: String)
+
 /** Whether a download folder can be reached now: a memory card may be out, or not mounted yet after a reboot. */
 internal object StorageReach {
     /**

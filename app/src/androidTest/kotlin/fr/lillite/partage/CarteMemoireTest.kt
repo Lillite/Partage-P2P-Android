@@ -36,7 +36,9 @@ class CarteMemoireTest {
         error("Rien après $ms ms : $quoi")
     }
 
-    private fun carte(): StoragePlace? = Folders.places(app).firstOrNull { it.removable && !it.dir.path.contains("/Android/") }
+    private fun cartes(): List<StoragePlace> = Folders.places(app).filter { it.removable && !it.dir.path.contains("/Android/") }
+
+    private fun disques() = shell("sm list-disks").lines().filter { it.startsWith("disk:") }.toSet()
 
     @After fun retirer() {
         shell("sm set-virtual-disk false")
@@ -45,10 +47,13 @@ class CarteMemoireTest {
     @Test fun nImporteQuelDossierDUneCarteSUtiliseParSonChemin() {
         assumeTrue("Android 11 ou plus", Build.VERSION.SDK_INT >= 30)
         shell("appops set ${app.packageName} MANAGE_EXTERNAL_STORAGE allow")
+        // never a card that was already there: « partition » erases
+        val avant = disques()
+        val cartesAvant = cartes()
         shell("sm set-virtual-disk true")
-        val disque = attendre("disque virtuel") { shell("sm list-disks").lines().firstOrNull { it.startsWith("disk:") } }
+        val disque = attendre("disque virtuel") { (disques() - avant).singleOrNull() }
         shell("sm partition $disque public")
-        val carte = attendre("carte") { carte() }
+        val carte = attendre("carte") { (cartes() - cartesAvant.toSet()).singleOrNull() }
 
         val dossier = File(carte.dir, "Films choisis")
         assertTrue(Folders.writable(dossier))
@@ -65,10 +70,10 @@ class CarteMemoireTest {
         // a small card is made in FAT32
         assertEquals(FileLimit.FAT32, FileLimit.of(dossier))
         assertEquals("${carte.label} › Films choisis", displayPath(dossier.path))
-        assertFalse(Folders.needsRestart(carte))
+        assertFalse(Folders.closed(carte))
 
         shell("sm set-virtual-disk false")
-        attendre("carte retirée") { true.takeIf { carte() == null } }
+        attendre("carte retirée") { true.takeIf { carte !in cartes() } }
         assertFalse("a removed card takes nothing", Folders.writable(dossier))
     }
 }

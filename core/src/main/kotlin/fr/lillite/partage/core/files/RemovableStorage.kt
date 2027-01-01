@@ -10,6 +10,13 @@ data class RemovablePath(val root: String, val volume: String, val inside: Strin
     companion object {
         private val shape = Regex("^((?:/storage|/mnt/media_rw)/([^/]+))(?:/(.*))?$")
 
+        /** The group of the apps that may read « /mnt/media_rw »: given when the app starts, by the permission to all files. */
+        private const val EXTERNAL_STORAGE_GROUP = "1077"
+
+        /** Whether this process may read the keys, from the lines of « /proc/self/status ». */
+        fun readable(status: List<String>): Boolean =
+            status.firstOrNull { it.startsWith("Groups:") }.orEmpty().removePrefix("Groups:").trim().split(' ').contains(EXTERNAL_STORAGE_GROUP)
+
         /** Null for the storage of the phone. */
         fun of(path: String): RemovablePath? {
             val (root, volume, inside) = shape.find(path)?.destructured ?: return null

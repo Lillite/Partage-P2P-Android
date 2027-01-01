@@ -72,6 +72,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         engines.torrent.insights.events.onEach { e -> runCatching { error(e) } }.launchIn(scope)
         engines.torrent.lowSpace.onEach { low -> if (low) runCatching { diskFull() } }.launchIn(scope)
         engines.torrent.noRoom.onEach { e -> runCatching { noRoom(e) } }.launchIn(scope)
+        engines.torrent.moveRefused.onEach { e -> runCatching { moveRefused(e) } }.launchIn(scope)
         engines.torrent.tooLarge.onEach { e -> runCatching { tooLarge(e) } }.launchIn(scope)
     }
 
@@ -134,6 +135,9 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         notify(ID_NO_ROOM, appText(R.string.panne_pas_de_place), text, library = false)
     }
 
+    private fun moveRefused(e: fr.lillite.partage.bittorrent.MoveRefused) =
+        notify(ID_MOVE_REFUSED, appText(R.string.deplacement_refuse), appText(R.string.deplacement_refuse_texte, e.name, fr.lillite.partage.ui.displayPath(e.folder)), library = false)
+
     private fun tooLarge(e: fr.lillite.partage.bittorrent.TooLarge) {
         if (!settings.btTab.notifyDiskFull) return
         val text = appText(R.string.carte_fichier_trop_grand_texte, e.file, Format.size(e.bytes), Format.size(e.limit))
@@ -177,6 +181,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         const val ID_DISK_FULL = 5200
         const val ID_NO_ROOM = 5201
         const val ID_TOO_LARGE = 5202
+        const val ID_MOVE_REFUSED = 5203
         const val DOWN = "reception"
         const val UP = "envoi"
         const val PEERS = "pairs"

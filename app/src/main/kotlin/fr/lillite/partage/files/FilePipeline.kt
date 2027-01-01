@@ -176,7 +176,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val first = d.files.firstOrNull()?.let { File(base, it.path) }
                     Organizer.folderFor(t.name, files, first?.let(::tags), folders())?.let { dir ->
                         val target = File(engines.btDownloadDir, dir).apply { mkdirs() }
-                        engines.torrent.move(id, target.absolutePath)
+                        // files of the same names there: the torrent stays, and is handled where it is
+                        if (!engines.torrent.move(id, target.absolutePath)) return@let
                         // libtorrent moves in the background: wait for it before unpacking.
                         var waited = 0
                         while (waited < 600 && engines.torrent.torrents.value.firstOrNull { it.id == id }?.savePath?.let { File(it).canonicalPath } != target.canonicalPath) {
