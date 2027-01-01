@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.net
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -202,7 +203,7 @@ class PortConflictTest {
         assertEquals((3..10).filter { it != 5 }.map { "192.168.1.$it" } + "192.168.1.5", again.clients("box"))
         assertEquals(MapMethod.UPNP, again.get("box"))
         assertEquals(emptyList<String>(), again.clients("autre"))
-        f.parentFile.deleteRecursively()
+        f.parentFile.deleteTree()
     }
 
     /** NAT-PMP box that gives [given] (or the port suggested when null) for the [first] requests, then the suggested one. */
@@ -314,7 +315,7 @@ class PortConflictTest {
         for (i in 1..3) assertEquals(MapMethod.PCP, m.get("box$i"))
         assertEquals(emptyList<String>(), m.clients("box1"))
         assertEquals(listOf("192.168.1.5"), MethodMemory.InFile(f, max = 3).clients("box5"))
-        f.parentFile.deleteRecursively()
+        f.parentFile.deleteTree()
     }
 
     private companion object {

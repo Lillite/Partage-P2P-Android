@@ -122,10 +122,10 @@ object Links {
     /** Accepts 40 hex or 32 base32 characters; returns the canonical hex form. */
     fun btih(value: String): ContentId.BtInfoHash? {
         val v = value.trim()
-        if (v.length == 40 && v.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return ContentId.BtInfoHash(v.lowercase())
+        if (v.length == 40 && v.all(TextScan::isHex)) return ContentId.BtInfoHash(v.lowercase())
         if (v.length == 32) {
             val up = v.uppercase()
-            if (!up.all { it in base32 }) return null
+            if (up.length != 32 || !up.all { it in base32 }) return null
             var buffer = 0L
             var bits = 0
             val out = StringBuilder()

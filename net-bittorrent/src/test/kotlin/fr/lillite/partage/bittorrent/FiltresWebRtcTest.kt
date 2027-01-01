@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,7 +63,7 @@ class FiltresWebRtcTest {
             fermer(seeder)
             fermer(leecher)
             tracker.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -116,7 +117,7 @@ class FiltresWebRtcTest {
             fermer(seeder)
             fermer(leecher)
             tracker.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

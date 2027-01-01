@@ -165,6 +165,16 @@ def api(methode, chemin, corps=None):
             debit = e.code == 429 or (e.code == 403 and (e.headers or {}).get("X-RateLimit-Remaining") == "0")
             if essai == 3 or not (debit or (e.code >= 500 and methode != "POST")):
                 raise
+            if debit:
+                # La limite du dépôt revient à l'heure dite (X-RateLimit-Reset) : 5, 20 puis 60 s
+                # n'y suffisaient pas (1er janv. 2027). Attente bornée à ATTENTE_LIMITE_MAX pour
+                # tout le processus ; au-delà, l'erreur part tout de suite.
+                attente = attente_debit(e.headers or {}, time.time())
+                if _attendu[0] + attente > ATTENTE_LIMITE_MAX:
+                    raise
+                _attendu[0] += attente
+                time.sleep(attente)
+                continue
         except (urllib.error.URLError, TimeoutError):
             if essai == 3 or methode == "POST":
                 raise
@@ -173,6 +183,17 @@ def api(methode, chemin, corps=None):
 
 
 ATTENTES = (5, 20, 60)  # secondes entre deux essais d'un appel à l'API
+ATTENTE_LIMITE_MAX = 8 * 60  # attente cumulée de la limite d'appels, par processus ; le job du verdict a 60 min
+_attendu = [0]
+
+
+def attente_debit(entetes, maintenant):
+    """Secondes avant le renouvellement de la limite d'appels (Retry-After, sinon X-RateLimit-Reset)."""
+    if str(entetes.get("Retry-After", "")).isdigit():
+        return int(entetes["Retry-After"]) + 1
+    if str(entetes.get("X-RateLimit-Reset", "")).isdigit():
+        return max(1, int(entetes["X-RateLimit-Reset"]) - int(maintenant) + 5)
+    return ATTENTES[-1]
 
 
 def cles_de(message):

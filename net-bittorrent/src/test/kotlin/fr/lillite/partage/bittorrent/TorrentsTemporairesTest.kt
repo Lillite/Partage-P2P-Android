@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -73,7 +74,7 @@ class TorrentsTemporairesTest {
         } finally {
             seeder.close()
             leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -107,7 +108,7 @@ class TorrentsTemporairesTest {
         } finally {
             seeder.close()
             leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -142,7 +143,7 @@ class TorrentsTemporairesTest {
         } finally {
             seeder.close()
             leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -161,7 +162,7 @@ class TorrentsTemporairesTest {
             assertTrue(waitFor { resumeFiles(data).isEmpty() })
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -184,7 +185,7 @@ class TorrentsTemporairesTest {
             assertEquals(File(root, "dl").absolutePath, File(e.torrents.value.single().savePath).absolutePath)
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -201,7 +202,7 @@ class TorrentsTemporairesTest {
             assertEquals(1, e.torrents.value.size)
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

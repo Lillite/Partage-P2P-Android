@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -57,7 +58,7 @@ class DemarrageAChaudBtTest {
             assertTrue(ports.first() in RANDOM_PORT_FIRST..RANDOM_PORT_LAST)
             assertEquals("même port à chaque démarrage", 1, ports.toSet().size)
             assertEquals(ports.first().toString(), File(root, "data/port-ecoute").readText())
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     // ---- CX-60 ----
@@ -86,7 +87,7 @@ class DemarrageAChaudBtTest {
                     assertTrue("un vrai repli (port suivant le nôtre) reste adopté", e.adoptsListenPort(it))
                 }
             } finally { e.close() }
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     /** Ticket #257: the VPN's port typed in the automation, then removed, under the « 0 » setting: our kept port again. */
@@ -105,7 +106,7 @@ class DemarrageAChaudBtTest {
                 assertEquals(own, e.listenPort)
                 assertEquals("le port gardé ne change pas", own.toString(), File(root, "data/port-ecoute").readText())
             } finally { e.close() }
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     // ---- CX-61 ----
@@ -123,7 +124,7 @@ class DemarrageAChaudBtTest {
                 assertEquals(free, e.listenPort)
                 assertTrue("port ${e.listenPort} dans la plage dynamique $dynamic", e.listenPort !in dynamic)
             } finally { e.close() }
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     /** « Port aléatoire à chaque démarrage » keeps its meaning, and a port the user typed stays his. */
@@ -140,7 +141,7 @@ class DemarrageAChaudBtTest {
             val e = TorrentEngine(File(root, "f/data"), File(root, "f/dl"), options(port = fixed))
             try { e.start(); assertEquals(fixed, e.listenPort) } finally { e.close() }
             assertFalse(File(root, "f/data/port-ecoute").exists())
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 
     /** The kept port is taken by another app: the port libtorrent really got (or a new one) is used and kept. */
@@ -158,7 +159,10 @@ class DemarrageAChaudBtTest {
             val kept = File(root, "data/port-ecoute").readText().toInt()
             assertEquals(e.listenPort, kept)
             assertNotEquals(busy, kept)
-        } finally { e.close(); tcp.close(); udp.close(); root.deleteRecursively() }
+        } finally { e.close()
+            tcp.close()
+            udp.close()
+            root.deleteTree() }
     }
 
     /** A peer that knew our port before the restart finds us again, with no new announce. */
@@ -185,7 +189,9 @@ class DemarrageAChaudBtTest {
             leecher.apply(options(port = leecher.listenPort))
             waitFor(180, "téléchargement fini par le même pair") { leecher.transfers.value.any { it.id == id && it.progress >= 1f } }
             assertArrayEquals(payload, File(leechDl, "film.bin").readBytes())
-        } finally { seeder.close(); leecher.close(); root.deleteRecursively() }
+        } finally { seeder.close()
+            leecher.close()
+            root.deleteTree() }
     }
 
     // ---- CX-16 ----
@@ -216,7 +222,8 @@ class DemarrageAChaudBtTest {
             println("Mesure CX-16 : ordre de reprise ${e.lastRestoreOrder.map { if (it in actives) "TÉLÉCHARGEMENT" else "partage" }}")
             assertEquals("les 3 téléchargements actifs passent avant les 6 partages", actives.toSet(), e.lastRestoreOrder.take(3).toSet())
             assertEquals(9, e.lastRestoreOrder.size)
-        } finally { e.close(); root.deleteRecursively() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-17 ----
@@ -234,7 +241,8 @@ class DemarrageAChaudBtTest {
             assertTrue(ms < 15_000)
             Thread.sleep(3_000)
             assertEquals("une seule fois par démarrage", 1, e.dhtEarlySaves)
-        } finally { e.close(); root.deleteRecursively() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-5 ----
@@ -249,7 +257,8 @@ class DemarrageAChaudBtTest {
             e.networkChanged()
             assertEquals(1, e.reopenedWithMapping)
             assertEquals(port, e.listenPort)
-        } finally { e.close(); root.deleteRecursively() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 
     // ---- CX-39 ----
@@ -270,6 +279,7 @@ class DemarrageAChaudBtTest {
             assertEquals(1, e.remappedAfterRestart)
             assertEquals(port, e.listenPort)
             assertEquals("pas compté comme un changement de réseau", 0, e.reopenedWithMapping)
-        } finally { e.close(); root.deleteRecursively() }
+        } finally { e.close()
+            root.deleteTree() }
     }
 }

@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -54,7 +55,7 @@ class VpnBindTest {
         } finally {
             source.close()
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

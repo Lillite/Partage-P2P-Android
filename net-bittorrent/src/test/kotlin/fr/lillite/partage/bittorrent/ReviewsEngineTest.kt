@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.bittorrent.social.TorrentFriend
 import fr.lillite.partage.bittorrent.social.TorrentFriends
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -110,7 +111,7 @@ class ReviewsEngineTest {
         } finally {
             nodes.forEach { it.close() }
             r.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

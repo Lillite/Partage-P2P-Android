@@ -10,6 +10,7 @@ import fr.lillite.partage.bittorrent.web.WebServer
 import fr.lillite.partage.bittorrent.web.WebTestKit
 import fr.lillite.partage.bittorrent.web.WebTestKit.CRLF
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -59,7 +60,7 @@ class QbtApiEngineTest {
     @After fun down() {
         server.close()
         engine.stop()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun login(pass: String): String {
@@ -171,6 +172,11 @@ class QbtApiEngineTest {
         // a new name never leaves the torrent's folder, a folder never goes into the app's data
         assertEquals(400, post("/api/v2/torrents/renameFile", "hash=$hash&oldPath=pack/a.bin&newPath=../../x.bin").code)
         assertEquals(400, post("/api/v2/torrents/setLocation", "hashes=$hash&location=" + "a%0Ab").code)
+        // PN-34: nothing of the user's is replaced, by a move or by a new name
+        val mine = File(root, "pris/pack/a.bin").also { it.parentFile!!.mkdirs() }.apply { writeText("à moi") }
+        assertEquals(409, post("/api/v2/torrents/setLocation", "hashes=$hash&location=" + File(root, "pris").absolutePath).code)
+        assertEquals(409, post("/api/v2/torrents/renameFile", "hash=$hash&oldPath=pack/a.bin&newPath=pack/b.bin").code)
+        assertEquals("à moi", mine.readText())
         val trackers = json("/api/v2/torrents/trackers?hash=$hash").jsonArray
         assertEquals("** [DHT] **", trackers[0].jsonObject["url"]!!.jsonPrimitive.content)
         assertTrue(json("/api/v2/torrents/pieceHashes?hash=$hash").jsonArray.isNotEmpty())

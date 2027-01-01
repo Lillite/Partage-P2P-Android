@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -37,7 +39,7 @@ class PannesEmuleTest {
 
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun freeTcp(a: String) = ServerSocket(0, 1, InetAddress.getByName(a)).use { it.localPort }
@@ -50,10 +52,11 @@ class PannesEmuleTest {
         config: () -> DownloadConfig = { DownloadConfig() },
         free: () -> Long = { 1L shl 40 },
         own: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { l, _ -> l },
+        security: () -> SecurityConfig = { SecurityConfig() },
     ) = Ed2kEngine(
         dataDir, folder, serverList = ServerList(File(dataDir, "server.met"), { emptyList() }), bundledNodes = { null },
         options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
-        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config, ownShares = own,
+        bindAddress = { InetAddress.getByName(address) }, downloadConfig = config, ownShares = own, security = security,
     ).also {
         it.freeSpaceOf = { free() }
         engines += it
@@ -268,7 +271,7 @@ class PannesEmuleTest {
         val id = import(e, "plein.bin", bytes, 2)
         // not one more file can be written in the app's own folder
         val notes = File(data, "downloads")
-        assertTrue(notes.deleteRecursively())
+        assertTrue(notes.deleteTree())
         notes.writeText("")
         Thread.sleep(8_000)
         assertFalse(e.dl(id)!!.finishedAt > 0)
@@ -319,6 +322,82 @@ class PannesEmuleTest {
         assertArrayEquals(bytes, moved.readBytes())
         assertEquals("un seul fichier au total", listOf(moved.absolutePath), dl.walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList())
         assertEquals(1, restarted.history.value.size)
+    }
+
+    /** Removed, then added again at once: the removal under way does not take the new download with it. */
+    @Test fun aDownloadAddedAgainRightAfterItsRemovalStays() {
+        val e = engine()
+        e.start()
+        val id = runBlocking { e.add(link("encore.bin", 9)) }
+        waitFor("ajout") { e.dl(id) != null }
+        repeat(3) {
+            e.remove(id, true)
+            assertEquals(id, runBlocking { e.add(link("encore.bin", 9)) })
+        }
+        Thread.sleep(2_500)
+        assertTrue(e.dl(id) != null)
+        val part = import(e, "importe.bin", content(PART.toInt() + 500_000), 1)
+        e.remove(part, true)
+        assertEquals(part, import(e, "importe.bin", content(PART.toInt() + 500_000), 1))
+    }
+
+    /** The link of a download in progress, opened while eMule starts: what was received stays. */
+    @Test fun aLinkOpenedDuringTheStartKeepsTheProgress() {
+        val e = engine()
+        e.start()
+        val bytes = content(PART.toInt() + 500_000)
+        val id = import(e, "avance.bin", bytes, 1)
+        waitFor("import") { (e.dl(id)?.done ?: 0) >= PART }
+        e.stop()
+        // the protections are read before the downloads come back: a slow phone
+        val again = engine(security = { SecurityConfig().also { Thread.sleep(1_500) } })
+        val start = Thread { again.start() }.apply { start() }
+        while (!again.sessionOpen) Thread.onSpinWait()
+        val same = ParsedLink.Ed2kFile(ContentId.Ed2kHash(id), "avance.bin", bytes.size.toLong(), emptyList(), null)
+        assertEquals(id, runBlocking { again.add(same) })
+        start.join()
+        waitFor("repris", detail = { again.downloads.value }) { (again.dl(id)?.done ?: 0) >= PART }
+        assertEquals(1, dl.walkTopDown().count { it.isFile })
+    }
+
+    /** An older backup put back: the files for some people only of both sides stay so, at once and after a restart. */
+    @Test fun aBackupNeverOpensAPrivateFile() {
+        val (old, recent) = "%032x".format(21) to "%032x".format(22)
+        val before = engine(File(root, "autre"))
+        before.community.privateFiles.allow(old, emptyList())
+        val backup = before.backupFiles()
+        val e = engine()
+        e.community.privateFiles.setFriendsOnly(recent, true)
+        e.restoreFiles(backup)
+        for (marks in listOf(e.community.privateFiles, PrivateFiles(File(data, PrivateFiles.NAME)))) {
+            assertTrue(marks.isPrivate(old))
+            assertEquals(setOf(PrivateFiles.FRIENDS), marks.allowed(recent))
+        }
+        // a message with an impossible attachment leaves no mark
+        e.start()
+        val odd = fr.lillite.partage.core.chat.Attachment("a.bin", 200L shl 40, "%032x".format(23), "")
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { e.downloadAttachment("127.0.0.1", 4662, odd) } }
+        assertFalse(e.community.privateFiles.isPrivate(odd.hash))
+    }
+
+    /** A size no file has, from a link or a state saved by an earlier version: refused, never opened. */
+    @Test fun anImpossibleSizeIsRefused() {
+        val huge = 200L shl 40
+        val e = engine()
+        e.start()
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { e.add(link("enorme.bin", 11, huge)) } }
+        val id = runBlocking { e.add(link("normal.bin", 12)) }
+        e.stop()
+        val states = data.walkTopDown().first { it.name == "$id.atp" }.parentFile
+        val hash = org.dkf.jed2k.protocol.Hash.fromString("%032X".format(13))
+        val atp = org.dkf.jed2k.AddTransferParams(hash, 1, huge, File(dl, "enorme.bin"), false)
+        val state = java.nio.ByteBuffer.allocate(atp.bytesCount()).order(java.nio.ByteOrder.LITTLE_ENDIAN).also { atp.put(it) }.array()
+        val saved = File(states, "%032x.atp".format(13)).apply { writeBytes(state) }
+        val again = engine()
+        again.start()
+        waitFor("normal repris") { again.dl(id) != null }
+        assertEquals(null, again.dl("%032x".format(13)))
+        assertFalse(saved.exists())
     }
 
     // ---- the app's own files ----
@@ -407,7 +486,7 @@ class PannesEmuleTest {
         val aside = f.parentFile.listFiles().orEmpty().single { it.name.startsWith("server.met.illisible-") }
         assertTrue(damaged.contentEquals(aside.readBytes()))
         assertTrue("the list goes on", f.isFile && f.length() > 5)
-        f.parentFile.deleteRecursively()
+        f.parentFile.deleteTree()
     }
 
     /** PN-2, PN-5: moved to another phone once eMule is stopped, a download goes on with its own file and touches no other. */
@@ -443,8 +522,8 @@ class PannesEmuleTest {
         e.stop()
         val old = listOf("resume/$id.atp", "downloads/$id.properties").associateWith { File(data, it).readBytes() }
         // the same download, finished since
-        data.deleteRecursively()
-        dl.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        data.deleteTree()
+        dl.listFiles().orEmpty().forEach { it.deleteTree() }
         val later = engine().also { it.start() }
         assertEquals(id, import(later, "film.bin", bytes, 2))
         waitFor("fini", 60_000, { later.downloads.value }) { later.dl(id)?.let { it.finishedAt > 0 } == true }

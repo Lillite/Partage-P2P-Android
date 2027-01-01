@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.vuze.VuzeAsk
 import fr.lillite.partage.bittorrent.vuze.VuzeNode
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.i2p.I2pConfig
 import fr.lillite.partage.i2p.I2pRouter
 import fr.lillite.partage.tribler.Ipv8PrivateKey
@@ -210,7 +211,7 @@ class MesuresReseauxTest {
                 notes = synchronized(r.notes) { r.notes.toList() }
             }
         } finally {
-            root.deleteRecursively()
+            root.deleteTree()
         }
         val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + raw(samples, notes) + board
         println(table)

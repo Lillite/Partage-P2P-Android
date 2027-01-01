@@ -18,6 +18,7 @@ import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.CrossSeedProposal
 import fr.lillite.partage.bittorrent.CrossSeedState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -86,7 +87,7 @@ class CrossSeedEcranTest {
         compose.runOnUiThread { engines = vm.engines }
         val e = engines!!
         val root = File(ctx.cacheDir, "cross-seed-test")
-        root.deleteRecursively()
+        root.deleteTree()
         root.mkdirs()
         val ids = ArrayList<String>()
         try {
@@ -106,7 +107,7 @@ class CrossSeedEcranTest {
             val bytes = runBlocking { e.torrent.createTorrent(CreateRequest(other, addPublicTrackers = false, isPrivate = true, sourceTag = "ESSAI"), seed = false) }
             val id = e.torrent.preview(bytes).id
             ids += id
-            other.parentFile!!.deleteRecursively()
+            other.parentFile!!.deleteTree()
             e.torrent.crossSeeds.put(CrossSeedProposal(id, ownedId, "Mon Film 2024 VF", "Indexeur d'essai", film.size.toLong()), bytes)
 
             compose.runOnUiThread { vm.openSettings("bt-crossseed") }
@@ -125,7 +126,7 @@ class CrossSeedEcranTest {
         } finally {
             ids.forEach { runCatching { e.torrent.remove(it, deleteFiles = false) } }
             ids.forEach { runCatching { e.torrent.crossSeedIgnore(it) } }
-            root.deleteRecursively()
+            root.deleteTree()
             app.prefs.update { avant }
         }
     }

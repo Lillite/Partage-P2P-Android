@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -72,7 +73,7 @@ class CrossSeedTest {
             assertNull(b.torrent("c1"))
             assertEquals(CrossSeedState.IGNORED, CrossSeedStore(dir).proposals.value.single().state)
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

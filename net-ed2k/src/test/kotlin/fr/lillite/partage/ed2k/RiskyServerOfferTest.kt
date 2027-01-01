@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,7 +22,7 @@ class RiskyServerOfferTest {
     @After fun tearDown() {
         engine?.close()
         fakes.forEach { it.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun waitFor(ms: Long = 20_000, what: String, cond: () -> Boolean) {

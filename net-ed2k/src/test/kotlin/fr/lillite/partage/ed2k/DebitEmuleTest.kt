@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import org.dkf.jed2k.Constants
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -40,7 +41,7 @@ class DebitEmuleTest {
     @After fun tearDown() {
         engines.forEach { runCatching { it.close() } }
         closers.forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     /** [diskBufferMb] 4 is the smallest setting: 21 buffers. */
@@ -111,6 +112,39 @@ class DebitEmuleTest {
         // the engine's own clock moves once a second
         assertTrue("dernière réponse : $answered", answered.toLong() in before - 2_000..System.currentTimeMillis())
         assertEquals("0", counted)
+    }
+
+    /** ED-90: a source that answered is known again after a restart, with the date of its answer. */
+    @Test fun aSourceThatAnsweredIsKeptForTheNextRun() {
+        val f = ContenuFactice(6 * BLOCK)
+        val s = source(f, 1, blocks = 1)
+        val before = System.currentTimeMillis()
+        val e = engine(32)
+        add(e, f, listOf(s))
+        waitFor("bloc demandé", 20_000) { s.asked.isNotEmpty() }
+        e.close()
+        engines.clear()
+        s.close()
+        val again = engine(32)
+        waitFor("source retrouvée", 20_000) { again.sources(f.hex).isNotEmpty() }
+        val known = again.sources(f.hex).single()
+        assertEquals(s.port, known.port)
+        assertEquals(listOf(SourceOrigin.SAVED), known.origins)
+        assertEquals("rien répondu depuis le redémarrage", false, known.reached)
+        assertTrue("dernière réponse : ${known.lastSeen}", known.lastSeen in before - 2_000..System.currentTimeMillis())
+    }
+
+    /** ED-92: a source with a part of the file is asked for that part only, and the others for theirs. */
+    @Test fun anIncompleteSourceIsAskedForWhatItHas() {
+        val f = ContenuFactice(2 * Ed2kHasher.PART_SIZE.toInt() + 3 * BLOCK)
+        val first = FausseSource(SOURCE, f, 1, Envoi(has = setOf(0))).also { closers += it }
+        val others = FausseSource(SOURCE, f, 2, Envoi(has = setOf(1, 2))).also { closers += it }
+        val e = engine(32)
+        add(e, f, listOf(first, others))
+        waitForTheFile(e, f, 60_000)
+        fun parts(s: FausseSource) = s.requested.map { it / Ed2kHasher.PART_SIZE.toInt() }.toSet()
+        assertEquals("première source", setOf(0), parts(first))
+        assertEquals("seconde source", setOf(1, 2), parts(others))
     }
 
     @Test fun aFarSourceIsNotLeftIdle() {

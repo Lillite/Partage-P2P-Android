@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +27,7 @@ class DemarrageRapideTest {
 
     @After fun close() {
         toClose.asReversed().forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private val quiet = BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false)

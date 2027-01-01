@@ -2,6 +2,7 @@ package fr.lillite.partage.files
 
 import fr.lillite.partage.ArchiveAfter
 import fr.lillite.partage.FilesSettings
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,7 +23,7 @@ class HeldArchivesTest {
     private var used: Map<String, Boolean>? = mapOf(archive.absolutePath to false)
     private var settings = FilesSettings(deleteArchive = true)
 
-    @After fun clean() { dir.deleteRecursively() }
+    @After fun clean() { dir.deleteTree() }
 
     /** Un nouvel objet à chaque appel : comme après un redémarrage. */
     private fun held(trash: (File) -> Boolean = File::delete) = HeldArchives(list, { used }, { settings.archiveAfter(it) }, { letGo(it) }, { now }, trash)

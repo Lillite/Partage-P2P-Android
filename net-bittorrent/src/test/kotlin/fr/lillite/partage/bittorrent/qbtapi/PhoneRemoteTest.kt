@@ -7,6 +7,7 @@ import fr.lillite.partage.bittorrent.web.Router
 import fr.lillite.partage.bittorrent.web.WebAccess
 import fr.lillite.partage.bittorrent.web.WebAuth
 import fr.lillite.partage.bittorrent.web.WebServer
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.SeedboxKind
 import fr.lillite.partage.search.seedbox.SendOptions
@@ -53,7 +54,7 @@ class PhoneRemoteTest {
     @After fun down() {
         server.close()
         engine.stop()
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     // the test's own thread: the engine and the server run in real time

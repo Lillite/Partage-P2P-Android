@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ class MeasureLogTest {
             assertEquals(setOf("tcp_pread_mbit_s", "cx_ports_memoire_ms", "cx_rang_source_rapide"), json.keys)
             assertEquals("2550.50", json["cx_ports_memoire_ms"].toString())
             assertEquals("812.40", json["tcp_pread_mbit_s"].toString())
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun nothingIsWrittenOutsideTheCi() {
@@ -35,7 +36,7 @@ class MeasureLogTest {
             val f = java.io.File(dir, "debits.json")
             MeasureLog.noteTo(f.path, "cx_ports_memoire_ms" to 1)
             assertFalse(f.readText().isBlank())
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun twoThreadsAtOnceLoseNothing() {
@@ -44,6 +45,6 @@ class MeasureLogTest {
             val f = java.io.File(dir, "m.json")
             (1..8).map { i -> Thread { MeasureLog.noteIn(f, "cx_k$i" to i) }.apply { start() } }.forEach { it.join() }
             assertEquals(8, Regex("\"cx_k").findAll(f.readText()).count())
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

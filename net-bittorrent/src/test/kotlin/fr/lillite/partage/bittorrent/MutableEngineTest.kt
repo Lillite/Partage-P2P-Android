@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.bittorrent.mutable.Bep44
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutableUpdate
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -157,7 +158,7 @@ class MutableEngineTest {
         } finally {
             nodes.forEach { it.close() }
             r.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

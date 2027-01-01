@@ -116,6 +116,9 @@ data class TorrentMeta(
     val movedTo: String = "",
     /** OPT-20: a speed trial: its files, removed at the next start if the app was stopped during it; empty = a real torrent. */
     val trialFiles: List<String> = emptyList(),
+    /** Where its files are being moved, and since when (ms): what a move cut short left there is its own, never taken for the user's. */
+    val movingTo: String = "",
+    val movingSince: Long = 0,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

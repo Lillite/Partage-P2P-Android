@@ -35,6 +35,8 @@ class Ipv6Link(
      * there fails (address in use). Address → port.
      */
     private val covered = ConcurrentHashMap<String, Int>()
+    /** Connections both ways, for [cut]; the closed ones leave at the next one. */
+    private val sockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     @Volatile var enabled = false
         private set
     @Volatile var accepted = 0
@@ -74,6 +76,7 @@ class Ipv6Link(
         while (!s.isClosed) {
             val c = WhileOpen.next("IPv6 eMule", s::isClosed) { s.accept() } ?: break
             if (runCatching { blocked(c.inetAddress) }.getOrDefault(true)) { runCatching { c.close() }; continue }
+            if (!tracked(c)) { runCatching { c.close() }; continue }
             accepted++
             bridge.incoming(SocketStream(c, KIND), jed2k(), null)
         }
@@ -86,13 +89,31 @@ class Ipv6Link(
         if (blocked(host)) return null
         val s = Socket()
         return runCatching {
+            check(tracked(s)) { "coupé" }
             s.connect(InetSocketAddress(host, p), 5_000)
             connected++
             SocketStream(s, KIND)
         }.onFailure { runCatching { s.close() } }.getOrNull()
     }
 
+    /** Known to [cut]; false when it already happened. */
+    private fun tracked(s: Socket): Boolean {
+        sockets.removeIf { it.isClosed }
+        sockets.add(s)
+        return enabled
+    }
+
     fun close() = refresh(false)
+
+    /** VP-4: closed at once, without waiting for a [refresh] under way (its caller cuts again after it). */
+    fun cut() {
+        enabled = false
+        listeners.values.forEach { runCatching { it.close() } }
+        listeners.clear()
+        covered.clear()
+        sockets.forEach { runCatching { it.close() } }
+        sockets.clear()
+    }
 
     /**
      * True when jed2k listens on the wildcard of our port (its handover address is loopback or

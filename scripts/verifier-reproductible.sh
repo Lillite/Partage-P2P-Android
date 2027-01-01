@@ -206,7 +206,7 @@ PY
   fi
 done
 [ "$compares" -gt 0 ] || { echo "Aucun APK comparé : la release n'a pas d'APK reconnu." >&2; exit 2; }
-rm -rf "$src/verification"
+rm -rf "${src:?}/verification"
 [ -n "$json" ] && cp "$resultat" "$json"
 if [ $statut = 0 ]; then
   echo "REPRODUCTIBLE : les APK de $etiquette sont identiques au bit près, signature mise à part."

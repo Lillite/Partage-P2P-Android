@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +31,6 @@ class StoppedRemovalTest {
             StoppedRemoval.delete(save, listOf(other))
             assertTrue(save.isDirectory)
             assertFalse(File(save, "a").exists())
-        } finally { root.deleteRecursively() }
+        } finally { root.deleteTree() }
     }
 }

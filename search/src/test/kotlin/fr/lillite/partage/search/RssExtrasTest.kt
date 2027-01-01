@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,7 +76,7 @@ class RssExtrasTest {
             assertTrue(rss.headersOf(feed).isEmpty())
         } finally {
             server.close()
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

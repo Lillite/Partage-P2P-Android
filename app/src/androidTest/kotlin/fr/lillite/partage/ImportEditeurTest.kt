@@ -32,6 +32,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.bittorrent.CreateRequest
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ui.BtImportScreen
 import fr.lillite.partage.ui.SimilarTab
 import fr.lillite.partage.ui.TorrentEditDialog
@@ -111,7 +112,7 @@ class ImportEditeurTest {
     /** Two torrents of the same files (the second one private, so another info-hash), seeded at once. */
     private fun deuxTorrents(test: String): Pair<String, String> {
         val racine = File(ctx.cacheDir, "lot5a-$test/Album de test").apply {
-            deleteRecursively()
+            deleteTree()
             mkdirs()
         }
         listOf("01 Ouverture.flac", "02 Final.flac").forEach { p -> File(racine, p).writeBytes(ByteArray(1_300_000) { (it * 7 + p.length).toByte() }) }

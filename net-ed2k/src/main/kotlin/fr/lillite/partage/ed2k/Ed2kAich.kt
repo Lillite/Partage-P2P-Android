@@ -36,6 +36,8 @@ class Ed2kAich(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ClientExtension {
     @Volatile var enabled = true
+    /** Files shared with some people only are not described to the others (ED-94). */
+    @Volatile var mayGet: (PeerConnection, String) -> Boolean = { _, _ -> true }
     /** Hours a client that sent corrupt data stays banned (0: no ban). */
     @Volatile var corruptBanHours = 3
 
@@ -151,13 +153,13 @@ class Ed2kAich(
             // No AICH source connected right now: wait a little for one rather than download
             // the whole part (up to 9.28 MB) again.
             pending[key] = Pending(t, pieceIndex, writers, master, null, now() + WAIT_SOURCE_MS, mutableSetOf(), now())
-            Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : en attente d'une source AICH")
+            Journal.i(TAG, "Partie $pieceIndex de ${Journal.hidden(t.file?.name)} corrompue : en attente d'une source AICH")
             return true
         }
         val p = Pending(t, pieceIndex, writers, master, conn, now() + TIMEOUT_MS, mutableSetOf(conn), now())
         pending[key] = p
         ask(p)
-        Journal.i(TAG, "Partie $pieceIndex de ${t.file?.name} corrompue : données de récupération AICH demandées")
+        Journal.i(TAG, "Partie $pieceIndex de ${Journal.hidden(t.file?.name)} corrompue : données de récupération AICH demandées")
         return true
     }
 
@@ -179,7 +181,7 @@ class Ed2kAich(
     private fun onFileHashRequest(c: PeerConnection, p: ByteArray) {
         if (p.size < 16) return
         val md4 = hexOf(p.copyOfRange(0, 16))
-        val e = shared.get(md4) ?: return
+        val e = shared.get(md4)?.takeIf { mayGet(c, md4) } ?: return
         val root = e.known.aich ?: return
         if (blocksOf(md4, e) == null) return // not ready: eMule does not answer either
         c.send(RawPacket(EMULE, OP_AICHFILEHASHANS, p.copyOfRange(0, 16) + root))
@@ -192,14 +194,14 @@ class Ed2kAich(
         val part = b.short.toInt() and 0xFFFF
         val master = ByteArray(Aich.HASH).also { b.get(it) }
         val md4 = hexOf(md4b)
-        val e = shared.get(md4)
+        val e = shared.get(md4)?.takeIf { mayGet(c, md4) }
         val data = if (e != null && e.known.aich.contentEquals(master)) blocksOf(md4, e)?.let { Aich.recoveryData(e.known.size, it, part) } else null
         if (data != null) {
             answers.incrementAndGet()
             val out = ByteBuffer.allocate(16 + 2 + Aich.HASH + data.size).order(ByteOrder.LITTLE_ENDIAN)
             out.put(md4b).putShort(part.toShort()).put(master).put(data)
             c.send(RawPacket(EMULE, OP_AICHANSWER, out.array()))
-            Journal.debug(TAG) { "Données AICH envoyées : partie $part de ${e?.known?.name}" }
+            Journal.debug(TAG) { "Données AICH envoyées : partie $part de ${Journal.hidden(e?.known?.name)}" }
         } else {
             c.send(RawPacket(EMULE, OP_AICHANSWER, md4b)) // eMule's "cannot" answer
         }
@@ -216,9 +218,9 @@ class Ed2kAich(
                     (0 until Aich.partCount(size)).flatMap { Aich.hashPart(ch, size, it) }
                 }
                 if (e.known.aich?.let { Aich.root(size, blocks).contentEquals(it) } == true) shared.aichStore.save(md4, blocks)
-                else Journal.w(TAG, "${e.known.name} a changé depuis son hachage : AICH non disponible")
+                else Journal.w(TAG, "${Journal.hidden(e.known.name)} a changé depuis son hachage : AICH non disponible")
             } catch (x: Exception) {
-                Journal.w(TAG, "Hachages AICH de ${e.known.name} impossibles : ${x.message}")
+                Journal.w(TAG, "Hachages AICH de ${Journal.hidden(e.known.name)} impossibles : ${x.message}")
             } finally { computing.remove(md4) }
         }
         return null

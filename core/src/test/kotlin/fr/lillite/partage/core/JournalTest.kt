@@ -15,6 +15,23 @@ class JournalTest {
         assertEquals("Cookie sid=***", Journal.redact("Cookie sid=0123abcd"))
     }
 
+    /** A password may hold any sign: between quotes, all of it is masked. */
+    @Test
+    fun aWholeQuotedSecretIsMasked() {
+        assertEquals("""proxyPassword="***", port=1""", Journal.redact("""proxyPassword="ab & cd, e;f}g'h\"i", port=1"""))
+        assertEquals("""{"proxyPassword": "***", "port": 1}""", Journal.redact("""{"proxyPassword": "a b;c", "port": 1}"""))
+        assertEquals("password='***' ok", Journal.redact("password='a \"b\" c' ok"))
+        assertEquals("""password="***"""", Journal.redact("password=\"jamais refermé, ici"))
+        assertEquals("""password="" ok""", Journal.redact("""password="" ok"""))
+    }
+
+    @Test
+    fun aNameIsWrittenAsOne() {
+        assertEquals("« Mon film.mkv »", Journal.hidden("Mon film.mkv"))
+        assertEquals("« a \"b\" c d »", Journal.hidden("a «b» c\nd"))
+        assertEquals("« ? »", Journal.hidden(null))
+    }
+
     /** Diagnostic files are shared: a private tracker's passkey must never be in them. */
     @Test
     fun privateTrackerPasskeysAreMasked() {

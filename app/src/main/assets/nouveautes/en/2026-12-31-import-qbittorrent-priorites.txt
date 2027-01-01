@@ -1,0 +1,3 @@
+## 2026-12-31
+# List taken over from qBittorrent: right file priorities
+- When importing qBittorrent's list, files with "normal" priority arrived with "low" priority: they now keep theirs

@@ -369,7 +369,7 @@ fun TorrentsScreen(vm: MainViewModel, modifier: Modifier) {
             title = appText(R.string.bt_torrentsscreen_deplacer_torrent_vers, movingMany.size),
             start = torrents.firstOrNull { it.id in movingMany }?.savePath,
             close = { movingMany = emptySet() },
-            pick = { f -> val p = f.absolutePath; val m = movingMany; vm.background { vm.bt.moveMany(m, p) }; movingMany = emptySet() },
+            pick = { f -> val p = f.absolutePath; val m = movingMany; vm.background { if (vm.bt.moveMany(m, p) < m.size) vm.copyMessage(appText(R.string.deplacement_refuse_journal)) }; movingMany = emptySet() },
         )
     }
 

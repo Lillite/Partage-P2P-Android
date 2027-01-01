@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,7 +24,7 @@ class FeedAbimeTest {
         assertFalse("sans sa condition, elle prendrait trop", rules[0].enabled)
         assertTrue(rules[1].enabled)
         assertTrue(dir.list()!!.any { it.startsWith("flux-regles.json.illisible-") })
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun oneDamagedFeedSettingKeepsTheOthers() {
@@ -31,6 +32,6 @@ class FeedAbimeTest {
         val s = FeedBook(f).settings
         assertEquals(listOf("linux"), s.highlights)
         assertEquals(0, s.retentionDays)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

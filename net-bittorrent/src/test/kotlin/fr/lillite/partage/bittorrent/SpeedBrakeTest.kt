@@ -5,6 +5,7 @@ import fr.lillite.partage.bittorrent.SpeedBrake.Facts
 import fr.lillite.partage.bittorrent.SpeedBrake.Limit
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -91,7 +92,7 @@ class SpeedBrakeTest {
 
     @After fun close() {
         engines.forEach { it.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private val quiet = BtSettings(dht = false, lsd = false, upnp = false, natpmp = false, addFallbackTrackers = false, addWebTorrentTrackers = false, limitLanPeers = true)

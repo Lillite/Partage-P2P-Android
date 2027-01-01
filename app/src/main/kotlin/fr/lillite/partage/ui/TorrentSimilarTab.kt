@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +60,7 @@ fun SimilarTab(vm: MainViewModel, id: String) {
         return
     }
     LazyColumn(Modifier.fillMaxSize().testTag("semblables")) {
-        items(list, key = { it.facts.where + it.facts.id }) { m ->
+        itemsByKey(list, key = { it.facts.where + it.facts.id }) { m ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(m.facts.name, style = MaterialTheme.typography.bodyMedium)

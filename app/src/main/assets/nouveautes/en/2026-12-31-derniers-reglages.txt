@@ -1,0 +1,13 @@
+## 2026-12-31
+# Kill switch, backup and rescue page
+- The kill switch also stops eMule's direct links between clients at once
+- A restore interrupted by a full storage resumes at the next start, tells you, and says what could not be put back
+- An HTTPS certificate imported for the web interface follows the backup to another phone
+- The rescue page has a button to every version of the app
+- The cleaned diagnostic file and the shared crash reports go through a more complete cleaning
+- Moving to another phone: the code stays when the screen turns, and a failure is said on both devices
+- Creating a torrent from a folder of tens of thousands of files no longer closes the app
+- eMule checks the identity of contacts better before exchanges meant for them
+- The last complete scheduled backup is always kept, even when the next ones are incomplete
+- eMule: opening the link of a download in progress while it starts no longer restarts it from zero
+- eMule: a file received by message stays between you and the person who sent it
