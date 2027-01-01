@@ -14,6 +14,9 @@ carte() {
   adb shell mkdir -p "$dossier" < /dev/null
   adb shell am force-stop "$pkg" < /dev/null; sleep 2
   adb shell "sed 's#&quot;btFolder&quot;:&quot;&quot;#\&quot;btFolder\&quot;:\&quot;$dossier\&quot;#' $reglages > /data/local/tmp/r.xml && cat /data/local/tmp/r.xml > $reglages && rm /data/local/tmp/r.xml" < /dev/null
+  # La carte simulée fait 512 Mo, soit la place que l'appli garde toujours libre : sans ce réglage elle attend, à raison.
+  adb shell "sed 's#&quot;bt&quot;:null#\&quot;bt\&quot;:{\&quot;minFreeSpaceMiB\&quot;:50}#; s#&quot;minFreeSpaceMiB&quot;:512#\&quot;minFreeSpaceMiB\&quot;:50#' $reglages > /data/local/tmp/r.xml && cat /data/local/tmp/r.xml > $reglages && rm /data/local/tmp/r.xml" < /dev/null
+  adb shell cat "$reglages" < /dev/null | grep -q 'minFreeSpaceMiB&quot;:50[,}]' || { echec "Réserve d'espace libre impossible à abaisser"; return; }
   ouvrir; connecter 90 || { echec "Télécommande injoignable"; return; }
   ajouter_web carte.bin
   attendre_etat carte.bin '(DL|UP) [0-9]{5,}|^downloading [0-9]{5,}' 180 || { echec "Rien reçu sur la carte ($(etat carte.bin))"; return; }
