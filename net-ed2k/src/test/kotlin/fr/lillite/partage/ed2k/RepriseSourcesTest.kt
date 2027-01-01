@@ -72,7 +72,7 @@ class RepriseSourcesTest {
         return e
     }
 
-    /** ms until every source sends again. */
+    /** ms until every source is called again. */
     private fun measure(e: Ed2kEngine, sources: List<FausseSource>, what: String): Long {
         val before = sources.map { it.links }
         val t = System.nanoTime()
@@ -107,6 +107,21 @@ class RepriseSourcesTest {
         online.set(true)
         gone.set(true)
         assertTrue(measure(e, sources, "3 s sans réseau") < LIMIT)
+    }
+
+    /** A source given while there is no network waits for it, without a failure. */
+    @Test fun nobodyIsCalledWithoutANetwork() {
+        val f = ContenuFactice(SIZE)
+        val source = FausseSource(HOSTS[0], f, 1, Envoi(rate = RATE))
+        closers.add(source)
+        val e = engine()
+        online.set(false)
+        e.networkLost()
+        kotlinx.coroutines.runBlocking { e.add(checkNotNull(Links.parse(f.link(listOf(source))))) }
+        Thread.sleep(4_000)
+        assertEquals(0, source.links)
+        online.set(true)
+        waitFor("la source, dès qu'il y a un réseau", 5_000) { source.links > 0 }
     }
 
     private companion object {

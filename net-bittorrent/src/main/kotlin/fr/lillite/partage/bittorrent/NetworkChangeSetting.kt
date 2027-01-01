@@ -29,7 +29,7 @@ internal object NetworkChangeSetting {
     /** "serial window families [addresses]"; [alwaysHere]: this device's own services (a local proxy) are never gone. */
     fun value(m: NetworkMove.Move, serial: Long, alwaysHere: List<String> = LOOPBACK): String {
         val families = (if (m.v4) "4" else "") + (if (m.v6) "6" else "")
-        val live = if (m.live.isEmpty()) "" else m.live.map(::text).plus(alwaysHere).joinToString(" ", " ")
+        val live = m.trusted?.map(::text)?.plus(alwaysHere)?.ifEmpty { listOf("0.0.0.0") }?.joinToString(" ", " ").orEmpty()
         return "$serial ${m.windowS} ${families.ifEmpty { "-" }}$live"
     }
 

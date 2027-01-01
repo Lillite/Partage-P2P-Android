@@ -314,9 +314,6 @@ public class Policy extends AbstractCollection<Peer> {
         return true;
     }
 
-    /** CX-66: a network that flaps calls the same source again at once only once a minute. */
-    static final long RECALL_GAP = Time.minutes(1);
-
     /**
      * CX-66: the phone is on another network. The sources lost within the last [windowMs], or called
      * in vain meanwhile, were lost with the old one: they may be called at once, without a failure
@@ -326,8 +323,7 @@ public class Policy extends AbstractCollection<Peer> {
     void networkChanged(long now, long windowMs) {
         for (Peer p : peers) {
             if (p.hasConnection() || p.getLastConnected() == 0 || now - p.getLastConnected() > windowMs) continue;
-            if (p.getNextConnection() > now || (p.recalledAt != 0 && now - p.recalledAt < RECALL_GAP)) continue;
-            p.recalledAt = now;
+            if (p.getNextConnection() > now || !p.mayRecall(now)) continue;
             p.setFailCount(0);
             p.setLastConnected(0);
             if (p.runPeakSpeed > p.knownSpeed) p.knownSpeed = p.runPeakSpeed;

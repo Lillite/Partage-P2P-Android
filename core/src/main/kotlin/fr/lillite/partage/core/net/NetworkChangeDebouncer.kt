@@ -28,6 +28,7 @@ class NetworkChangeDebouncer(
     private val action: suspend () -> Unit,
 ) {
     private var pending: Job? = null
+    private var turn = 0
     private var lastRun = Long.MIN_VALUE / 2
 
     /** Recoveries run so far (tests, journal). */
@@ -42,9 +43,10 @@ class NetworkChangeDebouncer(
             return
         }
         val wait = maxOf(if (validated) 0 else fallbackMs, lastRun + minGapMs - now())
+        val mine = ++turn
         pending = scope.launch {
             delay(wait)
-            fire()
+            fire(mine)
         }
     }
 
@@ -56,11 +58,13 @@ class NetworkChangeDebouncer(
         val gapLeft = lastRun + minGapMs - now()
         if (gapLeft > 0) return // held anyway: the pending job runs when the gap has passed
         p.cancel()
-        pending = scope.launch { fire() }
+        val mine = ++turn
+        pending = scope.launch { fire(mine) }
     }
 
-    private suspend fun fire() {
+    private suspend fun fire(mine: Int) {
         synchronized(this) {
+            if (mine != turn) return // another one took its place while it waited for the lock
             lastRun = now()
             runs++
             // a change during the recovery below starts its own (after the gap), it is never lost

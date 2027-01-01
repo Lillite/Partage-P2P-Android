@@ -971,7 +971,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      */
     private fun defaultNetworkAddresses(): Set<java.net.InetAddress> = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-        cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
+        val listed = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
+        fr.lillite.partage.core.net.NetworkMove.withTranslated(listed) {
+            java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).flatMap { java.util.Collections.list(it.inetAddresses) }
+        }
     }.getOrDefault(emptySet())
 
     private fun gateway(): java.net.InetAddress? = runCatching {
@@ -2282,6 +2285,12 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      * network and reopens its ports, once, when it settles.
      */
     fun onNetworkChanged() = networkDebouncer.onAddressesChanged(networkValidated)
+
+    /** CX-65, CX-66: the phone's default network is another one, whatever its addresses. */
+    fun onNetworkReplaced() {
+        torrent.networkReplaced()
+        ed2k.networkReplaced()
+    }
 
     /** CX-67: the default network is one Android has not checked yet (the one before may have been). */
     fun onNetworkNotValidated() { networkValidated = false }

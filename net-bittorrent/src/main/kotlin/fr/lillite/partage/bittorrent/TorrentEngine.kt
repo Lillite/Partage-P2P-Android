@@ -1001,7 +1001,7 @@ class TorrentEngine(
         // CX-65: the peers lost with the old network are called again at once, those that gave the most first
         networkMove.moved(liveAddressesNow())?.let { m ->
             // tied to an interface the user chose: its address is not the one of the phone's network
-            val move = if (settings.networkInterface.isBlank()) m else m.copy(live = emptySet())
+            val move = if (settings.networkInterface.isBlank()) m else m.copy(trusted = null)
             session.applySettings(NetworkChangeSetting.put(SettingsPack(), move, alwaysHere))
         }
         val n = announceAgain()
@@ -1020,6 +1020,9 @@ class TorrentEngine(
 
     /** CX-65: no network any more. Whoever is called in vain until the next one is not to blame. */
     fun networkLost() = networkMove.lost()
+
+    /** CX-65: another network took the place of the one before, maybe with the same addresses. */
+    fun networkReplaced() = networkMove.replaced()
 
     // the user's own choice: the automation (LD-19, LD-30) no longer resumes on its own after it
     fun pauseAll() = synchronized(sessionLock) {

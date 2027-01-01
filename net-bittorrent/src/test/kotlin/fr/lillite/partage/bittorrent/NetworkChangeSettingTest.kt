@@ -16,6 +16,7 @@ class NetworkChangeSettingTest {
     @Test fun addressesAndFamilies() {
         assertEquals("7 30 46 10.1.2.3 127.0.0.1 ::1", NetworkChangeSetting.value(move("10.1.2.3"), 7))
         assertEquals("8 30 6 10.1.2.3 127.0.0.1 ::1", NetworkChangeSetting.value(move("10.1.2.3", v4 = false), 8))
-        assertEquals("nobody is cut when the addresses are unknown", "9 30 46", NetworkChangeSetting.value(move(), 9))
+        assertEquals("nobody is cut when the addresses are unknown", "9 30 46", NetworkChangeSetting.value(move().copy(trusted = null), 9))
+        assertEquals("no address kept", "9 30 46 127.0.0.1 ::1", NetworkChangeSetting.value(move(), 9))
     }
 }

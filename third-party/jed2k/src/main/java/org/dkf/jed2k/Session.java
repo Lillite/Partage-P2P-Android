@@ -506,11 +506,15 @@ public class Session extends Thread {
          * transfers, peers and other structures every 1 second
          */
         long tickIntervalMs = Time.currentTime() - lastTick;
-        if (tickIntervalMs >= 1000) {
+        if (tickIntervalMs >= 1000 || tickNow) {
+            tickNow = false;
             lastTick = Time.currentTime();
             secondTick(Time.currentTime(), tickIntervalMs);
         }
     }
+
+    /** CX-66: the next turn of the loop runs the commands and the calls, without waiting for its second. */
+    private volatile boolean tickNow = false;
 
     public void secondTick(long currentSessionTime, long tickIntervalMS) {
 
@@ -908,11 +912,15 @@ public class Session extends Thread {
      * servers closed and the number of client connections closed. Runs on the session thread.
      */
     public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.function.BiConsumer<List<String>, Integer> done) {
-        closeStaleConnections(live, 0, done);
+        closeStaleConnections(live, live, 0, done);
     }
 
-    /** As above; then (CX-66) the sources lost within the last [windowMs] are called again at once (0: none). */
-    public void closeStaleConnections(final java.util.Set<InetAddress> live, final long windowMs, final java.util.function.BiConsumer<List<String>, Integer> done) {
+    /**
+     * As above, the clients judged by [clientsLive]; then (CX-66) the sources lost within the last
+     * [windowMs] are called again at once (0: none). The calls still waiting for an answer left from
+     * the old network: closed too, or they would hold their places for 30 s.
+     */
+    public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.Set<InetAddress> clientsLive, final long windowMs, final java.util.function.BiConsumer<List<String>, Integer> done) {
         post(new Runnable() {
             @Override
             public void run() {
@@ -923,7 +931,7 @@ public class Session extends Thread {
                 }
                 List<PeerConnection> staleClients = new ArrayList<PeerConnection>();
                 for (PeerConnection c : new ArrayList<PeerConnection>(connections)) {
-                    if (!c.isDisconnecting() && isStale(c, live)) staleClients.add(c);
+                    if (!c.isDisconnecting() && (isStale(c, clientsLive) || (windowMs > 0 && c.isConnecting()))) staleClients.add(c);
                 }
                 List<String> servers = new ArrayList<String>();
                 for (ServerConnection sc : staleServers) servers.add(sc.getIdentifier());
@@ -933,10 +941,10 @@ public class Session extends Thread {
                 for (PeerConnection c : staleClients) c.close(ErrorCode.NO_ERROR);
                 if (windowMs <= 0) return;
                 for (Transfer t : transfers.values()) t.networkChanged(Time.currentTime(), windowMs);
-                connectNewPeers();
             }
         });
-        // not at the next turn of the loop, up to a second later
+        if (windowMs <= 0) return;
+        tickNow = true;
         Selector s = selector;
         if (s != null) s.wakeup();
     }
