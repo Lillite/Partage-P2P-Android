@@ -18,7 +18,7 @@ permissions:
   contents: read
 concurrency:
   # Un nouveau commit annule les essais du précédent, mais pas une marche de 5 heures déjà lancée sous l'ancien nom.
-  group: candidate-utp-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: candidate-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
@@ -31,9 +31,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {quoi: temoin, api: 34, voie: utp}
-          - {quoi: temoin, api: 37, voie: utp}
-          - {quoi: essais, api: 37}
+          - {quoi: services, api: 37}
+          - {quoi: services, api: 30}
+          - {quoi: pages, api: 37, voie: francais}
+          - {quoi: pages, api: 35, voie: anglais}
+          - {quoi: pages, api: 36, voie: grand}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
