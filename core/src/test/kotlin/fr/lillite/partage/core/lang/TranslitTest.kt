@@ -22,6 +22,9 @@ class TranslitTest {
         assertEquals(normalize("достоевский"), Translit.other("dostoevskiy"))
         assertEquals("bratya", Translit.other(normalize("Братья")))
         assertEquals("khorosho", Translit.other("хорошо"))
+        // « -ий » and « -ый » end as release names write them
+        assertEquals("dostoevskiy", Translit.other(normalize("Достоевский")))
+        assertEquals("krasny", Translit.other(normalize("красный")))
         assertEquals("kino", Translit.other(normalize("Кино")))
         // too short, mixed, in another alphabet, or an English word: nothing
         assertNull(Translit.other("bar"))
@@ -41,6 +44,9 @@ class TranslitTest {
             store.put(IndexedTorrent("%040x".format(3), "Sintel.2010.mkv", 1, 1, emptyList(), 3))
             assertEquals(listOf("Брат.1997.BDRip.mkv"), store.search(IndexQuery("brat 1997"), 10, 0).map { it.name })
             assertEquals(listOf("Bratya.2020.WEB-DL.mkv"), store.search(IndexQuery("братья"), 10, 0).map { it.name })
+            // the words typed come first: a Latin « sintel » is not pushed back by a Cyrillic one
+            store.put(IndexedTorrent("%040x".format(4), "Синтел.2011.mkv", 1, 1, emptyList(), 4))
+            assertEquals("Sintel.2010.mkv", store.search(IndexQuery("sintel"), 10, 0).first().name)
         } finally {
             store.close()
             dir.deleteTree()

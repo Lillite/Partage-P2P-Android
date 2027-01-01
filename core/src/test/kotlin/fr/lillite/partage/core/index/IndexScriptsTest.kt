@@ -43,12 +43,10 @@ class IndexScriptsTest {
         }
     }
 
-    @Test fun rs172TheJoinersBetweenTwoLettersStay() {
-        // Persian « I want » with its non-joiner, and a Malayalam chillu written with a joiner after a virama
-        assertEquals("می\u200Cخواهم", IndexQuality.cleanName("می\u200Cخواهم"))
-        assertEquals("മന്\u200Dറ", IndexQuality.cleanName("മന്\u200Dറ"))
-        // elsewhere they go, as the other invisible characters
-        assertEquals("abc", IndexQuality.cleanName("\u200Cabc\u200D"))
-        assertEquals("a b", IndexQuality.cleanName("a\u200C b\u200E"))
+    @Test fun rs172InvisibleJoinersNeverHideAWord() {
+        // the joiners of Persian and of the scripts of India go like every invisible character, so
+        // that none can split a banned word; the search reads the word joined as the user types it
+        assertEquals("میخواهم", IndexQuality.cleanName("می\u200Cخواهم"))
+        assertEquals("abc", IndexQuality.cleanName("\u200Cab\u200Dc"))
     }
 }

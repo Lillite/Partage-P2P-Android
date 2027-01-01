@@ -58,16 +58,12 @@ object IndexQuality {
     /**
      * RS-96: a name of a list the user imported, made safe to keep: composed (NFC), control and
      * invisible format characters (zero width, direction marks) out, at most 300 characters; null
-     * when nothing is left to show. A name readable once cleaned shows no pastille. RS-172: the
-     * joiners that Persian and the Indian scripts write between two letters (U+200C, U+200D) stay,
-     * since they change how the word is written; elsewhere they go as the other invisible ones.
+     * when nothing is left to show. A name readable once cleaned shows no pastille.
      */
-    fun cleanName(name: String): String? {
-        val n = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
-        return n.filterIndexed { i, c ->
-            !(c.isISOControl() || Character.getType(c) == Character.FORMAT.toInt()) || (c in JOINERS && inWord(n, i - 1) && inWord(n, i + 1))
-        }.trim().take(KEPT_NAME).takeIf { it.isNotEmpty() }
-    }
+    fun cleanName(name: String): String? =
+        java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+            .filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            .trim().take(KEPT_NAME).takeIf { it.isNotEmpty() }
 
     /**
      * RS-61: the signs of a fake this torrent shows. RS-96: a torrent known by its name only (from
@@ -188,12 +184,5 @@ object IndexQuality {
     private val AUDIO_WORDS = Regex("""\b(flac|mp3)\b""")
     private const val TINY_BYTES = 4_096L
     private const val KEPT_NAME = 300
-
-    /** RS-172: zero width non-joiner and joiner. */
-    private const val JOINERS = "\u200C\u200D"
     private const val MIN_VIDEO = 5L * 1024 * 1024
 }
-
-/** RS-172: a letter or the sign written on a letter (a vowel sign, a virama) at [i] of [s]. */
-private fun inWord(s: String, i: Int): Boolean =
-    i in s.indices && (s[i].isLetter() || Character.getType(s[i]).let { it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt() })

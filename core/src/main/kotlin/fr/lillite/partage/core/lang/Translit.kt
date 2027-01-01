@@ -4,9 +4,10 @@ package fr.lillite.partage.core.lang
  * RS-173: a word between the Latin and the Cyrillic alphabets, as torrent names write Russian
  * and Ukrainian titles in Latin letters (« Brat », « Ironiya sudby ») and the other way round. One
  * spelling each way, the usual one of release names (zh, kh, ts, ch, sh, shch, yu, ya); the search
- * adds it to the word typed, as the beginning of a word. An English word (c, h, j, q, w or x
- * written alone) is not spelled in Cyrillic. Only words of [MIN_LETTERS] letters or more,
- * all in one of the two alphabets, are spelled over: a short word would find too many others.
+ * asks it as a whole word, after the words typed, when they found few torrents. An English word
+ * with c, h, j, q, w or x written alone is not spelled in Cyrillic; many others are (« video »,
+ * « data »), which is why the spelling only comes after the words typed. Only words of
+ * [MIN_LETTERS] letters or more, all in one of the two alphabets, are spelled over.
  * Text given here is already normalized (lower case, no accents: « ё » is « е », « й » is « и »).
  */
 object Translit {
@@ -23,7 +24,15 @@ object Translit {
         }?.takeIf { it != word && it.isNotEmpty() }
     }
 
-    private fun toLatin(word: String): String = buildString { word.forEach { append(TO_LATIN[it] ?: it.toString()) } }
+    private fun toLatin(word: String): String {
+        // « -ий » and « -ый » (« и » once normalized) end as release names write them: « -iy », « -y »
+        val (stem, end) = when {
+            word.endsWith("ии") -> word.dropLast(2) to "iy"
+            word.endsWith("ыи") -> word.dropLast(2) to "y"
+            else -> word to ""
+        }
+        return buildString { stem.forEach { append(TO_LATIN[it] ?: it.toString()) } } + end
+    }
 
     /** Null when the word holds a letter the usual spelling of Russian never writes alone (c, h, j, q, w, x): an English word. */
     private fun toCyrillic(word: String): String? {

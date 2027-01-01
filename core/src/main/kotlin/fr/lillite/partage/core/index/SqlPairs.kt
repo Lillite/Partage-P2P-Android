@@ -10,9 +10,9 @@ import fr.lillite.partage.core.lang.Scripts
  * their own full-text table `pairs`, so that a word of one or two letters is found anywhere in a
  * name over the whole index, where the trigram table needs three letters and the old look inside
  * the text only reads the newest torrents. Only the names holding such letters have a row: an index
- * of Latin names does not grow. Each run of those letters gives its overlapping pairs and its last
- * letter alone (« 流浪地球 » gives « 流浪 浪地 地球 球 »), so one letter is found by the pairs it
- * begins, two by their pair, more by their pairs in a row.
+ * of Latin names does not grow. Each run of those letters gives its overlapping pairs and each of
+ * its letters alone (« 流浪地 » gives « 流浪 浪地 流 浪 地 »), so one letter is found by itself (a
+ * whole token: no prefix scan), two by their pair, more by their pairs in a row.
  *
  * An index made before this table has its names added little by little ([fillSome], the newest
  * first), from the row `pairs_fill.next` down to the first one; until then the old look inside
@@ -25,7 +25,7 @@ internal object SqlPairs {
         val out = ArrayList<String>()
         runsOf(norm).forEach { run ->
             for (i in 0 until run.size - 1) out += run[i] + run[i + 1]
-            out += run.last()
+            out += run
         }
         return out.joinToString(" ").ifEmpty { null }
     }
@@ -40,7 +40,7 @@ internal object SqlPairs {
             val letters = letters(w)
             if (letters.isEmpty() || letters.any { !Scripts.paired(it) }) return null
             when (letters.size) {
-                1 -> "\"${letters[0]}\"*"
+                1 -> "\"${letters[0]}\""
                 else -> "\"" + (0 until letters.size - 1).joinToString(" ") { letters[it] + letters[it + 1] } + "\""
             }
         }
@@ -49,13 +49,23 @@ internal object SqlPairs {
 
     /** The table, and its filling cursor when it is new in an index that already holds torrents. */
     fun schema(db: SQLiteConnection) {
-        val existed = SqlRows.long(db, "SELECT count(*) FROM sqlite_master WHERE name = 'pairs'") > 0
-        db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS pairs USING fts5(name, content='', contentless_delete=1)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS pairs_fill(one INTEGER PRIMARY KEY CHECK (one = 1), next INTEGER NOT NULL)")
-        if (!existed) {
-            db.execSQL("INSERT OR REPLACE INTO pairs_fill(one, next) VALUES(1, (SELECT coalesce(max(id), 0) FROM torrents))")
+        if (SqlRows.long(db, "SELECT count(*) FROM sqlite_master WHERE name = 'pairs_fill'") > 0) return
+        // the table and its cursor together: an opening cut between the two does them both again
+        db.execSQL("BEGIN IMMEDIATE")
+        try {
+            db.execSQL("DROP TABLE IF EXISTS pairs")
+            db.execSQL("CREATE VIRTUAL TABLE pairs USING fts5(name, content='', contentless_delete=1)")
+            db.execSQL("CREATE TABLE pairs_fill(one INTEGER PRIMARY KEY CHECK (one = 1), next INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO pairs_fill(one, next) VALUES(1, (SELECT coalesce(max(id), 0) FROM torrents))")
+            db.execSQL("COMMIT")
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            runCatching { db.execSQL("ROLLBACK") }
+            throw e
         }
     }
+
+    /** RS-175: a word of one letter, read by the newest rows rather than by relevance (a common letter is in millions of names). */
+    fun oneLetter(words: List<String>): Boolean = words.any { it.codePointCount(0, it.length) == 1 }
 
     /** The pairs of the normalized name [norm] under the row [id] (nothing if it has none). */
     fun put(db: SQLiteConnection, id: Long, norm: String) {
@@ -92,10 +102,14 @@ internal object SqlPairs {
             val rows = ArrayList<Pair<Long, String>>()
             while (st.step()) rows += st.getLong(0) to st.getText(1)
             rows.forEach { (id, name) ->
-                drop(db, id)
-                put(db, id, IndexText.norm(name))
                 last = id
                 read++
+                // most names have no pairs: nothing to write (a row added since already has its own)
+                val norm = IndexText.norm(name)
+                if (tokens(norm) != null) {
+                    drop(db, id)
+                    put(db, id, norm)
+                }
             }
         }
         val left = if (read < batch) 0 else last - 1

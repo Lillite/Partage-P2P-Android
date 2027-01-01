@@ -26,8 +26,10 @@ class IndexTextTest {
 
     @Test fun rs64TheExpressionBecomesAnFts5Query() {
         // The typed word as a prefix, its equivalents as whole words (« hd » never finds « hdcam »).
-        // RS-173: « sintel » is also looked for as it would be spelled in Cyrillic
-        assertEquals("""("sintel"* OR "синтел"*) AND ("2160p"* OR "4k" OR "uhd")""", IndexText.ftsQuery(SearchExpr.parse("Sintel 2160p")))
+        assertEquals("""("sintel"*) AND ("2160p"* OR "4k" OR "uhd")""", IndexText.ftsQuery(SearchExpr.parse("Sintel 2160p")))
+        // RS-173: asked after the rest, the words in the other alphabet, whole; the others as before
+        assertEquals("""("брат") AND ("1997"*)""", IndexText.ftsQuery(SearchExpr.parse("brat 1997"), other = true))
+        assertEquals(""""bratya"""", IndexText.ftsQuery(SearchExpr.parse("Братья"), other = true))
         // Punctuation alone is not a word: « tom & jerry » is « tom jerry ».
         assertEquals("""("tom"*) AND ("jerry"*)""", IndexText.ftsQuery(SearchExpr.parse("tom & jerry")))
         assertEquals("\"linux\"*", IndexText.ftsQuery(SearchExpr.parse("linux NOT -")))
@@ -41,7 +43,7 @@ class IndexTextTest {
         assertNull(IndexText.ftsQuery(SearchExpr.parse("NOT linux")))
         assertNull(IndexText.ftsQuery(SearchExpr.parse("   ")))
         // Accents, case and punctuation never reach FTS5's syntax.
-        assertEquals(""""amelie"* OR "амелие"*""", IndexText.ftsQuery(SearchExpr.parse("Amélie!")))
+        assertEquals("\"amelie\"*", IndexText.ftsQuery(SearchExpr.parse("Amélie!")))
     }
 
     @Test fun rs65SpellingMistakesAreCorrectedByTheKnownWords() {

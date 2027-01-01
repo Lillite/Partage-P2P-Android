@@ -81,8 +81,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     private fun fillPairs() {
         sincePairs = 0
         if (!pairsLeft) return
-        // never in the way of an add: a failure waits for the next turn
-        runCatching { transaction { SqlPairs.fillSome(db, PAIRS_BATCH) } }.onSuccess { if (it < PAIRS_BATCH) pairsLeft = false }
+        // never in the way of an add: after a failure (disk full…), no more filling until the next opening
+        runCatching { transaction { SqlPairs.fillSome(db, PAIRS_BATCH) } }
+            .onSuccess { if (it < PAIRS_BATCH) pairsLeft = false }
+            .onFailure { pairsLeft = false }
     }
 
     override fun replace(t: IndexedTorrent): Boolean = synchronized(lock) {
@@ -451,8 +453,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
         const val IMPORT_CHUNK = 2_000
 
         /** RS-175: one filling of the pairs every so many adds, of so many older rows. */
-        private const val PAIRS_EVERY = 64
-        private const val PAIRS_BATCH = 2_000
+        private const val PAIRS_EVERY = 32
+        private const val PAIRS_BATCH = 5_000
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
         private const val REMOVE_BATCH = 50_000
