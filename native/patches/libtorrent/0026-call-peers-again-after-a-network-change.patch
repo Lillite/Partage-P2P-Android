@@ -1,0 +1,193 @@
+diff --git a/include/libtorrent/aux_/peer_list.hpp b/include/libtorrent/aux_/peer_list.hpp
+index 28bbad9..e306349 100644
+--- a/include/libtorrent/aux_/peer_list.hpp
++++ b/include/libtorrent/aux_/peer_list.hpp
+@@ -124,6 +124,11 @@ namespace libtorrent::aux {
+ 		void set_failcount(torrent_peer* p, int f);
+ 		void inc_failcount(torrent_peer* p);
+ 
++		// the peers lost (or called in vain) within the last ``window`` seconds
++		// were lost with the network: they may be called again at once, and those
++		// that gave the most come first
++		void network_changed(int session_time, int window);
++
+ 		// these return the endpoints of the connections they disconnected
+ 		std::vector<address> apply_ip_filter(ip_filter const& filter, torrent_state* state);
+ 		std::vector<tcp::endpoint> apply_port_filter(
+diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
+index 52c9d40..62d8ba0 100644
+--- a/include/libtorrent/aux_/session_impl.hpp
++++ b/include/libtorrent/aux_/session_impl.hpp
+@@ -869,6 +869,7 @@ namespace aux {
+ 			void update_privileged_ports();
+ 			void update_auto_sequential();
+ 			void update_max_failcount();
++			void update_network_change();
+ 			void update_resolver_cache_timeout();
+ 
+ 			void update_ip_notifier();
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index 69632ae..cd9469d 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -1256,6 +1256,10 @@ namespace libtorrent::aux {
+ 			return m_hash_picker.get() != nullptr;
+ 		}
+ 
++		// the device moved to another network: the peers lost within the last
++		// ``window`` seconds may be called again now
++		void network_changed(int window);
++
+ 		void update_max_failcount()
+ 		{
+ 			if (!m_peer_list) return;
+diff --git a/include/libtorrent/settings_pack.hpp b/include/libtorrent/settings_pack.hpp
+index 3cf3a1c..6b53186 100644
+--- a/include/libtorrent/settings_pack.hpp
++++ b/include/libtorrent/settings_pack.hpp
+@@ -402,6 +402,15 @@ namespace aux {
+ 			// traversal for WebRTC. It must have the format ``hostname:port``.
+ 			webtorrent_stun_server,
+ 
++			// Partage P2P: the device moved to another network:
++			// "<serial> <window> <4|6|46|-> [<addresses>]". Peers lost within the
++			// last ``window`` seconds may be called again at once, those that gave
++			// the most first. With addresses, those of the device now, connections
++			// leaving from any other one are closed; the families are those whose
++			// address changed, for the connections that do not say where they leave
++			// from. The serial only makes two changes differ.
++			network_change,
++
+ 			max_string_setting_internal
+ 		};
+ 
+diff --git a/src/peer_list.cpp b/src/peer_list.cpp
+index c5f7e80..2cd8819 100644
+--- a/src/peer_list.cpp
++++ b/src/peer_list.cpp
+@@ -446,6 +446,30 @@ namespace libtorrent::aux {
+ 			update_connect_candidates(-1);
+ 	}
+ 
++	void peer_list::network_changed(int const session_time, int const window)
++	{
++		TORRENT_ASSERT(is_single_thread());
++		INVARIANT_CHECK;
++
++		std::vector<torrent_peer*> useful;
++		for (torrent_peer* p : m_peers)
++		{
++			if (p->connection || p->last_connected == 0
++				|| session_time - int(p->last_connected) > window) continue;
++			bool const was_conn_cand = is_connect_candidate(*p);
++			p->failcount = 0;
++			p->last_connected = 0;
++			bool const conn_cand = is_connect_candidate(*p);
++			if (was_conn_cand != conn_cand) update_connect_candidates(conn_cand ? 1 : -1);
++			if (conn_cand && p->prev_amount_download > 0) useful.push_back(p);
++		}
++
++		// only the order of the calls changes, not their pace
++		std::stable_sort(useful.begin(), useful.end(), [](torrent_peer const* l, torrent_peer const* r)
++			{ return l->prev_amount_download > r->prev_amount_download; });
++		m_candidate_cache = std::move(useful);
++	}
++
+ 	void peer_list::set_failcount(torrent_peer* p, int const f)
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index ebffc70..32199d4 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -28,6 +28,7 @@ see LICENSE file.
+ 
+ #include "libtorrent/config.hpp"
+ 
++#include <sstream>
+ #include <ctime>
+ #include <algorithm>
+ #include <cctype>
+@@ -5772,6 +5773,48 @@ retry:
+ 			i->update_auto_sequential();
+ 	}
+ 
++	// Partage P2P: the device moved to another network, see
++	// settings_pack::network_change
++	void session_impl::update_network_change()
++	{
++		std::istringstream in(m_settings.get_str(settings_pack::network_change));
++		std::uint64_t serial = 0;
++		int window = 0;
++		std::string families;
++		if (!(in >> serial >> window >> families)) return;
++
++		std::set<address> live;
++		for (std::string a; in >> a;)
++		{
++			error_code ec;
++			address const addr = make_address(a, ec);
++			if (!ec) live.insert(addr);
++		}
++
++		if (!live.empty())
++		{
++			bool const v4_moved = families.find('4') != std::string::npos;
++			bool const v6_moved = families.find('6') != std::string::npos;
++			// disconnecting a peer removes it from m_connections
++			std::vector<std::shared_ptr<peer_connection>> const all(m_connections.begin(), m_connections.end());
++			for (auto const& c : all)
++			{
++				if (c->is_disconnecting() || aux::is_i2p(c->get_socket())) continue;
++				address local = c->local_endpoint().address();
++				if (local.is_v6() && local.to_v6().is_v4_mapped())
++					local = make_address_v4(v4_mapped, local.to_v6());
++				// still connecting, or uTP on a socket bound to every interface
++				bool const stale = local.is_unspecified()
++					? (c->remote().address().is_v4() ? v4_moved : v6_moved)
++					: live.count(local.is_v6() ? address(address_v6(local.to_v6().to_bytes())) : local) == 0;
++				if (stale) c->disconnect(boost::asio::error::network_down, operation_t::bittorrent);
++			}
++		}
++
++		for (auto const& t : m_torrents)
++			t->network_changed(window);
++	}
++
+ 	void session_impl::update_max_failcount()
+ 	{
+ 		for (auto& i : m_torrents)
+diff --git a/src/settings_pack.cpp b/src/settings_pack.cpp
+index d3e0db4..d5667e1 100644
+--- a/src/settings_pack.cpp
++++ b/src/settings_pack.cpp
+@@ -127,7 +127,8 @@ namespace {
+ 		SET(peer_fingerprint, "-LT2130-", nullptr),
+ 		SET(dht_bootstrap_nodes, "dht.libtorrent.org:25401", &session_impl::update_dht_bootstrap_nodes),
+ 		SET(natpmp_gateway, "", nullptr),
+-		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr)
++		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr),
++		SET(network_change, "", &session_impl::update_network_change)
+ 	}});
+ 
+ 	CONSTEXPR_SETTINGS
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index e604ed9..9c77296 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -9988,6 +9988,15 @@ namespace {
+ 			set_need_save_resume(torrent_handle::if_config_changed);
+ 	}
+ 
++	void torrent::network_changed(int const window)
++	{
++		TORRENT_ASSERT(is_single_thread());
++		if (!m_peer_list) return;
++		m_peer_list->network_changed(m_ses.session_time(), window);
++		update_want_peers();
++		if (want_peers()) m_ses.prioritize_connections(shared_from_this());
++	}
++
+ 	void torrent::set_max_connections(int limit, bool const state_update)
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());

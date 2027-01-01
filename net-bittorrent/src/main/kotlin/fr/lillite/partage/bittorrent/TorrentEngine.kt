@@ -682,6 +682,7 @@ class TorrentEngine(
         leftPorts.clear()
         Journal.i(TAG, "État de session " + (if (params != null) "restauré" else "neuf") + ", port $sessionPort" + if (portFromMemory) " (gardé du démarrage précédent)" else "")
         sp.settings = effectivePack()
+        networkMove.start(liveAddressesNow())
         // before the I2P session opens: it adds the DHT's datagram subsessions
         syncI2pDht()
         // Never memory-mapped files: on Android the download folder is on shared storage (FUSE),
@@ -997,9 +998,28 @@ class TorrentEngine(
         insights.forgetMappings() // the old box's answers say nothing of the new one
         session.swig().reopen_network_sockets(session_handle.reopen_map_ports)
         reopenedWithMapping++
+        // CX-65: the peers lost with the old network are called again at once, those that gave the most first
+        networkMove.moved(liveAddressesNow())?.let { m ->
+            // tied to an interface the user chose: its address is not the one of the phone's network
+            val move = if (settings.networkInterface.isBlank()) m else m.copy(live = emptySet())
+            session.applySettings(NetworkChangeSetting.put(SettingsPack(), move, alwaysHere))
+        }
         val n = announceAgain()
         Journal.i(TAG, "Réseau changé : sockets rouvertes, $n torrents réannoncés")
     }
+
+    /** The addresses of the phone's network in use; empty: unknown. Given by the app. */
+    @Volatile var liveAddresses: () -> Set<java.net.InetAddress> = { emptySet() }
+
+    /** Tests: on this machine every peer is reached from the loopback address. */
+    @Volatile internal var alwaysHere: List<String> = NetworkChangeSetting.LOOPBACK
+
+    private val networkMove = fr.lillite.partage.core.net.NetworkMove()
+
+    private fun liveAddressesNow() = runCatching { liveAddresses() }.getOrDefault(emptySet())
+
+    /** CX-65: no network any more. Whoever is called in vain until the next one is not to blame. */
+    fun networkLost() = networkMove.lost()
 
     // the user's own choice: the automation (LD-19, LD-30) no longer resumes on its own after it
     fun pauseAll() = synchronized(sessionLock) {
