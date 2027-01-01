@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""VT-M5 : l'appli face à qBittorrent et aMule sur les mêmes bancs, en un tableau d'écarts.
+"""VT-M5 : l'appli face à qBittorrent, aMule et eMule sur les mêmes bancs, en un tableau d'écarts.
 
     ecarts-vitesse.py debits.json
 
 Lit les mesures de BancVitesseTest et BancVitesseEmuleTest (vt_bt_…, vt_ed2k_…) et celles des autres
-logiciels (vt_qb_…, vt_am_…) dans le même fichier. Ne refuse rien : un écart en défaveur de l'appli
+logiciels (vt_qb_…, vt_am_…, vt_em_…) dans le même fichier. Ne refuse rien : un écart en défaveur de l'appli
 devient une ligne du plan. Un logiciel qui s'est arrêté
 en route est cité à part, sans écart calculé.
 """
@@ -13,7 +13,7 @@ import pathlib
 import runpy
 import sys
 
-AUTRES = {"vt_qb_": ("qBittorrent", "vt_bt_"), "vt_am_": ("aMule", "vt_ed2k_")}
+AUTRES = {"vt_qb_": ("qBittorrent", "vt_bt_"), "vt_am_": ("aMule", "vt_ed2k_"), "vt_em_": ("eMule", "vt_ed2k_")}
 
 
 def ecarts(valeurs: dict[str, float], noms: dict) -> list[tuple[str, str, float, float, float]]:

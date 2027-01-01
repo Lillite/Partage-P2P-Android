@@ -323,6 +323,18 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends qbittorrent-nox amule-daemon amule-utils
           for i in 1 4; do sudo ip addr replace 10.77.0.$i/32 dev lo; done
           ./gradlew --no-build-cache --no-parallel --continue :net-bittorrent:testDebugUnitTest --tests '*ComparaisonQbittorrentTest*' :net-ed2k:testDebugUnitTest --tests '*ComparaisonAmuleTest*'
+      # eMule pour Windows (eMuleAI, sous Wine, image du projet eMuleAI) : le conteneur ne partage aucun dossier.
+      - name: Comparaison avec eMule (VT-M5)
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+          BANCS_COMPARAISON: '1'
+          EMULEAI_IMAGE: emuleai/emuleai:1.6.0
+        run: |
+          docker pull -q "$EMULEAI_IMAGE"
+          ./gradlew --no-build-cache :net-ed2k:testDebugUnitTest --tests '*ComparaisonEmuleTest*'
       - name: Tableau des écarts (VT-M5)
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: |
