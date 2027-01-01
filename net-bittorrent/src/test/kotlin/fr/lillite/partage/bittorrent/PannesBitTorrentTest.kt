@@ -375,6 +375,17 @@ class PannesBitTorrentTest {
         assertEquals("grand", told.await()?.name)
     }
 
+    /** BU-78: a card in FAT32. */
+    @Test fun aFileTheCardCannotHoldIsTold() = runBlocking {
+        start { it.largestFile = { 1_000L } }
+        val told = async { withTimeoutOrNull(5_000) { engine!!.tooLarge.first() } }
+        kotlinx.coroutines.yield()
+        engine!!.addTorrentBytes(missing("rien"), AddOptions(filePriorities = List(3) { FilePriority.SKIP }))
+        engine!!.addTorrentBytes(missing("grand"))
+        val e = told.await()!!
+        assertTrue("${e.bytes}", e.bytes > e.limit && e.limit == 1_000L)
+    }
+
     @Test fun aResumeFileThatCannotBeWrittenKeepsTheOldOneAndIsWrittenLater() {
         val dir = File(root, "ecriture").apply { mkdirs() }
         val lock = Any()

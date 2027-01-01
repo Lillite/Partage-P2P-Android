@@ -5309,6 +5309,14 @@ class TorrentEngine(
     /** Torrents larger than the room left, told when they are added (or their file list comes). */
     val noRoom: SharedFlow<NoRoom> = _noRoom.asSharedFlow()
 
+    private val _tooLarge = MutableSharedFlow<TooLarge>(extraBufferCapacity = 16)
+
+    /** BU-78: the largest file the storage chosen cannot hold, told at the same moments. */
+    val tooLarge: SharedFlow<TooLarge> = _tooLarge.asSharedFlow()
+
+    /** The largest file a folder holds, null without a limit (replaced by the tests). */
+    @Volatile internal var largestFile: (File) -> Long? = fr.lillite.partage.core.files.FileLimit::of
+
     private fun roomFor(atp: add_torrent_params, opts: AddOptions) {
         if (opts.inPlace || opts.skipHashCheck) return
         atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities) } }
@@ -5318,6 +5326,8 @@ class TorrentEngine(
     private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?) {
         val fs = ti.files()
         val wanted = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
+        val largest = wanted.maxByOrNull { fs.fileSize(it) }
+        if (largest != null) largestFile(File(savePath))?.let { if (fs.fileSize(largest) > it) _tooLarge.tryEmit(TooLarge(fs.fileName(largest), fs.fileSize(largest), it)) }
         val size = wanted.sumOf { fs.fileSize(it) }
         if (!wouldOverfill(size, savePath)) return
         // what is already there (added again) takes no more room

@@ -143,6 +143,23 @@ class PannesEmuleTest {
         scope.cancel()
     }
 
+    /** BU-78: a card in FAT32 holds no file over 4 GiB. */
+    @Test fun aFileTheCardCannotHoldIsTold() {
+        val e = engine()
+        e.largestFile = { fr.lillite.partage.core.files.FileLimit.FAT32 }
+        val told = java.util.concurrent.CopyOnWriteArrayList<Ed2kEvent.TooLarge>()
+        val scope = CoroutineScope(Dispatchers.Default)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { e.events.collect { if (it is Ed2kEvent.TooLarge) told += it } }
+        e.start()
+        runBlocking {
+            e.add(link("juste.bin", 3, 4_000L shl 20))
+            e.add(link("grand.bin", 4, 5_000L shl 20))
+        }
+        waitFor("avertissement") { told.isNotEmpty() }
+        assertEquals(listOf("grand.bin"), told.map { it.name })
+        scope.cancel()
+    }
+
     @Test fun aWriteErrorIsForgottenAndTheDownloadGoesOnOnceTheStorageWorksAgain() {
         assumeTrue("adresses 10.77.0.2-3 absentes : test ignoré", listOf(A, B).all { a -> runCatching { ServerSocket().use { it.bind(InetSocketAddress(a, 0)) } }.isSuccess })
         assumeTrue("/dev/full absent : test ignoré", File("/dev/full").exists())

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="carte_fichier_trop_grand">File too large for this storage</string>
+    <string name="carte_fichier_trop_grand_texte">“%1$s” is %2$s. This card or drive uses FAT32, which holds no file over %3$s. Choose another folder, or format it as exFAT (this erases what is on it).</string>
+    <string name="carte_ou_cle">Card or drive %1$s</string>
+    <string name="carte_retiree">The card or drive was removed. Put it back, or choose another folder.</string>
+    <string name="carte_ancien_android">On this version of Android, only the app\'s own folder can be used on a memory card.</string>
+    <string name="carte_redemarrer">%1$s: Android opens it to the app once the app restarts. Downloads then go on.</string>
+    <string name="carte_redemarrer_bouton">Restart the app</string>
+</resources>

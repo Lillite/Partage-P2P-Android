@@ -1,0 +1,5 @@
+## 2027-01-01
+# Cartes mémoire et clés USB : tout dossier, sans surprise
+- Une carte ou une clé branchée pendant le choix d'un dossier apparaît toute seule, avec son nom au lieu de son chemin
+- L'appli prévient avant de commencer quand un fichier est trop grand pour une carte au format FAT32
+- Une clé USB qu'Android n'ouvre qu'après un redémarrage de l'appli le dit, avec un bouton pour le faire

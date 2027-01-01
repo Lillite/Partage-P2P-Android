@@ -3186,6 +3186,11 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 appText(R.string.panne_pas_de_place) to
                     appText(R.string.panne_pas_de_place_texte, e.name, fr.lillite.partage.core.Format.size(e.size), fr.lillite.partage.core.Format.size(e.freeBytes))
                 ).takeIf { s.notifyDiskLow }
+
+            is fr.lillite.partage.ed2k.Ed2kEvent.TooLarge -> (
+                appText(R.string.carte_fichier_trop_grand) to
+                    appText(R.string.carte_fichier_trop_grand_texte, e.name, fr.lillite.partage.core.Format.size(e.size), fr.lillite.partage.core.Format.size(e.limit))
+                ).takeIf { s.notifyDiskLow }
         }
     }
 

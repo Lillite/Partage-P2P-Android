@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,9 +66,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.core.Format
+import fr.lillite.partage.core.files.RemovablePath
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -98,12 +103,26 @@ object Folders {
         add(StoragePlace(appText(R.string.ui_filebrowser_videos), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)))
         add(StoragePlace(appText(R.string.ui_filebrowser_musique), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)))
         add(StoragePlace(appText(R.string.ui_filebrowser_documents), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)))
-    }.distinctBy { it.dir.absolutePath }
+    }.distinctBy { it.dir.absolutePath }.also { l -> names = l.filter { it.removable }.associate { it.dir.absolutePath to it.label } }
+
+    /** The cards and keys seen last, by path: how Android names them. */
+    @Volatile private var names = emptyMap<String, String>()
+
+    /** BU-78: « Carte SD › Films » rather than « /storage/1A2B-3C4D/Films »; null for a folder of the phone. */
+    fun onCard(path: String): String? {
+        val p = RemovablePath.of(path) ?: return null
+        val name = names[p.root] ?: appText(R.string.carte_ou_cle, p.volume)
+        return (listOf(name) + p.inside.split('/').filter { it.isNotEmpty() }).joinToString(" › ")
+    }
+
+    /** A USB key Android lets this app read, but only from its next start: the permission came after this one. */
+    fun needsRestart(place: StoragePlace): Boolean =
+        place.removable && Build.VERSION.SDK_INT >= 30 && hasAllFilesAccess() && !place.dir.canRead()
 
     /** The storage root [f] belongs to (where "parent folder" stops). */
-    fun rootOf(context: Context, f: File): File? {
+    fun rootOf(places: List<StoragePlace>, f: File): File? {
         val p = f.absolutePath
-        return places(context).map { it.dir }.filter { p == it.absolutePath || p.startsWith(it.absolutePath + "/") }
+        return places.map { it.dir }.filter { p == it.absolutePath || p.startsWith(it.absolutePath + "/") }
             .minByOrNull { it.absolutePath.length }
             ?.let { r -> if (r == downloads() || r.parentFile == Environment.getExternalStorageDirectory()) Environment.getExternalStorageDirectory() else r }
     }
@@ -205,7 +224,7 @@ fun displayPath(path: String): String {
     return when {
         path == primary -> appText(R.string.ui_filebrowser_telephone)
         path.startsWith("$primary/") -> appText(R.string.ui_filebrowser_telephone2) + path.removePrefix("$primary/").replace("/", " › ")
-        else -> path
+        else -> Folders.onCard(path) ?: path
     }
 }
 
@@ -228,7 +247,8 @@ fun FolderBrowserDialog(
 ) {
     val ctx = LocalContext.current
     val prefs by vm.settings.collectAsState()
-    val places = remember { Folders.places(ctx) }
+    var places by remember { mutableStateOf(Folders.places(ctx)) }
+    var toRestart by remember { mutableStateOf(emptyList<StoragePlace>()) }
     var dir by remember {
         mutableStateOf(
             start?.takeIf { it.isNotBlank() }?.let { s -> generateSequence(File(s)) { it.parentFile }.firstOrNull { it.isDirectory } }
@@ -236,12 +256,27 @@ fun FolderBrowserDialog(
                 ?: within?.also { runCatching { it.mkdirs() } },
         )
     }
-    fun rootOf(f: File): File? = within ?: Folders.rootOf(ctx, f)
+    fun rootOf(f: File): File? = within ?: Folders.rootOf(places, f)
     var refresh by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf<List<File>?>(null) }
     var newFolder by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // BU-78: a card or a key put in or taken out while this window is open
+    LaunchedEffect(Unit) {
+        while (within == null) {
+            val (now, unread) = withContext(Dispatchers.IO) { Folders.places(ctx).let { l -> l to l.filter(Folders::needsRestart) } }
+            val d = dir
+            if (d != null && Folders.rootOf(places, d) != null && Folders.rootOf(now, d) == null) {
+                dir = null
+                error = appText(R.string.carte_retiree)
+            }
+            places = now
+            toRestart = unread
+            delay(PLACES_EVERY_MS)
+        }
+    }
 
     LaunchedEffect(dir, refresh, pickFiles) {
         val d = dir
@@ -317,6 +352,7 @@ fun FolderBrowserDialog(
                         AllFilesAccessButton()
                     }
                 }
+                if (dir == null) CardNotes(places, toRestart)
                 error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 HorizontalDivider()
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -413,6 +449,22 @@ fun FolderBrowserDialog(
             },
             dismissButton = { TextButton({ typing = false }) { Text(appText(R.string.ui_searchextras_annuler)) } },
         )
+    }
+}
+
+private const val PLACES_EVERY_MS = 2_000L
+
+/** BU-78: why a card or a key shown here cannot be used as it is, and what to do. */
+@Composable
+internal fun CardNotes(places: List<StoragePlace>, toRestart: List<StoragePlace>, sdk: Int = Build.VERSION.SDK_INT) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (sdk < 30 && places.any { it.removable }) Text(appText(R.string.carte_ancien_android), style = MaterialTheme.typography.bodySmall)
+        if (toRestart.isNotEmpty()) {
+            Text(appText(R.string.carte_redemarrer, toRestart.joinToString { it.label }), style = MaterialTheme.typography.bodySmall)
+            TextButton({ scope.launch(Dispatchers.IO) { Backups.restart(ctx.applicationContext) } }) { Text(appText(R.string.carte_redemarrer_bouton)) }
+        }
     }
 }
 

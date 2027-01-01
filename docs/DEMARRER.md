@@ -18,7 +18,7 @@ Il faut Android 9 ou plus récent. Les mises à jour suivantes se font dans l'ap
 L'assistant de bienvenue tient en quelques écrans, et tout peut être changé plus tard dans Réglages :
 
 1. **Réseaux** : BitTorrent, eMule (serveurs) et Kad, tous réglés au maximum ; décochez ceux dont vous ne voulez pas.
-2. **Où vont les fichiers** : le dossier Téléchargements du téléphone par défaut, et Téléchargements/eMule pour eMule, visibles depuis un ordinateur en USB ; vous pouvez faire copier les fichiers eMule terminés dans un autre dossier (carte SD…).
+2. **Où vont les fichiers** : le dossier Téléchargements du téléphone par défaut, et Téléchargements/eMule pour eMule, visibles depuis un ordinateur en USB ; vous pouvez choisir un autre dossier, y compris sur une carte SD ou une clé USB (à partir d'Android 11 ; avant, seulement le dossier de l'appli sur la carte), ou faire copier les fichiers eMule terminés ailleurs. Une carte au format FAT32 n'accepte aucun fichier de plus de 4 Gio : l'appli prévient, le format exFAT n'a pas cette limite.
 3. **Autorisations**, aucune obligatoire : notifications (progression, fin de téléchargement, messages), réseau local (ouvrir le port de la box par UPnP), tous les fichiers (partager ou enregistrer n'importe où), batterie sans restriction (transferts écran éteint).
 4. **Test du port** : vérifie depuis Internet que la box a bien ouvert le port. Fermé, tout marche quand même, avec moins de sources.
 5. **eMule** : son profil automatique et sa connexion en direct (seulement si eMule est activé).

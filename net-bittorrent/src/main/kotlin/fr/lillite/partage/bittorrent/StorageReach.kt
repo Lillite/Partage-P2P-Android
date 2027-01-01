@@ -8,6 +8,9 @@ enum class AwayPause { NONE, QUEUED, FORCED }
 /** A torrent larger than the room left where it goes: it starts, then waits for room. */
 data class NoRoom(val name: String, val bytes: Long, val freeBytes: Long)
 
+/** A file longer than the storage it goes to can hold ([limit]): a card or a key in FAT32. */
+data class TooLarge(val file: String, val bytes: Long, val limit: Long)
+
 /** Whether a download folder can be reached now: a memory card may be out, or not mounted yet after a reboot. */
 internal object StorageReach {
     /**
