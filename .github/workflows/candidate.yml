@@ -1,0 +1,84 @@
+# Essais de la version candidate avant sa publication (cahier « Vérification finale », VE-1, VE-19 à VE-23,
+# VE-26, VE-32 et la répétition de l'essai de 24 heures). L'APK est celui de la pré-version : rien n'est
+# compilé. Chaque Android de 9 à 17, puis une marche de plusieurs heures, tous les réseaux allumés.
+name: Essais de la candidate
+on:
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: "Étiquette de la pré-version à essayer"
+        required: true
+  pull_request:
+    # Brouillon compris : ces essais servent justement pendant que main est gelé.
+    types: [opened, synchronize]
+    paths:
+      - '.github/workflows/candidate.yml'
+      - '.github/scripts/candidate-*'
+permissions:
+  contents: read
+env:
+  ETIQUETTE: ${{ inputs.etiquette || 'v1.0.0-build.02699' }}
+jobs:
+  candidate:
+    name: ${{ matrix.quoi }}, API ${{ matrix.api }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.api == 37 && 'ubuntu-26.04' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ matrix.quoi == 'marche' && 355 || 120 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {quoi: essais, api: 34}
+          - {quoi: marche, api: 37}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: APK publié, partageur et fabrique de torrents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
+          sha256sum "$RUNNER_TEMP/candidate.apk"
+          sudo apt-get update -q && sudo apt-get install -qy aria2 mktorrent
+      - name: Image d'émulateur
+        id: image
+        env:
+          NIVEAU: ${{ matrix.api }}
+        run: .github/scripts/image-emulateur.sh "$NIVEAU" default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Garde du démarrage de l'émulateur (#352)
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
+      - name: Essais
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK: ${{ runner.temp }}/candidate.apk
+          QUOI: ${{ matrix.quoi }}
+          API: ${{ matrix.api }}
+          MINUTES: '300'
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/candidate-emulateur.sh "$QUOI"
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
+      - name: Écrans, relevés et journal
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.quoi }}-api${{ matrix.api }}
+          path: |
+            candidate/
+            !candidate/partage/
+          retention-days: 14
+          if-no-files-found: ignore
