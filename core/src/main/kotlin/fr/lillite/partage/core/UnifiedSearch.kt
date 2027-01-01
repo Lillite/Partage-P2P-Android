@@ -610,8 +610,9 @@ internal class Merger(
     private var lastSorted: List<MergedHit> = emptyList()
 
     /**
-     * RS-147: the last [add] only gave one more eD2k server to a result already listed: not a new
-     * result of its source. A plain copy (the same file given again, under another title) still counts, as before.
+     * RS-147: the last [add] was a result already listed, given again by an eD2k server (one more
+     * server, or the same one again): not a new result of its source. A copy that names no server
+     * (the same file given again under another title, OE-3) still counts, as before.
      */
     var copy = false
         private set
@@ -634,7 +635,7 @@ internal class Merger(
             if (epoch > 0 && !live) waves[key] = epoch
         } else {
             val placed = addedTo(list, hit)
-            copy = placed == Added.SERVERS
+            copy = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
             if (placed == Added.NOTHING) return joined
         }
         if (private || SearchProofs.privateMagnet(hit)) {
