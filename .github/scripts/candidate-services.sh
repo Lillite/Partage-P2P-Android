@@ -91,6 +91,7 @@ redemarrer() {
   timeout 300 adb wait-for-device
   .github/scripts/attendre-android.sh || return 1
   adb root >/dev/null 2>&1; adb wait-for-device; sleep 45
+  adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null  # oubliés par certains Android au redémarrage
 }
 telephone_redemarre() { # VE-24 : selon « Démarrer au démarrage du téléphone »
   local avant
@@ -175,12 +176,11 @@ limite_memoire() { # VE-31 : Android 17 tient l'appli sous une limite plus basse
   vivante "limite de mémoire de 512 Mo"
 }
 
-services() {
+services() { # « sauvegarde » : sans les arrêts répétés ni les redémarrages
   partager service-a.bin:40:3000 service-b.bin:400:250 || return
   preparer || return
   telecommande || return
-  vingt_arrets
-  telephone_redemarre
+  [ "$VOIE" = sauvegarde ] || { vingt_arrets; telephone_redemarre; }
   sauvegarde_restauree
   limite_memoire
 }
