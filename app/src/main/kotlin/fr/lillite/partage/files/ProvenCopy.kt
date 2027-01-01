@@ -60,9 +60,12 @@ internal object ProvenCopy {
 
     /** More on the phone's own storage, where the app and Android keep their files, than on a card or a key. */
     private fun keptFree(to: Uri): Long {
-        val card = to.authority == "com.android.externalstorage.documents" && !DocumentsContract.getDocumentId(to).startsWith("primary:")
+        val card = to.authority == "com.android.externalstorage.documents" && DocumentsContract.getDocumentId(to).substringBefore(':') !in PHONE
         return if (card) CARD_KEPT_FREE else KEPT_FREE
     }
+
+    /** The phone's own storage, and its Documents folder. */
+    private val PHONE = setOf("primary", "home")
 
     const val KEPT_FREE = 512L * 1024 * 1024
     const val CARD_KEPT_FREE = 16L * 1024 * 1024

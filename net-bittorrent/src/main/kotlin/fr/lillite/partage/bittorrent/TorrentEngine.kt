@@ -8218,6 +8218,7 @@ class TorrentEngine(
         val a = settings.automation
         val now = System.currentTimeMillis()
         for ((t, why) in a.autoRemove.pick(_torrents.value, now, freeSpace())) {
+            if (t.id in ending || t.id in moving) continue // its files are being copied
             Journal.i(TAG, "Retrait automatique de ${t.id} : $why")
             removeLocked(t.id, a.autoRemove.withFiles)
         }

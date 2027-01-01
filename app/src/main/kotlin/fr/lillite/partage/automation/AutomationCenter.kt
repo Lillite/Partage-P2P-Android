@@ -389,6 +389,9 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         }
     }
 
+    /** A rule copies the finished files elsewhere. */
+    fun copiesFiles() = prefs.settings.value.autoRules.any { it.enabled && it.action == MOVE }
+
     /**
      * A download finished (both networks), for the rules.
      * Comes back once the copies asked by the rules are over: the end action of a torrent may delete its files
