@@ -84,7 +84,13 @@ class StartTest {
         fr.lillite.partage.core.MeasureLog.note("cx_premier_octet_bt_ms" to now.average())
         // Every known peer is tried at once: the seed answers within the first second, every time.
         assertTrue("premières données en ${now.last()} ms au pire ($now)", now.last() < 2500)
-        assertTrue("pas plus lent qu'avant", now.average() <= before.average())
+        // Both settings reach the seed within the first second (1009-1029 ms in CI): a few ms between the
+        // two averages is only where libtorrent's one-second tick falls (#471). A real slowdown is one
+        // connect attempt or one tick late, far beyond this margin.
+        assertTrue(
+            "pas plus lent qu'avant : ${now.average()} ms contre ${before.average()} ms",
+            now.average() <= before.average() + TICK_MARGIN_MS,
+        )
     }
 
     /**
@@ -108,5 +114,10 @@ class StartTest {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) { if (condition()) return; Thread.sleep(20) }
         error("Délai dépassé ($seconds s) ${runCatching(state).getOrElse { "état illisible : ${it.message}" }}")
+    }
+
+    private companion object {
+        /** Jitter allowed between two averages of the same first-second answer (#471). */
+        const val TICK_MARGIN_MS = 50.0
     }
 }
