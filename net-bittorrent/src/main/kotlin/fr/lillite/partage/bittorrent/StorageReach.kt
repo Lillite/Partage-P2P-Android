@@ -19,6 +19,7 @@ internal object StorageReach {
 
     private const val PIECE = 65_536
     private const val PIECES = 16
+    private const val WHOLE = PIECE * PIECES
 
     /**
      * Whether [copy] was made by a move begun at [since] and cut short, its complete [original] still here:
@@ -32,12 +33,13 @@ internal object StorageReach {
         return runCatching { !java.nio.file.Files.isSameFile(copy.toPath(), original.toPath()) && partOf(copy, original) }.getOrDefault(false)
     }
 
-    /** Pieces spread over [copy], the first and the last ones included: each as in [original], or still empty. */
+    /** [copy], or for a large one pieces spread over it, the first and the last ones included: as in [original], or still empty. */
     private fun partOf(copy: File, original: File): Boolean = RandomAccessFile(copy, "r").use { c ->
         RandomAccessFile(original, "r").use { o ->
-            val last = (c.length() - PIECE).coerceAtLeast(0)
+            val size = if (c.length() <= WHOLE) c.length().toInt() else PIECE
+            val last = c.length() - size
             (0 until PIECES).map { last * it / (PIECES - 1) }.distinct().all { at ->
-                val mine = ByteArray(minOf(PIECE.toLong(), c.length() - at).toInt())
+                val mine = ByteArray(size)
                 val theirs = ByteArray(mine.size)
                 c.seek(at)
                 c.readFully(mine)

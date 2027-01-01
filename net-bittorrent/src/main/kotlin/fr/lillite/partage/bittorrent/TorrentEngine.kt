@@ -3272,8 +3272,7 @@ class TorrentEngine(
      */
     private fun removeCutCopies(h: TorrentHandle, id: String) {
         val m = meta[id]
-        // torrents not back yet: it is not known what they use
-        if (m.movingTo.isBlank() || restoring.isNotEmpty()) return
+        if (m.movingTo.isBlank()) return
         val here = h.savePath()
         val fs = h.torrentFile()?.files()
         if (fs != null && !sameFolder(here, m.movingTo)) {
@@ -3281,12 +3280,30 @@ class TorrentEngine(
             val done = h.fileProgress()
             val copies = (0 until fs.numFiles()).filter { i -> !fs.padFileAt(i) && !File(names.path(i)).isAbsolute && done.getOrElse(i) { 0 } >= fs.fileSize(i) }
                 .associate { i -> File(m.movingTo, names.path(i)).absoluteFile to File(here, names.path(i)) }.filterKeys { it.isFile }
-            val others = HashSet<String>()
-            if (copies.isNotEmpty()) forEachHandle(anonymousToo = true) { o -> if (idOf(o) != id) others += pathsOf(o) }
-            copies.forEach { (copy, original) -> if (copy.path !in others && StorageReach.isCutCopy(copy, original, m.movingSince)) copy.delete() }
+            val others = if (copies.isEmpty()) emptySet() else pathsOfOthers(h)
+            copies.forEach { (copy, original) -> if (others != null && copy.path !in others && StorageReach.isCutCopy(copy, original, m.movingSince)) copy.delete() }
+            // a file not complete here yet: looked at again at the next move
+            if ((0 until fs.numFiles()).any { i -> !fs.padFileAt(i) && File(m.movingTo, names.path(i)).isFile }) return
         }
         meta.update(id) { it.copy(movingTo = "", movingSince = 0) }
     }
+
+    /**
+     * What every other torrent uses on disk, those not back in the session included; null when one cannot be read.
+     * Without [sessionLock], unlike [filesInUse]: the thread of the alerts comes here, and [stop] holds that lock.
+     */
+    private fun pathsOfOthers(h: TorrentHandle): Set<String>? = runCatching {
+        val own = idsBeforeMetadata(h)
+        val known = HashSet(own)
+        val used = HashMap<String, Boolean>()
+        (TorrentHandle.all(session.swig()) + anonymous.all()).filter { it.isValid }.forEach { o ->
+            val ids = idsBeforeMetadata(o)
+            known += ids
+            if (ids.none { it in own }) used.addAll(pathsOf(o), false)
+        }
+        resumeDir.listFiles { f -> f.name.endsWith(".resume") && f.name.removeSuffix(".resume") !in known }.orEmpty().forEach { addResume(it, used) }
+        used.keys
+    }.onFailure { Journal.w(TAG, "Fichiers des autres torrents illisibles : copies partielles gardées", it) }.getOrNull()
 
     /** Before every move to [folder]: never over files already there (PN-34). */
     private fun mayMoveTo(h: TorrentHandle, id: String, folder: String): Boolean {
@@ -4075,7 +4092,10 @@ class TorrentEngine(
         Journal.i(TAG, "Suppression de $id" + if (wipe) " avec les fichiers" else "")
         if (!isTemporary(h)) noteRemoval(id, h, wipe)
         val ids = idsBeforeMetadata(h)
-        moving -= ids.toSet() + id
+        (ids + id).forEach {
+            moving -= it
+            endAfterMove.remove(it)
+        }
         synchronized(resumeLock) {
             removeFromSession(id, h, wipe)
             // the one written under a magnet's first id too, or the torrent would be back at the next start

@@ -431,6 +431,36 @@ class PannesBitTorrentTest {
         assertFalse("older", StorageReach.isCutCopy(left("vieux.bin", bytes).also { it.setLastModified(since - 60_000) }, original, since))
     }
 
+    /** PN-34: the app killed during the move to the final folder, which left a cut copy there: the move is done at the next start. */
+    @Test fun aFinalMoveCutByAKillIsDoneAgain() {
+        start()
+        add(torrent(dl, "autre")) // another torrent, back at the same time
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        val final = File(root, "final")
+        val copy = File(final, "pack/a.bin").also { it.parentFile!!.mkdirs() }
+        copy.writeBytes(File(dl, "pack/a.bin").readBytes().copyOf(100_000).copyOf(300_000))
+        engine!!.meta.update(id) { it.copy(finalPath = final.path, movingTo = final.path, movingSince = System.currentTimeMillis() - 60_000) }
+        kill()
+        start()
+        assertTrue("not moved", waitFor(30_000) { File(final, "pack/c.bin").length() == 300_000L && !File(dl, "pack/a.bin").exists() })
+        assertTrue(copy.readBytes().contentEquals(Random(0).nextBytes(300_000)))
+        assertTrue(waitFor { row(id)?.savePath == final.path && engine!!.meta[id].finalPath.isBlank() })
+    }
+
+    /** PN-34: what another torrent uses is never taken for a cut copy. */
+    @Test fun theFileOfAnotherTorrentIsNotACutCopy() {
+        start()
+        val id = add(torrent(dl))
+        val there = File(root, "la")
+        val other = TorrentBuilder().path(File(there, "pack").also { File(dl, "pack").copyRecursively(it) }).pieceSize(32_768).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode()
+        val second = add(other, AddOptions(savePath = there.path))
+        assertTrue(waitFor(30_000) { listOf(id, second).all { (row(it)?.progress ?: 0f) >= 1f } })
+        engine!!.noteMoving(id, there.path, System.currentTimeMillis() - 60_000)
+        assertFalse(engine!!.move(id, there.path))
+        assertEquals(300_000L, File(there, "pack/a.bin").length())
+    }
+
     /** PN-34: BitTorrent stopped in the middle of a move, whose answer never comes: the next move is not refused for it. */
     @Test fun aStopDuringAMoveDoesNotRefuseTheNextOne() {
         start()
