@@ -136,7 +136,7 @@ identite() { adb shell "sha256sum /data/data/$pkg/files/ed2k/userhash" < /dev/nu
 
 sauvegarde_restauree() { # VE-8
   ouvrir
-  local avant apres
+  local avant apres x y
   avant=$(identite); echo "Identité eMule : ${avant:0:12}…"
   page_sauvegarde
   toucher "Mot de passe (8 caractères min.)" || { echec "Page de sauvegarde introuvable"; return 1; }
@@ -153,10 +153,17 @@ sauvegarde_restauree() { # VE-8
   page_sauvegarde
   toucher "Restaurer…" || { echec "Bouton Restaurer introuvable"; return 1; }
   toucher_motif 'ppsav$' 10 || { echec "Sauvegarde introuvable dans la fenêtre d'Android"; return 1; }
-  # La fenêtre d'Android perd parfois un toucher pendant que sa liste se place : on touche encore tant qu'elle reste ouverte.
+  # Android 11 : sa fenêtre de fichiers ignore « input tap », qui ne se dit pas venir d'un doigt. Le toucher passe alors
+  # par l'écran tactile de l'émulateur, comme un vrai doigt.
   for _ in $(seq 8); do
     sleep 2; [[ "$(textes)" == *"Mot de passe de la sauvegarde"* ]] && break
-    grep -q 'package="com[^"]*documentsui"' "$sortie/ecran.xml" && { echo "Fenêtre d'Android encore ouverte : nouveau toucher"; toucher_motif 'ppsav$' 1; }
+    grep -q 'package="com[^"]*documentsui"' "$sortie/ecran.xml" || continue
+    read -r x y <<< "$(python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+n = next(n for n in ET.parse(sys.argv[1]).iter("node") if (n.get("text") or "").endswith("ppsav"))
+a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$sortie/ecran.xml")"
+    echo "Fenêtre d'Android encore ouverte : toucher matériel en $x $y"
+    adb emu event mouse "$x" "$y" 0 1 >/dev/null; sleep 0.1; adb emu event mouse "$x" "$y" 0 0 >/dev/null
   done
   python3 -I -c '
 import re, sys, xml.etree.ElementTree as ET

@@ -9,7 +9,19 @@ descendre_et_toucher() { # texte : descend dans la page jusqu'à le trouver
 accepter() { # la question d'Android avant d'installer
   toucher_motif '^(INSTALLER|Installer|METTRE À JOUR|Mettre à jour|INSTALL|Install|UPDATE|Update)$' "${1:-10}"
 }
-relancer_maj() { toucher Réessayer 2 || toucher "Télécharger et installer" 2 || toucher Télécharger 2 || { toucher "Chercher les mises à jour" 3; sleep 8; toucher "Télécharger et installer" 3 || toucher Télécharger 3; }; }
+bouton_maj() { # sous les nouveautés, longues : il faut descendre
+  for _ in $(seq 12); do
+    toucher_motif '^(Réessayer|Télécharger et installer|Télécharger)$' 1 && return 0
+    adb shell input swipe 300 1050 300 350 300 < /dev/null; sleep 1
+  done
+  return 1
+}
+relancer_maj() {
+  bouton_maj && return 0
+  for _ in $(seq 12); do adb shell input swipe 300 350 300 1100 100 < /dev/null; done
+  descendre_et_toucher "Chercher les mises à jour" || return 1
+  sleep 8; bouton_maj
+}
 
 page_maj() {
   adb shell am start -n "$pkg/.MainActivity" --ez mise-a-jour true < /dev/null >/dev/null; sleep 4

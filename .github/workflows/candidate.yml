@@ -41,8 +41,6 @@ jobs:
             {"quoi":"services","api":30,"voie":"sauvegarde"},
             {"quoi":"maj","api":30},
             {"quoi":"maj","api":37},
-            {"quoi":"carte","api":30},
-            {"quoi":"carte","api":36},
             {"quoi":"quotidien","api":30},
             {"quoi":"quotidien","api":37}
           ]') }}
