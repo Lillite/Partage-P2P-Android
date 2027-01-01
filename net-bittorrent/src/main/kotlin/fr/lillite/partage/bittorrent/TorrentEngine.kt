@@ -3969,8 +3969,12 @@ class TorrentEngine(
         val fs = h.torrentFile()?.files() ?: return
         val names = namesOf(h, fs)
         val save = h.savePath()
+        // what the torrent itself left there before it was added again is not the user's
+        val left = history[idOf(h)]?.left.orEmpty().associate { it.path to it.modified }
         val users = (0 until fs.numFiles()).filterTo(HashSet()) { i ->
-            !fs.padFileAt(i) && File(names.path(i, save)).lastModified() in 1L until m.addedAt - FILE_CLOCK_MS
+            val f = File(names.path(i, save)).absoluteFile
+            val at = f.lastModified()
+            !fs.padFileAt(i) && at in 1L until m.addedAt - FILE_CLOCK_MS && left[f.path] != at
         }
         meta.update(idOf(h)) { it.copy(alreadyThere = users) }
     }

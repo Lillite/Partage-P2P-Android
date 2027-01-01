@@ -196,6 +196,22 @@ class OrganizeEngineTest {
             leecher.remove(id, deleteFiles = false)
             val left = leecher.history[id]!!.left.map { File(it.path).name }
             assertTrue(left.toString(), "b.bin" in left && "a.bin" !in left)
+            // added again over its own unfinished file: that one is still a download
+            val b = File(dl, "pack/b.bin")
+            val at = b.lastModified()
+            java.io.RandomAccessFile(b, "rw").use { f ->
+                f.seek(b.length() / 2)
+                f.write(ByteArray(100_000))
+            }
+            b.setLastModified(at)
+            delay(2_500)
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+            assertFalse(leecher.finishedFiles().any { it.name == "a.bin" })
+            assertArrayEquals(pack.b, b.readBytes())
         } finally {
             seeder.close()
             leecher.close()
