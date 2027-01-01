@@ -224,6 +224,8 @@ data class EmuleSettings(
     val lanCast: Boolean = false,
     /** Let other users of the app search our DHT index (needs the directory; off by default). */
     val directoryShareIndex: Boolean = false,
+    /** RS-143: members of the directory may receive the public part of our eMule index (off by default). */
+    val directoryShareEd2kIndex: Boolean = false,
     /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
     val proxy: String = "",
     val proxyUser: String = "",

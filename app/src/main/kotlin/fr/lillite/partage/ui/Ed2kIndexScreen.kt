@@ -112,6 +112,7 @@ private fun originLine(by: Map<Int, Int>): String = listOf(
     Ed2kStore.Origin.KAD to R.string.index_emule_page_origine_kad,
     Ed2kStore.Origin.SERVER to R.string.index_emule_page_origine_serveurs,
     Ed2kStore.Origin.PUBLISHED to R.string.index_emule_page_origine_publies,
+    Ed2kStore.Origin.EXCHANGE to R.string.index_emule_page_origine_echange,
     Ed2kStore.Origin.USER to R.string.index_emule_page_origine_recherches,
 ).joinToString(" · ") { (bit, label) -> appText(label, num(by[bit] ?: 0)) }
 

@@ -45,6 +45,9 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         const val KAD = 2
         const val SERVER = 4
         const val PUBLISHED = 8
+
+        /** RS-143: received from another user of the app who shares the public part of their index. */
+        const val EXCHANGE = 16
     }
 
     val count: Int get() = synchronized(lock) { rows.toInt() }
@@ -60,7 +63,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     /** RS-138, RS-145: [Stats] at [now], over [hours] hours; two queries, each one pass over the files. */
     fun stats(now: Long, hours: Int = HOURS): Stats = synchronized(lock) {
-        val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED)
+        val bits = listOf(Origin.USER, Origin.KAD, Origin.SERVER, Origin.PUBLISHED, Origin.EXCHANGE)
         // a pass over every file: read again at most once every few minutes (the page asks every 10 s)
         val byOrigin = originsRead?.takeIf { (at, _) -> now in at until at + ORIGINS_MS }?.second ?: HashMap<Int, Int>().also { by ->
             db.prepare("SELECT origins, count(*) FROM files GROUP BY origins").use { st ->
@@ -90,12 +93,14 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
      * Records [files] in one transaction: a known file takes the newest answer (name, sources,
      * complete sources, last seen) and keeps its first sighting, every origin it came by and the
      * user's mark. Then the index is held to its capacity. The count of new files is returned.
+     * RS-143: with [onlyNew] (what another user sent), a known file is left as it is: a member never
+     * renames nor changes a file this phone saw itself.
      */
-    fun put(files: List<Ed2kStoredFile>): Int = synchronized(lock) {
+    fun put(files: List<Ed2kStoredFile>, onlyNew: Boolean = false): Int = synchronized(lock) {
         if (files.isEmpty()) return@synchronized 0
         var added = 0
         transaction {
-            for (f in files) if (upsert(f)) added++
+            for (f in files) if (upsert(f, onlyNew)) added++
         }
         rows += added
         prune()
@@ -174,6 +179,11 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
         }
     }
 
+    /** RS-143: how many files [publicPage] gives in all (one pass over the files: the caller keeps it). */
+    val publicCount: Int get() = synchronized(lock) {
+        StoreSql.scalar(db, "SELECT count(*) FROM files WHERE user = 0 AND (origins & ${Origin.USER}) = 0").toInt()
+    }
+
     /** RS-137: [files] of the text journal taken in, then [mark] kept (so the same bytes are never read twice). */
     fun merge(files: Sequence<Ed2kStoredFile>, mark: String) = synchronized(lock) {
         files.chunked(CHUNK).forEach { chunk ->
@@ -191,7 +201,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
 
     override fun close() = synchronized(lock) { db.close() }
 
-    private fun upsert(f: Ed2kStoredFile): Boolean {
+    private fun upsert(f: Ed2kStoredFile, onlyNew: Boolean = false): Boolean {
         val old = db.prepare("SELECT id, norm, first, origins, user FROM files WHERE md4 = ?").use { st ->
             st.bindText(1, f.md4)
             if (st.step()) Old(st.getLong(0), st.getText(1), st.getLong(2), st.getLong(3).toInt(), st.getLong(4) == 1L) else null
@@ -215,6 +225,7 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
             StoreSql.words(db, StoreSql.scalar(db, "SELECT last_insert_rowid()"), norm)
             return true
         }
+        if (onlyNew) return false
         db.prepare("UPDATE files SET name = ?, norm = ?, size = ?, sources = ?, complete = ?, seen = max(seen, ?), first = ?, origins = ?, user = ?, weight = ? WHERE id = ?").use { st ->
             st.bindText(1, f.name)
             st.bindText(2, norm)

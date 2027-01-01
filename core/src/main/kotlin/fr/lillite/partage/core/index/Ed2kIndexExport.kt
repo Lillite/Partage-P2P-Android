@@ -18,6 +18,10 @@ object Ed2kIndexExport {
     private val CONTROL = Regex("\\p{Cntrl}")
     private val WORD = Regex("[^\\p{L}\\p{N}]+")
 
+    /** Whether [name] holds one of the [personal] words (lowered, accent-free): such a file never goes out. */
+    fun isPersonal(name: String, personal: Set<String>): Boolean =
+        personal.isNotEmpty() && Ed2kStore.normOf(name).split(WORD).any { it in personal }
+
     /**
      * Every file of [page] (the files after a row id) written to [out]; [between] after each page
      * (progress, a stop); the count written.
@@ -38,7 +42,7 @@ object Ed2kIndexExport {
             if (rows.isEmpty()) break
             for ((id, f) in rows) {
                 after = id
-                if (personal.isNotEmpty() && Ed2kStore.normOf(f.name).split(WORD).any { it in personal }) continue
+                if (isPersonal(f.name, personal)) continue
                 // encoded as eMule writes it: no name can break the line, nor lose a « % » on the way back
                 out.write(Links.ed2kLink(f.name.replace(CONTROL, " "), f.size, f.md4, null, emptyList(), emptyList()))
                 out.write("\n")

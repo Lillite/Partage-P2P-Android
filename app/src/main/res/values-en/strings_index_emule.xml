@@ -12,6 +12,7 @@
     <string name="index_emule_page_origine_kad">Kad %1$s</string>
     <string name="index_emule_page_origine_serveurs">servers %1$s</string>
     <string name="index_emule_page_origine_publies">published %1$s</string>
+    <string name="index_emule_page_origine_echange">from members %1$s</string>
     <string name="index_emule_page_origine_recherches">your searches %1$s</string>
     <string name="index_emule_page_arrivees">Arrivals</string>
     <string name="index_emule_page_arrivees_resume">%1$s in the last hour, %2$s in 24 h</string>

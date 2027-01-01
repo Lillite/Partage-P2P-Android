@@ -63,6 +63,17 @@ class Ed2kIndex(
     private val pending = java.util.concurrent.ConcurrentLinkedQueue<IndexDisk.Pending>()
     private val pendingCount = java.util.concurrent.atomic.AtomicInteger()
 
+    /**
+     * RS-143: the base on disk with every queued file written, for what leaves the phone (the export,
+     * the exchange with members); null when the index is off or in memory.
+     */
+    internal val publicStore: Ed2kStore? get() {
+        if (!enabled) return null
+        ensureLoaded()
+        flush()
+        return store
+    }
+
     /** Whether the index is on disk (SQLite opened), false when it is the old in-memory one. */
     val onDisk: Boolean get() {
         ensureLoaded()
@@ -158,13 +169,8 @@ class Ed2kIndex(
      * written to [out] as ed2k links; the count. Nothing without the base on disk.
      */
     fun exportPublic(out: java.io.Writer, date: String, alsoPersonal: Set<String> = emptySet(), between: (Int) -> Unit = {}): Int {
-        if (!enabled) return 0
-        ensureLoaded()
-        flush()
-        val st = store ?: return 0
-        // the words the harvest takes from the user's answers (the fixed ones every list uses say nothing of them)
-        val fromUser = frequentWords() - HarvestWords.FIXED.toSet()
-        val personal = (fromUser + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
+        val st = publicStore ?: return 0
+        val personal = personalWords(this, alsoPersonal)
         val page = { after: Long -> st.publicPage(after, fr.lillite.partage.core.index.Ed2kIndexExport.PAGE) }
         return fr.lillite.partage.core.index.Ed2kIndexExport.write(out, date, page, personal, between)
     }
@@ -371,6 +377,14 @@ private object IndexDisk {
 
     fun stored(e: Ed2kIndexEntry, origin: Int, user: Boolean) = Ed2kStoredFile(e.md4, e.name, e.size, e.sources, e.complete, e.seen, e.seen, origin, user)
 }
+
+/**
+ * RS-143: the words that tell what the user looks for: those the harvest takes from the user's
+ * answers (the fixed ones every list uses say nothing of them) and those of [alsoPersonal] (the
+ * works searched). A file named with one of them never leaves the phone.
+ */
+internal fun personalWords(index: Ed2kIndex, alsoPersonal: Collection<String>): Set<String> =
+    ((index.frequentWords() - HarvestWords.FIXED.toSet()) + alsoPersonal.flatMap { Ed2kStore.normOf(it).split(' ') }.filter(::harvestWord)).toSet()
 
 private fun harvestWord(w: String): Boolean = w.length >= 3 && w !in COMMON && !(w.all(Char::isDigit) && w.length < 4)
 
