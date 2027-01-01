@@ -111,9 +111,13 @@ class AnnuaireRapideTest {
         assertEquals(null, DirectoryLine.decode("pas une ligne"))
         assertEquals(null, DirectoryLine.decode(DirectoryLine.encode(e).replace("203.0.113.7", "pas.une.ip")))
         // LF-14: the key of the member's list of torrents is kept; a line of an older version (14 fields) still reads
-        val k = e.copy(pseudo = "Alice", torrentList = "cd".repeat(32))
+        val k = e.copy(pseudo = "Alice", torrentList = "cd".repeat(32), ed2kEntries = 5_000)
         assertEquals(k, DirectoryLine.decode(DirectoryLine.encode(k)))
-        assertEquals("", DirectoryLine.decode(DirectoryLine.encode(k).substringBeforeLast('\t'))!!.torrentList)
+        assertEquals("", DirectoryLine.decode(DirectoryLine.encode(k).substringBeforeLast('\t').substringBeforeLast('\t'))!!.torrentList)
+        // RS-143: a line written before the shared eMule index (15 fields) keeps its list, with no index
+        val before = DirectoryLine.decode(DirectoryLine.encode(k).substringBeforeLast('\t'))!!
+        assertEquals(k.torrentList, before.torrentList)
+        assertEquals(0, before.ed2kEntries)
     }
 
     /** VF-23 : une seule recherche de fond, quand on est inscrit et que Kad est prêt. */
