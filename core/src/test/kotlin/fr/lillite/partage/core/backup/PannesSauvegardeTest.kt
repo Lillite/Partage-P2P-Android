@@ -142,7 +142,12 @@ class PannesSauvegardeTest {
             val folder = Folder(canRename)
             val state = BackupStateFile(File(tmp.root, "relue-$canRename.json"))
             var reads = 0
-            fun run(day: Int) = ScheduledBackup(folder, state, sleep = {}).run(name(day), 1, check = { reads++; BackupFile.inspect(it, pw) }) { BackupFile.write(content, pw, it, rounds) }
+            fun check(input: java.io.InputStream): BackupListing {
+                reads++
+                return BackupFile.inspect(input, pw)
+            }
+
+            fun run(day: Int) = ScheduledBackup(folder, state, sleep = {}).run(name(day), 1, check = ::check) { BackupFile.write(content, pw, it, rounds) }
             val seen = run(1)
             assertEquals(listOf(3, 1, 1), listOf(seen.parts, seen.torrents, seen.downloads))
             assertEquals(folder.files.getValue(name(1)).size.toLong(), seen.bytes)

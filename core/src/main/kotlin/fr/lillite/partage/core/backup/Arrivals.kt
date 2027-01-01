@@ -13,6 +13,7 @@ import java.io.IOException
  * when the app was killed: [marker] keeps what to delete, until [done]. With [kept] (PN-25), what was
  * received waits for the next passage instead.
  */
+@Suppress("TooManyFunctions") // one function per step of a file, from its first byte to its place
 class Arrivals(private val marker: File, private val kept: KeptParts? = null, private val freeBytes: (File) -> Long = File::getUsableSpace) {
     /** One file received: [waiting] here, wanted at [target] (inside [base]). */
     private class Arrived(val name: String, val waiting: File, val target: File, val base: File)

@@ -29,6 +29,7 @@ import java.io.File
  * Moving to a new phone (CF-65) and syncing two devices (CF-90), app side. The old phone (or
  * the device shown the QR code) offers; the other one reads the QR code and fetches.
  */
+@Suppress("TooManyFunctions") // one offer, from its code to its end
 object Handovers {
     private const val TAG = "Passage"
 
@@ -117,28 +118,32 @@ object Handovers {
             server = null
             shown.value = null
             // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
-            val stops = mode == "move" && files != Files.NONE && at != null
+            val sent = if (mode == "move" && at != null) files else Files.NONE
+            val stops = sent != Files.NONE
             if (stops) runCatching { engines.holdForPassage() }
             var link: String? = null
             try {
-                link = open(context, engines, prefs, mode, files.takeIf { stops } ?: Files.NONE, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
+                link = open(context, engines, prefs, mode, sent, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
                 if (closings.get() != before) link = null
             } finally {
-                if (link == null) {
-                    server?.close()
-                    server = null
-                    clearSent()
-                    current.value = null
-                }
+                if (link == null) abandon()
                 if (link == null || !stops) startAgain(engines)
                 preparing.value = false
             }
             shown.value = link
             // closed at this very moment: its code is of no use
             if (closings.get() != before) shown.value = null
-            if (link != null && fixed == null) server?.let { follow(context, it, mode, at) }
+            if (fixed == null) server?.let { follow(context, it, mode, at) }
             link
         }
+    }
+
+    /** The offer could not be opened, or is of no use any more. */
+    private fun abandon() {
+        server?.close()
+        server = null
+        clearSent()
+        current.value = null
     }
 
     /** PN-25: the Wi-Fi came back, maybe with another address: the offer goes on there, with a code to read again if it changed. */
@@ -149,12 +154,12 @@ object Handovers {
             while (!s.closed) {
                 kotlinx.coroutines.delay(FOLLOW_MS)
                 val now = localAddress(context)
-                if (now == null) lost = true
-                if (now == null || now == at && !lost || !s.move(now)) continue
+                lost = lost || now != at
+                if (now == null || !lost || !s.move(now)) continue
                 lost = false
                 Journal.i(TAG, if (now == at) "Wi-Fi revenu : l'offre continue" else "Wi-Fi revenu avec une autre adresse : nouveau code affiché")
                 at = now
-                if (server === s && shown.value != null) shown.value = s.offer(now.hostAddress ?: continue, mode).link()
+                if (server === s && shown.value != null) shown.value = s.offer(now.hostAddress.orEmpty(), mode).link()
             }
         }
     }

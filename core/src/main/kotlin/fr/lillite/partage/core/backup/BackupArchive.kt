@@ -53,8 +53,7 @@ object BackupArchive {
         var at = 0L
 
         // Names are keys, never paths: nothing in a backup can write outside its place.
-        fun next() = generateSequence { z.nextEntry }.firstOrNull { !it.isDirectory && !it.name.contains("..") && !it.name.startsWith("/") }
-            ?.also { at = maxOf(at, it.time) }?.name
+        fun next() = generateSequence { z.nextEntry }.firstOrNull(::isPart)?.also { at = maxOf(at, it.time) }?.name
         try {
             while (true) {
                 val name = next() ?: break
@@ -67,6 +66,8 @@ object BackupArchive {
         }
         return BackupContent(parts, files, at = at)
     }
+
+    private fun isPart(e: ZipEntry) = !e.isDirectory && !e.name.contains("..") && !e.name.startsWith("/")
 
     /** The names in a zip and the date of the newest, nothing kept of what it holds. */
     internal fun names(input: InputStream): Pair<List<String>, Long> {

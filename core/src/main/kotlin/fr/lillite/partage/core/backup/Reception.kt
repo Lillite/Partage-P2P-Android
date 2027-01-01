@@ -93,15 +93,8 @@ class Reception(
         var useless = 0
         var pause = FIRST_PAUSE_MS
         while (true) {
-            if (stopped) throw Stopped()
             val answers = client.answered
-            val failure = try {
-                return work().also { onWaiting(false) }
-            } catch (e: StorageFailure) {
-                throw e.cause
-            } catch (e: IOException) {
-                e
-            }
+            val failure = attempt(work).let { r -> r.exceptionOrNull() as IOException? ?: return r.getOrThrow() }
             if (received != before) {
                 before = received
                 since = now()
@@ -116,6 +109,17 @@ class Reception(
             onWaiting(true)
             sleep(pause)
             pause = minOf(pause * 2, LAST_PAUSE_MS)
+        }
+    }
+
+    /** What [work] gives, or a failure the network may explain; any other goes up. */
+    private fun <T> attempt(work: () -> T): Result<T> {
+        if (stopped) throw Stopped()
+        return try {
+            Result.success(work().also { onWaiting(false) })
+        } catch (e: IOException) {
+            if (e is StorageFailure) throw e.cause
+            Result.failure(e)
         }
     }
 

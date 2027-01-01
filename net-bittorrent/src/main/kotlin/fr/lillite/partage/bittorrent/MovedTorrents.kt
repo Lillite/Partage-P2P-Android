@@ -15,6 +15,7 @@ import java.io.File
  * Torrents moved to another phone, read and changed in their resume data: the engine is stopped,
  * nothing else tells what they hold (PN-2, PN-17).
  */
+@Suppress("TooManyFunctions") // what is read in a resume data, then what is changed in it
 object MovedTorrents {
     /** Whether [name] (relative to the engine's folder) is the resume data of a torrent. */
     fun isState(name: String) = name.startsWith("resume/") && name.endsWith(".resume")

@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** The new phone's side of [Handovers]: what arrives, and where it goes. */
+@Suppress("TooManyFunctions") // one passage, from its code to the restore
 object HandoverArrival {
     private const val TAG = "Passage"
     private val progress = Handovers.current
@@ -131,45 +132,7 @@ object HandoverArrival {
             val items = r.again(c::list)
             val total = items.sumOf { it.size }
             if (offer.mode != "sync") prepare(context, engines, arrivals, parts, c, items)
-            val follow = Follow(r, total, items.sumOf { parts.here(it) })
-            var small = emptyMap<String, ByteArray>()
-            items.forEachIndexed { i, item ->
-                follow.now(item)
-                when {
-                    item.name == "sauvegarde" -> {
-                        require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
-                        val bo = java.io.ByteArrayOutputStream()
-                        r.again {
-                            bo.reset()
-                            c.fetch(item, i, bo)
-                        }
-                        // an earlier version sends the big parts in it
-                        val read = BackupArchive.unzip(bo.toByteArray().inputStream(), Backups.BIG_PARTS::contains) { spool(context, big.size) }
-                        small = read.parts
-                        big += read.files
-                        follow.whole(item)
-                    }
-
-                    // PN-15: the big parts of the backup come as files
-                    item.name.removePrefix(Handovers.BIG) in Backups.BIG_PARTS -> {
-                        val f = spool(context, big.size)
-                        big[item.name.removePrefix(Handovers.BIG)] = f
-                        r.again { c.fetchToFile(item, i, f) }
-                        follow.whole(item)
-                    }
-
-                    item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { (base, to) ->
-                        if (c.pieces) {
-                            arrivals.waiting(item, to, base)
-                            r.fetch(item, i)
-                        } else {
-                            val f = arrivals.waiting(item.name, to, base)
-                            r.again { c.fetchToFile(item, i, f) }
-                            follow.whole(item)
-                        }
-                    }
-                }
-            }
+            val small = Incoming(context, engines, c, r, arrivals, big).receive(items, Follow(r, total, items.sumOf { parts.here(it) }))
             if (offer.mode == "sync") {
                 Syncs.apply(engines, prefs, small)
                 c.send("fusion", BackupArchive.zip(Syncs.collect(engines, prefs)))
@@ -199,6 +162,60 @@ object HandoverArrival {
             Journal.w(TAG, "Passage interrompu", e)
             progress.value = Handovers.Progress("Interrompu", error = e.message ?: e.javaClass.simpleName)
             false
+        }
+    }
+
+    /** Receives each thing of an offer: the small parts of the backup in memory, the [big] ones and the files on the storage. */
+    private class Incoming(
+        private val context: Context, private val engines: Engines, private val c: Handover.Client, private val r: Reception,
+        private val arrivals: Arrivals, private val big: MutableMap<String, File>,
+    ) {
+        fun receive(items: List<Handover.Item>, follow: Follow): Map<String, ByteArray> {
+            var small = emptyMap<String, ByteArray>()
+            items.forEachIndexed { i, item ->
+                follow.now(item)
+                when {
+                    item.name == "sauvegarde" -> {
+                        small = backup(item, i)
+                        follow.whole(item)
+                    }
+
+                    // PN-15: the big parts of the backup come as files
+                    item.name.removePrefix(Handovers.BIG) in Backups.BIG_PARTS -> {
+                        val f = spool(context, big.size)
+                        big[item.name.removePrefix(Handovers.BIG)] = f
+                        r.again { c.fetchToFile(item, i, f) }
+                        follow.whole(item)
+                    }
+
+                    item.name.startsWith("transferts/") -> transferTarget(engines, item.name)?.let { (base, to) -> file(item, i, base, to, follow) }
+                }
+            }
+            return small
+        }
+
+        private fun backup(item: Handover.Item, i: Int): Map<String, ByteArray> {
+            require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
+            val bo = java.io.ByteArrayOutputStream()
+            r.again {
+                bo.reset()
+                c.fetch(item, i, bo)
+            }
+            // an earlier version sends the big parts in it
+            val read = BackupArchive.unzip(bo.toByteArray().inputStream(), Backups.BIG_PARTS::contains) { spool(context, big.size) }
+            big += read.files
+            return read.parts
+        }
+
+        private fun file(item: Handover.Item, i: Int, base: File, to: File, follow: Follow) {
+            if (c.pieces) {
+                arrivals.waiting(item, to, base)
+                r.fetch(item, i)
+            } else {
+                val f = arrivals.waiting(item.name, to, base)
+                r.again { c.fetchToFile(item, i, f) }
+                follow.whole(item)
+            }
         }
     }
 
