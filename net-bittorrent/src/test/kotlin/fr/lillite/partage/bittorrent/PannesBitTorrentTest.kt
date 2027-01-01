@@ -437,6 +437,8 @@ class PannesBitTorrentTest {
         add(torrent(dl, "autre")) // another torrent, back at the same time
         val id = add(torrent(dl))
         assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        // the end already told of this first run is over before the final folder is written
+        waitFor(3_000) { engine!!.endSettled(id) }
         val final = File(root, "final")
         val copy = File(final, "pack/a.bin").also { it.parentFile!!.mkdirs() }
         copy.writeBytes(File(dl, "pack/a.bin").readBytes().copyOf(100_000).copyOf(300_000))
