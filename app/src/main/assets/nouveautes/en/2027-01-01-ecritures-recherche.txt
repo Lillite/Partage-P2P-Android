@@ -1,0 +1,5 @@
+## 2027-01-01
+# Every script in the search and the Flux
+- A Chinese, Japanese or Thai word is found inside a name, in the Flux filter as in the local index search, even with one or two characters.
+- Words in the scripts of India (Hindi, Tamil, Telugu…) are found across the whole local index, no longer only among the newest torrents.
+- A Russian or Ukrainian title is found whether it is typed in Latin or Cyrillic letters (“brat” finds “Брат”), when the typed word finds few results.

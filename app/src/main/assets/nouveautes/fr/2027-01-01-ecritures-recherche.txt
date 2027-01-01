@@ -1,0 +1,5 @@
+## 2027-01-01
+# Toutes les écritures dans la recherche et le Flux
+- Un mot chinois, japonais ou thaï est trouvé au milieu d'un nom, dans le filtre du Flux comme dans la recherche de l'index local, même avec un ou deux caractères.
+- Les mots des écritures de l'Inde (hindi, tamoul, télougou…) sont trouvés dans tout l'index local, et plus seulement parmi les torrents les plus récents.
+- Un titre russe ou ukrainien est trouvé qu'on le tape en lettres latines ou cyrilliques (« brat » trouve « Брат »), quand le mot tapé trouve peu de résultats.

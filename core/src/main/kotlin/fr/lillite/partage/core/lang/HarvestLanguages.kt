@@ -74,6 +74,28 @@ object Scripts {
         }
     }
 
+    /** Alphabets written without spaces between words: a word of the name is often a whole title. */
+    private val UNSPACED = setOf(
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
+        Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR,
+    )
+
+    /** RS-174: [text] holds a letter of an alphabet written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Burmese). */
+    fun unspaced(text: String): Boolean = text.codePoints().anyMatch { Character.UnicodeScript.of(it) in UNSPACED }
+
+    /**
+     * RS-175: the alphabets of India and Sri Lanka, whose words keep few letters once their vowel
+     * signs are taken off by the normalization (« हिंदी » is « हद »): searched by letter pairs too.
+     */
+    private val BRAHMIC = setOf(
+        Character.UnicodeScript.DEVANAGARI, Character.UnicodeScript.BENGALI, Character.UnicodeScript.GURMUKHI, Character.UnicodeScript.GUJARATI,
+        Character.UnicodeScript.ORIYA, Character.UnicodeScript.TAMIL, Character.UnicodeScript.TELUGU, Character.UnicodeScript.KANNADA,
+        Character.UnicodeScript.MALAYALAM, Character.UnicodeScript.SINHALA,
+    )
+
+    /** RS-175: [text] holds a letter searched by letter pairs: written without spaces, or of India and Sri Lanka. */
+    fun paired(text: String): Boolean = text.codePoints().anyMatch { Character.UnicodeScript.of(it).let { s -> s in UNSPACED || s in BRAHMIC } }
+
     /** RS-169: a letter of an alphabet written without spaces, whose words are often of 1 or 2 letters. */
     fun isIdeographic(c: Char): Boolean = Character.UnicodeScript.of(c.code).let {
         it == Character.UnicodeScript.HAN || it == Character.UnicodeScript.HIRAGANA || it == Character.UnicodeScript.KATAKANA || it == Character.UnicodeScript.HANGUL

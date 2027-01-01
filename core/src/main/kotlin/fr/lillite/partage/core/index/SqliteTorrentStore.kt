@@ -46,7 +46,8 @@ sealed class SqliteTorrentReads(protected val db: SQLiteConnection) : TorrentSto
  * the phone's own SQLite). One connection, used under one lock.
  *
  * Tables: `torrents` (one row per torrent), `fts` (words of the name and the paths, BM25),
- * `tri` (trigrams of the name: part of a word, RS-65) and `vocab` (the words known, for spelling).
+ * `tri` (trigrams of the name: part of a word, RS-65), `pairs` (letter pairs of the names written
+ * without spaces, RS-175) and `vocab` (the words known, for spelling).
  */
 // Implements the whole TorrentStore contract (one function per operation of the cahier RS).
 @Suppress("TooManyFunctions")
@@ -54,10 +55,15 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     /** Number of torrents, kept here (count(*) reads the whole table, and the size is asked every second). */
     private var count = 0
 
+    /** RS-175: the names of an index made before the pairs table, a few at a time while the index is used. */
+    private var sincePairs = 0
+    private var pairsLeft = true
+
     init {
         synchronized(lock) {
             schema(db)
             count = SqlRows.long(db, "SELECT count(*) FROM torrents").toInt()
+            pairsLeft = !SqlPairs.filled(db)
         }
     }
 
@@ -66,7 +72,19 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     override val diskBytes: Long get() = listOf("", "-wal", "-shm").sumOf { File(file.path + it).let { f -> if (f.isFile) f.length() else 0L } }
 
     override fun put(t: IndexedTorrent): Boolean = synchronized(lock) {
-        transaction { SqlRows.insert(db, t) }.also { if (it) count++ }
+        transaction { SqlRows.insert(db, t) }.also {
+            if (it) count++
+            if (++sincePairs >= PAIRS_EVERY) fillPairs()
+        }
+    }
+
+    private fun fillPairs() {
+        sincePairs = 0
+        if (!pairsLeft) return
+        // never in the way of an add: after a failure (disk full…), no more filling until the next opening
+        runCatching { transaction { SqlPairs.fillSome(db, PAIRS_BATCH) } }
+            .onSuccess { if (it < PAIRS_BATCH) pairsLeft = false }
+            .onFailure { pairsLeft = false }
     }
 
     override fun replace(t: IndexedTorrent): Boolean = synchronized(lock) {
@@ -105,7 +123,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     /** One torrent's rows (in the caller's transaction): its words and lists first, while its id is known. */
     private fun removeRow(id: Long) {
         listOf(
-            "DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM torrent_origins WHERE torrent = ?",
+            "DELETE FROM fts WHERE rowid = ?", "DELETE FROM tri WHERE rowid = ?", "DELETE FROM pairs WHERE rowid = ?", "DELETE FROM torrent_origins WHERE torrent = ?",
             "DELETE FROM torrents WHERE id = ?",
         ).forEach { sql ->
             db.prepare(sql).use { st ->
@@ -124,6 +142,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                 val n = transaction { chunk.count { SqlRows.insert(db, it) } }
                 count += n
                 added += n
+                fillPairs()
             }
         }
         return added
@@ -350,7 +369,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
                 }
             }
             // RS-97: the names of the user's lists stay on the phone too
-            listOf("vocab", "tri", "fts", "torrent_origins", "origins").forEach { out.execSQL("DROP TABLE IF EXISTS $it") }
+            listOf("vocab", "tri", "pairs", "pairs_fill", "fts", "torrent_origins", "origins").forEach { out.execSQL("DROP TABLE IF EXISTS $it") }
             // RS-97, RS-99: nothing of the lists leaves the phone, not even which torrents they brought
             runCatching { out.execSQL("UPDATE torrents SET listed = 0 WHERE listed != 0") }
             out.execSQL("COMMIT")
@@ -391,6 +410,7 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             }
             db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM gone)")
+            db.execSQL("DELETE FROM pairs WHERE rowid IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM torrent_origins WHERE torrent IN (SELECT id FROM gone)")
             db.execSQL("DELETE FROM torrents WHERE id IN (SELECT id FROM gone)")
             SqlRows.long(db, "SELECT changes()").toInt()
@@ -403,6 +423,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             transaction {
                 db.execSQL("DELETE FROM fts")
                 db.execSQL("DELETE FROM tri")
+                db.execSQL("DELETE FROM pairs")
+                db.execSQL("UPDATE pairs_fill SET next = 0")
                 db.execSQL("DELETE FROM torrent_origins")
                 db.execSQL("DELETE FROM origins")
                 db.execSQL("DELETE FROM torrents")
@@ -429,6 +451,10 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
     companion object {
         /** Rows written per transaction by an import (RS-99: an import cut short resumes after the last one written). */
         const val IMPORT_CHUNK = 2_000
+
+        /** RS-175: one filling of the pairs every so many adds, of so many older rows. */
+        private const val PAIRS_EVERY = 32
+        private const val PAIRS_BATCH = 5_000
         private const val DAY_MS = 86_400_000L
         private const val TRIM_BATCH = 50_000
         private const val REMOVE_BATCH = 50_000
@@ -514,6 +540,8 @@ class SqliteTorrentStore private constructor(private val file: File, db: SQLiteC
             db.execSQL("CREATE INDEX IF NOT EXISTS torrents_empty_free ON torrents(seen) WHERE $EMPTY_ROWS AND listed = 0")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(name, paths, content='', contentless_delete=1, prefix='2 3')")
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS tri USING fts5(name, content='', contentless_delete=1, tokenize='trigram')")
+            // RS-175: after the torrents (an index made before fills it little by little)
+            SqlPairs.schema(db)
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(fts, 'row')")
         }
     }
