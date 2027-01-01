@@ -36,10 +36,14 @@ jobs:
     name: Versions à essayer
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Jusqu'à 20 min d'attente si la limite d'appels de GitHub est atteinte (gh-patient.sh).
+    timeout-minutes: 30
     outputs:
       choix: ${{ steps.choix.outputs.choix }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: La nouvelle version et ses versions de départ
         id: choix
         env:
@@ -53,7 +57,7 @@ jobs:
           PUBLIEE: ${{ contains(fromJSON('["push", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository }}
         run: |
           if [ "$EVENEMENT" = workflow_run ] && [ "$PUBLIEE" != true ]; then echo "Cette compilation ne publie rien."; exit 0; fi
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          .github/scripts/gh-patient.sh gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
           python3 -I - "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/choix.txt" <<'PY'
           import json, os, re, sys
           rs = [r for r in json.load(open(sys.argv[1])) if not r["draft"]]
@@ -119,7 +123,7 @@ jobs:
           for ((i = 0; i < ${#c[@]}; i += 2)); do
             ou=$apks/anciennes/${c[i + 1]}
             [ "$i" -eq 0 ] && ou=$apks/nouvelle.apk
-            gh release download "${c[i]}" --repo "$GITHUB_REPOSITORY" --pattern "${c[i + 1]}" --output "$ou"
+            .github/scripts/gh-patient.sh gh release download "${c[i]}" --repo "$GITHUB_REPOSITORY" --pattern "${c[i + 1]}" --output "$ou"
             echo "${c[i]} : $(sha256sum "$ou")"
           done
           echo "apks=$apks" >> "$GITHUB_OUTPUT"
@@ -162,7 +166,7 @@ jobs:
 
   signaler:
     name: Ticket si la mise à jour échoue
-    needs: par-dessus
+    needs: [versions, par-dessus]
     if: (failure() && github.event_name == 'workflow_run') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -175,5 +179,13 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ needs.versions.result }}
         run: |
+          # Si le choix des versions a échoué, aucun émulateur n'a tourné : l'appli n'est pas en cause,
+          # c'est le robot (ou GitHub) qu'il faut regarder. Un ticket à part, pour ne pas faire croire
+          # qu'une version publiée est défectueuse (#487).
+          if [ "$VERSIONS" = failure ]; then
+            .github/scripts/signaler.sh "Mise à jour par-dessus : le robot n'a pas pu choisir les versions" "Le choix des versions à essayer a échoué : aucune mise à jour n'a été essayée, l'appli n'est pas en cause. Lire le journal du job « Versions à essayer » (limite d'appels de GitHub au-delà de 20 min, liste des releases illisible…)."
+            exit 0
+          fi
           .github/scripts/signaler.sh "Mise à jour par-dessus : échec sur une version publiée" "La dernière version publiée ne se pose pas correctement par-dessus une ancienne (données perdues, plantage, ou émulateur en panne : le journal le dit). À régler avant toute version finale."
