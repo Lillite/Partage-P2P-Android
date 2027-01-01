@@ -74,8 +74,8 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
     private val nameOnly = HashSet<String>()
     private val order = ArrayDeque<FeedItem>()
 
-    /** RS-147: the eD2k servers that gave each file (by key), with when each one first did; [LIVE_FEED_MAX_VIA] a file. */
-    private val via = HashMap<String, LinkedHashMap<String, Long>>()
+    /** RS-147: the eD2k servers that gave each file the feed holds. */
+    val via = ServerVia()
     private val _items = MutableStateFlow<List<FeedItem>>(emptyList())
     val items: StateFlow<List<FeedItem>> = _items.asStateFlow()
 
@@ -121,7 +121,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
             if (refused(hit)) continue
             val key = hit.id?.key ?: hit.link
             // RS-147: a file seen again by another server says so (the Flux adds that server to it)
-            if (noteVia(key, hit.via, at) && key in keys) changed = true
+            if (via.note(key, hit.via, at) && key in keys) changed = true
             if (!keys.add(key)) {
                 // RS-79: a file shown by its name alone is completed in place when its file list comes.
                 if (upgrade(key, hit)) changed = true
@@ -142,25 +142,8 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
 
     /** Drops the oldest items past [max], with their keys. */
     private fun trim() {
-        while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k); via.remove(k) }
+        while (order.size > max) order.removeLast().let { val k = it.hit.id?.key ?: it.hit.link; keys.remove(k); nameOnly.remove(k); via.forget(k) }
     }
-
-    /** RS-147: [servers] gave the file of [key] at [at]; true when one of them is new for it. */
-    private fun noteVia(key: String, servers: List<String>, at: Long): Boolean {
-        if (servers.isEmpty()) return false
-        val known = via.getOrPut(key) { LinkedHashMap() }
-        var added = false
-        for (s in servers) if (known.size < LIVE_FEED_MAX_VIA && known.putIfAbsent(s, at) == null) added = true
-        return added
-    }
-
-    /** RS-148: files per server, for the files the feed still holds. */
-    fun viaCounts(): Map<String, Int> = synchronized(this) {
-        HashMap<String, Int>().also { by -> via.values.forEach { m -> m.keys.forEach { s -> by.merge(s, 1, Int::plus) } } }
-    }
-
-    /** RS-147: the servers that gave [item]'s file, with when each one first did (empty when none is known). */
-    fun viaOf(item: FeedItem): Map<String, Long> = synchronized(this) { via[item.hit.id?.key ?: item.hit.link]?.let { LinkedHashMap(it) }.orEmpty() }
 
     /** RS-79: replaces a « name only » item of [key] by [hit] when [hit] is complete; keeps its place and origin. */
     private fun upgrade(key: String, hit: SearchHit): Boolean {
@@ -182,7 +165,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
         true
     }
 
-    fun clear() = synchronized(this) { keys.clear(); nameOnly.clear(); order.clear(); _items.value = emptyList() }
+    fun clear() = synchronized(this) { keys.clear(); nameOnly.clear(); order.clear(); via.clear(); _items.value = emptyList() }
 
     /**
      * DG-31: one pace per source, shared by every reader of this feed (the live screen and the
@@ -311,3 +294,29 @@ fun SearchHit.asMerged(): MergedHit = MergedHit(
     key = id?.key ?: link, title = title, size = size, links = listOf(this), networks = setOf(network),
     origins = setOf(origin), sources = sources, completeSources = completeSources, score = 0.0, meta = meta,
 )
+
+/** RS-147: the eD2k servers (« host:port ») that gave each file (by its key), with when each one first did; [LIVE_FEED_MAX_VIA] a file. */
+class ServerVia {
+    private val by = HashMap<String, LinkedHashMap<String, Long>>()
+
+    /** [servers] gave the file of [key] at [at]; true when one of them is new for it. */
+    @Synchronized fun note(key: String, servers: List<String>, at: Long): Boolean {
+        if (servers.isEmpty()) return false
+        val known = by.getOrPut(key) { LinkedHashMap() }
+        var added = false
+        for (s in servers) if (known.size < LIVE_FEED_MAX_VIA && known.putIfAbsent(s, at) == null) added = true
+        return added
+    }
+
+    @Synchronized fun forget(key: String) {
+        by.remove(key)
+    }
+
+    @Synchronized fun clear() = by.clear()
+
+    /** RS-148: files per server. */
+    @Synchronized fun counts(): Map<String, Int> = HashMap<String, Int>().also { n -> by.values.forEach { m -> m.keys.forEach { s -> n.merge(s, 1, Int::plus) } } }
+
+    /** The servers that gave [item]'s file, with when each one first did (empty when none is known). */
+    @Synchronized fun of(item: FeedItem): Map<String, Long> = by[item.hit.id?.key ?: item.hit.link]?.let { LinkedHashMap(it) }.orEmpty()
+}

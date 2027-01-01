@@ -36,7 +36,7 @@ class LiveFeedConnector(
         }
         if (FeedOrigin.ED2K.name !in on) return origins
         // RS-148: each server that gave files, a part of the eD2k origin (for the filters)
-        val byServer = live.viaCounts()
+        val byServer = live.via.counts()
         val parent = sourceId(FeedOrigin.ED2K)
         return origins + byServer.entries.sortedByDescending { it.value }.map { (s, n) ->
             FeedSourceInfo(id = serverSourceId(s), name = serverLabel(s, serverName(s)), network = FeedNetwork.ED2K, itemCount = n, parent = parent)
@@ -49,7 +49,7 @@ class LiveFeedConnector(
         val from = since()
         val shut = notCountable()
         return live.items.value.filter { it.origin.name in on && it.at >= (from[it.origin.name] ?: 0) }.map { i ->
-            toItem(i, shut, if (i.origin == FeedOrigin.ED2K) live.viaOf(i) else emptyMap(), serverName)
+            toItem(i, shut, if (i.origin == FeedOrigin.ED2K) live.via.of(i) else emptyMap(), serverName)
         }
     }
 

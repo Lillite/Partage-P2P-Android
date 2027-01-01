@@ -140,6 +140,26 @@ class Ed2kHarvestRoundTest {
         assertEquals(1, serverSeen.size)
     }
 
+    @Test fun rs147AFileFromSeveralServersNamesThemAllAndEachFileItsServer() {
+        config = HarvestConfig(kad = false, serverRound = false, chosenServers = setOf("s1", "s2", "s3"))
+        connected = null
+        harvest(HarvestWords({ listOf("concert") }, 2026)) { asked ->
+            mapOf("s1" to listOf(hit(7), hit(8)), "s2" to listOf(hit(7)), "s3" to emptyList())
+        }.stepFor(Ed2kHarvest.TICK_MS)
+        val by = serverSeen.associate { it.link to it.via.toSet() }
+        assertEquals(setOf("s1", "s2"), by.getValue(hit(7).link))
+        assertEquals(setOf("s1"), by.getValue(hit(8).link))
+    }
+
+    @Test fun rs147AFileFromTheConnectedServerNamesIt() {
+        config = HarvestConfig(kad = false, chosenServers = setOf("srv1"))
+        harvest().stepFor(4 * 60_000L)
+        assertTrue(tcpWords.isNotEmpty())
+        val tcp = serverSeen.filter { it.link.contains("|%032x|".format(5_001)) }
+        assertTrue(tcp.isNotEmpty())
+        assertTrue(tcp.all { it.via == listOf("srv1") })
+    }
+
     @Test fun rs140EachServerGetsItsOwnWordAndOneSearchEvery3MinutesAtMost() {
         val h = harvest()
         h.stepFor(9 * 60_000L)
