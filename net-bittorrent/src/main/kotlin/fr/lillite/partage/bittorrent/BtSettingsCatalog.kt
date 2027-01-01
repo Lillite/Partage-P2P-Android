@@ -398,6 +398,11 @@ object BtSettingsCatalog {
         )
         num("webtorrentTimeoutSeconds", S.DISCOVERY, "WebTorrent : délai de connexion", "", "s", 5, 3600, { it.webtorrentTimeoutSeconds }, { b, v -> b.copy(webtorrentTimeoutSeconds = v) })
         text("webtorrentStunServer", S.DISCOVERY, "WebTorrent : serveur STUN", "hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC.", { it.webtorrentStunServer }, { b, v -> b.copy(webtorrentStunServer = v.trim()) })
+        text("webtorrentStunFallbacks", S.DISCOVERY, "WebTorrent : serveurs STUN de repli",
+            "hôte:port séparés par des virgules. Tant que le serveur STUN ci-dessus ne répond pas (contrôle toutes les 30 min et à chaque changement de réseau), " +
+                "l'appli prend le premier de ces serveurs qui répond, puis revient au vôtre dès qu'il répond. Vide : jamais de repli.",
+            get = { it.webtorrentStunFallbacks.joinToString(",") }, set = { b, v -> b.copy(webtorrentStunFallbacks = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }) },
+        )
         bool("pex", S.DISCOVERY, "PEX", "Les pairs s'échangent leurs listes de pairs.", { it.pex }, { b, v -> b.copy(pex = v) })
         bool("lsd", S.DISCOVERY, "LSD (découverte locale)", "Trouve les pairs du même réseau local, sans passer par Internet.", { it.lsd }, { b, v -> b.copy(lsd = v) })
         num(

@@ -31,6 +31,7 @@ import urllib.request
 RACINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TRACKERS = os.path.join(RACINE, "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/Trackers.kt")
 SETTINGS = os.path.join(RACINE, "net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt")
+STUN_REPLI = os.path.join(RACINE, "core/src/main/kotlin/fr/lillite/partage/core/net/StunFallback.kt")
 BEPS_CONNUS = os.path.join(RACINE, ".github/veille/beps-connus.txt")
 WS_LISTE = "https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ws.txt"
 BEP_INDEX = "https://www.bittorrent.org/beps/bep_0000.html"
@@ -297,6 +298,45 @@ def wss_check(url, timeout=8.0):
         return "injoignable : " + type(e).__name__
 
 
+# ---------------------------------------------------------------- STUN (BD-7)
+
+def stun_list(settings_text, fallback_text):
+    """Le serveur STUN par défaut de l'appli puis ses serveurs de repli, comme écrits dans le code."""
+    out = []
+    m = re.search(r'val webtorrentStunServer: String = "([^"]+)"', settings_text)
+    if m:
+        out.append(m.group(1))
+    m = re.search(r"val DEFAULT = listOf\((.*?)\)", fallback_text, re.S)
+    if m:
+        out += re.findall(r'"([^"]+)"', m.group(1))
+    return out
+
+
+def stun_answer(data, tid):
+    """Une réponse de liaison STUN réussie (RFC 5389) à notre transaction."""
+    return len(data) >= 20 and data[:2] == b"\x01\x01" and data[4:8] == b"\x21\x12\xa4\x42" and data[8:20] == tid
+
+
+def stun_check(server, timeout=3.0):
+    host, _, port = server.rpartition(":")
+    if not host or not port.isdigit():
+        return "adresse illisible"
+    try:
+        addr = socket.getaddrinfo(host, int(port), socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    except OSError as e:
+        return "introuvable : " + type(e).__name__
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(timeout)
+        for _ in range(2):
+            tid = os.urandom(12)
+            with contextlib.suppress(OSError):
+                s.sendto(b"\x00\x01\x00\x00\x21\x12\xa4\x42" + tid, addr)
+                data, frm = s.recvfrom(548)
+                if frm == addr and stun_answer(data, tid):
+                    return "répond"
+    return "muet"
+
+
 # ---------------------------------------------------------------- Tribler, BEP
 
 def fetch(url, timeout=20):
@@ -367,6 +407,9 @@ def main():
         out.append("")
         out.append("Liste communautaire : %d trackers, dont %d absents de l'appli%s" % (
             len(community), len(missing), (" : " + ", ".join(md(u) for u in missing)) if missing else ""))
+    out += ["", "### Serveurs STUN de l'appli (WebRTC, BD-7)", "", "| Serveur | Rôle | État |", "|---|---|---|"]
+    for i, server in enumerate(stun_list(read(SETTINGS), read(STUN_REPLI))):
+        out.append("| %s | %s | %s |" % (md(server), "par défaut" if i == 0 else "repli", md(stun_check(server))))
     out += ["", "### Tribler", ""]
     t = safely("Tribler", lambda: tribler(fetch(TRIBLER)), out)
     if t:
@@ -411,6 +454,12 @@ def selftest():
     assert upgraded(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
     assert not upgraded(b"HTTP/1.1 404 Not Found\r\n\r\n")
     assert b"Sec-WebSocket-Version: 13" in upgrade_request("h", "/announce", "k")
+    # STUN : les serveurs lus dans le code, une réponse valide
+    assert len(stun_list(read(SETTINGS), read(STUN_REPLI))) >= 2
+    tid = b"t" * 12
+    assert stun_answer(b"\x01\x01\x00\x00\x21\x12\xa4\x42" + tid, tid)
+    assert not stun_answer(b"\x01\x11\x00\x00\x21\x12\xa4\x42" + tid, tid)
+    assert not stun_answer(b"\x01\x01\x00\x00\x21\x12\xa4\x42" + b"u" * 12, tid)
     # BEP, Tribler, la liste de l'appli et les BEP connus
     assert beps('<a href="bep_0003.html">3</a><a href="bep_0052.html">52</a><a href="bep_0000.html">') == [3, 52]
     assert tribler('{"tag_name": "v8.1.0", "published_at": "2026-11-02T10:00:00Z"}') == ("v8.1.0", "2026-11-02")

@@ -1,0 +1,5 @@
+## 2027-01-01
+# WebTorrent : des serveurs STUN de repli
+- Si le serveur STUN ne répond plus, l'appli passe toute seule sur un serveur de repli : les connexions avec les navigateurs continuent de marcher derrière une box
+- Votre serveur reprend sa place dès qu'il répond de nouveau
+- Liste des serveurs de repli réglable dans les réglages BitTorrent, Découverte de pairs

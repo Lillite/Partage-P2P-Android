@@ -841,6 +841,9 @@ class TorrentEngine(
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         val webTorrentChanged = webTorrentInputs(newSettings) != webTorrentInputs(settings)
+        // BD-7: another STUN server or list: the user's is used again until the next check
+        if (newSettings.webtorrentStunServer != settings.webtorrentStunServer || newSettings.webtorrentStunFallbacks != settings.webtorrentStunFallbacks ||
+            !stunCheckAllowed(newSettings)) stunChoice.forget()
         val a0 = settings.automation
         settings = newSettings
         applyAutomationChange(a0, newSettings.automation)
@@ -924,7 +927,40 @@ class TorrentEngine(
         if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
+        // BD-7: a fallback STUN server while the user's does not answer
+        stunChoice.chosen?.let { p.setString(settings_pack.string_types.webtorrent_stun_server.swigValue(), it) }
         return p
+    }
+
+    /** BD-7: the STUN server WebRTC uses beside the user's, when theirs is silent. */
+    internal val stunChoice = fr.lillite.partage.core.net.StunChoice()
+
+    /**
+     * BD-7: only with WebRTC offers on and a direct connection: behind a proxy or I2P a STUN request
+     * beside them would show the phone's address (same rule as DhtRoutersCheck.allowed).
+     */
+    private fun stunCheckAllowed(s: BtSettings): Boolean =
+        webTorrentOffers(s) > 0 && s.proxyType == ProxyType.NONE && !webTorrentProxied(s) && s.webtorrentStunFallbacks.isNotEmpty()
+
+    /** BD-7: the user's STUN server checked now and then; the first fallback that answers while it is silent. */
+    private fun stunDue() {
+        val s = settings
+        // never while the network is cut on purpose (VPN lost, data not allowed) nor in silent mode
+        if (!session.isRunning || silent || !stunCheckAllowed(s) || !stunChoice.due() || fr.lillite.partage.core.net.NetGuard.why() != null) return
+        val picked = fr.lillite.partage.core.net.StunFallback.pick(s.webtorrentStunServer, s.webtorrentStunFallbacks) {
+            fr.lillite.partage.core.net.StunFallback.answers(it)
+        }
+        synchronized(sessionLock) {
+            // the settings changed during the check: its result is for the old ones
+            if (settings !== s || !session.isRunning) return
+            if (!stunChoice.settle(s.webtorrentStunServer, picked)) {
+                if (picked == null) Journal.w(TAG, "STUN : aucun serveur ne répond (${s.webtorrentStunServer} et ${s.webtorrentStunFallbacks.size} de repli) ; rien de changé")
+                return
+            }
+            session.applySettings(effectivePack())
+            val now = stunChoice.chosen
+            Journal.i(TAG, if (now != null) "STUN : ${s.webtorrentStunServer} ne répond pas, repli sur $now" else "STUN : ${s.webtorrentStunServer} répond de nouveau")
+        }
     }
 
     private fun settingsPackNow(): org.libtorrent4j.SettingsPack {
@@ -989,6 +1025,7 @@ class TorrentEngine(
         val hadOutside = outside?.networkChanged() == true
         val hadLimit = autoUploadApplied != 0 || hadOutside
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
+        stunChoice.reset() // BD-7: the new network may reach the user's STUN server again, or not
         forgetBox()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
@@ -6424,6 +6461,7 @@ class TorrentEngine(
         var folderJob: kotlinx.coroutines.Job? = null
         var crossJob: kotlinx.coroutines.Job? = null
         var rootsJob: kotlinx.coroutines.Job? = null
+        var stunJob: kotlinx.coroutines.Job? = null
         while (true) {
             if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) {
                 runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
@@ -6437,6 +6475,7 @@ class TorrentEngine(
             if (session.isRunning) runCatching { reviewsDue() }
             if (session.isRunning) rootsJob = aside(rootsJob) { runCatching { rootsDue() } }
             if (session.isRunning && settings.torrentDirectory) runCatching { directoryDue() }
+            if (session.isRunning) stunJob = aside(stunJob) { stunDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }

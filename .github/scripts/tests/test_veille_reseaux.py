@@ -31,6 +31,7 @@ class VeilleReseaux(unittest.TestCase):
         sortie = []
         with mock.patch.object(V, "dht_survey", side_effect=OSError("pas de réseau")), \
                 mock.patch.object(V, "fetch", side_effect=OSError("pas de réseau")), \
+                mock.patch.object(V, "stun_check", return_value="répond"), \
                 mock.patch.object(V, "wss_check", return_value="injoignable : OSError"), \
                 mock.patch("builtins.print", side_effect=lambda t: sortie.append(t)):
             V.main()
@@ -38,6 +39,8 @@ class VeilleReseaux(unittest.TestCase):
         self.assertIn("DHT : non lu (OSError)", rapport)
         self.assertIn("injoignable : OSError", rapport)
         self.assertIn("index des BEP : non lu", rapport)
+        self.assertIn("| `stun.l.google.com:19302` | par défaut | `répond` |", rapport)
+        self.assertIn("| `stun.cloudflare.com:3478` | repli | `répond` |", rapport)
 
     def test_rs39_une_reponse_hostile_ne_bloque_rien(self):
         # chaque paquet mal formé est écarté vite (jamais de boucle, d'exception ni de nœud privé)
@@ -53,6 +56,7 @@ class VeilleReseaux(unittest.TestCase):
         with mock.patch.object(V, "dht_survey", return_value={"requetes": 10, "noeuds": 50, "taille": 2.5e7, "part6": 0.12, "bep32": 7}), \
                 mock.patch.object(V, "fetch", side_effect=lambda url, timeout=20: page if "bep" in url else (
                     '{"tag_name": "v8.1.0", "published_at": "2026-11-02T10:00:00Z"}' if "tribler" in url else "wss://nouveau.example/announce\n")), \
+                mock.patch.object(V, "stun_check", return_value="répond"), \
                 mock.patch.object(V, "wss_check", return_value="répond"), \
                 mock.patch("builtins.print", side_effect=lambda t: sortie.append(t)):
             V.main()

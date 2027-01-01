@@ -1,6 +1,6 @@
 # Veille des réseaux (cahier RS-39) : chaque lundi, en lecture seule et au rythme d'un client,
 # taille estimée de la DHT et part des nœuds IPv6, trackers WebTorrent de l'appli, dernière
-# version de Tribler, BEP nouveaux. Le rapport va dans un seul ticket « ci », gardé ouvert, qui
+# version de Tribler, BEP nouveaux, serveurs STUN de l'appli (BD-7). Le rapport va dans un seul ticket « ci », gardé ouvert, qui
 # reçoit le rapport de chaque semaine. Sur une PR qui touche ce robot ou son script, seul
 # l'auto-test hors réseau tourne.
 name: Veille des réseaux
@@ -18,6 +18,7 @@ on:
       - '.github/veille/beps-connus.txt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/Trackers.kt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
+      - 'core/src/main/kotlin/fr/lillite/partage/core/net/StunFallback.kt'
 permissions:
   contents: read
 concurrency:

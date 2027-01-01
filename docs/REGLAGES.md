@@ -502,6 +502,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | **Découverte de pairs** | | | | |
 | `webtorrentTimeoutSeconds` | `Int` | `120` | WebTorrent : délai de connexion | — |
 | `webtorrentStunServer` | `String` | `"stun.l.google.com:19302"` | WebTorrent : serveur STUN | hôte:port. Sert à traverser les box (NAT) pour les connexions WebRTC. |
+| `webtorrentStunFallbacks` | `List<String>` | `fr.lillite.partage.core.net.StunFallback.DEFAULT` | WebTorrent : serveurs STUN de repli | hôte:port séparés par des virgules. Tant que le serveur STUN ci-dessus ne répond pas (contrôle toutes les 30 min et à chaque changement de réseau), l'appli prend le premier de ces serveurs qui répond, puis revient au vôtre dès qu'il répond. Vide : jamais de repli. |
 | `maxWebSeedConnections` | `Int` | `3` | Web seeds par torrent | Serveurs HTTP utilisés en même temps pour un torrent. |
 | **Fin CX-42** | | | | |
 | `autoScrapeIntervalSeconds` | `Int` | `1800` | — | RS-47: libtorrent settings left unused before, now adjustable; their defaults stay libtorrent's (no bench showed a gain in changing them). Seconds between two scrapes of a queued torrent (the queue uses its swarm to choose), and the shortest a tracker is scraped again. |
