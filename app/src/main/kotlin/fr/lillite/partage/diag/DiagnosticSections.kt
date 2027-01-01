@@ -85,8 +85,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
         /** JD-40: said in the file, so that an empty journal is never taken for a failure. */
         const val NO_LINE = "(aucune ligne de journal dans cette période)"
 
-        /** JR-15: I2P never started on this phone (or its journal was cleared). */
-        const val NO_I2P_LOG = "(pas de journal du routeur I2P : I2P n'a pas tourné)"
+        /** JR-15: the built-in router never ran here (an outside router, or I2P never used). */
+        const val NO_I2P_LOG = "(pas de journal du routeur I2P intégré)"
     }
 
     private fun writeCrashes(w: (String) -> Unit, crash: java.io.File?, period: DiagnosticPeriod) {
@@ -223,7 +223,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
             return
         }
         w("Fichier : ${f.length()} octets, écrit le ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(f.lastModified()))}")
-        fr.lillite.partage.core.I2pdLog.tail(f, cleaner).forEach(w)
+        // already cleaned line by line: marked, so the file's filter does not clean them twice
+        fr.lillite.partage.core.I2pdLog.tail(f, cleaner).forEach { line -> w(if (cleaner != null) JournalExport.CLEANED + line else line) }
     }
 
     private fun writeAndroidLog(w: (String) -> Unit) {
