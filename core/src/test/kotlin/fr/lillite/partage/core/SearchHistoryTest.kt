@@ -51,10 +51,13 @@ class SearchHistoryTest {
         val f = file()
         val h = SearchHistory(f, max = 2)
         val told = mutableListOf<List<String>>()
-        // what the file and the list hold at the moment it is told: still the searches leaving
+        val stillThere = mutableListOf<Boolean>()
+        // what the file and the list hold at the moment it is told: still the searches leaving (checked below:
+        // a failure in here would be caught by the history)
         h.onForget = { gone ->
             told += gone.map { it.text }
-            assertTrue(SearchHistory(f).items.value.map { it.text }.containsAll(gone.map { it.text }))
+            val texts = gone.map { it.text }
+            stillThere += SearchHistory(f).items.value.map { it.text }.containsAll(texts) && h.items.value.map { it.text }.containsAll(texts)
         }
         h.add(PastSearch("Dune", SearchKind.WORKS, at = 1))
         h.add(PastSearch("Astérix", SearchKind.WORKS, at = 2))
@@ -66,6 +69,7 @@ class SearchHistoryTest {
         h.remove(PastSearch("Tintin", SearchKind.WORKS))
         h.clear()
         assertEquals(listOf(listOf("Astérix"), listOf("Tintin"), listOf("Dune")), told)
+        assertEquals(listOf(true, true, true), stillThere)
         // a failure of the listener never keeps the user's choice from being done
         h.add(PastSearch("Lucky Luke", SearchKind.WORKS, at = 5))
         h.onForget = { error("base") }

@@ -151,7 +151,8 @@ class Ed2kIndexSharedTest {
         idx.harvested(hit("Sans rapport.mkv", md4(2)), Ed2kStore.Origin.SERVER)
         val before = idx.stats()!!
         assertEquals(1, shared.forgetWorks(listOf("Astérix")))
-        val after = idx.stats()!!
+        // read again past the figures' own cache
+        val after = idx.stats(now = System.currentTimeMillis() + 3_600_000L)!!
         assertEquals(before.byOrigin, after.byOrigin)
         assertEquals(before.files, after.files)
     }
@@ -159,15 +160,18 @@ class Ed2kIndexSharedTest {
     @Test fun rs143AShortWordsAndSignsAreMarkedToo() {
         val idx = index()
         val shared = Ed2kIndexShared(idx)
-        // « Ça » (2 letters once accent-free, 3 bytes for the harvest), a word with a LIKE sign, a file two words name
+        // « Ça » (2 letters once accent-free, 3 bytes for the harvest), a file two words name; whole words only
         idx.harvested(hit("Ca va.mkv", md4(1)), Ed2kStore.Origin.SERVER)
+        idx.harvested(hit("Vacances.mkv", md4(6)), Ed2kStore.Origin.SERVER)
         idx.harvested(hit("Remise.pdf", md4(3)), Ed2kStore.Origin.SERVER)
         idx.harvested(hit("Dune Arrakis.mkv", md4(4)), Ed2kStore.Origin.SERVER)
         idx.harvested(hit("Autre chose.mkv", md4(5)), Ed2kStore.Origin.SERVER)
         assertEquals(1, shared.forgetWorks(listOf("Ça")))
         // one file, two words: counted once
         assertEquals(1, shared.forgetWorks(listOf("Dune Arrakis")))
-        assertEquals(setOf(md4(3), md4(5)), pullAll(shared).map { it.md4 }.toSet())
+        // a year or a fixed word of a work marks nothing (they say nothing of it)
+        assertEquals(0, shared.forgetWorks(listOf("2021 mkv")))
+        assertEquals(setOf(md4(3), md4(5), md4(6)), pullAll(Ed2kIndexShared(idx)).map { it.md4 }.toSet())
     }
 
     @Test fun rs143AForgottenWordsLeaveTheHarvestAndFilesFoundLaterAreMarkedAgain() = runBlocking {
@@ -182,10 +186,14 @@ class Ed2kIndexSharedTest {
         words.told("astérix", 3)
         words.forget(told)
         assertNull(words.yieldOf("astérix"))
+        // never asked again, though the names still hold it
+        repeat(400) { assertFalse(words.next() in setOf("astérix", "asterix")) }
         // a search asked before brings a file now: marked on the second pass
         idx.harvested(hit("Asterix le Gaulois.avi", md4(7)), Ed2kStore.Origin.KAD)
-        delay(500)
+        // left out at once (the words are kept in memory), then marked: gone for a new start as well
         assertEquals(emptyList<String>(), pullAll(shared).map { it.md4 })
+        delay(500)
+        assertEquals(emptyList<String>(), pullAll(Ed2kIndexShared(idx)).map { it.md4 })
     }
 
     @Test fun rs143AnIndexInMemoryDropsTheBaseLeftOnDisk() {

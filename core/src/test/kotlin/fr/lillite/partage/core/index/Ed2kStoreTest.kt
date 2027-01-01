@@ -28,16 +28,18 @@ class Ed2kStoreTest {
         assertEquals(1, Ed2kStore.open(f) { 1000 }!!.count)
     }
 
-    @Test fun rs143MarkedFilesGoFirstWhenTheIndexIsFull() {
+    @Test fun rs143MarksWholeWordsAndTakesNoSignAsAPattern() {
         val f = Files.createTempDirectory("rs143p").resolve("i.db").toFile()
-        var cap = 100
-        val s = Ed2kStore.open(f) { cap }!!
-        s.put((1..20).map { Ed2kStoredFile(md4(it), "Fichier $it marque.avi".takeIf { _ -> it == 20 } ?: "Fichier $it.avi", 10, 50, 0, seen = 100L + it, origins = Ed2kStore.Origin.KAD) })
-        assertEquals(1, s.markPrivate(listOf("marque")))
-        cap = 19
-        // the next write prunes: the marked file (with the most sources) goes before the others
-        s.put(listOf(Ed2kStoredFile(md4(21), "Nouveau.avi", 10, 50, 0, seen = 200, origins = Ed2kStore.Origin.KAD)))
-        assertTrue(s.search(listOf("marque"), 10).isEmpty())
+        val s = Ed2kStore.open(f) { 1000 }!!
+        s.put(listOf("Axb.avi", "Dune.mkv", "Dunes sauvages.mkv", "Ca va.mkv", "Vacances.mkv").mapIndexed { i, n ->
+            Ed2kStoredFile(md4(i + 1), n, 10, 5, 0, seen = 100, origins = Ed2kStore.Origin.KAD)
+        })
+        assertEquals(0, s.markPrivate(listOf("a_b", "a%b")))
+        assertEquals(1, s.markPrivate(listOf("dune")))
+        assertEquals(1, s.markPrivate(listOf("ca")))
+        // marked once only
+        assertEquals(0, s.markPrivate(listOf("dune", "ca")))
+        assertEquals(setOf(md4(1), md4(3), md4(5)), s.publicPage(0, 10).map { it.second.md4 }.toSet())
         s.close()
     }
 

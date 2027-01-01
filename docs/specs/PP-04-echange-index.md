@@ -77,8 +77,10 @@ Un membre qui le choisit (coupé par défaut) laisse les autres membres **recevo
 publique de son index eMule : les fichiers vus par la moisson des serveurs et de Kad, jamais ceux
 qu'une recherche de l'utilisateur a apportés ni ceux dont le nom contient un mot de ses recherches
 ou des œuvres cherchées, jamais une adresse de source. Quand une œuvre quitte l'historique (retirée,
-historique vidé ou coupé), ses fichiers reçoivent une marque « non partageable » qui les garde au
-téléphone ; le mot lui-même n'est pas gardé. Sa fiche le dit par `PPde`
+historique vidé, ou poussée par de plus récentes), ses fichiers, mot entier, reçoivent une marque
+« non partageable » qui les garde au téléphone, avant que l'historique change ; le mot lui-même
+n'est pas écrit (gardé en mémoire jusqu'à l'arrêt de l'appli, pour les fichiers qui arrivent
+ensuite). Un historique coupé garde ses œuvres, toujours écartées. Sa fiche le dit par `PPde`
 ([PP-02](PP-02-annuaire-kad.md)). Rien n'est demandé sans que l'utilisateur appuie sur
 « Recevoir son index eMule ».
 

@@ -46,7 +46,7 @@ class Ed2kIndexShared(
         // read again after any answer of the user (a new word), and every few minutes (the works searched)
         val answers = index.userAnswers
         val words = personal?.takeIf { t - it.first < PERSONAL_MS && it.second == answers }?.third
-            ?: personalWords(index, alsoPersonal()).also { personal = Triple(t, answers, it) }
+            ?: (personalWords(index, alsoPersonal()) + forgotten).also { personal = Triple(t, answers, it) }
         return Ed2kIndexShare.serve(request, { after, n -> st.publicPage(after, n) }, words)
     }
 
@@ -59,25 +59,47 @@ class Ed2kIndexShared(
     }
 
     /**
+     * RS-143: the words of the works forgotten since the app started, in memory only (never written):
+     * files that come in named with them after the mark (a search still running) stay home all the
+     * same, and are marked at the next pass.
+     */
+    private val forgotten = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** What [forgotten] holds, for the export (left out as the works still in the history). */
+    val forgottenWords: Set<String> get() = forgotten.toSet()
+
+    /**
      * The works searched [names] are about to be forgotten (taken out of the history, cleared, or
      * pushed out by newer ones), while the history still holds them: the files named with their words
-     * are marked never to leave the phone, since nothing will tell them apart afterwards. Only the
-     * mark is kept, never a word. Called before the history changes: a stop in between leaves the
-     * works in it, and they are forgotten again next time. The count marked.
+     * are marked never to leave the phone, since nothing will tell them apart once the app stops.
+     * Only the mark is kept, never a word. Called before the history changes: a stop in between
+     * leaves the works in it, and they are forgotten again next time. The count marked; a failure
+     * is thrown, the words still left out for as long as the app runs, and tried again.
      */
     fun forgetWorks(names: Collection<String>): Int {
         val words = wordsOf(names)
         if (words.isEmpty()) return 0
+        forgotten += words
         runCatching { onForget(words) }
-        val marked = mark(words)
         // searches asked before may still bring files named with these words: marked again once they are over
         scope?.launch {
             delay(againMs)
             runCatching { mark(words) }
         }
         personal = null
-        counted = null
-        return marked
+        // counted again at the next pass (the card keeps the last count meanwhile)
+        counted = counted?.copy(first = 0L)
+        return mark(words)
+    }
+
+    @Volatile private var markedAgain = 0L
+
+    /** RS-143: marks again the files that came in since with a forgotten word (called often: at most every few minutes). */
+    fun markAgain() {
+        val t = now()
+        if (forgotten.isEmpty() || t - markedAgain < AGAIN_MS) return
+        markedAgain = t
+        runCatching { mark(forgotten.toSet()) }
     }
 
     private fun mark(words: Set<String>): Int {
@@ -87,7 +109,9 @@ class Ed2kIndexShared(
             index.dropBase()
             return 0
         }
-        return st.markPrivate(words)
+        // the words every list holds (extensions, years, qualities) say nothing of a work: the live
+        // filter leaves them out while the work is in the history, the mark does not keep them
+        return st.markPrivate(words.filterNot { it in FIXED_WORDS || it.all(Char::isDigit) })
     }
 
     /** Keeps what a member sent (already checked), marked as received; the count of files new here. */
@@ -110,7 +134,8 @@ class Ed2kIndexShared(
 
     private companion object {
         const val PERSONAL_MS = 5 * 60_000L
-        const val AGAIN_MS = 3 * 60_000L
+        const val AGAIN_MS = 5 * 60_000L
+        val FIXED_WORDS = HarvestWords.FIXED.map { fr.lillite.partage.core.index.Ed2kStore.normOf(it) }.toSet()
         const val COUNT_MS = 3600_000L
 
         /** Sources and complete sources a received file counts at most (weight 70 at most when the index is full). */

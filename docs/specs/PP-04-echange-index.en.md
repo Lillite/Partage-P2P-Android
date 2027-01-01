@@ -75,8 +75,10 @@ asker that announced it.
 A member who chooses to (off by default) lets other members **receive** the public part of their
 eMule index: the files the harvest of the servers and of Kad saw, never those a search of the user
 brought nor those whose name holds a word of their searches or of the works searched, never a
-source address. When a work leaves the history (taken out, history cleared or turned off), its
-files get a "never shared" mark that keeps them on the phone; the word itself is not kept. Their
+source address. When a work leaves the history (taken out, history cleared, or pushed out by
+newer ones), its files (whole word) get a "never shared" mark that keeps them on the phone, before
+the history changes; the word itself is not written (kept in memory until the app stops, for files
+that come in later). A history turned off keeps its works, still left out. Their
 profile says so with `PPde` ([PP-02](PP-02-annuaire-kad.en.md)). Nothing is
 asked unless the user presses « Receive their eMule index ».
 

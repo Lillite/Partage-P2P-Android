@@ -187,15 +187,16 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
     }
 
     /**
-     * RS-143: marks [Origin.PRIVATE] every file whose (lowered, accent-free) name contains one of
-     * [words]: through the trigram index from three letters, over every name below; the count marked.
+     * RS-143: marks [Origin.PRIVATE] every file whose (lowered, accent-free) name holds one of [words]
+     * as a whole word, as the export tells them apart: found through the trigram index from three
+     * letters, over every name below; the count marked.
      * A transaction per [StoreSql.MARK_BATCH] files, so that searches and writes go on in between;
      * a stop leaves what is marked marked, and the next call goes on (marked files are passed over).
      */
     fun markPrivate(words: Collection<String>): Int {
         var marked = 0
         for (t in words.filter { it.isNotBlank() }.distinct()) {
-            val like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            val like = "% " + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " %"
             val trigram = t.codePointCount(0, t.length) >= TRIGRAM
             do {
                 val n = synchronized(lock) { StoreSql.markBatch(db, t.takeIf { trigram }, like) }
@@ -291,18 +292,9 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
             var gone = 0L
             StoreSql.transaction(db) {
                 db.execSQL("DELETE FROM gone")
-                // RS-143: files that must never leave the phone go first: seen again later without the
-                // word that named them, they would come back without their mark
-                val first = "INSERT INTO gone SELECT id FROM files WHERE user = 0 AND (origins & ${Origin.PRIVATE}) != 0 LIMIT ?"
-                val rest = "INSERT OR IGNORE INTO gone SELECT id FROM files ORDER BY user ASC, weight ASC, seen ASC LIMIT ?"
-                for (sql in listOf(first, rest)) {
-                    val left = n - StoreSql.scalar(db, "SELECT count(*) FROM gone")
-                    if (left > 0) {
-                        db.prepare(sql).use { st ->
-                            st.bindLong(1, left)
-                            st.step()
-                        }
-                    }
+                db.prepare("INSERT INTO gone SELECT id FROM files ORDER BY user ASC, weight ASC, seen ASC LIMIT ?").use { st ->
+                    st.bindLong(1, n)
+                    st.step()
                 }
                 gone = StoreSql.scalar(db, "SELECT count(*) FROM gone")
                 db.execSQL("DELETE FROM words WHERE rowid IN (SELECT id FROM gone)")
@@ -390,8 +382,6 @@ class Ed2kStore private constructor(private val db: SQLiteConnection, private va
                 StoreSql.scalar(db, "SELECT count(*) FROM meta")
                 // RS-145: helps the page only; never a reason to put the base aside (a full disk, say)
                 runCatching { db.execSQL("CREATE INDEX IF NOT EXISTS files_first ON files(first, origins)") }
-                // RS-143: the files marked never to leave, found at once by the pruning (few in all)
-                runCatching { db.execSQL("CREATE INDEX IF NOT EXISTS files_private ON files(user) WHERE (origins & ${Origin.PRIVATE}) != 0") }
                 Ed2kStore(db, capacity)
             } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
                 db.close()
@@ -428,14 +418,14 @@ private object StoreSql {
     }
 
     /**
-     * RS-143: marks private up to [MARK_BATCH] unmarked files whose name holds [like], found through
+     * RS-143: marks private up to [MARK_BATCH] unmarked files whose name, between spaces, matches [like], found through
      * the trigram index by [term] (null: over every name, for words shorter than a trigram); the count.
      */
     fun markBatch(db: SQLiteConnection, term: String?, like: String): Int {
         val p = Ed2kStore.Origin.PRIVATE
         val found = if (term == null) "" else "AND id IN (SELECT rowid FROM words WHERE words MATCH ?) "
         val sql = "UPDATE files SET origins = origins | $p WHERE id IN (SELECT id FROM files WHERE (origins & $p) = 0 " +
-            found + "AND norm LIKE ? ESCAPE '\\' LIMIT $MARK_BATCH)"
+            found + "AND (' ' || norm || ' ') LIKE ? ESCAPE '\\' LIMIT $MARK_BATCH)"
         var n = 0
         transaction(db) {
             db.prepare(sql).use { st ->

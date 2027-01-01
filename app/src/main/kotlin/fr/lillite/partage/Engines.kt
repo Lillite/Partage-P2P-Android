@@ -712,6 +712,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun ed2kPrivateNames(): List<String> =
         searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
 
+    /** RS-143: for the export, also the words of works forgotten since the app started (in memory only). */
+    fun ed2kExportPrivate(): List<String> = ed2kPrivateNames() + ed2kShared.forgottenWords
+
     /** RS-143, part 2: the pull the user starts from a member's card (one at a time; it goes on when the card closes). */
     val ed2kPulls by lazy {
         fr.lillite.partage.ed2k.Ed2kIndexPulls(scope, { m, body ->
@@ -2873,6 +2876,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 runCatching { ed2k.localIndex.flush() }
                 // RS-143: the count the profile shows, while the user shares the index (once an hour at most)
                 if (prefs.settings.value.emule.let { it.directoryEnabled && it.directoryShareEd2kIndex && it.localIndex }) runCatching { ed2kShared.refreshCount() }
+                // RS-143: files come in named with a work forgotten since the app started: marked before it stops
+                runCatching { ed2kShared.markAgain() }
             }
         }
     }
