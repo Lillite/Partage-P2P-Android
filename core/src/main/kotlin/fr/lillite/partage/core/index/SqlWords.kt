@@ -12,6 +12,7 @@ internal object SqlWords {
                 st.step()
             }
         }
+        SqlPairs.drop(db, id)
     }
 
     /** The words of [t] in the search tables, under the row [id]. */
@@ -27,5 +28,7 @@ internal object SqlWords {
             st.bindText(2, IndexText.norm(t.name))
             st.step()
         }
+        // RS-175: the letter pairs of a name written without spaces
+        SqlPairs.put(db, id, IndexText.norm(t.name))
     }
 }

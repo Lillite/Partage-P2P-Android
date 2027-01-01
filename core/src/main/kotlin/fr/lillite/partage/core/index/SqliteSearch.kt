@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.index
 
 import androidx.sqlite.SQLiteConnection
+import fr.lillite.partage.core.lang.Scripts
 
 /**
  * RS-64 to RS-68: one search in the SQLite index (called under the store's lock). FTS5 with the
@@ -36,9 +37,28 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         if (terms.positive.all { it.length >= 3 }) {
             val tri = terms.positive.joinToString(" AND ") { "\"$it\"" }
             out += fts(tri, q, room, table = "tri", weights = "1.0").map { it.first to it.second + PARTIAL_PENALTY }
+        } else {
+            out += pairs(terms.positive, q, room)
         }
         if (out.size < room) out += inText(terms.positive, q, room - out.size).map { it to PATH_PENALTY }
         return out
+    }
+
+    /**
+     * RS-175: a word of one or two letters written without spaces (Chinese, Japanese, Thai…) over
+     * the whole index, by the letter pairs of the names; the other words of the query are then
+     * looked for in the text of each candidate.
+     */
+    private fun pairs(words: List<String>, q: IndexQuery, room: Int): List<Pair<IndexedTorrent, Double>> {
+        val unspaced = words.filter(Scripts::unspaced)
+        val match = SqlPairs.match(unspaced) ?: return emptyList()
+        // every short word must be one of those: a short Latin word is not in the pairs
+        if (words.any { it.codePointCount(0, it.length) < 3 && it !in unspaced }) return emptyList()
+        val rest = words - unspaced.toSet()
+        return fts(match, q, room * FILTERED_FACTOR, table = "pairs", weights = "1.0")
+            .filter { (t, _) -> rest.isEmpty() || IndexText.textOf(t).let { text -> rest.all { it in text } } }
+            .take(room)
+            .map { it.first to it.second + PARTIAL_PENALTY }
     }
 
     /** Each word that FTS5 does not know with its closest known words (null if none needed or found). */

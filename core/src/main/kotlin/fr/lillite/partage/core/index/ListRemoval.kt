@@ -61,6 +61,7 @@ internal object ListRemoval {
         )
         db.execSQL("DELETE FROM fts WHERE rowid IN (SELECT id FROM step_gone)")
         db.execSQL("DELETE FROM tri WHERE rowid IN (SELECT id FROM step_gone)")
+        db.execSQL("DELETE FROM pairs WHERE rowid IN (SELECT id FROM step_gone)")
         db.execSQL("DELETE FROM torrents WHERE id IN (SELECT id FROM step_gone)")
         return SqlRows.long(db, "SELECT changes()").toInt()
     }
