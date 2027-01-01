@@ -17,14 +17,14 @@ FLUX = ICI.parents[1] / "workflows" / "mise-a-jour.yml"
 
 FAUX_GH = """#!/usr/bin/env bash
 d="$FAUX_DOSSIER"
-if [ "$1 $2" = "api rate_limit" ]; then cat "$d/reset"; exit 0; fi
+if [ "$1 $2" = "api rate_limit" ]; then echo "$(cat "$d/restants") $(cat "$d/reset")"; exit 0; fi
 n=$(cat "$d/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$d/n"
 ligne=$(sed -n "${n}p" "$d/reponses")
 case "$ligne" in
   ok) echo "contenu $*"; exit 0 ;;
-  limite) echo "gh: API rate limit exceeded for installation." >&2; exit 1 ;;
-  secondaire) echo "gh: You have exceeded a secondary rate limit." >&2; exit 1 ;;
-  *) echo "gh: HTTP 404: Not Found" >&2; exit 1 ;;
+  limite) echo '{"message":"API rate limit exceeded for installation."}'; echo "gh: API rate limit exceeded for installation." >&2; exit 1 ;;
+  secondaire) echo '{"message":"You have exceeded a secondary rate limit."}'; echo "gh: You have exceeded a secondary rate limit." >&2; exit 1 ;;
+  *) echo '{"message":"Not Found"}'; echo "gh: HTTP 404: Not Found" >&2; exit 1 ;;
 esac
 """
 FAUX_SLEEP = """#!/usr/bin/env bash
@@ -33,7 +33,7 @@ echo "$1" >> "$FAUX_DOSSIER/attentes"
 
 
 class GhPatient(unittest.TestCase):
-    def lancer(self, reponses, reset=None, maxi=None):
+    def lancer(self, reponses, reset=None, maxi=None, restants=0):
         dossier = tempfile.TemporaryDirectory()
         self.addCleanup(dossier.cleanup)
         d = pathlib.Path(dossier.name)
@@ -42,6 +42,7 @@ class GhPatient(unittest.TestCase):
             (d / nom).chmod(stat.S_IRWXU)
         (d / "reponses").write_text("\n".join(reponses) + "\n")
         (d / "reset").write_text(str(reset if reset is not None else int(time.time()) + 100))
+        (d / "restants").write_text(str(restants))
         env = dict(os.environ, PATH=f"{d}:{os.environ['PATH']}", FAUX_DOSSIER=str(d))
         if maxi is not None:
             env["GH_PATIENT_MAX"] = str(maxi)
@@ -59,13 +60,16 @@ class GhPatient(unittest.TestCase):
     def test_limite_attend_le_renouvellement_puis_reussit(self):
         r, attentes, appels = self.lancer(["limite", "ok"], reset=int(time.time()) + 100)
         self.assertEqual(r.returncode, 0, r.stderr)
+        # seule la sortie de l'essai réussi : le corps JSON de l'erreur ne s'y mêle pas
+        self.assertEqual(r.stdout, "contenu api repos/x/releases\n")
         self.assertEqual(appels, 2)
         self.assertEqual(len(attentes), 1)
         self.assertTrue(100 <= attentes[0] <= 106, attentes)
         self.assertIn("nouvel essai", r.stderr)
 
     def test_limite_secondaire_attend_une_minute(self):
-        r, attentes, _ = self.lancer(["secondaire", "ok"], reset=0)
+        # la fenêtre d'une heure est dans le futur, mais la limite principale n'est pas épuisée
+        r, attentes, _ = self.lancer(["secondaire", "ok"], reset=int(time.time()) + 3000, restants=412)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(attentes, [60])
 
@@ -73,6 +77,7 @@ class GhPatient(unittest.TestCase):
         r, attentes, appels = self.lancer(["404", "ok"])
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("404", r.stderr)
+        self.assertEqual(r.stdout, '{"message":"Not Found"}\n')  # rendue telle quelle
         self.assertEqual((attentes, appels), ([], 1))
 
     def test_attente_trop_longue_echoue_en_le_disant(self):
@@ -93,11 +98,14 @@ class FluxMiseAJour(unittest.TestCase):
         s = FLUX.read_text(encoding="utf-8")
         self.assertIn('.github/scripts/gh-patient.sh gh api "repos/$GITHUB_REPOSITORY/releases', s)
         self.assertIn(".github/scripts/gh-patient.sh gh release download", s)
+        self.assertIn('--output "$ou" --clobber', s)  # un essai coupé ne bloque pas le suivant
 
     def test_choix_rate_ne_se_dit_pas_defaut_de_l_appli(self):
         s = FLUX.read_text(encoding="utf-8")
         self.assertIn("needs: [versions, par-dessus]", s)
         self.assertIn("le robot n'a pas pu choisir les versions", s)
+        self.assertIn('if [ "$VERSIONS" = failure ]; then', s)
+        self.assertIn("VERSIONS: ${{ needs.versions.result }}", s)
 
 
 if __name__ == "__main__":

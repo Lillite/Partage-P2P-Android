@@ -123,7 +123,7 @@ jobs:
           for ((i = 0; i < ${#c[@]}; i += 2)); do
             ou=$apks/anciennes/${c[i + 1]}
             [ "$i" -eq 0 ] && ou=$apks/nouvelle.apk
-            .github/scripts/gh-patient.sh gh release download "${c[i]}" --repo "$GITHUB_REPOSITORY" --pattern "${c[i + 1]}" --output "$ou"
+            .github/scripts/gh-patient.sh gh release download "${c[i]}" --repo "$GITHUB_REPOSITORY" --pattern "${c[i + 1]}" --output "$ou" --clobber
             echo "${c[i]} : $(sha256sum "$ou")"
           done
           echo "apks=$apks" >> "$GITHUB_OUTPUT"
