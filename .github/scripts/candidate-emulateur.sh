@@ -152,7 +152,17 @@ seul() { # stockage ou temoin
   premier_lancement || return
   adb shell am force-stop "$pkg" < /dev/null; regler detailedLog false true; ouvrir
   if [ "$1" = stockage ]; then stockage_plein seul; return; fi
+  if [ "${VOIE:-}" = utp ]; then  # les mêmes paquets vus de la machine et d'Android : où se perdent-ils ?
+    sudo timeout 420 tcpdump -i lo -s 96 -w "$sortie/machine.pcap" udp port 51501 2>/dev/null &
+    adb shell "timeout 420 tcpdump -i any -s 96 -w /data/local/tmp/android.pcap udp port 51501" < /dev/null >/dev/null 2>&1 &
+    sleep 3
+  fi
   demander essai-stockage.bin attendre || return
+  if [ "${VOIE:-}" = utp ]; then
+    attendre_identique essai-stockage.bin 8 || echec "Rien ne passe en uTP seul"
+    adb pull /data/local/tmp/android.pcap "$sortie/android.pcap" >/dev/null 2>&1 || echec "Capture d'Android absente"
+    sudo chmod a+r "$sortie/machine.pcap"; return
+  fi
   attendre_identique essai-stockage.bin 15 || echec "Transfert bloqué alors que le stockage n'a jamais été plein"
 }
 
