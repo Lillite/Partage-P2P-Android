@@ -74,7 +74,10 @@ def ouvrir(n):
             dossier = trouver("Téléchargements", "Downloads", "Download")
             if dossier is not None:
                 toucher_systeme(dossier)
-        fichier = trouver(nom)
+        fichier = trouver(nom, essais=4)
+    if fichier is None:
+        p.shell("input swipe 360 1200 360 500 400")
+        fichier = trouver(nom, essais=3)
     if fichier is None:
         return p.echec(PAGE, f"{nom} introuvable dans le sélecteur", p.ecran())
     toucher_systeme(fichier)
@@ -120,6 +123,15 @@ def lire(chemin):
     return p.adb("exec-out", f"cat '{chemin}'")
 
 
+def retirer(chemin):
+    p.shell(f"rm -f '{chemin}'")
+    balayer()  # sinon le fichier reste dans la liste du sélecteur et repousse les autres
+
+
+def balayer():
+    p.shell("content call --uri content://media --method scan_volume --arg external_primary")
+
+
 def haut():
     p.shell("input swipe 360 500 360 1300 300; input swipe 360 500 360 1300 300")
     time.sleep(1)
@@ -151,7 +163,7 @@ def deux_fichiers(cas, rotation):
         p.echec(PAGE, f"fichier enregistré inattendu (B, {cas})")
     if any(m in octets for m in (b"traceur-un", b"note-un", b"auteur-un")):
         p.echec(PAGE, f"fichier enregistré inattendu (C, {cas})")
-    p.shell(f"rm -f '{chemin}'")
+    retirer(chemin)
     haut()
 
 
@@ -177,7 +189,7 @@ def rotation_pendant_enregistrement(cas, avant, apres):
         print("::warning::Fichier enregistré vide : écran encore tourné au retour de « Enregistrer sous »", flush=True)
     elif b"traceur-un" not in octets:
         p.echec(PAGE, f"fichier enregistré vide ou illisible ({cas})")
-    p.shell(f"rm -f '{chemin}'")
+    retirer(chemin)
     haut()
 
 
@@ -189,7 +201,7 @@ def main():
         with open(local, "wb") as f:
             f.write(torrent(n))
         subprocess.run(["adb", "push", local, f"{DOSSIER}/fichier-{n}.torrent"], stdin=subprocess.DEVNULL, check=True)
-    p.shell("content call --uri content://media --method scan_volume --arg external_primary")
+    balayer()
     p.degager()
     trouve, vus = p.chercher(PAGE, "BitTorrent › Outils")
     if not trouve:
