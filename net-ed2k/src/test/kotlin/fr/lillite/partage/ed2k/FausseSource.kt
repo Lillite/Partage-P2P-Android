@@ -51,8 +51,8 @@ internal data class Envoi(
     /** The parts it has, told as eMule does (first part: lowest bit); null: the whole file. */
     val has: Set<Int>? = null,
     /**
-     * As eMuleAI wants it: a name and a version in its greeting (it drops a source without them), and a
-     * block already sent over a connection is not sent there again (eMule asks for it until it has it whole).
+     * As a real eMule: its name and versions in its greeting (eMuleAI drops a source without them), and a
+     * block already sent over a connection is not sent there again (eMule's uploader keeps the list of those done).
      */
     val named: Boolean = false,
 )
@@ -246,7 +246,7 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         val tags = if (how.named) NAME_AND_VERSION else ByteArray(0)
         return ByteBuffer.allocate(1 + 16 + 4 + 2 + 4 + tags.size + 6).order(ByteOrder.LITTLE_ENDIAN)
             .put(0x4C).put(ByteArray(16) { (it * 3 + id).toByte() })
-            .put(InetAddress.getByName(host).address).putShort(port.toShort()).putInt(if (how.named) 2 else 0).put(tags)
+            .put(InetAddress.getByName(host).address).putShort(port.toShort()).putInt(if (how.named) 3 else 0).put(tags)
             .putInt(0).putShort(0).array()
     }
 
@@ -274,8 +274,9 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
     private companion object {
         const val PACKET = 10_240
 
-        /** CT_NAME « banc » and CT_VERSION 60 (eD2k), as eMule writes them. */
-        val NAME_AND_VERSION = byteArrayOf(2, 1, 0, 1, 4, 0) + "banc".toByteArray() + byteArrayOf(3, 1, 0, 0x11, 60, 0, 0, 0)
+        /** CT_NAME « banc », CT_VERSION 60 (eD2k) and CT_EMULE_VERSION 0.50a, as eMule writes them: without the last, eMule asks another way. */
+        val NAME_AND_VERSION = byteArrayOf(2, 1, 0, 1, 4, 0) + "banc".toByteArray() + byteArrayOf(3, 1, 0, 0x11, 60, 0, 0, 0) +
+            byteArrayOf(3, 1, 0, 0xFB.toByte(), 0, 0xC8.toByte(), 0, 0)
 
         /** The connection is over: its sending thread ends too, else it would keep the whole file in memory. */
         val END = Due(0, 0, 0)

@@ -292,12 +292,13 @@ class Performances(unittest.TestCase):
         m = runpy.run_path(str(pathlib.Path(__file__).resolve().parents[1] / "ecarts-vitesse.py"))
         lignes = m["ecarts"]({"vt_bt_essaim_mio_s": 36, "vt_qb_essaim_mio_s": 9, "vt_ed2k_rapides_moyenne_mio_s": 30,
                               "vt_am_rapides_moyenne_mio_s": 300, "vt_em_rapides_moyenne_mio_s": 60, "vt_qb_muets_mio_s": 7, "cx_filtre_ip_ms": 3}, T.VITESSE)
-        self.assertEqual([(x[1], round(x[4])) for x in lignes], [("aMule", -90), ("eMule", -50), ("qBittorrent", 300)])
-        self.assertIn("En retard sur 2 bancs : eMule, 20 sources sans limite, eMule, 20 sources sans limite.", m["tableau"](lignes))
+        self.assertEqual([(x[1], round(x[4])) for x in lignes], [("aMule", -90), ("eMule sous Wine", -50), ("qBittorrent", 300)])
+        self.assertIn("En retard sur 1 bancs : eMule, 20 sources sans limite.", m["tableau"](lignes))
         self.assertIn("Aucun retard sur les bancs finis.", m["tableau"](lignes[2:]))
         self.assertEqual(m["arretes"]({"vt_am_rapides_incomplet_mio_s": 297.2, "vt_qb_muets_incomplet_mio_s": 2}, T.VITESSE),
                          ["aMule n'a pas fini « eMule, 20 sources sans limite » (297.2 Mio/s).",
                           "qBittorrent n'a pas fini « BitTorrent, pairs muets, fichier entier » (2.0 Mio/s)."])
+        self.assertEqual(m["absents"]({"vt_qb_muets_incomplet_mio_s": 2, "vt_am_rapides_moyenne_mio_s": 3}), ["eMule sous Wine : non mesuré."])
 
     # TP-2, TP-3, TP-4, TP-6, TP-7 : ajout, rattrapage unique, dégradation, CSV, badges
     def test_tp_chaine_complete(self):
