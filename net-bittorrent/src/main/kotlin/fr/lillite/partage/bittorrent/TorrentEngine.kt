@@ -380,7 +380,7 @@ class TorrentEngine(
     @Volatile private var ipRanges: List<IpRange>? = null
 
     /** Called (off the alert thread) with a torrent's id each time it finishes downloading. */
-    @Volatile var onTorrentFinished: ((String) -> Unit)? = null
+    @Volatile var onTorrentFinished: ((String) -> Boolean)? = null
 
     /** Whether the alternative ("turtle") limits are in force right now. */
     @Volatile private var altActive = false
@@ -3340,13 +3340,13 @@ class TorrentEngine(
         ending += id
         Thread({
             try {
-            // LC-5: the suffixes are dropped first, so that the finished-file processing sees the real names
-            if (meta[id].partSuffix) waitSuffixesGone(id)
-            // the processing (lot F) ends before the end action, which may remove the torrent
-            runCatching { onTorrentFinished?.invoke(id) }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) }
-            val action = (meta[id].endAction ?: settings.organize.finishAction).let { if (noDelete && it == EndAction.REMOVE_FILES) EndAction.REMOVE else it }
-            if (first) runCatching { endAction(id, action, "téléchargement terminé") }
-                .onFailure { Journal.w(TAG, "Action de fin de $id", it) }
+                // LC-5: the suffixes are dropped first, so that the finished-file processing sees the real names
+                if (meta[id].partSuffix) waitSuffixesGone(id)
+                // the processing (lot F) ends before the end action, which may remove the torrent
+                val mayDelete = runCatching { onTorrentFinished?.invoke(id) ?: true }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) }.getOrDefault(false)
+                val action = (meta[id].endAction ?: settings.organize.finishAction).let { if ((noDelete || !mayDelete) && it == EndAction.REMOVE_FILES) EndAction.REMOVE else it }
+                if (first) runCatching { endAction(id, action, "téléchargement terminé") }
+                    .onFailure { Journal.w(TAG, "Action de fin de $id", it) }
             } finally {
                 if (first) meta.update(id) { it.copy(endDone = true) }
                 ending -= id
@@ -8405,6 +8405,7 @@ class TorrentEngine(
         val a = settings.automation
         val now = System.currentTimeMillis()
         for ((t, why) in a.autoRemove.pick(_torrents.value, now, freeSpace())) {
+            if (t.id in ending || t.id in moving) continue // its files are being copied
             Journal.i(TAG, "Retrait automatique de ${t.id} : $why")
             removeLocked(t.id, a.autoRemove.withFiles)
         }

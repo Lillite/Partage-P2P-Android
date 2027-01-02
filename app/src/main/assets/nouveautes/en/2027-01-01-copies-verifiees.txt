@@ -1,0 +1,4 @@
+## 2027-01-01
+# Copies checked before they are called done
+- A copy to another folder or card is checked before it gets its name; when room is missing, it is refused with a clear message
+- The original is only deleted once its copy has been read back and is the same

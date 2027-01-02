@@ -15,6 +15,7 @@ import fr.lillite.partage.core.feed.FeedStore
 import fr.lillite.partage.core.feed.FeedView
 import fr.lillite.partage.core.feed.Opml
 import fr.lillite.partage.core.feed.withFolder
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -494,7 +495,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             val (personal, plain) = app.engines.rss.feeds.filter { !it.url.startsWith("site:") }
                 .partition { app.engines.rss.isPrivate(it) || personalFeed(it.url) }
             val feeds = plain.map { f -> Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name) }
-            app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
+            app.contentResolver.openToReplace(uri)!!.use { it.write(Opml.write(feeds).toByteArray()) }
             appText(R.string.uy_feedmodel_flux_exporte, feeds.size) +
                 if (personal.isNotEmpty()) appText(R.string.uy_feedmodel_flux_personnel_laisse, personal.size) else ""
         }.getOrElse { appText(R.string.uy_feedmodel_export_impossible, it.message) }

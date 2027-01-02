@@ -107,6 +107,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
      */
     private val seenIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** Torrents whose copies asked by the rules are all proven: only then may an end action delete their files (DG-71). */
+    val copied: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** What was being done to finished files when the app was killed. */
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
 
@@ -211,7 +214,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
             val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
             unfinished.end(BT + id)
-            runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
+            if (runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }.getOrDefault(false)) copied += id
         }
     }
 

@@ -28,8 +28,10 @@ import fr.lillite.partage.core.security.PrivateStore
 import fr.lillite.partage.core.stats.TrafficHistory
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.time.LocalDate
+
+private const val MOVE = "MOVE_AND_SHARE"
 
 /**
  * Lot A in the app: the settings history and « ce que j'ai changé » (CF-67, CF-68), profiles by
@@ -199,9 +203,16 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     // ---- « Si… alors… » (CF-86) ----
 
     fun event(e: AutoEvent) {
-        val fired = AutoRules.fire(prefs.settings.value.autoRules, e)
-        fired.forEach { r -> scope.launch { runCatching { act(r, e) }.onFailure { Journal.w("Automatisation", "Règle ${Journal.hidden(r.name)} : ${it.message}") } } }
+        start(e)
     }
+
+    private fun start(e: AutoEvent): List<Pair<AutoRule, Deferred<Boolean>>> =
+        AutoRules.fire(prefs.settings.value.autoRules, e).map { r -> r to scope.async { runRule(r, e) } }
+
+    private suspend fun runRule(r: AutoRule, e: AutoEvent): Boolean = runCatching { act(r, e) }.onFailure {
+        Journal.w("Automatisation", "Règle ${Journal.hidden(r.name)} : ${it.message}")
+        if (r.action == MOVE) (e as? AutoEvent.DownloadDone)?.let { d -> notify(appText(R.string.panne_copie_ratee), "${d.name} (${it.message})") }
+    }.isSuccess
 
     private suspend fun act(r: AutoRule, e: AutoEvent) {
         Journal.i("Automatisation", AutoRules.describe(r) { id -> prefs.settings.value.profiles.firstOrNull { it.id == id }?.name ?: id })
@@ -221,7 +232,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
             "PROFILE" -> applyProfile(r.target, "règle « ${r.name.ifBlank { AutoRules.TRIGGERS[r.trigger] ?: r.trigger }} »")
 
-            "MOVE_AND_SHARE" -> (e as? AutoEvent.DownloadDone)?.let { moveAndShare(File(it.path), r.target) }
+            MOVE -> (e as? AutoEvent.DownloadDone)?.let { moveAndShare(File(it.path), r.target) }
 
             "NOTIFY" -> notify("Règle « ${r.name.ifBlank { "automatique" }} »", AutoRules.describe(r))
 
@@ -234,7 +245,8 @@ class AutomationCenter(private val context: Context, private val engines: Engine
      * on eMule. What belongs to a torrent still in the list is copied, not moved (moving it would break the torrent).
      */
     private suspend fun moveAndShare(f: File, tree: String) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        if (tree.isBlank() || !f.exists()) return@withContext
+        if (tree.isBlank()) return@withContext
+        check(f.exists()) { "introuvable" }
         val uri = tree.toUri()
         val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
         val seeding = engines.torrent.torrents.value.any { t ->
@@ -252,15 +264,17 @@ class AutomationCenter(private val context: Context, private val engines: Engine
             }
         }
         val cr = context.contentResolver
+        var proven = true
         fun copy(src: File, parent: android.net.Uri) {
             if (src.isDirectory) {
                 val d = android.provider.DocumentsContract.createDocument(cr, parent, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, src.name) ?: error("dossier refusé")
-                src.listFiles()?.forEach { copy(it, d) }
+                (src.listFiles() ?: error("dossier illisible")).forEach { copy(it, d) }
             } else {
+                var good = false
                 fr.lillite.partage.FinishedFiles.copyWhole(
                     src.name,
                     create = { name -> android.provider.DocumentsContract.createDocument(cr, parent, "application/octet-stream", name) ?: error("fichier refusé") },
-                    write = { to -> cr.openOutputStream(to, "w")?.use { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } } ?: error("écriture refusée") },
+                    write = { to -> good = fr.lillite.partage.files.ProvenCopy.copy(cr, src, to, always = true) },
                     rename = { from, name -> android.provider.DocumentsContract.renameDocument(cr, from, name) },
                     delete = { android.provider.DocumentsContract.deleteDocument(cr, it) },
                     old = { name ->
@@ -268,15 +282,19 @@ class AutomationCenter(private val context: Context, private val engines: Engine
                             ?.let { android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, it) }
                     },
                 )
+                proven = proven && good
             }
         }
         engines.ed2k.keepAsMoved(f.walkTopDown().filter { it.isFile }.map { it.name }.toList())
         copy(f, dir)
-        // Deleted only once the whole copy went through, and never what a torrent still shares.
-        if (!seeding) f.deleteTree()
+        // Deleted only once the whole copy is read back the same (DG-71), and never what a torrent still shares.
+        val moved = !seeding && proven
+        if (moved) f.deleteTree()
         prefs.update { s -> if (tree in s.emule.shareFolders) s else s.copy(emule = sharedByRule(s.emule, tree, personal)) }
         if (personal) notify(appText(R.string.prot_dossier_personnel_titre), appText(R.string.prot_dossier_personnel_texte))
-        Journal.i("Automatisation", (if (seeding) "Copié" else "Déplacé") + " et partagé : ${Journal.hidden(f.name)}")
+        Journal.i("Automatisation", (if (moved) "Déplacé" else if (seeding) "Copié" else "Copié sans contrôle possible, original gardé,") + " et partagé : ${Journal.hidden(f.name)}")
+        // its end action may delete the files next: not without a proven copy
+        check(proven || !seeding) { appText(R.string.panne_copie_differente) }
     }
 
     private fun notify(title: String, text: String) = runCatching {
@@ -371,8 +389,16 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         }
     }
 
-    /** A download finished (both networks), for the rules. */
-    fun downloadDone(name: String, path: String) = event(AutoEvent.DownloadDone(name, path))
+    /** A rule copies the finished files elsewhere. */
+    fun copiesFiles() = prefs.settings.value.autoRules.any { it.enabled && it.action == MOVE }
+
+    /**
+     * A download finished (both networks), for the rules.
+     * Comes back once the copies asked by the rules are over: the end action of a torrent may delete its files
+     * next. False when one of them failed: these files must then stay (DG-71).
+     */
+    suspend fun downloadDone(name: String, path: String): Boolean =
+        start(AutoEvent.DownloadDone(name, path)).filter { it.first.action == MOVE }.map { it.second.await() }.all { it }
 
     /** Something was downloading since the last « all done »: the event fires on a real end, never at launch. */
     private var workSinceDone = false

@@ -6,12 +6,14 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.StartMode
 import fr.lillite.partage.core.TransferState
 import fr.lillite.partage.core.files.DamagedFiles
+import fr.lillite.partage.core.files.Seal
 import fr.lillite.partage.core.files.decodeKeepingTheRest
 import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.media.ResumeBook
 import fr.lillite.partage.diag.SourcesDuDepot
 import fr.lillite.partage.files.FailedCopies
 import fr.lillite.partage.files.FolderChoice
+import fr.lillite.partage.files.ProvenCopy
 import fr.lillite.partage.files.Trash
 import fr.lillite.partage.files.UnfinishedWork
 import fr.lillite.partage.player.ResumeStore
@@ -149,6 +151,45 @@ class PannesAppliTest {
         assertEquals(null, t.put(f))
         assertTrue(f.isFile)
         assertEquals(emptyList<Trash.Item>(), t.items.value)
+    }
+
+    /** DG-71: refused before the first byte when it would fill the phone. */
+    @Test fun aCopyNeverFillsTheStorage() {
+        val gib = 1L shl 30
+        val phone = ProvenCopy.KEPT_FREE
+        assertTrue(ProvenCopy.roomFor(size = 2 * gib, free = 3 * gib, kept = phone))
+        assertTrue("il resterait moins de 512 Mio", !ProvenCopy.roomFor(size = 2 * gib, free = 2 * gib + (400L shl 20), kept = phone))
+        assertTrue(!ProvenCopy.roomFor(size = 3 * gib, free = 2 * gib, kept = phone))
+        // a small file to an almost full key
+        assertTrue(ProvenCopy.roomFor(size = 50_000, free = 100L shl 20, kept = ProvenCopy.CARD_KEPT_FREE))
+    }
+
+    /** DG-71: the right name and size are not enough, the content is read back before the copy gets its name. */
+    @Test fun aCopyReadBackDifferentIsNeverCalledDone() {
+        val film = ByteArray(300_000) { (it * 7).toByte() }
+        val written = Seal.of(film.inputStream())
+        val damaged = film.copyOf().also { it.fill(0, 200_000, 201_000) }
+        fun same(back: ByteArray?, size: Long = film.size.toLong()) = ProvenCopy.same(written, size) { back?.inputStream() }
+        assertTrue(same(film))
+        listOf(damaged, film.copyOf(200_000), null).forEach { assertTrue(!same(it)) }
+        // the original changed or was cut while it was read
+        assertTrue(!same(film, size = film.size + 1L))
+        val folder = HashMap<String, ByteArray>()
+        val copy = runCatching {
+            FinishedFiles.copyWhole<String>(
+                "film.mkv",
+                create = { n -> n.also { folder[n] = ByteArray(0) } },
+                write = { n ->
+                    folder[n] = damaged
+                    if (!same(folder[n])) throw IOException("différente")
+                },
+                rename = { n, to -> folder[to] = folder.remove(n)!! },
+                delete = { folder.remove(it) },
+                old = { n -> n.takeIf { it in folder } },
+            )
+        }
+        assertTrue(copy.isFailure)
+        assertEquals(emptySet<String>(), folder.keys)
     }
 
     @Test fun aCopyThatFailsLeavesNoCutFileUnderTheFinalName() {
