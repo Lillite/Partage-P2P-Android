@@ -70,4 +70,19 @@ class FeedPlaceTest {
         assertNotNull(store.get("new"))
         assertTrue(store.diskBytes > 0)
     }
+
+    @Test fun rs181ANameOfChildAbuseNeverEntersTheFluxWhateverTheSource() {
+        val store = FeedStore(dir.newFile("flux.jsonl"), { now })
+        val fresh = store.add(listOf(item("something pthc something", "site:nouveau"), item("The.Pirates.of.the.Caribbean", "site:nouveau")))
+        assertEquals(listOf("The.Pirates.of.the.Caribbean"), fresh.map { it.title })
+        assertNull(store.get("something pthc something"))
+        assertEquals(1, store.size)
+    }
+
+    @Test fun rs181TheTableOfHarvestWordsHoldsNoBannedWord() {
+        // RS-167: the words of every language the eMule harvest asks for, read again
+        val words = fr.lillite.partage.core.lang.HarvestLanguages.ALL.flatMap { it.ask + it.marks }
+        assertTrue(words.isNotEmpty())
+        assertTrue(words.filter { fr.lillite.partage.core.Classifier.classify(it).banned }.toString(), words.none { fr.lillite.partage.core.Classifier.classify(it).banned })
+    }
 }

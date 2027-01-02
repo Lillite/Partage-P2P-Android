@@ -39,13 +39,15 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
     fun add(incoming: List<FeedItem>): List<FeedItem> {
+        // RS-181: a name of child abuse material never enters the Flux, whatever the source (no setting)
+        val allowed = incoming.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned }
         if (!roomLeft()) {
             // RS-178: under the room an import leaves, the Flux stops growing; what it holds still gains its new sources
             full = true
-            return backend.add(incoming.filter { backend.get(it.key) != null })
+            return backend.add(allowed.filter { backend.get(it.key) != null })
         }
         full = false
-        return backend.add(incoming)
+        return backend.add(allowed)
     }
 
     /**

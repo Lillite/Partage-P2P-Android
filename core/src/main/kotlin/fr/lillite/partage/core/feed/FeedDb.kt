@@ -210,32 +210,40 @@ internal class FeedDb private constructor(
         return delete("received < ? AND favorite = 0 AND later = 0", listOf(limit))
     }
 
-    @Synchronized override fun trimSources(cap: Int): Int {
+    // the lock is taken batch by batch: cutting a large Flux down never holds its screen for long
+    override fun trimSources(cap: Int): Int {
         if (cap <= 0) return 0
         val over = ArrayList<Pair<String, Long>>()
-        db.prepare("SELECT source, count(*) FROM seen GROUP BY source HAVING count(*) > ?").use { s ->
-            s.bindLong(1, cap.toLong())
-            while (s.step()) over += s.getText(0) to s.getLong(1) - cap
+        synchronized(this) {
+            db.prepare("SELECT source, count(*) FROM seen GROUP BY source HAVING count(*) > ?").use { s ->
+                s.bindLong(1, cap.toLong())
+                while (s.step()) over += s.getText(0) to s.getLong(1) - cap
+            }
         }
         var gone = 0
         for ((source, extra) in over) {
             var left = extra
             while (left > 0) {
-                val ids = ArrayList<Long>()
-                db.prepare(
-                    "SELECT i.id FROM seen s JOIN items i ON i.id = s.item WHERE s.source = ? AND i.favorite = 0 AND i.later = 0 " +
-                        "ORDER BY i.received, i.id LIMIT ?",
-                ).use { s ->
-                    s.bindText(1, source)
-                    s.bindLong(2, minOf(left, TRIM_BATCH.toLong()))
-                    while (s.step()) ids += s.getLong(0)
+                synchronized(this) {
+                    val ids = ArrayList<Long>()
+                    db.prepare(
+                        "SELECT i.id FROM seen s JOIN items i ON i.id = s.item WHERE s.source = ? AND i.favorite = 0 AND i.later = 0 " +
+                            "ORDER BY i.received, i.id LIMIT ?",
+                    ).use { s ->
+                        s.bindText(1, source)
+                        s.bindLong(2, minOf(left, TRIM_BATCH.toLong()))
+                        while (s.step()) ids += s.getLong(0)
+                    }
+                    if (ids.isEmpty()) {
+                        left = 0
+                    } else {
+                        gone += dropSource(source, ids)
+                        left -= ids.size
+                        version++
+                    }
                 }
-                if (ids.isEmpty()) break
-                gone += dropSource(source, ids)
-                left -= ids.size
             }
         }
-        if (over.isNotEmpty()) version++
         return gone
     }
 
@@ -244,25 +252,23 @@ internal class FeedDb private constructor(
      * transaction. The item keeps its other sources, in its row as in `seen`.
      */
     private fun dropSource(source: String, ids: List<Long>): Int {
-        val rows = byIdMap(ids)
+        val list = ids.joinToString(",")
+        // most items have one source: those go in two statements; the others keep their row, less this source
+        val shared = HashSet<Long>()
+        db.prepare("SELECT DISTINCT item FROM seen WHERE item IN ($list) AND source != ?").use { s ->
+            s.bindText(1, source)
+            while (s.step()) shared += s.getLong(0)
+        }
+        val alone = ids.filterNot { it in shared }.joinToString(",")
+        val rows = byIdMap(shared.toList())
         var gone = 0
         transaction {
-            for ((id, i) in rows) {
-                val rest = i.seen.filter { it.sourceId != source }
-                if (rest.isEmpty()) {
-                    db.prepare("DELETE FROM seen WHERE item = ?").use { s ->
-                        s.bindLong(1, id)
-                        s.step()
-                    }
-                    db.prepare("DELETE FROM items WHERE id = ?").use { s ->
-                        s.bindLong(1, id)
-                        s.step()
-                    }
-                    gone++
-                } else {
-                    update(id, i.copy(seen = rest))
-                }
+            if (alone.isNotEmpty()) {
+                db.execSQL("DELETE FROM seen WHERE item IN ($alone)")
+                db.execSQL("DELETE FROM items WHERE id IN ($alone)")
+                gone = changes()
             }
+            for ((id, i) in rows) update(id, i.copy(seen = i.seen.filter { it.sourceId != source }))
         }
         count -= gone
         return gone

@@ -377,6 +377,18 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * RS-178: the items of each source, the largest first, read off the main thread when the
+     * settings of the Flux open (a count over every provenance, never on each refresh).
+     */
+    suspend fun sourceParts(): List<Pair<String, Int>> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val names = _sources.value.associate { it.id to it.name }
+        hub.store.countBySource().entries.sortedByDescending { it.value }.map { (names[it.key] ?: it.key) to it.value }
+    }
+
+    /** RS-178: the last items were refused for lack of room on the phone. */
+    val full: Boolean get() = hub.store.full
+
     fun clearHistory() = work {
         if (!hub.store.clear()) viewModelScope.launch {
             android.widget.Toast.makeText(app, appText(R.string.panne_flux_vider), android.widget.Toast.LENGTH_LONG).show()

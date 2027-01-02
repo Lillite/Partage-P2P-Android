@@ -345,4 +345,10 @@
     <string name="flux_mutable_ajoute_bt_coupe">BEP 46 link added to the Feed: it will be read once BitTorrent runs.</string>
     <string name="flux_mutable_deja_flux">This BEP 46 link is already in the Feed.</string>
     <string name="flux_mutable_deja_suivi">This link is already followed in BitTorrent: it already shows in the Feed.</string>
+    <string name="flux_place_arretee">The Flux takes in nothing new: the phone has less room than the margin left to imports (set in Index).</string>
+    <string name="flux_place_par_source">By source: </string>
+    <string name="flux_place_part">Items kept per source: </string>
+    <string name="flux_place_sans_limite">no limit</string>
+    <string name="flux_place_part_titre">Items kept per source</string>
+    <string name="flux_place_sans_limite_recommande">No limit (recommended)</string>
 </resources>
