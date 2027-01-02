@@ -1,0 +1,3 @@
+## 2027-01-01
+# DHT Vuze et salons BiglyBT
+- Couper la DHT Vuze coupe aussi les salons de chat BiglyBT : la page de la DHT Vuze le dit avant et après, avec un bouton vers son réglage

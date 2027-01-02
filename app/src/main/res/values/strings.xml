@@ -161,6 +161,9 @@
     <string name="vuze_pourquoi_dht">la DHT de BitTorrent est coupée</string>
     <string name="vuze_pourquoi_proxy">un proxy est réglé pour BitTorrent, et la DHT Vuze passerait à côté</string>
     <string name="vuze_pourquoi_anonyme">le mode anonyme de BitTorrent est actif</string>
+    <string name="vuze_salons_avertissement">Les salons de chat BiglyBT passent par cette DHT : l\'éteindre les coupe aussi.</string>
+    <string name="vuze_salons_coupes">Les salons de chat BiglyBT sont coupés aussi : ils passent par cette DHT.</string>
+    <string name="vuze_regler">Régler la DHT Vuze</string>
     <!-- Cahier OA, lot 2 : barre du bas, Accueil, bouton Plus -->
     <plurals name="oa_barre_explication">
         <item quantity="one">La première page (%1$d) est dans la barre (de 1 à 5). Les autres sont dans « Plus », sauf Recherche, Mes fichiers et Transferts, déjà ouvertes depuis l\'Accueil. Fais glisser une page par sa poignée, ou utilise les flèches.</item>
@@ -580,6 +583,7 @@
     <string name="lf_mutable_version_attend">Une nouvelle version attend votre choix (version %1$d).</string>
     <!-- LF-18 à LF-23 : chat BiglyBT -->
     <string name="chat_bt_off">Chat BiglyBT coupé dans les réglages (BitTorrent › Découverte de pairs).</string>
+    <string name="chat_bt_vuze_off">Les salons BiglyBT passent par la DHT Vuze, coupée dans les réglages (BitTorrent › Découverte de pairs).</string>
     <string name="chat_bt_starting">Le chat démarre avec la DHT Vuze…</string>
     <string name="chat_bt_aucun_salon">Pas de salon pour ce torrent : un torrent privé ou I2P n\'en a jamais (rien n\'en part), ni un torrent dont les métadonnées ne sont pas encore là ou sans empreinte v1.</string>
     <string name="chat_bt_etat">Nœuds joignables : %1$d sur %2$d connus · messages : %3$d</string>

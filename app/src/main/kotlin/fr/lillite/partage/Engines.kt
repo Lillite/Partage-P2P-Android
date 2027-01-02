@@ -1811,6 +1811,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Why the chat does not run now (its setting, or the Vuze DHT's reason), or null while it runs. */
     fun chatWhy(): String? = when {
         !btSettings().vuzeChat -> context.getString(R.string.chat_bt_off)
+        // 1.24: the rooms ride on the Vuze DHT; switched off there, say so rather than its engine words
+        !btSettings().vuzeDht -> context.getString(R.string.chat_bt_vuze_off)
         chat == null -> vuzeBlock?.text ?: context.getString(R.string.chat_bt_starting)
         else -> null
     }

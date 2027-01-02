@@ -161,6 +161,9 @@
     <string name="vuze_pourquoi_dht">BitTorrent\'s DHT is turned off</string>
     <string name="vuze_pourquoi_proxy">a proxy is set for BitTorrent, and the Vuze DHT would go around it</string>
     <string name="vuze_pourquoi_anonyme">BitTorrent\'s anonymous mode is on</string>
+    <string name="vuze_salons_avertissement">BiglyBT chat rooms run on this DHT: switching it off stops them too.</string>
+    <string name="vuze_salons_coupes">BiglyBT chat rooms are stopped too: they run on this DHT.</string>
+    <string name="vuze_regler">Vuze DHT settings</string>
     <!-- Cahier OA, lot 2: bottom bar, home page, More button -->
     <plurals name="oa_barre_explication">
         <item quantity="one">The first page (%1$d) is in the bar (1 to 5). The others are in « Plus », except Search, My files and Transfers, already opened from Home. Drag a page by its handle, or use the arrows.</item>
@@ -574,6 +577,7 @@
     <string name="lf_mutable_version_attend">A new version waits for your choice (version %1$d).</string>
     <!-- LF-18 à LF-23 : chat BiglyBT -->
     <string name="chat_bt_off">BiglyBT chat turned off in the settings (BitTorrent › Peer discovery).</string>
+    <string name="chat_bt_vuze_off">BiglyBT rooms run on the Vuze DHT, switched off in the settings (BitTorrent › Peer discovery).</string>
     <string name="chat_bt_starting">The chat starts with the Vuze DHT…</string>
     <string name="chat_bt_aucun_salon">No room for this torrent: a private or I2P torrent never has one (nothing of it leaves), nor a torrent whose metadata is not there yet or without a v1 hash.</string>
     <string name="chat_bt_etat">Reachable nodes: %1$d of %2$d known · messages: %3$d</string>
