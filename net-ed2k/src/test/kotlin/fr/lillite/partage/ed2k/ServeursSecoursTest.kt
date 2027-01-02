@@ -40,24 +40,27 @@ class ServeursSecoursTest {
 
     @Test fun `le secours relit les annuaires au plus toutes les 30 minutes`() {
         var favourites = false
-        val srv = Ed2kServers(list, { ServerPolicy(favoritesOnly = favourites) }, now = { clock })
+        val srv = ServerRescue(list, { favourites }, now = { clock })
         var rereads = 0
-        list.rereadDirectories = { rereads++; true }
+        list.rereadDirectories = {
+            rereads++
+            true
+        }
         list.ensureLoaded()
         list.remove("203.0.113.11:4242")
-        assertTrue(srv.rescue())
+        assertTrue(srv.run())
         assertEquals(1, rereads)
         assertNotNull(list.get("203.0.113.11:4242"))
-        clock += Ed2kServers.RESCUE_EVERY - 1
-        assertFalse(srv.rescue())
+        clock += ServerRescue.EVERY - 1
+        assertFalse(srv.run())
         assertEquals(1, rereads)
         clock += 1
-        assertTrue(srv.rescue())
+        assertTrue(srv.run())
         assertEquals(2, rereads)
         // favourites only: the list is the user's, nothing is added for them
         favourites = true
-        clock += Ed2kServers.RESCUE_EVERY
-        assertFalse(srv.rescue())
+        clock += ServerRescue.EVERY
+        assertFalse(srv.run())
         assertEquals(2, rereads)
     }
 
