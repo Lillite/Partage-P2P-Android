@@ -46,12 +46,6 @@ class FallbackDns(
 
     private fun refused(hostname: String): Nothing = throw UnknownHostException(Texts.get("search.i2p.noDns", hostname))
 
-    /** LD-41: names no DNS server may hear of: I2P names, and « .invalid » (RFC 6761). */
-    private fun neverAsked(hostname: String): Boolean {
-        val h = hostname.trim().trimEnd('.').lowercase()
-        return fr.lillite.partage.core.LocalHosts.isI2pHost(h) || h == "invalid" || h.endsWith(".invalid")
-    }
-
     /** An address, a name of the local network or one no DNS server may hear of: encrypted DNS has nothing to say. */
     private fun noOtherWay(hostname: String) =
         neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname) ||
@@ -129,20 +123,6 @@ class FallbackDns(
     private fun ask(hostname: String): Found? = endpoints.firstNotNullOfOrNull { ep ->
         runCatching { resolve(ep, hostname) }.getOrNull()?.takeIf { it.first.isNotEmpty() }
             ?.let { (a, ttl) -> Found(a, ttl.coerceIn(60, 3_600) * 1_000L, ep.toHttpUrl().host) }
-    }
-
-    /**
-     * Whether the phone was led to another place than [known]. Only addresses of the same kind are
-     * compared: a phone without IPv6 is not told of a site's IPv6 addresses, and one shared address is enough.
-     */
-    private fun elsewhere(phone: List<InetAddress>, known: List<InetAddress>): Boolean {
-        if (phone.isEmpty()) return true
-        fun kind(a: InetAddress) = a.address.size
-        val comparable = known.filter { k -> phone.any { kind(it) == kind(k) } }
-        // a site on IPv6 only, and a false IPv4 address for the phone
-        if (comparable.isEmpty()) return phone.all { it is Inet4Address }
-        val seen = phone.map { it.hostAddress }.toSet()
-        return comparable.none { it.hostAddress in seen }
     }
 
     /**
@@ -224,4 +204,24 @@ class FallbackDns(
         private val V4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
         fun isIpLiteral(s: String): Boolean = V4.matches(s) || (s.contains(':') && s.all { it.isLetterOrDigit() || it == ':' || it == '.' })
     }
+}
+
+/** LD-41: names no DNS server may hear of: I2P names, and « .invalid » (RFC 6761). */
+private fun neverAsked(hostname: String): Boolean {
+    val h = hostname.trim().trimEnd('.').lowercase()
+    return fr.lillite.partage.core.LocalHosts.isI2pHost(h) || h == "invalid" || h.endsWith(".invalid")
+}
+
+/**
+ * Whether the phone was led to another place than [known]. Only addresses of the same kind are
+ * compared: a phone without IPv6 is not told of a site's IPv6 addresses, and one shared address is enough.
+ */
+private fun elsewhere(phone: List<InetAddress>, known: List<InetAddress>): Boolean {
+    if (phone.isEmpty()) return true
+    fun kind(a: InetAddress) = a.address.size
+    val comparable = known.filter { k -> phone.any { kind(it) == kind(k) } }
+    // a site on IPv6 only, and a false IPv4 address for the phone
+    if (comparable.isEmpty()) return phone.all { it is Inet4Address }
+    val seen = phone.map { it.hostAddress }.toSet()
+    return comparable.none { it.hostAddress in seen }
 }
