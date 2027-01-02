@@ -27,7 +27,7 @@ import java.util.concurrent.TimeoutException
  * what operators answer for sites blocked by DNS), the name is asked again over DNS over
  * HTTPS from public resolvers reached by IP. Answers are cached for their TTL (1 min at least).
  *
- * RD-3: a network whose DNS does not answer at all is not waited for until the system gives up
+ * DG-80: a network whose DNS does not answer at all is not waited for until the system gives up
  * (5 s twice by default, 10 s): after [grace] without an answer, encrypted DNS is asked too, and the
  * first usable answer wins. A late answer of the phone is still taken. For [SILENT_MS] after such a
  * silence the two are asked together, so that not every name waits [grace]; [networkChanged] forgets it.
@@ -60,19 +60,19 @@ class FallbackDns(
     private fun noOtherWay(hostname: String) =
         neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)
 
-    /** RD-3: until when the network's DNS is known to be silent (0: not known to be). */
+    /** DG-80: until when the network's DNS is known to be silent (0: not known to be). */
     @Volatile private var silentUntil = 0L
 
-    /** RD-3: another network, another DNS: its silence is not assumed. */
+    /** DG-80: another network, another DNS: its silence is not assumed. */
     fun networkChanged() { silentUntil = 0L }
 
     private fun usable(a: List<InetAddress>?) = !a.isNullOrEmpty() && a.none(::sinkhole)
 
-    /** The phone's answer: its addresses, or null when it knows no address (as before RD-3). */
+    /** The phone's answer: its addresses, or null when it knows no address (as before DG-80). */
     private fun phone(hostname: String): List<InetAddress>? = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
 
     /**
-     * RD-3: the phone's answer, raced against encrypted DNS once the phone has been silent for
+     * DG-80: the phone's answer, raced against encrypted DNS once the phone has been silent for
      * [grace] (at once while the network is known to be silent). Returns the phone's answer and,
      * when encrypted DNS was asked, what it said ([Raced.asked]); never asks for a name that may
      * not leave ([noOtherWay]).
@@ -192,12 +192,12 @@ class FallbackDns(
 
     companion object {
         /**
-         * RD-3: how long the phone's DNS is waited for alone. The slowest links of the RD laboratory
+         * DG-80: how long the phone's DNS is waited for alone. The slowest links of the RD laboratory
          * (satellite, 3G with losses) answer well within it; measured by ReseauxDifficilesDnsTest.
          */
         const val GRACE_MS = 1_500L
 
-        /** RD-3: how long a silent network's DNS is not waited for alone again. */
+        /** DG-80: how long a silent network's DNS is not waited for alone again. */
         const val SILENT_MS = 60_000L
 
         private val TIMED_OUT = emptyList<InetAddress>()

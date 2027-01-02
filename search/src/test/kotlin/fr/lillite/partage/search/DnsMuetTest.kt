@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * RD-3 : un DNS du réseau qui ne répond pas n'est plus attendu jusqu'à l'abandon du système (10 s) :
+ * DG-80 : un DNS du réseau qui ne répond pas n'est plus attendu jusqu'à l'abandon du système (10 s) :
  * le DNS chiffré est demandé en même temps après le délai de grâce, aux mêmes conditions qu'avant.
  */
 class DnsMuetTest {
