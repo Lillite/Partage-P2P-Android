@@ -19,8 +19,8 @@ object PlayerSaver {
     /** Written on the main thread; Compose state, so the player screen follows a subtitle change. */
     var items: Map<String, PlayItem> by androidx.compose.runtime.mutableStateOf(emptyMap())
 
-    /** « Reprendre à … » shown and not answered yet: the place offered is kept until the answer, or until the file goes past it. */
-    internal var asked: ResumeOffer? by androidx.compose.runtime.mutableStateOf(null)
+    /** The place « Reprendre à … » offered, until the user answers: a few seconds of the start never take its place. Main thread. */
+    internal var asked: ResumeOffer? = null
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "lecteur-reprise").apply { isDaemon = true } }
 
@@ -49,8 +49,12 @@ object PlayerSaver {
         writer.execute { ResumeStore.of(app).put(e) }
     }
 
-    /** False for a position that would take the place of the one « Reprendre à … » is offering. */
-    internal fun keeps(asked: ResumeOffer?, e: ResumeBook.Entry): Boolean = asked == null || asked.key != e.key || e.positionMs >= asked.positionMs
+    /** False for a position of the first minutes that would take the place of the one offered without an answer. */
+    internal fun keeps(asked: ResumeOffer?, e: ResumeBook.Entry): Boolean =
+        asked == null || asked.key != e.key || e.positionMs >= minOf(asked.positionMs, WATCHED_MS)
+
+    /** Watched that long from the start, the file is really seen again. */
+    private const val WATCHED_MS = 120_000L
 
     /** Reads the positions' file ahead, off the main thread, so the player finds it loaded. */
     fun preload(context: Context) {

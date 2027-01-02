@@ -126,9 +126,11 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         applyNow()
     }
 
-    /** The engines take the settings just changed now, not at the next start. Never on the caller's thread (often the network's). */
+    private val applying = Dispatchers.IO.limitedParallelism(1)
+
+    /** The engines take the settings just changed now, not at the next start; one change after the other, never on the caller's thread. */
     private fun applyNow() {
-        scope.launch { if (engines.started) runCatching { engines.applySettings() }.onFailure { Journal.w("Automatisation", "Réglages non appliqués", it) } }
+        scope.launch(applying) { runCatching { engines.applySettings() }.onFailure { Journal.w("Automatisation", "Réglages non appliqués", it) } }
     }
 
     /**

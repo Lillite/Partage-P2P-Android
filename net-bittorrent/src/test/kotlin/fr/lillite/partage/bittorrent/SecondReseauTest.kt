@@ -273,6 +273,26 @@ class SecondReseauTest {
         assertEquals("plus aucun appel", before, all.sumOf { c -> c.from.count { it == MOBILE } })
     }
 
+    /** M8 with CX-65: on another Wi-Fi, only what left from the old one is made again. */
+    @Test fun anotherWifiLeavesTheSecondNetworkAlone() {
+        // silent people stay, and TCP alone: each call open is one connection
+        val (e, all) = calls(16, quiet.copy(utpOutgoing = false, utpIncoming = false, handshakeTimeout = 600))
+        waitFor("chacun garde un seul appel") { all.all { it.open.size == 1 } && all.any { MOBILE in it.open } && all.any { HOME in it.open } }
+        Thread.sleep(1_000)
+        val kept = all.filter { MOBILE in it.open }.associateWith { it.from.toList() }
+        val moved = (all - kept.keys).associateWith { it.from.size }
+        // the second network is never among the addresses of the usual one
+        e.liveAddresses = { setOf(InetAddress.getByName("10.9.8.7")) }
+        e.alwaysHere = emptyList()
+        e.networkChanged()
+        waitFor("rappelés depuis le nouveau Wi-Fi", 10) { moved.all { (c, before) -> c.from.size > before } }
+        Thread.sleep(2_000)
+        for ((c, before) in kept) {
+            assertEquals("connexion du second réseau gardée", before, c.from.toList())
+            assertEquals(listOf(MOBILE), c.open.toList())
+        }
+    }
+
     /** P3: the general cut (VPN lost) closes it too, and settings applied later do not bring it back. */
     @Test fun theGeneralCutStopsIt() {
         val (e, all) = calls(8)

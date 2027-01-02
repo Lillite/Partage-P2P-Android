@@ -3,26 +3,34 @@ package fr.lillite.partage.search.notify
 /**
  * LE-46: turns successive looks at the transfer list into events: a new transfer is « added »,
  * one that reaches the end « finished », one that falls in error « error », each once. The first
- * look only learns what is there, so that starting the app sends nothing. A transfer whose files are
- * being checked says nothing of its end: a complete one checked again is not finished a second time.
+ * look only learns what is there, so that starting the app sends nothing. A state that
+ * says nothing of the files ([Seen.unsure]) keeps what was known: a complete transfer checked again,
+ * waiting or in error is not finished a second time.
  */
 class TransferWatch {
-    /** What the watch needs of a transfer. */
-    data class Seen(val key: String, val name: String, val done: Boolean, val error: Boolean, val checking: Boolean = false)
+    /** What the watch needs of a transfer. [unsure]: checking, waiting, paused or in error, its files may be whole or not. */
+    data class Seen(val key: String, val name: String, val done: Boolean, val error: Boolean, val unsure: Boolean = false)
 
-    /** As last seen outside a check; « checking » only when it was never seen otherwise. */
+    /** As last seen; « unsure » only for one that was there before the start and was never seen otherwise. */
     private var known: Map<String, Seen>? = null
 
     /** [learning]: the lists are still being read after a start, what appears in them was already there. */
     fun update(now: List<Seen>, at: Long = System.currentTimeMillis(), learning: Boolean = false): List<NotifyEvent> {
         val before = known
-        known = now.associate { t -> t.key to (if (t.checking) before?.get(t.key)?.copy(name = t.name) ?: t else t) }
+        known = now.associate { t ->
+            val was = before?.get(t.key)
+            t.key to when {
+                !t.unsure -> t
+                was != null -> was.copy(name = t.name, error = t.error)
+                else -> t.copy(unsure = before == null || learning)
+            }
+        }
         if (before == null) return emptyList()
         return now.flatMap { t ->
             val was = before[t.key]
             listOfNotNull(
                 NotifyEvent(NotifyKind.ADDED, t.name, at = at).takeIf { was == null && !learning },
-                NotifyEvent(NotifyKind.FINISHED, t.name, at = at).takeIf { t.done && !t.checking && was != null && !was.done && !was.checking },
+                NotifyEvent(NotifyKind.FINISHED, t.name, at = at).takeIf { t.done && !t.unsure && was != null && !was.done && !was.unsure },
                 NotifyEvent(NotifyKind.ERROR, t.name, at = at).takeIf { t.error && was?.error != true && !(was == null && learning) },
             )
         }

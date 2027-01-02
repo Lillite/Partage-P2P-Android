@@ -46,4 +46,18 @@ class StartSchedulesTest {
         assertTrue(StartSchedules.started(s, listOf(e)))
         assertEquals(listOf("a"), e.resumed)
     }
+
+    /** A transfer deleted takes its start with it; one not read yet after a launch does not. */
+    @Test fun aDeletedTransferTakesItsStartWithIt() {
+        val e = Engine()
+        val s = StartSchedules.Schedule(NetworkId.BITTORRENT, "a", "essai")
+        val missing = HashMap<StartSchedules.Schedule, Long>()
+        fun gone(minute: Int) = StartSchedules.gone(listOf(s), listOf(e), missing, minute * 60_000L)
+        assertEquals(emptySet<StartSchedules.Schedule>(), gone(0))
+        assertEquals("réseau arrêté : rien à dire", emptySet<StartSchedules.Schedule>(), gone(60))
+        e.status.value = EngineStatus(true, "")
+        assertEquals(emptySet<StartSchedules.Schedule>(), gone(61))
+        assertEquals(emptySet<StartSchedules.Schedule>(), gone(70))
+        assertEquals(setOf(s), gone(71))
+    }
 }

@@ -35,6 +35,9 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     val list: StateFlow<List<Schedule>> = _list.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + BackgroundErrors.handler("Programmation"))
 
+    /** Since when each transfer is absent from the list of a running network. */
+    private val missing = HashMap<Schedule, Long>()
+
     init {
         scope.launch { while (true) { delay(30_000); runCatching { tick() } } }
     }
@@ -52,6 +55,9 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     fun of(network: NetworkId, id: String): Schedule? = _list.value.firstOrNull { it.network == network && it.id == id }
 
     @Synchronized fun tick(now: Long = System.currentTimeMillis()) {
+        // a transfer deleted since: its start goes too, or it would surprise whoever adds it again one day
+        val gone = gone(_list.value, engines(), missing, now)
+        if (gone.isNotEmpty()) save(_list.value - gone)
         val due = _list.value.filter { (it.at == null || it.at <= now) && (!it.wifi || onWifi()) }
         if (due.isEmpty()) return
         val done = due.filter { started(it, engines()) }.toSet()
@@ -67,8 +73,17 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
         internal fun started(s: Schedule, engines: List<TransferEngine>): Boolean {
             val e = engines.firstOrNull { it.network == s.network } ?: return false
             if (!e.status.value.running || e.transfers.value.none { it.id == s.id }) return false
-            return runCatching { e.resume(s.id) }.onFailure { Journal.w(TAG, "Démarrage programmé impossible pour l'instant : ${it.message}") }.isSuccess
+            return runCatching { e.resume(s.id) }.isSuccess
         }
+
+        /** The ones of [list] whose transfer has been absent for ten minutes while its network runs: deleted, not « not read yet ». */
+        internal fun gone(list: List<Schedule>, engines: List<TransferEngine>, missing: MutableMap<Schedule, Long>, now: Long): Set<Schedule> {
+            val absent = list.filter { s -> engines.any { e -> e.network == s.network && e.status.value.running && e.transfers.value.none { it.id == s.id } } }
+            missing.keys.retainAll(absent.toSet())
+            return absent.filter { now - missing.getOrPut(it) { now } >= GONE_MS }.toSet()
+        }
+
+        private const val GONE_MS = 10 * 60_000L
 
         fun describe(s: Schedule): String = listOfNotNull(
             s.at?.let { appText(R.string.nt_programme_a, java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))) },
