@@ -90,11 +90,12 @@ internal fun SortAndOwnedRow(vm: MainViewModel) {
 @Composable
 internal fun SelectionBar(count: Int, onDownload: () -> Unit, onAll: () -> Unit, onClear: () -> Unit) {
     androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClear) { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_annuler_selection)) }
-            Text(if (count > 1) appText(R.string.ui_searchextras_selectionnes, count) else appText(R.string.ui_searchextras_selectionne, count), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        TextAndButtons(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), buttons = {
             TextButton(onAll) { Text(appText(R.string.ui_searchextras_tout)) }
             Button(onDownload) { Text(appText(R.string.ui_searchextras_telecharger)) }
+        }) {
+            IconButton(onClear) { Icon(Icons.Default.Close, appText(R.string.ui_searchextras_annuler_selection)) }
+            Text(if (count > 1) appText(R.string.ui_searchextras_selectionnes, count) else appText(R.string.ui_searchextras_selectionne, count), Modifier.weight(1f), fontWeight = FontWeight.Medium)
         }
     }
 }

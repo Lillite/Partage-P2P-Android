@@ -504,7 +504,10 @@ fun TrashScreen(vm: MainViewModel) {
         }
         LazyColumn(Modifier.fillMaxSize()) {
             items(items.sortedByDescending { it.deletedAt }, key = { it.id }) { t ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextAndButtons(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), buttons = {
+                    TextButton({ vm.restore(t) }) { Text(appText(R.string.fichiers_ecran_restaurer)) }
+                    TextButton({ vm.eraseFromTrash(t) }) { Text(appText(R.string.fichiers_ecran_effacer)) }
+                }) {
                     Column(Modifier.weight(1f)) {
                         Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
@@ -513,8 +516,6 @@ fun TrashScreen(vm: MainViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    TextButton({ vm.restore(t) }) { Text(appText(R.string.fichiers_ecran_restaurer)) }
-                    TextButton({ vm.eraseFromTrash(t) }) { Text(appText(R.string.fichiers_ecran_effacer)) }
                 }
                 HorizontalDivider()
             }

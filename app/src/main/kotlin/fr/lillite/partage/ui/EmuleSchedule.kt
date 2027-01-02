@@ -58,13 +58,17 @@ fun ScheduleDialog(lines: List<String>, close: () -> Unit, save: (List<String>) 
                 )
                 if (rules.isEmpty()) Text(appText(R.string.ux_emuleschedule_aucune_regle), Modifier.padding(top = 12.dp))
                 rules.forEachIndexed { i, r ->
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextAndButtons(
+                        Modifier.padding(top = 8.dp),
+                        beside = {
+                            Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } }, Modifier.named(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }))
+                        },
+                        buttons = { TextButton(onClick = { editing = i }) { Text(appText(R.string.ux_emuleschedule_modifier)) } },
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }, style = MaterialTheme.typography.bodyLarge)
                             Text(r.describe(), style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(r.enabled, { v -> rules = rules.mapIndexed { j, o -> if (j == i) o.copy(enabled = v) else o } }, Modifier.named(r.name.ifBlank { appText(R.string.ux_emuleschedule_regle, i + 1) }))
-                        TextButton(onClick = { editing = i }) { Text(appText(R.string.ux_emuleschedule_modifier)) }
                     }
                 }
                 TextButton(onClick = { editing = rules.size }) { Text(appText(R.string.ux_emuleschedule_ajouter_regle)) }

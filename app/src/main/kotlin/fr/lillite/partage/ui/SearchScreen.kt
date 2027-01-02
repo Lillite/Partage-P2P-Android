@@ -993,11 +993,10 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                     isError = i2pProxy.isNotEmpty() && !validProxy(i2pProxy),
                 )
                 Text(androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.recherche_i2p_proxy_aide), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text(appText(R.string.rq_searchscreen_liste_faux_fichier, fakes.size), Modifier.weight(1f))
+                TextAndButtons(Modifier.padding(top = 8.dp), buttons = {
                     TextButton({ importer.launch(arrayOf("*/*")) }) { Text(appText(R.string.rq_searchscreen_importer)) }
                     TextButton({ showFakes = !showFakes; fakes = vm.fakeList() }, enabled = fakes.isNotEmpty()) { Text(if (showFakes) appText(R.string.rq_searchscreen_masquer) else appText(R.string.rq_searchscreen_voir)) }
-                }
+                }) { Text(appText(R.string.rq_searchscreen_liste_faux_fichier, fakes.size), Modifier.weight(1f)) }
                 Text(appText(R.string.rq_searchscreen_importe_fakes_txt), style = MaterialTheme.typography.bodySmall)
                 if (showFakes) fakes.forEach { f ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1221,11 +1220,10 @@ private fun SearchHistoryDialog(vm: MainViewModel, onPick: (fr.lillite.partage.c
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(appText(R.string.rq_searchscreen_historique_recherches2, history.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextAndButtons(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), buttons = {
                     TextButton({ clearing = true }, enabled = history.isNotEmpty()) { Text(appText(R.string.rq_searchscreen_tout_effacer)) }
                     TextButton(close) { Text(appText(R.string.rq_searchscreen_fermer)) }
-                }
+                }) { Text(appText(R.string.rq_searchscreen_historique_recherches2, history.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(appText(R.string.rq_searchscreen_enregistrer_historique), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     androidx.compose.material3.Switch(settings.searchHistoryOff, { vm.setSearchHistoryOff(it) })

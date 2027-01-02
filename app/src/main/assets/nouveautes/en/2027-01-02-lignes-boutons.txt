@@ -1,0 +1,1 @@
+Eleven lines of the app no longer cut their text: quiet hours, the list of fake files, the search history, profiles, remote devices, the bin, the selection bar, the log parts, the tool hours, a torrent's files and the eMule rules keep the text on the whole width and put their buttons below, even with a large font.
