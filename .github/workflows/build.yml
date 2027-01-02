@@ -66,40 +66,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
         with:
           cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
-      - name: NDK de l'extension RAR (plusieurs essais)
-        uses: ./.github/actions/ndk
-      # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
-      - name: aMule pour les tests d'interopérabilité eD2k
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
-          # amuled --version prints the version but exits with 255
-          amuled --version || true
-          # aMule refuses 127/8 as a source or server: private addresses for the interop tests
-          for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
-      # Le plafond des tampons de socket du système (rmem_max) borne ce que libtorrent obtient
-      # pour son socket UDP ; on le met à 4 Mo, comme sur les téléphones qui le relèvent, pour
-      # que la mesure uTP de PerformanceTest teste notre correctif et non la machine de CI.
-      - name: Tampons de socket du système
-        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
-      # La DHT I2P est testée contre le code d'i2psnark (client BitTorrent d'I2P, GPL) :
-      # compilé ici depuis ses sources officielles, sans être gardé dans le dépôt.
-      - name: i2psnark pour le test d'interopérabilité de la DHT I2P
-        run: net-bittorrent/interop/i2psnark.sh
-      # La DHT Vuze est testée contre le vrai code de BiglyBT (GPL) : compilé ici depuis ses
-      # sources officielles, sans être gardé dans le dépôt (LD-40).
-      - name: BiglyBT pour le test d'interopérabilité de la DHT Vuze
-        run: net-bittorrent/interop/biglybt-dht.sh
-      # L'API compatible qBittorrent est pilotée par la vraie bibliothèque qbittorrent-api (MIT,
-      # Python), installée ici dans un environnement à part, jamais dans l'APK (LE-26).
-      - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
-        run: net-bittorrent/interop/qbittorrent-api.sh
+      # NDK, aMule, tampons de socket, i2psnark, BiglyBT, qbittorrent-api : le même environnement
+      # pour ce job et pour les tests en parties (.github/actions/env-tests).
+      - name: Environnement des tests
+        uses: ./.github/actions/env-tests
+      # Les tests eD2k contre aMule et les tests BitTorrent tournent à part, en parties, chacune seule
+      # sur sa machine (job tests-parties) : ici, tous les autres. Aucune classe n'est perdue :
+      # tests-parties-complet vérifie que chaque classe de ces deux modules a tourné une fois.
       # Normalement 62 à 68 min ; passé 85 min, les piles Java et natives des tests sont écrites
       # dans le journal (test figé). Le relevé fige les tests une dizaine de secondes : il doit
       # rester au-dessus de la durée normale, sinon il coupe un test sain. Il n'arrête rien,
       # sauf le blocage connu à la fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
       - name: Tests (modèle, recherche, BitTorrent réel en local, eD2k contre aMule en local)
-        run: .github/scripts/veille-tests.sh 85 ./gradlew test
+        run: .github/scripts/veille-tests.sh 85 ./gradlew test -x :net-ed2k:testDebugUnitTest -x :net-bittorrent:testDebugUnitTest
       # Extension RAR : le pilote natif est testé sur Linux contre la source officielle d'UnRAR
       # (mots de passe bons, mauvais et absents, noms chiffrés, parties, liens, limites).
       - name: Tests natifs de l'extension RAR (UnRAR)
@@ -295,6 +274,99 @@ jobs:
   # débogage, sans être publiée tant que la parité n'est pas prouvée (cahier PF-A1 à A15). Job à
   # part : un échec ici ne retarde jamais la publication de l'APK de débogage ; il reste bloquant
   # pour fusionner une PR de ce chantier (règle des fils).
+  # Tests eD2k contre aMule (42 min) et BitTorrent (31 min) : avant le 2 janv. 2027 ils passaient
+  # l'un après l'autre dans le job build (aMule cale sous la charge), soit 76 min sur le chemin le
+  # plus long d'une PR. Ici chaque part tourne seule sur sa machine : la contrainte d'aMule est
+  # mieux tenue, et rien n'est allégé. Une classe de test tombe dans une seule part, d'après son nom
+  # (-Ppartie, build.gradle.kts).
+  tests-parties:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: moteur
+    name: Tests ${{ matrix.module }} ${{ matrix.partie }}/${{ matrix.total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: net-ed2k, partie: 1, total: 3 }
+          - { module: net-ed2k, partie: 2, total: 3 }
+          - { module: net-ed2k, partie: 3, total: 3 }
+          - { module: net-bittorrent, partie: 1, total: 2 }
+          - { module: net-bittorrent, partie: 2, total: 2 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      - name: Symboles du moteur natif (piles lisibles d'un test figé)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: symboles-linux-x86_64
+          path: native/out
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
+        with:
+          cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
+      - name: Environnement des tests
+        uses: ./.github/actions/env-tests
+      - name: Tests de la part
+        env:
+          MODULE: ${{ matrix.module }}
+          PARTIE: ${{ matrix.partie }}
+          TOTAL: ${{ matrix.total }}
+        run: .github/scripts/veille-tests.sh 60 ./gradlew ":$MODULE:testDebugUnitTest" "-Ppartie=:$MODULE:$PARTIE/$TOTAL"
+      - name: Tests en échec (résumé et annotations dans la PR)
+        if: failure()
+        run: python3 .github/scripts/resume-tests.py .
+      - name: Diagnostic d'un plantage natif (hs_err)
+        if: failure()
+        run: |
+          find . -name 'hs_err_pid*.log' -not -path './.gradle/*' -exec sh -c 'echo "== $1"; head -120 "$1"' _ {} \;
+          .github/scripts/plantage-natif.sh .
+          find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts -exec grep -l '<failure' {} + | xargs -r -d '\n' head -60
+      - name: Liste des classes de la part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parties-${{ matrix.module }}-${{ matrix.partie }}
+          path: ${{ matrix.module }}/build/parties/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Toutes les parts réussies, et chaque classe de test des deux modules lancée exactement une fois.
+  tests-parties-complet:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    needs: tests-parties
+    name: Tests en parties, complets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Toutes les parts ont réussi
+        env:
+          RESULTAT: ${{ needs.tests-parties.result }}
+        run: |
+          if [ "$RESULTAT" != success ]; then echo "::error::tests en parties : $RESULTAT"; exit 1; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Listes des parts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: parties-*
+          path: ${{ runner.temp }}/parties
+      - name: Chaque classe lancée une fois
+        run: python3 -I .github/scripts/verifier-parties.py "$RUNNER_TEMP/parties" --attendus :net-ed2k=3,:net-bittorrent=2
+
   optimisee:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
@@ -498,9 +570,9 @@ jobs:
     # PF-A15 : l'APK publié est la version optimisée compilée par build dans l'environnement figé ;
     # si elle manque (R8 en échec), la release part avec l'APK de débogage sous les noms habituels.
     # Le SBOM en échec n'empêche pas la publication ; la signature, si.
-    needs: [build, signature, sbom]
+    needs: [build, tests-parties-complet, signature, sbom]
     # Seulement main : une étiquette, même lancée à la main, ne republie jamais d'APK.
-    if: needs.build.result == 'success' && needs.signature.result == 'success' && !cancelled() && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.build.result == 'success' && needs.tests-parties-complet.result == 'success' && needs.signature.result == 'success' && !cancelled() && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
     permissions:
       contents: write

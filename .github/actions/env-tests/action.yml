@@ -1,0 +1,42 @@
+name: Environnement des tests JVM
+description: >-
+  NDK, aMule, tampons de socket, i2psnark, BiglyBT et qbittorrent-api, tels que les tests JVM
+  les attendent. Partagé par « Compilation et tests », ses tests en parties et la couverture,
+  pour que chaque part tourne exactement dans le même environnement qu'avant le découpage :
+  tout est installé partout (quelques secondes chacun), aucun test ne peut être sauté faute d'outil.
+runs:
+  using: composite
+  steps:
+    - name: NDK de l'extension RAR (plusieurs essais)
+      uses: ./.github/actions/ndk
+    # aMule, the reference eD2k client on Linux: the eMule engine is tested against it (127.0.0.1 only).
+    - name: aMule pour les tests d'interopérabilité eD2k
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
+        # amuled --version prints the version but exits with 255
+        amuled --version || true
+        # aMule refuses 127/8 as a source or server: private addresses for the interop tests
+        for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
+    # Le plafond des tampons de socket du système (rmem_max) borne ce que libtorrent obtient
+    # pour son socket UDP ; on le met à 4 Mo, comme sur les téléphones qui le relèvent, pour
+    # que la mesure uTP de PerformanceTest teste notre correctif et non la machine de CI.
+    - name: Tampons de socket du système
+      shell: bash
+      run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
+    # La DHT I2P est testée contre le code d'i2psnark (client BitTorrent d'I2P, GPL) :
+    # compilé ici depuis ses sources officielles, sans être gardé dans le dépôt.
+    - name: i2psnark pour le test d'interopérabilité de la DHT I2P
+      shell: bash
+      run: net-bittorrent/interop/i2psnark.sh
+    # La DHT Vuze est testée contre le vrai code de BiglyBT (GPL) : compilé ici depuis ses
+    # sources officielles, sans être gardé dans le dépôt (LD-40).
+    - name: BiglyBT pour le test d'interopérabilité de la DHT Vuze
+      shell: bash
+      run: net-bittorrent/interop/biglybt-dht.sh
+    # L'API compatible qBittorrent est pilotée par la vraie bibliothèque qbittorrent-api (MIT,
+    # Python), installée ici dans un environnement à part, jamais dans l'APK (LE-26).
+    - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
+      shell: bash
+      run: net-bittorrent/interop/qbittorrent-api.sh
