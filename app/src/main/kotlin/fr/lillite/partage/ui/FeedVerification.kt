@@ -25,6 +25,7 @@ import fr.lillite.partage.i18n.appText
 internal fun FeedVerifyButton(vm: MainViewModel, source: FeedSourceInfo) {
     val reading by vm.feedChecks.reading.collectAsState()
     val check = remember(source) { FeedCheck.of(listOf(source)).firstOrNull() } ?: return
+    if (source.id !in reading && !vm.feedChecks.waits(source.id)) return
     if (source.id in reading) {
         Text(appText(R.string.flux_verif_lecture), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
@@ -37,7 +38,7 @@ internal fun FeedVerifyButton(vm: MainViewModel, source: FeedSourceInfo) {
 @Composable
 internal fun FeedVerifyAll(vm: MainViewModel, sources: List<FeedSourceInfo>) {
     val reading by vm.feedChecks.reading.collectAsState()
-    val checks = remember(sources, reading) { FeedCheck.of(sources.filter { it.id !in reading }) }
+    val checks = remember(sources, reading) { FeedCheck.of(sources.filter { it.id !in reading && vm.feedChecks.waits(it.id) }) }
     if (checks.size < 2) return
     OutlinedButton({ vm.verifyFeeds(checks) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(appText(R.string.flux_verif_toutes, checks.size))
@@ -51,6 +52,6 @@ internal fun FeedCheckStep(vm: MainViewModel) {
     val s = step?.takeIf { it.total > 1 } ?: return
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(appText(R.string.flux_verif_etape, s.number, s.total, s.check.name), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        TextButton(vm::skipVerification) { Text(appText(R.string.flux_verif_passer)) }
+        TextButton({ vm.skipVerification(s.check) }) { Text(appText(R.string.flux_verif_passer)) }
     }
 }

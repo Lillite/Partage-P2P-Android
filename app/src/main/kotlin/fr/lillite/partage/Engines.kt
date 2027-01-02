@@ -3809,8 +3809,13 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Fetches the feeds that are due (none by itself offline, DG-52) and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> = if (!force && !phoneOnline) emptyList() else rssLock.withLock { checkRssNow(force) }
 
-    /** FX-29: reads again the feeds [ids], whose sites just had their check passed in the app's page. */
-    suspend fun checkVerified(ids: Set<String>) { rssLock.withLock { checkRssNow(force = false, verified = ids) } }
+    /**
+     * FX-29: reads again the feeds [ids], whose sites just had their check passed in the app's page.
+     * False when the phone is offline: nothing is asked, a private feed keeps its turn.
+     */
+    suspend fun checkVerified(ids: Set<String>): Boolean = rssLock.withLock {
+        phoneOnline.also { if (it) checkRssNow(force = false, verified = ids) }
+    }
 
     /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
     private val rssLock = kotlinx.coroutines.sync.Mutex()

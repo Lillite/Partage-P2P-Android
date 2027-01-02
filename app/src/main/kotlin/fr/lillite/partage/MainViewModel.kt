@@ -1245,7 +1245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun verifyFeeds(checks: List<FeedCheck>) { _verify.value = feedChecks.start(checks) }
 
     /** FX-30: leaves this site for later and opens the next one. */
-    fun skipVerification() { _verify.value = feedChecks.next() }
+    fun skipVerification(check: FeedCheck) { if (feedChecks.step.value?.check == check) _verify.value = feedChecks.next() }
 
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
     fun verificationDone(url: String, cookies: String?, userAgent: String) {

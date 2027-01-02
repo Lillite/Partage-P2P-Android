@@ -9,4 +9,6 @@
     <string name="flux_verif_relu">Flux relu : %1$s.</string>
     <string name="flux_verif_refuse">Vérification encore demandée juste après : %1$s. Si la page du site s\'affichait bien, ce site refuse la lecture par l\'appli.</string>
     <string name="flux_verif_echec">%1$s : %2$s.</string>
+    <string name="flux_verif_sans_acces">Aucun accès reçu, flux pas relu : %1$s. Attends que la page du site s\'affiche avant de toucher « J\'ai fini ».</string>
+    <string name="flux_verif_hors_ligne">Accès enregistré, flux pas encore relu faute de réseau : %1$s.</string>
 </resources>

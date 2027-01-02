@@ -1,6 +1,6 @@
 ## 2027-01-02
 # Feeds: pass a site's check on the spot
-- When a site asks for a check (Cloudflare, captcha), its feed shows a "Pass the check" button, then loads again once you come back
+- A "Pass the check" button under a feed whose site asks for one; that feed is then read at once
 - Several sites waiting: one button opens them one after the other, and a site can be skipped
 - The app says when a site asks for the check again right after
 - The unread count no longer covers the network's name in the list of feeds

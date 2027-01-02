@@ -9,4 +9,6 @@
     <string name="flux_verif_relu">Feed read again: %1$s.</string>
     <string name="flux_verif_refuse">Check still asked for right after: %1$s. If the site\'s page showed properly, this site refuses to be read by the app.</string>
     <string name="flux_verif_echec">%1$s: %2$s.</string>
+    <string name="flux_verif_sans_acces">No access received, feed not read again: %1$s. Wait for the site\'s page to show before tapping \"Done\".</string>
+    <string name="flux_verif_hors_ligne">Access saved, feed not read again yet, no network: %1$s.</string>
 </resources>

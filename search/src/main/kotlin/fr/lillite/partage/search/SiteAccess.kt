@@ -155,9 +155,9 @@ object SiteAccess {
         if (check != null) {
             res.close()
             if (p != null) Journal.i(TAG, p.refused(check))
-            val site = req.url.newBuilder().encodedPath("/").query(null).build().toString()
             throw NeedsVerification(
-                req.url.toString().takeIf { req.method == "GET" } ?: site,
+                // FX-28: an address with a key in it is never opened in the web page
+                req.url.toString().takeIf { req.method == "GET" && !RssAutomation.looksPrivate(it) } ?: frontPage(req.url.toString()).orEmpty(),
                 if (p == null) Texts.get("search.access.once", check) else Texts.get("search.access.again", check),
             )
         }
@@ -181,3 +181,7 @@ object SiteAccess {
     private const val TAG = "Accès sites"
     private const val CLEARANCE = "cf_clearance"
 }
+
+/** FX-28: the front page of the site of [url], without the rest of the address nor a name and password in it. */
+internal fun frontPage(url: String): String? = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }
+    ?.let { "${it.scheme}://${it.host}${if (it.port > 0) ":${it.port}" else ""}/" }

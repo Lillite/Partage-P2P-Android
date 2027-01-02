@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.NeedsVerification
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -82,6 +83,36 @@ class RssVerificationTest {
         refresh(setOf(feed.url))
         assertEquals(2, asked.get())
         assertNull(rss.health(feed).error)
+    }
+
+    @Test fun aReadingThatFailedInTheMeantimeDoesNotCancelTheOneThatFollowsTheCheck() {
+        val feed = rss.addFeed(site.url("/rss").toString(), "Site", account = false)
+        refresh()
+        val checked = site.dispatcher
+        site.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(code = 500) }
+        runBlocking { rss.refresh(force = true) }
+        assertNull(rss.health(feed).verifyUrl)
+        site.dispatcher = checked
+        SiteAccess.save(host, "cf_clearance=ok", "Navigateur")
+        refresh(setOf(feed.url))
+        assertNull(rss.health(feed).error)
+    }
+
+    @Test fun anAddressWithAKeyIsNeverTheOneToOpen() {
+        fun opened(page: String, account: Boolean): String? {
+            val own = RssAutomation(File(Files.createTempDirectory("fx28").toFile(), "rss.json"))
+            val feed = own.addFeed("site:essai", "Essai", account = account)
+            runBlocking { own.refresh(siteRecent = { throw NeedsVerification(page, "Vérification Cloudflare") }) }
+            return own.health(feed).verifyUrl
+        }
+        assertEquals("https://site.example/", opened("https://site.example/api/torrents/filter?api_token=abcdef0123456789", false))
+        assertEquals("https://site.example/", opened("https://site.example/browse?autre=valeur", true))
+        assertEquals("https://site.example:8443/", opened("https://nom:motdepasse@site.example:8443/rss", false))
+        assertEquals("https://site.example/login", opened("https://site.example/login", true))
+        assertEquals("https://site.example/latest?page=1", opened("https://site.example/latest?page=1", false))
+        // the search too: the key stays out of the exception itself
+        val said = runCatching { Http.client.newCall(okhttp3.Request.Builder().url(site.url("/api?api_token=abcdef0123456789")).build()).execute().close() }.exceptionOrNull()
+        assertEquals("http://$host:${site.port}/", (said as NeedsVerification).url)
     }
 
     @Test fun aUsualErrorAsksForNoCheck() {

@@ -93,6 +93,9 @@ class FluxVerificationTest {
 
     private fun sante(hote: String) = rss.health(rss.feeds.first { it.url == adresse(hote) })
 
+    /** The page is there for good: its cookie has reached the browser. */
+    private fun cookie(hote: String) = android.webkit.CookieManager.getInstance().getCookie(adresse(hote)) != null
+
     private fun flux(hote: String) = """<?xml version="1.0"?><rss version="2.0"><channel><title>$hote</title>""" +
         (1..3).joinToString("") { "<item><title>Essai $hote $it</title><guid>$hote$it</guid><link>magnet:?xt=urn:btih:${"%040x".format((hote + it).hashCode().toLong() and 0xffffffffL)}</link></item>" } +
         "</channel></rss>"
@@ -104,6 +107,13 @@ class FluxVerificationTest {
                 ok()
             }
         }.onFailure { throw AssertionError("$quoi : pas vu en 45 s ; pages $pages, santé ${HOTES.map(::sante)}", it) }
+    }
+
+    /** The « 3 » of the feed's own row, never the one of the tab. */
+    private fun rangee(hote: String): List<androidx.compose.ui.geometry.Rect> {
+        val nom = compose.onAllNodes(hasText("Flux $hote"), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return emptyList()
+        return compose.onAllNodes(hasText("3"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+            .filter { it.right <= nom.left && it.top < nom.bottom + 4 * nom.height && it.bottom > nom.top }
     }
 
     private fun visible(texte: String) = compose.onAllNodes(hasText(texte, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -132,15 +142,15 @@ class FluxVerificationTest {
             capturer("flux-verification-${theme.second}")
         }
         compose.onNode(bouton(hote)).performClick()
-        attendre("page du site") { pages == listOf(hote) }
+        attendre("page du site") { pages == listOf(hote) && cookie(hote) }
         toucher(R.string.ui_sitesscreen_fini)
         attendre("flux relu") { sante(hote).error == null && sante(hote).items == 3 }
         assertEquals("l'autre site n'est pas relu", 1, sante(autre).failures)
         attendre("bouton parti") { compose.onAllNodes(bouton(hote)).fetchSemanticsNodes().isEmpty() }
         // FX-32 : le nombre de non-lus est sous le nom du réseau, sans le toucher
         montrer(hasText("Flux $hote"))
-        attendre("nombre de non-lus") { compose.onAllNodes(hasText("3"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        val nombre = compose.onAllNodes(hasText("3"), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
+        attendre("nombre de non-lus") { rangee(hote).size == 1 }
+        val nombre = rangee(hote).single()
         val noms = compose.onAllNodes(hasText("Torrent"), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
         assertTrue("aucun nom de réseau", noms.isNotEmpty())
         assertTrue("$nombre recouvre $noms", noms.none { it.overlaps(nombre) })
@@ -152,10 +162,10 @@ class FluxVerificationTest {
         val toutes = hasText(app.getString(R.string.flux_verif_toutes, 2))
         montrer(toutes)
         compose.onNode(toutes).performClick()
-        attendre("premier site") { pages.size == 1 && visible(app.getString(R.string.flux_verif_etape, 1, 2, "")) }
+        attendre("premier site") { pages.size == 1 && cookie(pages[0]) && visible(app.getString(R.string.flux_verif_etape, 1, 2, "")) }
         capturer("flux-verification-serie")
         toucher(R.string.ui_sitesscreen_fini)
-        attendre("second site") { pages.size == 2 && visible(app.getString(R.string.flux_verif_etape, 2, 2, "")) }
+        attendre("second site") { pages.size == 2 && cookie(pages[1]) && visible(app.getString(R.string.flux_verif_etape, 2, 2, "")) }
         toucher(R.string.ui_sitesscreen_fini)
         attendre("les deux flux relus") { HOTES.all { sante(it).error == null } }
         assertEquals(HOTES.toSet(), pages.toSet())
@@ -170,13 +180,32 @@ class FluxVerificationTest {
         compose.onNode(toutes).performClick()
         attendre("premier site") { pages.size == 1 }
         toucher(R.string.flux_verif_passer)
-        attendre("second site") { pages.size == 2 }
+        attendre("second site") { pages.size == 2 && cookie(pages[1]) }
         toucher(R.string.ui_sitesscreen_fini)
         val (saute, fait) = pages.toList()
         attendre("refus dit") { vm.message.value == app.getString(R.string.flux_verif_refuse, "Flux $fait") || visible(app.getString(R.string.flux_verif_refuse, "Flux $fait")) }
         assertEquals("site passé : pas relu", 1, sante(saute).failures)
         assertEquals(2, sante(fait).failures)
         attendre("bouton toujours là") { compose.onAllNodes(bouton(fait)).fetchSemanticsNodes().isNotEmpty() || runCatching { montrer(bouton(fait)) }.isSuccess }
+    }
+
+    /** FX-31 : chaque site de la série est nommé avec ce qui lui est arrivé. */
+    @Test
+    fun leMessageDeFinNommeChaqueSite() {
+        val lu = fr.lillite.partage.search.RssAutomation.Health(items = 2)
+        val dit = FeedChecks.message(
+            listOf("Lu" to lu, "Refus" to lu.copy(error = "Cloudflare", verifyUrl = "https://refus.example/"), "Panne" to lu.copy(error = "HTTP 500")),
+            without = listOf("Trop tôt"),
+            offline = listOf("Sans réseau"),
+        )
+        val attendu = listOf(
+            app.getString(R.string.flux_verif_relu, "Lu"),
+            app.getString(R.string.flux_verif_refuse, "Refus"),
+            app.getString(R.string.flux_verif_echec, "Panne", "HTTP 500"),
+            app.getString(R.string.flux_verif_sans_acces, "Trop tôt"),
+            app.getString(R.string.flux_verif_hors_ligne, "Sans réseau"),
+        )
+        assertEquals(attendu.joinToString(" "), dit)
     }
 
     private companion object {

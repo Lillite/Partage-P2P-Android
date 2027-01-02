@@ -357,8 +357,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         var readCount = 0; var itemCount = 0; var failedCount = 0
         try { for (feed in state.feeds.filter { it.enabled }) {
             val private = isPrivate(feed)
-            // a reading under way may have passed in the meantime: nothing left to ask then
-            if (verified != null && (feed.url !in verified || healthOf[feed.url]?.verifyUrl == null)) continue
+            // a reading under way may have gone well in the meantime: nothing left to ask then
+            if (verified != null && (feed.url !in verified || healthOf[feed.url]?.error == null)) continue
             if (private && !foreground && !feed.background) continue
             val last = state.lastRefresh[feed.url] ?: 0
             // « Actualiser » skips the user's interval on public feeds only: a private feed keeps its care floor.
@@ -459,11 +459,15 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         }
     }
 
-    /** FX-28: the page of a check; a private feed's address may hold a key: its site's front page instead. */
+    /**
+     * FX-28: the page of a check. An address that may hold a key never reaches the web page: the front
+     * page of the site instead (a private feed's own address, a request of a site with an account).
+     */
     private fun verifyPage(feed: RssFeed, error: Throwable): String? {
         val url = (error as? fr.lillite.partage.core.NeedsVerification)?.url ?: return null
-        if (feed.url.startsWith(SITE) || !(isPrivate(feed) || looksPrivate(url))) return url
-        return runCatching { java.net.URI(url).let { "${it.scheme}://${it.rawAuthority}/" } }.getOrNull()
+        val page = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null } ?: return null
+        val mayHoldAKey = looksPrivate(url) || page.rawUserInfo != null || (isPrivate(feed) && (!feed.url.startsWith(SITE) || page.rawQuery != null))
+        return if (mayHoldAKey) frontPage(url) else url
     }
 
     /** 5 min after a first failure, doubled each time up to [RETRY_MAX_MS]; that at once when the site asks to slow down. */
