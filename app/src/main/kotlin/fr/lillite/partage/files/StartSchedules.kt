@@ -54,15 +54,22 @@ class StartSchedules(context: Context, private val engines: () -> List<TransferE
     @Synchronized fun tick(now: Long = System.currentTimeMillis()) {
         val due = _list.value.filter { (it.at == null || it.at <= now) && (!it.wifi || onWifi()) }
         if (due.isEmpty()) return
-        due.forEach { s ->
-            runCatching { engines().firstOrNull { it.network == s.network }?.resume(s.id) }
-            Journal.i(TAG, "Démarrage programmé : ${Journal.hidden(s.name)}")
-        }
-        save(_list.value - due.toSet())
+        val done = due.filter { started(it, engines()) }.toSet()
+        if (done.isEmpty()) return
+        done.forEach { Journal.i(TAG, "Démarrage programmé : ${Journal.hidden(it.name)}") }
+        save(_list.value - done)
     }
 
     companion object {
         private const val TAG = "Programmation"
+
+        /** [s] started; false while its network is stopped or has not listed it yet: tried again at the next look. */
+        internal fun started(s: Schedule, engines: List<TransferEngine>): Boolean {
+            val e = engines.firstOrNull { it.network == s.network } ?: return false
+            if (!e.status.value.running || e.transfers.value.none { it.id == s.id }) return false
+            return runCatching { e.resume(s.id) }.onFailure { Journal.w(TAG, "Démarrage programmé impossible pour l'instant : ${it.message}") }.isSuccess
+        }
+
         fun describe(s: Schedule): String = listOfNotNull(
             s.at?.let { appText(R.string.nt_programme_a, java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))) },
             if (s.wifi) appText(R.string.nt_programme_wifi) else null,

@@ -175,7 +175,7 @@ class NotifyRulesTest {
 
 /** LE-46: added, finished and error each said once; nothing at the first look. */
 class TransferWatchTest {
-    private fun t(k: String, done: Boolean = false, error: Boolean = false) = TransferWatch.Seen(k, "nom $k", done, error)
+    private fun t(k: String, done: Boolean = false, error: Boolean = false, checking: Boolean = false) = TransferWatch.Seen(k, "nom $k", done, error, checking)
 
     @Test fun eachChangeOnceNothingAtStart() {
         val w = TransferWatch()
@@ -185,6 +185,22 @@ class TransferWatchTest {
         assertTrue(w.update(listOf(t("a", done = true), t("b", done = true), t("c"))).isEmpty())
         assertEquals(listOf(NotifyKind.ERROR), w.update(listOf(t("a", done = true), t("c", error = true))).map { it.kind })
         assertTrue(w.update(listOf(t("a", done = true), t("c", error = true))).isEmpty())
+    }
+
+    @Test fun aCompleteTorrentCheckedAgainIsNotFinishedTwice() {
+        val w = TransferWatch()
+        w.update(listOf(t("fini", done = true), t("en cours")))
+        assertTrue(w.update(listOf(t("fini", checking = true), t("en cours", checking = true))).isEmpty())
+        // the one under way turned out to be whole: that is news; the other was already told
+        assertEquals(listOf("nom en cours"), w.update(listOf(t("fini", done = true), t("en cours", done = true))).map { it.name })
+    }
+
+    @Test fun listsReadAfterAStartAreNotNews() {
+        val w = TransferWatch()
+        assertTrue(w.update(emptyList(), learning = true).isEmpty())
+        assertTrue(w.update(listOf(t("a", checking = true), t("b"), t("c", error = true)), learning = true).isEmpty())
+        assertTrue(w.update(listOf(t("a", done = true), t("b"), t("c", error = true)), learning = true).isEmpty())
+        assertEquals(listOf(NotifyKind.FINISHED, NotifyKind.ADDED), w.update(listOf(t("a", done = true), t("b", done = true), t("c", error = true), t("d"))).map { it.kind })
     }
 
     @Test fun badStatesOnceUntilBack() {
