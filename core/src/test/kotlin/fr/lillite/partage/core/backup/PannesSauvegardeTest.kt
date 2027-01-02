@@ -104,7 +104,10 @@ class PannesSauvegardeTest {
 
         override fun list(): Map<String, Long?> = files.mapValues { it.value.size.toLong() }
 
-        override fun write(name: String, content: (OutputStream) -> Unit) {
+        /** False: a folder that cannot tell whether the file arrived. */
+        var tells = true
+
+        override fun write(name: String, content: (OutputStream) -> Unit): Boolean {
             val bo = java.io.ByteArrayOutputStream()
             content(bo)
             val all = bo.toByteArray()
@@ -112,6 +115,7 @@ class PannesSauvegardeTest {
             // the end of the app: nothing after this runs, the cleaning neither
             if (all.size > killAt) dead = true
             if (dead) throw Killed()
+            return tells
         }
 
         var dead = false
@@ -220,6 +224,21 @@ class PannesSauvegardeTest {
             run(folder, BackupStateFile(file), 4)
             assertEquals(setOf(name(2), name(4)), folder.files.keys - "autre.txt")
         }
+    }
+
+    /** DG-71: a backup that may not have arrived never pushes out the good ones. */
+    @Test fun aBackupThatMayNotHaveArrivedPushesNothingOut() {
+        val state = BackupStateFile(File(tmp.root, "preuve.json"))
+        val folder = Folder()
+        run(folder, state, 1)
+        run(folder, state, 2)
+        folder.tells = false
+        (3..6).forEach { run(folder, state, it) }
+        assertEquals((1..6).map(::name).toSet(), folder.files.keys)
+        assertEquals(name(2), state.complete)
+        folder.tells = true
+        run(folder, state, 7)
+        assertEquals(setOf(name(6), name(7)), folder.files.keys)
     }
 
     /** PN-31: backups that lack something never push out the last one that has it all. */

@@ -574,7 +574,7 @@ object Handover {
             s.use { return receiveEncrypted(offer.key, "f:$index", inp, out, item.size) }
         }
 
-        /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk. */
+        /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk: a storage found full there is a failure too (DG-71). */
         fun fetchToFile(item: Item, index: Int, target: File, written: (Int) -> Unit = {}): Long = Blocks.Writer(target, 0, written).emptied().use { out ->
             fetch(item, index, out).also { out.sync() }
         }

@@ -9,7 +9,8 @@ interface BackupFolder {
     /** File names → their size, null when the folder does not say. */
     fun list(): Map<String, Long?>
 
-    fun write(name: String, content: (OutputStream) -> Unit)
+    /** True when [name] was read back the same; false when this folder cannot tell. Throws when it is not good. */
+    fun write(name: String, content: (OutputStream) -> Unit): Boolean
 
     /** What is in the folder under [name], just written there. */
     fun read(name: String): InputStream
@@ -46,13 +47,18 @@ class ScheduledBackup(
     fun <T> run(name: String, keep: Int, complete: Boolean = true, check: (InputStream) -> T, content: (OutputStream) -> Unit): T {
         clean()
         val partial = name + PARTIAL
-        var seen = put(partial, check, content)
+        var (proven, seen) = put(partial, check, content)
         if (!folder.rename(partial, name)) {
             runCatching { folder.delete(partial) }
             direct.set(name)
-            seen = put(name, check, content)
+            put(name, check, content).let { (again, now) ->
+                proven = again
+                seen = now
+            }
             direct.set(null)
         }
+        // an older backup never goes for one that may not have arrived (DG-71)
+        if (!proven) return seen
         // nothing noted yet (a first run of this version): the one before may be the last complete one
         val before = whole().filter { BackupRotation.isOurs(it) && it < name }.maxOrNull()
         if (complete) direct.complete = name else if (direct.complete == null) direct.complete = before
@@ -72,10 +78,11 @@ class ScheduledBackup(
         direct.set(null)
     }
 
-    private fun <T> put(name: String, check: (InputStream) -> T, content: (OutputStream) -> Unit): T =
+    /** Written, then read back: whether the folder gave back the same bytes (DG-71), and what [check] saw in them (PN-27). */
+    private fun <T> put(name: String, check: (InputStream) -> T, content: (OutputStream) -> Unit): Pair<Boolean, T> =
         runCatching {
-            folder.write(name, content)
-            ReadBack.of(sleep) { folder.read(name).use(check) }
+            val proven = folder.write(name, content)
+            proven to ReadBack.of(sleep) { folder.read(name).use(check) }
         }.onFailure { runCatching { folder.delete(name) } }.getOrThrow()
 
     companion object {

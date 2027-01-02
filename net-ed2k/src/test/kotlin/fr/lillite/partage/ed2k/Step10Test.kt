@@ -32,6 +32,21 @@ class Step10Test {
         assertEquals(0, Ed2kIndex(f).size)
     }
 
+    /** The protection filter of names: never kept, so never searched nor asked for by the harvest. */
+    @Test fun localIndexNeverKeepsAFilteredName() {
+        val dir = Files.createTempDirectory("idx").toFile()
+        val f = java.io.File(dir, "index.tsv")
+        // the same name the classifier's own test refuses
+        val refused = "something pthc something.avi"
+        Ed2kIndex(f).add(listOf(hit(refused, "0123456789abcdef0123456789abcdef"), hit("Autre chose.mkv", "fedcba9876543210fedcba9876543210")))
+        // and a line left by an earlier version
+        f.appendText(listOf("00112233445566778899aabbccddeeff", "10", "1", "0", "1", refused).joinToString("\t") + "\n")
+        val again = Ed2kIndex(f)
+        assertEquals(1, again.size)
+        assertTrue(again.search("something").isEmpty())
+        assertTrue("something" !in again.frequentWords())
+    }
+
     @Test fun localIndexCompactsPastItsLimit() {
         val dir = Files.createTempDirectory("idx").toFile()
         val f = java.io.File(dir, "index.tsv")

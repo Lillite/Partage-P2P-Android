@@ -108,6 +108,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   `0022` (OPT-17) : `half_open_limit`, les pairs qui n'ont pas répondu comptés à part ;
   `0023` (OPT-16) : les torrents qui démarrent ensemble partagent une rafale. Test des quatre :
   `DemarrageRapideTest`.
+  `0027` (DG-71) : une copie vers un autre stockage est vidée sur ce stockage avant que son original
+  soit effacé. Test : C++ `tests/tests-libtorrent.sh` (`test_copy_file`).
 - `tests/` : bancs C++ des correctifs qu'un test JVM ne sait pas déclencher, compilés contre les
   bibliothèques statiques de `build-native.sh linux-x86_64` (`$WORK/bin/linux-x86_64`) et lancés
   par `moteur-natif.yml` à chaque compilation du moteur Linux. `banc-hachage-v2.sh [passages]

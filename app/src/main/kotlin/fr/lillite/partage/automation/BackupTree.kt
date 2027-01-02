@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import fr.lillite.partage.core.backup.BackupFolder
+import fr.lillite.partage.files.ProvenCopy
 import java.io.OutputStream
 
 /** The folder of the scheduled backups, chosen with Android's own picker (CF-64). */
@@ -25,11 +26,11 @@ internal class BackupTree(context: Context, private val tree: Uri) : BackupFolde
 
     override fun list(): Map<String, Long?> = documents().mapValues { it.value.second }
 
-    override fun write(name: String, content: (OutputStream) -> Unit) {
+    override fun write(name: String, content: (OutputStream) -> Unit): Boolean {
         val dir = DocumentsContract.buildDocumentUriUsingTree(tree, root)
         val doc = DocumentsContract.createDocument(resolver, dir, "application/octet-stream", name) ?: error("Le dossier refuse le fichier")
         written[name] = doc
-        (resolver.openOutputStream(doc, "w") ?: error("Le dossier refuse le fichier")).use(content)
+        return ProvenCopy.write(resolver, doc, content) // older backups go once this one is good
     }
 
     override fun read(name: String): java.io.InputStream = written[name]?.let(resolver::openInputStream) ?: throw java.io.FileNotFoundException(name)

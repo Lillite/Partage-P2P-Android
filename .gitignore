@@ -16,6 +16,9 @@ native/tunnels/target/
 native/bencode/target/
 fuzz/.cifuzz-corpus/
 
+# Partageur WebTorrent des essais de la candidate
+.github/scripts/candidate-webrtc/node_modules/
+
 # Caches Python (scripts de la CI)
 __pycache__/
 *.pyc

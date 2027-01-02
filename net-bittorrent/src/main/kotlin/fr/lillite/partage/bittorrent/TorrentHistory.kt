@@ -39,6 +39,9 @@ enum class TorrentOrigin(private val labelKey: String) {
     ;
 
     val label: String get() = Texts.get(labelKey)
+
+    /** Whether the app downloads the files of such a torrent: else they were the user's before it. */
+    val ours: Boolean get() = this != CREATED && this != CROSS_SEED && this != IMPORT
 }
 
 /** A file a removed torrent left on the disk, and when it was last written: with another date, it is another file. */
@@ -87,7 +90,15 @@ data class BtHistoryEntry(
      * added in place, created from the user's files, taken over from another client.
      */
     val left: List<BtLeftFile> = emptyList(),
+    /** [removedAt] before it was added again: the time of [left]. */
+    val leftAt: Long = 0,
 ) {
+    /** Whether the file of [l], now written at [at], is the one it left: its last blocks can reach the disk a little after its removal. */
+    fun stillLeft(l: BtLeftFile, at: Long): Boolean {
+        val since = if (removedAt > 0) removedAt else leftAt
+        return at > 0 && (at == l.modified || (since > 0 && at in since..since + LATE_WRITE_MS))
+    }
+
     /** LD-24: ratio when it was removed, null when not known. */
     val finalRatio: Float? get() {
         if (uploadedAtRemoval < 0 || downloadedAtRemoval < 0) return null
@@ -96,10 +107,11 @@ data class BtHistoryEntry(
     }
 
     /** Whether its files were downloaded by the app, as far as its origin tells. */
-    val downloadedHere: Boolean get() = origin != TorrentOrigin.CREATED && origin != TorrentOrigin.CROSS_SEED && origin != TorrentOrigin.IMPORT
+    val downloadedHere: Boolean get() = origin.ours
 
     companion object {
         const val MAX_LEFT = 1_000
+        private const val LATE_WRITE_MS = 60_000L
     }
 }
 
@@ -154,6 +166,7 @@ class TorrentHistory(private val file: File, private val torrentsDir: File) {
                     savePath = entry.savePath.ifBlank { old.savePath },
                     lastAddedAt = now,
                     removedAt = 0,
+                    leftAt = if (old.removedAt > 0) old.removedAt else old.leftAt,
                 )
             }
         }
