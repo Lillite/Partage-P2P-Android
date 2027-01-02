@@ -102,8 +102,17 @@ class Ed2kCatalogTest {
         catalog.close()
         // nor anywhere in the file of the base
         val bytes = File(dir, "c.db").readBytes().toString(Charsets.ISO_8859_1)
+        assertTrue("le fichier de la base n'a pas été lu", "Bon.avi" in bytes)
         assertTrue("le nom refusé est sur le disque", "pthc" !in bytes)
         catalog = Ed2kCatalog.open(File(dir, "c.db")) ?: error("SQLite intégré introuvable")
+    }
+
+    @Test fun aRefusedNameLeftUndecodedInALinkOrAsAListNameIsRefusedToo() {
+        val r = catalog.importAll("something pthc something.emulecollection", sequenceOf(Ed2kCatalogEntry(md4(1), "a%20pthc%20b.avi", 10), Ed2kCatalogEntry(md4(2), "Bon.avi", 10)))
+        assertEquals(1, r.added)
+        assertNull(catalog.byMd4(md4(1)))
+        assertTrue(catalog.origins().none { "pthc" in it.name })
+        assertEquals(false, Ed2kCatalog.refused("100%20pour%20cent.avi"))
     }
 
     @Test fun rs105ALongListIsWrittenChunkByChunkAndPagesAreServed() {
