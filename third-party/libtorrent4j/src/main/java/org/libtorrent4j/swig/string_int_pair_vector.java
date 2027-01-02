@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class string_int_pair_vector extends java.util.AbstractList<string_int_pair> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  string_int_pair_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected string_int_pair_vector(long cPtr, boolean cMemoryOwn) {
@@ -152,7 +158,7 @@ public class string_int_pair_vector extends java.util.AbstractList<string_int_pa
   }
 
   private string_int_pair doGet(int index) {
-    return new string_int_pair(libtorrent_jni.string_int_pair_vector_doGet(swigCPtr, this, index), false);
+    return new string_int_pair(libtorrent_jni.string_int_pair_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private string_int_pair doSet(int index, string_int_pair val) {

@@ -694,6 +694,10 @@ Some native functions do not touch libtorrent: they are written in
   again at 1, below the number kept by those who follow it: nodes and followers refused the new
   version (BEP 44, "never backwards"). Checked by
   `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
+- DG-81: every object read inside another one (the "info" part of a decoded .torrent, a file list,
+  a line of a vector) keeps a reference to it. Without this, Java could free the original object
+  while libtorrent was still reading its part, and the app stopped. Added to the generated classes
+  by `swig/garder-parent.py`, called by `run-swig.sh`. Checked by `NativeParentsKeptTest`.
 
 ## Adding a patch
 

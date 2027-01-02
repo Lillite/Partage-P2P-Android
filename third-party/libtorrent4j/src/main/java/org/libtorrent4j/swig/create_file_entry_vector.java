@@ -152,7 +152,7 @@ public class create_file_entry_vector extends java.util.AbstractList<create_file
   }
 
   private create_file_entry doGet(int index) {
-    return new create_file_entry(libtorrent_jni.create_file_entry_vector_doGet(swigCPtr, this, index), false);
+    return new create_file_entry(libtorrent_jni.create_file_entry_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private create_file_entry doSet(int index, create_file_entry val) {

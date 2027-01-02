@@ -152,7 +152,7 @@ public class torrent_status_vector extends java.util.AbstractList<torrent_status
   }
 
   private torrent_status doGet(int index) {
-    return new torrent_status(libtorrent_jni.torrent_status_vector_doGet(swigCPtr, this, index), false);
+    return new torrent_status(libtorrent_jni.torrent_status_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private torrent_status doSet(int index, torrent_status val) {

@@ -74,7 +74,7 @@ public class storage_error {
 
   public error_code getEc() {
     long cPtr = libtorrent_jni.storage_error_ec_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new error_code(cPtr, false);
+    return (cPtr == 0) ? null : new error_code(cPtr, false).swigKeep(this);
   }
 
   public int file() {

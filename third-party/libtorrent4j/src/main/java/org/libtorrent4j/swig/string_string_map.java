@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class string_string_map extends java.util.AbstractMap<String, String> {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  string_string_map swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected string_string_map(long cPtr, boolean cMemoryOwn) {

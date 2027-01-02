@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class sha1_hash {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  sha1_hash swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected sha1_hash(long cPtr, boolean cMemoryOwn) {

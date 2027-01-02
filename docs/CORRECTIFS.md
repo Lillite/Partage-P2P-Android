@@ -714,6 +714,11 @@ Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dan
   heures) repartait à 1, sous le numéro gardé par ceux qui le suivent : nœuds et abonnés
   refusaient la nouvelle version (BEP 44, « jamais en arrière »). Vérifié par
   `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
+- DG-81 : tout objet lu dans un autre (partie « info » d'un .torrent décodé, liste de fichiers,
+  ligne d'un vecteur) garde une référence vers lui. Sans cela, Java pouvait libérer l'objet
+  d'origine pendant que libtorrent lisait encore sa partie, et l'appli s'arrêtait. Ajouté aux
+  classes générées par `swig/garder-parent.py`, lancé par `run-swig.sh`. Vérifié par
+  `NativeParentsKeptTest`.
 
 ## Ajouter un correctif
 

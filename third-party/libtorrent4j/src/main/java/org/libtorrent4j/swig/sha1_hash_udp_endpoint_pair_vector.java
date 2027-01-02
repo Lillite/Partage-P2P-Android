@@ -152,7 +152,7 @@ public class sha1_hash_udp_endpoint_pair_vector extends java.util.AbstractList<s
   }
 
   private sha1_hash_udp_endpoint_pair doGet(int index) {
-    return new sha1_hash_udp_endpoint_pair(libtorrent_jni.sha1_hash_udp_endpoint_pair_vector_doGet(swigCPtr, this, index), false);
+    return new sha1_hash_udp_endpoint_pair(libtorrent_jni.sha1_hash_udp_endpoint_pair_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private sha1_hash_udp_endpoint_pair doSet(int index, sha1_hash_udp_endpoint_pair val) {

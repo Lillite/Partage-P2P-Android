@@ -152,7 +152,7 @@ public class bool_vector_vector extends java.util.AbstractList<bool_vector> impl
   }
 
   private bool_vector doGet(int index) {
-    return new bool_vector(libtorrent_jni.bool_vector_vector_doGet(swigCPtr, this, index), false);
+    return new bool_vector(libtorrent_jni.bool_vector_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private bool_vector doSet(int index, bool_vector val) {

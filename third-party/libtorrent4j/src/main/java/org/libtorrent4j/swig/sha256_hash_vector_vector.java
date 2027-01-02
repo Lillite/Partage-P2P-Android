@@ -152,7 +152,7 @@ public class sha256_hash_vector_vector extends java.util.AbstractList<sha256_has
   }
 
   private sha256_hash_vector doGet(int index) {
-    return new sha256_hash_vector(libtorrent_jni.sha256_hash_vector_vector_doGet(swigCPtr, this, index), false);
+    return new sha256_hash_vector(libtorrent_jni.sha256_hash_vector_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private sha256_hash_vector doSet(int index, sha256_hash_vector val) {
