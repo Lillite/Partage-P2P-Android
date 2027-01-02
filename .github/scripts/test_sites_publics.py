@@ -1,5 +1,6 @@
 """Tests de la sonde des sites publics (RS-159, RS-162, RS-164, RS-165, RS-166), sans réseau."""
 import pathlib
+import re
 import os
 import sys
 import unittest
@@ -70,6 +71,15 @@ class Sonde(unittest.TestCase):
             self.assertIn(f'id = "{s["id"]}"', code)
             self.assertIn(f'listOf("{s["links"][0]}")', code)
         self.assertEqual(len(sp.SITES_APPLI), code.count(" : PublicSite() {"))
+
+    def test_rs223_les_sites_ouverts_par_l_utilisateur_ne_sont_jamais_sondes(self):
+        pages = pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers/SearchPage.kt"
+        ids = re.findall(r'SearchPage\("([a-z]+)", "[^"]+", "[^"]+", "([^"]+)"', pages.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(sp.JAMAIS_SONDES), sorted(i for i, _ in ids))
+        for i, lien in ids:
+            self.assertEqual([], sp.sites_publics([{"id": i, "type": "public", "links": ["https://x.example/"]}]))
+            self.assertEqual([], sp.sites_publics([{"id": "autre", "type": "public", "links": [lien]}]))
+        self.assertEqual(1, len(sp.sites_publics([{"id": "nextorrent", "type": "public", "links": ["https://next.to/"]}])))
 
     def test_rs162_sites_publics_de_la_liste(self):
         index = [

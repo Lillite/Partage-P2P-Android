@@ -28,7 +28,7 @@ class SearchPage(
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (query.recent || query.plainText.isBlank()) return emptyList()
-        throw NeedsVerification(address(ctx.site, query.plainText), Texts.get("search.access.page", name))
+        throw NeedsVerification(address(ctx.site, query.plainText), Texts.get("search.access.page", name), pageOnly = true)
     }
 
     companion object {

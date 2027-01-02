@@ -65,15 +65,20 @@ abstract class PublicSite : NativeTracker() {
     protected suspend fun <T> eachPage(items: List<T>, already: Boolean = false, read: suspend (T) -> Unit): List<T> {
         var failure: Exception? = null
         val failed = ArrayList<T>()
-        for ((n, item) in items.withIndex()) try {
-            read(item)
-        } catch (e: java.io.IOException) {
-            failure = failure ?: e
-            if (e is NeedsVerification || REFUSED.containsMatchIn(e.message.orEmpty())) { failed += items.drop(n); break }
-            failed += item
-        } catch (e: IllegalArgumentException) { // broken JSON included
-            failure = failure ?: e
-            failed += item
+        for ((n, item) in items.withIndex()) {
+            try {
+                read(item)
+            } catch (e: java.io.IOException) {
+                failure = failure ?: e
+                if (e is NeedsVerification || REFUSED.containsMatchIn(e.message.orEmpty())) {
+                    failed += items.drop(n)
+                    break
+                }
+                failed += item
+            } catch (e: IllegalArgumentException) { // broken JSON included
+                failure = failure ?: e
+                failed += item
+            }
         }
         if (!already && failed.size == items.size) failure?.let { throw it }
         return failed
@@ -135,7 +140,14 @@ object DivxTotal : PublicSite() {
                 val found = rows(ctx, doc).filter { seen.add(it.link) && related(it.title, query.plainText) }
                 // a page without any work of the search: the following ones are further still from it
                 more = found.isNotEmpty() && page < PAGES && doc.select("ul.pagination a[href*=/page/${p + 2}/]").isNotEmpty()
-                found.forEach { if (isSeries(it.link)) series += it else { films++; emit(film(ctx, it)) } }
+                for (f in found) {
+                    if (isSeries(f.link)) {
+                        series += f
+                    } else {
+                        films++
+                        emit(film(ctx, f))
+                    }
+                }
             }
             val opened = List(minOf(OPENED, series.size)) { series.removeFirst() }
             eachPage(opened, already = films > 0) { s -> kept(key + s.link) { episodes(ctx, ctx.doc(s.link)) }.forEach { emit(it) } }
@@ -213,9 +225,10 @@ object DivxTotal : PublicSite() {
     }
 
     private fun size(s: String?): Long = s?.takeIf { it.any(Char::isDigit) }?.let(PublicSources::parseSize) ?: 0
-    private val EPISODE = Regex("\\d{1,2}x\\d{1,3}(?:[-–]\\d{1,3})?", RegexOption.IGNORE_CASE)
+    private val EPISODE = Regex("""\d{1,2}x\d{1,3}(?:[-–]\d{1,3})?""", RegexOption.IGNORE_CASE)
     private val NUMBER = Regex("\\d+")
-    private val DATE = Regex("(\\d{2})-(\\d{2})-(\\d{4})")
+    private val DATE = Regex("""(\d{2})-(\d{2})-(\d{4})""")
+
     /** Pages of a search read at most, as the list is scrolled. */
     private const val PAGES = 50
     private val SECTION = Regex("/peliculas-([a-z0-9-]+)/")
@@ -339,7 +352,10 @@ object TamilMv : PublicSite() {
         }
         val failed = eachPage(unread.take(OPENED * 2), already = unread.size < newest.size) { link ->
             val hits = topic(ctx.doc(link), null)
-            synchronized(read) { read[link] = hits; missed -= link }
+            synchronized(read) {
+                read[link] = hits
+                missed -= link
+            }
         }
         synchronized(read) { missed += failed }
         return newest.flatMap { synchronized(read) { read[it] }.orEmpty() }
@@ -361,7 +377,7 @@ object TamilMv : PublicSite() {
 
     private const val KEPT = 60
     private val TOPIC = Regex("/forums/topic/(\\d+)-")
-    private val PREFIX = Regex("^www\\.\\S*tamilmv\\.\\S+\\s*-\\s*", RegexOption.IGNORE_CASE)
+    private val PREFIX = Regex("""^www\.\S*tamilmv\.\S+\s*-\s*""", RegexOption.IGNORE_CASE)
     private val SIZE = Regex("[?&]xl=(\\d{1,18})(?:&|$)")
 }
 
@@ -407,5 +423,5 @@ object DonTorrent : PublicSite() {
     override suspend fun resolveDownload(ctx: Ctx, url: String): String = throw IllegalStateException(Texts.get("search.tracker.error.dontorrent_page", name))
 
     private val WORK = Regex("/(pelicula|serie|documental)/\\d+")
-    private val EPISODE = Regex(":\\s*(\\d{1,2}x\\d{1,3}\\S*)$")
+    private val EPISODE = Regex(""":\s*(\d{1,2}x\d{1,3}\S*)$""")
 }

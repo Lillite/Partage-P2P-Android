@@ -31,8 +31,8 @@ sealed interface SourceState {
      * list. [note]: why it stopped early (a later page timed out or failed).
      */
     data class Done(val hits: Int, val more: Boolean = false, val note: String? = null) : SourceState
-    /** [verifyUrl]: the site wants a check done by hand (Cloudflare, captcha, login) at this address. */
-    data class Failed(val message: String, val verifyUrl: String? = null, val settingsFor: String? = null) : SourceState
+    /** [verifyUrl]: the site wants a check done by hand (Cloudflare, captcha, login) at this address; [pageOnly]: nothing failed, the user reads the results there (RS-218). */
+    data class Failed(val message: String, val verifyUrl: String? = null, val settingsFor: String? = null, val pageOnly: Boolean = false) : SourceState
     data object TimedOut : SourceState
 }
 
@@ -285,7 +285,7 @@ class UnifiedSearch(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: NeedsVerification) {
-                SourceState.Failed(e.message ?: Texts.get("unified.checkNeeded"), e.url)
+                SourceState.Failed(e.message ?: Texts.get("unified.checkNeeded"), e.url, pageOnly = e.pageOnly)
             } catch (e: NeedsSettings) {
                 SourceState.Failed(e.message ?: Texts.get("unified.settingsNeeded"), settingsFor = e.site)
             } catch (e: Exception) {

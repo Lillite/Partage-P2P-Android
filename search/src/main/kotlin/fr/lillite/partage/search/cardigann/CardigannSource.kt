@@ -235,6 +235,14 @@ class CardigannSource(
     }
 
     private suspend fun fetchPages(query: SearchQuery, page: Int): List<SearchHit> {
+        checkAccess(query)
+        val out = ArrayList<SearchHit>()
+        for (r in requests(query, page)) out += answer(r, query)
+        return out
+    }
+
+    /** What the site wants before a search: its settings filled in, its account signed in. */
+    private fun checkAccess(query: SearchQuery) {
         val missing = def.requiredFields.filter { str(config[it]).isNullOrBlank() }
         if (missing.isNotEmpty())
             throw NeedsSettings(def.id, Texts.get("search.cardigann.enter", def.name, missing.joinToString(", ")))
@@ -242,32 +250,30 @@ class CardigannSource(
             val login = map(def.login)?.let { str(it["path"]) }?.let { resolve(site, Template.render(it, baseScope(query, 0))) } ?: site
             throw NeedsVerification(login, Texts.get("search.cardigann.needsAccount", def.name))
         }
-        val out = ArrayList<SearchHit>()
-        for (r in requests(query, page)) {
-            val key = def.id + "\u0000" + r.method + r.url + r.form
-            SitePolicy.cached(key)?.let { out += it; continue }
-            val fetched = SitePolicy.exclusive(def.id, careful) {
-                // Another request may have answered the same thing while this one waited its turn.
-                SitePolicy.cached(key)?.let { return@exclusive null }
-                pace()
-                try {
-                    Http.fetch(client, r.url, r.method, r.form, r.headers, charset).also { SitePolicy.succeeded(def.id) }
-                } catch (e: java.io.IOException) {
-                    SitePolicy.failed(def.id, careful, e)
-                    throw e
-                }
+    }
+
+    /** The results of one request: kept ones, or the site's answer, asked at its turn. */
+    private suspend fun answer(r: Request, query: SearchQuery): List<SearchHit> {
+        val key = def.id + "\u0000" + r.method + r.url + r.form
+        SitePolicy.cached(key)?.let { return it }
+        val fetched = SitePolicy.exclusive(def.id, careful) {
+            // Another request may have answered the same thing while this one waited its turn.
+            SitePolicy.cached(key)?.let { return@exclusive null }
+            pace()
+            try {
+                Http.fetch(client, r.url, r.method, r.form, r.headers, charset).also { SitePolicy.succeeded(def.id) }
+            } catch (e: java.io.IOException) {
+                SitePolicy.failed(def.id, careful, e)
+                throw e
             }
-            if (fetched == null) { out += SitePolicy.cached(key).orEmpty(); continue }
-            val (body, finalUrl) = fetched
-            if (def.login != null && looksLikeLogin(finalUrl)) {
-                SiteAccess.forget(host(site))
-                throw NeedsVerification(finalUrl, Texts.get("search.tracker.error.expired", def.name))
-            }
-            val hits = parse(body, finalUrl, r.type, r.noResults, query)
-            SitePolicy.remember(key, hits)
-            out += hits
         }
-        return out
+        if (fetched == null) return SitePolicy.cached(key).orEmpty()
+        val (body, finalUrl) = fetched
+        if (def.login != null && looksLikeLogin(finalUrl)) {
+            SiteAccess.forget(host(site))
+            throw NeedsVerification(finalUrl, Texts.get("search.tracker.error.expired", def.name))
+        }
+        return parse(body, finalUrl, r.type, r.noResults, query).also { SitePolicy.remember(key, it) }
     }
 
     private fun looksLikeLogin(url: String): Boolean {
