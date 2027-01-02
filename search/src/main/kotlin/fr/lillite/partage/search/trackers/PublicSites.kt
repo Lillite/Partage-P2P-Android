@@ -23,7 +23,7 @@ import java.util.Base64
  * ([SitePolicy], RS-165). An anti-robot check is never got round (RS-166).
  */
 abstract class PublicSite : NativeTracker() {
-    override val type = "public"
+    final override val type = "public"
     override val needsSession = false
 
     /**
