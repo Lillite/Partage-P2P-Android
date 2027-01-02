@@ -197,7 +197,7 @@
     <string name="bt_btautomationscreen_termines_depuis_jours">Terminés depuis (jours, 0 = non)</string>
     <string name="bt_btautomationscreen_quand_espace_libre">Quand l\'espace libre passe sous (Mio, 0 = non)</string>
     <string name="bt_btautomationscreen_supprimer_aussi_fichiers">Supprimer aussi les fichiers</string>
-    <string name="bt_btautomationscreen_sans_cela_seul">Sans cela, seul le torrent est retiré (l\'espace n\'est pas libéré).</string>
+    <string name="bt_btautomationscreen_sans_cela_seul">Sans cela, seul le torrent est retiré (l\'espace n\'est pas libéré). Un torrent dont un fichier était déjà là avant n\'est jamais retiré ainsi.</string>
     <string name="bt_btautomationscreen_categories_jamais_retirees">Catégories jamais retirées</string>
     <string name="bt_btautomationscreen_retirer_aussi_torrents">Retirer aussi les torrents privés</string>
     <string name="bt_btautomationscreen_coupe_defaut_leur">Coupé par défaut : leur tracker demande souvent une durée de partage. Les fichiers d\'un torrent que vous n\'avez pas téléchargé (vos propres fichiers partagés) ne sont jamais supprimés.</string>
@@ -655,7 +655,7 @@
     <string name="bt_torrentsscreen_deplacer_torrent_vers">Déplacer %1$s torrent(s) vers…</string>
     <string name="bt_torrentsscreen_supprimer_torrent">Supprimer ce torrent ?</string>
     <string name="bt_torrentsscreen_supprimer_torrents">Supprimer %1$s torrents ?</string>
-    <string name="bt_torrentsscreen_supprimer_aussi_fichiers">Supprimer aussi les fichiers téléchargés (définitif)</string>
+    <string name="bt_torrentsscreen_supprimer_aussi_fichiers">Supprimer aussi tous ses fichiers, même ceux que vous aviez déjà (définitif)</string>
     <string name="bt_torrentsscreen_categorie_etiquettes">Catégorie et étiquettes</string>
     <string name="bt_torrentsscreen_etiquettes_virgules">Étiquettes (virgules)</string>
     <string name="bt_torrentsscreen_file">" · file n° %1$s"</string>

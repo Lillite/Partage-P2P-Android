@@ -197,7 +197,7 @@
     <string name="bt_btautomationscreen_termines_depuis_jours">Completed for (days, 0 = no)</string>
     <string name="bt_btautomationscreen_quand_espace_libre">When free space drops below (MiB, 0 = no)</string>
     <string name="bt_btautomationscreen_supprimer_aussi_fichiers">Also delete files</string>
-    <string name="bt_btautomationscreen_sans_cela_seul">Otherwise, only the torrent is removed (no space is freed).</string>
+    <string name="bt_btautomationscreen_sans_cela_seul">Otherwise, only the torrent is removed (no space is freed). A torrent with a file that was already there before is never removed this way.</string>
     <string name="bt_btautomationscreen_categories_jamais_retirees">Categories never removed</string>
     <string name="bt_btautomationscreen_retirer_aussi_torrents">Also remove private torrents</string>
     <string name="bt_btautomationscreen_coupe_defaut_leur">Off by default: their tracker often requires a minimum seeding time. Files of a torrent you didn\'t download (your own shared files) are never deleted.</string>
@@ -655,7 +655,7 @@
     <string name="bt_torrentsscreen_deplacer_torrent_vers">Move %1$s torrent(s) to…</string>
     <string name="bt_torrentsscreen_supprimer_torrent">Delete this torrent?</string>
     <string name="bt_torrentsscreen_supprimer_torrents">Delete %1$s torrents?</string>
-    <string name="bt_torrentsscreen_supprimer_aussi_fichiers">Also delete downloaded files (permanent)</string>
+    <string name="bt_torrentsscreen_supprimer_aussi_fichiers">Also delete all its files, even those you already had (permanent)</string>
     <string name="bt_torrentsscreen_categorie_etiquettes">Category and labels</string>
     <string name="bt_torrentsscreen_etiquettes_virgules">Tags (comma-separated)</string>
     <string name="bt_torrentsscreen_file">" · queue #%1$s"</string>

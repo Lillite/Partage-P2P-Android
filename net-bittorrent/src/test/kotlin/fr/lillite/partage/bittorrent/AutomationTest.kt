@@ -211,6 +211,11 @@ class AutomationTest {
         val own = old.copy(id = "mien", downloadedTotal = 0)
         assertTrue(AutoRemove(enabled = true, ageDays = 30, withFiles = true).pick(listOf(own), now, Long.MAX_VALUE).isEmpty())
         assertEquals(1, AutoRemove(enabled = true, ageDays = 30).pick(listOf(own), now, Long.MAX_VALUE).size)
+        // with the files, a torrent that found some of them there is left alone, and another one makes the room
+        val whole: (BtTorrent) -> Boolean = { it.id != "old" }
+        assertEquals(listOf("ratio"), space.pick(listOf(ratio, old), now, 0, whole).map { it.first.id })
+        assertEquals(listOf("ratio"), r.copy(withFiles = true).pick(listOf(old, ratio), now, Long.MAX_VALUE, whole).map { it.first.id })
+        assertEquals(2, r.pick(listOf(old, ratio), now, Long.MAX_VALUE, whole).size)
     }
 
     @Test fun ld7NewerOfManyNames() {

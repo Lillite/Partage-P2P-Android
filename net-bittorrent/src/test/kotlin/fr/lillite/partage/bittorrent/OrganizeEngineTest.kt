@@ -300,6 +300,48 @@ class OrganizeEngineTest {
         }
     }
 
+    /** LD-20, LC-8: what removes a torrent and its files by itself never takes a file the user had before, whatever its date. */
+    @Test fun anAutomaticRemovalNeverErasesAFileTheUserHad() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val day = 86_400_000L
+        try {
+            seeder.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            // nothing there; a file of yesterday; one whose date says nothing (it may have been written again)
+            for (age in listOf(null, day, -day)) {
+                val dl = File(root, "leech$age/dl")
+                val a = File(dl, "pack/a.bin")
+                if (age != null) {
+                    a.apply { parentFile.mkdirs() }.writeBytes(pack.a)
+                    a.setLastModified(System.currentTimeMillis() - age)
+                }
+                val leecher = TorrentEngine(File(root, "leech$age/data"), dl, options(leechPort).slowed())
+                try {
+                    leecher.start()
+                    leecher.addTorrentBytes(pack.bytes)
+                    waitFor(30) { leecher.transfers.value.any { it.id == id } }
+                    leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+                    waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+                    val room = AutoRemove(minFreeMiB = 1L shl 40, withFiles = true)
+                    if (age == null) waitFor(20) { leecher.autoRemovePreview(room).size == 1 }
+                    else { delay(2_500); assertEquals("âge $age", emptyList<Any>(), leecher.autoRemovePreview(room)) }
+                    leecher.endAction(id, EndAction.REMOVE_FILES, "essai")
+                    waitFor(20) { leecher.transfers.value.none { it.id == id } }
+                    if (age == null) waitFor(20) { !a.exists() && !File(dl, "pack/b.bin").exists() }
+                    else { delay(1_500); assertTrue("âge $age", a.readBytes().contentEquals(pack.a)) }
+                } finally {
+                    leecher.close()
+                }
+            }
+        } finally {
+            seeder.close()
+            root.deleteTree()
+        }
+    }
+
     /** « Restes inutilisés » asks which files are used: renamed ones too, from the first moment, and never while stopped. */
     @Test fun pathsInUseFollowRenamesAndAreUnknownWhileStopped() = runBlocking {
         val root = Files.createTempDirectory("bt3a").toFile()
