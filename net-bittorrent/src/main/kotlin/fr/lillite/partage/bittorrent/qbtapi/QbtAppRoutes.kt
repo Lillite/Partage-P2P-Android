@@ -70,14 +70,14 @@ object QbtAppRoutes {
     )
 
     private fun preferences(ctx: QbtContext): JsonObject = QbtPrefs.read(
-        ctx.engine.settings,
+        ctx.settings,
         mapOf(
             "save_path" to JsonPrimitive(ctx.engine.downloadDir.path),
             "locale" to JsonPrimitive("fr"),
             "web_ui_upnp" to JsonPrimitive(false),
             "bypass_local_auth" to JsonPrimitive(false),
             "use_https" to JsonPrimitive(false),
-            "auto_tmm_enabled" to JsonPrimitive(ctx.engine.settings.organize.categoryFolders.isNotEmpty()),
+            "auto_tmm_enabled" to JsonPrimitive(ctx.settings.organize.categoryFolders.isNotEmpty()),
             "torrent_content_layout" to JsonPrimitive("Original"),
             "add_stopped_enabled" to JsonPrimitive(false),
             "start_paused_enabled" to JsonPrimitive(false),
@@ -102,7 +102,9 @@ object QbtAppRoutes {
             HttpResponse.text(200, if (ctx.engine.settings.altSpeed) "1" else "0")
         },
         Route(Router.POST, "$API/transfer/toggleSpeedLimitsMode", Right.WRITE) { _, _ ->
-            ctx.changeSettings { it.copy(altSpeed = !it.altSpeed) }
+            // the opposite of what the client sees, even when the turtle is on for the moment only
+            val on = !ctx.engine.settings.altSpeed
+            ctx.changeSettings { it.copy(altSpeed = on) }
             HttpResponse.empty(200)
         },
         Route(Router.POST, "$API/transfer/setSpeedLimitsMode", Right.WRITE) { r, _ ->
@@ -139,10 +141,11 @@ object QbtAppRoutes {
 
     private fun setLimit(ctx: QbtContext, down: Boolean, limit: Long) {
         val v = limit.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        val alt = ctx.engine.settings.altSpeed
         ctx.changeSettings { s ->
             when {
-                s.altSpeed && down -> s.copy(altDownloadLimit = v)
-                s.altSpeed -> s.copy(altUploadLimit = v)
+                alt && down -> s.copy(altDownloadLimit = v)
+                alt -> s.copy(altUploadLimit = v)
                 down -> s.copy(downloadLimit = v)
                 else -> s.copy(uploadLimit = v)
             }

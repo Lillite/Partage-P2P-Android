@@ -55,7 +55,7 @@ object QbtRecentRoutes {
 
     private fun transfer(ctx: QbtContext) = listOf(
         Route(Router.GET_POST, "$API/transfer/getSpeedLimits", Right.READ) { _, _ ->
-            val s = ctx.engine.settings
+            val s = ctx.settings
             HttpResponse.json(
                 buildJsonObject {
                     put("up_limit", s.uploadLimit.coerceAtLeast(0))

@@ -2,9 +2,14 @@
 (function () {
   'use strict';
   const root = document.documentElement;
-  const theme = localStorage.getItem('pp.theme') || 'system';
+  // même format que la page (app.js) : du JSON, ou le mot seul d'une ancienne page
+  const saved = (k, d) => {
+    let v = null;
+    try { v = localStorage.getItem('pp.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return v || d; }
+  };
+  const theme = saved('theme', 'system');
   root.dataset.theme = theme;
-  const chosen = localStorage.getItem('pp.lang') || 'auto';
+  const chosen = saved('lang', 'auto');
   const lang = chosen !== 'auto' ? chosen : ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en');
   root.lang = lang;
   const code = root.dataset.code === '1';

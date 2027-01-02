@@ -1,0 +1,5 @@
+## 2027-01-02
+# Page web et télécommande plus justes
+- Un réglage changé depuis la page web ou une télécommande n'enregistre plus les limites du moment (données mobiles, connexion faible)
+- Choisir un fichier à télécharger ou à ignorer vise toujours le bon fichier, aussi dans les torrents hybrides et v2
+- Le thème et la langue choisis sont gardés, page de connexion comprise ; un tracker en cours de saisie n'est plus effacé ; l'onglet Général d'un torrent s'affiche correctement

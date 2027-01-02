@@ -40,8 +40,12 @@ class QbtAppHooks(
         TransferService.stopAll(context)
     }
 
-    override fun settingsChanged(s: BtSettings) {
-        engines.prefs.update { it.copy(bt = s) }
+    override val userSettings: BtSettings get() = engines.btSettings()
+
+    override fun changeUserSettings(change: (BtSettings) -> BtSettings) {
+        engines.btSettings() // a first launch without saved settings writes the phone's profile
+        engines.prefs.update { s -> s.copy(bt = s.bt?.let(change)) }
+        engines.applySettings()
     }
 
     override val privateDirs: List<File> = listOf(context.dataDir)
