@@ -73,7 +73,7 @@ jobs:
       # Les tests eD2k contre aMule et les tests BitTorrent tournent à part, en parties, chacune seule
       # sur sa machine (job tests-parties) : ici, tous les autres. Aucune classe n'est perdue :
       # tests-parties-complet vérifie que chaque classe de ces deux modules a tourné une fois.
-      # Normalement 62 à 68 min ; passé 85 min, les piles Java et natives des tests sont écrites
+      # Avant les parties, 62 à 68 min ; passé 85 min, les piles Java et natives des tests sont écrites
       # dans le journal (test figé). Le relevé fige les tests une dizaine de secondes : il doit
       # rester au-dessus de la durée normale, sinon il coupe un test sain. Il n'arrête rien,
       # sauf le blocage connu à la fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (voir docs/ROBOTS.md).
@@ -313,9 +313,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      # Lecture seule hors de main : 5 parts qui écrivent chacune leur cache chasseraient celui du
+      # moteur natif de la limite de 10 Go.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0 # zizmor: ignore[cache-poisoning]
         with:
           cache-disabled: ${{ startsWith(github.ref, 'refs/tags/') }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Environnement des tests
         uses: ./.github/actions/env-tests
       - name: Tests de la part
@@ -333,18 +336,26 @@ jobs:
           find . -name 'hs_err_pid*.log' -not -path './.gradle/*' -exec sh -c 'echo "== $1"; head -120 "$1"' _ {} \;
           .github/scripts/plantage-natif.sh .
           find . -path '*/test-results/*' -name '*.xml' -newer build.gradle.kts -exec grep -l '<failure' {} + | xargs -r -d '\n' head -60
+      # Chemin complet gardé (module compris) : upload-artifact ne garde que le contenu d'un dossier seul.
       - name: Liste des classes de la part
         if: always()
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          d="$RUNNER_TEMP/parties/$MODULE/build"
+          mkdir -p "$d"
+          if [ -d "$MODULE/build/parties" ]; then cp -r "$MODULE/build/parties" "$d/"; fi
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parties-${{ matrix.module }}-${{ matrix.partie }}
-          path: ${{ matrix.module }}/build/parties/
+          path: ${{ runner.temp }}/parties/
           retention-days: 7
           if-no-files-found: ignore
 
   # Toutes les parts réussies, et chaque classe de test des deux modules lancée exactement une fois.
   tests-parties-complet:
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     needs: tests-parties
     name: Tests en parties, complets
     runs-on: ubuntu-24.04
@@ -363,9 +374,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: parties-*
-          path: ${{ runner.temp }}/parties
+          path: ${{ runner.temp }}/listes
       - name: Chaque classe lancée une fois
-        run: python3 -I .github/scripts/verifier-parties.py "$RUNNER_TEMP/parties" --attendus :net-ed2k=3,:net-bittorrent=2
+        run: python3 -I .github/scripts/verifier-parties.py "$RUNNER_TEMP/listes" --attendus :net-ed2k=3,:net-bittorrent=2
 
   optimisee:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
