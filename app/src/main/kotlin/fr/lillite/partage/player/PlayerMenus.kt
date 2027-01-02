@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import fr.lillite.partage.core.media.PlayerGestures
 import fr.lillite.partage.core.media.PlayerSettings
 import fr.lillite.partage.core.media.SubtitleNeighbours
 import fr.lillite.partage.core.media.SubtitleShift
+import fr.lillite.partage.core.media.VoiceBoost
 import fr.lillite.partage.files.openToReplace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +65,7 @@ internal enum class PlayerMenu { AUDIO, SUBTITLES, VIDEO, CHAPTERS, SPEED, INFO,
 @Composable
 internal fun PlayerMenus(m: PlayerMenu, player: ExoPlayer, s: PlayerSettings, item: PlayItem?, items: List<PlayItem>, onOutside: (PlayItem, String?) -> Unit, close: () -> Unit) {
     when (m) {
-        PlayerMenu.AUDIO -> TrackDialog(player, C.TRACK_TYPE_AUDIO, R.string.lecteur_pistes_audio, close)
+        PlayerMenu.AUDIO -> TrackDialog(player, C.TRACK_TYPE_AUDIO, R.string.lecteur_pistes_audio, close) { SoundChoices(s) }
         PlayerMenu.VIDEO -> TrackDialog(player, C.TRACK_TYPE_VIDEO, R.string.lecteur_pistes_video, close)
         PlayerMenu.SUBTITLES -> SubtitleDialog(player, item, s, close)
         PlayerMenu.CHAPTERS -> ChapterDialog(player, close)
@@ -98,7 +101,7 @@ internal fun trackName(f: androidx.media3.common.Format, index: Int, words: Medi
 /** LG-3: the tracks of one kind (audio or video), the one playing checked. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> Unit) {
+private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> Unit, more: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val words = remember { MediaInspect.words(context) }
     val groups = player.currentTracks.groups.filter { it.type == type }
@@ -122,10 +125,34 @@ private fun TrackDialog(player: ExoPlayer, type: Int, title: Int, close: () -> U
                         }
                     }
                 }
+                more()
             }
         },
         confirmButton = { TextButton(close) { Text(stringResource(R.string.lecteur_fermer)) } },
     )
+}
+
+/** LG-37: louder voices and skipped silences, the same settings as Réglages › Lecteur, heard at once. */
+@Composable
+private fun SoundChoices(s: PlayerSettings) {
+    val prefs = (LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs
+    fun set(change: (PlayerSettings) -> PlayerSettings) = prefs.update { it.copy(player = change(it.player).clamped()) }
+    Text(stringResource(R.string.lecteur_r_voix), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+    VoiceBoost.entries.forEach { b -> Choice(stringResource(voiceName(b)), b == s.voiceBoost, tag = "voix-${b.name}") { set { it.copy(voiceBoost = b) } } }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp).testTag("silences")
+            .toggleable(s.skipSilence, role = Role.Switch) { v -> set { it.copy(skipSilence = v) } },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.lecteur_r_silences), Modifier.weight(1f))
+        Switch(s.skipSilence, null)
+    }
+}
+
+internal fun voiceName(b: VoiceBoost): Int = when (b) {
+    VoiceBoost.OFF -> R.string.lecteur_voix_eteint
+    VoiceBoost.NORMAL -> R.string.lecteur_voix_normal
+    VoiceBoost.STRONG -> R.string.lecteur_voix_fort
 }
 
 /**

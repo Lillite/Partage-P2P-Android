@@ -3,6 +3,7 @@ package fr.lillite.partage
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.KeyEvent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
@@ -26,16 +28,20 @@ import androidx.test.services.storage.TestStorage
 import fr.lillite.partage.core.media.DefaultPlayer
 import fr.lillite.partage.core.media.ExternalPlayers
 import fr.lillite.partage.core.media.ResumeBook
+import fr.lillite.partage.core.media.VoiceBoost
 import fr.lillite.partage.player.MediaInspect
 import fr.lillite.partage.player.Play
 import fr.lillite.partage.player.PlayItems
 import fr.lillite.partage.player.PlayRequests
 import fr.lillite.partage.player.PlaybackService
 import fr.lillite.partage.player.PlayerActivity
+import fr.lillite.partage.player.PlayerFactory
 import fr.lillite.partage.player.ResumeStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -171,6 +177,141 @@ class LecteurTest {
             compose.onNode(hasTestTag("planche-faire")).performClick()
             attendre("planche faite", hasTestTag("planche-image"), 60_000)
             capturer("lecteur-planche-clair")
+        }
+    }
+
+    @Test
+    fun lImageSuitLeDoigtPuisLaLectureReprendLaOuIlSeLeve() {
+        // LG-26, LG-27, LG-29 : le doigt glisse sur l'image, les images défilent avant qu'il se lève
+        app.prefs.update { it.copy(theme = "dark", player = it.player.copy(scrubPicture = true)) }
+        ouvrir().use {
+            val p = main { PlaybackService.current!! }
+            instr.runOnMainSync { p.seekTo(0) }
+            compose.waitUntil(5_000) { main { p.playbackState == Player.STATE_READY && p.currentPosition < 100 } }
+            fun images() = main { p.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount ?: 0 }
+            val avantGeste = images()
+            val ecran = compose.onNode(hasTestTag("lecteur"))
+            ecran.performTouchInput {
+                down(Offset(width * 0.2f, height * 0.3f))
+                moveBy(Offset(width * 0.05f, 0f))
+            }
+            for (i in 1..5) {
+                ecran.performTouchInput { moveBy(Offset(width * 0.08f, 0f)) }
+                compose.waitUntil(10_000) { main { p.playbackState == Player.STATE_READY } }
+            }
+            assertTrue("pas en défilement sous le doigt", main { p.isScrubbingModeEnabled })
+            compose.waitUntil(10_000) { images() >= avantGeste + 3 }
+            val sousLeDoigt = main { p.currentPosition }
+            assertTrue("l'image n'a pas suivi : $sousLeDoigt ms", sousLeDoigt > 1_500)
+            capturer("lecteur-defilement-sombre")
+            ecran.performTouchInput { up() }
+            compose.waitUntil(5_000) { !main { p.isScrubbingModeEnabled } }
+            // 45 % d'un film de 6 s, à une image près
+            compose.waitUntil(5_000) { main { p.currentPosition } in 2_400..3_000 }
+
+            // un second doigt annule : retour au départ
+            val depart = main { p.currentPosition }
+            ecran.performTouchInput {
+                down(0, Offset(width * 0.3f, height * 0.3f))
+                moveBy(0, Offset(width * 0.3f, 0f))
+                down(1, Offset(width * 0.7f, height * 0.6f))
+                moveBy(1, Offset(2f, 2f))
+            }
+            compose.waitUntil(5_000) { !main { p.isScrubbingModeEnabled } }
+            ecran.performTouchInput {
+                up(1)
+                up(0)
+            }
+            compose.waitUntil(5_000) { kotlin.math.abs(main { p.currentPosition } - depart) < 50 }
+
+            // LG-30 : réglage éteint, l'image attend le lever du doigt
+            app.prefs.update { it.copy(player = it.player.copy(scrubPicture = false)) }
+            compose.waitForIdle()
+            ecran.performTouchInput {
+                down(Offset(width * 0.6f, height * 0.3f))
+                moveBy(Offset(-width * 0.3f, 0f))
+            }
+            assertFalse(main { p.isScrubbingModeEnabled })
+            assertEquals(depart.toDouble(), main { p.currentPosition }.toDouble(), 50.0)
+            ecran.performTouchInput { up() }
+            compose.waitUntil(5_000) { main { p.currentPosition } < depart - 1_000 }
+        }
+    }
+
+    @Test
+    fun laBarreAussiMontreLImageSousLeDoigt() {
+        // LG-27 : le doigt posé sur la barre au-delà des 4 s d'affichage, les commandes restent
+        ouvrir().use {
+            val p = main { PlaybackService.current!! }
+            instr.runOnMainSync {
+                p.seekTo(0)
+                p.play()
+            }
+            compose.waitUntil(10_000) { main { p.isPlaying } }
+            val barre = compose.onNode(hasTestTag("lecteur-progression"))
+            barre.performTouchInput {
+                down(Offset(width * 0.1f, height / 2f))
+                moveBy(Offset(width * 0.2f, 0f))
+                moveBy(Offset(width * 0.2f, 0f))
+            }
+            compose.waitUntil(5_000) { main { p.isScrubbingModeEnabled } }
+            compose.waitUntil(10_000) { main { p.currentPosition } > 2_000 }
+            compose.mainClock.advanceTimeBy(5_000)
+            compose.onNode(hasTestTag("lecteur-lecture")).assertExists()
+            assertTrue(main { p.isScrubbingModeEnabled })
+            barre.performTouchInput { up() }
+            compose.waitUntil(5_000) { !main { p.isScrubbingModeEnabled } }
+            compose.waitUntil(10_000) { main { p.isPlaying } }
+        }
+    }
+
+    @Test
+    fun voixEtSilencesSeReglentDansLeMenuAudio() {
+        // LG-35 à LG-37 : éteints au départ, réglés dans le lecteur, appliqués tout de suite et gardés
+        app.prefs.update { it.copy(theme = "light", player = it.player.copy(voiceBoost = VoiceBoost.OFF, skipSilence = false)) }
+        ouvrir().use {
+            val p = main { PlaybackService.current!! }
+            assertFalse(main { p.skipSilenceEnabled })
+            compose.onNode(hasTestTag("lecteur-audio")).performClick()
+            attendre("choix des voix", hasTestTag("voix-STRONG"))
+            compose.onNode(hasTestTag("voix-STRONG")).performScrollTo().performClick()
+            compose.onNode(hasTestTag("silences")).performScrollTo().performClick()
+            compose.waitUntil(5_000) { main { p.skipSilenceEnabled } }
+            assertEquals(VoiceBoost.STRONG, app.prefs.settings.value.player.voiceBoost)
+            capturer("lecteur-voix-clair")
+            app.prefs.update { it.copy(theme = "dark") }
+            capturer("lecteur-voix-sombre")
+            compose.onNode(hasText(app.getString(R.string.lecteur_fermer))).performClick()
+            instr.runOnMainSync {
+                p.seekTo(0)
+                p.play()
+            }
+            compose.waitUntil(20_000) { main { p.currentPosition } > 2_000 }
+            assertNull("le son traité arrête la lecture", main { p.playerError })
+        }
+    }
+
+    @Test
+    fun leFichierSuivantEstPrepareSaufSiLeReglageEstEteint() {
+        // LG-31, LG-34
+        val second = File(film.parentFile, "essai2.mkv")
+        film.copyTo(second, overwrite = true)
+        try {
+            ouvrir().use {
+                val p = main { PlaybackService.current!! }
+                val memoire = main { PlayerFactory.roomForNext(p) }
+                if (memoire) compose.waitUntil(15_000) { main { p.preloadConfiguration.targetPreloadDurationUs } == 10_000_000L }
+                app.prefs.update { it.copy(player = it.player.copy(prepareNext = false)) }
+                compose.waitUntil(15_000) { main { p.preloadConfiguration.targetPreloadDurationUs } == C.TIME_UNSET }
+                instr.runOnMainSync {
+                    p.seekToNextMediaItem()
+                    p.play()
+                }
+                attendre("titre du fichier suivant", hasText("essai2.mkv"))
+                compose.waitUntil(20_000) { main { p.isPlaying } }
+            }
+        } finally {
+            second.delete()
         }
     }
 

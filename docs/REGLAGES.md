@@ -959,6 +959,10 @@ Où : champ de type `PlayerSettings` d'un réglage ci-dessus. Code : `core/src/m
 | `backgroundAudio` | `Boolean` | `true` | LG-1: audio keeps playing screen off or app left, with its notification. |
 | `speedPercent` | `Int` | `100` | LG-1: speed of a new playback in percent (25 to 400). |
 | `keepScreenOn` | `Boolean` | `true` | LG-1: the screen stays on while a video plays. |
+| `scrubPicture` | `Boolean` | `true` | LG-30: the picture follows the finger during a swipe or on the progress bar. |
+| `prepareNext` | `Boolean` | `true` | LG-34: the start of the next file is made ready before the current one ends (with [playNext]). |
+| `voiceBoost` | `VoiceBoost` | `VoiceBoost.OFF` | LG-35: voices raised above music and noise. |
+| `skipSilence` | `Boolean` | `false` | LG-36: silences longer than half a second are shortened. |
 
 ## Réglages imbriqués : `RateSchedule` (`RateSchedule`)
 
