@@ -8,9 +8,9 @@ on:
       etiquette:
         description: "Étiquette de la pré-version à essayer"
         required: true
-      reception:
-        description: "Seulement la réception eMule, écritures ratées"
-        type: boolean
+      seul:
+        description: "Un seul essai, sur Android 11 et 17 (reception, edition…) ; vide : tous"
+        default: ""
       marche:
         description: "Cinq heures d'affilée, au lieu des essais courts"
         type: boolean
@@ -27,9 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # « marche » : cinq heures, seulement à la demande. « reception » : elle seule. Sinon, tous les autres essais.
+        # « marche » : cinq heures, seulement à la demande. « seul » : lui seulement. Sinon, tous les autres essais.
         include: >-
-          ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || inputs.reception && '[{"quoi":"reception","api":30},{"quoi":"reception","api":37}]' || '[
+          ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || inputs.seul && format('[{{"quoi":"{0}","api":30}},{{"quoi":"{0}","api":37}}]', inputs.seul) || '[
             {"quoi":"essais","api":28},
             {"quoi":"essais","api":29},
             {"quoi":"essais","api":30},
@@ -56,7 +56,9 @@ jobs:
             {"quoi":"plein","api":37,"voie":"Copies"},
             {"quoi":"plein","api":37,"voie":"Emule"},
             {"quoi":"reception","api":30},
-            {"quoi":"reception","api":37}
+            {"quoi":"reception","api":37},
+            {"quoi":"edition","api":30},
+            {"quoi":"edition","api":37}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
