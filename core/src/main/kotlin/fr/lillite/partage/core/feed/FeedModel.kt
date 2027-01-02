@@ -78,6 +78,8 @@ data class FeedItem(
      * torrent. Sticky: a later public copy of the same release does not clear it.
      */
     val noCount: Boolean = false,
+    /** Its links were given by a site with an account: downloaded with them only, private from the start. */
+    val closed: Boolean = false,
 ) {
     /**
      * What the search looks in (FX-2): title, category, release group and description. PF-E6:

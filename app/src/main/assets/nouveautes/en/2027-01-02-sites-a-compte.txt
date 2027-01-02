@@ -1,0 +1,4 @@
+## 2027-01-02
+# Sites with an account: results and downloads
+- Sites with a key are no longer reported as “session expired” while they answer; a refused key is said clearly.
+- A result from a site with an account is downloaded with the .torrent file or the link that the site gives.

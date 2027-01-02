@@ -9,6 +9,7 @@ import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.core.NumberedPager
 import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.ParsedLink
+import fr.lillite.partage.core.PrivateTrackers
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
@@ -16,6 +17,8 @@ import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.SitePolicy
 import fr.lillite.partage.search.PublicSources
+import fr.lillite.partage.search.SearchDownloads
+import fr.lillite.partage.search.SignInPages
 import fr.lillite.partage.search.SiteAccess
 import fr.lillite.partage.search.cardigann.CardigannDefinition.Companion.list
 import fr.lillite.partage.search.cardigann.CardigannDefinition.Companion.map
@@ -71,6 +74,9 @@ class CardigannSource(
      * answer (429, 503), and recent answers reused instead of asked again.
      */
     val careful: Boolean = def.type != "public"
+
+    /** The hashes of a site with an account are never asked of the public trackers nor of the DHT. */
+    override val countable = !careful
     override val liveEveryMillis = if (careful) fr.lillite.partage.core.LiveSearch.CAREFUL_MS else fr.lillite.partage.core.LiveSearch.PUBLIC_MS
     override val feedOrigin = if (careful) fr.lillite.partage.core.FeedOrigin.ACCOUNTS else fr.lillite.partage.core.FeedOrigin.SITES
     override val recentEveryMillis = if (careful) fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS else fr.lillite.partage.core.FeedRhythm.PUBLIC_MS
@@ -225,21 +231,53 @@ class CardigannSource(
             }
             if (fetched == null) { out += SitePolicy.cached(key).orEmpty(); continue }
             val (body, finalUrl) = fetched
-            if (def.login != null && looksLikeLogin(finalUrl)) {
-                SiteAccess.forget(host(site))
-                throw NeedsVerification(finalUrl, Texts.get("search.tracker.error.expired", def.name))
+            if (def.login != null && SignInPages.sentThere(r.url, finalUrl, loginPath, body)) accessLost(finalUrl)
+            val hits = try {
+                parse(body, finalUrl, r.type, r.noResults, query)
+            } catch (e: IllegalStateException) {
+                if (def.login != null && SignInPages.isForm(body)) accessLost(finalUrl)
+                throw e
             }
-            val hits = parse(body, finalUrl, r.type, r.noResults, query)
+            if (hits.isEmpty() && careful) checkRefused(body, finalUrl, r)
             SitePolicy.remember(key, hits)
             out += hits
         }
         return out
     }
 
-    private fun looksLikeLogin(url: String): Boolean {
-        val path = map(def.login)?.let { str(it["path"]) } ?: return false
-        return !path.contains("{{") && url.substringBefore('?').endsWith(path.substringBefore('?').trimStart('/')) && path.trim('/').isNotEmpty()
+    /** The address of the sign-in, or of the check of the key; null when the definition makes it up at each request. */
+    internal val loginPath: String? = map(def.login)?.let { str(it["path"]) }?.takeIf { !it.contains("{{") }
+
+    /** The site asks to sign in: a session that is over is forgotten; a key is to be looked at in the site's settings. */
+    private fun accessLost(finalUrl: String): Nothing {
+        if (!def.needsSession) throw NeedsSettings(def.id, Texts.get("search.cardigann.keyRefused", def.name))
+        SiteAccess.forget(host(site))
+        throw NeedsVerification(finalUrl, Texts.get("search.tracker.error.expired", def.name))
     }
+
+    /** No result from a site with an account: « nothing found », or a refusal said with a code 200. */
+    private fun checkRefused(body: String, finalUrl: String, r: Request) {
+        if (def.login != null && SignInPages.isForm(body)) accessLost(finalUrl)
+        if (r.type == "html" || !SignInPages.samePath(r.url, loginPath)) return
+        // the answers to the check of the key are those of the search: what the definition says of a refusal holds here
+        val page = Jsoup.parse(body)
+        list(map(def.login)?.get("error")).mapNotNull { map(it) }.forEach { refusal(it, page) }
+    }
+
+    /** The error [e] of the definition's sign-in, thrown when [page] shows it. */
+    private fun refusal(e: Map<String, Any?>, page: Document) {
+        val sel = str(e["selector"])?.takeIf { it.contains(":contains(") && !it.contains(":not(") } ?: return
+        if (runCatching { page.selectFirst(css(sel)) }.getOrNull() == null) return
+        if (!def.needsSession && KEY_WORDS.containsMatchIn(sel)) throw NeedsSettings(def.id, Texts.get("search.cardigann.keyRefused", def.name))
+        val said = map(e["message"])?.let { str(it["text"]) }?.let { Template.render(it, baseScope(SearchQuery(""), 0)) } ?: page.text()
+        throw IllegalStateException("${def.name} : ${withoutSecrets(said).take(200)}")
+    }
+
+    /** What a site answers, fit to be shown: a key it repeats is taken out. */
+    private fun withoutSecrets(text: String): String = def.settings
+        .filter { str(it["type"]) in setOf("text", "password") }
+        .mapNotNull { s -> str(s["name"])?.let { str(config[it]) }?.takeIf { it.length >= 4 } }
+        .fold(text) { t, secret -> t.replace(secret, "***") }
 
     /** The definition's pause between two requests to the same site, and the care rules ([SitePolicy]). */
     private suspend fun pace() = SitePolicy.pace(def.id, def.name, careful, (def.requestDelay * 1000).toLong())
@@ -274,17 +312,33 @@ class CardigannSource(
         }
     }
 
-    private fun toHit(r: Map<String, String?>, title: String, pageUrl: String): SearchHit? {
+    /**
+     * A half-open site that only ever gives hashes (its definition has no .torrent nor magnet): they are
+     * all there is to download with, without any tracker added. Never a private site.
+     */
+    private val hashOnly: Boolean = def.type == "semi-private" && (
+        map(def.download)?.get("infohash") != null ||
+            map(def.search["fields"]).orEmpty().keys.map { it.substringBefore('|') }.let { "infohash" in it && "download" !in it && "magnet" !in it }
+        )
+
+    /** What to download a row without a magnet with: a public site's hash, else the .torrent it gives; null when there is nothing. */
+    private fun linkOf(download: String?, hash: String?, details: String?, title: String, pageUrl: String): String? {
+        val file = download?.let { if (it.startsWith("magnet:", true)) it else resolve(pageUrl, it) }
+        if (file?.startsWith("magnet:", true) == true) return file
+        return hash?.takeIf { !careful }?.let { PublicSources.magnet(it, title) }
+            ?: file?.also { if (def.download != null || careful) SearchDownloads.remember(it, this) }
+            ?: hash?.takeIf { hashOnly }?.let { PublicSources.bareMagnet(it, title) }
+            // nothing to download with: its page, which says so when it is asked for
+            ?: details?.takeIf { hash != null && it.startsWith("http") }?.also { SearchDownloads.remember(it, this) }
+    }
+
+    internal fun toHit(r: Map<String, String?>, title: String, pageUrl: String): SearchHit? {
         val details = r["details"]?.let { resolve(pageUrl, it) }
         val magnet = r["magnet"]?.trim()?.takeIf { it.startsWith("magnet:", true) }
         val hash = r["infohash"]?.trim()?.let { Links.btih(it) }
             ?: magnet?.let { (Links.parse(it) as? ParsedLink.Magnet)?.infoHash }
-        val download = r["download"]?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.startsWith("magnet:", true)) it else resolve(pageUrl, it) }
-        val link = magnet
-            ?: download?.takeIf { it.startsWith("magnet:", true) }
-            ?: hash?.let { PublicSources.magnet(it.hex, title) }
-            ?: download?.also { if (def.download != null) fr.lillite.partage.search.SearchDownloads.remember(it, this) }
-            ?: return null
+        val link = magnet ?: linkOf(r["download"]?.trim()?.takeIf { it.isNotEmpty() }, hash?.hex, details, title, pageUrl) ?: return null
+        if (careful) PrivateTrackers.keepClosed(link)
         val seeders = number(r["seeders"])
         val leechers = number(r["leechers"])
         return SearchHit(
@@ -294,6 +348,7 @@ class CardigannSource(
             network = NetworkId.BITTORRENT,
             origin = name,
             id = hash,
+            closed = careful && !hashOnly,
             sources = seeders + leechers,
             completeSources = seeders,
             pageUrl = details?.takeIf { it.startsWith("http") },
@@ -360,7 +415,7 @@ class CardigannSource(
         map(block["infohash"])?.let { ih ->
             val hash = map(ih["hash"])?.let { htmlValue(doc, renderSpec(it, scope)) }?.let { Links.btih(it.trim()) }
             val title = map(ih["title"])?.let { htmlValue(doc, renderSpec(it, scope)) } ?: def.name
-            if (hash != null) return PublicSources.magnet(hash.hex, title)
+            if (hash != null && (!careful || hashOnly)) return if (careful) PublicSources.bareMagnet(hash.hex, title) else PublicSources.magnet(hash.hex, title)
         }
         throw IllegalStateException(Texts.get("search.cardigann.noLink", def.name))
     }
@@ -368,13 +423,17 @@ class CardigannSource(
     // ---- HTML ----
 
     private fun checkErrors(doc: Document, scope: Template.Scope) {
+        // Torznab says a refused key (and any other error) in place of the results, with a code 200
+        doc.children().firstOrNull()?.takeIf { it.normalName() == "error" && it.hasAttr("code") }?.let { e ->
+            throw IllegalStateException("${def.name} : ${withoutSecrets(e.attr("description").ifBlank { "Torznab ${e.attr("code")}" }).take(200)}")
+        }
         for (e in list(def.search["error"]).mapNotNull { map(it) }) {
             val sel = str(e["selector"]) ?: continue
             val hit = runCatching { doc.selectFirst(css(sel)) }.getOrNull() ?: continue
             val msg = map(e["message"])?.let { m ->
                 str(m["text"])?.let { Template.render(it, scope) } ?: str(m["selector"])?.let { doc.selectFirst(css(it))?.text() }
             } ?: hit.text()
-            throw IllegalStateException("${def.name} : ${msg.take(200)}")
+            throw IllegalStateException("${def.name} : ${withoutSecrets(msg).take(200)}")
         }
     }
 
@@ -471,6 +530,8 @@ class CardigannSource(
     }
 
     companion object {
+        /** An error of the definition that is about the key, not about the site. */
+        private val KEY_WORDS = Regex("key|token|passkey|unauth|login", RegexOption.IGNORE_CASE)
         const val MAX_PAGES = 200
         private const val PAGE_GUESS = 100
         private val PAGE_KEYS = setOf("page", "p", "pg", "pagina", "seite", "paged", "pn", "pageno", "page_num", "pagenum")

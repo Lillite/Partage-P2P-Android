@@ -38,6 +38,14 @@ object SearchDownloads {
 
     suspend fun resolve(url: String, client: OkHttpClient = Http.client): Result {
         val source = synchronized(pending) { pending[url] }
+        val found = resolve(url, client, source)
+        // the magnet of a site with an account: kept as it is, its torrent private from the start
+        val closed = fr.lillite.partage.core.PrivateTrackers.isClosed(url) || (source as? fr.lillite.partage.core.SearchSource)?.withAccount == true
+        if (found is Result.Magnet && closed) fr.lillite.partage.core.PrivateTrackers.keepClosed(found.uri)
+        return found
+    }
+
+    private suspend fun resolve(url: String, client: OkHttpClient, source: DownloadSource?): Result {
         source?.download(url)?.let { return it }
         val target = source?.resolveDownload(url) ?: url
         if (target.startsWith("magnet:", true)) return Result.Magnet(target)

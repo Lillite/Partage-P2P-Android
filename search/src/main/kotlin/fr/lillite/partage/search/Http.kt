@@ -139,12 +139,12 @@ object Http {
 
     /** A JSON request with the site's [headers] (API keys), for trackers with an API. */
     suspend fun postJsonWith(client: OkHttpClient, url: String, json: String, headers: Map<String, String>): String =
-        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+        execute(FeedAuth.sameHostOnly(client, url, headers.keys), Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(json.toRequestBody("application/json".toMediaType())).build())
 
     /** A request with a raw [body] of [contentType] (IGDB's query language, logins…) and the site's [headers]. */
     suspend fun postText(client: OkHttpClient, url: String, body: String, contentType: String, headers: Map<String, String>): String =
-        execute(client, Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
+        execute(FeedAuth.sameHostOnly(client, url, headers.keys), Request.Builder().url(url).header("User-Agent", "PartageP2P").apply { headers.forEach { (k, v) -> header(k, v) } }
             .post(body.toRequestBody(contentType.toMediaType())).build())
 
     /**
@@ -198,7 +198,7 @@ object Http {
             b.url(url).post(body)
         } else b.url(url)
         var finalUrl = url
-        val text = execute(client, b.build(), charset) { finalUrl = it }
+        val text = execute(FeedAuth.sameHostOnly(client, url, headers.keys), b.build(), charset) { finalUrl = it }
         return text to finalUrl
     }
 

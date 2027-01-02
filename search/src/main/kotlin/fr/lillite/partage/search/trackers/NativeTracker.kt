@@ -12,6 +12,7 @@ import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.DownloadSource
 import fr.lillite.partage.search.Http
 import fr.lillite.partage.search.SearchDownloads
+import fr.lillite.partage.search.SignInPages
 import fr.lillite.partage.search.SiteAccess
 import fr.lillite.partage.search.SiteInfo
 import fr.lillite.partage.search.SitePolicy
@@ -90,7 +91,7 @@ abstract class NativeTracker : SiteInfo {
                     throw e
                 }
             }
-            if (tracker.needsSession && finalUrl != url && finalUrl.substringBefore('?').endsWith(tracker.loginPath.substringBefore('?'))) sessionLost()
+            if (tracker.needsSession && SignInPages.sentThere(url, finalUrl, tracker.loginPath, body)) sessionLost()
             return body
         }
 
@@ -104,6 +105,7 @@ abstract class NativeTracker : SiteInfo {
             SearchDownloads.remember(download, source)
             return SearchHit(
                 title = title.trim(), size = size, link = download, network = NetworkId.BITTORRENT, origin = tracker.name,
+                closed = tracker.type != "public",
                 sources = (seeders + leechers).coerceAtLeast(0), completeSources = seeders.coerceAtLeast(0), pageUrl = details,
             )
         }

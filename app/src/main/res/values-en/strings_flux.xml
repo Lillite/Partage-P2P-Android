@@ -156,6 +156,7 @@
     <string name="flux_ecran_voir_plus_tard">Watch later</string>
     <string name="flux_ecran_deja_vos_telechargements">already in your downloads</string>
     <string name="flux_ecran_fin_selection">End the selection</string>
+    <string name="flux_ecran_sans_lien">The source gives neither a .torrent file nor a magnet link: open its page</string>
     <string name="flux_ecran_choisi">%1$s chosen</string>
     <string name="flux_ecran_telecharger">" Download"</string>
     <string name="flux_ecran_non_lu">Unread</string>

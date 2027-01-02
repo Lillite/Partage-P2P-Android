@@ -1,5 +1,8 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.PrivateTrackers
+import fr.lillite.partage.core.SearchHit
+
 /**
  * PF-E7: what [FeedStore] asks of where the Flux is kept: in SQLite on the phone's storage
  * ([FeedDb], the memory it takes does not grow with the Flux), or in memory with a log of JSON
@@ -88,12 +91,16 @@ internal fun mergeFeedItems(known: FeedItem, new: FeedItem): FeedItem {
     // a later source may know more: fill what the first one left empty
     // RS-79: a torrent first known by its name alone takes the full title and size when they come.
     val completes = known.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK) && !new.title.endsWith(fr.lillite.partage.core.NAME_ONLY_MARK)
+    // the links a private place gave are never filled nor replaced by those of a public copy
+    val own = listOf(known, new).filter { it.ofAnAccount && it.leadsSomewhere }
+    val links = own.ifEmpty { listOf(known, new) }
     return known.copy(
         title = if (completes) new.title else known.title,
         seen = known.seen + newSeen,
         size = if (known.size < 0 || (completes && new.size > 0)) new.size else known.size,
-        magnet = known.magnet ?: new.magnet,
-        torrentUrl = known.torrentUrl ?: new.torrentUrl,
+        // one that a place gave, rather than one made here from the hash
+        magnet = links.mapNotNull { it.magnet }.let { m -> m.firstOrNull { !PrivateTrackers.madeHere(it) } ?: m.firstOrNull() },
+        torrentUrl = links.firstNotNullOfOrNull { it.torrentUrl },
         infoHash = known.infoHash ?: new.infoHash,
         page = known.page ?: new.page,
         seeders = maxOf(known.seeders, new.seeders),
@@ -104,6 +111,30 @@ internal fun mergeFeedItems(known: FeedItem, new: FeedItem): FeedItem {
         // RS-43: what the metadata gave stays; a hash once given by a private place (or a private
         // tracker's magnet, even one the known copy did not keep) stays private
         files = if (known.files >= 0) known.files else new.files,
-        noCount = known.noCount || new.noCount || FeedEnrich.privateMagnet(new.magnet),
+        noCount = known.noCount || known.closed || new.keptApart,
+        // said of the links kept: a public copy's are not private
+        closed = own.any { it.closed },
     )
+}
+
+/** Its links come from a site with an account; [FeedItem.noCount] alone may be a public indexer. */
+private val FeedItem.ofAnAccount: Boolean get() = closed || FeedEnrich.privateMagnet(magnet)
+
+/** The release comes from a place that keeps its hashes private (RS-43). */
+private val FeedItem.keptApart: Boolean get() = noCount || closed || FeedEnrich.privateMagnet(magnet) || seen.any { it.sourceId == FeedEnrich.PRIVATE_LIVE }
+
+/** It has a link that leads to the torrent without the DHT. */
+private val FeedItem.leadsSomewhere: Boolean get() = torrentUrl != null || magnet?.let(SearchHit::namesATracker) == true
+
+/**
+ * What to download [this] release with: its magnet, its .torrent, else its hash. From a site with an
+ * account, its .torrent first. When its hash is never counted, only what was given, never a magnet made from
+ * the hash (an earlier version made some for these sites); null when nothing was.
+ */
+fun FeedItem.torrentLink(): String? {
+    if (!keptApart) return magnet ?: torrentUrl ?: infoHash?.let { "magnet:?xt=urn:btih:$it" }
+    val given = magnet?.takeIf { !PrivateTrackers.madeHere(it) }
+    val link = if (ofAnAccount) torrentUrl ?: given else given ?: torrentUrl
+    if (closed && link != null) PrivateTrackers.keepClosed(link)
+    return link
 }

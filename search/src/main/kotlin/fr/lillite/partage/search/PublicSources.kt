@@ -35,16 +35,13 @@ import java.net.URLEncoder
  */
 object PublicSources {
     /** Trackers added to magnets built from a bare info-hash, so peers are found without DHT too. */
-    val magnetTrackers = listOf(
-        "udp://tracker.opentrackr.org:1337/announce",
-        "udp://open.stealth.si:80/announce",
-        "udp://tracker.torrent.eu.org:451/announce",
-        "udp://exodus.desync.com:6969/announce",
-        "udp://open.demonii.com:1337/announce",
-    )
+    val magnetTrackers = fr.lillite.partage.core.PrivateTrackers.MADE_WITH
+
+    /** A magnet without any tracker: for a hash whose site has not said it is public. */
+    fun bareMagnet(hash: String, name: String): String = "magnet:?xt=urn:btih:${hash.lowercase()}&dn=" + URLEncoder.encode(name, "UTF-8")
 
     fun magnet(hash: String, name: String): String =
-        "magnet:?xt=urn:btih:${hash.lowercase()}&dn=" + URLEncoder.encode(name, "UTF-8") +
+        bareMagnet(hash, name) +
             magnetTrackers.joinToString("") { "&tr=" + URLEncoder.encode(it, "UTF-8") }
 
     internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -53,11 +50,12 @@ object PublicSources {
     internal fun JsonObject.long(k: String): Long = str(k)?.toLongOrNull() ?: str(k)?.toDoubleOrNull()?.toLong() ?: 0
     internal fun JsonObject.int(k: String): Int = long(k).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
-    internal fun hit(origin: String, title: String, hash: String?, size: Long, seeders: Int, leechers: Int, link: String? = null, page: String? = null, published: Long? = null): SearchHit? {
+    internal fun hit(origin: String, title: String, hash: String?, size: Long, seeders: Int, leechers: Int, link: String? = null, page: String? = null, published: Long? = null, closed: Boolean = false): SearchHit? {
         val id = hash?.let { Links.btih(it) }
-        val l = link?.takeIf { Links.parse(it) != null } ?: id?.let { magnet(it.hex, title) } ?: return null
+        val l = link?.takeIf { Links.parse(it) != null } ?: id?.takeIf { !closed }?.let { magnet(it.hex, title) } ?: return null
+        if (closed) fr.lillite.partage.core.PrivateTrackers.keepClosed(l)
         return SearchHit(
-            title = title, size = size, link = l, network = NetworkId.BITTORRENT, origin = origin, id = id,
+            title = title, size = size, link = l, network = NetworkId.BITTORRENT, origin = origin, id = id, closed = closed,
             sources = seeders + leechers, completeSources = seeders, pageUrl = page, published = published,
         )
     }
@@ -284,14 +282,21 @@ class RssSearchSource(
     fun url(text: String, page: Int = 1): String =
         urlTemplate.replace("{q}", URLEncoder.encode(text, "UTF-8")).replace("{p}", page.toString())
 
+    /** Its address holds a key, or is a known private site's: what it gives is used as it is. */
+    private val closed = !countable && (
+        RssAutomation.looksPrivate(urlTemplate) ||
+            fr.lillite.partage.core.PrivateTrackers.hostOf(urlTemplate)?.let(fr.lillite.partage.core.PrivateTrackers::isKnownPrivateHost) == true
+        )
+
     override fun pager(query: SearchQuery): SearchPager {
         val paged = urlTemplate.contains("{p}")
         return NumberedPager(maxPages = if (paged) 500 else 1) { page -> parse(Http.get(client, url(query.text, page + 1))) }
     }
 
-    fun parse(xml: String): List<SearchHit> = RssParser.parse(xml).mapNotNull { i ->
-        PublicSources.hit(name, i.title, i.infoHash, i.size, i.seeders, i.leechers, link = i.magnet ?: i.torrentUrl, page = i.page,
-            published = Published.parse(i.published))
+    fun parse(xml: String): List<SearchHit> = RssParser.parse(xml, private = closed).mapNotNull { i ->
+        val own = closed && !i.public
+        PublicSources.hit(name, i.title, i.infoHash, i.size, i.seeders, i.leechers, link = if (own) i.torrentUrl ?: i.magnet else i.magnet ?: i.torrentUrl, page = i.page,
+            published = Published.parse(i.published), closed = own)
     }
 
     companion object {
@@ -311,6 +316,8 @@ data class RssItem(
     val leechers: Int,
     val page: String?,
     val published: String?,
+    /** An indexer (Jackett, Prowlarr) says that the site it comes from is public, whatever the key in its own address. */
+    val public: Boolean = false,
 )
 
 object RssParser {
@@ -353,7 +360,7 @@ object RssParser {
             // DG-26: an item without a title is kept, under the name its magnet or file gives
             val title = tag("title") ?: fallbackTitle(magnet, links, tag("guid", "id"), private) ?: return@mapNotNull null
             val torrent = links.firstOrNull { (it.startsWith("https://") || it.startsWith("http://")) && (it.endsWith(".torrent") || it.contains("/download")) }
-                ?: links.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }.takeIf { magnet == null && tag("nyaa:infoHash", "torrent:infoHash", "infoHash") == null }
+                ?: links.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }.takeIf { magnet == null && (private || tag("nyaa:infoHash", "torrent:infoHash", "infoHash") == null) }
             val hash = tag("nyaa:infoHash", "torrent:infoHash", "infoHash")
                 ?: magnet?.let { (Links.parseMagnet(it)?.infoHash)?.hex }
             RssItem(
@@ -369,6 +376,7 @@ object RssParser {
                 leechers = tag("nyaa:leechers", "torrent:peers", "leechers", "peers")?.toIntOrNull() ?: 0,
                 page = tag("comments") ?: links.firstOrNull { it.startsWith("http") && it != torrent },
                 published = tag("pubDate", "published", "updated"),
+                public = TorznabSource.siteType(item) == "public",
             )
         }
     }

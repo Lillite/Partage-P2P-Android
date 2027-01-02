@@ -334,11 +334,11 @@ class FeedEnrichTest {
 
     @Test fun aPrivateTrackersMagnetMarksTheEntryOnMerge() {
         val privateTracker = "magnet:?xt=urn:btih:${hex(0)}&tr=https%3A%2F%2Ftracker.example.org%2Fannounce%3Fpasskey%3Dabcdef0123456789abcdef"
-        // the public copy came first, with its own magnet: the private tracker's one is dropped on merge
+        // the public copy came first, with its own magnet: the private tracker's one takes its place, never the reverse
         val s = store(item(0))
         s.add(listOf(item(0, source = "other", magnet = privateTracker)))
         val merged = s.get(item(0).key)!!
-        assertEquals(item(0).magnet, merged.magnet)
+        assertEquals(privateTracker, merged.magnet)
         assertTrue(merged.noCount)
         assertNull(FeedEnrich.countable(merged, emptySet()))
         assertTrue(FeedEnrich.privateMagnet(privateTracker))

@@ -509,7 +509,7 @@ object Journal {
             """(?:"(?!")(?:[^"\\\n]++|\\.|\\)*+"|"(?!")(?:[^"\\\n»]++|\\.|\\)*+|'[^'\n]+'|'[^'\n»]+|[^\s&"',;}»]+)"""),
         Regex("(?i)(Authorization:\\s*\\w+\\s+)\\S+"),
         // Short query keys of private trackers (?pk=, &key=, &uid=), only after ? or &.
-        Regex("(?i)([?&](?:pk|key|uid|k|apikey|passkey|authkey|torrent_pass|rsskey)=)[^&\\s\"']+"),
+        Regex("(?i)([?&](?:pk|key|uid|k|apikey|passkey|authkey|torrent_pass|rsskey|pid|secure)=)[^&\\s\"']+"),
     )
 
     /**

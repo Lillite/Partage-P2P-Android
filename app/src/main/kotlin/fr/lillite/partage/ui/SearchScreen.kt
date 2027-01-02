@@ -805,7 +805,7 @@ private fun HitDialog(hit: MergedHit, vm: MainViewModel, onWork: (() -> Unit)? =
                     }
                 }
                 // BitTorrent results: the .torrent can also be saved, shared or its magnet copied.
-                hit.links.firstOrNull { it.network == NetworkId.BITTORRENT && isTorrentLink(it.link) }?.let { bt ->
+                (listOf(hit.best) + hit.links).firstOrNull { it.network == NetworkId.BITTORRENT && isTorrentLink(it.link) }?.let { bt ->
                     TorrentLinkChips(bt.link, hit.title, Modifier.padding(top = 8.dp))
                 }
             }

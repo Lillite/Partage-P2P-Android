@@ -1,0 +1,4 @@
+## 2027-01-02
+# Sites à compte : résultats et téléchargements
+- Les sites à clé ne sont plus annoncés « session expirée » alors qu'ils répondent ; une clé refusée est dite clairement.
+- Un résultat d'un site à compte est téléchargé avec le fichier .torrent ou le lien que donne ce site.

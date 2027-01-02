@@ -105,6 +105,7 @@ import fr.lillite.partage.core.feed.FeedMutable
 import fr.lillite.partage.core.feed.FeedSearch
 import fr.lillite.partage.core.feed.FeedSort
 import fr.lillite.partage.core.feed.ReleaseInfo
+import fr.lillite.partage.core.feed.torrentLink
 import fr.lillite.partage.core.uniqueKeys
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.flow.debounce
@@ -417,7 +418,9 @@ private fun SelectionBar(vm: MainViewModel, model: FeedModel, selected: Set<Stri
         IconButton(done) { Icon(Icons.Default.Close, appText(R.string.flux_ecran_fin_selection)) }
         Text(appText(R.string.flux_ecran_choisi, selected.size), style = MaterialTheme.typography.titleSmall)
         TextButton(enabled = chosen != null, onClick = {
-            chosen.orEmpty().forEach { i -> linkOf(i)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, i.firstSource) } }
+            val links = chosen.orEmpty().associateWith(::linkOf)
+            links.forEach { (i, link) -> link?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, i.firstSource) } }
+            if (links.values.any { it == null }) vm.say(appText(R.string.flux_ecran_sans_lien))
             done()
         }) { Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger)) }
         TextButton({ model.markRead(keys); done() }) { Text(appText(R.string.flux_ecran_lu)) }
@@ -428,7 +431,7 @@ private fun SelectionBar(vm: MainViewModel, model: FeedModel, selected: Set<Stri
     }
 }
 
-private fun linkOf(i: FeedItem): String? = i.magnet ?: i.torrentUrl ?: i.infoHash?.let { "magnet:?xt=urn:btih:$it" } ?: i.nzbUrl ?: i.ed2k ?: i.links.firstOrNull()
+private fun linkOf(i: FeedItem): String? = i.torrentLink() ?: i.nzbUrl ?: i.ed2k ?: i.links.firstOrNull()
 
 /** The filters (FX-4), the sort (FX-5), the views and the list's menu. */
 @Composable
@@ -642,6 +645,7 @@ private fun ItemSheet(vm: MainViewModel, model: FeedModel, item: FeedItem, downl
             if (item.description.isNotBlank()) Text(item.description.take(4_000), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (link == null) Text(appText(R.string.flux_ecran_sans_lien), style = MaterialTheme.typography.bodySmall)
                 if (link != null) OutlinedButton({ vm.openAddLink(link, item.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS, item.firstSource); close() }) {
                     Icon(Icons.Default.Download, null); Text(appText(R.string.flux_ecran_telecharger))
                 }

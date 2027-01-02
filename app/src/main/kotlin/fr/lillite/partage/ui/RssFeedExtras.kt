@@ -39,8 +39,11 @@ object RssFeedExtras {
      */
     fun open(vm: MainViewModel, f: RssFeed, i: fr.lillite.partage.search.RssItem) {
         val torrent = i.torrentUrl
-        if (i.magnet != null || torrent == null || f.headers.isEmpty()) {
-            (i.magnet ?: torrent)?.let { vm.openAddLink(it, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS) }
+        // the rules' own choice: a private feed's .torrent first, and never a magnet made from its hash
+        val link = fr.lillite.partage.search.RssMatch(f, i, fr.lillite.partage.search.RssRule(""), vm.rss.closed(f, i)).link
+        if (link != torrent || torrent == null || f.headers.isEmpty()) {
+            if (link == null) vm.say(appText(R.string.flux_ecran_sans_lien))
+            else vm.openAddLink(link, i.title, fr.lillite.partage.bittorrent.TorrentOrigin.RSS)
             return
         }
         vm.background {

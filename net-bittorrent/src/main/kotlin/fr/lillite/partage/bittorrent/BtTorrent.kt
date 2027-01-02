@@ -74,6 +74,8 @@ data class TorrentMeta(
     val completedAt: Long = 0,
     /** Whether the app downloads its files ([TorrentOrigin.ours]), once the history is erased; null = not known (added before the 1.0.0). */
     val downloadedHere: Boolean? = null,
+    /** Came as the magnet of a site with an account: private, even if neither its flag nor its trackers say so. */
+    val closed: Boolean = false,
     /** The files (by number) that were on the disk before the add: the user's, even if a shared piece was written again. Null = not looked at. */
     val alreadyThere: Set<Int>? = null,
     /** Nothing of it was found on the disk by its first check: all it has came from the torrent. Null = not known. */

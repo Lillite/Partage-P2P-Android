@@ -40,7 +40,7 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
         return rss.feeds.flatMap { f ->
             // RS-43: a private feed's hashes are never counted nor asked to peers, even once the feed is gone
             val shut = rss.isPrivate(f)
-            distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at).let { i -> if (shut) i.copy(noCount = true) else i } }, owners.getOrPut(f.url) { java.util.concurrent.ConcurrentHashMap() })
+            distinct(rss.items[f.url].orEmpty().map { it to toItem(f.url, f.name, it, at).let { i -> if (shut) i.copy(noCount = true, closed = !it.public) else i } }, owners.getOrPut(f.url) { java.util.concurrent.ConcurrentHashMap() })
         }
     }
 

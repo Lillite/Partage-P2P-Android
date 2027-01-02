@@ -1567,15 +1567,26 @@ class TorrentEngine(
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(uri, ec)
         if (ec.value() != 0) error("Lien magnet invalide : " + ec.message())
+        // given by a site with an account: private before its file list says so
+        closing(if (PrivateTrackers.isClosed(uri)) idsOf(atp) else emptySet()) { addParsedMagnet(uri, atp, opts) }
+    }
+
+    /** [add] with [ids] known to be private; a failed add leaves nothing behind (the same hash may come from elsewhere). */
+    private inline fun <T> closing(ids: Collection<String>, add: () -> T): T {
+        val marked = ids.filter { privateIds.add(it) }
+        return runCatching(add).onFailure { privateIds -= marked.toSet() }.getOrThrow()
+    }
+
+    private fun addParsedMagnet(uri: String, atp: add_torrent_params, opts: AddOptions): AddResult {
         // LC-14: the .torrent named by « xs= », when it really is this torrent, spares the metadata wait
         // LH-14: an anonymous magnet fetches nothing itself (« xs= », web seeds): only its tunnels speak for it
         val clear = hopsFor(atp, opts) <= 0
-        if (clear) exactSource(uri, atp)?.let { bytes -> return@withContext addExact(bytes, atp, opts) }
+        if (clear) exactSource(uri, atp)?.let { bytes -> return addExact(bytes, atp, opts) }
         if (clear && settings.organize.magnetWebSeeds && !isPrivate(atp)) MagnetSources.of(uri).acceptable.takeIf { it.isNotEmpty() }?.let { seeds ->
             seeds.forEach { atp.url_seeds.add(it) }
             magnetSeeds[atp.info_hashes.get_best().to_hex()] = seeds
         }
-        addParams(atp, opts).also { Journal.i(TAG, "Magnet ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "") }
+        return addParams(atp, opts).also { Journal.i(TAG, "Magnet ajouté : ${it.id}" + if (it.duplicate) " (déjà présent)" else "") }
     }
 
     /** LC-14: the .torrent of « xs= », with the magnet's own trackers and web seeds for a public torrent. */
@@ -1667,7 +1678,7 @@ class TorrentEngine(
         atp.save_path = metadataDir.apply { mkdirs() }.absolutePath
         atp.flags = atp.flags.and_(TorrentFlags.AUTO_MANAGED.inv()).and_(TorrentFlags.PAUSED.inv()).or_(TorrentFlags.UPLOAD_MODE)
         // A magnet of a private tracker: its file list comes from that tracker's peers only.
-        if (isPrivate(atp)) atp.flags = atp.flags.or_(PRIVATE_FLAGS)
+        if (isPrivate(atp) || PrivateTrackers.isClosed(magnet)) atp.flags = atp.flags.or_(PRIVATE_FLAGS)
         var h: TorrentHandle? = null
         // LH-14: the file list of an anonymous torrent is asked through its tunnels too, never in the clear
         val target = if (anonymousHops <= 0) {
@@ -2475,7 +2486,7 @@ class TorrentEngine(
     suspend fun dhtScrape(hash: String, deadlineMs: Long = 12_000): DhtSwarm? {
         val h = hash.lowercase()
         if (!settings.dht || !settings.dhtScrape || !session.isRunning) return null
-        if (withHandle(h) { it.torrentFile()?.isPrivate == true } == true) return null
+        if (isPrivate(h)) return null
         return scraper.scrape(h, deadlineMs)
     }
 
@@ -2675,6 +2686,7 @@ class TorrentEngine(
                 firstLast = opts.firstLast, ratioTarget = opts.ratioTarget, seedMinutes = opts.seedMinutes,
                 finalPath = finalPath, stopCondition = opts.stopCondition ?: settings.organize.stopCondition,
                 endAction = if (opts.inPlace) EndAction.NOTHING else opts.endAction, partSuffix = suffix, inPlace = opts.inPlace, downloadedHere = opts.origin.ours,
+                closed = idsOf(atp).any { it in privateIds },
                 heldForPatterns = atp.flags.and_(TorrentFlags.DEFAULT_DONT_DOWNLOAD).non_zero(),
                 heldGiven = opts.filePriorities?.size ?: 0,
             )
@@ -2759,8 +2771,12 @@ class TorrentEngine(
         val e = history[id] ?: error("Absent de l'historique")
         val opts = AddOptions(savePath = e.savePath.ifBlank { null }?.takeIf { File(it).isDirectory }, origin = TorrentOrigin.HISTORY)
         val bytes = history.torrentFile(e.id)
-        if (bytes != null) addTorrentBytesEx(bytes, opts) else addMagnet(TorrentHistory.fullMagnet(e), opts)
+        closing(if (e.isPrivate) idsOf(e) else emptyList()) {
+            if (bytes != null) addTorrentBytesEx(bytes, opts) else addMagnet(TorrentHistory.fullMagnet(e), opts)
+        }
     }
+
+    private fun idsOf(e: BtHistoryEntry): List<String> = listOfNotNull(e.id, e.v1Hash, e.v2Hash?.take(40)).map { it.lowercase() }
 
     fun setCategory(id: String, category: String) = meta.update(id) { it.copy(category = category.trim()) }
 
@@ -2826,8 +2842,9 @@ class TorrentEngine(
             // LH-14: already anonymous (even waiting for its tunnels): never added again, least of all in the clear
             if (existing == null && ids.any { anonymous.isAnonymous(it) }) return@synchronized AddResult(hash, duplicate = true)
             if (existing != null) {
-                if (isPrivate(atp)) { markPrivate(existing); stripOurTrackers(existing) }
-                mergeTrackers(existing, atp)
+                val wasPrivate = knownPrivate(existing)
+                if (isPrivate(atp)) closeExisting(existing)
+                if (isPrivate(atp) && !wasPrivate) turnPrivate(existing, atp) else mergeTrackers(existing, atp)
                 AddResult(if (handle(hash) != null) hash else idOf(existing), duplicate = true)
             } else if (hops > 0) {
                 // LH-14: a private tracker sees the exit's address, never ours: refused rather than half anonymous
@@ -2855,9 +2872,51 @@ class TorrentEngine(
     /** Trackers of magnets waiting for their file list (private or not), by id. */
     private val pendingHarvest = ConcurrentHashMap<String, List<String>>()
 
+    /** A torrent of the list turns out private by what is added again: private from now on, after a restart too. */
+    private fun closeExisting(h: TorrentHandle) {
+        markPrivate(h)
+        meta.update(idOf(h)) { it.copy(closed = true) }
+    }
+
+    /**
+     * [h] was private before this add: by what is saved about it, its file or its trackers. Neither [privateIds], which
+     * may come from the add itself, nor its flags: the user may have turned DHT, PEX and local discovery off on a public one.
+     */
+    private fun knownPrivate(h: TorrentHandle): Boolean = meta[idOf(h)].closed ||
+        PrivateTrackers.isPrivate(h.torrentFile()?.isPrivate == true, h.trackers().map { it.url() })
+
+    /** A public torrent of the list turns out private: the trackers its site gives replace all it had, known to the app or not. */
+    private fun turnPrivate(h: TorrentHandle, atp: add_torrent_params) {
+        val given = trackerUrls(atp).filter { Trackers.valid(it) }.distinct()
+        if (given.isEmpty()) return stripOurTrackers(h)
+        val public = knownPublicTrackers()
+        val keep = given.filter { it !in public }.ifEmpty { given }
+        idsBeforeMetadata(h).forEach { fallbackAdded.remove(it); publicTrackers.forget(it) }
+        val known = h.trackers().map { it.url() }
+        keep.filter { it !in known }.forEach { h.addTracker(AnnounceEntry(it)) }
+        known.filter { it !in keep }.forEach { h.removeTracker(it) }
+        Journal.i(TAG, "Torrent privé ${idOf(h)} : ${keep.size} tracker(s) de son site, ${known.count { it !in keep }} autre(s) retiré(s)")
+    }
+
+    /**
+     * A private torrent added again, by its .torrent or its site's magnet: brings its own tracker when it has
+     * none yet (or its new key, on the same host), never a second site's, and takes the public ones off.
+     */
+    private fun mergePrivate(h: TorrentHandle, atp: add_torrent_params) {
+        if (isPrivate(atp)) {
+            val added = idsBeforeMetadata(h).flatMap { fallbackAdded[it].orEmpty() + publicTrackers.addedTo(it) }
+            val public = knownPublicTrackers() + added + personalTrackers + settings.automation.userTrackers
+            val known = h.trackers().map { it.url() }
+            val hosts = known.filter { it !in public }.map(PrivateTrackers::hostOf).toSet()
+            trackerUrls(atp).filter { it !in known && it !in public && Trackers.valid(it) && (hosts.isEmpty() || PrivateTrackers.hostOf(it) in hosts) }
+                .forEach { h.addTracker(AnnounceEntry(it)) }
+        }
+        stripOurTrackers(h)
+    }
+
     /** A torrent added twice keeps one copy; the new trackers and web seeds are added to it. */
     private fun mergeTrackers(h: TorrentHandle, atp: add_torrent_params) {
-        if (isPrivate(h)) return
+        if (isPrivate(h)) return mergePrivate(h, atp)
         if (h.torrentFile() != null) harvest(trackerUrls(atp))
         val known = h.trackers().map { it.url() }.toSet()
         val trackers = atp.trackers
@@ -4417,6 +4476,8 @@ class TorrentEngine(
         peerSpeeds.forget(id)
         File(torrentsDir, "$id.torrent").delete()
         meta.remove(id)
+        // added again later from elsewhere, nothing says it is private any more
+        privateIds -= (history[id]?.let(::idsOf).orEmpty() + id).toSet()
         // the pieces known to be on disk: added again later, the torrent starts from nothing
         flushState.remove(id)
         savedTorrents.remove("$id.resume")
@@ -5278,16 +5339,25 @@ class TorrentEngine(
         return setOfNotNull(idOf(h), if (hashes.has_v1()) hashes.getV1().to_hex() else null)
     }
 
-    /** Takes off a torrent that turned out private every tracker the app added to it. */
+    /** The public trackers the app knows: those it gives to the magnets it makes, its lists, the catalogue of the day. */
+    private fun knownPublicTrackers(): Set<String> =
+        (PrivateTrackers.MADE_WITH + Trackers.builtIn + Trackers.builtInWebTorrent + publicTrackers.catalog.usable.map { it.url }).toSet()
+
+    /**
+     * Takes off a torrent that turned out private every tracker the app added to it, and the public ones its
+     * magnet named, as long as a tracker of its own remains: with none, the public ones are all it has.
+     */
     private fun stripOurTrackers(h: TorrentHandle) {
         val id = idOf(h)
         val ids = idsBeforeMetadata(h)
         val drop = ids.flatMap { fallbackAdded.remove(it).orEmpty() + publicTrackers.addedTo(it) }.toSet()
         ids.forEach { publicTrackers.forget(it) }
-        if (drop.isEmpty()) return
-        val present = h.trackers().map { it.url() }.filter { it in drop }
+        val all = h.trackers().map { it.url() }
+        val public = knownPublicTrackers()
+        val hasOwn = all.any { it !in drop && it !in public }
+        val present = all.filter { it in drop || (hasOwn && it in public) }
         present.forEach { h.removeTracker(it) }
-        if (present.isNotEmpty()) Journal.i(TAG, "Torrent privé $id : ${present.size} tracker(s) public(s) ajouté(s) par l'appli retiré(s)")
+        if (present.isNotEmpty()) Journal.i(TAG, "Torrent privé $id : ${present.size} tracker(s) public(s) retiré(s)")
     }
 
     // ---- Private torrents (maintainer's rule, 9 Dec. 2026) ----
@@ -5303,7 +5373,7 @@ class TorrentEngine(
     internal fun isPrivate(h: TorrentHandle): Boolean {
         val id = idOf(h)
         if (id in privateIds) return true
-        val priv = PrivateTrackers.isPrivate(h.torrentFile()?.isPrivate == true, h.trackers().map { it.url() })
+        val priv = meta[id].closed || PrivateTrackers.isPrivate(h.torrentFile()?.isPrivate == true, h.trackers().map { it.url() })
         if (priv) privateIds += id
         return priv
     }
@@ -5318,7 +5388,7 @@ class TorrentEngine(
     private fun isPrivate(atp: add_torrent_params): Boolean {
         // load_torrent_buffer and parse_magnet_uri put every tracker (announce-list, tr=) in atp.trackers.
         val flag = runCatching { atp.ti_ptr()?.priv() == true }.getOrDefault(false)
-        return PrivateTrackers.isPrivate(flag, trackerUrls(atp))
+        return PrivateTrackers.isPrivate(flag, trackerUrls(atp)) || idsOf(atp).any { it in privateIds || meta[it].closed }
     }
 
     /**
@@ -5339,9 +5409,12 @@ class TorrentEngine(
         atp.flags = atp.flags.or_(PRIVATE_FLAGS)
         val id = atp.info_hashes.get_best().to_hex()
         // what the app recorded adding, and the built-in lists of earlier versions
-        val ours = publicTrackers.addedTo(id) + Trackers.builtIn + Trackers.builtInWebTorrent
+        val added = publicTrackers.addedTo(id)
+        val builtIn = Trackers.builtIn + Trackers.builtInWebTorrent
         publicTrackers.forget(id)
         val all = trackerUrls(atp)
+        // with no tracker of its own left, the public ones are all it has
+        val ours = if (all.any { it !in added && it !in builtIn }) added + builtIn else added
         if (all.none { it in ours }) return
         val tiers = atp.tracker_tiers.let { v -> (0 until v.size).map { v.get(it) } }
         val keep = all.indices.filter { all[it] !in ours }
@@ -5609,6 +5682,7 @@ class TorrentEngine(
         if (e?.isPrivate == true) {
             atp.flags = atp.flags.or_(PRIVATE_FLAGS)
             privateIds += id
+            meta.update(id) { it.copy(closed = true) }
         }
         // as at the add: nothing beside the tunnels
         if (idsOf(atp).any { anonymous.isAnonymous(it) }) atp.url_seeds.clear()
@@ -6883,7 +6957,7 @@ class TorrentEngine(
         val out = ArrayList<MergeFile>()
         if (!session.isRunning) return@synchronized out
         forEachHandle { h ->
-            val ti = h.torrentFile() ?: return@forEachHandle
+            val ti = h.torrentFile()?.takeUnless { isPrivate(h) } ?: return@forEachHandle
             val st = h.status()
             val fs = ti.files()
             val names = namesOf(h, fs)
