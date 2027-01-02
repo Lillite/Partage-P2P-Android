@@ -288,6 +288,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     androidx.compose.runtime.LaunchedEffect(asked) {
         val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH } ?: return@LaunchedEffect
         askedFrom = r.from
+        if (r.route == "wishes" && !showWishes) vm.nav.stepped()
         when (r.route?.let { fr.lillite.partage.nav.PageRegistry.resolve(it)?.id }) {
             "wishes" -> showWishes = true
 
@@ -301,6 +302,10 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
             }
         }
         vm.networkPageShown(r.serial)
+    }
+    val arrival by vm.arrival.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(arrival) {
+        arrival?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH && (showWishes || showAccounts || showQbt || showOptions) }?.let { askedFrom = it.from }
     }
     fun askedDone() {
         askedFrom?.let { vm.goBackTo(it) }

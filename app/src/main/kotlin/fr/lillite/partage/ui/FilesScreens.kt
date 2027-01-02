@@ -94,9 +94,10 @@ import java.io.File
 @Composable
 fun FullPage(title: String, close: () -> Unit, content: @Composable () -> Unit) {
     BackHandler(onBack = close)
+    val arrow = rememberBackPress()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.fichiers_ecran_retour)) }
+            IconButton(arrow) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.fichiers_ecran_retour)) }
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
         content()
@@ -244,6 +245,27 @@ private enum class LibrarySort(@androidx.annotation.StringRes private val text: 
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
+    var page by rememberSaveable { mutableStateOf("") }
+    val close = { page = "" }
+    // OA-93: the list comes back where it was left
+    KeptPages(page, forget = { it.isNotEmpty() }) { shown ->
+        when (shown) {
+            "corbeille" -> FullPage(appText(R.string.fichiers_ecran_corbeille), close) { TrashScreen(vm) }
+
+            "espace" -> FullPage(appText(R.string.fichiers_ecran_place_occupee), close) { SpaceScreen(vm) }
+
+            // OA-26: the files settings open here too (their page stays in Réglages › Fichiers)
+            "fichiers" -> FullPage(appText(R.string.fichiers_ecran_fichiers_termines), close) { FilesSettingsScreen(vm) }
+
+            "empreintes" -> FullPage(appText(R.string.fichiers_ecran_empreintes_fichier), close) { FingerprintScreen(vm) }
+
+            else -> LibraryList(vm) { page = it }
+        }
+    }
+}
+
+@Composable
+private fun LibraryList(vm: MainViewModel, openPage: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }
     val items by produceState<List<Library.Item>?>(null, reload) { value = vm.library() }
@@ -252,17 +274,8 @@ fun LibraryScreen(vm: MainViewModel) {
     var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
     var menu by remember { mutableStateOf<Library.Item?>(null) }
     var undo by remember { mutableStateOf<Trash.Item?>(null) }
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
     val work by vm.extracting.collectAsState()
     val failed by vm.failedCopies.collectAsState()
-
-    when (page) {
-        "corbeille" -> { FullPage(appText(R.string.fichiers_ecran_corbeille), { page = null; reload++ }) { TrashScreen(vm) }; return }
-        "espace" -> { FullPage(appText(R.string.fichiers_ecran_place_occupee), { page = null; reload++ }) { SpaceScreen(vm) }; return }
-        // OA-26: the files settings open here too (their page stays in Réglages › Fichiers)
-        "fichiers" -> { FullPage(appText(R.string.fichiers_ecran_fichiers_termines), { page = null; reload++ }) { FilesSettingsScreen(vm) }; return }
-        "empreintes" -> { FullPage(appText(R.string.fichiers_ecran_empreintes_fichier), { page = null }) { FingerprintScreen(vm) }; return }
-    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -294,7 +307,7 @@ fun LibraryScreen(vm: MainViewModel) {
                             "espace" to appText(R.string.fichiers_ecran_place_occupee),
                             "corbeille" to appText(R.string.fichiers_ecran_corbeille),
                         ).forEach { (key, title) ->
-                            DropdownMenuItem({ Text(title) }, { page = key; tools = false })
+                            DropdownMenuItem({ Text(title) }, { openPage(key); tools = false })
                         }
                     }
                 }
@@ -305,7 +318,8 @@ fun LibraryScreen(vm: MainViewModel) {
             val shown = all.filter { (type == null || it.type == type) && (q.isEmpty() || fr.lillite.partage.core.normalize(it.name).contains(q)) }
                 .let { l -> when (sort) { LibrarySort.RECENT -> l.sortedByDescending { it.modified }; LibrarySort.NAME -> l.sortedBy { it.name.lowercase() }; LibrarySort.SIZE -> l.sortedByDescending { it.size } } }
             if (items != null && shown.isEmpty()) Text(appText(R.string.fichiers_ecran_aucun_fichier_termine), Modifier.padding(16.dp))
-            LazyColumn(Modifier.fillMaxSize()) {
+            // not before the files are read: an empty list would forget where it was left
+            if (items != null) LazyColumn(Modifier.fillMaxSize()) {
                 // PN-13: first, the finished files that could not be copied, wherever they are
                 items(failed.values.toList(), key = { "copie:" + it.path }) { one ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {

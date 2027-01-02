@@ -256,6 +256,8 @@ fun BtChatRoomsScreen(vm: MainViewModel) {
         }
     }
     val current = open
+    // OA-93: the gesture closes the room as its button does
+    androidx.activity.compose.BackHandler(enabled = current != null) { open = null }
     if (current != null) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

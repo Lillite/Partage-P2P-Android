@@ -77,6 +77,7 @@ fun BitTorrentScreen(vm: MainViewModel, modifier: Modifier) {
     androidx.compose.runtime.LaunchedEffect(asked) {
         asked?.takeIf { it.tab == fr.lillite.partage.Tabs.TORRENTS }?.let { r -> BT_SUB_TABS.indexOf(r.sub).takeIf { it >= 0 }?.let { tab = it } }
     }
+    SubTabHistory(vm, fr.lillite.partage.Tabs.TORRENTS, BT_SUB_TABS[tab]) { name -> BT_SUB_TABS.indexOf(name).takeIf { it >= 0 }?.let { tab = it } }
     Column(modifier.fillMaxSize()) {
         BtStatusBanner(vm) { connection = true }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, modifier = Modifier.testTag("sous-onglets-bittorrent")) {

@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
 import fr.lillite.partage.core.normalize
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -180,11 +181,18 @@ fun FindHost(vm: fr.lillite.partage.MainViewModel, started: Boolean, openTab: (S
 @Composable
 fun FindBack(vm: fr.lillite.partage.MainViewModel, page: String) {
     val back by vm.findReturn.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val press = rememberBackPress()
     back?.let { r ->
         androidx.compose.runtime.key(r.serial, page) {
             androidx.activity.compose.BackHandler {
                 vm.findReturnUsed()
                 vm.openFind(r.query, r.scope, r.filters)
+                // OA-93: the page the result opened is closed behind the search, which closes on the page it was opened from
+                if (r.steps != vm.nav.steps) scope.launch {
+                    repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                    press()
+                }
             }
         }
     }

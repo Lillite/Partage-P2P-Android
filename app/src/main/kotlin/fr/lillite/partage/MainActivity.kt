@@ -268,8 +268,11 @@ internal fun Root(vm: MainViewModel) {
     // « Créer un torrent », opened from the Torrents tab, the home screen, the icon or the share menu.
     fr.lillite.partage.ui.CreateTorrentHost(vm)
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME) }
-    // OA-13: the page that was shown before one opened aside (Recherche, Mes fichiers, Transferts outside the bar)
-    var before by rememberSaveable { mutableStateOf<String?>(null) }
+    // OA-13, OA-93: the places left by links, the last one first to go back to
+    val trail by vm.nav.trail.collectAsState()
+    var trailKept by rememberSaveable { mutableStateOf("") }
+    remember { vm.nav.restore(trailKept.split('\n').filter { it.isNotEmpty() }) }
+    LaunchedEffect(trail) { trailKept = trail.joinToString("\n") }
     val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     val widthDp = with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() }
     val wide = Tabs.useRail(widthDp)
@@ -280,29 +283,34 @@ internal fun Root(vm: MainViewModel) {
     fun asideNow(id: String) = !(wide && prefs.railAll) && Tabs.isAside(id, prefs.tabOrder, prefs.barSize)
 
     val aside = asideNow(tab)
-    LaunchedEffect(aside) { if (!aside) before = null }
-    // Back on another tab returns to the opening tab before leaving the app (CF-57); a page opened
-    // aside goes back to the page it was opened from (OA-13). null: the app is left.
-    val back = Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))
-    BackHandler(enabled = back != null) { back?.let { tab = it } }
+    val before = trail.lastOrNull()?.let(fr.lillite.partage.nav.Navigator::tabOf)
+    // Back goes to the place the page was opened from (OA-13, OA-93); on a tab chosen in the bar, to
+    // the opening tab before leaving the app (CF-57). null: the app is left.
+    val back = before ?: Tabs.back(tab, before, prefs.startTab, aside, asideNow(prefs.startTab))
+    fun goBack() {
+        val place = vm.nav.trail.value.lastOrNull()
+        if (place != null) vm.goBackTo(place) else tab = back ?: Tabs.HOME
+    }
+    BackHandler(enabled = back != null) { goBack() }
     val goTab by vm.goTab.collectAsState()
 
     // a page chosen in the bar or the rail: the way back to « Rechercher partout » is forgotten (OA-31)
     fun pick(next: String) {
         vm.findReturnUsed()
         tab = next
+        vm.nav.pick(next)
     }
 
     // a page opened from another one remembers it, for « Retour » (OA-13)
     fun show(next: String) {
-        if (next != tab) before = tab
+        vm.jumpTo(next)
         tab = next
     }
 
-    // OA-90: back from a network page to the tab it was opened from; the page « before » it stays as it was
-    val goBack by vm.goBack.collectAsState()
-    LaunchedEffect(goBack) {
-        goBack?.let {
+    // OA-90: back from a page to the tab it was opened from
+    val backAsked by vm.goBack.collectAsState()
+    LaunchedEffect(backAsked) {
+        backAsked?.let {
             tab = it
             vm.goBackShown()
         }
@@ -310,13 +318,13 @@ internal fun Root(vm: MainViewModel) {
 
     LaunchedEffect(goTab) {
         goTab?.let {
-            show(it)
+            tab = it
             vm.tabShown()
         }
     }
     // JR-9: which screen the user is on, for the « last actions » of a report (never what they type).
     LaunchedEffect(tab) {
-        vm.tabNow = tab
+        vm.nav.shown(tab)
         // OA-31: another tab shown (bar, « Plus », a link, « Retour ») forgets the way back to the search
         vm.findPageChanged(tab)
         fr.lillite.partage.core.Journal.action("onglet " + Tabs.label(tab))
@@ -325,6 +333,14 @@ internal fun Root(vm: MainViewModel) {
     // after. Built in the same frame, a heavy page held the bar's change back by a second or two.
     var page by remember { mutableStateOf(tab) }
     LaunchedEffect(tab) { if (page != tab) fr.lillite.partage.diag.Sections.tabChange { page = tab } }
+    // OA-93: once the page of the link is built, it has read where it was opened from
+    val arrival by vm.arrival.collectAsState()
+    LaunchedEffect(page, arrival) {
+        arrival?.takeIf { it.tab == page }?.let {
+            repeat(2) { withFrameNanos { } }
+            vm.arrivalSeen(it)
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
@@ -431,7 +447,7 @@ internal fun Root(vm: MainViewModel) {
     }
     var morePages by rememberSaveable { mutableStateOf(false) }
     var barDialog by rememberSaveable { mutableStateOf(false) }
-    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, prefs.barSize, tab, badge, { tab = it }, { barDialog = true }) { morePages = false }
+    if (morePages) fr.lillite.partage.ui.MorePages(prefs.tabOrder, prefs.barSize, tab, badge, ::pick, { barDialog = true }) { morePages = false }
     if (barDialog) {
         fr.lillite.partage.ui.PageBarDialog(prefs.tabOrder, prefs.barSize, prefs.railAll, { l, n, r -> vm.update { it.copy(tabOrder = l, barSize = n, railAll = r) } }) { barDialog = false }
     }
@@ -462,7 +478,7 @@ internal fun Root(vm: MainViewModel) {
                     Modifier.padding(padding).fillMaxWidth().height(asideHeader).testTag("page-a-part"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    androidx.compose.material3.IconButton({ tab = back ?: Tabs.HOME }, Modifier.testTag("retour-a-part")) {
+                    androidx.compose.material3.IconButton({ goBack() }, Modifier.testTag("retour-a-part")) {
                         androidx.compose.material3.Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             androidx.compose.ui.res.stringResource(R.string.oa_retour),
