@@ -32,6 +32,17 @@ VUE = re.compile(
     r"(?:bdecode_node_(?:list_at|dict_at_node|dict_find_\w+)|torrent_info_get_info_section|byte_span_(?:first|last|subspan)\w*)"
     r"\(.*\), true\));"
 )
+# A map's iterator walks the map itself; the next one keeps the map too, not the chain of iterators.
+ITERATEUR = re.compile(r"(new \w+\.Iterator\(libtorrent_jni\.\w+?(_Iterator_getNextUnchecked)?\(.*\), true\));")
+CLASSE_ITERATEUR = "  static public class Iterator {\n"
+CHAMP_ITERATEUR = CLASSE_ITERATEUR + """    private transient Object swigParent; // garder-parent.py
+
+    Iterator swigKeep(Object parent) {
+      swigParent = parent;
+      return this;
+    }
+
+"""
 # The tokens themselves point into the bytes that were decoded.
 OCTETS = "  public static int bdecode(byte_vector buffer, bdecode_node ret, error_code ec) {\n"
 
@@ -40,9 +51,13 @@ def non_gardes(texte: str) -> list[str]:
     """The lines of an object's own methods that still give an object without its parent."""
     restes, methode = [], ""
     for ligne in texte.splitlines():
-        if re.match(r"  (public|protected|private) ", ligne):
+        if re.match(r"  (public|protected|private|static) ", ligne):
             methode = ligne
-        elif re.search(r"\breturn\b.*\bnew \w+\(.*, false\);", ligne) and " static " not in methode:
+        elif " static " in f" {methode}":
+            continue
+        elif re.search(r"\bnew [\w.]+\(.*, false\);", ligne):
+            restes.append(ligne.strip())
+        elif re.search(r"\bnew (byte_span|bdecode_node|bdecode_node_bdecode_node_pair|\w+\.Iterator)\(libtorrent_jni\..*, true\);", ligne):
             restes.append(ligne.strip())
     return restes
 
@@ -57,6 +72,9 @@ def main(dossier: pathlib.Path) -> int:
 
     for f, t in textes.items():
         t = METHODE.sub(lambda m: VUE.sub(garder, NON_POSSEDE.sub(garder, m[0])), t)
+        if CLASSE_ITERATEUR in t and CHAMP_ITERATEUR not in t:
+            t = t.replace(CLASSE_ITERATEUR, CHAMP_ITERATEUR)
+            t = ITERATEUR.sub(lambda m: f"{m[1]}.swigKeep({'swigParent' if m[2] else 'this'});", t)
         if f.stem == "bdecode_node":
             if OCTETS not in t:
                 sys.exit("garder-parent.py : bdecode_node.bdecode(byte_vector) introuvable")
@@ -71,7 +89,7 @@ def main(dossier: pathlib.Path) -> int:
         t = textes.get(f)
         if t is None or CHAMP not in t:
             sys.exit(f"garder-parent.py : {c}.java sans champ swigCPtr")
-        if "garder-parent.py" not in t:
+        if GARDE.format(c=c) not in t:
             textes[f] = t.replace(CHAMP, GARDE.format(c=c), 1)
     for f, t in textes.items():
         if t != f.read_text(encoding="utf-8"):

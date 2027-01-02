@@ -103,11 +103,13 @@ class NativeParentsKeptTest {
         try {
             session.download(TorrentInfo(torrent(REMOVED)), dir)
             val h = session.swig().get_torrents().let { assertEquals(1, it.size); TorrentHandle(it[0]) }
-            val files = h.torrentFile().files()
+            val share = h.swig().torrent_file_shared()
+            val (files, held) = FileStorage(share.get().layout()) to WeakReference(share)
             session.swig().remove_torrent(h.swig())
             val end = System.nanoTime() + 20_000_000_000
             while (h.isValid && System.nanoTime() < end) Thread.sleep(20)
             assertEquals("the torrent is gone", false, h.isValid)
+            assertEquals("its share is held as long as the list is read", false, collected(held))
             (0 until REMOVED).forEach { assertEquals("fichier-$it.bin", files.fileName(it)) }
         } finally {
             session.stop()

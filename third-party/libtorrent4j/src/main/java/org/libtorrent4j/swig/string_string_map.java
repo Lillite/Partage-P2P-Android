@@ -151,6 +151,13 @@ public class string_string_map extends java.util.AbstractMap<String, String> {
   }
 
   static public class Iterator {
+    private transient Object swigParent; // garder-parent.py
+
+    Iterator swigKeep(Object parent) {
+      swigParent = parent;
+      return this;
+    }
+
     private transient long swigCPtr;
     protected transient boolean swigCMemOwn;
   
@@ -191,7 +198,7 @@ public class string_string_map extends java.util.AbstractMap<String, String> {
     }
   
     private string_string_map.Iterator getNextUnchecked() {
-      return new string_string_map.Iterator(libtorrent_jni.string_string_map_Iterator_getNextUnchecked(swigCPtr, this), true);
+      return new string_string_map.Iterator(libtorrent_jni.string_string_map_Iterator_getNextUnchecked(swigCPtr, this), true).swigKeep(swigParent);
     }
   
     private boolean isNot(string_string_map.Iterator other) {
@@ -221,15 +228,15 @@ public class string_string_map extends java.util.AbstractMap<String, String> {
   }
 
   private string_string_map.Iterator find(String key) {
-    return new string_string_map.Iterator(libtorrent_jni.string_string_map_find(swigCPtr, this, key), true);
+    return new string_string_map.Iterator(libtorrent_jni.string_string_map_find(swigCPtr, this, key), true).swigKeep(this);
   }
 
   private string_string_map.Iterator begin() {
-    return new string_string_map.Iterator(libtorrent_jni.string_string_map_begin(swigCPtr, this), true);
+    return new string_string_map.Iterator(libtorrent_jni.string_string_map_begin(swigCPtr, this), true).swigKeep(this);
   }
 
   private string_string_map.Iterator end() {
-    return new string_string_map.Iterator(libtorrent_jni.string_string_map_end(swigCPtr, this), true);
+    return new string_string_map.Iterator(libtorrent_jni.string_string_map_end(swigCPtr, this), true).swigKeep(this);
   }
 
   private int sizeImpl() {

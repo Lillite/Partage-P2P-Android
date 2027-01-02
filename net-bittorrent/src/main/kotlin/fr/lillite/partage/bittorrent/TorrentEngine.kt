@@ -591,7 +591,7 @@ class TorrentEngine(
                 is org.libtorrent4j.alerts.TorrentCheckedAlert -> {
                     val h = alert.handle()
                     // its own time: the first blocks may be there already when it is read here
-                    if (h.isValid && !isTemporary(h)) noteAlreadyThere(h, System.currentTimeMillis() - (System.nanoTime() / 1_000_000 - alert.timestamp()).coerceIn(0, 60_000))
+                    if (h.isValid && !isTemporary(h)) noteAlreadyThere(h, timeOf(alert))
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].stopCondition == StopCondition.CHECKED) stopNow(h, idOf(h), "Arrêt demandé après la vérification des fichiers")
                     if (h.isValid && onlyChecked.remove(idOf(h))) stopNow(h, idOf(h), "Fichiers revérifiés à la demande")
                     if (h.isValid && !isTemporary(h) && meta[idOf(h)].rebuilt) rebuiltChecked(h, idOf(h))
@@ -605,7 +605,10 @@ class TorrentEngine(
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid) {
-                        if (alert.type() == AlertType.METADATA_RECEIVED) onMetadata(h)
+                        if (alert.type() == AlertType.METADATA_RECEIVED) {
+                            if (!isTemporary(h)) metadataAt[idOf(h)] = timeOf(alert)
+                            onMetadata(h)
+                        }
                         if (!isTemporary(h) && alert.type() != AlertType.TORRENT_REMOVED) h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -3969,12 +3972,22 @@ class TorrentEngine(
     private fun wroteItsFiles(id: String, past: BtHistoryEntry?): Boolean = !meta[id].inPlace &&
         (meta[id].downloadedHere ?: (past != null && past.downloadedHere && past.origin != TorrentOrigin.UNKNOWN))
 
+    /** When libtorrent posted [alert], on the clock of the files. */
+    private fun timeOf(alert: org.libtorrent4j.alerts.Alert<*>): Long =
+        System.currentTimeMillis() - (System.nanoTime() / 1_000_000 - alert.timestamp()).coerceIn(0, 60_000)
+
+    /** When the file list of a magnet came, until its first check ([noteAlreadyThere]). */
+    private val metadataAt = ConcurrentHashMap<String, Long>()
+
     /**
      * Once, when a new torrent was checked at [checked] and nothing of it was written yet: its files the user already
-     * had. Not those the torrent itself had left there before it was added again.
+     * had. Not those the torrent itself had left there before it was added again. A magnet already has its peers:
+     * libtorrent writes the first blocks before it says « checked », so the files of the user are those older than
+     * its file list, when the check followed at once.
      */
     private fun noteAlreadyThere(h: TorrentHandle, checked: Long) {
         val id = idOf(h)
+        val since = metadataAt.remove(id)?.takeIf { it < checked && checked - it <= MAGNET_CHECK_MS } ?: checked
         if (meta[id].downloadedHere != true || meta[id].alreadyThere != null) return
         val fs = h.torrentFile()?.files() ?: return
         val names = namesOf(h, fs)
@@ -3984,7 +3997,7 @@ class TorrentEngine(
         val users = (0 until fs.numFiles()).filterTo(HashSet()) { i ->
             val f = File(names.path(i, save)).absoluteFile
             val at = f.lastModified()
-            !fs.padFileAt(i) && at in 1L until checked && left[f.path]?.let { entry?.stillLeft(it, at) } != true
+            !fs.padFileAt(i) && at in 1L until since && left[f.path]?.let { entry?.stillLeft(it, at) } != true
         }
         meta.update(id) { it.copy(alreadyThere = users) }
     }
@@ -8624,6 +8637,9 @@ private const val TAG = "BitTorrent"
 
 /** Some storages date a file to 2 s. */
 private const val FILE_CLOCK_MS = 2_000L
+
+/** A magnet's first check later than this after its file list did not follow it at once: files may have been put there meanwhile. */
+private const val MAGNET_CHECK_MS = 60_000L
 
 /** RS-43: libtorrent's reading of a Flux entry's metadata gives up after this many seconds. */
 private const val FEED_METADATA_S = 20

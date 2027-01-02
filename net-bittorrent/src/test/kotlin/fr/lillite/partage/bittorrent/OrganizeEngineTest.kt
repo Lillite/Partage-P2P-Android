@@ -171,6 +171,30 @@ class OrganizeEngineTest {
         waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
     }
 
+    /** PN-35: a magnet has its peers before its files are checked; what it wrote meanwhile is not the user's. */
+    @Test fun aMagnetsFilesAreListedButNotThoseAlreadyThere() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val dl = File(root, "leech/dl")
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort).slowed())
+        try {
+            File(dl, "pack/b.bin").apply { parentFile.mkdirs() }.writeBytes(pack.b)
+            seeder.start()
+            leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            leecher.addMagnet("magnet:?xt=urn:btih:$id&dn=pack&x.pe=127.0.0.1:${seeder.listenPort()}")
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(20, { leecher.finishedFiles().toString() }) { leecher.finishedFiles().any { it.name == "a.bin" } }
+            assertFalse(leecher.finishedFiles().any { it.name == "b.bin" })
+        } finally {
+            leecher.close()
+            seeder.close()
+            root.deleteTree()
+        }
+    }
+
     /** PN-35: the user's own files put there after the add, or found where the user says the data is. */
     @Test fun filesTheUserBringsLaterStayTheirs() = runBlocking {
         val root = Files.createTempDirectory("bt3a").toFile()

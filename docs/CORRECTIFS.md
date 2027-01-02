@@ -720,8 +720,7 @@ Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dan
   classes générées par `swig/garder-parent.py`, lancé par `run-swig.sh`. De même,
   `torrent_handle::torrent_file_shared` (et celui de `torrent_status`) remplace `torrent_file_ptr` :
   Java tient sa propre part de la description d'un torrent, lisible même si le torrent est retiré
-  à cet instant. Non concernés : les alertes (leur mémoire appartient à la session) et les
-  itérateurs de tables, que l'appli n'utilise pas. Vérifié par `NativeParentsKeptTest`.
+  à cet instant. Non concernées : les alertes (leur mémoire appartient à la session). Vérifié par `NativeParentsKeptTest`.
 
 ## Ajouter un correctif
 

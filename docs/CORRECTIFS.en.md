@@ -700,8 +700,8 @@ Some native functions do not touch libtorrent: they are written in
   by `swig/garder-parent.py`, called by `run-swig.sh`. In the same way,
   `torrent_handle::torrent_file_shared` (and the one of `torrent_status`) replaces
   `torrent_file_ptr`: Java holds its own share of a torrent's description, readable even if the
-  torrent is removed at that moment. Not covered: the alerts (their memory belongs to the session)
-  and the map iterators, which the app does not use. Checked by `NativeParentsKeptTest`.
+  torrent is removed at that moment. Not covered: the alerts (their memory belongs to the
+  session). Checked by `NativeParentsKeptTest`.
 
 ## Adding a patch
 
