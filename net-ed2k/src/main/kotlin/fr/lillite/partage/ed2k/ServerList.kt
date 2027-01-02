@@ -88,6 +88,19 @@ class ServerList(
         save()
     }
 
+    /**
+     * AE-9: puts the app's own servers back (those pruned as dead during this run come back with
+     * no failure counted), for when no server is left to dial. Returns the number put back.
+     */
+    fun restoreBundled(): Int = merge(bundled().map { it.copy(fails = 0) }, ServerOrigin.BUNDLED)
+
+    /**
+     * AE-9: asked when no server is left to dial, to read the directories again at once (the
+     * app sets it; the 6-hour pace of the usual update does not apply to this rescue). Returns
+     * whether a reading was started (false when the user turned list updates off).
+     */
+    @Volatile var rereadDirectories: (() -> Boolean)? = null
+
     /** Writes the list if it changed; atomic, so a crash never leaves half a file. */
     fun save() {
         if (!dirty) return

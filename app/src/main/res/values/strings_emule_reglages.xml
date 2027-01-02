@@ -72,6 +72,8 @@
     <string name="emr_annuaires_serveurs_server">Annuaires de serveurs (server.met)</string>
     <string name="emr_aucun">Aucun</string>
     <string name="emr_ajouter_serveurs_annonces">Ajouter les serveurs annoncés</string>
+    <string name="emr_ajouter_serveurs_clients">Ajouter les serveurs des autres clients</string>
+    <string name="emr_serveurs_clients_aide">Risqué : beaucoup de faux serveurs circulent ainsi. Vérifiés avant usage</string>
     <string name="emr_serveurs_connectes_donnent">Les serveurs connectés donnent la liste de leurs voisins</string>
     <string name="emr_retirer_serveur_mort">Retirer un serveur mort après</string>
     <string name="emr_echecs_suite_jamais">Échecs de suite (0 = jamais) ; les serveurs statiques et ceux ajoutés par toi ne sont jamais retirés</string>

@@ -336,10 +336,18 @@ internal class Ed2kServers(
             resumeEntry = null
             if (r.id !in busy) { openPrimary(r); return }
         }
-        val next = nextServer(busy) ?: return
+        // AE-9: rescue only when no candidate is left at all, not while they wait out RETRY_DELAY
+        val next = nextServer(busy)
+        if (next == null) {
+            if (busy.isEmpty() && tcpCandidates().isEmpty()) rescuer.run()
+            return
+        }
         firstConnectionDone = true
         openPrimary(next)
     }
+
+    /** AE-9: what is done when no server is left to dial. */
+    private val rescuer = ServerRescue(list, { policy().favoritesOnly }, now)
 
     /** The server [connectNext] dials: the preferred one, else the first candidate free of recent failures. */
     private fun nextServer(busy: Set<String>): ServerEntry? {

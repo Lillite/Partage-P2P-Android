@@ -161,8 +161,15 @@ class Ed2kUploads(
         c.socketAddress()?.let { w.ip = Endpoint.fromInet(it).ip }
         w.udpPort = c.remoteUdpPort()
         w.udpVersion = c.remoteUdpVersion()
-        c.remoteServerPoint().takeIf { it.ip != 0 }?.let { w.server = Endpoint().assign(it) }
+        c.remoteServerPoint().takeIf { it.ip != 0 }?.let { p ->
+            w.server = Endpoint().assign(p)
+            // AE-9: the server this client is logged on to may join the list
+            serverSeen?.let { f -> runCatching { f(p.toInetSocketAddress()) } }
+        }
     }
+
+    /** AE-9: told of the server each client that asks us for a file is logged on to. */
+    @Volatile var serverSeen: ((java.net.InetSocketAddress) -> Unit)? = null
 
     private class Slot(
         val user: String,
