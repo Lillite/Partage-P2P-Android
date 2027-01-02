@@ -19,24 +19,33 @@ import fr.lillite.partage.R
 import fr.lillite.partage.core.FurtherState
 import fr.lillite.partage.core.SearchFurther
 import fr.lillite.partage.core.SearchSnapshot
+import fr.lillite.partage.core.UnifiedSearch
 import fr.lillite.partage.i18n.appText
 import kotlin.math.roundToInt
 
 /** RS-183: whether « Chercher encore plus » is offered: the search stopped, or waits for the list to be read. */
-internal fun furtherOffered(s: SearchSnapshot): Boolean = s.sources.isNotEmpty() && (s.finished || s.hasMore || s.capped) && s.further?.running != true
+internal fun furtherOffered(s: SearchSnapshot): Boolean = s.sources.isNotEmpty() && (s.finished || s.hasMore || s.capped) && s.further?.running != true &&
+    !(s.capped && s.limit >= UnifiedSearch.MAX_HITS_EVER)
 
 /** RS-192, RS-193: what the last round of « Chercher encore plus » brought, in one or two sentences. */
 internal fun furtherText(f: FurtherState): String {
     if (f.running) return appText(R.string.recherche_plus_en_cours, f.found)
     val found = when (f.found) {
-        0 -> if (f.nothingLeft) appText(R.string.recherche_plus_rien) else appText(R.string.recherche_plus_zero)
+        0 -> when {
+            f.nothingLeft -> appText(R.string.recherche_plus_rien)
+            f.noAnswer -> appText(R.string.recherche_plus_aucune_reponse)
+            f.atLimit || f.memoryFull || f.stopped -> null
+            else -> appText(R.string.recherche_plus_zero)
+        }
         1 -> appText(R.string.recherche_plus_un)
         else -> appText(R.string.recherche_plus_trouves, f.found)
     }
     return listOfNotNull(
         found,
-        appText(R.string.recherche_plus_sans_reponse, f.failed).takeIf { f.failed > 0 },
+        appText(R.string.recherche_plus_sans_reponse, f.failed).takeIf { f.failed > 0 && !f.noAnswer },
         appText(R.string.recherche_plus_memoire).takeIf { f.memoryFull },
+        appText(R.string.recherche_plus_maximum, UnifiedSearch.MAX_HITS_EVER).takeIf { f.atLimit },
+        appText(R.string.recherche_plus_pages).takeIf { f.pagesLeft && !f.atLimit && !f.memoryFull },
         appText(R.string.recherche_plus_arretee).takeIf { f.stopped },
     ).joinToString(" ")
 }

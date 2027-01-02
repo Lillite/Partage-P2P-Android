@@ -26,10 +26,10 @@ class FurtherSearchTest {
         override val countable: Boolean = true,
         val maxPages: Int = 1,
         val extendable: Boolean = false,
+        override val furtherGapMillis: Long = 0L,
         val answer: suspend Site.(text: String, page: Int) -> List<SearchHit>,
     ) : PagedSearchSource {
         override val network = NetworkId.BITTORRENT
-        override val furtherGapMillis = 0L
         val asked = CopyOnWriteArrayList<Pair<String, Int>>()
         override fun pager(query: SearchQuery): SearchPager = NumberedPager(maxPages, extendable) { p ->
             asked += query.text to p
@@ -234,6 +234,8 @@ class FurtherSearchTest {
         val site = Site("fini") { _, _ -> List(40) { hit("fini", "linux ${listOf("debian", "ubuntu", "fedora", "arch")[it % 4]} $it") } }
         val o = open(site, queries = 1)
         o.ends()
+        // one word for nothing does not say there is nothing left: others were not tried
+        assertFalse(o.push().further!!.nothingLeft)
         assertTrue(o.push().further!!.nothingLeft)
         val before = site.asked.size
         o.push()
@@ -270,5 +272,118 @@ class FurtherSearchTest {
         assertFalse("linux" in w)
         assertEquals("mkv (\"a b\" OR c)", FurtherWords.narrowed(SearchQuery("\"a b\" OR c"), "mkv").text)
         assertTrue(FurtherWords.of(SearchQuery("linux"), emptyList()).isEmpty())
+    }
+
+    /** RS-185, RS-193: a page that always fails is given up, and keeps neither its source nor the others from going on. */
+    @Test fun aPageThatNeverComesBlocksNothing() = runBlocking {
+        val bad = Site("cassé", maxPages = 50) { text, p -> if (text == "linux" && p == 1) error("HTTP 403") else if (p > 1) emptyList() else List(40) { hit("cassé", "$text debian $it") } }
+        val fine = Site("fini") { _, _ -> List(40) { hit("fini", "linux ${listOf("arch", "ubuntu", "fedora", "suse", "mint", "gentoo")[it % 6]} $it") } }
+        val o = open(bad, fine, queries = 1)
+        o.ends()
+        repeat(7) { o.push() }
+        // once by the search, three times by the rounds
+        assertEquals(4, bad.asked.count { it == "linux" to 1 })
+        assertTrue("d'autres demandes ensuite", bad.asked.any { it.first != "linux" })
+        assertTrue("la source finie est réessayée", fine.asked.size > 3)
+        o.close()
+    }
+
+    /** RS-194: a stop during the pause before a request keeps that request for the next push. */
+    @Test fun aStopDuringThePauseLosesNoRequest() = runBlocking {
+        val site = Site("lent", furtherGapMillis = 400) { text, _ -> List(40) { hit("lent", "$text debian$it film") } }
+        val o = open(site, query = SearchQuery("été"), queries = 1)
+        o.ends()
+        o.further.ask()
+        o.until { it.further?.running == true }
+        delay(100)
+        o.further.stop()
+        o.until { it.further?.running == false }
+        assertEquals(1, site.asked.size)
+        o.push()
+        assertEquals(listOf("été", "ete"), site.asked.map { it.first })
+        o.close()
+    }
+
+    /** RS-190: the source's pause holds before the first request of a round too. */
+    @Test fun thePauseHoldsBetweenRounds() = runBlocking {
+        val times = CopyOnWriteArrayList<Long>()
+        val site = Site("rythme", furtherGapMillis = 300) { text, _ ->
+            times += System.nanoTime() / 1_000_000
+            List(40) { hit("rythme", "$text ${listOf("arch", "ubuntu", "fedora")[it % 3]} $it") }
+        }
+        val o = open(site, queries = 2)
+        o.ends()
+        o.push()
+        o.push()
+        assertTrue("${times.size}", times.size >= 4)
+        times.zipWithNext { a, b -> assertTrue("${b - a} ms", b - a >= 290) }
+        o.close()
+    }
+
+    /** RS-194: a double tap is one round, and a stop leaves none behind it. */
+    @Test fun aDoubleTapIsOneRound() = runBlocking {
+        val site = Site("double", furtherGapMillis = 200) { text, _ -> List(40) { hit("double", "$text ${listOf("arch", "ubuntu", "fedora")[it % 3]} $it") } }
+        val o = open(site, queries = 3)
+        o.ends()
+        o.further.ask()
+        o.until { it.further?.running == true }
+        o.further.ask()
+        o.further.stop()
+        o.until { it.further?.running == false }
+        val n = site.asked.size
+        delay(500)
+        assertFalse(o.last.value!!.further!!.running)
+        assertEquals(n, site.asked.size)
+        o.close()
+    }
+
+    /** RS-193: no source answers: said as such, not as « nothing left ». */
+    @Test fun noAnswerAtAllIsNotNothingLeft() = runBlocking {
+        val o = open(Site("a") { _, _ -> error("hors ligne") }, Site("b") { _, _ -> error("hors ligne") })
+        o.ends()
+        val f = o.push().further!!
+        assertTrue(f.noAnswer)
+        assertFalse(f.nothingLeft)
+        o.close()
+    }
+
+    /** RS-184: a site with an account that failed is asked again once, whatever the pushes. */
+    @Test fun anAccountSiteIsRetriedOnce() = runBlocking {
+        val site = Site("compte", LiveSearch.CAREFUL_MS) { _, _ -> error("HTTP 503") }
+        assertTrue(site.withAccount)
+        val o = open(site)
+        o.ends()
+        repeat(3) { o.push() }
+        assertEquals(2, site.asked.size)
+        o.close()
+    }
+
+    /** RS-191: a list that fills up on the last page of a request does not ask that request again. */
+    @Test fun aListFullOnALastPageIsNotReadAgain() = runBlocking {
+        // the first round has room for 15 more pages: the 16th and last one fills the list
+        val site = Site("plein", maxPages = 16) { text, p -> if (text == "linux") List(1_000) { hit("plein", "linux $p $it") } else emptyList() }
+        val s = UnifiedSearch(listOf(site), publishEveryMillis = 20, maxHits = 1_000, memoryRoom = { true })
+        val o = open(search = s)
+        o.until { it.capped }
+        assertEquals(16_000, o.push().hits.size)
+        o.push()
+        assertEquals(site.asked.size, site.asked.toSet().size)
+        o.close()
+    }
+
+    /** RS-194: a page under way when the round is stopped is taken whole. */
+    @Test fun aPageStoppedHalfwayIsTakenWhole() = runBlocking {
+        val site = Site("entier", maxPages = 30) { text, p -> if (text != "linux" || p >= 12) emptyList() else List(700) { hit("entier", "linux $p $it") } }
+        val o = open(site, demand = 1)
+        o.until { it.hasMore }
+        repeat(4) {
+            o.further.ask()
+            o.until { it.further?.running == true }
+            delay(15)
+            o.further.stop()
+            o.until { it.further?.running == false }
+        }
+        assertEquals(12 * 700, o.push().hits.size)
+        o.close()
     }
 }

@@ -509,12 +509,14 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                                     s.capped -> appText(if (s.limit < fr.lillite.partage.core.UnifiedSearch.MAX_HITS_EVER) R.string.recherche_plus_limite else R.string.rq_searchscreen_limite_resultats_atteinte, s.limit)
                                     s.hasMore -> appText(R.string.rq_searchscreen_autres_resultats_existent)
                                     !s.finished -> appText(R.string.rq_searchscreen_recherche_cours)
+                                    s.further?.pagesLeft == true -> appText(R.string.rq_searchscreen_autres_resultats_existent)
                                     s.hits.isNotEmpty() -> appText(R.string.rq_searchscreen_tous_resultats_sources)
                                     else -> null
                                 }
                                 if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                     Text(text, style = MaterialTheme.typography.bodySmall)
-                                    if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
+                                    val left = s.further?.pagesLeft == true && furtherOffered(s)
+                                    if (s.hasMore || left) TextButton({ if (left) vm.searchFurther(current.id) else vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
                                 }
                                 SearchFurtherBar(s, "bas", { vm.searchFurther(current.id) }, { vm.stopFurther(current.id) })
                             }

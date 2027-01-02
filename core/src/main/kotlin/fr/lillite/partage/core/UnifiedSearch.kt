@@ -166,7 +166,8 @@ class UnifiedSearch(
         suspend fun publish() {
             dirty = false
             val hits = merger.sorted()
-            pace.set(publishPace(publishEveryMillis, merger.orderingMillis))
+            // RS-191: a list past the usual limit takes longer to order: its snapshots come further apart
+            pace.set(maxOf(publishPace(publishEveryMillis, merger.orderingMillis), if (hits.size > MAX_HITS) merger.orderingMillis * 3 else 0))
             send(SearchSnapshot(query, hits, states.toMap(), capped = merger.full, further = rounds?.shown(hits.size), limit = merger.maxHits))
         }
 
@@ -308,7 +309,8 @@ class UnifiedSearch(
                 lock.withLock { states[source.name] = end; publish() }
             }
             val every = source.liveEveryMillis
-            if (live != null && every != null && first is SourceState.Done) launch {
+            if (live != null && every != null && (first is SourceState.Done || track != null)) launch {
+                if (first !is SourceState.Done) track?.recovered?.await()
                 var last = System.currentTimeMillis()
                 while (true) {
                     val factor = live.first { it > 0 }
@@ -386,7 +388,7 @@ class UnifiedSearch(
                 page++
                 val current = pagers.removeFirst()
                 try {
-                    if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
+                    if (withTimeout(pageTimeoutMillis) { current.first.next(if (track != null) FurtherRounds.whole(current.second) else current.second) }) pagers.addLast(current)
                     else if ((current.first as? ExtendablePager)?.canExtend == true) track?.pending?.addLast(Resume(current.first, current.second))
                     note = null
                 } catch (_: TimeoutCancellationException) {
@@ -409,6 +411,7 @@ class UnifiedSearch(
                 track.asked += TitleVariants.key(query.text)
                 others.take(titlesAsked).forEach { track.asked += TitleVariants.key(it.text) }
                 track.failed = first !is SourceState.Done
+                track.lastAsked = FurtherRounds.now()
             }
             lock.withLock {
                 states[source.name] = end
@@ -649,8 +652,8 @@ internal class Merger(
         maxHits = groups.size
     }
 
-    /** RS-187: one name per result that a public source gave. */
-    fun openTitles(): List<String> = groups.values.mapNotNull { list ->
+    /** RS-187: one name per result that a public source gave, [max] of them about, taken all along the list. */
+    fun openTitles(max: Int = Int.MAX_VALUE): List<String> = groups.values.filterIndexed { i, _ -> i % (groups.size / max + 1) == 0 }.mapNotNull { list ->
         list.firstOrNull { h -> (h.origin to h.link).let { it !in privateLinks && it !in shyLinks } }?.title
     }
 

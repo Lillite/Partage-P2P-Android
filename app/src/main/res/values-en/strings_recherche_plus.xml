@@ -13,4 +13,7 @@
     <string name="recherche_plus_limite">Limit of %1$d results reached. “Search further” raises it, as long as the phone\'s memory allows.</string>
     <string name="recherche_plus_reglage">Search further: requests per source at each press: %1$d</string>
     <string name="recherche_plus_reglage_aide">The more there are, the more each press finds and the longer it takes. Sites with an account never get any. Applies to the next searches.</string>
+    <string name="recherche_plus_aucune_reponse">No source answers: check your connection, then search again.</string>
+    <string name="recherche_plus_maximum">Maximum of %1$d results reached: make your search more precise to see others.</string>
+    <string name="recherche_plus_pages">Some pages are still to be read: search further to go on.</string>
 </resources>

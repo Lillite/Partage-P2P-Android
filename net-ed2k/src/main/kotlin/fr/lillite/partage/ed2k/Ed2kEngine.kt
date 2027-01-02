@@ -927,6 +927,8 @@ class Ed2kEngine(
                 val others = if (kadConfig().search.allServers) {
                     srv.secondaries.filter { it.loggedIn && it.entry.id !in secondaryDone }.map { it.entry.id }
                 } else emptyList()
+                // RS-185: a server that stays silent is not one that has nothing: it is asked again
+                var silent = false
                 // RS-1: the secondary servers answer beside the primary one, each from its own files
                 kotlinx.coroutines.coroutineScope {
                     val secondary = others.map { id ->
@@ -950,7 +952,11 @@ class Ed2kEngine(
                         }
                         serverSearchOwner = owner to server
                         serverSearchAt = System.currentTimeMillis()
-                        val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
+                        val alert = ask(pages == 0)
+                        if (alert == null) {
+                            silent = true
+                            return@withLock emptyList<SearchHit>() to true
+                        }
                         pages++
                         alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name).copy(via = listOfNotNull(primaryId)) } to alert.isHasMoreResults
                     } }
@@ -974,6 +980,7 @@ class Ed2kEngine(
                             if (seen.add(h.link)) { fresh++; searchGains.secondaryServers.incrementAndGet(); emit(h) } else if (told.add(h.link + "|" + id)) emit(h)
                         }
                     }
+                    if (silent && fresh == 0) error("Le serveur eD2k ne répond pas")
                     (more || othersMore) && fresh > 0
                 }
             }
@@ -1060,18 +1067,21 @@ class Ed2kEngine(
         override fun further(query: SearchQuery, word: String?): fr.lillite.partage.core.SearchPager? {
             if (isRelated(query.text) || hashTarget(query.text) != null) return null
             val plans = furtherPlans(query, word, ::accentedSpelling)
-            if (plans.isEmpty()) return null
+            // an added word Kad cannot look up: no request, rather than the same search again
+            if (plans.isEmpty()) return if (word == null) null else fr.lillite.partage.core.SearchPager { false }
             val left = ArrayDeque(plans.map { it to 0 })
             val seen = HashSet<String>()
             return fr.lillite.partage.core.SearchPager { emit ->
                 awaitSession()
                 val k = kad ?: error("Kad est désactivé")
                 harvest.pace.userSearched()
-                // taken off the list once answered: a failure asks the same keyword again
-                val (plan, from) = left.first()
+                // at the back until it is answered: a failure asks the same keyword again, after the others
+                val asked = left.removeFirst()
+                left.addLast(asked)
+                val (plan, from) = asked
                 val page = withContext(Dispatchers.IO) {
                     val started = System.currentTimeMillis()
-                    val answer = kadSearchSlots.withPermit { kadAsk(tuning = SearchTuning.ALL) { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) } }
+                    val answer = kadSearchSlots.withPermit { kadAsk(tuning = SearchTuning.ALL, strict = true) { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) } }
                     val files = answer.filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) && seen.add(it.hash.toString()) }
                         .map { hit(it, NetworkId.KAD, name) }
                     recordKadSearch(KadSearchInfo("Mots-clés (encore plus)", query.text, files.size, started, false))
@@ -1079,7 +1089,7 @@ class Ed2kEngine(
                     harvest.userKadAnswers(files)
                     files
                 }
-                left.removeFirst()
+                left.remove(asked)
                 if (page.isNotEmpty() && from + KAD_PAGE <= 0x7FFF) left.addLast(plan to from + KAD_PAGE)
                 page.forEach { emit(it) }
                 left.isNotEmpty()
@@ -1190,11 +1200,13 @@ class Ed2kEngine(
      * Runs one Kad search and waits for its answers (40 s at most). RS-5: while answers still come
      * (one within the last [KadWait.QUIET_MS]) it listens on, up to [KAD_SEARCH_MAX] in all, and what
      * came before the end is kept when the search does not end in time (before: nothing at all).
+     * [strict]: a search that could not be made, or got no answer in time, is an error, not an empty list.
      */
     private suspend fun kadAsk(
         onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
         background: Boolean = false,
         tuning: SearchTuning = kadConfig().search,
+        strict: Boolean = false,
         start: (org.dkf.jed2k.kad.Listener) -> Unit,
     ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
@@ -1223,7 +1235,7 @@ class Ed2kEngine(
         }
         // DG-23: the same search still running waits for its end (within the search's own delay) instead of 0 result
         KadAsk.launch(KAD_SEARCH_WAIT / 2) { start(listener) }
-            ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return emptyList() }
+            ?.let { Journal.w(TAG, "Recherche Kad impossible : ${KadAsk.describe(it)}"); return if (strict) error("Kad ne répond pas") else emptyList() }
         // #235: waiting for another search of this file (one search and its step, ~35 s at most) does
         // not eat the answers' delay: it counts from the real start
         var from = started
@@ -1231,7 +1243,7 @@ class Ed2kEngine(
             withTimeoutOrNull(KAD_SEARCH_WAIT) { while (!reallyStarted.get() && !done.isCompleted) delay(100) }
             if (!reallyStarted.get() && !done.isCompleted) {
                 Journal.w(TAG, "Recherche Kad : toujours en attente d'une autre recherche du même fichier après ${KAD_SEARCH_WAIT / 1000} s")
-                return emptyList()
+                return if (strict) error("Kad ne répond pas") else emptyList()
             }
             from = System.currentTimeMillis()
             lastAt.set(from)
@@ -1240,6 +1252,7 @@ class Ed2kEngine(
         val left = (KAD_SEARCH_WAIT - (System.currentTimeMillis() - from)).coerceAtLeast(KAD_SEARCH_WAIT / 2)
         // RS-5: slow nodes still answering: listened to on, never past 60 s, no request sent again
         val answer = withTimeoutOrNull(left) { done.await() } ?: if (adaptive) KadWait.listenOn(done, from, lastAt::get) else null
+        if (strict && answer == null && came.isEmpty()) error("Kad ne répond pas")
         if (answer != null || !adaptive) return answer.orEmpty()
         return came.toList().also { late -> searchGains.lateAnswers.addAndGet(late.distinctBy { it.hash.toString() }.size.toLong()) }
     }

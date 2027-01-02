@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -57,6 +58,12 @@ data class FurtherState(
     /** RS-191: the list stopped growing, the phone's memory is nearly used up. */
     val memoryFull: Boolean = false,
     val stopped: Boolean = false,
+    /** Not one source answers: no network, more likely than nothing left. */
+    val noAnswer: Boolean = false,
+    /** RS-191: [UnifiedSearch.MAX_HITS_EVER] results: no push can add any. */
+    val atLimit: Boolean = false,
+    /** Pages known to be there are still to be read: the next push goes on with them. */
+    val pagesLeft: Boolean = false,
 )
 
 /**
@@ -161,7 +168,10 @@ internal class Resume(
     val maxPages: Int = Int.MAX_VALUE,
     /** Left after two pages in a row that bring nothing new to the list. */
     val stopsWhenDry: Boolean = false,
-)
+) {
+    /** Times in a row its page could not be read. */
+    var failures = 0
+}
 
 /** What the search keeps of each source, for the rounds that follow. */
 internal class SourceTrack(val source: SearchSource) {
@@ -197,6 +207,21 @@ internal class SourceTrack(val source: SearchSource) {
     var dry = false
     var wider = false
 
+    /** Rounds in a row that brought nothing. */
+    var still = 0
+
+    /** A site with an account is asked again once only, whatever the pushes. */
+    var retried = false
+
+    /** RS-190: when its last request ended ([System.nanoTime] in ms), for the pause before the next one. */
+    var lastAsked = 0L
+
+    /** When the round leaves this source where it is. */
+    var until = 0L
+
+    /** Completed when a source that had failed answers at last: its live refresh starts then. */
+    val recovered = CompletableDeferred<Unit>()
+
     /** Results the list did not have, brought by this source; under the search's lock. */
     var gained = 0
 }
@@ -214,6 +239,8 @@ internal class FurtherRounds(
     private val room: () -> Boolean,
     /** Something changed: shown at the next pace of the list, not at once (ordering it costs). */
     private val touch: () -> Unit,
+    /** The time one round gives to each source; what is left waits for the next push. */
+    private val roundMillis: Long = ROUND_MILLIS,
     private val publish: suspend () -> Unit,
 ) {
     val tracks = ArrayList<SourceTrack>()
@@ -222,16 +249,20 @@ internal class FurtherRounds(
     private var words: List<String> = emptyList()
     private val askedNow = HashSet<String>()
 
+    /** The words are chosen once a round, without holding the search's lock meanwhile. */
+    private val choosing = Mutex()
+
+    /** Pushes already answered: those made during a round are part of it (a double tap is one push). */
+    private var done = 0
+
     /** What the screen shows of the last round, with a list of [shown] results. */
     fun shown(shown: Int): FurtherState? = state?.let { if (it.running) it.copy(found = maxOf(0, shown - startSize)) else it }
 
     /** Runs the rounds as they are asked, one at a time, for as long as the search is open. */
     suspend fun run() {
-        var done = 0
         while (true) {
             further.asked.first { it > done }
-            done = further.asked.value
-            round(done)
+            round(further.asked.value)
         }
     }
 
@@ -244,9 +275,10 @@ internal class FurtherRounds(
             startSize = merger.sorted().size
             askedNow.clear()
             words = emptyList()
-            if (tracks.all { it.dry || it.failed }) tracks.forEach {
+            if (tracks.all { it.dry || it.failed || it.stuck }) tracks.forEach {
                 it.dry = false
                 it.wider = false
+                it.still = 0
             }
             state = FurtherState(number, running = true)
             publish()
@@ -265,30 +297,34 @@ internal class FurtherRounds(
         lock.withLock {
             val found = maxOf(0, merger.sorted().size - startSize)
             val failed = tracks.count { it.failed || it.stuck }
+            val quiet = !stopped && found == 0 && !merger.full
+            done = further.asked.value
             state = FurtherState(
-                number, running = false, found = found, asked = askedNow.size, failed = failed, stopped = stopped, memoryFull = merger.closed,
-                nothingLeft = !stopped && found == 0 && !merger.full && tracks.all { it.failed || it.stuck || (it.dry && it.pending.isEmpty()) },
+                done, running = false, found = found, asked = askedNow.size, failed = failed, stopped = stopped, memoryFull = merger.closed,
+                nothingLeft = quiet && failed < tracks.size && tracks.all { it.failed || it.stuck || it.dry },
+                noAnswer = quiet && failed == tracks.size,
+                atLimit = merger.full && merger.maxHits >= UnifiedSearch.MAX_HITS_EVER,
+                pagesLeft = tracks.any { it.pending.isNotEmpty() },
             )
             Journal.i("Recherche", "Chercher encore plus, tour $number : $found nouveaux, ${askedNow.size} sources interrogées, $failed sans réponse" + if (stopped) ", arrêté" else "")
             publish()
         }
     }
 
-    @Suppress("ComplexCondition") // dry only when nothing failed, nothing came and nothing is left
     private suspend fun roundOf(t: SourceTrack) {
         t.mainDone.await()
         val before = lock.withLock { states[t.source.name] }
         var note: String? = null
         t.stuck = false
+        t.until = now() + roundMillis
         try {
-            if (t.failed && !retry(t)) return
-            note = drain(t)
-            if (note == null && !full()) {
-                val had = gained(t)
-                note = deeper(t)
-                if (note == null && !full() && gained(t) == had && t.pending.isEmpty()) t.dry = true
-            }
-            t.stuck = note != null
+            if (full() || (t.failed && !retry(t))) return
+            val had = gained(t)
+            val pages = drain(t)
+            note = pages.why
+            // a page that fails round after round does not keep the source from other requests
+            if (!pages.blocked && !full()) note = deeper(t, pages.extra) ?: note
+            settle(t, gained(t) > had, note)
         } finally {
             // also when stopped: the source does not stay « en cours »
             withContext(NonCancellable) {
@@ -302,10 +338,30 @@ internal class FurtherRounds(
         }
     }
 
+    /** Whether the source still has something to be asked in the next rounds. */
+    private suspend fun settle(t: SourceTrack, gained: Boolean, note: String?) {
+        t.stuck = note != null
+        if (gained) t.still = 0
+        if (gained || t.stuck || t.pending.isNotEmpty() || late(t) || full()) return
+        t.still++
+        // two rounds for nothing: left alone until every source is there
+        t.dry = t.still >= 2 || !askable(t) || nextOf(t) == null
+    }
+
+    /** Whether the source may get requests of its own making at all. */
+    private fun askable(t: SourceTrack): Boolean = when {
+        SearchQuery.isLinkQuery(query.text) || query.recent || minOf(t.source.furtherQueries, further.queries) <= 0 -> false
+        // a source that gave a short list gave it whole: narrower requests would only repeat it
+        else -> t.source is FurtherSource || t.count() >= WORTH_MORE
+    }
+
+    private fun late(t: SourceTrack) = now() > t.until
+
     /** RS-191: the list may not grow any more (its limit, or the phone's memory). */
     private suspend fun full(): Boolean {
-        if (lock.withLock { merger.full }) return true
-        if (enoughRoom(room) || lock.withLock { merger.size < UnifiedSearch.MAX_HITS }) return false
+        val (full, short) = lock.withLock { merger.full to (merger.size < UnifiedSearch.MAX_HITS) }
+        if (full) return true
+        if (short || enoughRoom(room)) return false
         lock.withLock {
             merger.close()
             touch()
@@ -315,13 +371,17 @@ internal class FurtherRounds(
 
     /** RS-184: the first page again, with twice the time. */
     private suspend fun retry(t: SourceTrack): Boolean {
+        if (t.source.withAccount && t.retried) return false
+        t.retried = true
+        pace(t)
         starts(t, SourceState.Running)
         val q = t.forSource(query)
         val pager = (t.source as? PagedSearchSource)?.pager(q) ?: once(t.source, q)
         val accept = t.acceptFor(query, false)
         val end: SourceState = try {
-            if (page(pager, accept)) t.pending.addFirst(Resume(pager, accept))
+            if (page(t, pager, accept)) t.pending.addFirst(Resume(pager, accept))
             t.failed = false
+            t.recovered.complete(Unit)
             SourceState.Done(t.count())
         } catch (_: TimeoutCancellationException) {
             SourceState.TimedOut
@@ -341,81 +401,89 @@ internal class FurtherRounds(
         return !t.failed
     }
 
-    /**
-     * RS-185, RS-186: the pages left by the search, a failure, a stop or the round before. Returns why
-     * one of them could not be read, if so: it stays for the next round.
-     */
-    private suspend fun drain(t: SourceTrack): String? {
+    /** How the pages left went: the error that stopped them, whether the source is best left alone now, the further requests among them. */
+    private class Drained(val why: String?, val blocked: Boolean, val extra: Int)
+
+    /** RS-185, RS-186: the pages left by the search, a failure, a stop or the round before. */
+    private suspend fun drain(t: SourceTrack): Drained {
+        var extra = 0
         var note: String? = null
-        repeat(t.pending.size) {
-            val r = t.pending.firstOrNull() ?: return note
-            val (keep, why) = read(t, r)
-            if (full()) return note
-            t.pending.removeFirst()
-            if (keep) t.pending.addLast(r)
-            note = why ?: note
+        for (r in t.pending.toList()) {
+            if (full() || late(t)) break
+            if (r.maxPages != Int.MAX_VALUE) extra++
+            val end = read(t, r)
+            // at the back, so that each list gets its turn; a page that never comes is given up
+            t.pending.remove(r)
+            if (end.more && r.failures < (if (t.source.withAccount) 1 else MAX_FAILURES)) t.pending.addLast(r)
+            note = end.why ?: note
+            if (end.why != null && (end.refused || r.failures < 2)) return Drained(end.why, blocked = true, extra)
         }
-        return note
+        return Drained(note, blocked = false, extra)
     }
 
-    /** Reads [r] as far as a round goes: whether something is left to read, and the error that stopped it. */
+    /** What is left after a reading: [more] pages, and the error that stopped it. [refused]: the site wants something of the user. */
+    private class End(val more: Boolean, val why: String? = null, val refused: Boolean = false)
+
+    /** Reads [r] as far as a round goes. */
     @Suppress("ReturnCount") // each end of the reading has its own answer
-    private suspend fun read(t: SourceTrack, r: Resume): Pair<Boolean, String?> {
+    private suspend fun read(t: SourceTrack, r: Resume): End {
         var pages = 0
         var still = 0
-        while (pages < r.maxPages) {
-            if (full()) return true to null
+        while (pages < r.maxPages && !late(t)) {
+            if (full()) return End(true)
+            pace(t)
             starts(t, SourceState.Fetching(t.count()))
             val had = gained(t)
             val more = try {
-                page(r.pager, r.accept)
+                page(t, r.pager, r.accept)
             } catch (e: CancellationException) {
                 if (e !is TimeoutCancellationException) throw e
-                return true to (e.message ?: "délai dépassé")
+                r.failures++
+                return End(true, Texts.get("unified.pageTimeout", pages + 1))
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
                 Journal.d("Recherche", "${t.source.name} : suite sans succès · ${e.message}")
-                return true to (e.message ?: e.javaClass.simpleName)
+                r.failures++
+                return End(true, e.message ?: e.javaClass.simpleName, refused = e is NeedsVerification || e is NeedsSettings)
             }
+            r.failures = 0
             pages++
             // RS-186: the app's own page limit alone ended them
-            if (!more && (r.pager as? ExtendablePager)?.extend() != true) return false to null
+            if (!more && (r.pager as? ExtendablePager)?.extend() != true) return End(false)
             still = if (gained(t) > had) 0 else still + 1
-            if (r.stopsWhenDry && still >= 2) return false to null
-            delay(t.source.furtherGapMillis)
+            if (r.stopsWhenDry && still >= 2) return End(false)
         }
-        return true to null
+        return End(true)
     }
 
-    /** RS-187 to RS-190: the source's own wider search, then the other titles, spellings and words. The error that stopped it, if any. */
-    @Suppress("CyclomaticComplexMethod", "ReturnCount", "ComplexCondition", "LoopWithTooManyJumpStatements") // each rule that spares a source stands alone
-    private suspend fun deeper(t: SourceTrack): String? {
-        if (SearchQuery.isLinkQuery(query.text) || query.recent) return null
+    /**
+     * RS-187 to RS-190: the source's own wider search, then the other titles, spellings and words,
+     * [already] requests of a round before being counted in. The error that stopped it, if any.
+     */
+    private suspend fun deeper(t: SourceTrack, already: Int): String? {
+        if (t.dry || !askable(t)) return null
         val own = t.source as? FurtherSource
-        suspend fun ask(pager: SearchPager, accept: suspend (SearchHit) -> Unit, dryStop: Boolean): String? {
-            delay(t.source.furtherGapMillis)
-            val r = Resume(pager, accept, PAGES_PER_QUERY, dryStop)
-            // in the list while it is read: a stop, a failure or a round's end leaves it for the next one
-            t.pending.addLast(r)
-            val (keep, why) = read(t, r)
-            // a source that remembers one search only would replay its pages: not resumed
-            if (!keep || (why == null && !full() && !t.source.variantPages)) t.pending.remove(r)
-            return why
-        }
-        if (own != null && !t.wider && !t.dry) {
+        if (own != null && !t.wider) {
             t.wider = true
-            own.further(query, null)?.let { p -> ask(p, t.acceptFor(query, true), false)?.let { return it } }
+            own.further(query, null)?.let { p -> ask(t, p, t.acceptFor(query, true), false)?.let { return it } }
         }
-        // a source that gave a short list gave it whole: narrower requests would only repeat it
-        val budget = minOf(t.source.furtherQueries, further.queries)
-        if (budget <= 0 || t.dry || (own == null && t.count() < WORTH_MORE)) return null
-        for (i in 0 until budget) {
-            if (full()) break
-            val next = nextOf(t) ?: break
+        repeat(minOf(t.source.furtherQueries, further.queries) - already) {
+            val next = if (full() || late(t)) null else nextOf(t)
+            if (next == null) return null
             t.asked += next.key
             val pager = next.word?.let { w -> own?.further(query, w) } ?: t.forSource(next.query).let { q -> (t.source as? PagedSearchSource)?.pager(q) ?: once(t.source, q) }
-            ask(pager, t.acceptFor(if (next.word == null) next.query else query, next.word != null), true)?.let { return it }
+            ask(t, pager, t.acceptFor(if (next.word == null) next.query else query, next.word != null), true)?.let { return it }
         }
         return null
+    }
+
+    private suspend fun ask(t: SourceTrack, pager: SearchPager, accept: suspend (SearchHit) -> Unit, dryStop: Boolean): String? {
+        val r = Resume(pager, accept, PAGES_PER_QUERY, dryStop)
+        // in the list before it is sent: a stop, a failure or a round's end leaves it for the next one
+        t.pending.addLast(r)
+        val end = read(t, r)
+        // a source that remembers one search only would replay its pages: not resumed
+        if (!end.more || (end.why == null && !t.source.variantPages && !full())) t.pending.remove(r)
+        return end.why
     }
 
     private class Next(val key: String, val query: SearchQuery, val word: String?)
@@ -430,16 +498,23 @@ internal class FurtherRounds(
     }
 
     /** The round's words, worked out once, from names that may be told to any site. */
-    private suspend fun words(): List<String> = lock.withLock {
-        if (words.isEmpty()) words = FurtherWords.of(query, merger.openTitles())
+    private suspend fun words(): List<String> = choosing.withLock {
+        if (words.isEmpty()) words = FurtherWords.of(query, lock.withLock { merger.openTitles(SAMPLE) })
         words
     }
 
     private suspend fun gained(t: SourceTrack): Int = lock.withLock { t.gained }
 
-    private suspend fun page(pager: SearchPager, accept: suspend (SearchHit) -> Unit): Boolean =
-        if (gate == null) withTimeout(timeoutMillis * 2) { pager.next(accept) }
-        else gate.withPermit { withTimeout(timeoutMillis * 2) { pager.next(accept) } }
+    /** One page; once it came, every result of it is taken, even if the round is stopped meanwhile. */
+    private suspend fun page(t: SourceTrack, pager: SearchPager, accept: suspend (SearchHit) -> Unit): Boolean = try {
+        if (gate == null) withTimeout(timeoutMillis * 2) { pager.next(whole(accept)) }
+        else gate.withPermit { withTimeout(timeoutMillis * 2) { pager.next(whole(accept)) } }
+    } finally {
+        t.lastAsked = now()
+    }
+
+    /** RS-190: the source's pause since its last request, whichever list or round it was for. */
+    private suspend fun pace(t: SourceTrack) = delay(t.lastAsked + t.source.furtherGapMillis - now())
 
     private suspend fun starts(t: SourceTrack, s: SourceState) = lock.withLock {
         askedNow += t.source.name
@@ -455,6 +530,20 @@ internal class FurtherRounds(
 
         /** Under this many results, a source is taken to have given all it has. */
         const val WORTH_MORE = 20
+
+        /** Times in a row a page may fail before it is given up. */
+        const val MAX_FAILURES = 3
+
+        /** RS-194: one round's time on each source, so that the slowest does not hold the button for ever. */
+        const val ROUND_MILLIS = 90_000L
+
+        /** Names the words are chosen from, taken all along the list. */
+        const val SAMPLE = 5_000
+
+        fun now(): Long = System.nanoTime() / 1_000_000
+
+        /** [accept] carried through even when the page is stopped or late: a page half taken would be lost. */
+        fun whole(accept: suspend (SearchHit) -> Unit): suspend (SearchHit) -> Unit = { withContext(NonCancellable) { accept(it) } }
 
         /** RS-191: free memory kept for the rest of the app: a quarter of what it may use. */
         fun memoryRoom(): Boolean = Runtime.getRuntime().run { maxMemory() - (totalMemory() - freeMemory()) > maxMemory() / 4 }

@@ -13,4 +13,7 @@
     <string name="recherche_plus_limite">Limite de %1$d résultats atteinte. « Chercher encore plus » la relève, tant que la mémoire du téléphone le permet.</string>
     <string name="recherche_plus_reglage">Chercher encore plus : demandes par source et par appui : %1$d</string>
     <string name="recherche_plus_reglage_aide">Plus il y en a, plus chaque appui trouve et plus il dure. Les sites à compte n\'en reçoivent jamais. Valable pour les recherches suivantes.</string>
+    <string name="recherche_plus_aucune_reponse">Aucune source ne répond : vérifie ta connexion, puis relance.</string>
+    <string name="recherche_plus_maximum">Maximum de %1$d résultats atteint : précise ta recherche pour en voir d\'autres.</string>
+    <string name="recherche_plus_pages">Il reste des pages à lire : relance pour continuer.</string>
 </resources>
