@@ -102,7 +102,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
             )
         }
-        items(if (held) emptyList() else chats, key = { "c" + it.key }) { c ->
+        itemsByKey(if (held) emptyList() else chats, key = { "c" + it.key }) { c ->
             Column(Modifier.fillMaxWidth().clickable { chatWith = c.key }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(c.name + if (c.unread > 0) appText(R.string.em_emuleclientstab_non, c.unread) else "", fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.Normal)
                 c.messages.lastOrNull()?.let { Text((if (it.incoming) "" else appText(R.string.em_emuleclientstab_toi)) + it.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
@@ -123,7 +123,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
             } else item {
                 TextButton({ vm.clearSpam() }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.em_emuledownloads_tout_effacer)) }
             }
-            items(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m.key) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
+            itemsByKey(spam, key = { "s" + it.key + it.time }) { m -> SpamRow(m, onReply = { spamReply = m }, onNotSpam = { vm.notSpam(m) }, onDelete = { vm.deleteSpam(m.key, m.time) }) }
         }
         item { SectionTitle(appText(R.string.em_emuleclientstab_amis)) }
         if (friends.isEmpty()) item {
@@ -141,7 +141,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         val sortedFriends = friends
             .filter { fq.isEmpty() || it.shown.lowercase().contains(fq) || it.name.lowercase().contains(fq) || it.group.lowercase().contains(fq) }
             .sortedWith(compareByDescending<Friend> { it.favorite }.thenByDescending { it.online(now) }.thenBy { it.group.lowercase() }.thenBy { it.shown.lowercase() })
-        items(sortedFriends, key = { "f" + it.key }) { f ->
+        itemsByKey(sortedFriends, key = { "f" + it.key }) { f ->
             FriendRow(vm, f, onChat = { newChat = f }, onEdit = { editFriend = f }) { copy(ctx, Links.friendLink(f.name, f.host, f.port)); vm.copyMessage(appText(R.string.em_emuledownloads_lien_ami_copie)) }
         }
         item { SectionTitle(appText(R.string.em_emuleclientstab_annuaire_partage)) }
@@ -169,7 +169,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
                 )
             }
-            items(shown.take(MET_SHOWN), key = { "m" + it.key }) { c ->
+            itemsByKey(shown.take(MET_SHOWN), key = { "m" + it.key }) { c ->
                 MetClientRow(vm, c, notes[c.key], onChat = { newChat = Friend(c.name.ifBlank { c.host }, c.host, c.port, userHash = c.key.takeIf { k -> k.length == 32 }) }, onNote = { noting = c })
             }
             if (shown.size > MET_SHOWN) item {
@@ -183,7 +183,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     chats.firstOrNull { it.key == chatWith }?.let { c ->
         LaunchedEffect(c.key, c.messages.size, held) { if (!held) vm.markRead(c.key) }
         ChatDialog(
-            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
+            c.name, c.messages, onSend = { vm.sendMessage(c.host, c.port, c.name, it, c.key) }, onForget = { vm.forgetConversation(c.key); chatWith = null },
             conversation = c, onCaptcha = { vm.answerCaptcha(c.key, it) },
             onExpand = { chatWith = null; vm.openChat(c.key) },
         ) { chatWith = null }
@@ -191,7 +191,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
     newChat?.let { f ->
         val existing = chats.firstOrNull { it.key == f.key || (it.host == f.host && it.port == f.port) }
         ChatDialog(
-            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it) }, onForget = null,
+            f.name, existing?.messages.orEmpty(), onSend = { vm.sendMessage(f.host, f.port, f.name, it, f.userHash) }, onForget = null,
             conversation = existing, onCaptcha = existing?.let { e -> { a: String -> vm.answerCaptcha(e.key, a) } },
             onExpand = existing?.let { e -> { newChat = null; vm.openChat(e.key) } },
         ) { newChat = null }
@@ -202,7 +202,7 @@ fun EmuleClientsTab(vm: MainViewModel, state: Ed2kState) {
         ChatDialog(
             m.name, heldMessages,
             onSend = {
-                vm.replyToSpam(m.key, it)
+                vm.replyToSpam(m, it)
                 spamReply = null
                 chatWith = m.key
             },

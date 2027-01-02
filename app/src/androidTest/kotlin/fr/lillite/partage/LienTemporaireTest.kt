@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ui.WebShareDialog
 import fr.lillite.partage.ui.WebSharesSection
 import org.junit.Assert.assertEquals
@@ -165,7 +166,7 @@ class LienTemporaireTest {
             e.webShares.list.value.filter { it.token !in avantLiens }.forEach { e.webShares.revoke(it.token) }
             app.prefs.update { avant }
             horsDuFil { e.applyWebUi() }
-            fichier.parentFile?.deleteRecursively()
+            fichier.parentFile?.deleteTree()
         }
     }
 }

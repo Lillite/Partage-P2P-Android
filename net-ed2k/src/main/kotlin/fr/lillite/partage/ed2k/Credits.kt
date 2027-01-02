@@ -82,6 +82,13 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
         return true
     }
 
+    /** The key of a contact, proved from its own address, instead of the one somebody gave before it (ED-94). */
+    fun replaceKey(userHash: String, key: ByteArray) {
+        if (key.isEmpty() || key.size > KEY_MAX) return
+        map.merge(userHash, Credit(lastSeen = now(), publicKey = key)) { a, _ -> a.copy(publicKey = key) }
+        dirty = true
+    }
+
     fun seen(userHash: String) {
         map.computeIfPresent(userHash) { _, a -> a.copy(lastSeen = now()) }
     }

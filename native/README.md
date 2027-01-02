@@ -109,6 +109,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   `0022` (OPT-17) : `half_open_limit`, les pairs qui n'ont pas répondu comptés à part ;
   `0023` (OPT-16) : les torrents qui démarrent ensemble partagent une rafale. Test des quatre :
   `DemarrageRapideTest`.
+  `0027` (DG-71) : une copie vers un autre stockage est vidée sur ce stockage avant que son original
+  soit effacé. Test : C++ `tests/tests-libtorrent.sh` (`test_copy_file`).
 - `tests/` : bancs C++ des correctifs qu'un test JVM ne sait pas déclencher, compilés contre les
   bibliothèques statiques de `build-native.sh linux-x86_64` (`$WORK/bin/linux-x86_64`) et lancés
   par `moteur-natif.yml` à chaque compilation du moteur Linux. `banc-hachage-v2.sh [passages]
@@ -138,6 +140,9 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   Correctif `patches/i2pd/0002-reseed-answer-timeout.patch` : un serveur de reseed muet ne bloque
   plus le démarrage (chien de garde de 60 s par serveur, qui ferme la connexion) ; testé par
   `I2pReseedTimeoutTest`.
+  Correctif `patches/i2pd/0003-sam-datagrams-in-destination-thread.patch` : les datagrammes SAM
+  partent sur le fil de leur destination (le routeur s'arrêtait d'un coup, mémoire abîmée) ; testé
+  par `tests/fils-i2pd.sh [passages]` (ThreadSanitizer, 5 passages par défaut).
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.

@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.NetGuard
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,7 +78,43 @@ class AdressesEtCoupureTest {
             } finally { e.close() }
         }
         assertTrue(!e.sessionOpen)
-        root.deleteRecursively()
+        root.deleteTree()
+    }
+
+    /** VP-4: the questions asked to all the servers go by UDP: nothing leaves once held, and the cut closes the channel. */
+    @Test fun vp4TheServersUdpIsCutToo() {
+        DatagramSocket(0, ip("127.0.0.1")).use { server ->
+            server.soTimeout = 500
+            val entry = ServerEntry("Faux", "127.0.0.1", server.localPort - 4, udpFlags = 0x7BB)
+            ServerUdp(0, object : ServerUdpListener {}).use { udp ->
+                udp.ping(entry)
+                server.receive(DatagramPacket(ByteArray(64), 64))
+                NetGuard.blocked = { "en attente" }
+                udp.ping(entry)
+                udp.cryptPing(entry)
+                udp.getSources(entry, listOf(ByteArray(16) to 5L))
+                assertThrows(SocketTimeoutException::class.java) { server.receive(DatagramPacket(ByteArray(64), 64)) }
+                NetGuard.blocked = null
+            }
+        }
+        val root = java.nio.file.Files.createTempDirectory("coupure-udp").toFile()
+        val tcp = ServerSocket(0).use { it.localPort }
+        val e = Ed2kEngine(
+            java.io.File(root, "data"), java.io.File(root, "dl"), serverList = ServerList(java.io.File(root, "server.met"), { emptyList() }), bundledNodes = { null },
+            options = Ed2kOptions(tcpPort = tcp, kad = false, portMapping = false),
+        )
+        try {
+            e.start()
+            assertThrows(java.net.BindException::class.java) { DatagramSocket(tcp + 4).close() }
+            e.mute()
+            // the port is free once the thread that was reading it has left
+            val end = System.currentTimeMillis() + 5_000
+            while (runCatching { DatagramSocket(tcp + 4).close() }.isFailure) {
+                assertTrue("le canal UDP des serveurs est resté ouvert", System.currentTimeMillis() < end)
+                Thread.sleep(20)
+            }
+        } finally { e.close() }
+        root.deleteTree()
     }
 
     @Test fun vp5HeldRequestsReachNoServer() {

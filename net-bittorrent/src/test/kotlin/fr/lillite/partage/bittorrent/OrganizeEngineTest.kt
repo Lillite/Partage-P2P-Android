@@ -1,6 +1,8 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -25,7 +27,7 @@ class OrganizeEngineTest {
     private fun BtSettings.slowed() = copy(downloadLimit = 400 * 1024, limitLanPeers = true)
 
     /** A folder torrent « pack » with two data files and a .txt, seeded. */
-    private class Pack(root: File) {
+    private class Pack(root: File, v1: Boolean = false) {
         val dir = File(root, "seed/dl").apply { mkdirs() }
         val a = Random(1).nextBytes(1024 * 1024 + 7)
         val b = Random(2).nextBytes(512 * 1024 + 3)
@@ -35,7 +37,7 @@ class OrganizeEngineTest {
             File(pack, "a.bin").writeBytes(a)
             File(pack, "b.bin").writeBytes(b)
             File(pack, "notes.txt").writeText("lisez-moi")
-            bytes = TorrentBuilder().path(pack).generate().entry().bencode()
+            bytes = TorrentBuilder().path(pack).let { if (v1) it.flags(TorrentBuilder.V1_ONLY) else it }.generate().entry().bencode()
         }
     }
 
@@ -90,7 +92,7 @@ class OrganizeEngineTest {
             assertEquals(emptyList<BtLeftFile>(), seeder.history[id]!!.left)
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -120,7 +122,136 @@ class OrganizeEngineTest {
             waitFor(30) { engine.detail(other)?.webSeeds?.contains("https://miroir.example/x") == true }
         } finally {
             engine.close()
-            root.deleteRecursively()
+            root.deleteTree()
+        }
+    }
+
+    /** One file to the trash, then back: the torrent waits without it, then goes on. */
+    private suspend fun oneFileToTheTrashThenBack(leecher: TorrentEngine, id: String, b: File, trash: File, listed: () -> Boolean) {
+        val waits = { leecher.transfers.value.any { it.id == id && (it.state == TransferState.PAUSED || it.state == TransferState.FINISHED) } }
+        val seeds = { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && listed() }
+        fun drop() {
+            leecher.releaseFile(b.absolutePath)
+            java.nio.file.Files.move(b.toPath(), trash.toPath())
+        }
+        fun undo() { java.nio.file.Files.move(trash.toPath(), b.toPath()) }
+        drop()
+        waitFor(20, { leecher.transfers.value.toString() }) { waits() }
+        assertFalse(listed())
+        undo()
+        leecher.takeBack(b.absolutePath)
+        waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+        // the user pauses it meanwhile: it stays paused
+        drop()
+        leecher.pause(id)
+        undo()
+        leecher.takeBack(b.absolutePath)
+        delay(3_000)
+        assertTrue(waits())
+        leecher.resume(id)
+        waitFor(30, { leecher.transfers.value.toString() }) { seeds() }
+        // back while BitTorrent is stopped
+        drop()
+        waitFor(20) { waits() }
+        leecher.stop()
+        // not that one: a file of the user's own put there meanwhile is never written over
+        b.writeText("à moi")
+        leecher.start()
+        waitFor(60) { leecher.detail(id) != null && waits() }
+        leecher.resume(id)
+        delay(3_000)
+        assertEquals("à moi", b.readText())
+        assertFalse(listed())
+        leecher.stop()
+        b.delete()
+        undo()
+        leecher.start()
+        waitFor(60) { leecher.detail(id) != null }
+        leecher.resume(id)
+        waitFor(60, { leecher.transfers.value.toString() }) { seeds() }
+    }
+
+    /** PN-35: the user's own files put there after the add, or found where the user says the data is. */
+    @Test fun filesTheUserBringsLaterStayTheirs() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        try {
+            seeder.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            for (elsewhere in listOf(false, true)) {
+                val dl = File(root, "leech-$elsewhere/dl")
+                val there = if (elsewhere) File(root, "ailleurs") else dl
+                val leecher = TorrentEngine(File(root, "leech-$elsewhere/data"), dl, options(leechPort).slowed())
+                try {
+                    leecher.start()
+                    leecher.addTorrentBytes(pack.bytes, AddOptions(startPaused = true))
+                    waitFor(30) { leecher.transfers.value.any { it.id == id } }
+                    delay(1_000)
+                    File(there, "pack/a.bin").apply { parentFile.mkdirs() }.writeBytes(pack.a)
+                    if (elsewhere) leecher.relocate(id, there.path) else leecher.recheck(id)
+                    delay(1_500)
+                    leecher.resume(id)
+                    leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+                    waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+                    waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+                    assertFalse("ailleurs : $elsewhere", leecher.finishedFiles().any { it.name == "a.bin" })
+                } finally {
+                    leecher.close()
+                }
+            }
+        } finally {
+            seeder.close()
+            root.deleteTree()
+        }
+    }
+
+    /** PN-35: without padding, the piece across the user's file and the next one is written again in both; the first stays the user's. */
+    @Test fun aFileTheUserHadStaysTheirsWhenASharedPieceIsWrittenAgain() = runBlocking {
+        val root = Files.createTempDirectory("bt3a").toFile()
+        val pack = Pack(root, v1 = true)
+        val dl = File(root, "leech/dl")
+        val mine = File(dl, "pack/a.bin").apply { parentFile.mkdirs() }.apply { writeBytes(pack.a) }
+        val old = System.currentTimeMillis() - 86_400_000
+        mine.setLastModified(old)
+        val seeder = TorrentEngine(File(root, "seed/data"), pack.dir, options(seedPort))
+        val leecher = TorrentEngine(File(root, "leech/data"), dl, options(leechPort).slowed())
+        try {
+            seeder.start()
+            leecher.start()
+            val id = seeder.addTorrentBytes(pack.bytes)
+            waitFor(60) { seeder.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } && seeder.listenPort() > 0 }
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+            assertTrue("la pièce commune est réécrite", mine.lastModified() > old + 1_000)
+            assertFalse(leecher.finishedFiles().any { it.name == "a.bin" })
+            leecher.remove(id, deleteFiles = false)
+            val left = leecher.history[id]!!.left.map { File(it.path).name }
+            assertTrue(left.toString(), "b.bin" in left && "a.bin" !in left)
+            // added again over its own unfinished file: that one is still a download
+            val b = File(dl, "pack/b.bin")
+            java.io.RandomAccessFile(b, "rw").use { f ->
+                f.seek(b.length() / 2)
+                f.write(ByteArray(100_000))
+            }
+            // its last blocks reached the disk just after it was removed
+            b.setLastModified(leecher.history[id]!!.removedAt + 100)
+            delay(2_500)
+            leecher.addTorrentBytes(pack.bytes)
+            waitFor(30) { leecher.transfers.value.any { it.id == id } }
+            leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
+            waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
+            waitFor(20) { leecher.finishedFiles().any { it.name == "b.bin" } }
+            assertFalse(leecher.finishedFiles().any { it.name == "a.bin" })
+            assertArrayEquals(pack.b, b.readBytes())
+        } finally {
+            seeder.close()
+            leecher.close()
+            root.deleteTree()
         }
     }
 
@@ -143,13 +274,29 @@ class OrganizeEngineTest {
             leecher.connectPeer(id, "127.0.0.1", seeder.listenPort())
             waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
             waitFor(10) { leecher.torrents.value.any { it.id == id && it.downloadedTotal > 0 } }
+            // « Mes fichiers »: the same rule while the torrent is in the list, whether BitTorrent runs or not
+            val wrote = listOf(File(dl, "pack/b.bin").absolutePath)
+            val shown = { leecher.finishedFiles().map { it.absolutePath }.filter { it == mine.absolutePath || it in wrote } }
+            assertEquals(wrote, shown())
+            // the history erased: still known as downloaded here
+            leecher.history.clear()
+            assertEquals("historique effacé", wrote, shown())
+            oneFileToTheTrashThenBack(leecher, id, File(wrote.single()), File(root, "corbeille.bin")) { shown() == wrote }
+            leecher.stop()
+            waitFor(30) { !leecher.isRunning }
+            assertEquals("arrêté", wrote, shown())
+            leecher.start()
+            waitFor(60) { leecher.detail(id) != null && shown() == wrote }
             leecher.remove(id, deleteFiles = false)
+            assertEquals("retiré : l'historique prend la suite", emptyList<String>(), shown())
             val left = leecher.history[id]!!.left.map { it.path }
             assertTrue(left.toString(), File(dl, "pack/b.bin").absolutePath in left)
             assertFalse(left.toString(), mine.absolutePath in left)
+            // the seeder's pack is the user's: shared, never listed
+            assertEquals(emptyList<File>(), seeder.finishedFiles())
         } finally {
             seeder.close(); leecher.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -182,7 +329,7 @@ class OrganizeEngineTest {
             assertTrue(engine.pathsInUse().toString(), after in engine.pathsInUse().orEmpty())
         } finally {
             engine.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

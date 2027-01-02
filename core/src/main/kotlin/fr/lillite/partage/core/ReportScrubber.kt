@@ -79,12 +79,29 @@ class ReportScrubber(
         // JD-31: each pattern is tried only when the text holds what it needs (same result, a
         // journal line rarely holds more than one or two of them)
         if (s.contains("0x")) s = PACKET_DUMP.replace(s) { "[paquet masqué]" }
+        s = EarlierLines.replace(s) { "« " + token("texte", it) + " »" }
         s = phrases.replace(s) { token("privé", it) }
         s = shortNames.replace(s, ::standsAlone) { token("privé", it) }
         s = numbers(links(s))
-        if (s.indexOf('«') >= 0) s = GUILLEMETS.replace(s) { m -> if (isPublic(m.groupValues[1])) m.value else "« " + token("texte", m.groupValues[1]) + " »" }
+        if (s.indexOf('«') >= 0) s = quotedNames(s)
         if (s.indexOf('"') >= 0) s = QUOTED.replace(s) { m -> if (looksLikeText(m.groupValues[1])) "\"" + token("texte", m.groupValues[1]) + "\"" else m.value }
         return s
+    }
+
+    /** What is written between « », another pair inside included. */
+    private fun quotedNames(text: String): String = text.split('\n').joinToString("\n") { l ->
+        val first = l.indexOf('«')
+        if (first < 0) return@joinToString l
+        if (l.count { it == '«' } == l.count { it == '»' }) {
+            GUILLEMETS.replace(l) { m ->
+                val v = m.groupValues[1].trim()
+                if (v.isEmpty() || isPublic(v)) m.value else "« " + token("texte", v) + " »"
+            }
+        } else {
+            // a name cut before its end, or that holds one of the two marks: all there may be of it
+            val last = l.lastIndexOf('»').takeIf { it > l.lastIndexOf('«') } ?: l.length
+            l.substring(0, first) + "« " + token("texte", l.substring(first + 1, last).trim()) + " »" + l.substring(minOf(last + 1, l.length))
+        }
     }
 
     /** Links, addresses, e-mail addresses and personal paths. */
@@ -132,8 +149,7 @@ class ReportScrubber(
     }
 
     private fun fileToken(path: String): String {
-        val name = path.substringAfterLast('/').substringAfterLast('\\')
-        val ext = name.substringAfterLast('.', "").takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
+        val ext = EXTENSION.findAll(path.substringAfterLast('/')).lastOrNull()?.groupValues?.get(1)
         return token("fichier", path) + (ext?.let { ".$it" } ?: "")
     }
 
@@ -201,10 +217,13 @@ class ReportScrubber(
         private val CONTENT = Regex("(content|file)://[^\\s\"'<>]+")
         private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
         private val URL = Regex("(?i)\\b(https?|udp|wss?|ftp|ftps|http)://(\\[[0-9a-fA-F:.%]+]|[^\\s/:?#\"'<>]+)(:\\d+)?([^\\s\"'<>]*)")
+
+        // A folder or a file may hold spaces, apostrophes and brackets: the whole rest of the item goes with it.
         private val PATH = Regex(
-            "(?<![\\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media|Download|Movies|Music|Documents)/" +
-                "[^\\n\"'<>]*?\\.[A-Za-z0-9]{1,5}(?=$|[\\s\"'<>),;\\]]|\\n)|/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/[^\\s\"'<>]*)",
+            """(?<![\w:/.])(?:/(?:storage|sdcard|mnt|data/user|data/data|data/media|home|Users|tmp|media)/|""" +
+                """/(?:Download|Movies|Music|Documents)/(?=[^\n"<>»]*\.[A-Za-z0-9]{1,5}\b))(?:(?!: |(?: · | → )(?![^\n"<>»]*/)| »)[^\n"<>»])*""",
         )
+        private val EXTENSION = Regex("""\.([A-Za-z0-9]{1,5})(?=${'$'}|[\s'),;\]])""")
         // Four dotted numbers and more, even glued to other digits: a version « 1.2.3.4 » goes too (never an IP left).
         private val IPV4 = Regex("(?<![\\d.])\\d+(?:\\.\\d+){3,}")
         private val IPV6 = Regex("(?<![G-Zg-z_.])(?:[0-9A-Fa-f]*+:){2,}(?:IP-\\d+|[0-9A-Fa-f]*+)(?:%\\w+)?(?![G-Zg-z_])")
@@ -219,7 +238,7 @@ class ReportScrubber(
         private val CLASS_NAME = Regex("(?:[a-z][a-z0-9]*\\.)*[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)*(?:Violation|Exception|Error)")
         private val B32_HASH = Regex("(?<![A-Z2-7])[A-Z2-7]{32,}(?![A-Z2-7])")
         private val CLIENT_ID = Regex("(?i)\\b((?:client\\s?)?id(?:\\s(?:haute|basse|high|low))?\\s*[=:]?\\s*)(\\d{5,10})\\b")
-        private val GUILLEMETS = Regex("«\\s*([^»\\n]{1,500}?)\\s*»")
+        private val GUILLEMETS = Regex("""«((?:[^«»\n]++|«[^«»\n]*+»)*+)»""")
         private val QUOTED = Regex("\"([^\"\\n]{1,500})\"")
     }
 }

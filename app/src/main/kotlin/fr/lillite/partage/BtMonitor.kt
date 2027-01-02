@@ -73,6 +73,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         engines.torrent.insights.events.onEach { e -> runCatching { error(e) } }.launchIn(scope)
         engines.torrent.lowSpace.onEach { low -> if (low) runCatching { diskFull() } }.launchIn(scope)
         engines.torrent.noRoom.onEach { e -> runCatching { noRoom(e) } }.launchIn(scope)
+        engines.torrent.moveRefused.onEach { e -> runCatching { moveRefused(e) } }.launchIn(scope)
     }
 
     private fun sample(now: Long) {
@@ -138,6 +139,11 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         notify(ID_NO_ROOM, appText(R.string.panne_pas_de_place), text, library = false)
     }
 
+    private fun moveRefused(e: fr.lillite.partage.bittorrent.MoveRefused) {
+        val text = appText(R.string.deplacement_refuse_texte, e.name, fr.lillite.partage.ui.displayPath(e.folder))
+        notify(ID_MOVE_REFUSED, appText(R.string.deplacement_refuse), text, library = false)
+    }
+
     private fun notify(id: Int, title: String, text: String, library: Boolean) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         nm.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.nt_bt_canal), NotificationManager.IMPORTANCE_DEFAULT))
@@ -174,6 +180,7 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
         const val ID_ERROR = 4100
         const val ID_DISK_FULL = 5200
         const val ID_NO_ROOM = 5201
+        const val ID_MOVE_REFUSED = 5203
         const val DOWN = "reception"
         const val UP = "envoi"
         const val PEERS = "pairs"

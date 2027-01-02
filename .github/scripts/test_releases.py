@@ -262,7 +262,7 @@ class NotesAnciennes(unittest.TestCase):
         self.assertIn("Première version publiée", R.rendu(contexte_exemple(precedente=None)))
 
     def test_RL12_RL13_nouveautes_francais_et_anglais_pour_chaque_version(self):
-        self.assertEqual(len(self.TEXTES), 26)
+        self.assertEqual(len(self.TEXTES), 27)
         for f in self.TEXTES:
             titre, texte = R.lire_texte_version(f.stem, f.parent)
             self.assertTrue(titre, f.name)
@@ -313,12 +313,23 @@ class NotesAnciennes(unittest.TestCase):
         sommaire = (RACINE / "docs" / "versions" / "README.md").read_text(encoding="utf-8")
         for f in self.TEXTES:
             self.assertIn(f"]({f.name})", sommaire)
-        attendues = ["v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
+        attendues = ["v1.0.0", "v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
             [R.etiquette_triable(f"v1.0.0-alpha1-build.{n}") for n in
              (39, 43, 51, 64, 94, 105, 127, 132, 162, 175, 190, 225, 296, 324, 360, 388, 396, 399, 434, 452)]
         self.assertEqual(sorted(f.stem for f in self.TEXTES), sorted(attendues))
         dates = re.findall(r"^\| (\d{4}-\d\d-\d\d) \|", sommaire, re.M)
         self.assertEqual(dates, sorted(dates, reverse=True))
+
+    def test_RL37_notes_finales_ecrites_avant_de_connaitre_le_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            dossier = Path(d)
+            (dossier / "v1.0.0.md").write_text("---\ntitre: première stable\n---\n## Nouveautés\n", encoding="utf-8")
+            self.assertEqual(R.lire_texte_version("v1.0.0-build.02600", dossier), ("première stable", "## Nouveautés"))
+            for autre in ("v1.0.0-alpha1-build.02600", "v1.0.0-rc1-build.02600", "v1.0.1-build.02600"):
+                self.assertEqual(R.lire_texte_version(autre, dossier), (None, None), autre)
+            # un texte propre à ce build passe avant
+            (dossier / "v1.0.0-build.02600.md").write_text("Exact", encoding="utf-8")
+            self.assertEqual(R.lire_texte_version("v1.0.0-build.2600", dossier), (None, "Exact"))
 
     def test_RL20_texte_d_origine_garde_mot_pour_mot(self):
         origine = "APK de débogage construit depuis `76ef2dd`.\r\n\r\nEmpreinte SHA-256 : `5012b4`"

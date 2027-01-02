@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -113,7 +114,7 @@ class FermetureWebRtcTest {
             fermer("pair seul, offres en attente", e)
         } finally {
             tracker.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -181,7 +182,7 @@ class FermetureWebRtcTest {
             fenetre
         } finally {
             tracker.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 
@@ -247,7 +248,7 @@ class FermetureWebRtcTest {
             return secondes to releve
         } finally {
             tracker.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

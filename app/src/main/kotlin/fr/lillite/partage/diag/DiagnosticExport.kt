@@ -23,6 +23,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.PrivateMask
 import fr.lillite.partage.core.ReportScrubber
+import fr.lillite.partage.files.openToReplace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -146,16 +147,15 @@ class DiagnosticExport(private val app: PartageApp) {
         return Ready(files, c.gzip, result, c.clean, empty = nothingIn(c, period, now, lines, ownLine = Journal.level <= Journal.Level.INFO))
     }
 
-    /** A crash report as it may leave the phone (JD-11, JD-22): secrets and private trackers masked. */
-    fun crashText(f: File): String {
-        val mask = PrivateMask(trackerValues())
-        return f.readText().lineSequence().joinToString("\n") { mask.mask(it) }
+    /** Several reports of one file: the same address has the same mask in all. */
+    fun crashTexts(files: List<File>, clean: Boolean): List<String> {
+        val filter = filter(scrubber(clean))
+        return files.map { f -> f.readText().lineSequence().joinToString("\n", transform = filter) }
     }
 
     /** Opens [uri] for writing from the start; some document providers refuse « wt », « w » then. */
     fun openForWriting(uri: Uri): java.io.OutputStream =
-        runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-            ?: app.contentResolver.openOutputStream(uri, "w") ?: error("écriture refusée")
+        app.contentResolver.openToReplace(uri) ?: error("écriture refusée")
 
     /** Where the saved file, or each of its pieces, went, in words the user knows (JD-17). */
     data class Saved(val uris: List<Uri>, val where: String) {
@@ -178,7 +178,7 @@ class DiagnosticExport(private val app: PartageApp) {
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Téléchargements inaccessible")
             Target(uri, delete = { resolver.delete(uri, null, null) }) {
-                resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(f, it) } ?: error("écriture refusée")
+                resolver.openToReplace(uri)?.use { DiagnosticFile.copy(f, it) } ?: error("écriture refusée")
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
         }
@@ -299,3 +299,6 @@ private fun saveAll(files: List<File>, create: (File) -> Target): List<Uri> {
 private fun displayName(resolver: ContentResolver, uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull()
+
+/** A crash report (JD-11, JD-22): secrets and private trackers masked; [clean]: to be shared, without names nor addresses either. */
+fun DiagnosticExport.crashText(f: java.io.File, clean: Boolean = false): String = crashTexts(listOf(f), clean).single()

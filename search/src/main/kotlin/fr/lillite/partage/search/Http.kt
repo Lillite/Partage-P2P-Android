@@ -265,7 +265,7 @@ object Http {
     ): String {
         // Reading the body is network I/O: never on the caller's thread (it may be the main thread).
         return withContext(Dispatchers.IO) { response.use { r ->
-            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.host}${maskPath(request.url.encodedPath)} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
+            fr.lillite.partage.core.Journal.debug("HTTP") { "${request.method} ${request.url.scheme}://${request.url.host}${maskPath(request.url.encodedPath)} → ${r.code} en ${System.currentTimeMillis() - t0} ms" }
             if (!r.isSuccessful) fr.lillite.partage.core.Journal.event(fr.lillite.partage.core.Journal.Level.INFO, "HTTP", "${request.method} ${request.url.host} → HTTP ${r.code}",
                 "hote" to request.url.host, "code" to r.code, "ms" to System.currentTimeMillis() - t0)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}" + if (r.code == 403 || r.code == 503) Texts.get("search.http.siteProtegeContre") else "")

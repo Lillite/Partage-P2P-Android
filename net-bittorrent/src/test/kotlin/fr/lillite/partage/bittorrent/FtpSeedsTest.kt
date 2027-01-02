@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -94,7 +95,7 @@ class FtpSeedsTest {
                 assertArrayEquals(payload.copyOfRange(5, 10), c.read("/dossier/f.bin", 5, 5))
             }
         }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun pathsFollowBep19() {
@@ -133,7 +134,8 @@ class FtpSeedsTest {
             val retr = ftp.commands.count { it.startsWith("RETR") }
             assertTrue("$retr RETR", retr <= 8)
         } finally {
-            engine.close(); root.deleteRecursively()
+            engine.close()
+            root.deleteTree()
         }
     }
 }

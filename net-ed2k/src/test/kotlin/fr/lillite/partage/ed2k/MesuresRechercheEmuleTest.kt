@@ -3,6 +3,7 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.PagedSearchSource
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -95,7 +96,7 @@ class MesuresRechercheEmuleTest {
             )
         } finally {
             e.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

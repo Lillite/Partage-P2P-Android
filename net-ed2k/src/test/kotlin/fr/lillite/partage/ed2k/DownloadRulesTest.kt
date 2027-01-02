@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.nio.file.Files
 import org.dkf.jed2k.Peer
@@ -89,10 +90,16 @@ class DownloadRulesTest {
             assertEquals(recent.endpoint, back[0].endpoint)
             assertTrue(hash.contentEquals(back[0].userHash))
             assertEquals(3, back[0].cryptOptions)
+            // the phone's clock was ahead when it was saved: seven days from now, not from then
+            saver.save("abc", listOf(recent.apply { lastSeen = now + 40 * 24 * 3_600_000L }))
+            assertEquals(now, saver.load("abc", 72 * 3_600_000L, now).single().lastSeen)
+            // a phone started without its date (1970) must not age its sources by fifty years
+            saver.save("abc", listOf(recent.apply { lastSeen = now }))
+            assertEquals(now, saver.load("abc", 72 * 3_600_000L, 5_000L).single().lastSeen)
             saver.delete("abc")
             assertFalse(File(dir, "abc.src").exists())
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 

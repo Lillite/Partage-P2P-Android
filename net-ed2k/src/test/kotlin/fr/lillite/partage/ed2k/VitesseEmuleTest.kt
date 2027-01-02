@@ -1,6 +1,7 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ed2k.SourceDirigee.Companion.BLOCK
 import org.dkf.jed2k.Peer
 import org.dkf.jed2k.PeerConnection
@@ -41,7 +42,7 @@ class VitesseEmuleTest {
 
     @After fun tearDown() {
         closers.asReversed().forEach { runCatching { it.close() } }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     private val tcp by lazy {

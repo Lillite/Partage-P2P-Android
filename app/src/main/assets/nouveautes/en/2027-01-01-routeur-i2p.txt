@@ -1,0 +1,4 @@
+## 2027-01-01
+# I2P: the built-in router no longer stops by itself
+- A fault in the I2P engine could stop it all at once after a few minutes, mostly with the I2P DHT and trackers: it is fixed
+- Stopping the router while it is sending is safer too

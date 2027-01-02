@@ -127,11 +127,14 @@ class ProtectionsEcranTest {
     }
 
     @Test fun laPageDeSecours() {
+        var versions = 0
         val choix = mutableListOf<StartMode>()
         listOf(false to "clair", true to "sombre").forEach { (sombre, nom) ->
-            montrer(sombre) { RescueScreen(null, false, { "java.lang.IllegalStateException: essai" }, {}, { _, _ -> }, { choix += it }) }
+            montrer(sombre) { RescueScreen(null, false, { "java.lang.IllegalStateException: essai" }, {}, { _, _ -> }, { choix += it }, { versions++ }) }
             capturer("page-de-secours-$nom")
         }
+        compose.onNodeWithTag("secours-versions").performScrollTo().performClick()
+        assertEquals(1, versions)
         compose.onNodeWithTag("secours-rapport").performScrollTo().performClick()
         compose.onNode(hasText("IllegalStateException", substring = true)).assertExists()
         // a backup needs its password twice

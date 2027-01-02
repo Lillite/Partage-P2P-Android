@@ -1,0 +1,5 @@
+## 2026-12-31
+# eMule : les sources incomplètes servent enfin vraiment
+- L'appli lisait mal les parties que possède une source encore en train de télécharger : elle lui demandait les mauvaises, ou aucune. Ces sources, souvent les seules pour un fichier rare, donnent maintenant ce qu'elles ont
+- La liste des sources d'un fichier de plus de 70 Mo ne reste plus vide à cause d'une source incomplète
+- La reprise de certains fichiers relit bien toutes les parties déjà reçues

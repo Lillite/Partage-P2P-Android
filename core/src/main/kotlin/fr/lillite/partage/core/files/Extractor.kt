@@ -204,7 +204,7 @@ object Extractor {
             return external(rar, rarVolumes(archive), dest, password, limits, cancelled, progress)
         }
         val work = File(dest.parentFile, "." + dest.name + ".extraction")
-        work.deleteRecursively()
+        work.deleteTree()
         if (!work.mkdirs()) return Result.Failed(Texts.get("files.extract.mkdir", dest.name))
         val sizeIn = volumes?.sumOf { it.length() } ?: archive.length()
         val out = Writer(work, limits, sizeIn, cancelled, progress)
@@ -221,15 +221,19 @@ object Extractor {
                 Kind.XZ -> single(unxz(archive), archive.name.replace(Regex("(?i)\\.xz$"), ""), out)
                 Kind.RAR -> error("non atteint")
             }
-            if (out.files == 0) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.empty")) }
-            if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.rename")) }
+            if (out.files == 0) { work.deleteTree()
+                return Result.Failed(Texts.get("files.extract.empty")) }
+            if (!work.renameTo(dest)) { work.deleteTree()
+                return Result.Failed(Texts.get("files.extract.rename")) }
             Result.Done(dest, out.files, out.bytes)
         } catch (e: PasswordRequiredException) {
-            work.deleteRecursively(); Result.NeedsPassword
+            work.deleteTree()
+            Result.NeedsPassword
         } catch (e: Stop) {
-            work.deleteRecursively(); Result.Failed(e.message ?: "arrêté")
+            work.deleteTree()
+            Result.Failed(e.message ?: "arrêté")
         } catch (e: Throwable) {
-            work.deleteRecursively()
+            work.deleteTree()
             // 7z with a wrong password fails while decoding: say so rather than « données corrompues ».
             if (kind == Kind.SEVEN_Z && password != null) Result.NeedsPassword
             else Result.Failed(e.message ?: e.javaClass.simpleName)
@@ -241,7 +245,7 @@ object Extractor {
 
     private fun external(reader: External, volumes: List<File>, dest: File, password: CharArray?, limits: Limits, cancelled: () -> Boolean, progress: (Long) -> Unit): Result {
         val work = File(dest.parentFile, "." + dest.name + ".extraction")
-        work.deleteRecursively()
+        work.deleteTree()
         if (!work.mkdirs()) return Result.Failed(Texts.get("files.extract.mkdir", dest.name))
         val out = Writer(work, limits, volumes.sumOf { it.length() }, cancelled, progress)
         val sink = ExternalSink(out)
@@ -249,17 +253,26 @@ object Extractor {
             when (val o = reader.extract(volumes, password, sink, cancelled, progress)) {
                 ExternalOutcome.Ok -> {
                     sink.finish()
-                    if (out.files == 0) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.empty")) }
-                    if (!work.renameTo(dest)) { work.deleteRecursively(); return Result.Failed(Texts.get("files.extract.rename")) }
+                    if (out.files == 0) { work.deleteTree()
+                        return Result.Failed(Texts.get("files.extract.empty")) }
+                    out.flushed()
+                    if (!work.renameTo(dest)) { work.deleteTree()
+                        return Result.Failed(Texts.get("files.extract.rename")) }
                     Result.Done(dest, out.files, out.bytes)
                 }
-                ExternalOutcome.NeedsPassword -> { work.deleteRecursively(); Result.NeedsPassword }
-                is ExternalOutcome.Failed -> { work.deleteRecursively(); Result.Failed(o.reason) }
+
+                ExternalOutcome.NeedsPassword -> { work.deleteTree()
+                    Result.NeedsPassword }
+
+                is ExternalOutcome.Failed -> { work.deleteTree()
+                    Result.Failed(o.reason) }
             }
         } catch (e: Stop) {
-            work.deleteRecursively(); Result.Failed(e.message ?: "arrêté")
+            work.deleteTree()
+            Result.Failed(e.message ?: "arrêté")
         } catch (e: Throwable) {
-            work.deleteRecursively(); Result.Failed(e.message ?: e.javaClass.simpleName)
+            work.deleteTree()
+            Result.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
 
@@ -277,6 +290,17 @@ object Extractor {
         }
 
         fun dir(name: String) { target(name)?.mkdirs() }
+
+        /** Really on the storage: the archive may go to the trash next (DG-71). */
+        private fun flush(o: java.io.FileOutputStream) {
+            runCatching { o.fd.sync() }.onFailure { throw Stop(Texts.get("files.extract.noSpace")) }
+        }
+
+        /** [flush] for what an [External] reader wrote. */
+        fun flushed() = root.walkTopDown().filter { it.isFile }.forEach { f ->
+            if (cancelled()) throw Stop(Texts.get("files.extract.cancelled"))
+            java.io.FileOutputStream(f, true).use(::flush)
+        }
 
         /** An empty file for an entry an [External] reader writes, and what it may write there. */
         fun external(name: String): Target? {
@@ -316,6 +340,7 @@ object Extractor {
                     o.write(buf, 0, n)
                     progress(bytes)
                 }
+                flush(o)
             }
             files++
         }

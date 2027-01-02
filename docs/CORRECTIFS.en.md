@@ -50,8 +50,10 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0025-second-path-over-another-network | +545 / −15 | `second_path.cpp`, `torrent.cpp`, `peer_connection.cpp`, `session_impl.cpp`, `settings_pack.cpp`, `session_stats.cpp` | `SecondReseauTest` (VT-T15) |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0027-flush-a-copied-file-before-its-original-goes | +76 / −0 | `copy_file.cpp`, `test_copy_file.cpp` | data: C++ tests `test_copy_file` (`native/tests/tests-libtorrent.sh`, Linux engine CI) (DG-71) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
+| i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
 | bencode without rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | security: a DHT packet can no longer stop the app (nesting, truncated input, huge length or number); `cargo test -p bencode` |
 
@@ -546,6 +548,17 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   local tracker and DHT node, uTP announce still there, original port announced again afterwards.
 - **Upstream.** Not proposed.
 
+### 0027-flush-a-copied-file-before-its-original-goes
+
+- **Problem.** A torrent moved to another storage is copied, then its originals are deleted. A full storage
+  may only say so once the cache is written out: the copy had the right name and size, wrong content, and
+  the original was gone.
+- **Fix.** `copy_file` writes the copy out to the storage (`fsync`) before returning; an error stops the
+  move and the originals stay.
+- **Check.** `test_copy_file`, case `storage_full_when_flushed`: storage found full at the last moment, and
+  a file system without `fsync`.
+- **Upstream.** Not proposed.
+
 ## i2pd
 
 ### 0001-sam-subsession-datagram-version
@@ -577,6 +590,29 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   thread (`shutdown` on the socket, the simplest way to wake a blocking call); if the watchdog
   thread cannot be created, the exchange runs without a limit, as before the patch.
 - **Upstream.** Not proposed.
+
+### 0003-sam-datagrams-in-destination-thread
+
+- **Problem.** The built-in I2P router stopped all at once (corrupted memory, `SIGSEGV` or `SIGABRT`
+  depending on the moment): 3 times in 40 six-minute passes of the real network bench, never in
+  20 passes without I2P. The app runs i2pd with `sam.singlethread=false`, without which its stop
+  crashed: each destination has a thread of its own. But the SAM bridge sent datagrams (I2P DHT, I2P
+  UDP trackers) from its own thread, so both threads changed the datagram sessions and their
+  encryption together. The datagram header (`Datagram.h`) itself lists this as a "TODO".
+- **Fix.** The datagram is copied, then sent on its destination's thread. Two upstream fixes made
+  after 3.0.0.1 are taken with it for the router stop: 22c76b7e (the answer to a destination lookup
+  keeps its session alive) and bfcb7157 (sessions stopped and send queue emptied on destruction).
+  `sam.singlethread=false` stays.
+- **Check.** `native/tests/fils-i2pd.sh` (on every build of the Linux engine): i2pd built with
+  ThreadSanitizer, no network, 2,000 datagrams to 20 unknown destinations, then the router stops
+  while datagrams still arrive. Without the patch, every pass reports simultaneous accesses to the
+  datagram sessions and some crash; with it, none.
+- **Known limits.** A datagram still waiting when its session closes is dropped. ThreadSanitizer also
+  reports simultaneous accesses when i2pd starts and stops, unrelated to datagrams: the test does
+  not count them. Without a network, the test goes through neither encryption nor reception, which
+  only the real network bench exercises. The queue to the destination's thread has no maximum size. A
+  very short window remains, there before the patch: a session closed right as it receives a datagram.
+- **Upstream.** Not proposed (both backports come from it).
 
 ## ipv8-rust-tunnels
 

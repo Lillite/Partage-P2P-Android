@@ -1,5 +1,6 @@
 package fr.lillite.partage.core
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -142,6 +143,6 @@ class SearchReachTest {
         // a broken file is an empty list, never a crash
         f.writeText("{pas du json")
         assertTrue(SearchReach(f).lines.value.isEmpty())
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 }

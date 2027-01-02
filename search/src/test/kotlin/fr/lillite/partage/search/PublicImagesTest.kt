@@ -1,5 +1,6 @@
 package fr.lillite.partage.search
 
+import fr.lillite.partage.core.files.deleteTree
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Request
@@ -24,7 +25,7 @@ class PublicImagesTest {
 
     @After fun back() {
         PublicImages.reset()
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun fetch(url: String, vararg headers: Pair<String, String>): String =

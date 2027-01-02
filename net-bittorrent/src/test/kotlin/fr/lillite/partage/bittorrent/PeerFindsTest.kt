@@ -6,6 +6,7 @@ import fr.lillite.partage.bittorrent.PeerOrigin.TRACKER
 import fr.lillite.partage.bittorrent.PeerOrigin.TRIBLER
 import fr.lillite.partage.bittorrent.PeerOrigin.VUZE
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -150,7 +151,7 @@ class PeerFindsTest {
         } finally {
             a.close()
             b.close()
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 }

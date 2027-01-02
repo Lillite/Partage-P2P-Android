@@ -69,6 +69,11 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
 - **Compilation reproductible.** Deux compilations des mêmes sources donnent le même APK, octet pour
   octet, signature mise à part (`docs/REPRODUCTIBLE.md`). Faire entrer dans l'APK une date, un ordre
   de fichiers variable ou un chemin de la machine est un défaut.
+- **Suppressions sûres.** Une suppression récursive ne suit jamais un lien symbolique et ne peut
+  jamais devenir « / ». En Kotlin, on utilise `deleteTree()` (`core/.../files/SafeDelete.kt`), jamais
+  `File.deleteRecursively()`, qui entre dans les liens vers des dossiers (un dossier Wine contient
+  `dosdevices/z:`, un lien vers « / »). En shell, un chemin qui commence par une variable s'écrit
+  `"${X:?}/…"`. `verifier-suppressions.py` refuse le reste ; un nouveau contournement est un défaut.
 - **Signature et mises à jour.** La clé de signature des APK ne change jamais. Chaque APK publié a un
   `versionCode` plus grand que le précédent : un changement qui casse cette règle empêche la mise à
   jour et est un défaut.
@@ -80,3 +85,12 @@ donner le fichier et la ligne, ce qui se passe, dans quel cas, et la correction 
 - Les défauts déjà listés dans `config/detekt/baseline.xml`, qui sont gardés exprès.
 - Les questions de goût et les préférences de style sans effet sur le comportement.
 - Le code que la PR ne touche pas, sauf si le changement le casse.
+
+## Pour les agents qui écrivent du code
+
+- **Suppressions sûres.** Même règle que ci-dessus, dans le code de l'appli comme dans les tests,
+  les scripts et les robots : `deleteTree()` en Kotlin, `"${X:?}/…"` en shell. Avant de lancer un
+  banc qui crée des liens (Wine, Docker, chroot), vérifier qu'aucun nettoyage ne les suit.
+- **Pousser souvent.** Pousser son travail sur sa branche au moins toutes les 30 minutes, même
+  inachevé (dans une PR en brouillon) : la machine de travail peut disparaître à tout moment, et
+  seul ce qui est poussé est gardé.

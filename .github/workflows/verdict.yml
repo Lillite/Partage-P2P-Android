@@ -32,6 +32,8 @@ on:
       - Tests des scripts
       - Veille des bases de médias
       - Vitrine du site
+      - Mise à jour par-dessus
+      - Essais de la candidate
     types: [completed]
   # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,
   # revoir_ouvertes) et prévenue par un commentaire, sinon elle resterait verte sur l'ancienne règle.
@@ -55,7 +57,10 @@ jobs:
     # robot. Sans cette garde, chaque robot lourd sauté prenait une machine de la file pour rien.
     if: contains(fromJSON('["pull_request", "pull_request_target", "merge_group"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # 60 min : chaque étape peut attendre le renouvellement de la limite d'appels du dépôt
+    # (verdict et résumé 15 min au plus chacun, tests instables 8 min), au lieu d'échouer ; le
+    # verdict peut aussi attendre une relance (10 min).
+    timeout-minutes: 60
     permissions:
       actions: read     # exécutions du commit
       statuses: write   # statut « Tous les robots »
@@ -74,6 +79,8 @@ jobs:
           DEPOT: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           EVENEMENT: ${{ github.event.workflow_run.event }}
+          RUN_ID: ${{ github.event.workflow_run.id }}  # relu tant que l'API ne la montre pas finie
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: python3 -I .github/scripts/verdict.py
       # Résumé court des échecs posté sur la PR (cahier CI, point c) : robots et jobs rouges, leurs
       # premières lignes d'erreur et annotations ; mis à jour à chaque verdict final, « vert » quand

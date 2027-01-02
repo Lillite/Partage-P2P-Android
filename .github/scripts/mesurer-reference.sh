@@ -58,7 +58,7 @@ if [ -n "$liste" ]; then
 fi
 racine=$(pwd)
 arbre="$racine/../reference-mesures"
-rm -rf "$arbre" "$racine/mesures-ref"
+rm -rf "$arbre" "${racine:?}/mesures-ref"
 git worktree prune 2>/dev/null || true
 echo "::group::Référence $ref : récupération et compilation"
 if ! git fetch --no-tags --depth=1 origin "$ref" || ! git worktree add --detach "$arbre" "$ref"; then
@@ -68,7 +68,7 @@ if ! git fetch --no-tags --depth=1 origin "$ref" || ! git worktree add --detach 
 fi
 mkdir -p "$arbre/native" "$arbre/app/src/release/generated"
 cp -r "$racine/native/out" "$arbre/native/out"
-rm -rf "$arbre/app/src/release/generated/baselineProfiles"
+rm -rf "${arbre:?}/app/src/release/generated/baselineProfiles"
 cp -r "$racine/app/src/release/generated/baselineProfiles" "$arbre/app/src/release/generated/baselineProfiles"
 if [ -n "$liste" ]; then
   # Chaque test nommé est cherché dans les mesures de la référence elle-même : un test qu'elle n'a
@@ -92,13 +92,13 @@ if [ -n "$liste" ]; then
 fi
 echo "::endgroup::"
 mkdir -p "$racine/mesures-ref"
-cd "$arbre" || { rm -rf "$racine/mesures-ref"; exit 0; }
+cd "$arbre" || { rm -rf "${racine:?}/mesures-ref"; exit 0; }
 # Les applis de l'émulateur : la référence remplace cette version (même nom de paquet).
 adb uninstall fr.lillite.partage >/dev/null 2>&1 || true
 # Compilée d'abord, à part, puis une minute de repos : la mesure ne suit pas une compilation.
 if ! ./gradlew :app:assembleBenchmarkRelease :baselineprofile:assemble; then
   echo "::warning::La référence $ref ne se compile pas : comparaison avec les exécutions passées de main."
-  rm -rf "$racine/mesures-ref"
+  rm -rf "${racine:?}/mesures-ref"
   exit 0
 fi
 sleep "${PARTAGE_REPOS_REFERENCE:-60}"  # réglable pour les tests des scripts seulement
@@ -106,7 +106,7 @@ if ! ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark "${filtre[@]}"; then
   python3 "$racine/.github/scripts/resume-tests.py" baselineprofile/build/outputs/androidTest-results || true
   echo "::warning::Les mesures de la référence $ref ont échoué : comparaison avec les exécutions passées de main."
-  rm -rf "$racine/mesures-ref"
+  rm -rf "${racine:?}/mesures-ref"
   exit 0
 fi
 find baselineprofile/build/outputs -name '*benchmarkData.json' -exec cp {} "$racine/mesures-ref/" \;
@@ -123,7 +123,7 @@ ls -la "$racine/mesures-ref"
 # passages courts identiques (mesures-revu/ contre mesures-ref/).
 if [ -n "$liste" ]; then
   cd "$racine" || exit 0
-  rm -rf "$racine/mesures-revu"
+  rm -rf "${racine:?}/mesures-revu"
   adb uninstall fr.lillite.partage >/dev/null 2>&1 || true
   # Comme pour la référence : compilé d'abord (déjà à jour d'habitude), puis une minute de repos.
   ./gradlew :app:assembleBenchmarkRelease :baselineprofile:assemble || true
@@ -133,7 +133,7 @@ if [ -n "$liste" ]; then
     -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark "${filtre[@]}"; then
     mkdir -p "$racine/mesures-revu"
     find baselineprofile/build/outputs -name '*benchmarkData.json' -newer "$racine/mesures-ref/commit.txt" -exec cp {} "$racine/mesures-revu/" \;
-    [ -n "$(ls "$racine/mesures-revu" 2>/dev/null)" ] || rm -rf "$racine/mesures-revu"
+    [ -n "$(ls "${racine:?}/mesures-revu" 2>/dev/null)" ] || rm -rf "${racine:?}/mesures-revu"
   else
     python3 "$racine/.github/scripts/resume-tests.py" baselineprofile/build/outputs/androidTest-results || true
   fi

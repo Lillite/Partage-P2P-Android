@@ -266,7 +266,7 @@ class FtpSeeds(
             ?: run { given[key] = "adresse invalide"; return }
         var fails = 0
         var client: FtpClient? = null
-        Journal.i(TAG, "Miroir FTP ${uri.host} utilisé pour ${l.name}")
+        Journal.i(TAG, "Miroir FTP ${uri.host} utilisé pour ${Journal.hidden(l.name)}")
         try {
             while (scope.isActive) {
                 val run = takeRun(l)

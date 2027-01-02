@@ -2,6 +2,7 @@ package fr.lillite.partage.core.trackers
 
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -81,7 +82,7 @@ class CatalogFetchTest {
     @After fun stop() {
         HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         server.stop(0)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun url(path: String) = "https://localhost:${server.address.port}$path"

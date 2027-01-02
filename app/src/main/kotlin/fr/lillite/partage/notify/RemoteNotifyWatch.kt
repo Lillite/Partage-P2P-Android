@@ -122,7 +122,7 @@ internal object RemoteNotifyWatch {
             val now = System.currentTimeMillis()
             if (now - (strangers[u.chat] ?: 0L) >= STRANGER_LOG_MS && (strangers.size < MAX_STRANGERS || u.chat in strangers)) {
                 strangers[u.chat] = now
-                Journal.w(TAG, "Commande Telegram ignorée : conversation ${u.chat} (${u.from.ifEmpty { "?" }}) n'est pas la tienne")
+                Journal.w(TAG, "Commande Telegram ignorée : conversation ${Journal.hidden(u.chat.toString())} (${Journal.hidden(u.from)}) n'est pas la tienne")
             }
         }
         Journal.i(TAG, "Bot Telegram à l'écoute")

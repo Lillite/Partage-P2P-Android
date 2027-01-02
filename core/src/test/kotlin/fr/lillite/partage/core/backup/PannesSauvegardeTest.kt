@@ -99,7 +99,10 @@ class PannesSauvegardeTest {
 
         override fun list(): Map<String, Long?> = files.mapValues { it.value.size.toLong() }
 
-        override fun write(name: String, content: (OutputStream) -> Unit) {
+        /** False: a folder that cannot tell whether the file arrived. */
+        var tells = true
+
+        override fun write(name: String, content: (OutputStream) -> Unit): Boolean {
             val bo = java.io.ByteArrayOutputStream()
             content(bo)
             val all = bo.toByteArray()
@@ -107,6 +110,7 @@ class PannesSauvegardeTest {
             // the end of the app: nothing after this runs, the cleaning neither
             if (all.size > killAt) dead = true
             if (dead) throw Killed()
+            return tells
         }
 
         var dead = false
@@ -143,6 +147,33 @@ class PannesSauvegardeTest {
             run(folder, BackupStateFile(file), 4)
             assertEquals(setOf(name(2), name(4)), folder.files.keys - "autre.txt")
         }
+    }
+
+    /** DG-71: a backup that may not have arrived never pushes out the good ones. */
+    @Test fun aBackupThatMayNotHaveArrivedPushesNothingOut() {
+        val state = BackupStateFile(File(tmp.root, "preuve.json"))
+        val folder = Folder()
+        run(folder, state, 1)
+        run(folder, state, 2)
+        folder.tells = false
+        (3..6).forEach { run(folder, state, it) }
+        assertEquals((1..6).map(::name).toSet(), folder.files.keys)
+        assertEquals(name(2), state.complete)
+        folder.tells = true
+        run(folder, state, 7)
+        assertEquals(setOf(name(6), name(7)), folder.files.keys)
+    }
+
+    /** PN-31: backups that lack something never push out the last one that has it all. */
+    @Test fun theLastCompleteBackupStays() {
+        val file = File(tmp.root, "complete.json")
+        val folder = Folder(true)
+        fun run(day: Int, complete: Boolean) = ScheduledBackup(folder, BackupStateFile(file)).run(name(day), 2, complete) { it.write(ByteArray(1_000)) }
+        run(1, true)
+        (2..5).forEach { run(it, false) }
+        assertEquals(setOf(name(1), name(4), name(5)), folder.files.keys)
+        run(6, true)
+        assertEquals(setOf(name(5), name(6)), folder.files.keys)
     }
 
     /** A folder that cannot rename: the name written directly is remembered, and its half file goes next time. */
@@ -258,6 +289,7 @@ class PannesSauvegardeTest {
         assertEquals(listOf("illisible"), next.finish())
         // a key gone for good does not hold the app for ever
         prepare(root).ready()
+        busy.placeFiles()
         repeat(3) { assertEquals(null, busy.finish()) }
         assertEquals(setOf("illisible", "secrets"), busy.finish()!!.toSet())
         assertFalse(busy.isReady)
@@ -273,6 +305,45 @@ class PannesSauvegardeTest {
         assertFalse(r.give("secrets") { error("refusé") })
         assertEquals("nouveau b", File(root, "dir/b.json").readText())
         assertEquals(setOf("illisible", "a.json", "secrets"), staged(root).finish()!!.toSet())
+    }
+
+    /** Stopped before the files were moved (full storage): tried again, then told, never forgotten. */
+    @Test fun filesNotPlacedYetAreNotForgotten() {
+        val root = phone()
+        prepare(root).ready()
+        val stopped = staged(root)
+        assertTrue(stopped.give("secrets") { })
+        assertEquals(null, stopped.finish())
+        val next = staged(root)
+        next.placeFiles()
+        assertEquals("nouveau a", File(root, "a.json").readText())
+        assertEquals(listOf("illisible"), next.finish())
+        prepare(root).ready()
+        val never = staged(root)
+        assertTrue(never.give("secrets") { })
+        repeat(3) { assertEquals(null, never.finish()) }
+        assertEquals(setOf("illisible", "a.json", "dir/b.json"), never.finish()!!.toSet())
+    }
+
+    /** No room even to note what failed: the file stays aside, and is told once there is room. */
+    @Test fun aFailureThatCannotBeNotedIsNotForgotten() {
+        val root = phone()
+        prepare(root).ready()
+        File(root, "a.json").delete()
+        File(root, "a.json/plein").mkdirs()
+        val marker = File(root, StagedRestore.FOLDER + "/pret.json")
+        val plan = marker.readBytes()
+        // nothing can be written at its place any more
+        assertThrows(java.io.IOException::class.java) {
+            staged(root).placeFiles { if (marker.isFile && marker.delete()) File(marker, "plein").mkdirs() }
+        }
+        File(marker, "plein").delete()
+        marker.delete()
+        marker.writeBytes(plan)
+        val next = staged(root)
+        next.placeFiles()
+        assertTrue(next.give("secrets") { })
+        assertEquals(setOf("illisible", "a.json"), next.finish()!!.toSet())
     }
 
     @Test fun nothingIsWrittenOutsideTheApp() {

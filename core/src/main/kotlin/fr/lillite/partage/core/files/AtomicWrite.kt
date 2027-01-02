@@ -32,18 +32,29 @@ fun File.writeAtomically(sync: Boolean = true, verify: (File) -> Unit = {}, writ
             FileOutputStream(tmp).use { out ->
                 write(out)
                 out.flush()
-                if (sync) runCatching { out.fd.sync() }
+                // a full storage may only say so here: the old file then stays (DG-71)
+                if (sync) out.fd.sync()
             }
             verify(tmp)
-            // On a file system where rename does not replace (rare), the old file goes first.
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                if (!tmp.renameTo(target)) throw java.io.IOException(Texts.get("files.renameFailed", tmp, target))
-            }
+            if (!tmp.takesPlaceOf(target)) throw java.io.IOException(Texts.get("files.renameFailed", tmp, target))
         } finally {
             tmp.delete() // nothing left behind, whatever happened
         }
     }
+}
+
+/**
+ * Renames this file over [target]. On a file system where rename does not replace (rare), the old file
+ * is put aside first, and comes back if the new one still cannot take its place: never neither of them.
+ */
+internal fun File.takesPlaceOf(target: File): Boolean {
+    if (renameTo(target)) return true
+    if (!target.isFile) return target.delete() && renameTo(target) // an empty folder only
+    val old = File.createTempFile(TMP_PREFIX, TMP_SUFFIX, target.absoluteFile.parentFile)
+    old.delete()
+    val done = target.renameTo(old) && renameTo(target)
+    if (done) old.delete() else old.renameTo(target)
+    return done
 }
 
 fun File.writeBytesAtomically(bytes: ByteArray) = writeAtomically { it.write(bytes) }

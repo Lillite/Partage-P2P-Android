@@ -3,6 +3,7 @@ package fr.lillite.partage.bittorrent
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.MeasureLog
 import fr.lillite.partage.core.SpeedFloors
+import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -138,7 +139,7 @@ class BancVitesseTest {
         } finally {
             e.close()
             // only plain files of ours in there: nothing else writes in this folder
-            root.deleteRecursively()
+            root.deleteTree()
         }
     }
 

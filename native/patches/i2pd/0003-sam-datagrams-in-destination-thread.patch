@@ -1,0 +1,84 @@
+diff --git a/libi2pd/Datagram.cpp b/libi2pd/Datagram.cpp
+index 923a1cdf..79028562 100644
+--- a/libi2pd/Datagram.cpp
++++ b/libi2pd/Datagram.cpp
+@@ -34,6 +34,8 @@ namespace datagram
+ 
+ 	DatagramDestination::~DatagramDestination ()
+ 	{
++		for (auto it: m_Sessions)
++			it.second->Stop ();
+ 		m_Sessions.clear();
+ 	}
+ 
+@@ -571,6 +573,7 @@ namespace datagram
+ 
+ 	void DatagramSession::Stop ()
+ 	{
++		m_SendQueue.clear ();
+ 	}
+ 
+ 	void DatagramSession::SendMsg(std::shared_ptr<I2NPMessage> msg)
+@@ -631,7 +634,7 @@ namespace datagram
+ 				if(!m_RequestingLS)
+ 				{
+ 					m_RequestingLS = true;
+-					m_LocalDestination->RequestDestination(m_RemoteIdent, std::bind(&DatagramSession::HandleLeaseSetUpdated, this, std::placeholders::_1));
++					m_LocalDestination->RequestDestination(m_RemoteIdent, std::bind(&DatagramSession::HandleLeaseSetUpdated, shared_from_this (), std::placeholders::_1));
+ 				}
+ 				return nullptr;
+ 			}
+@@ -778,7 +781,7 @@ namespace datagram
+ 		if (!m_RequestingLS)
+ 		{
+ 			m_RequestingLS = true;
+-			m_LocalDestination->RequestDestination(m_RemoteIdent, std::bind(&DatagramSession::HandleLeaseSetUpdated, this, std::placeholders::_1));
++			m_LocalDestination->RequestDestination(m_RemoteIdent, std::bind(&DatagramSession::HandleLeaseSetUpdated, shared_from_this (), std::placeholders::_1));
+ 		}
+ 	}
+ 
+diff --git a/libi2pd_client/SAM.cpp b/libi2pd_client/SAM.cpp
+index efa17d08..402b725a 100644
+--- a/libi2pd_client/SAM.cpp
++++ b/libi2pd_client/SAM.cpp
+@@ -1497,9 +1497,13 @@ namespace client
+ 		}
+ 		// subsessions of a MASTER session share one datagram destination: each sends with its
+ 		// own format (DATAGRAM, DATAGRAM2, DATAGRAM3), not the one of the first subsession
+-		auto sendTo = [datagramDest, type = Type, version = DatagramVersion, fromPort, toPort]
++		// weak: a datagram still queued when the destination stops must not keep it alive
++		auto sendTo = [weakDest = std::weak_ptr<i2p::datagram::DatagramDestination>(datagramDest),
++			type = Type, version = DatagramVersion, fromPort, toPort]
+ 			(const uint8_t * p, size_t l, const i2p::data::IdentHash& ident)
+ 		{
++			auto datagramDest = weakDest.lock ();
++			if (!datagramDest) return;
+ 			if (type == SAMSessionType::eSAMSessionTypeDatagram)
+ 				datagramDest->SendDatagramTo (p, l, ident, fromPort, toPort, version);
+ 			else if (type == SAMSessionType::eSAMSessionTypeRaw)
+@@ -1507,13 +1511,21 @@ namespace client
+ 			else
+ 				LogPrint (eLogError, "SAM: Unexpected session type ", (int)type, " for datagram send");
+ 		};
++		// the receive buffer is reused: copy the payload, it is sent later
++		auto data = std::make_shared<std::vector<uint8_t> > (payload, payload + len);
+ 		if (addr->IsIdentHash ())
+-			sendTo (payload, len, addr->identHash); // plain b32 / full dest: send straight away
++		{
++			// plain b32 / full dest. With sam.singlethread=false the destination runs in its own
++			// thread: its sessions, tags and keys are not protected, only that thread may send
++			boost::asio::post (localDest->GetService (), [sendTo, data, ident = addr->identHash]()
++				{
++					sendTo (data->data (), data->size (), ident);
++				});
++		}
+ 		else
+ 		{
+-			// b33: the leaseset lookup is async and the receive buffer is reused, so copy
+-			// the payload, then send to the resolved ident hash once the leaseset arrives.
+-			auto data = std::make_shared<std::vector<uint8_t> > (payload, payload + len);
++			// b33: the leaseset lookup is async, send to the resolved ident hash once the
++			// leaseset arrives (in the destination's thread too).
+ 			localDest->RequestDestinationWithEncryptedLeaseSet (addr->blindedPublicKey,
+ 				[sendTo, data](std::shared_ptr<i2p::data::LeaseSet> ls)
+ 				{

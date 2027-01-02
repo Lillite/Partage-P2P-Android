@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.OutsideFailure
 import fr.lillite.partage.core.net.OutsidePort
 import fr.lillite.partage.core.net.OutsideState
@@ -35,7 +36,7 @@ class PortSansBoxBtTest {
 
     @After fun tearDown() {
         closers.asReversed().forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private fun daemon(run: () -> Unit) = Thread { runCatching(run) }.apply {

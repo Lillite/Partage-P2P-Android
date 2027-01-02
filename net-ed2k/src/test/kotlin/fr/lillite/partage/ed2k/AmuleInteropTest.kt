@@ -2,6 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Links
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.deleteTree
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
@@ -61,7 +62,7 @@ class AmuleInteropTest {
             p.destroy()
             if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
         }
-        if (::root.isInitialized) root.deleteRecursively()
+        if (::root.isInitialized) root.deleteTree()
     }
 
     /** Starts amuled sharing [shared]; returns its TCP port and the EC port used by amulecmd. */

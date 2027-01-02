@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -57,7 +58,7 @@ class IndexRecallTest {
             assertTrue("au moins 10 % de recherches trouvées en plus : $before puis $after", after * 10 >= before * 11)
         } finally {
             store.close()
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

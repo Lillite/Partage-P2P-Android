@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.feed.FeedFilter
-import fr.lillite.partage.core.feed.FeedFolder
 import fr.lillite.partage.core.feed.FeedItem
 import fr.lillite.partage.core.feed.FeedRows
 import fr.lillite.partage.core.feed.FeedSettings
@@ -15,6 +14,8 @@ import fr.lillite.partage.core.feed.FeedSourceInfo
 import fr.lillite.partage.core.feed.FeedStore
 import fr.lillite.partage.core.feed.FeedView
 import fr.lillite.partage.core.feed.Opml
+import fr.lillite.partage.core.feed.withFolder
+import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -284,7 +285,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     fun removeView(name: String) = updateSettings { s -> s.copy(views = s.views.filterNot { it.name == name }) }
 
     fun mute(source: String, on: Boolean) = updateSettings { s -> s.copy(mutedSources = if (on) s.mutedSources + source else s.mutedSources - source) }
-    fun addFolder(name: String) = updateSettings { s -> if (name.isBlank() || s.folders.any { it.name == name }) s else s.copy(folders = s.folders + FeedFolder(name.trim())) }
+    fun addFolder(name: String) = updateSettings { s -> s.copy(folders = s.folders.withFolder(name)) }
     fun removeFolder(name: String) = updateSettings { s -> s.copy(folders = s.folders.filterNot { it.name == name }) }
     fun moveFolder(name: String, by: Int) = updateSettings { s ->
         val i = s.folders.indexOfFirst { it.name == name }
@@ -293,7 +294,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     }
     /** Puts [source] in [folder] (null: out of every folder). */
     fun setFolder(source: String, folder: String?) = updateSettings { s ->
-        s.copy(folders = s.folders.map { f -> if (f.name == folder) f.copy(sources = (f.sources - source) + source) else f.copy(sources = f.sources - source) })
+        s.copy(folders = s.folders.map { f -> if (f.name == folder) f.copy(sources = f.sources.filter { it != source } + source) else f.copy(sources = f.sources.filter { it != source }) })
     }
 
     /** FX-26: an origin of the live feed (DHT, Kad, sites…) in the Flux or not; none by default. */
@@ -474,9 +475,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             hub.book.update { s ->
                 var folders = s.folders
                 added.filter { it.folder != null }.groupBy { it.folder!! }.forEach { (name, list) ->
-                    val ids = list.mapNotNull { refs[it.url] }
-                    folders = if (folders.any { it.name == name }) folders.map { f -> if (f.name == name) f.copy(sources = f.sources + ids) else f }
-                    else folders + FeedFolder(name, ids)
+                    folders = folders.withFolder(name, list.mapNotNull { refs[it.url] })
                 }
                 s.copy(folders = folders)
             }
@@ -496,7 +495,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
             val (personal, plain) = app.engines.rss.feeds.filter { !it.url.startsWith("site:") }
                 .partition { app.engines.rss.isPrivate(it) || personalFeed(it.url) }
             val feeds = plain.map { f -> Opml.Feed(f.name, f.url, folders.firstOrNull { f.url in it.sources }?.name) }
-            app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Opml.write(feeds).toByteArray()) }
+            app.contentResolver.openToReplace(uri)!!.use { it.write(Opml.write(feeds).toByteArray()) }
             appText(R.string.uy_feedmodel_flux_exporte, feeds.size) +
                 if (personal.isNotEmpty()) appText(R.string.uy_feedmodel_flux_personnel_laisse, personal.size) else ""
         }.getOrElse { appText(R.string.uy_feedmodel_export_impossible, it.message) }

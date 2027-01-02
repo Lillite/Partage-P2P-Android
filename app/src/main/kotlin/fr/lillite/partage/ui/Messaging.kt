@@ -167,7 +167,7 @@ private fun ConversationList(vm: MainViewModel) {
         if (query.trim().length >= 2) {
             val found = vm.searchMessages(query)
             if (found.isEmpty()) item { Note(appText(R.string.ui_messaging_aucun_message_contient, query.trim())) }
-            items(found, key = { "r" + it.first.key + it.second.time + it.second.id }) { (c, m) ->
+            itemsByKey(found, key = { "r" + it.first.key + it.second.time + it.second.id }) { (c, m) ->
                 Column(Modifier.fillMaxWidth().clickable { vm.openChat(c.key) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(c.name + " · " + stamp(m.time), style = MaterialTheme.typography.labelMedium)
                     Text(m.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -186,14 +186,14 @@ private fun ConversationList(vm: MainViewModel) {
             }
         }
         val rooms = settings.emule.directoryRooms
-        items(rooms, key = { "salon$it" }) { r ->
+        itemsByKey(rooms, key = { "salon$it" }) { r ->
             val c = chats.firstOrNull { it.key == Community.ROOM + r }
             ConversationRow(c?.copy(name = appText(R.string.ui_messaging_salon, r)) ?: Conversation(Community.ROOM + r, appText(R.string.ui_messaging_salon, r), "", 0, room = true), online = null) { vm.openChat(Community.ROOM + r) }
         }
         item { Title(appText(R.string.ui_messaging_conversations)) }
         val people = chats.filter { !it.room }
         if (people.isEmpty()) item { Note(appText(R.string.ui_messaging_aucune_conversation_ecris)) }
-        items(people, key = { "c" + it.key }) { c ->
+        itemsByKey(people, key = { "c" + it.key }) { c ->
             val f = friends.firstOrNull { it.userHash == c.key || (it.host == c.host && it.port == c.port) }
             ConversationRow(if (f != null) c.copy(name = f.shown) else c, online = f?.online(System.currentTimeMillis())) { vm.openChat(c.key) }
         }
@@ -276,7 +276,7 @@ private fun ColumnScope.ChatView(vm: MainViewModel, key: String) {
     LaunchedEffect(c.messages.size) { if (c.messages.isNotEmpty()) list.scrollToItem(c.messages.size - 1) }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
         if (c.messages.isEmpty()) item { Note(if (isRoom) appText(R.string.ui_messaging_personne_encore_ecrit) else appText(R.string.ui_messaging_aucun_message_ecris)) }
-        items(c.messages, key = { "m" + it.time + it.id + it.incoming }) { m -> Bubble(vm, c, m) }
+        itemsByKey(c.messages, key = { "m" + it.time + it.id + it.incoming }) { m -> Bubble(vm, c, m) }
         item { Spacer(Modifier.height(8.dp)) }
     }
     CaptchaBox(vm, c)
@@ -437,9 +437,9 @@ private fun Composer(vm: MainViewModel, c: Conversation, quick: List<String>) {
         val body = t.trim()
         if (body.isEmpty() && files.isEmpty()) return
         when {
-            files.isNotEmpty() -> vm.sendWithFiles(c.host, c.port, c.name, body, files, if (c.room) roomName else null)
+            files.isNotEmpty() -> vm.sendWithFiles(c.host, c.port, c.name, body, files, if (c.room) roomName else null, c.key.takeUnless { c.room })
             c.room -> vm.sendToRoom(roomName, body)
-            else -> vm.sendMessage(c.host, c.port, c.name, body)
+            else -> vm.sendMessage(c.host, c.port, c.name, body, c.key)
         }
         text = ""; files = emptyList()
     }
@@ -487,7 +487,7 @@ fun ShareToFriendDialog(vm: MainViewModel, uris: List<Uri>) {
                 OutlinedTextField(text, { text = it.take(Community.MAX_MESSAGE) }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.ui_messaging_message_facultatif)) })
                 if (targets.isEmpty()) Note(appText(R.string.ui_messaging_aucun_ami_conversation))
                 LazyColumn(Modifier.height(320.dp)) {
-                    items(targets, key = { it.second + ":" + it.third }) { (name, host, port) ->
+                    itemsByKey(targets, key = { it.second + ":" + it.third }) { (name, host, port) ->
                         Text(
                             name, Modifier.fillMaxWidth().clickable {
                                 vm.sendWithFiles(host, port, name, text, uris)

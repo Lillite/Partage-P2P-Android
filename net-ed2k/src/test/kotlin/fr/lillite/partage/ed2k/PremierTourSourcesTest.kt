@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,7 +94,7 @@ class PremierTourSourcesTest {
             // a damaged file is ignored
             f.writeBytes(byteArrayOf(1, 2, 3))
             assertTrue(SourceAsks(f).also { it.load(r.now) }.due(servers[3].id, files(1)[0].hash, r.now))
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun aServerThatHasOurFilesByTcpIsNotAskedByUdp() {

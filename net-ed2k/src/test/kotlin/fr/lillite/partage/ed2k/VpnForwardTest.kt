@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.PortMapper
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -90,7 +91,8 @@ class VpnForwardTest {
             File(root, "data"), File(root, "dl"), ServerList(File(root, "data/server.met"), { emptyList() }), { null },
             options = Ed2kOptions(tcpPort = free(), kadPort = DatagramSocket(0).use { it.localPort }, kad = true, portMapping = false),
         )
-        closers += AutoCloseable { e.close(); root.deleteRecursively() }
+        closers += AutoCloseable { e.close()
+            root.deleteTree() }
         e.start()
         val tcp = free()
         val udp = DatagramSocket(0).use { it.localPort }

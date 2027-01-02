@@ -66,7 +66,7 @@ clone https://github.com/google/cpu_features.git "v$CPUF" "cpu_features-$CPUF" c
 # 1. FFmpeg, static, decoders only. armeabi-v7a as upstream (softfp, Cortex-A8 fix); no assembly
 # on x86_64 as upstream (it would need text relocations in a shared library).
 ff_prefix=$WORK/ffmpeg-out-$target
-rm -rf "$WORK/ffmpeg-build-$target" "$ff_prefix"
+rm -rf "${WORK:?}/ffmpeg-build-$target" "$ff_prefix"
 mkdir -p "$WORK/ffmpeg-build-$target"
 decoders=()
 for d in $(dprop ffmpeg.decoders); do decoders+=("--enable-decoder=$d"); done
@@ -97,7 +97,7 @@ make -C "$WORK/ffmpeg-build-$target" install-libs install-headers >/dev/null
 
 # 2. dav1d, static, without its tools and tests
 d_prefix=$WORK/dav1d-out-$target
-rm -rf "$WORK/dav1d-build-$target" "$d_prefix"
+rm -rf "${WORK:?}/dav1d-build-$target" "$d_prefix"
 cross=$WORK/dav1d-$target.meson
 cat > "$cross" <<EOC
 [binaries]

@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.net
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,7 +53,7 @@ class PeerSpeedMemoryTest {
             second.forget("t")
             second.save()
             assertEquals(0, PeerSpeedMemory(f).size)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 
     @Test fun damagedLinesAreSkipped() {
@@ -64,6 +65,6 @@ class PeerSpeedMemoryTest {
             val m = PeerSpeedMemory(f)
             assertEquals(1, m.size)
             assertTrue(m.speed("t", "p1") == 100L)
-        } finally { dir.deleteRecursively() }
+        } finally { dir.deleteTree() }
     }
 }

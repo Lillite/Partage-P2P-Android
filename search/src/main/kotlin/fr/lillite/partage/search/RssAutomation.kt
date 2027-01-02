@@ -276,7 +276,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
 
     internal fun noteGap(feed: RssFeed, before: List<RssItem>?, now: List<RssItem>) {
         if (gapBetween(before, now)) {
-            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux « ${feed.name} » : aucun élément commun avec la lecture précédente, lu plus souvent")
+            if (gaps.add(feed.url)) fr.lillite.partage.core.Journal.i("Flux", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} : aucun élément commun avec la lecture précédente, lu plus souvent")
         } else gaps.remove(feed.url)
     }
 
@@ -364,7 +364,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
             if (private) noteAsked(feed.url, now + turn, elapsed + turn)
             val started = System.currentTimeMillis()
-            val answer = runCatching { read(feed, private, siteRecent) }
+            // a name of the protection filter is never kept, counted, shown, matched by a rule nor handed on
+            val answer = runCatching { read(feed, private, siteRecent)?.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) } }
             // asked once its turn came (its site busy, the phone asleep): the interval counts from there
             val end = Elapsed.source() - begun
             if (private && end - turn > LATE_MS) noteAsked(feed.url, now + end, elapsed + end)
@@ -381,7 +382,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                     if (!private) retryLater(feed.url, now, it.message)
                     failedCount++
                     // Only the feed's name: its address may hold a key.
-                    fr.lillite.partage.core.Journal.w("RSS", "Flux « ${feed.name} » illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
+                    fr.lillite.partage.core.Journal.w("RSS", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
                 .getOrNull() ?: continue
             readCount++; itemCount += list.size
@@ -511,7 +512,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         } catch (e: java.io.IOException) {
             throw java.io.IOException(fr.lillite.partage.core.Journal.redact(e.message.orEmpty().replace(clean, "(adresse)")), e)
         }
-        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).take(10), private, RssParser.ttlMinutes(xml))
+        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) }.take(10), private, RssParser.ttlMinutes(xml))
     }
 
     /**

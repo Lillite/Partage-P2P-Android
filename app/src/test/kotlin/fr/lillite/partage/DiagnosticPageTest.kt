@@ -147,6 +147,8 @@ class DiagnosticPageTest {
         assertFalse("plus de lecture de fichier dans les lignes", c.contains("f.readLines()"))
         assertFalse("texte brut jamais partagé ni enregistré", c.contains("row.file.readText()") || c.contains("it.file.readText()"))
         assertEquals(3, Regex("export\\.crashText\\(").findAll(c).count())
+        assertEquals("partagé ou enregistré : nettoyé", 2, Regex("""export\.crashText\([^\n]*clean = true\)""").findAll(c).count())
+        assertTrue(c.contains("export.crashTexts(rows.map { it.file }, clean = true)"))
         assertTrue(hub.contains("state.preset(Preset.BUG); state.crash = row.file"))
     }
 

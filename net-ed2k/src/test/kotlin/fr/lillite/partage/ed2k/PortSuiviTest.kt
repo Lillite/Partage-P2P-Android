@@ -1,5 +1,6 @@
 package fr.lillite.partage.ed2k
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.After
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -23,7 +24,7 @@ class PortSuiviTest {
 
     @After fun tearDown() {
         runCatching { engine?.close() }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     @Test fun theTestsFollowThePortTheEngineMovedTo() {

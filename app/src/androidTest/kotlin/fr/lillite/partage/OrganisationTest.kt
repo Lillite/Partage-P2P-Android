@@ -32,6 +32,7 @@ import fr.lillite.partage.bittorrent.BtRule
 import fr.lillite.partage.bittorrent.CreateRequest
 import fr.lillite.partage.bittorrent.TorrentFileEntry
 import fr.lillite.partage.bittorrent.TorrentPreview
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.ui.AddTorrentScreen
 import fr.lillite.partage.ui.FileTool
 import fr.lillite.partage.ui.FileToolDialog
@@ -161,7 +162,8 @@ class OrganisationTest {
 
     @Test
     fun lc16Lc19TexteNfoEtOrdreDesFichiers() {
-        val racine = File(compose.activity.cacheDir, "lot3a/Paquet").apply { deleteRecursively(); mkdirs() }
+        val racine = File(compose.activity.cacheDir, "lot3a/Paquet").apply { deleteTree()
+            mkdirs() }
         File(racine, "a.bin").writeBytes(ByteArray(200_000) { it.toByte() })
         File(racine, "b.bin").writeBytes(ByteArray(200_000) { (it * 7).toByte() })
         val nfo = File(racine, "infos.nfo").apply { writeText("Version de test\nLot 3a") }
