@@ -53,6 +53,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
+| i2pd 0004-sam-stop-after-its-thread | +3 / −2 | `SAM.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
 | bencode sans rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | sécurité : un paquet DHT ne peut plus arrêter l'appli (imbrication, entrée tronquée, longueur ou nombre énorme) ; `cargo test -p bencode` |
 
@@ -644,6 +645,20 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   destination n'a pas de taille maximale. Reste une fenêtre très courte, déjà là avant le
   correctif : une session fermée à l'instant où elle reçoit un datagramme.
 - **Amont.** Non proposé (les deux reprises en viennent).
+
+### 0004-sam-stop-after-its-thread
+
+- **Problème.** Le routeur I2P intégré pouvait tomber pendant son propre arrêt (`SIGSEGV` dans
+  `SAMSocket::Terminate`), vu une fois sur Android 11. `SAMBridge::Stop` fermait les connexions des
+  clients depuis le fil qui arrête le routeur, pendant que le fil du pont lisait encore les mêmes :
+  quand un client partait à cet instant, les deux fils fermaient la même connexion.
+- **Correctif.** Le fil du pont est arrêté et attendu d'abord ; les connexions sont fermées ensuite.
+- **Vérification.** `native/tests/fils-i2pd.sh` : 160 clients attendent une connexion, et tous
+  partent dès que le routeur ferme la première. Sans le correctif, 3 passages sur 8 plantent au même
+  endroit que sur le téléphone d'essai ; avec lui, aucun en 20 passages.
+- **Limites connues.** Les destinations s'arrêtent après le pont : l'une d'elles peut encore écrire
+  vers une connexion à l'instant où elle se ferme. Jamais vu, et déjà possible avant.
+- **Amont.** Non proposé (même ordre dans la branche principale d'i2pd au 2 janvier 2027).
 
 ## ipv8-rust-tunnels
 

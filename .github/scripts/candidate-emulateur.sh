@@ -106,6 +106,8 @@ demander() { # nom ; « attendre » : ajouté une fois la liste des fichiers re�
   for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done  # ce qui couvrirait la fenêtre d'ajout
   adb shell am start -a android.intent.action.VIEW -p "$pkg" -d "'$(cat "$sortie/partage/$1.magnet")'" < /dev/null >/dev/null
   sleep 4
+  # « L'appli a été arrêtée » arrive parfois après coup, par-dessus la fenêtre d'ajout
+  for _ in 1 2 3; do [[ "$(textes)" == *"L'appli a été arrêtée"* ]] || break; toucher "Plus tard" 3; done
   [ "${2:-}" = attendre ] && for _ in $(seq 15); do [[ "$(textes)" == *sélectionnés* ]] && break; sleep 2; done
   echo "Fenêtre d'ajout de $1 : $(textes | cut -c1-220)"
   toucher Ajouter || { echec "Ajout de $1 impossible"; return 1; }
@@ -241,6 +243,8 @@ P
 . .github/scripts/candidate-carte.sh
 # shellcheck source=.github/scripts/candidate-quotidien.sh
 . .github/scripts/candidate-quotidien.sh
+# shellcheck source=.github/scripts/candidate-plein.sh
+. .github/scripts/candidate-plein.sh
 
 .github/scripts/attendre-android.sh || exit 1
 adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
@@ -248,6 +252,6 @@ adb root >/dev/null 2>&1; adb wait-for-device; sleep 5
 adb shell wm size 720x1600 < /dev/null; adb shell wm density 280 < /dev/null
 adb logcat -G 16M >/dev/null 2>&1
 reseau enable; sleep 10
-case "${1:-}" in essais) essais ;; marche) marche ;; stockage|temoin) seul "$1" ;; services) services ;; pages) pages ;; maj) maj ;; carte) carte ;; quotidien) quotidien ;; *) echo "essais, services, pages, stockage, temoin ou marche ?"; exit 2 ;; esac
+case "${1:-}" in plein) plein ;; essais) essais ;; marche) marche ;; stockage|temoin) seul "$1" ;; services) services ;; pages) pages ;; maj) maj ;; carte) carte ;; quotidien) quotidien ;; *) echo "essais, services, pages, stockage, temoin ou marche ?"; exit 2 ;; esac
 [ "$echecs" -eq 0 ] && echo "Candidate, $1 : tout est réussi." || echo "Candidate, $1 : $echecs échec(s)."
 exit $((echecs > 0))
