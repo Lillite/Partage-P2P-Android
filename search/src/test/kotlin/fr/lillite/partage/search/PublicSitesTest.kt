@@ -328,7 +328,10 @@ class PublicSitesTest {
             )
         }) { ctx, _ ->
             assertEquals(listOf("Faro B 1x01 [HDTV]"), walk(DivxTotal, ctx, "faro").flatten().map { it.title })
-            try { walk(DivxTotal, ctx, "nada"); fail() } catch (_: java.io.IOException) { }
+            try {
+                walk(DivxTotal, ctx, "nada")
+                fail()
+            } catch (_: java.io.IOException) { }
         }
     }
 
@@ -352,7 +355,10 @@ class PublicSitesTest {
             )
         }) { ctx, _ -> assertEquals(listOf("Film (2026) 2.mkv"), TamilMv.search(ctx, SearchQuery.RECENT, 0).map { it.title }) }
         site(TamilMv, { _, _ -> mapOf("/" to """<a href="/index.php?/forums/topic/3-c/">x</a>""") }) { ctx, _ ->
-            try { TamilMv.search(ctx, SearchQuery.RECENT, 0); fail() } catch (_: java.io.IOException) { }
+            try {
+                TamilMv.search(ctx, SearchQuery.RECENT, 0)
+                fail()
+            } catch (_: java.io.IOException) { }
         }
     }
 
@@ -392,10 +398,12 @@ class PublicSitesTest {
             // a page without any work of the search ends it
             assertTrue(asked.none { "/page/3/" in it })
             val before = asked.size
-            for (t in listOf(DivxTotal, EpubLibre)) try {
-                t.resolveDownload(ctx, "https://ailleurs.invalid/x.torrent")
-                fail()
-            } catch (_: IllegalStateException) { }
+            for (t in listOf(DivxTotal, EpubLibre)) {
+                try {
+                    t.resolveDownload(ctx, "https://ailleurs.invalid/x.torrent")
+                    fail()
+                } catch (_: IllegalStateException) { }
+            }
             assertEquals(before, asked.size)
         }
     }
