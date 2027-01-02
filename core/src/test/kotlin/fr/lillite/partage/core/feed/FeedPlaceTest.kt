@@ -103,10 +103,13 @@ class FeedPlaceTest {
     }
 
     @Test fun rs181TheItemsReceivedBeforeTheFilterAreTakenOutOnce() {
-        val file = dir.newFile("flux.jsonl")
-        // a name of the list of banned words that an earlier version let in (written as the log of that version)
+        val file = java.io.File(dir.root, "flux.jsonl")
+        // a name of the list of banned words that an earlier version let in: written in the base itself,
+        // which does not filter; a log is filtered as it is taken in (FeedProtectionTest)
         val old = item("something pthc something", "rss:a")
-        FeedLog(file, { now }).add(listOf(old, item("Big.Buck.Bunny", "rss:a")))
+        val before = FeedDb.open(file) { now }
+        assertNotNull("SQLite intégré", before)
+        before!!.add(listOf(old, item("Big.Buck.Bunny", "rss:a")))
         val store = FeedStore(file, { now })
         assertEquals(2, store.size)
         assertEquals(1, store.sweepBanned())
