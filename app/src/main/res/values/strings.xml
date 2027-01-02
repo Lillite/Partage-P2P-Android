@@ -869,6 +869,7 @@
     <string name="distants_notif_canal">Clients distants</string>
     <string name="distants_notif_fini">Terminé sur %1$s</string>
     <string name="distants_erreur">Erreur : %1$s</string>
+    <string name="distants_refuse">L\'appli ne réessaie plus toute seule, pour que le client ne bloque pas votre adresse. Corrigez l\'identifiant ou le mot de passe dans Seedbox, ou touchez Réessayer.</string>
     <string name="distants_reessayer">Réessayer</string>
     <string name="distants_etat_DOWNLOADING">téléchargement</string>
     <string name="distants_etat_SEEDING">partage</string>

@@ -3,6 +3,7 @@ package fr.lillite.partage.search.seedbox.remote
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.SeedboxException
+import fr.lillite.partage.search.seedbox.SeedboxRefused
 import fr.lillite.partage.search.seedbox.Seedboxes
 import fr.lillite.partage.search.seedbox.SendOptions
 import kotlinx.coroutines.sync.Mutex
@@ -64,9 +65,9 @@ internal class TransmissionRemote(private val config: SeedboxConfig, base: HttpU
                     if (jsonRpc == null) jsonRpc = speaksJsonRpc(resp.header(RPC_VERSION))
                 }
 
-                401 -> throw SeedboxException(Texts.get("search.seedbox.tr.login"))
+                401 -> throw SeedboxRefused(Texts.get("search.seedbox.tr.login"))
 
-                403 -> throw SeedboxException(Texts.get("search.seedbox.tr.whitelist"))
+                403 -> throw SeedboxRefused(Texts.get("search.seedbox.tr.whitelist"))
 
                 in 200..299 -> answer(text, modern)?.let { return it }
 

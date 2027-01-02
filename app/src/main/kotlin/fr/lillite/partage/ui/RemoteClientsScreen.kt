@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import fr.lillite.partage.R
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.remote.RemoteModel
+import fr.lillite.partage.remote.setNotify
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.remote.RemoteState
 import fr.lillite.partage.search.seedbox.remote.RemoteStatus
@@ -131,8 +132,11 @@ private fun ClientHeader(model: RemoteModel, c: SeedboxConfig, v: RemoteModel.Vi
     val st = v.status
     when {
         v.error != null && v.untrusted == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.distants_erreur, v.error), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f).testTag("distant-erreur"))
-            TextButton({ model.visible(true) }) { Text(stringResource(R.string.distants_reessayer)) }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.distants_erreur, v.error), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("distant-erreur"))
+                if (v.refused) Text(stringResource(R.string.distants_refuse), style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(model::retry) { Text(stringResource(R.string.distants_reessayer)) }
         }
 
         st == null -> Text(stringResource(R.string.distants_connexion))

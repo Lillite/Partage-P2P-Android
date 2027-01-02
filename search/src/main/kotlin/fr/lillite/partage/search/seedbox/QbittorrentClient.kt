@@ -42,8 +42,8 @@ internal class QbittorrentClient(
             .post(FormBody.Builder().add("username", config.username).add("password", config.secret).build()).build()
         val (resp, body) = Seedboxes.call(http, req)
         when {
-            resp.code == 403 -> throw SeedboxException(Texts.get("search.seedbox.qb.banned"))
-            resp.code == 401 || body.trim() == "Fails." -> throw SeedboxException(Texts.get("search.seedbox.qb.login"))
+            resp.code == 403 -> throw SeedboxRefused(Texts.get("search.seedbox.qb.banned"))
+            resp.code == 401 || body.trim() == "Fails." -> throw SeedboxRefused(Texts.get("search.seedbox.qb.login"))
             !resp.isSuccessful -> throw SeedboxException(Texts.get("search.seedbox.qb.http", resp.code))
         }
         // The cookie name changes with the setup (SID, QBT_SID_<port>): the one the server set is kept.
@@ -78,7 +78,7 @@ internal class QbittorrentClient(
 
     /** What a refused call says, by HTTP code. */
     private fun failure(code: Int, text: String, path: String): Exception = when {
-        code == 401 || code == 403 -> SeedboxException(if (apiKey != null) Texts.get("search.seedbox.qb.apiKey") else Texts.get("search.seedbox.qb.refused"))
+        code == 401 || code == 403 -> SeedboxRefused(if (apiKey != null) Texts.get("search.seedbox.qb.apiKey") else Texts.get("search.seedbox.qb.refused"))
 
         code == 409 && path == "torrents/add" ->
             if (text.contains("exist", true) || text.contains("already", true) || text.isBlank()) {
