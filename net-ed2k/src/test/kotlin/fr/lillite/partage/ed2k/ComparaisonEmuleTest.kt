@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * VT-M5: eMule under Wine (eMuleAI, from that project's own Docker image), with its usual
- * settings, against the very sources of [BancVitesseEmuleTest]. Only with BANCS_COMPARAISON=1 and
+ * settings, against the sources of [BancVitesseEmuleTest], which greet it as a real eMule and, like one, never send a
+ * block twice over a connection ([Envoi.named]). Only with BANCS_COMPARAISON=1 and
  * EMULEAI_IMAGE (performances.yml, on Mondays). Nothing is refused here: the gaps are published.
  *
  * The container shares no folder with this machine: its settings are copied in, and what Wine writes
@@ -28,20 +29,22 @@ class ComparaisonEmuleTest {
         docker("network", "create", "--internal", "--subnet", "$NET.0/24", "--gateway", HOST, NAME)
         val missed = mutableListOf<String>()
         var secondChances = 2
+        var unfinished = 0
         try {
             // eMule has no such buffers
             for ((name, c) in CasEmule.ALL - "petits_tampons") {
                 // eMule does not work today: the robot has other things to do
-                if (missed.size >= 2) {
+                if (missed.size + unfinished >= 2) {
                     missed += "$name : pas essayé"
                     continue
                 }
                 runCatching {
                     // seen once: everything sent, the file never finished; two second chances in all, for the time it takes
                     val first = once(c)
-                    if (first.whole || secondChances-- <= 0) first else once(c).also { if (it.whole) MeasureLog.note("vt_em_${name}_essais" to 2.0) }
+                    if (first.whole || secondChances-- <= 0) first else runCatching { once(c) }.getOrDefault(first).also { if (it.whole) MeasureLog.note("vt_em_${name}_essais" to 2.0) }
                 }.onFailure { missed += "$name : ${it.message}" }.onSuccess { r ->
                     println("COMPARAISON eMule $name : $r")
+                    if (r.useful > 0 && !r.whole) unfinished++
                     if (r.useful == 0) missed += "$name : rien reçu" else MeasureLog.note((if (r.whole) "vt_em_${name}_moyenne_mio_s" else "vt_em_${name}_incomplet_mio_s") to r.mean)
                 }
             }
