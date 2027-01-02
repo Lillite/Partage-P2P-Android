@@ -31,7 +31,8 @@ internal class PlayerState {
     var error by mutableStateOf<String?>(null)
 
     fun read(p: Player) {
-        playing = p.isPlaying
+        // a finger moving through the file holds the playback, it does not pause it (LG-26)
+        playing = p.isPlaying || (p.playWhenReady && p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_SCRUBBING)
         position = p.currentPosition
         duration = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         speed = p.playbackParameters.speed

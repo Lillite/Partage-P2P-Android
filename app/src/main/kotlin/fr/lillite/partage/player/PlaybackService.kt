@@ -53,6 +53,7 @@ class PlaybackService : MediaSessionService() {
                 val old = built
                 p.trackSelectionParameters = PlayerFactory.tracks(p, n, language())
                 if (old != null && old.speedPercent != n.speedPercent) p.setPlaybackSpeed(n.speedPercent / 100f)
+                PlayerFactory.sound(p, n)
             }
         }
     }
@@ -64,6 +65,14 @@ class PlaybackService : MediaSessionService() {
                 kotlinx.coroutines.delay(SAVE_EVERY_MS)
                 val p = current
                 if (p != null && p.isPlaying) PlayerSaver.saveNow(this@PlaybackService)
+            }
+        }
+        // LG-31 to LG-34: the next file made ready while this one plays
+        scope.launch {
+            val ahead = NextAhead(application as PartageApp)
+            while (true) {
+                kotlinx.coroutines.delay(LOOK_AHEAD_MS)
+                current?.let { ahead.look(it, (application as PartageApp).prefs.settings.value.player.clamped()) }
             }
         }
     }
@@ -156,6 +165,7 @@ class PlaybackService : MediaSessionService() {
             private set
 
         private const val SAVE_EVERY_MS = 15_000L
+        private const val LOOK_AHEAD_MS = 3_000L
 
         /** The running service, for [fresh]. Main thread. */
         var instance: PlaybackService? = null

@@ -1,0 +1,5 @@
+## 2026-12-31
+# Lecteur vidéo plus confortable
+- L'image suit le doigt : pendant que tu glisses sur la vidéo ou sur la barre, tu vois tout de suite l'endroit visé. Un second doigt annule.
+- Le fichier suivant est préparé d'avance, pour démarrer sans attente, sans gêner la vidéo en cours.
+- « Voix plus fortes » fait ressortir les dialogues, et « Sauter les silences » raccourcit les longs silences. Les deux sont éteints au départ : menu Audio du lecteur, ou Réglages › Lecteur.

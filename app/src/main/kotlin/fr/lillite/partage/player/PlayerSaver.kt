@@ -23,6 +23,8 @@ object PlayerSaver {
 
     /** What [p] shows now, as an entry of the book; null when nothing plays. Main thread. */
     fun snapshot(p: Player): ResumeBook.Entry? {
+        // under a moving finger the sound track is off and the place is only passed by: the one before is kept (LG-26)
+        if (p is androidx.media3.exoplayer.ExoPlayer && p.isScrubbingModeEnabled) return null
         val id = p.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: return null
         val item = items[id]
         val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: -1L
