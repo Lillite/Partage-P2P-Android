@@ -132,7 +132,7 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
 
         else -> p.getOrThrow().let { (fields, name) ->
             // the answer of « save under » too is for this torrent only
-            key(original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
+            key(id ?: original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
         }
     }
 }
@@ -160,11 +160,14 @@ internal class EditedFields(
     val addressesLost: MutableState<Boolean>,
 )
 
-/** The fields of the torrent [original], filled from [first] and kept when the screen turns. */
+/**
+ * The fields of the torrent [original], filled from [first] and kept when the screen turns. One of the list is known by
+ * its [id]: its own file changes once trackers are applied.
+ */
 @Composable
-internal fun rememberEditedFields(original: ByteArray, first: TorrentEditor.Fields): EditedFields =
+internal fun rememberEditedFields(original: ByteArray, first: TorrentEditor.Fields, id: String? = null): EditedFields =
     // the key, not an input of rememberSaveable: an input is not looked at when a saved value comes back
-    key(original.contentHashCode()) {
+    key(id ?: original.contentHashCode()) {
         // the app ended by the system meanwhile: nothing is saved before the addresses are checked
         val lost = rememberSaveable { mutableStateOf(false) }
         EditedFields(
@@ -185,7 +188,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     val ctx = LocalContext.current
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    val edited = rememberEditedFields(original, first)
+    val edited = rememberEditedFields(original, first, id)
     var trackers by edited.trackers
     var seeds by edited.seeds
     var nodes by edited.nodes
@@ -205,7 +208,8 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     val changesIdentity = private != first.isPrivate || source.trim() != first.source
     val refused = CreateRules.invalidTrackers(trackers) + CreateRules.invalidWebSeeds(seeds) + CreateRules.invalidNodes(nodes)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
+        // the addresses typed were lost while the system window was open: asked for again once they are checked
+        if (uri == null || addressesLost) return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { ctx.contentResolver.openToReplace(uri)!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }

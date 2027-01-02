@@ -60,10 +60,11 @@ class EditedFieldsTest {
         private val registry = SaveableStateRegistry(saved) { true }
         private var file by mutableStateOf<ByteArray?>(null)
         private var edited: EditedFields? = null
+        private var id by mutableStateOf<String?>(null)
         private val composition = Composition(NoUi(), recomposer).apply {
             setContent {
                 CompositionLocalProvider(LocalSaveableStateRegistry provides registry, LocalViewModelStoreOwner provides memory) {
-                    edited = file?.let { f -> rememberParsed(f)?.let { rememberEditedFields(f, it.getOrThrow().first) } }
+                    edited = file?.let { f -> rememberParsed(f)?.let { rememberEditedFields(f, it.getOrThrow().first, id) } }
                 }
             }
         }
@@ -74,7 +75,8 @@ class EditedFieldsTest {
             delay(5)
         }
 
-        suspend fun open(f: ByteArray): EditedFields {
+        suspend fun open(f: ByteArray, of: String? = null): EditedFields {
+            id = of
             file = f
             frames()
             return withTimeout(10_000) {
@@ -108,6 +110,16 @@ class EditedFieldsTest {
         val page = Page(this, null).apply { open(first) }
         assertEquals(ofSecond, page.open(second).all())
         page.close()
+    }
+
+    /** Trackers applied change the file of a torrent of the list: what else is typed stays. */
+    @Test fun whatIsTypedStaysOnceTrackersAreApplied() = runBlocking {
+        val page = Page(this, null)
+        page.open(first, "a").comment.value = "tapé"
+        val turned = page.turned()
+        assertEquals("tapé", turned.open(second, "a").comment.value)
+        assertEquals("second", turned.open(second, "b").comment.value)
+        turned.close()
     }
 
     /** An address typed is in memory only: lost with the app, the page asks to check before anything is saved. */

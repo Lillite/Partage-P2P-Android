@@ -42,6 +42,11 @@ class TypedTextKeptTest {
         assertTrue("s.value.takeIf { it == \"edit\" }" in File(ui, "TorrentDetailScreen.kt").readText())
     }
 
+    /** « Save under » answered after the app was ended: nothing is written with the addresses of before. */
+    @Test fun nothingIsSavedBeforeLostAddressesAreChecked() {
+        assertTrue("if (uri == null || addressesLost) return@" in File(ui, "BtEditScreen.kt").readText())
+    }
+
     @Test fun whatIsTypedStaysWithItsField() {
         val kept = TypedTexts()
         kept.of("a", "").value = "https://192.0.2.1/cle/announce"
