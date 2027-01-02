@@ -33,3 +33,16 @@ Cahier « serveurs eMule moins sûrs et affichage en tableau », SV-1 à SV-29 (
 | SV-27 |Fiche du serveur : niveau, raison, source, signaux et nouveaux boutons | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt) | — | Réimplémentation | Fait (PR 94) |
 | SV-28 |Tests par comportement et captures clair et sombre | Règles du projet | — | — | — | — | net-ed2k (ServerSafetyTest, RiskyServerOfferTest), app (ServerTableModelTest, ServeursCapturesTest) | — | Réimplémentation | Fait (PR 94) |
 | SV-29 |Documentation : ORIGINES, REGLAGES, SECURITE, contrôle verifier-origines étendu à SV | Règles du projet | — | — | — | — | docs, .github/scripts/verifier-origines.py | — | Réimplémentation | Fait (PR 94) |
+| SV-30 |Choix de connexion par serveur : Automatique, Toujours, Jamais | Cahier SV | — | — | — | — | net-ed2k (ServerRests.kt, ServerMet.kt, ServerList.kt), app (ui/EmuleServersTab.kt, ui/EmuleServersTable.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-31 |« Toujours » sans plafond, en plus du nombre réglé | Cahier SV | — | — | — | — | net-ed2k (Ed2kServers.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-32 |« Jamais » : ni connexion, ni demande UDP, ni serveur principal | Cahier SV | — | — | — | — | net-ed2k (Ed2kServers.kt, ServerList.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-33 |Choix gardé dans server.met, jamais défait par l'appli | Cahier SV | — | — | — | — | net-ed2k (ServerMet.kt, ServerList.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-34 |Serveur moins sûr sur « Toujours » seulement derrière l'avertissement | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt), net-ed2k (ServerList.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-35 |Nombre de serveurs en plus du principal de 0 à 30, puis « Tous » | Cahier SV | — | — | — | — | app (ui/EmuleSettingsScreen.kt), net-ed2k (Ed2kServers.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-36 |Connexions une par une, 15 s entre deux après les trois premières | Cahier SV | — | — | — | — | net-ed2k (Ed2kServers.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-37 |Serveur qui refuse laissé au repos de plus en plus longtemps, puis plus essayé | Cahier SV | — | — | — | — | net-ed2k (ServerRests.kt, ServerTrials.kt, Ed2kServers.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-38 |Serveurs au repos affichés avec leur raison et le prochain essai | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt), net-ed2k (Ed2kState.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-39 |Partages publiés seulement au serveur qui vient d'accepter | Cahier SV | — | — | — | — | net-ed2k (Ed2kEngine.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-40 |Actions groupées : rester connecté à tous, tout remettre en automatique | Cahier SV | — | — | — | — | app (ui/EmuleServersTab.kt), net-ed2k (ServerList.kt) | — | Réimplémentation | Fait (PR 494) |
+| SV-41 |Banc sur les vrais serveurs, à 3, 10 puis tous | Cahier SV | — | — | — | — | net-ed2k (MesuresServeursTest), .github/workflows/mesures-sources.yml | — | Réimplémentation | Fait (PR 494) |
+| SV-42 |Textes français et anglais, aide, documentation, nouveauté | Cahier SV | — | — | — | — | docs, app | — | Réimplémentation | Fait (PR 494) |

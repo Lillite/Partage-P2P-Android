@@ -48,6 +48,8 @@ data class Ed2kState(
     val transfers: Int = 0,
     /** Secondary servers logged on to: they give sources and callbacks too. */
     val secondary: List<ServerLink> = emptyList(),
+    /** SV-38: servers the app leaves alone because they refused us, and why. */
+    val restingServers: List<ServerRest> = emptyList(),
     /** Servers in the list. */
     val knownServers: Int = 0,
     /** Messages of the servers (welcome text, warnings), newest last. */

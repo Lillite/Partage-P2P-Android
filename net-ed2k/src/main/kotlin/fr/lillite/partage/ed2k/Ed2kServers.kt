@@ -1,7 +1,6 @@
 package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.Journal
-import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.i18n.Texts
 import org.dkf.jed2k.PeerInfo
 import org.dkf.jed2k.Session
@@ -12,6 +11,8 @@ import org.dkf.jed2k.alert.ServerInfoAlert
 import org.dkf.jed2k.alert.ServerListAlert
 import org.dkf.jed2k.alert.ServerMessageAlert
 import org.dkf.jed2k.alert.ServerStatusAlert
+import org.dkf.jed2k.exception.BaseErrorCode
+import org.dkf.jed2k.exception.ErrorCode
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
@@ -28,7 +29,7 @@ data class ServerPolicy(
     val autoConnect: Boolean = true,
     /** Only static (favourite) servers for the TCP logins. */
     val favoritesOnly: Boolean = false,
-    /** Secondary logins kept beside the primary one (0 to 10). */
+    /** Secondary logins kept beside the primary one (0 and up, [ALL_SERVERS] for all of them). */
     val secondary: Int = 3,
     /** Search sent by UDP to every server of the list. */
     val globalSearch: Boolean = true,
@@ -36,7 +37,15 @@ data class ServerPolicy(
     val udpSources: Boolean = true,
     /** Servers tried first on the current network (favourites for Wi-Fi or for mobile data). */
     val preferred: Set<String> = emptySet(),
-)
+) {
+    companion object {
+        /** SV-35: [secondary] for « all ». A plain big number: an older version brings it back to its own limit. */
+        const val ALL_SERVERS = 1000
+
+        /** [n] for the screens: the number, or [all] in words. */
+        fun label(n: Int, all: String): String = if (n >= ALL_SERVERS) all else n.toString()
+    }
+}
 
 /** One TCP server link: the primary one or a secondary one. */
 data class ServerSlot(
@@ -64,35 +73,15 @@ internal class Ed2kServers(
     private val lastHighFile: java.io.File? = null,
     /** TM-7: what was asked of each server for sources lately is kept there. */
     asksFile: java.io.File? = null,
+    /** SV-37: the servers that refused us are kept there. */
+    restsFile: java.io.File? = null,
 ) {
-    /** Last server that gave a high ID, and when (ms): tried first at the next start (CX-14). */
-    @Volatile private var lastHighRead = false
-    @Volatile private var lastHighValue: Pair<String, Long>? = null
-    /** Read on first use (the engine thread), not when the engine is built. */
-    private var lastHigh: Pair<String, Long>?
-        get() {
-            if (!lastHighRead) {
-                lastHighValue = runCatching {
-                    lastHighFile?.takeIf { it.isFile }?.readText()?.trim()?.split('\t')?.takeIf { it.size == 2 }
-                        ?.let { (id, at) -> at.toLongOrNull()?.let { id to it } }
-                }.getOrNull()
-                lastHighRead = true
-            }
-            return lastHighValue
-        }
-        set(v) { lastHighValue = v; lastHighRead = true }
+    private val high = LastHighServer(lastHighFile, now)
 
     /** The memory is used for the first connection of a start only; reconnections keep the usual order. */
     @Volatile private var firstConnectionDone = false
 
-    internal val lastHighId: String? get() = lastHigh?.first
-
-    private fun rememberHigh(id: String) {
-        val t = now()
-        if (lastHigh?.first == id && t - (lastHigh?.second ?: 0) < 3_600_000L) return
-        lastHigh = id to t
-        lastHighFile?.let { f -> runCatching { f.writeTextAtomically("$id\t$t") }.onFailure { Journal.w(TAG, "Dernier serveur non mémorisé : ${it.message}") } }
-    }
+    internal val lastHighId: String? get() = high.last?.first
 
     /**
      * The last server that gave a high ID, when it may go before the usual order: still in the
@@ -101,7 +90,7 @@ internal class Ed2kServers(
      * priorities always win.
      */
     private fun lastHighCandidate(c: List<ServerEntry>, usual: ServerEntry?, busy: Set<String>): ServerEntry? {
-        val (id, at) = lastHigh?.takeUnless { firstConnectionDone } ?: return null
+        val (id, at) = high.last?.takeUnless { firstConnectionDone } ?: return null
         val age = now() - at
         // too old, or dated in the future (clock moved back): not trusted
         val fresh = age <= LAST_HIGH_MAX_AGE && age >= -24 * 3_600_000L
@@ -144,7 +133,6 @@ internal class Ed2kServers(
 
     /** A first round asked servers since the last save: if Android kills the app now, they must not be asked again. */
     private var roundUnsaved = false
-    @Volatile private var lastAnswer = 0L
     private var lastPrune = 0L
     private var lastSave = 0L
     private val messages = CopyOnWriteArrayList<String>()
@@ -155,7 +143,7 @@ internal class Ed2kServers(
      */
     private val closing = ClosingLinks()
     /** Called after each server login (primary or secondary): our files are offered to it. */
-    @Volatile var onLogin: () -> Unit = {}
+    @Volatile var onLogin: (String) -> Unit = {}
     /** Off after the user disconnects by hand, until they pick a server again. */
     @Volatile private var userStopped = false
 
@@ -236,7 +224,7 @@ internal class Ed2kServers(
     }
 
     /** Logged in there, or a server our rules let us use. */
-    private fun usable(id: String) = id in slots.keys || list.candidates().any { it.id == id }
+    private fun usable(id: String) = id in slots.keys || candidates().any { it.id == id }
 
     private fun resolved(e: ServerEntry) = runCatching { java.net.InetAddress.getByName(e.host) }.getOrNull()
 
@@ -266,6 +254,7 @@ internal class Ed2kServers(
         session = null
         asks.save(now())
         slots.clear()
+        rests.save()
         list.save()
     }
 
@@ -274,6 +263,10 @@ internal class Ed2kServers(
     /** The user picked a server: it becomes the primary one. */
     @Synchronized
     fun connect(e: ServerEntry) {
+        // SV-32, SV-37: « Connect » is the user's word, above « Never » and above a rest
+        val at = endpoint(e.id)
+        list.servers.value.filter { it.link == ServerLinkChoice.NEVER && (it.id == e.id || endpoint(it.id) == at) }.forEach { list.setLink(it.id, ServerLinkChoice.AUTO) }
+        trials.forgive(e.id)
         preferred = e
         resumeEntry = null
         lastCut = null
@@ -322,7 +315,7 @@ internal class Ed2kServers(
     /** Servers allowed for TCP logins, best first; the network's favourites lead. */
     private fun tcpCandidates(): List<ServerEntry> {
         val p = policy()
-        val all = list.candidates().let { l -> if (p.favoritesOnly) l.filter { it.static } else l }
+        val all = unwanted().let { never -> candidates().filter { (!p.favoritesOnly || it.static) && (never.isEmpty() || endpoint(it.id) !in never) } }
         if (p.preferred.isEmpty()) return all
         val (fav, rest) = all.partition { it.id in p.preferred }
         return fav + rest
@@ -334,7 +327,7 @@ internal class Ed2kServers(
         val busy = slots.keys
         resumeEntry?.let { r ->
             resumeEntry = null
-            if (r.id !in busy) { openPrimary(r); return }
+            if (r.id !in busy && welcome(r.id)) { openPrimary(r); return }
         }
         val next = nextServer(busy) ?: return
         firstConnectionDone = true
@@ -343,48 +336,46 @@ internal class Ed2kServers(
 
     /** The server [connectNext] dials: the preferred one, else the first candidate free of recent failures. */
     private fun nextServer(busy: Set<String>): ServerEntry? {
-        val c = tcpCandidates()
+        val all = tcpCandidates()
+        // SV-37: a server that refused us waits; one that was only silent is better than none at all
+        val c = all.filterNot { trials.atRest(it.id) }.ifEmpty { all.filter { rests[it.id]?.silent == true } }
         // SV-13: a less safe server the user picked served for that link only (drop, restart).
         if (preferred?.let { list.isRiskyForAuto(it.id) } == true) preferred = null
         val usual = c.firstOrNull { usable(it, busy) }
-        return preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 }
+        return preferred?.takeIf { it.id !in busy && (list.get(it.id)?.fails ?: 0) < 2 && welcome(it.id) }
             ?: lastHighCandidate(c, usual, busy) // CX-14
             ?: usual
             ?: c.firstOrNull { it.id !in busy && !recentlyFailed(it.id) }
     }
 
-    /** "Smart reconnect": a server that just dropped us is not tried again for 2 minutes. */
-    private val failedAt = ConcurrentHashMap<String, Long>()
-    private fun recentlyFailed(id: String) = (failedAt[id] ?: 0) > now() - RETRY_DELAY
+    private fun recentlyFailed(id: String) = trials.recentlyFailed(id)
+
+    /** SV-32, SV-37: this server may be dialled first: not « Never », not at rest, not cut a moment ago. */
+    private fun welcome(id: String): Boolean = trials.welcome(id) && endpoint(id) !in unwanted()
+
+    private val usableServers = CandidateCache(list, now)
+    private fun candidates(): List<ServerEntry> = usableServers.get()
 
     fun onAlert(a: Alert): Boolean = synchronized(this) {
         when (a) {
             is ServerIdAlert -> onServerId(a)
             is ServerStatusAlert -> slots[a.identifier]?.let {
+                trials.heardFrom(a.identifier)
                 slots[a.identifier] = it.copy(users = a.usersCount.toLong() and 0xFFFFFFFFL, files = a.filesCount.toLong() and 0xFFFFFFFFL)
                 list.onConnected(it.entry.id, it.users, it.files)
             }
-            is ServerInfoAlert -> Unit
+            is ServerInfoAlert -> trials.heardFrom(a.identifier)
             is ServerMessageAlert -> slots[a.identifier]?.let { slot ->
+                trials.heardFrom(a.identifier)
                 val text = a.msg.trim().take(500)
                 if (text.isNotEmpty()) {
+                    trials.message(slot, text)
                     messages += "${slot.entry.name} : $text"
                     while (messages.size > 50) messages.removeAt(0)
                 }
             }
-            is ServerListAlert -> if (list.rules.addFromServers) {
-                val found = a.servers.mapNotNull { ep ->
-                    runCatching { ep.toInetSocketAddress() }.getOrNull()?.let { ServerEntry(it.address.hostAddress, it.address.hostAddress, it.port) }
-                }
-                // and the optional IPv6 block of eMule Qt's extension (IPv6-only entries, dialled last)
-                val found6 = a.serversV6.mapNotNull { v ->
-                    val ip = runCatching { java.net.InetAddress.getByAddress(v.address) as? java.net.Inet6Address }.getOrNull()
-                    ip?.takeIf { v.port in 1..65535 && Ipv6Rules.isGlobalUnicast(it) }?.hostAddress?.substringBefore('%')
-                        ?.let { h -> ServerEntry(h, h, v.port) }
-                }
-                list.merge(found + found6, ServerOrigin.SERVER)
-                // New servers get a status request soon, which fills their name and figures.
-            }
+            // New servers get a status request soon, which fills their name and figures.
+            is ServerListAlert -> if (list.rules.addFromServers) list.merge(announced(a), ServerOrigin.SERVER)
             is ServerConectionClosed -> onServerClosed(a)
             else -> return false
         }
@@ -397,11 +388,12 @@ internal class Ed2kServers(
         // this link is the new one: a mark left for an older link of the same server is stale
         closing.forget(a.identifier); networkDropped.remove(a.identifier)
         slots[a.identifier] = slot.copy(clientId = a.userId, loggedIn = true)
+        trials.heardFrom(a.identifier)
         list.onConnected(slot.entry.id)
-        runCatching { onLogin() }
+        runCatching { onLogin(slot.entry.id) }
         // the ports may have opened while this login was on its way (CX-8)
         if (slot.primary && !Ed2kState.isHighId(a.userId)) relogIfLowId()
-        if (slot.primary && Ed2kState.isHighId(a.userId)) rememberHigh(slot.entry.id)
+        if (slot.primary && Ed2kState.isHighId(a.userId)) high.remember(slot.entry.id)
         val kind = if (slot.primary) "principal" else "secondaire"
         Journal.i(TAG, "Serveur $kind ${slot.entry.name} · ID ${a.userId.toLong() and 0xFFFFFFFFL} (" +
             (if (Ed2kState.isHighId(a.userId)) "ID haute" else "ID basse") + ")")
@@ -417,7 +409,8 @@ internal class Ed2kServers(
             if (slot.primary) resumeOnline(slot.entry)
             return
         }
-        failedAt[slot.entry.id] = now()
+        trials.failed(slot.entry.id)
+        noteClose(slot, a.code)
         if (slot.primary && slot.loggedIn) lastCut = slot.entry to now()
         if (!slot.loggedIn) list.onFailure(slot.entry.id)
         Journal.w(TAG, "Serveur ${slot.entry.name} fermé : ${a.code}" + if (slot.loggedIn) "" else " (échec de connexion)")
@@ -434,7 +427,7 @@ internal class Ed2kServers(
     private fun resumeOnline(e: ServerEntry) {
         if (resumeEntry != null) return // the one really in use when the network went, not one dialled since
         val t = now()
-        if (t - (networkResumedAt[e.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) { failedAt[e.id] = t; return }
+        if (t - (networkResumedAt[e.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) { trials.failed(e.id); return }
         networkResumedAt[e.id] = t
         resumeEntry = e
     }
@@ -448,7 +441,7 @@ internal class Ed2kServers(
         val (e, at) = lastCut ?: return
         lastCut = null
         if (t - at > CUT_BEFORE_LOSS || userStopped) return
-        failedAt.remove(e.id)
+        trials.notItsFault(e.id)
         resumeEntry = null
         resumeOnline(e)
     }
@@ -461,7 +454,7 @@ internal class Ed2kServers(
         // usual 2-minute rest and the next server, as after any drop.
         if (t - (networkResumedAt[slot.entry.id] ?: Long.MIN_VALUE / 2) < NETWORK_RESUME_GAP) {
             Journal.i(TAG, "Serveur ${slot.entry.name} : réseau instable, pas de nouvelle connexion avant 2 min")
-            failedAt[slot.entry.id] = t
+            trials.failed(slot.entry.id)
             if (slot.primary) connectNext()
             return
         }
@@ -482,7 +475,7 @@ internal class Ed2kServers(
         relogsForHighId = 0
         portsOpenedAt = 0L
         // the old network's failures of these servers say nothing about them
-        ids.forEach { failedAt.remove(it) }
+        ids.forEach { trials.notItsFault(it) }
     }
 
     /** When each server was last logged in to again after a network change (anti-ban, review of lot 1). */
@@ -539,7 +532,10 @@ internal class Ed2kServers(
         connectNext()
     }
 
-    fun networkChanged() { synchronized(highIdRetry) { highIdRetry.reset() } }
+    fun networkChanged() {
+        synchronized(highIdRetry) { highIdRetry.reset() }
+        trials.networkChanged()
+    }
 
     /** The user asked to open the ports again (« Réessayer »): their next opening counts again. */
     @Synchronized
@@ -579,7 +575,7 @@ internal class Ed2kServers(
      * usual choice of server runs.
      */
     @Synchronized
-    fun reconnectPrimary(): Long {
+    fun reconnectPrimary(byUser: Boolean = true): Long {
         val s = session ?: return 0
         val p = primary
         if (p == null) { userStopped = false; connectNext(); return 0 }
@@ -588,6 +584,7 @@ internal class Ed2kServers(
         if (t - last < RETRY_DELAY) return RETRY_DELAY - (t - last)
         lastRelog = t
         Journal.i(TAG, "Reconnexion demandée à ${p.entry.name}")
+        if (byUser) trials.forgive(p.entry.id)
         closing += p.entry.id
         slots.remove(p.entry.id)
         s.disconnectFrom()
@@ -600,11 +597,17 @@ internal class Ed2kServers(
     @Synchronized
     fun connectIfIdle() { if (primary == null) connectNext() }
 
+    private var lastPromotion = Long.MIN_VALUE / 2
+
     /** The primary link closed: a logged-in secondary takes its place at once, as eMule would reconnect. */
     private fun promoteOrReconnect() {
         if (!autoConnect || !online()) return
-        val sec = slots.values.filter { !it.primary && it.loggedIn }.maxByOrNull { it.users }
+        val t = now()
+        // one at a time: if that login is refused, the other links are not burnt one after the other
+        val sec = if (t - lastPromotion < PROMOTION_GAP) null
+        else slots.values.filter { !it.primary && it.loggedIn && welcome(it.entry.id) }.maxByOrNull { it.users }
         if (sec != null) {
+            lastPromotion = t
             // The primary gives the session its ID: reconnect that server as primary.
             // Its secondary link closes first (the session runs commands in order): that
             // close must not be taken for the new primary link of the same server.
@@ -633,7 +636,9 @@ internal class Ed2kServers(
             slots.values.filter { !it.primary }.forEach { s.disconnectSecondary(it.entry.id) }
             slots.clear()
         }
-        primary?.let { dropHungPrimary(s, it, t) } ?: connectNext()
+        leaveUnwanted(s)
+        primary?.let { dropHungPrimary(s, it, t) } ?: newPrimary()
+        trials.judge(slots, online())
         manageSecondaries(s, t)
         if (!online()) {
             offlineTick(t)
@@ -646,34 +651,133 @@ internal class Ed2kServers(
         if (t - lastPrune > PRUNE_EVERY) {
             lastPrune = t
             // Only when the network itself works: otherwise every server would look dead.
-            if (t - lastAnswer < 10 * 60_000L || primary?.loggedIn == true) list.pruneDead()
+            if (t - trials.lastAnswer < 10 * 60_000L || primary?.loggedIn == true) list.pruneDead()
         }
-        if (t - lastSave > 60_000) { lastSave = t; list.save() }
+        if (t - lastSave > 60_000) { lastSave = t; list.save(); rests.save() }
     }
 
+    /** No main server: a secondary one takes the place, unless a given server or the ports are waited for. */
+    private fun newPrimary() = if (resumeEntry == null && !waitPorts()) promoteOrReconnect() else connectNext()
+
     private fun manageSecondaries(s: Session, t: Long) {
-        val primaryUp = primary?.loggedIn == true
-        val wanted = if (primaryUp && autoConnect) policy().secondary.coerceIn(0, MAX_SECONDARY) else 0
+        val up = primary?.loggedIn == true && autoConnect
+        val wanted = if (up) policy().secondary.coerceAtLeast(0) else 0
         dropHungSecondaries(s, t)
         val live = slots.values.filter { !it.primary }
-        // the primary (re)connecting: the secondaries stay, none is added (coupures du 26 déc.)
-        val reconnecting = !primaryUp && autoConnect && primary != null
-        if (live.size > wanted && !reconnecting) {
-            live.sortedBy { it.users }.take(live.size - wanted).forEach {
-                slots.remove(it.entry.id)
-                closing += it.entry.id
-                s.disconnectSecondary(it.entry.id)
+        // SV-31: those the user always wants come on top of the number of the settings
+        val chosen = alwaysWanted()
+        val (always, auto) = live.partition { l -> autoConnect && chosen.any { it.id == l.entry.id } }
+        if (!up && reconnecting(live)) return
+        auto.sortedBy { it.users }.take((auto.size - wanted).coerceAtLeast(0)).forEach { leave(s, it) }
+        val missing = auto.size < wanted || always.size < chosen.size
+        if (!up || !missing || !paceAllows(live, t)) return
+        val next = nextSecondary(chosen, auto.size < wanted, extra = live.size >= FREE_SECONDARY) ?: return
+        slots[next.id] = ServerSlot(next, primary = false, since = t)
+        lastSecondary = t
+        Journal.i(TAG, "Connexion secondaire à ${next.name} (${next.id})")
+        Journal.reconnect("serveur eD2k", next.id)
+        s.connectSecondary(next.id, next.host, next.port)
+    }
+
+    /** SV-31: the servers the user always wants, those that became less safe since left out (SV-34). */
+    private fun alwaysWanted(): List<ServerEntry> = candidates().filter { it.link == ServerLinkChoice.ALWAYS }
+
+    private fun leave(s: Session, slot: ServerSlot) {
+        slots.remove(slot.entry.id)
+        trials.left(slot.entry.id)
+        closing += slot.entry.id
+        s.disconnectSecondary(slot.entry.id)
+    }
+
+    /**
+     * The primary (re)connecting: the secondaries stay, none is added (coupures du 26 déc.). So do they
+     * while one of them waits to become the main one ([PROMOTION_GAP]).
+     */
+    private fun reconnecting(live: List<ServerSlot>): Boolean =
+        autoConnect && (primary != null || live.any { it.loggedIn && welcome(it.entry.id) })
+
+    /** SV-36: the first ones as before (one a second); past them one login at a time, well apart. */
+    private fun paceAllows(live: List<ServerSlot>, t: Long): Boolean = online() && hasRoom(live, t)
+
+    private fun hasRoom(live: List<ServerSlot>, t: Long): Boolean =
+        live.size < FREE_SECONDARY || (live.all { it.loggedIn } && t - lastSecondary >= SECONDARY_GAP)
+
+    /**
+     * The next secondary server: one the user always wants first, else, when [auto], one of the usual
+     * order. Past the first ones ([extra], SV-36), only servers that answered lately, and never one
+     * left a few minutes ago.
+     */
+    private fun nextSecondary(always: List<ServerEntry>, auto: Boolean, extra: Boolean): ServerEntry? {
+        val mine = slots.keys.mapNotNullTo(HashSet()) { endpoint(it) }
+        fun rested(id: String) = !recentlyFailed(id) && !trials.atRest(id) && !(extra && trials.justLeft(id))
+        fun free(e: ServerEntry) = e.id !in slots.keys && rested(e.id) && endpoint(e.id) !in mine
+        val never = unwanted()
+        always.firstOrNull { free(it) && endpoint(it.id) !in never }?.let { return it }
+        if (!auto) return null
+        val c = tcpCandidates().filter(::free)
+        return c.firstOrNull { it.fails == 0 && it.lastSeen > 0 } ?: if (extra) null else c.firstOrNull { it.fails < BACKOFF_FAILS }
+    }
+
+    /** "ip:port" of a server of the list, whether it is listed by its address or by its name (once resolved). */
+    private fun endpoint(id: String): String = addressId(id) ?: id
+
+    /** SV-32: a server set to « Never » is not reached under its other name either (listed by name and by address). */
+    private fun unwanted(): Set<String> = list.servers.value.filter { it.link == ServerLinkChoice.NEVER }.mapTo(HashSet()) { endpoint(it.id) }
+
+    /** SV-32: the user set a server in use to « Never »: left at once. */
+    private fun leaveUnwanted(s: Session) {
+        val never = unwanted().ifEmpty { return }
+        for (slot in slots.values) {
+            if (endpoint(slot.entry.id) !in never) continue
+            Journal.i(TAG, "Serveur ${slot.entry.name} quitté : « Jamais » choisi par l'utilisateur")
+            if (preferred?.id == slot.entry.id) preferred = null
+            if (slot.primary) {
+                slots.remove(slot.entry.id)
+                closing += slot.entry.id
+                s.disconnectFrom()
+                promoteOrReconnect()
+            } else {
+                leave(s, slot)
             }
-        } else if (live.size < wanted && online()) {
-            // One new login at a time, among servers that answered lately.
-            val c = tcpCandidates().filter { it.id !in slots.keys && !recentlyFailed(it.id) }
-            val next = c.firstOrNull { it.fails == 0 && it.lastSeen > 0 } ?: c.firstOrNull { it.fails < BACKOFF_FAILS } ?: return
-            slots[next.id] = ServerSlot(next, primary = false, since = t)
-            Journal.i(TAG, "Connexion secondaire à ${next.name} (${next.id})")
-            Journal.reconnect("serveur eD2k", next.id)
-            s.connectSecondary(next.id, next.host, next.port)
         }
     }
+
+    // ---- SV-37: servers that refuse us are left alone ----
+
+    private val rests = ServerRests(restsFile)
+
+    /** SV-38: the servers left alone now, and why. */
+    val resting: List<ServerRest> get() = rests.all().let { all ->
+        if (all.isEmpty()) return all
+        val t = now()
+        val known = list.servers.value.mapTo(HashSet()) { it.id }
+        all.filter { it.resting(t) && it.id in known }.sortedBy { it.id }
+    }
+
+    private val trials = ServerTrials(rests, now, ::endpoint)
+    private var lastSecondary = 0L
+
+    /** SV-37: the user wants [id] tried again. */
+    @Synchronized
+    fun retry(id: String) {
+        trials.forgive(id)
+        list.forgive(id)
+        rests.save()
+    }
+
+    /** The server closed the link, or it could not be opened. */
+    private fun noteClose(slot: ServerSlot, code: BaseErrorCode) {
+        if (trials.closed(slot, code)) askProof(slot.entry.id, now())
+    }
+
+    /** One server known to answer is asked for its status: its answer proves that the network works. */
+    private fun askProof(refused: String, t: Long) {
+        if (!policy().udpSources || t - lastProofAsked < JUDGE_AFTER) return
+        lastProofAsked = t
+        candidates().firstOrNull { it.id != refused && it.fails == 0 && it.lastSeen > 0 }?.let { askStatus(it.id) }
+    }
+
+    private var lastProofAsked = Long.MIN_VALUE / 2
 
     /** Primary login that hangs: next server. */
     private fun dropHungPrimary(s: Session, p: ServerSlot, t: Long) {
@@ -681,8 +785,9 @@ internal class Ed2kServers(
         Journal.w(TAG, "Pas de réponse de ${p.entry.name} en ${LOGIN_TIMEOUT / 1000} s, serveur suivant")
         slots.remove(p.entry.id)
         if (online()) {
-            failedAt[p.entry.id] = t
+            trials.failed(p.entry.id)
             list.onFailure(p.entry.id)
+            noteClose(p, ErrorCode.CONNECTION_TIMEOUT)
         } else {
             resumeOnline(p.entry)
         }
@@ -698,7 +803,11 @@ internal class Ed2kServers(
     private fun dropHungSecondaries(s: Session, t: Long) {
         slots.values.filter { !it.primary && !it.loggedIn && t - it.since > LOGIN_TIMEOUT }.forEach {
             slots.remove(it.entry.id)
-            if (online()) list.onFailure(it.entry.id)
+            if (online()) {
+                trials.failed(it.entry.id)
+                list.onFailure(it.entry.id)
+                noteClose(it, ErrorCode.CONNECTION_TIMEOUT)
+            }
             closing.forget(it.entry.id)
             closing += it.entry.id
             s.disconnectSecondary(it.entry.id)
@@ -712,13 +821,14 @@ internal class Ed2kServers(
         val overdue = lastPing.filterValues { it in 1 until t - 60_000 }.keys
         for (id in overdue) {
             lastPing[id] = -t // marks "failed at t", so it is not counted twice
-            if (t - lastAnswer < 5 * 60_000L && id !in slots.keys) list.onFailure(id)
+            if (t - trials.lastAnswer < 5 * 60_000L && id !in slots.keys) list.onFailure(id)
         }
         if (pingQueue.isEmpty()) {
             // Servers in quarantine are asked every few minutes so that a real one is used soon;
             // excluded ones (usurpers, dead addresses kept by the user) are not asked at all.
             pingQueue = ArrayDeque(
                 list.servers.value.filter {
+                    if (it.link == ServerLinkChoice.NEVER) return@filter false // SV-32
                     val last = lastPing[it.id] ?: 0
                     val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
                     val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
@@ -729,9 +839,14 @@ internal class Ed2kServers(
             )
         }
         // SV-16: the servers the user asked about go first (asked from the interface thread).
-        while (true) { val id = pingAsked.poll() ?: break; list.get(id)?.let { pingQueue.addFirst(it) } }
-        repeat(PINGS_PER_TICK) {
-            val e = pingQueue.removeFirstOrNull() ?: return
+        val asked = ArrayList<ServerEntry>()
+        while (true) { val id = pingAsked.poll() ?: break; list.get(id)?.let { asked += it } }
+        val byHand = asked.mapTo(HashSet()) { it.id }
+        val never = list.servers.value.filter { it.link == ServerLinkChoice.NEVER }.mapTo(HashSet()) { it.id }
+        repeat(maxOf(PINGS_PER_TICK, asked.size)) {
+            // SV-32: « Never » may have been chosen since the queue was made
+            val e = asked.removeFirstOrNull() ?: pingQueue.removeFirstOrNull() ?: return
+            if (e.id in never && e.id !in byHand) return@repeat
             lastPing[e.id] = t
             u.ping(e)
             if (e.id !in described && (e.description.isEmpty() || e.name == e.host)) { described += e.id; u.describe(e) }
@@ -759,7 +874,7 @@ internal class Ed2kServers(
             udpSourcesQueue = ArrayDeque(askable().map { it.id })
         }
         val id = udpSourcesQueue.removeFirstOrNull() ?: return
-        val e = list.get(id) ?: return
+        val e = list.get(id)?.takeIf { it.link != ServerLinkChoice.NEVER } ?: return
         lastUdpSources = t
         val due = files.filter { asks.due(e.id, it.hash, t) }
         asks.mark(e.id, due.map { it.hash }, t)
@@ -770,7 +885,7 @@ internal class Ed2kServers(
     private fun askable(): List<ServerEntry> {
         val mine = slots.keys.mapNotNullTo(HashSet()) { udp?.addressOf(it) }
         // one server may be listed by its name and by its address: asked once
-        return list.candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }
+        return candidates().filter { it.id !in slots.keys && it.fails == 0 && it.lastSeen > 0 }
             .distinctBy { udp?.addressOf(it.id) ?: it.id }.filter { udp?.addressOf(it.id)?.let(mine::contains) != true }
     }
 
@@ -817,7 +932,7 @@ internal class Ed2kServers(
 
     private val listener = object : ServerUdpListener {
         override fun onStatus(serverId: String, status: ServerUdpStatus) {
-            lastAnswer = now()
+            trials.answered()
             // DG-65: answered. Left as awaited, it was counted as a failure a minute later, and a server
             // that answers was then never asked for sources by UDP
             lastPing.computeIfPresent(serverId) { _, at -> -kotlin.math.abs(at) }
@@ -855,7 +970,27 @@ internal class Ed2kServers(
 
     companion object {
         private const val TAG = "eMule serveur"
-        const val MAX_SECONDARY = 10
+
+        /** SV-36: this many secondary servers are logged in to at once; the next ones one at a time. */
+        const val FREE_SECONDARY = 3
+
+        /** SV-36: between two logins past the first ones. */
+        const val SECONDARY_GAP = 15_000L
+
+        /** SV-36: past the first ones, a server just left is not called back before this. */
+        const val LEFT_GAP = 5 * 60_000L
+
+        /** SV-37: a link closed by the server before this is a refusal; kept longer, we are welcome. */
+        const val SHORT_LINK = 10 * 60_000L
+
+        /** SV-37: a close is judged after this at the latest: servers logged in answer every minute, if the network works. */
+        const val JUDGE_AFTER = 90_000L
+        /** SV-37: links closed within this time of each other were closed by the network. */
+        const val CUTS_TOGETHER = 5_000L
+
+        /** Between two secondary servers made the main one. */
+        const val PROMOTION_GAP = 60_000L
+
         const val LOGIN_TIMEOUT = 20_000L
         /** A link that closed this long before the network was said lost was cut by that loss. */
         const val CUT_BEFORE_LOSS = 10_000L
