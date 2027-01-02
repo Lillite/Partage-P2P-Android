@@ -34,6 +34,7 @@ data class StatsSnapshot(
  * history behind the graphs. Fed once a second by the engine; totals and the long series are
  * kept in stats.txt.
  */
+@Suppress("TooManyFunctions") // one set of counters, each read or fed by a screen or the engine
 class Ed2kStats(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
     private var start = now()
     private var session = StatTotals(sessions = 1)

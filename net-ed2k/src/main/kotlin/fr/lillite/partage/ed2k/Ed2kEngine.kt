@@ -2108,29 +2108,36 @@ class Ed2kEngine(
     /** True when [src] is whole on the storage. The parts that are not are received again. */
     private fun proveWhole(id: String, src: File, partial: File, size: Long): Boolean {
         if (src.length() < size) {
-            val h = handle(id) ?: return false
-            h.with { t -> forgetMissing(t, src, size) }
-            h.resume()
+            receiveAgain(id) { t -> forgetMissing(t, src, size) }
             return false
         }
-        val read = runCatching {
-            java.nio.channels.FileChannel.open(src.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE).use { ch ->
-                writeAgain(ch, size)
-                syncFile(ch)
-                Ed2kHasher.hash(ch, size)
-            }
-        }.onFailure { Journal.w(TAG, "Vérification de ${Journal.hidden(src.name)} remise à plus tard", it) }.getOrNull() ?: return false
+        val read = writtenAndRead(src, size) ?: return false
         val whole = read.md4Hex.equals(id, true)
         if (!whole) {
             // moved by a previous try: it goes on where it was received
-            if (src != partial && !src.renameTo(partial)) return false
-            val h = handle(id) ?: return false
-            h.with { t -> forgetWrong(t, read) }
-            h.resume()
+            val back = src == partial || src.renameTo(partial)
+            if (!back || !receiveAgain(id) { t -> forgetWrong(t, read) }) return false
         }
         doubtful -= id
         doubtFile(id).delete()
         return whole
+    }
+
+    /** What the storage really holds of [src], written again and flushed; null when it cannot be known now. */
+    private fun writtenAndRead(src: File, size: Long) = runCatching {
+        java.nio.channels.FileChannel.open(src.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE).use { ch ->
+            writeAgain(ch, size)
+            syncFile(ch)
+            Ed2kHasher.hash(ch, size)
+        }
+    }.onFailure { Journal.w(TAG, "Vérification de ${Journal.hidden(src.name)} remise à plus tard", it) }.getOrNull()
+
+    /** Goes on with a download once [forget] took out its bad parts; false when it is no longer there. */
+    private fun receiveAgain(id: String, forget: (org.dkf.jed2k.Transfer) -> Unit): Boolean {
+        val h = handle(id) ?: return false
+        h.with { t -> forget(t) }
+        h.resume()
+        return true
     }
 
     /** The same bytes again: only what is written again is flushed again. */

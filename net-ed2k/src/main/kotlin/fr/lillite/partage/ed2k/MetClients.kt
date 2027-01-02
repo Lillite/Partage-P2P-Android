@@ -37,6 +37,7 @@ data class MetClient(
  * oldest disconnected ones go, so that a long session cannot fill the phone's memory. Notes are
  * kept in notes-clients.tsv ("key\tnote"), and a note keeps its client in the list across restarts.
  */
+@Suppress("TooManyFunctions") // one list, its notes and the callbacks that feed it
 class MetClients(dataDir: File, private val now: () -> Long = System::currentTimeMillis) : ClientExtension {
     private val notesFile = File(dataDir, "notes-clients.tsv")
     private val map = LinkedHashMap<String, MetClient>()
