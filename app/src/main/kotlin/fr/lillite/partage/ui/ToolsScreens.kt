@@ -260,10 +260,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (addressesLost) {
-            Text(appText(R.string.sv_adresses_a_verifier), color = MaterialTheme.colorScheme.error)
-            TextButton({ addressesLost = false }) { Text(appText(R.string.sv_adresses_verifiees)) }
-        }
+        if (addressesLost) AddressesToCheck { addressesLost = false }
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text(appText(R.string.outils_ecran_trackers_ligne_ligne)) })
         Invalid(appText(R.string.outils_ecran_trackers_non_reconnus), CreateRules.invalidTrackers(trackers))
         OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_web_seeds_ligne)) })

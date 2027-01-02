@@ -47,10 +47,19 @@ class TypedTextKeptTest {
     /** The app ended meanwhile: the address of before comes back, the page is told so. */
     @Test fun aLostAddressIsTold() {
         val kept = TypedTexts()
-        assertTrue(kept.lost("a", restored = true))
-        assertTrue(!kept.lost("a", restored = false))
-        kept.of("a", "")
-        assertTrue(!kept.lost("a", restored = true))
+        kept.of("a", "avant")
+        assertEquals("rien de tapé", "a", kept.saved("a"))
+        kept.of("a", "avant").value = "https://192.0.2.1/cle/announce"
+        val saved = kept.saved("a")
+        assertTrue("l'adresse n'est pas dans l'état enregistré", "192" !in saved)
+        assertTrue("écran tourné", !kept.lost(saved))
+        assertTrue("appli fermée", TypedTexts().lost(saved))
+        assertTrue("rien de tapé, rien de perdu", !TypedTexts().lost("a"))
+    }
+
+    /** Two torrents edited one after the other, the screen turned between: the first one's fields never go to the second. */
+    @Test fun theFieldsOfATorrentStayItsOwn() {
+        assertTrue("key(original.contentHashCode()) { EditorFields(" in File(ui, "BtEditScreen.kt").readText())
     }
 
     @Test fun aSecretIsNeverInTheSavedState() {
