@@ -283,7 +283,9 @@ class FullScrape(
             return text.toString().toLongOrNull()?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: Int.MAX_VALUE.takeIf { text.length >= MAX_DIGITS } ?: 0
         }
 
-        fun skip() {
+        /** [depth] as in every other bencode reader here: a value nested deeper is refused. */
+        fun skip(depth: Int = 0) {
+            if (depth > MAX_DEPTH) throw IOException(Texts.get("torrent.file.tooNested"))
             when (val c = peek()) {
                 'i'.code -> intOrSkip()
 
@@ -291,7 +293,7 @@ class FullScrape(
                     next()
                     while (peek() != 'e'.code) {
                         if (c == 'd'.code) string()
-                        skip()
+                        skip(depth + 1)
                     }
                     next()
                 }
@@ -303,6 +305,7 @@ class FullScrape(
         private companion object {
             const val MAX_STRING = 1L shl 20
             const val MAX_DIGITS = 20
+            const val MAX_DEPTH = 64
         }
     }
 }

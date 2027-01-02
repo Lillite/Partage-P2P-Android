@@ -92,8 +92,8 @@ class MagnetPageSource(
         /** Site pages read at most per search (BTDigg: 10 results each). */
         const val MAX_PAGES = 1_000
         private val SIZE = Regex("(?<![0-9])([0-9]+(?:[.,][0-9]+)?)\\s*([KMGT]i?B|[KMGT]o|bytes)(?![A-Za-z])", RegexOption.IGNORE_CASE)
-        private val SEEDS = Regex("(?:seed(?:er)?s?|sources?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
-        private val LEECH = Regex("(?:leech(?:er)?s?|peers?)\\s*[:：]?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
+        private val SEEDS = Regex("(?:seed(?:er)?s?|sources?)(?:\\s*[:：])?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
+        private val LEECH = Regex("(?:leech(?:er)?s?|peers?)(?:\\s*[:：])?\\s*([0-9][0-9,]*)", RegexOption.IGNORE_CASE)
 
         fun dn(link: String): String? = link.substringAfter('?', "").split('&')
             .firstOrNull { it.startsWith("dn=") }?.removePrefix("dn=")
