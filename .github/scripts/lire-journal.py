@@ -44,7 +44,7 @@ FIN = {1: "l'appli s'est fermée elle-même", 2: "arrêt par un signal", 3: "man
        5: "plantage natif", 6: "appli figée (ANR)", 7: "échec au lancement", 9: "trop de ressources utilisées",
        10: "arrêt demandé par l'utilisateur", 11: "utilisateur arrêté", 12: "dépendance arrêtée", 13: "arrêt par le téléphone",
        14: "gelée par le téléphone", 15: "changement d'état du paquet", 16: "mise à jour de l'appli"}
-GENRES = {"java": 4, "natif": 5, "anr": 6}      # rapport de l'appli : raison d'Android de la même fin
+GENRES = {"java": 4, "natif": 5, "blocage": 6}      # rapport de l'appli : raison d'Android de la même fin
 FIN_NORMALE = {10, 11, 16}
 # Opérations qui ont un début et une fin : (étiquette, début, fin, délai en minutes)
 PAIRES = [
@@ -308,7 +308,7 @@ class Lecture:
                 self.couverture["titres"] += 1
                 precedent = None
                 if section == "Rapports de plantage":
-                    m = re.match(r"--- (\d{8})-(\d{6})-(\w{1,20})\.txt", t)
+                    m = re.match(r"--- (\d{8})-(\d{6})-([\w-]{1,30})\.txt", t)
                     if m:
                         rapport = {"quand": m[1] + m[2], "genre": m[3], "lignes": []}
                         if len(self.rapports) < 2000:
@@ -472,11 +472,11 @@ class Constats:
             if voisin:
                 self.ajouter("plantages", signature, "information", "Un processus de l'appli s'est fermé lui-même", len(cas),
                              f"build {builds}", t)
-            elif genre in ("signal", "memoire"):
+            elif genre not in ("java", "natif", "blocage", "demarrage-bloque"):      # signal, memoire, ressources, arrière-plan
                 self.ajouter("plantages", signature, "important", "Arrêt de l'appli, rapport « " + genre + " »", len(cas),
                              f"signature {signature}, build {builds}", t)
             else:
-                titre = f"Plantage {genre}" + (f" : {nom}" if nom and nom != "Plantage" else "")
+                titre = {"blocage": "Appli figée", "demarrage-bloque": "Démarrage bloqué"}.get(genre, f"Plantage {genre}") + (f" : {nom}" if nom and nom != "Plantage" else "")
                 self.ajouter("plantages", signature, "bloquant", titre + (" (manque de mémoire)" if oom else ""), len(cas),
                              f"signature {signature}, build {builds}", t)
 

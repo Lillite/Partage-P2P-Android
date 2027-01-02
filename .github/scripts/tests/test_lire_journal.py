@@ -191,10 +191,16 @@ class TestConstats(Base):
         self.assertEqual(["plantages:fin-6"], [c["id"] for c in self.constats(r, "plantages:")])
 
     def test_rapport_et_fin_du_meme_plantage_comptes_une_fois(self):
-        rapport = ("--- 20310305-100000-anr.txt\nDate : 2031-03-05 10:00:00\nSurvenu : 2031-03-05 09:59:10\n" + "pile\n" * 130 + "Signature : f00d · ANR\n")
+        rapport = ("--- 20310305-100000-blocage.txt\nDate : 2031-03-05 10:00:00\nSurvenu : 2031-03-05 09:59:10\n" + "pile\n" * 130 + "Signature : f00d · ANR\n")
         fin = "Fin précédente du processus · raison 6 (x) · 2031-03-05 09:59:00 · PSS 0 Kio"
         r = self.resume([ev("03-05 10:00:00.000", "I", "Appli", fin)], rapports=rapport)
         self.assertEqual(["plantages:f00d"], [c["id"] for c in self.constats(r, "plantages:")])
+
+    def test_gravite_selon_le_genre_de_rapport(self):
+        r = self.resume([], rapports="".join(f"--- 20310305-1{i}0000-{g}.txt\nDate : 2031-03-05 1{i}:00:00\nSignature : s{i} · X\n" for i, g in
+                                             enumerate(["java", "natif", "blocage", "demarrage-bloque", "signal", "memoire", "ressources"])) + "--- Contexte\n"
+                        + ev("03-05 09:00:00.000", "I", "Essai", "a"), complet=False)
+        self.assertEqual(["bloquant"] * 4 + ["important"] * 3, [c["gravite"] for c in sorted(self.constats(r, "plantages:"), key=lambda c: c["id"])])
 
     def test_ecran_fige_et_plantage_android_dans_le_verdict(self):
         l = [ev("03-05 10:00:00.000", "W", "Santé", "Anomalie « écran figé » : plus de 2 s")]
