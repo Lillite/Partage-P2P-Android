@@ -100,13 +100,6 @@ object Classifier {
     /** A file of the release: path and size. */
     data class File(val path: String, val size: Long)
 
-    /**
-     * RS-181: only whether [name] is a name of child abuse material, read as [classify] reads it,
-     * without the rest of the analysis and without its cache (the Flux checks every item it takes in).
-     */
-    fun isBanned(name: String): Boolean =
-        BANNED.containsMatchIn(Normalizer.normalize(name, Normalizer.Form.NFC).trim().replace(Regex("[._]+"), " ").replace(Regex("\\s+"), " "))
-
     fun classify(name: String, files: List<File>? = null): ReleaseInfo {
         if (files == null) synchronized(cache) { cache[name] }?.let { return it }
         val r = compute(name, files)
@@ -115,7 +108,7 @@ object Classifier {
     }
 
     /**
-     * Whether [name] falls under the protection filter, without the rest of [classify] and without
+     * Whether [name] falls under the protection filter (RS-181), read as [classify] reads it, without the rest of [classify] and without
      * its cache: cheap enough for every name of a list or a whole Flux.
      */
     fun isBanned(name: String): Boolean =
