@@ -73,6 +73,8 @@ RUSTFLAGS="$flags" cargo build --locked --release --target "$rt"
 if [ "$target" = linux-x86_64 ]; then
   cargo test --locked -p bencode
   cargo test --locked --release -p bencode
+  # the facade: a stopped community leaves nothing in memory (patch 0003)
+  cargo test --locked -p partage-tunnels
 fi
 cp "$CARGO_TARGET_DIR/$rt/release/libpartagetunnels.so" "$OUT/libpartagetunnels.so"
 ls -la "$OUT/libpartagetunnels.so"
