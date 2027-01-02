@@ -157,6 +157,19 @@ class ProtectionsEcranTest {
     }
 
     @Test fun toutEstEnregistreSansRienArreter() {
+        // the networks start on their own shortly after the launch: wait until their state holds
+        // still for 3 s, else the start that ends during the save looks like a change of the save
+        var stable = System.currentTimeMillis()
+        var vu = app.engines.started
+        val fin = System.currentTimeMillis() + 90_000
+        while (System.currentTimeMillis() < fin && System.currentTimeMillis() - stable < 3_000) {
+            Thread.sleep(200)
+            val maintenant = app.engines.started
+            if (maintenant != vu || app.engines.startingThread != null) {
+                vu = maintenant
+                stable = System.currentTimeMillis()
+            }
+        }
         val marchait = app.engines.started
         assertTrue(EmergencySave(app).now("essai"))
         assertEquals(marchait, app.engines.started)

@@ -84,15 +84,23 @@ class ImportService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // a service started by startForegroundService must go to the foreground, even to stop at
+        // once: else Android ends the app (ForegroundServiceDidNotStartInTimeException)
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: appText(R.string.zf_mvm_import_cours)
         ServiceCompat.startForeground(
             this, ImportNotification.RUNNING_ID, ImportNotification.build(this, text, ongoing = true),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
+        // the stop asked during the starts applies once the last of them has run; stopSelf(startId)
+        // does nothing when a newer start is on its way (that one goes to the foreground in turn)
+        val stopNow = synchronized(lock) {
+            pending = maxOf(0, pending - 1)
+            (pending == 0 && stopAsked).also { if (it) stopAsked = false }
+        }
+        if (intent?.action == ACTION_STOP || stopNow) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (wake == null) {
             wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "partage:import").apply {
                 setReferenceCounted(false)
@@ -117,12 +125,34 @@ class ImportService : Service() {
         /** The longest an import keeps the processor awake (a list of 100 million rows takes some hours). */
         const val MAX_HOLD_MS = 12L * 60 * 60 * 1000
 
+        private val lock = Any()
+
+        /** Starts asked of Android whose onStartCommand has not run yet (under [lock]). */
+        private var pending = 0
+
+        /** A stop asked while a start was still on its way: the service stops once in the foreground (under [lock]). */
+        private var stopAsked = false
+
         fun start(context: Context, text: String) {
+            synchronized(lock) {
+                stopAsked = false
+                pending++
+            }
             runCatching { ContextCompat.startForegroundService(context, Intent(context, ImportService::class.java).putExtra(EXTRA_TEXT, text)) }
+                .onFailure { synchronized(lock) { pending = maxOf(0, pending - 1) } }
         }
 
+        /**
+         * Stops the service. A short import can end before Android has run the start: stopping
+         * the service then would destroy it before it went to the foreground, and Android would
+         * end the whole app. The stop waits for the start in that case.
+         */
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, ImportService::class.java)) }
+            val now = synchronized(lock) {
+                if (pending > 0) stopAsked = true
+                pending == 0
+            }
+            if (now) runCatching { context.stopService(Intent(context, ImportService::class.java)) }
         }
     }
 }

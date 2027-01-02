@@ -1,0 +1,3 @@
+## 2027-01-02
+# No text squeezed by buttons any more
+- Eleven places of the app keep their text on the whole width and put their buttons below, even with a large font or on a small screen: quiet hours, the list of fake files, the search history, profiles, remote devices, the bin, the selection bar, the log parts, the tool hours, a torrent's files and the eMule rules.
