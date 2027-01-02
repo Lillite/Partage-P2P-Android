@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cahier OE, partie F (OE-46 à OE-67) : langue des titres et recherche exacte, en français (langue de référence). -->
+<resources>
+    <string name="oe_exacte">Exacte</string>
+    <string name="oe_exacte_options">Réglages de la recherche exacte</string>
+    <string name="oe_exacte_suite">Suite exacte</string>
+    <string name="oe_exacte_suite_aide">Les mots tapés, dans cet ordre, à la suite</string>
+    <string name="oe_exacte_tous">Tous les mots</string>
+    <string name="oe_exacte_tous_aide">Chaque mot tapé, dans n’importe quel ordre</string>
+    <string name="oe_exacte_titre">Titre identique (œuvres)</string>
+    <string name="oe_exacte_titre_aide">Le titre lu dans le nom du fichier est celui de l’œuvre : « Matrix » ne garde pas « Matrix Reloaded »</string>
+    <string name="oe_exacte_accents">Respecter les accents</string>
+    <string name="oe_exacte_majuscules">Respecter les majuscules</string>
+    <string name="oe_exacte_defaut">Recherche exacte activée au départ</string>
+    <string name="oe_exacte_mots_entiers">Mots entiers seulement : « star » ne trouve pas « stars ». Points, tirets et crochets des noms de fichiers ne comptent pas.</string>
+    <plurals name="oe_pl_ecartes">
+        <item quantity="one">%1$d résultat écarté : il ne correspond pas exactement</item>
+        <item quantity="other">%1$d résultats écartés : ils ne correspondent pas exactement</item>
+    </plurals>
+    <string name="oe_exacte_voir">Les voir</string>
+    <string name="oe_exacte_cacher">Les cacher de nouveau</string>
+    <string name="oe_exacte_tous_titres">Relancer avec tous les titres</string>
+    <string name="oe_langues_recherche">Langues de recherche</string>
+    <string name="oe_langue_toutes">Toutes</string>
+    <string name="oe_langue_aucune">Aucune</string>
+    <string name="oe_langue_vo">VO</string>
+    <string name="oe_langue_inconnue">langue inconnue</string>
+    <string name="oe_langue_romaji">romaji</string>
+    <string name="oe_langue_transcription">transcription</string>
+    <string name="oe_langue_derivee">forme de « %1$s »</string>
+    <string name="oe_langue_compte">%1$s (%2$d)</string>
+    <string name="oe_langue_garder">Garder ce choix par défaut</string>
+    <string name="oe_langue_gardee">Langues gardées pour les prochaines œuvres</string>
+    <string name="oe_langue_aucune_titre">Aucune langue cochée : la recherche part avec le titre choisi seul.</string>
+    <string name="oe_langue_fichiers">Filtrer aussi les fichiers dans ces langues</string>
+    <string name="oe_langue_fichiers_aide">La langue d’un titre n’est pas celle de l’audio ni des sous-titres. Ce filtre lit la langue annoncée dans le nom du fichier ; les noms sans langue et MULTI restent.</string>
+    <string name="oe_reglage_langues">Langues de recherche des œuvres</string>
+    <string name="oe_reglage_langues_aide">Les titres de ces langues sont cochés d’avance sur chaque fiche, dans cet ordre. Aucune langue cochée : toutes, comme avant.</string>
+    <string name="oe_monter">Monter %1$s</string>
+    <string name="oe_noms_contiennent">Les noms doivent contenir</string>
+    <string name="oe_noms_regex">Expression régulière</string>
+    <string name="oe_noms_regex_erreur">Expression invalide : %1$s</string>
+</resources>

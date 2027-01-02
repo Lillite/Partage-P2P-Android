@@ -16,6 +16,8 @@ data class PastSearch(
     /** eMule's search mode: all, server, global, kad. */
     val mode: String = "all",
     val at: Long = System.currentTimeMillis(),
+    /** OE-61: the exact search it was run as (an [ExactMode] name, « case », « accents » after a « + »), "" when not exact. */
+    val exact: String = "",
 ) {
     /** The same search, whatever its networks: one line in the history. */
     val key: String get() = kind.name + "\u0000" + normalize(text)
@@ -57,7 +59,7 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
         file?.takeIf { it.exists() }?.let { fr.lillite.partage.core.security.PrivateStore.readLines(it) }?.mapNotNull { line ->
             val p = line.split('\t')
             if (p.size < 6) return@mapNotNull null
-            PastSearch(p[5], runCatching { SearchKind.valueOf(p[1]) }.getOrDefault(SearchKind.FILES), p[2] == "1", p[3] == "1", p[4], p[0].toLongOrNull() ?: 0)
+            PastSearch(p[5], runCatching { SearchKind.valueOf(p[1]) }.getOrDefault(SearchKind.FILES), p[2] == "1", p[3] == "1", p[4], p[0].toLongOrNull() ?: 0, p.getOrNull(6).orEmpty())
         }
     }.getOrNull().orEmpty().take(max)
 
@@ -65,7 +67,7 @@ class SearchHistory(private val file: File?, private val max: Int = 300) {
         val f = file ?: return
         runCatching {
             fr.lillite.partage.core.security.PrivateStore.writeText(f, _items.value.joinToString("") { s ->
-                listOf(s.at.toString(), s.kind.name, if (s.emule) "1" else "0", if (s.bittorrent) "1" else "0", s.mode, s.text).joinToString("\t") + "\n"
+                listOf(s.at.toString(), s.kind.name, if (s.emule) "1" else "0", if (s.bittorrent) "1" else "0", s.mode, s.text, s.exact).joinToString("\t") + "\n"
             })
         }.onFailure { Journal.w("Recherche", "Historique non enregistré : ${it.message}") }
     }

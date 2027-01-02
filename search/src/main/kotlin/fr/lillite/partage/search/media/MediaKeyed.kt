@@ -80,7 +80,7 @@ class TraktDb(private val clientId: String, private val client: OkHttpClient = H
 
     fun parseAliases(json: String): List<LangTitle> = parse(json).arr().mapNotNull { e ->
         val a = e.obj() ?: return@mapNotNull null
-        a.s("title")?.let { LangTitle(it, a.s("country"), name) }
+        a.s("title")?.let { a.s("country").let { c -> LangTitle(it, c, name, region = c != null) } }
     }
 
     fun parseSearch(json: String): List<Work> = parse(json).arr().mapNotNull { e ->
@@ -373,6 +373,8 @@ class TvdbDb(private val key: String, private val pin: String? = null, private v
             ids = WorkIds(tvdb = tvdbId.takeIf { type == "series" }, imdb = remote("imdb"), tmdb = remote("themoviedb")?.toIntOrNull()),
             sources = setOf(name),
             page = d.s("slug")?.let { "https://thetvdb.com/${if (type == "movie") "movies" else "series"}/$it" },
+            // OE-64: three letters (« jpn »), made a language key by TitleLanguages
+            originalLanguage = d.s("primary_language"),
         )
     }
 }

@@ -2,9 +2,10 @@ package fr.lillite.partage.core
 
 /**
  * One title of a work, with its language when the database says it (« fr », « ja », « x-jat » for
- * romaji, a country code for TVmaze's titles by country…).
+ * romaji, a country code for TVmaze's titles by country…). [region] says that [lang] is a country
+ * (TVmaze, TMDB's alternative titles, Trakt, IMDb's regions), not a language (OE-63).
  */
-data class LangTitle(val text: String, val lang: String? = null, val source: String? = null)
+data class LangTitle(val text: String, val lang: String? = null, val source: String? = null, val region: Boolean = false)
 
 /**
  * A database that can give every title of a work it knows by one of its numbers (OE-16): TVmaze's
@@ -148,32 +149,70 @@ object TitleVariants {
      * words, same accents) and titles with fewer than two letters or digits are left out; a vague
      * title only when it is the chosen one (OE-15). [max] counts every title, the chosen one included.
      */
-    fun of(chosen: String, original: String?, titles: List<LangTitle>, language: String = "fr", max: Int = 12): List<String> {
-        if (max <= 0) return emptyList()
-        val lang = language.substringBefore('-').lowercase()
-        val base = buildList {
-            add(chosen)
-            original?.let { add(it) }
-            addAll(titles.withIndex().sortedWith(compareBy({ langRank(it.value, lang) }, { it.index })).map { it.value.text })
-        }.map { it.trim() }.filter { it.isNotEmpty() }
-        val picked = Picked(max)
-        base.forEachIndexed { i, t -> picked.put(t, i == 0) }
-        for (t in base) for (d in derived(t)) picked.put(d, false)
-        return picked.out
-    }
+    fun of(chosen: String, original: String?, titles: List<LangTitle>, language: String = "fr", max: Int = 12): List<String> =
+        withLanguages(chosen, original, titles, language, max).map { it.text }
+}
 
-    /** The titles kept so far: no repeats, no title too short or too vague but the chosen one, [max] at most. */
-    private class Picked(private val max: Int) {
-        private val seen = HashSet<String>()
-        val out = ArrayList<String>()
+/**
+ * The same titles as [of], each with the key of its language (OE-46, [TitleLanguages]); a derived
+ * form takes the language of the title it comes from, which it names in [TitleChoice.from]. The
+ * chosen and original titles take the language of the same title in [titles] (or [originalLanguage]).
+ * With [prefer] (keys, in order: OE-49), the titles of those languages come first, the chosen one
+ * still at the top; empty [prefer] keeps the order of [TitleVariants.of].
+ */
+fun TitleVariants.withLanguages(
+    chosen: String,
+    original: String?,
+    titles: List<LangTitle>,
+    language: String = "fr",
+    max: Int = 12,
+    originalLanguage: String? = null,
+    prefer: List<String> = emptyList(),
+): List<TitleChoice> {
+    if (max <= 0) return emptyList()
+    val lang = language.substringBefore('-').lowercase()
+    val known = HashMap<String, String>()
+    for (t in titles) TitleLanguages.of(t).takeIf { it.isNotEmpty() }?.let { known.putIfAbsent(key(t.text.trim()), it) }
+    fun langOf(t: String) = known[key(t.trim())] ?: TitleLanguages.UNKNOWN
+    val origLang = originalLanguage?.let { TitleLanguages.key(it) }?.takeIf { it.isNotEmpty() }
+    val head = listOfNotNull(
+        TitleChoice(chosen.trim(), langOf(chosen)),
+        original?.let { TitleChoice(it.trim(), origLang ?: langOf(it)) },
+    )
+    val rest = titles.withIndex().sortedWith(compareBy({ langRank(it.value, lang) }, { it.index }))
+        .map { TitleChoice(it.value.text.trim(), TitleLanguages.of(it.value)) }
+    val base = (
+        if (prefer.isEmpty()) head + rest
+        else listOf(head.first()) + (head.drop(1) + rest).withIndex()
+            .sortedWith(compareBy({ preferRank(it.value.lang, prefer) }, { it.index })).map { it.value }
+        ).filter { it.text.isNotEmpty() }
+    val picked = Picked(max)
+    base.forEachIndexed { i, t -> picked.put(t, i == 0) }
+    for (t in base) for (d in derived(t.text)) picked.put(TitleChoice(d, t.lang, t.text), false)
+    return picked.out
+}
 
-        fun put(t: String, first: Boolean) {
-            if (out.size >= max) return
-            if (!first && (useful(t) < 2 || vague(t))) return
-            if (seen.add(key(t))) out += t
-        }
+/** The titles kept so far: no repeats, no title too short or too vague but the chosen one, [max] at most. */
+private class Picked(private val max: Int) {
+    private val seen = HashSet<String>()
+    val out = ArrayList<TitleChoice>()
+
+    fun put(t: TitleChoice, first: Boolean) {
+        if (out.size >= max) return
+        if (!first && (useful(t.text) < 2 || TitleVariants.vague(t.text))) return
+        if (seen.add(TitleVariants.key(t.text))) out += t
     }
 }
+
+/**
+ * A title a work is searched with (OE-46): its text, the key of its language ([TitleLanguages]), and
+ * for a derived form (without accents, without article…) the title it comes from.
+ */
+data class TitleChoice(val text: String, val lang: String, val from: String? = null)
+
+/** Where a title of [lang] goes when [prefer] is set: in its place there, the others after. */
+private fun preferRank(lang: String, prefer: List<String>): Int =
+    prefer.indexOfFirst { TitleLanguages.matches(lang, listOf(it)) }.let { if (it < 0) prefer.size else it }
 
 /** Letters or digits that count, for the « at least 2 » rule (OE-14). */
 private fun useful(t: String) = t.count { it.isLetterOrDigit() }
@@ -186,9 +225,11 @@ private val DENSE_SCRIPTS = setOf(
 /** Order of the languages (OE-14): the app's, English, romaji, unknown, the others. */
 private fun langRank(t: LangTitle, lang: String): Int {
     val l = t.lang?.lowercase()?.substringBefore('-')
+    // OE-63: a country (TVmaze, TMDB's alternative titles…) counts as its main language
+    val k = TitleLanguages.of(t).substringBefore('-')
     return when {
-        l == lang -> 0
-        l in ENGLISH -> 1
+        l == lang || k == lang -> 0
+        l in ENGLISH || k == "en" -> 1
         t.lang?.lowercase() in ROMAJI -> 2
         l.isNullOrEmpty() -> 3
         else -> 4

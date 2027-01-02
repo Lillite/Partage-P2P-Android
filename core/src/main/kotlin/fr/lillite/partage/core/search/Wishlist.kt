@@ -25,6 +25,8 @@ object Wishlist {
         /** For a series episode (CF-44): the season and episode the name must announce. */
         val season: Int? = null,
         val episode: Int? = null,
+        /** OE-61: a wish written as an exact search keeps only the names that hold it exactly. */
+        val exact: fr.lillite.partage.core.ExactSearch? = null,
     )
 
     /** A result that can be taken, and the link to take: one from a source allowed to download by itself. */
@@ -42,6 +44,7 @@ object Wishlist {
             .filter { h -> criteria.maxSize?.let { h.size <= it } ?: true }
             .filter { h -> criteria.release.keeps(h.title) }
             .filter { h -> episodeMatches(h.title, criteria) }
+            .filter { h -> criteria.exact == null || fr.lillite.partage.core.ExactMatch.keeps(h.title, exactQuery(match, criteria)) }
             .mapNotNull { h ->
                 val link = h.links.filter { autoAllowed(it.origin) }.maxByOrNull { it.sources } ?: return@mapNotNull null
                 // the link taken must have the sources asked for, not only the whole result
@@ -49,6 +52,9 @@ object Wishlist {
             }
             .maxWithOrNull(compareBy<Pick> { it.hit.completeSources }.thenBy { it.hit.sources })
     }
+
+    private fun exactQuery(match: String, c: Criteria) =
+        fr.lillite.partage.core.SearchQuery(match, season = c.season ?: 0, episode = c.episode ?: 0, exact = c.exact)
 
     /** For an episode: the name announces that very episode (not the whole season, not another one). */
     fun episodeMatches(title: String, c: Criteria): Boolean {
