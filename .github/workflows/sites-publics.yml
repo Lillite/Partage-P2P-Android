@@ -20,31 +20,42 @@ concurrency:
   group: sites-publics-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  sonder:
+  # Sur une PR, seuls les tests, sans aucun droit d'écriture : un site lent ou hors service ne bloque jamais une PR.
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: write  # publication sur la branche donnees-sites (passage du lundi seulement)
-      issues: write    # ticket quand un site conseillé meurt
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: ${{ github.event_name != 'pull_request' }}
+          persist-credentials: false
       - name: Tests du script
         run: .github/scripts/sans-commandes.sh python3 -I -m unittest discover -s .github/scripts -p "test_sites_publics.py" -v
-      # Sur une PR, seuls les tests : un site lent ou hors service ne bloque jamais une PR.
+  sonder:
+    if: github.event_name != 'pull_request'
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write  # publication sur la branche donnees-sites
+      issues: write    # ticket quand un site conseillé meurt ou qu'un relevé est refusé
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          persist-credentials: true  # le push vers donnees-sites
       - name: Sonde
-        if: github.event_name != 'pull_request'
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p "$RUNNER_TEMP/sites"
-          git fetch --depth 1 origin donnees-sites 2>/dev/null && git show FETCH_HEAD:sites-publics.json > "$RUNNER_TEMP/avant.json" || true
+          { git fetch --depth 1 origin donnees-sites 2>/dev/null && git show FETCH_HEAD:sites-publics.json > "$RUNNER_TEMP/avant.json"; } || true
           python3 -I .github/scripts/sites_publics.py --sortie "$RUNNER_TEMP/sites/sites-publics.json" \
             --avant "$RUNNER_TEMP/avant.json" --problemes "$RUNNER_TEMP/morts.txt" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -I .github/scripts/sites_publics.py --hors-ligne --sortie "$RUNNER_TEMP/sites/sites-publics.json"
+          code=${PIPESTATUS[0]}
+          if [ "$code" = 2 ]; then echo "ABERRANT=1" >> "$GITHUB_ENV"; exit 0; fi
+          [ "$code" = 0 ] || exit "$code"
+          python3 -I .github/scripts/sites_publics.py --hors-ligne --sortie "$RUNNER_TEMP/sites/sites-publics.json" || exit 1
           if [ -s "$RUNNER_TEMP/morts.txt" ]; then echo "MORTS=1" >> "$GITHUB_ENV"; fi
       - name: Publier sur la branche donnees-sites
-        if: github.event_name != 'pull_request'
+        if: env.ABERRANT != '1'
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/publication"
@@ -63,13 +74,24 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -qm "Sites publics du $(date -u +%Y-%m-%d)"
           git push -f origin HEAD:refs/heads/donnees-sites
-      - name: Ticket
+      - name: Ticket, site conseillé hors service
         if: env.MORTS == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/signaler.sh "Sites publics : site conseillé hors service" "Ces sites, allumés par défaut la semaine passée (RS-159), ne répondent plus à la sonde du lundi (RS-162) :
+          .github/scripts/signaler.sh "Sites publics : site conseillé hors service" "Ces sites, conseillés par la sonde la semaine passée (RS-159), ne répondent plus à la sonde du lundi (RS-162), sans défi anti-robots :
 
           $(cat "$RUNNER_TEMP/morts.txt")
 
-          L'appli les éteint d'elle-même au prochain relevé. À vérifier : adresse changée, site fermé, ou copie."
+          Un site venu de la sonde n'est plus allumé par défaut ; un site de la liste fixe de l'appli reste allumé. À vérifier : adresse changée, site fermé, ou machines de GitHub refusées." "$(cat "$RUNNER_TEMP/morts.txt")"
+      - name: Ticket, relevé refusé
+        if: env.ABERRANT == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/signaler.sh "Sites publics : relevé refusé" "Le relevé du lundi (RS-162) ne ressemble pas aux vrais sites, il n'est pas publié et l'appli garde celui de la semaine passée :
+
+          $(cat "$RUNNER_TEMP/morts.txt")
+
+          Causes possibles : réseau de la machine de GitHub, liste de Prowlarr incomplète." "$(cat "$RUNNER_TEMP/morts.txt")"
+          exit 1

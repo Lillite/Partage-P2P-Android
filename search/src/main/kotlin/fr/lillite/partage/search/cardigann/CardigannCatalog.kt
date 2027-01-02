@@ -65,10 +65,14 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
     val state: StateFlow<State> = _state.asStateFlow()
     private val parsed = ConcurrentHashMap<String, Pair<Long, CardigannDefinition>>()
 
-    fun enabledIds(s: State = _state.value): Set<String> = s.enabled ?: SiteProbes.defaultOn(DEFAULT_ON, BLOCKED, s.sites, s.probes)
+    fun enabledIds(s: State = _state.value): Set<String> =
+        s.enabled ?: SiteProbes.defaultOn(DEFAULT_ON, BLOCKED, CHOSEN_OFF, s.sites, s.probes)
 
-    /** RS-164: the signs of a fake copy the weekly probe saw on this site (empty: none, or never probed). */
-    fun copySigns(id: String): List<String> = _state.value.probes[id]?.copy.orEmpty()
+    /**
+     * RS-164: the signs of a fake copy the weekly probe saw on this site that count (empty: none, or
+     * never probed); for a site of the app's own list, only a program to install.
+     */
+    fun copySigns(id: String, s: State = _state.value): List<String> = SiteProbes.signs(id, DEFAULT_ON, s.probes)
 
     /**
      * Sites shown to the user: the downloaded list and ours, without the known traps.
@@ -393,6 +397,25 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             "therarbg", "anirena", "rutracker-ru",
             // ours
             "subsplease", "audiobookbay", "academictorrents", "fitgirl", "dodi",
+        )
+
+        /**
+         * RS-159: the public sites the app keeps off on purpose, whatever the weekly probe says of
+         * them (checked against Prowlarr's list of 9 Dec. 2026): already a built-in source (searched
+         * once, never twice), adult, cracked software, I2P only, or HTTP only (MixtapeTorrent). They
+         * stay in the list, and the user can turn each on.
+         */
+        val CHOSEN_OFF = setOf(
+            // built-in sources
+            "thepiratebay", "yts", "internetarchive", "limetorrents", "torrentdownloads", "knaben", "torrentscsv",
+            "torrents-csv", "btdigg", "bitsearch", "solidtorrents",
+            // adult
+            "ehentai", "freejavtorrent", "mypornclub", "onejav", "pornotorrent", "pornrips", "pornxlab", "sexypics",
+            "sukebeinyaasi", "xxxclub", "xxxtor", "u3c3", "97d",
+            // cracked software
+            "crackingpatching", "plugintorrent", "skidrowrepack", "vsthouse", "vstorrent", "vsttorrents", "torrent-pirat",
+            // I2P only, HTTP only, a copy of another site
+            "postman", "mixtapetorrent", "animetosho-xyz",
         )
 
         /**

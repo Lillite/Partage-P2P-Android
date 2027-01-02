@@ -154,7 +154,7 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
     // RS-157: the sites of one language or one country
     var language by rememberSaveable { mutableStateOf<String?>(null) }
     val secrets by catalog.secrets.collectAsState()
-    val enabled = catalog.enabledIds(state)
+    val enabled = remember(state) { catalog.enabledIds(state) }
     // PF-C15: never a file read from the screen; our own sites come in once read off the main thread
     val warmed by catalog.warmed.collectAsState()
     val sites = remember(state, warmed) { catalog.sites(readMissing = false) }
@@ -193,11 +193,20 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                 SiteLanguageRow(groups, language) { language = it }
                 if (inGroup != null) {
                     // RS-157: every site of the language at once; a site that needs an account is never turned on this way
-                    val public = shown.filterNot { it.needsAccount }.map { it.id }
+                    // nor one kept off on purpose, one that looks like a copy, or one for adults: each stays one switch away
+                    val public = fr.lillite.partage.search.cardigann.SiteProbes.safeToTurnOn(
+                        shown.map { it.id }, sites, fr.lillite.partage.search.cardigann.CardigannCatalog.CHOSEN_OFF,
+                        fr.lillite.partage.search.cardigann.CardigannCatalog.DEFAULT_ON, state.probes,
+                    )
+                    val leftOff = shown.count { !it.needsAccount && it.id !in public }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ vm.setSitesEnabled(public, true) }, enabled = public.isNotEmpty()) { Text(appText(R.string.ui_sitesscreen_langue_tout_allumer, public.size)) }
                         TextButton({ vm.setSitesEnabled(shown.map { it.id }, false) }) { Text(appText(R.string.ui_sitesscreen_langue_tout_eteindre)) }
                     }
+                    if (leftOff > 0) Text(
+                        appText(R.string.ui_sitesscreen_langue_laisses_eteints, leftOff),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(shown, key = { it.id }) { s ->
@@ -209,7 +218,7 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 // RS-164: the weekly probe saw the signs of a fake copy (turned off by default, never taken out)
-                                if (catalog.copySigns(s.id).isNotEmpty()) Text(
+                                if (catalog.copySigns(s.id, state).isNotEmpty()) Text(
                                     appText(R.string.ui_sitesscreen_copie_douteuse),
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error,
                                 )

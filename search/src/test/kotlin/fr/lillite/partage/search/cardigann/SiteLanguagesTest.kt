@@ -34,6 +34,10 @@ class SiteLanguagesTest {
         assertEquals("zh", SiteLanguages.languageOf("zh_CN"))
         assertEquals("CN", SiteLanguages.countryOf("zh_CN"))
         assertEquals("", SiteLanguages.countryOf("en"))
+        // the script is not the country
+        assertEquals("TW", SiteLanguages.countryOf("zh-Hant-TW"))
+        assertEquals("", SiteLanguages.countryOf("zh-Hans"))
+        assertEquals("419", SiteLanguages.countryOf("es-419"))
         assertEquals("es", SiteLanguages.languageOf(" ES-es "))
     }
 }

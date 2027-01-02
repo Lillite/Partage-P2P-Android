@@ -13,8 +13,14 @@ object SiteLanguages {
     /** The language code of [tag] (« ru » for « ru-RU »), lower case; « » when the definition says none. */
     fun languageOf(tag: String): String = tag.trim().replace('_', '-').substringBefore('-').lowercase()
 
-    /** The country code of [tag] (« BR » for « pt-BR »), or « » when it has none. */
-    fun countryOf(tag: String): String = tag.trim().replace('_', '-').substringAfter('-', "").substringBefore('-').uppercase()
+    /**
+     * The country code of [tag] (« BR » for « pt-BR », « TW » for « zh-Hant-TW »): the first part
+     * after the language of two letters or three digits; « » when it has none.
+     */
+    fun countryOf(tag: String): String =
+        tag.trim().replace('_', '-').split('-').drop(1)
+            .firstOrNull { (it.length == 2 && it.all(Char::isLetter)) || (it.length == 3 && it.all(Char::isDigit)) }
+            ?.uppercase().orEmpty()
 
     /**
      * The groups by language, the largest first; in each, the sites by country too when several

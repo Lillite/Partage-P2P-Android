@@ -443,6 +443,7 @@
     <string name="ui_sitesscreen_langue_toutes">Every language</string>
     <string name="ui_sitesscreen_langue_tout_allumer">Turn all on (%1$d)</string>
     <string name="ui_sitesscreen_langue_tout_eteindre">Turn all off</string>
+    <string name="ui_sitesscreen_langue_laisses_eteints">Left off: %1$d (possible copy, for adults, or kept off on purpose). Each one can be turned on by hand.</string>
     <string name="ui_sitesscreen_copie_douteuse">Possible fake copy: check the address before turning it on</string>
     <string name="ui_sitesscreen_compte_connecte">" · signed in"</string>
     <string name="ui_sitesscreen_compte2">" · account"</string>

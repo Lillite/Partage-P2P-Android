@@ -78,7 +78,53 @@ class Sonde(unittest.TestCase):
         maintenant = {"sites": {"a": {"vivant": False}}}
         self.assertEqual(["a"], sp.morts_depuis(bon, maintenant))
         self.assertEqual([], sp.morts_depuis(None, maintenant))
+        # un défi anti-robots n'est pas une mort : aucun ticket pour ça
+        self.assertEqual([], sp.morts_depuis(bon, {"sites": {"a": {"vivant": False, "navigateur": True}}}))
         self.assertIn("Sites essayés : 1", sp.rapport(bon))
+
+
+    def test_rs164_demenagement_et_domaines_a_deux_niveaux(self):
+        # vers une autre adresse de la définition : un déménagement, pas une copie
+        site = dict(SITE, liens=["https://exemple.org/", "https://exemple.net/"])
+        neuf, _ = faux([(200, PAGE, "https://exemple.net/", 500)])
+        self.assertEqual([], sp.sonder(site, lire=neuf, dormir=lambda s: None)["copie"])
+        self.assertNotEqual(sp.domaine("https://a.co.uk/"), sp.domaine("https://arnaque.co.uk/"))
+        self.assertEqual("exemple.com.br", sp.domaine("https://www.exemple.com.br/x"))
+        # l'appli Android officielle d'un site n'est pas un programme suspect
+        apk, _ = faux([(200, PAGE + '<a href="/appli.apk">', SITE["lien"], 500)])
+        self.assertEqual([], sp.sonder(SITE, lire=apk, dormir=lambda s: None)["copie"])
+
+    def test_rs159_noms_pour_adultes_colles(self):
+        for nom in ("PornoLab", "XXXClub", "pornrips", "Sukebei"):
+            self.assertTrue(sp.ADULTE.search(nom), nom)
+        self.assertFalse(sp.ADULTE.search("Sussex Archive"))
+
+    def test_rs162_releve_aberrant_non_publie(self):
+        def v(vivant=True, copie=()):
+            return {"vivant": vivant, "copie": list(copie)}
+        bon = {"sites": {str(i): v() for i in range(10)}}
+        self.assertIsNone(sp.aberrant(bon))
+        portail = {"sites": {str(i): v(copie=["sans-liens"]) for i in range(10)}}
+        self.assertIn("signe de copie", sp.aberrant(portail))
+        panne = {"sites": {str(i): v(vivant=i < 2) for i in range(10)}}
+        self.assertIn("vivants", sp.aberrant(panne))
+        self.assertIn("aucun", sp.aberrant({"sites": {}}))
+        moitie = {"sites": {str(i): v(vivant=i < 4) for i in range(10)}}
+        self.assertIn("semaine passée", sp.aberrant(moitie, bon))
+
+    def test_rs162_tous_les_sites_en_meme_temps_bornes(self):
+        sites = [dict(SITE, id=f"s{i}") for i in range(5)]
+
+        def sonder(s):
+            if s["id"] == "s3":
+                import time
+                time.sleep(2)
+            return {"vivant": True, "id": s["id"]}
+        out = sp.sonder_tous(sites, sonder=sonder, en_meme_temps=5, duree_max=1)
+        self.assertEqual(5, len(out))
+        # pas fini à temps : muet
+        self.assertFalse(out["s3"]["vivant"])
+        self.assertTrue(out["s0"]["vivant"])
 
 
 if __name__ == "__main__":
