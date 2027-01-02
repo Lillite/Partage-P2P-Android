@@ -54,7 +54,7 @@ echo normal > "$mode"
 # la variable du laboratoire n'est pas une entrée de Gradle, un résultat ancien (tests ignorés) ne
 # doit jamais resservir.
 sudo --preserve-env=JAVA_HOME,GRADLE_USER_HOME ip netns exec rd-appli \
-  sudo -u "$USER" --preserve-env=JAVA_HOME,GRADLE_USER_HOME env PARTAGE_LABO_MODE="$mode" PARTAGE_LABO_CA="$etat/certs/ca.pem" \
+  sudo -u "$USER" --preserve-env=JAVA_HOME,GRADLE_USER_HOME env PARTAGE_LABO_MODE="$mode" PARTAGE_LABO_CA="$etat/certs/ca.pem" PARTAGE_LABO_COMMANDE="$ici/labo.sh" \
   ./gradlew --offline --no-daemon "$tache" --rerun --tests "$motif"
 
 python3 -I "$ici/../verifier-tests-joues.py" "$resultats" "$motif"
