@@ -44,6 +44,11 @@ internal data class Envoi(
     val packed: Boolean = false,
     /** The parts it has, told as eMule does (first part: lowest bit); null: the whole file. */
     val has: Set<Int>? = null,
+    /**
+     * As a real eMule: its name and versions in its greeting (eMuleAI drops a source without them), and a
+     * block already sent over a connection is not sent there again (eMule's uploader keeps the list of those done).
+     */
+    val named: Boolean = false,
 )
 
 /** An eMule source on [host] that gives a slot at once and sends the blocks asked, as [how] says. */
@@ -90,7 +95,7 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
             while (!server.isClosed) {
                 val s = runCatching { server.accept() }.getOrNull() ?: break
                 sockets += s
-                Thread { runCatching { serve(Link(s)) } }.apply { isDaemon = true }.start()
+                Thread { Link(s).let { l -> runCatching { serve(l) }.also { l.due.add(END) } } }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
     }
@@ -162,11 +167,12 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         while (true) {
             val from = System.currentTimeMillis()
             val d = l.due.take()
+            if (d === END) return
             if (left.getAndDecrement() <= 0) continue
             pause((d.at - System.currentTimeMillis()) * 1_000_000)
             if (sent.isNotEmpty()) idleMs += System.currentTimeMillis() - from
             next = if (how.packed) sendPacked(l.socket, d, next) else sendPlain(l.socket, d, next)
-            l.waiting.remove(d.from)
+            if (!how.named) l.waiting.remove(d.from)
             lastSent = System.nanoTime()
             sent.add(d.from)
         }
@@ -213,11 +219,14 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
         return after
     }
 
-    /** OP_HELLOANSWER: user hash, id (its address), port, no tag, no server. */
-    private fun helloAnswer(): ByteArray = ByteBuffer.allocate(1 + 16 + 4 + 2 + 4 + 6).order(ByteOrder.LITTLE_ENDIAN)
-        .put(0x4C).put(ByteArray(16) { (it * 3 + id).toByte() })
-        .put(InetAddress.getByName(host).address).putShort(port.toShort()).putInt(0)
-        .putInt(0).putShort(0).array()
+    /** OP_HELLOANSWER: user hash, id (its address), port, tags ([Envoi.named]), no server. */
+    private fun helloAnswer(): ByteArray {
+        val tags = if (how.named) NAME_AND_VERSION else ByteArray(0)
+        return ByteBuffer.allocate(1 + 16 + 4 + 2 + 4 + tags.size + 6).order(ByteOrder.LITTLE_ENDIAN)
+            .put(0x4C).put(ByteArray(16) { (it * 3 + id).toByte() })
+            .put(InetAddress.getByName(host).address).putShort(port.toShort()).putInt(if (how.named) 3 else 0).put(tags)
+            .putInt(0).putShort(0).array()
+    }
 
     private fun send(s: Socket, body: ByteArray, proto: Int = 0xE3) {
         val out = ByteBuffer.allocate(5 + body.size).order(ByteOrder.LITTLE_ENDIAN).put(proto.toByte()).putInt(body.size).put(body).array()
@@ -235,5 +244,12 @@ internal class FausseSource(val host: String, private val f: ContenuFactice, pri
 
     private companion object {
         const val PACKET = 10_240
+
+        /** CT_NAME « banc », CT_VERSION 60 (eD2k) and CT_EMULE_VERSION 0.50a, as eMule writes them: without the last, eMule asks another way. */
+        val NAME_AND_VERSION = byteArrayOf(2, 1, 0, 1, 4, 0) + "banc".toByteArray() + byteArrayOf(3, 1, 0, 0x11, 60, 0, 0, 0) +
+            byteArrayOf(3, 1, 0, 0xFB.toByte(), 0, 0xC8.toByte(), 0, 0)
+
+        /** The connection is over: its sending thread ends too, else it would keep the whole file in memory. */
+        val END = Due(0, 0, 0)
     }
 }

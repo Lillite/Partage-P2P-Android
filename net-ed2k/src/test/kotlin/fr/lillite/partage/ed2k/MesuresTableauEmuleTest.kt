@@ -152,7 +152,8 @@ class MesuresTableauEmuleTest {
         appendLine()
         appendLine("Fichiers légaux les plus partagés, pour config/mesures-fixes.txt :")
         appendLine()
-        found.hits.values.filter { h -> LEGAL.containsMatchIn(h.title) }.sortedByDescending { it.sources }.take(60).forEach { appendLine("- ${it.sources} sources, ${it.size} octets, `${it.link}`") }
+        // hashes starting with ed2b01 are torrents published on eMule: many sources told, none on eMule
+        found.hits.values.filter { h -> LEGAL.containsMatchIn(h.title) && "|ed2b01" !in h.link.lowercase() }.sortedByDescending { it.sources }.take(60).forEach { appendLine("- ${it.sources} sources, ${it.size} octets, `${it.link}`") }
     }
 
     private companion object {

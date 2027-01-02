@@ -20,16 +20,17 @@ import java.nio.file.Files
 internal class CasEmule(val parts: Int, val bufferMb: Int = 32, val compressible: Boolean = false, val sources: List<Envoi>) {
     fun content() = ContenuFactice(parts * Ed2kHasher.PART_SIZE.toInt(), compressible)
 
-    fun start(host: String, f: ContenuFactice): List<FausseSource> = sources.mapIndexed { i, how -> FausseSource(host, f, i + 1, how) }
+    /** [named]: for another program, the sources greet as a real eMule does ([Envoi.named]). */
+    fun start(host: String, f: ContenuFactice, named: Boolean = false): List<FausseSource> = sources.mapIndexed { i, how -> FausseSource(host, f, i + 1, how.copy(named = named)) }
 
     companion object {
         private const val KIB = 1024
 
-        /** The cases, by name: the same for the app and for the other programs (VT-M5). */
+        /** The cases, by name: the same for the app and for the other programs (VT-M5). Without limit, the file is large: a short one ends within half a second. */
         val ALL = mapOf(
             "lointaine" to CasEmule(5, sources = listOf(Envoi(delayMs = 100))),
-            "rapides" to CasEmule(20, sources = List(20) { Envoi() }),
-            "petits_tampons" to CasEmule(4, bufferMb = 4, sources = List(20) { Envoi() }),
+            "rapides" to CasEmule(80, sources = List(20) { Envoi() }),
+            "petits_tampons" to CasEmule(80, bufferMb = 4, sources = List(20) { Envoi() }),
             "egales" to CasEmule(10, sources = List(40) { Envoi(delayMs = 60, rate = 256 * KIB) }),
             "melange" to CasEmule(10, sources = List(50) { Envoi(delayMs = 60, rate = 64 * KIB * listOf(1, 5, 50)[it % 3] / 5) }),
             "compresse" to CasEmule(10, compressible = true, sources = List(20) { Envoi(delayMs = 60, rate = 256 * KIB, packed = true) }),
@@ -93,7 +94,7 @@ class BancVitesseEmuleTest {
 
     /** VT-M4: an engine held at 10 MiB/s is refused; small buffers no longer slow it down (VT-E1). */
     @Test fun aSlowerEngineIsRefused() {
-        val r = measure(CasEmule.ALL.getValue("rapides"), downLimit = 10L * 1024 * 1024)
+        val r = measure(CasEmule(12, sources = List(20) { Envoi() }), downLimit = 10L * 1024 * 1024)
         println("BANC eMule rapides, ralenti exprès : $r")
         assertTrue("arrêt complet, pas un ralentissement", r.whole && r.mean > 1)
         assertEquals(1, SpeedFloors.ofTheRepository().refused(mapOf("vt_ed2k_rapides_moyenne_mio_s" to r.mean)).size)

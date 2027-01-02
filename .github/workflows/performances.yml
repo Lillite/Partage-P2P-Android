@@ -323,6 +323,23 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends qbittorrent-nox amule-daemon amule-utils
           for i in 1 4; do sudo ip addr replace 10.77.0.$i/32 dev lo; done
           ./gradlew --no-build-cache --no-parallel --continue :net-bittorrent:testDebugUnitTest --tests '*ComparaisonQbittorrentTest*' :net-ed2k:testDebugUnitTest --tests '*ComparaisonAmuleTest*'
+      # eMule sous Wine (eMuleAI, image du projet eMuleAI, épinglée par son empreinte) : le conteneur ne partage aucun dossier.
+      - name: Comparaison avec eMule (VT-M5)
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          PERF_RESULTATS: ${{ runner.temp }}/debits/debits.json
+          BANCS_COMPARAISON: '1'
+          EMULEAI_IMAGE: emuleai/emuleai:1.6.0@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa
+        run: |
+          docker pull -q "$EMULEAI_IMAGE"
+          ./gradlew --no-build-cache :net-ed2k:testDebugUnitTest --tests '*ComparaisonEmuleTest*'
+      - name: Conteneur eMule arrêté (VT-M5)
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          docker rm -f -v partage-banc-emule 2>/dev/null || true
+          docker network rm partage-banc-emule 2>/dev/null || true
       - name: Tableau des écarts (VT-M5)
         if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: |
