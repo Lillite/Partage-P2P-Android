@@ -61,22 +61,22 @@ object I2pdLog {
         return PORT.replace(s) { m -> m.groupValues[1] + ":[port]" }
     }
 
-    private val B32 = Regex("(?i)\\b[a-z2-7]{52,56}\\.b32\\.i2p\\b")
+    private val B32 = Regex("""(?i)\b[a-z2-7]{52,56}\.b32\.i2p\b""")
 
     /** I2P base64 (« - » and « ~ » in place of « + » and « / »): identities are 44 characters, destinations hundreds. */
     private val BASE64 = Regex("(?<![A-Za-z0-9~-])[A-Za-z0-9~-]{43,}={0,2}(?![A-Za-z0-9~-])")
 
     /** What a cleaner may have left: an IPv4 address, with or without its port. */
-    private val IPV4 = Regex("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\.?\\d)")
+    private val IPV4 = Regex("""(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)""")
 
     /** What may be an IPv6 address, bracketed or not (checked further in [mask]). */
-    private val IPV6 = Regex("(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%\\w+)?(?::\\d{1,5})?(?![0-9A-Za-z:])")
+    private val IPV6 = Regex("""(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%\w+)?(?::\d{1,5})?(?![0-9A-Za-z:])""")
 
     /** A readable I2P name (« tracker2.postman.i2p »). */
-    private val SITE = Regex("(?i)(?<![\\w.\\[-])[a-z0-9][a-z0-9-]*(?:\\.[a-z0-9-]+)*\\.i2p\\b")
+    private val SITE = Regex("""(?i)(?<![\w.\[-])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.i2p\b""")
 
     /** A port right after an address that was masked (ours or a cleaner's stand-in), bracketed or not. */
-    private val PORT = Regex("(\\[IP]]?|IP-\\d+]?):\\d{1,5}(?!\\d)")
+    private val PORT = Regex("""(\[IP]]?|IP-\d+]?):\d{1,5}(?!\d)""")
 
     /** Where the app's router writes it: « i2pd/i2pd.log » in the app's files. */
     fun file(filesDir: File): File = File(File(filesDir, "i2pd"), "i2pd.log")
