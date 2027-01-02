@@ -2998,6 +2998,11 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // LH-7: Tribler's decentralised search, while its node runs
         if (btSettings().tribler && "Tribler" !in s.disabledSources) list += fr.lillite.partage.tribler.TriblerSearchSource { tribler.current() }
         if (torrent.dhtIndex.size > 0) list += fr.lillite.partage.bittorrent.DhtIndexSource(torrent.dhtIndex) { torrent.scrapeSoon(it) }
+        // IP-1/IP-3: the torrents that live on I2P, as a source of their own (what I2P alone brings)
+        val i2p = fr.lillite.partage.bittorrent.i2p.I2pCatalogue.NAME
+        if (btSettings().i2pCatalogue && i2p !in s.disabledSources && torrent.i2pCatalogue.index.size > 0) {
+            list += fr.lillite.partage.bittorrent.i2p.I2pCatalogueSource(torrent.i2pCatalogue)
+        }
         if (s.ed2k && ed2k.indexPeers().isNotEmpty()) {
             // RS-31: what other users share joins our index too, once its metadata is read from the swarm (hashes only).
             list += fr.lillite.partage.core.RemoteIndexSource(peers = { ed2k.indexPeers() }, onSeen = { es ->

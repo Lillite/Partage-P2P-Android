@@ -1,0 +1,6 @@
+## 2026-12-31
+# I2P: a catalogue of the torrents that live on I2P
+- When I2P is on, the app reads the full torrent list of the open I2P trackers once a day, and also keeps the torrents heard on the I2P DHT
+- Their names and files are read from their I2P swarms and can be searched in the new « Catalogue I2P » source; its results download over I2P
+- These reads also give the I2P DHT its first nodes, as the official I2P client does
+- Never a private torrent; nothing is read on mobile data without the permission given for the DHT index; setting « I2P: torrent catalogue » to turn it off

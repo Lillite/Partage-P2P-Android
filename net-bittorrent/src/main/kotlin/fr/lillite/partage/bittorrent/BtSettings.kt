@@ -520,6 +520,12 @@ data class BtSettings(
     val i2pMixed: Boolean = true,
     /** DHT of i2psnark on I2P: peers of I2P torrents without any tracker. */
     val i2pDht: Boolean = true,
+    /**
+     * IP-1/IP-3: the catalogue of I2P torrents (full scrape of I2P's open trackers, hashes heard on
+     * the I2P DHT, their file lists read over I2P), searchable as « Catalogue I2P ». Wi-Fi only,
+     * unless the DHT index may run on mobile data too.
+     */
+    val i2pCatalogue: Boolean = true,
     /** Built-in router bandwidth (KB/s), share of it for other users' tunnels, transit on or off. */
     val i2pBandwidthKBps: Int = 512,
     val i2pSharePercent: Int = 50,

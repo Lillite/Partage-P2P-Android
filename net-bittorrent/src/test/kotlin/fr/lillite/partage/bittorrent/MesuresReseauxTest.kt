@@ -4,6 +4,7 @@ import fr.lillite.partage.bittorrent.vuze.VuzeAsk
 import fr.lillite.partage.bittorrent.vuze.VuzeNode
 import fr.lillite.partage.bittorrent.vuze.VuzePeers
 import fr.lillite.partage.bittorrent.vuze.VuzeService
+import fr.lillite.partage.bittorrent.vuze.VuzeWire
 import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.i2p.I2pConfig
 import fr.lillite.partage.i2p.I2pRouter
@@ -14,6 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -49,6 +51,8 @@ class MesuresReseauxTest {
         val triblerKnown: Int,
         /** Raw counters that explain a zero: Tribler packets, I2P router state and traffic. */
         val why: String = "",
+        /** IP-1/IP-3: the I2P catalogue (full scrapes, hashes heard, metadata read, torrents indexed). */
+        val catalogue: fr.lillite.partage.bittorrent.i2p.I2pCatalogue.Status? = null,
     )
 
     /** Everything one run starts, stopped by [close]. */
@@ -105,6 +109,7 @@ class MesuresReseauxTest {
                 "Tribler reçus/envoyés ${ts.received}/${ts.sent} · I2P réseau ${st?.networkOk} erreur ${st?.error} " +
                     "v4 ${st?.statusV4} reçus/envoyés ${st?.received}/${st?.sent} SAM ${st?.samReady} · Vuze ${vs.running} " +
                     "reçus/envoyés ${vs.received}/${vs.sent} · graines Vuze ${runCatching { VuzeService.defaultSeeds().size }.getOrDefault(-1)}",
+                runCatching { e.i2pCatalogue.status() }.getOrNull(),
             )
         }
 
@@ -147,9 +152,77 @@ class MesuresReseauxTest {
             }
         }
 
+        /**
+         * IP-2: the I2P torrent indexes worth a search source: each page read through the router's
+         * HTTP proxy, with its answer code, its size and the torrent links in it. Only measured here.
+         */
+        fun probeI2pIndexes(): List<String> {
+            val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(Loopback, I2pConfig().httpProxyPort))
+            return I2P_INDEX_PAGES.map { url ->
+                val t0 = System.currentTimeMillis()
+                runCatching {
+                    val c = java.net.URI(url).toURL().openConnection(proxy) as java.net.HttpURLConnection
+                    c.connectTimeout = 90_000
+                    c.readTimeout = 90_000
+                    c.instanceFollowRedirects = false
+                    val code = c.responseCode
+                    val body = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readNBytes(4 shl 20) } ?: ByteArray(0)
+                    val text = String(body, Charsets.ISO_8859_1)
+                    val links = Regex("(?i)btih:[0-9a-z]{32,40}|\\.torrent\"|download\\.php\\?id=").findAll(text).count()
+                    "| $url | $code | ${body.size} | $links | ${(System.currentTimeMillis() - t0) / 1000} s |"
+                }.getOrElse { "| $url | ${it.javaClass.simpleName} | — | — | ${(System.currentTimeMillis() - t0) / 1000} s |" }
+            }
+        }
+
+        /**
+         * Plan Vuze: why the Vuze DHT stays at 0 contacts. BiglyBT's seeds asked on the
+         * Vuze network (0) and on BiglyBT's own (4), at our version (54) and BiglyBT's (55), then the
+         * BiglyBT and Vuze peers of the swarms pinged on their port, as BiglyBT itself fills its table.
+         * Only pings: one each, nothing announced. Lines for the report.
+         */
+        fun probeVuzePlan(): List<String> {
+            val lines = ArrayList<String>()
+            val seeds = listOf("dht.biglybt.com", "dht6tunnel.biglybt.com").flatMap { h ->
+                runCatching { InetAddress.getAllByName(h).filterIsInstance<java.net.Inet4Address>().map { h to InetSocketAddress(it, 6881) } }
+                    .getOrElse {
+                        lines += "| $h | DNS | — | ${it.javaClass.simpleName} |"
+                        emptyList()
+                    }
+            }
+            for (network in listOf(VuzeWire.NETWORK_V4, NETWORK_BIGLYBT)) java.net.DatagramSocket(0).use { sock ->
+                val n = VuzeNode(sock, network)
+                for ((host, a) in seeds) for (version in listOf(VuzeWire.VERSION, VERSION_BIGLYBT)) {
+                    val r = runCatching { n.ask(a, VuzeAsk.Ping, 10_000, version).get(15, java.util.concurrent.TimeUnit.SECONDS) }
+                    lines += "| $host ${a.address.hostAddress} | réseau $network | v$version | ${r.getOrNull()?.let { "réponse" } ?: "aucune réponse"} |"
+                }
+                n.close()
+            }
+            val peers = e.torrents.value.mapNotNull { t -> e.detail(t.id) }.flatMap { it.peers }
+                .filter { p -> VUZE_CLIENTS.any { p.client.contains(it, ignoreCase = true) } }
+                .mapNotNull { p -> endpoint(p.address)?.let { p.client to it } }.distinctBy { it.second }.take(MAX_VUZE_PEERS)
+            java.net.DatagramSocket(0).use { sock ->
+                val n = VuzeNode(sock)
+                val asked = peers.map { (client, a) -> Triple(client, a, n.ask(a, VuzeAsk.Ping, 10_000)) }
+                val answered = asked.count { runCatching { it.third.get(15, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() != null }
+                lines += "| pairs BiglyBT/Vuze des essaims (${peers.groupingBy { it.first.substringBefore(' ') }.eachCount()}) | réseau 0 | v${VuzeWire.VERSION} | $answered sur ${peers.size} répondent |"
+                n.close()
+            }
+            return lines
+        }
+
+        private fun endpoint(address: String): InetSocketAddress? {
+            val host = address.substringBeforeLast(':').trim('[', ']')
+            val port = address.substringAfterLast(':').toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            return runCatching { InetSocketAddress(InetAddress.getByName(host), port) }.getOrNull()?.takeIf { it.address is java.net.Inet4Address }
+        }
+
+        @Volatile var vuzePlan: List<String> = emptyList()
+
         /** [addI2pSwarms] on its own thread, so that sampling goes on while I2P answers; [ids] gets them. */
         fun addI2pSwarmsLater(ids: MutableMap<String, String>) {
-            Thread({ runCatching { addI2pSwarms(5) }.onSuccess { synchronized(ids) { ids += it } } }, "mesure-i2p").apply {
+            Thread({
+                runCatching { addI2pSwarms(5) }.onSuccess { synchronized(ids) { ids += it } }
+            }, "mesure-i2p").apply {
                 isDaemon = true
                 start()
             }
@@ -165,6 +238,23 @@ class MesuresReseauxTest {
 
     private companion object {
         const val MAX_NOTES = 30
+
+        /** IP-2: Postman's torrent index (the main one on I2P), its home page and a search. */
+        val I2P_INDEX_PAGES = listOf(
+            "http://tracker2.postman.i2p/",
+            "http://tracker2.postman.i2p/index.php?view=Search&search=linux",
+            "http://tracker2.postman.i2p/?search=linux",
+        )
+
+        /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
+
+        /** BiglyBT's own DHT (DHT.NW_BIGLYBT_MAIN) and its protocol (PROTOCOL_VERSION_BIGLYBT). */
+        const val NETWORK_BIGLYBT = 4
+        const val VERSION_BIGLYBT = 55
+        val VUZE_CLIENTS = listOf("BiglyBT", "Azureus", "Vuze")
+        const val MAX_VUZE_PEERS = 40
+
+        val CATALOGUE_WORDS = listOf("linux", "ubuntu", "debian", "i2p", "music", "film", "book", "2025")
 
         /** native/out/i2pd-assets/i2pd/certificates, next to the native libraries (build-native.sh). */
         val I2P_CERTIFICATES: File? = System.getProperty("libtorrent4j.jni.path")?.let { File(it).parentFile?.parentFile?.resolve("i2pd-assets/i2pd/certificates") }
@@ -199,24 +289,74 @@ class MesuresReseauxTest {
         val hits = AtomicInteger()
         var i2pStart: String? = null
         var notes: List<String> = emptyList()
+        var catalogueHits: Map<String, Int> = emptyMap()
+        var indexPages: List<String> = emptyList()
+        var vuzePlan: List<String> = emptyList()
         try {
+            // IP-6: the number of I2P tunnels can be set for a run (MESURES_I2P_TUNNELS); their length stays at its default
+            val tunnels = System.getenv("MESURES_I2P_TUNNELS")?.toIntOrNull()?.coerceIn(1, 16)
             // the ten fixed torrents all run at once: with five active at most, half of them would wait and count for zero
             val active = maxOf(BtSettings().activeDownloads, fixed.size)
-            Run(root, BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true, activeDownloads = active)).use { r ->
+            val base = BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true, activeDownloads = active)
+            val settings = tunnels?.let { base.copy(i2pInboundQuantity = it, i2pOutboundQuantity = it) } ?: base
+            Run(root, settings).use { r ->
                 i2pStart = r.i2pStart
                 val ids = r.start(fixed).toMutableMap()
                 samples += watch(r, ids, minutes, hits)
+                vuzePlan = runCatching { r.probeVuzePlan() }.getOrElse { listOf("| sondage impossible | — | — | ${it.javaClass.simpleName} |") }
                 if (dashboard) board.append(dashboard(r, ids, fixed.keys, minutes))
                 synchronized(ids) { ids.toMap() }.forEach { (name, id) -> r.e.detail(id)?.let { d -> collect(name, d, peers, trackers) } }
                 notes = synchronized(r.notes) { r.notes.toList() }
+                // at the end: i2pd's address book (which knows « postman.i2p ») has had time to fill
+                indexPages = runCatching { r.probeI2pIndexes() }.getOrDefault(emptyList())
+                catalogueHits = CATALOGUE_WORDS.associateWith { w -> runCatching { r.e.i2pCatalogue.index.search(fr.lillite.partage.core.index.IndexQuery.of(fr.lillite.partage.core.SearchQuery(w))).size }.getOrDefault(-1) }
             }
         } finally {
             root.deleteTree()
         }
-        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + raw(samples, notes) + board
+        val table = table(samples, minutes, i2pStart, peers, trackers, hits.get()) + catalogue(samples, minutes, catalogueHits, indexPages) + vuze(vuzePlan) + raw(samples, notes) + board
         println(table)
         File("build/mesures").apply { mkdirs() }.resolve("reseaux.md").writeText(table)
         System.getenv("GITHUB_STEP_SUMMARY")?.let { File(it).appendText(table) }
+    }
+
+    private fun vuze(lines: List<String>) = buildString {
+        appendLine("### Plan Vuze : qui répond")
+        appendLine()
+        appendLine("| Contact | Réseau | Version | Résultat |")
+        appendLine("| --- | --- | --- | --- |")
+        lines.forEach { appendLine(it) }
+        appendLine()
+    }
+
+    /** IP-1/IP-3/IP-4: what the I2P catalogue gathered, and the answers it gives to a few common words. */
+    private fun catalogue(samples: List<Sample>, minutes: Int, hits: Map<String, Int>, indexPages: List<String>) = buildString {
+        appendLine()
+        appendLine("### Catalogue I2P (tunnels : ${System.getenv("MESURES_I2P_TUNNELS") ?: "par défaut"})")
+        appendLine()
+        appendLine("| Minute | Trackers lus | Torrents de leurs listes | Empreintes reçues des listes | Entendues sur la DHT I2P | Lectures demandées | Lues | Ajoutées | Dans le catalogue | DHT I2P nœuds |")
+        appendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for (m in listOf(1.0, 5.0, 10.0, 20.0, minutes.toDouble()).distinct().filter { it <= minutes }) {
+            val x = samples.firstOrNull { it.minute >= m - 0.01 } ?: samples.lastOrNull() ?: continue
+            val c = x.catalogue
+            if (c == null) {
+                appendLine("| ${"%.1f".format(x.minute)} | — | — | — | — | — | — | — | — | ${x.i2pDht} |")
+                continue
+            }
+            appendLine("| ${"%.1f".format(x.minute)} | ${c.trackers} | ${c.trackerTorrents} | ${c.scraped} | ${c.heard} | ${c.asked} | ${c.got} | ${c.added} | ${c.indexed} | ${x.i2pDht} |")
+        }
+        appendLine()
+        appendLine("Réponses du catalogue : " + hits.entries.joinToString(" · ") { "« ${it.key} » ${it.value}" })
+        appendLine()
+        appendLine("| Tracker I2P (scrape complet) | Résultat |")
+        appendLine("| --- | --- |")
+        samples.lastOrNull()?.catalogue?.answers?.forEach { (h, r) -> appendLine("| ${h.take(60)} | $r |") }
+        appendLine()
+        appendLine("| Index de torrents I2P (IP-2) | Code | Octets | Liens de torrents | Durée |")
+        appendLine("| --- | --- | --- | --- | --- |")
+        if (indexPages.isEmpty()) appendLine("| (pas lu : I2P pas prêt à temps) | — | — | — | — |")
+        indexPages.forEach { appendLine(it) }
+        appendLine()
     }
 
     /** Samples every 30 s for [minutes]; the I2P swarms once I2P is ready, a Tribler search at half time. */
