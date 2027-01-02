@@ -495,7 +495,11 @@ fun IpFilterScreen(vm: MainViewModel) {
         if (urlLost) AddressesToCheck { urlLost = false }
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_adresse_https_liste)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = !urlLost && url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
+            val load = {
+                vm.updateBt { it.copy(ipFilterUrl = url.trim()) }
+                vm.loadIpFilter(url.trim())
+            }
+            Button(load, enabled = !urlLost && url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
             OutlinedButton({ vm.setIpFilterText("") }) { Text(appText(R.string.outils_ecran_vider_liste)) }
         }
         HorizontalDivider()
