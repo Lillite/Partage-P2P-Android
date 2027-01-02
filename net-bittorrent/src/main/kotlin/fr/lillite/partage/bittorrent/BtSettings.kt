@@ -177,7 +177,7 @@ data class BtSettings(
     val closeRedundantConnections: Boolean = true,
     /** New connections spread over time rather than in bursts (gentler on the box). */
     val smoothConnects: Boolean = true,
-    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000), then TCP is tried: see [peerConnectTimeout]. */
+    /** Milliseconds for a µTP peer to answer the first packet (libtorrent: 3000), then TCP is tried: see [peerConnectTimeout]; left as is, shortened on a quick line ([UtpWait]). */
     val utpConnectTimeoutMs: Int = UTP_CONNECT_MS,
     /** Times the first µTP packet is sent again before giving up (libtorrent: 2). */
     val utpSynResends: Int = 2,

@@ -203,7 +203,7 @@ object BtSettingsCatalog {
             { it.smoothConnects }, { b, v -> b.copy(smoothConnects = v) },
         )
         num("utpConnectTimeoutMs", S.CONNECTION, "µTP : délai de réponse du premier paquet",
-            "Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide.",
+            "Temps laissé à un pair µTP pour répondre à la première demande, avant d'essayer en TCP. Plus court est plus rapide. À la valeur d'origine, l'appli le raccourcit d'elle-même sur une connexion rapide (600 ms au moins).",
             "ms", 100, 60000, { it.utpConnectTimeoutMs }, { b, v -> b.copy(utpConnectTimeoutMs = v) },
         )
         num("utpSynResends", S.CONNECTION, "µTP : renvois du premier paquet",

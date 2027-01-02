@@ -1,0 +1,5 @@
+## 2027-01-01
+# Torrents : départ plus rapide
+- Les pairs sont appelés dès l'ajout ou la reprise d'un torrent, et ceux qui n'acceptent que TCP répondent plus tôt
+- Sur un réseau jamais vu, la box est sondée plus vite, avec la même protection
+- La vitesse affichée est celle des trois dernières secondes : elle ne met plus dix secondes à suivre la vraie

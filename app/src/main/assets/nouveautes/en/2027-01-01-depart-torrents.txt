@@ -1,0 +1,5 @@
+## 2027-01-01
+# Torrents: quicker start
+- Peers are called as soon as a torrent is added or resumed, and those that only take TCP answer sooner
+- On a network never seen before, the router is probed faster, with the same protection
+- The speed shown is that of the last three seconds: it no longer takes ten seconds to follow the real one
