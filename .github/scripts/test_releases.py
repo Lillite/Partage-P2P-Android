@@ -262,7 +262,7 @@ class NotesAnciennes(unittest.TestCase):
         self.assertIn("Première version publiée", R.rendu(contexte_exemple(precedente=None)))
 
     def test_RL12_RL13_nouveautes_francais_et_anglais_pour_chaque_version(self):
-        self.assertEqual(len(self.TEXTES), 26)
+        self.assertEqual(len(self.TEXTES), 27)
         for f in self.TEXTES:
             titre, texte = R.lire_texte_version(f.stem, f.parent)
             self.assertTrue(titre, f.name)
@@ -313,7 +313,7 @@ class NotesAnciennes(unittest.TestCase):
         sommaire = (RACINE / "docs" / "versions" / "README.md").read_text(encoding="utf-8")
         for f in self.TEXTES:
             self.assertIn(f"]({f.name})", sommaire)
-        attendues = ["v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
+        attendues = ["v1.0.0", "v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
             [R.etiquette_triable(f"v1.0.0-alpha1-build.{n}") for n in
              (39, 43, 51, 64, 94, 105, 127, 132, 162, 175, 190, 225, 296, 324, 360, 388, 396, 399, 434, 452)]
         self.assertEqual(sorted(f.stem for f in self.TEXTES), sorted(attendues))
