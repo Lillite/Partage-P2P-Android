@@ -106,6 +106,8 @@ demander() { # nom ; « attendre » : ajouté une fois la liste des fichiers re�
   for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done  # ce qui couvrirait la fenêtre d'ajout
   adb shell am start -a android.intent.action.VIEW -p "$pkg" -d "'$(cat "$sortie/partage/$1.magnet")'" < /dev/null >/dev/null
   sleep 4
+  # « L'appli a été arrêtée » arrive parfois après coup, par-dessus la fenêtre d'ajout
+  for _ in 1 2 3; do [[ "$(textes)" == *"L'appli a été arrêtée"* ]] || break; toucher "Plus tard" 3; done
   [ "${2:-}" = attendre ] && for _ in $(seq 15); do [[ "$(textes)" == *sélectionnés* ]] && break; sleep 2; done
   echo "Fenêtre d'ajout de $1 : $(textes | cut -c1-220)"
   toucher Ajouter || { echec "Ajout de $1 impossible"; return 1; }
@@ -241,6 +243,7 @@ P
 . .github/scripts/candidate-carte.sh
 # shellcheck source=.github/scripts/candidate-quotidien.sh
 . .github/scripts/candidate-quotidien.sh
+# shellcheck source=.github/scripts/candidate-plein.sh
 . .github/scripts/candidate-plein.sh
 
 .github/scripts/attendre-android.sh || exit 1

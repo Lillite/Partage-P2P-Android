@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2154  # chargé par candidate-emulateur.sh
-# Copie d'un fichier fini vers le dossier choisi, stockage plein et appli tuée. $DEST : dossier choisi, sous Download.
+# Copie d'un fichier fini vers le dossier choisi, stockage plein et appli tuée (DG-71). $VOIE : dossier choisi, sous Download.
+DEST=${VOIE:-Copies}
 id=0123456789abcdef0123456789abcdef
 etat_app=/data/data/$pkg
 orig=/sdcard/Download/eMule
