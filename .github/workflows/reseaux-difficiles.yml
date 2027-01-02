@@ -18,7 +18,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: reseaux-difficiles-${{ github.ref }}
+  # Groupe à part pour une PR en brouillon : son exécution sautée n'annule jamais celle d'une PR prête.
+  group: reseaux-difficiles-${{ github.event_name == 'schedule' && 'nuit' || 'envoi' }}-${{ github.ref }}-${{ github.event.pull_request.draft && 'brouillon' || 'pret' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   jvm:

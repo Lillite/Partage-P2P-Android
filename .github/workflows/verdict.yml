@@ -34,6 +34,7 @@ on:
       - Vitrine du site
       - Mise à jour par-dessus
       - Essais de la candidate
+      - Réseaux difficiles
     types: [completed]
   # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,
   # revoir_ouvertes) et prévenue par un commentaire, sinon elle resterait verte sur l'ancienne règle.

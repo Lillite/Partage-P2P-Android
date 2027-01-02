@@ -9,6 +9,9 @@ import json
 import pathlib
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mesures_repetees as mr  # noqa: E402  (règle commune du cahier MR)
+
 SEUIL = 0.25  # 25 % : seuil par défaut, l'émulateur de la CI est bruyant.
 
 # Seuils par genre de mesure (cahier PF-H2) : les temps varient beaucoup sur un émulateur, la
@@ -104,6 +107,22 @@ def ecart_juge(nom: str, metrique: str, brut: float, corr: float) -> float:
     return 0.0
 
 
+def lire_releves(dossier: str) -> dict:
+    """MR-2 : les relevés bruts (« runs » de Macrobenchmark) de chaque mesure suivie, quand il y en a."""
+    releves = {}
+    for f in pathlib.Path(dossier).glob("*.json"):
+        try:
+            data = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        for b in data.get("benchmarks", []):
+            for metrique, v in b.get("metrics", {}).items():
+                runs = v.get("runs") if isinstance(v, dict) else None
+                if libelle(metrique) and isinstance(runs, list) and all(isinstance(x, (int, float)) for x in runs):
+                    releves[(b.get("name", "?"), metrique)] = [float(x) for x in runs]
+    return releves
+
+
 def lire(dossier: str) -> dict:
     valeurs = {}
     for f in pathlib.Path(dossier).glob("*.json"):
@@ -151,6 +170,36 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
     executions = [e for e in executions if e]
     cles = {k for e in executions for k in e}
     return {k: mediane([e[k] for e in executions if k in e]) for k in cles}, len(executions)
+
+
+def releves_reference(dossier: str, meme_machine: bool) -> dict:
+    """
+    MR-1 : les relevés de la référence. À machine égale, ses relevés bruts ; sinon, la valeur de
+    chacune des exécutions passées de main (des relevés indépendants, chacun une médiane).
+    """
+    if meme_machine:
+        return lire_releves(dossier)
+    racine = pathlib.Path(dossier)
+    if not racine.is_dir():
+        return {}
+    dossiers = sorted((d for d in racine.iterdir() if d.is_dir()), key=lambda d: int(d.name) if d.name.isdigit() else -1)[-HISTORIQUE:]
+    executions = [e for e in (lire(str(d)) for d in dossiers) if e]
+    cles = {k for e in executions for k in e}
+    return {k: [e[k] for e in executions if k in e] for k in cles}
+
+
+def juge_mr(cle: tuple, ref_releves: dict, releves: dict, facteur: float | None) -> dict | None:
+    """
+    MR-4, MR-5 : le verdict des mesures répétées pour un écart qui dépasse le seuil, avec les
+    relevés des deux côtés (la valeur de cette version corrigée par l'étalon, comme son écart).
+    None quand un côté a moins de 3 relevés : le jugement d'avant s'applique seul.
+    """
+    avant, apres = ref_releves.get(cle), releves.get(cle)
+    if not avant or not apres or len(avant) < mr.RELEVES_MIN or len(apres) < mr.RELEVES_MIN:
+        return None
+    _, metrique = cle
+    apres = [corrigee(metrique, v, facteur) for v in apres]
+    return mr.juger(avant, apres, seuil(metrique))
 
 
 # PF-H9 : avec --meme-machine, la référence a été mesurée sur la même machine, dans le même passage.
@@ -252,6 +301,8 @@ def main() -> None:
     actuelles = lire(args[0])
     reference, n = lire_reference(args[1]) if len(args) > 1 else ({}, 0)
     facteur = None if meme_machine else facteur_machine(actuelles, reference)
+    releves = lire_releves(args[0])
+    ref_releves = releves_reference(args[1], meme_machine) if len(args) > 1 else {}
     if liste:
         print("\n".join(a_reverifier(actuelles, reference, facteur)))
         return
@@ -272,7 +323,7 @@ def main() -> None:
               "par rapport à la référence ; les temps sont jugés après correction.\n")
     print("| Mesure | Test | Cette version | main | Écart brut | Écart corrigé |")
     print("|---|---|---:|---:|---:|---:|")
-    degrades, expliques, revus = [], [], []
+    degrades, expliques, revus, bruits = [], [], [], []
     for nom, metrique, v, ref, brut, rc, r in ecarts(actuelles, reference, facteur):
         if partielle and ref is None:
             continue
@@ -286,8 +337,16 @@ def main() -> None:
                 revus.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} contre les exécutions passées de main) : "
                              "revérifié à machine égale, voir le tableau suivant.")
             elif r > seuil(metrique):
-                texte += " (dégradé)"
-                degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction)")
+                j = juge_mr((nom, metrique), ref_releves, releves, facteur)
+                if j and j["verdict"] != "reel":
+                    # MR-4, MR-5 : rien n'est caché, l'écart reste au tableau et en note, avec ses relevés.
+                    texte += " (dans le bruit)" if j["verdict"] == "bruit" else " (instable)"
+                    bruits.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction), "
+                                  f"mais {mr.texte(j)} (règle des mesures répétées, MR-4 et MR-5)")
+                else:
+                    texte += " (dégradé)"
+                    suite = f" ; {mr.texte(j)}" if j else ""
+                    degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction){suite}")
             elif r < -seuil(metrique):
                 texte += " (mieux)"
             if r <= seuil(metrique) and brut > seuil(metrique):
@@ -299,7 +358,7 @@ def main() -> None:
             texte = "étalon"
         print(f"| {libelle(metrique)} | {nom} | {v:.1f} | {f'{ref:.1f}' if ref is not None else '–'} | {texte_brut} | {texte} |")
     annoncer("warning", degrades)
-    annoncer("notice", revus + expliques)
+    annoncer("notice", revus + expliques + bruits)
     sans = actuelles.get(("demarrageSansProfil", "timeToInitialDisplayMs"))
     avec = actuelles.get(("demarrageAvecProfil", "timeToInitialDisplayMs"))
     if sans and avec:

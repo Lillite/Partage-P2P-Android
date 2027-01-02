@@ -248,6 +248,71 @@ class ComparerMesures(unittest.TestCase):
                                     capture_output=True, text=True, check=True)
             self.assertIn("(dégradé)", sortie.stdout)
 
+    def comparer_mr(self, runs_a, runs_b, median_a, median_b, meme_machine=True):
+        """comparer-mesures.py sur deux mesures (relevés bruts donnés), sortie et erreurs."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, etalon, med, runs):
+                m = {"median": med}
+                if runs is not None:
+                    m["runs"] = runs
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": etalon}}},
+                    {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": m}},
+                ]}))
+            ecrire(a, 400.0, median_a, runs_a)
+            ecrire(b, 400.0, median_b, runs_b)
+            args = [sys.executable, str(ICI / "comparer-mesures.py")] + (["--meme-machine"] if meme_machine else []) + [a, b]
+            return subprocess.run(args, capture_output=True, text=True, check=True)
+
+    def test_mr_un_ecart_dans_le_bruit_n_est_plus_dit_degrade(self):
+        """MR-4 : +30 % de médiane, mais des relevés qui se recouvrent largement : dans le bruit, signalé en note."""
+        s = self.comparer_mr([130, 112, 148, 110, 150], [100, 85, 115, 82, 118], 130.0, 100.0)
+        self.assertNotIn("(dégradé)", s.stdout)
+        self.assertIn("(dans le bruit)", s.stdout)
+        self.assertIn("+30%", s.stdout)  # l'écart reste au tableau
+        self.assertNotIn("::warning::", s.stderr)
+        self.assertIn("::notice::", s.stderr)
+        self.assertIn("MR-4", s.stderr)
+
+    def test_mr_un_ecart_net_reste_degrade_avec_ses_releves(self):
+        """MR-4 : +30 % avec des relevés serrés : écart réel, toujours « dégradé », relevés cités."""
+        s = self.comparer_mr([130, 129, 131, 130, 132], [100, 99, 101, 100, 102], 130.0, 100.0)
+        self.assertIn("(dégradé)", s.stdout)
+        self.assertIn("::warning::", s.stderr)
+        self.assertIn("écart réel", s.stderr)
+
+    def test_mr_des_releves_disperses_font_une_mesure_instable(self):
+        """MR-5 : écart absolu médian au-delà de 15 % de la médiane : « instable », en note."""
+        s = self.comparer_mr([130, 80, 180, 60, 200], [100, 99, 101, 100, 102], 130.0, 100.0)
+        self.assertIn("(instable)", s.stdout)
+        self.assertNotIn("::warning::", s.stderr)
+        self.assertIn("mesure instable", s.stderr)
+
+    def test_mr_sans_releves_le_jugement_d_avant_reste(self):
+        """Moins de 3 relevés d'un côté (ou aucun) : rien ne change, l'écart est « dégradé » comme avant."""
+        for runs_a, runs_b in ((None, None), ([130, 129], [100, 99, 101]), (None, [100, 99, 101])):
+            s = self.comparer_mr(runs_a, runs_b, 130.0, 100.0)
+            self.assertIn("(dégradé)", s.stdout, (runs_a, runs_b))
+            self.assertIn("::warning::", s.stderr)
+
+    def test_mr_reference_des_executions_passees(self):
+        """MR-1 : sans machine égale, les relevés de la référence sont les exécutions passées de main."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, med, runs=None):
+                m = {"median": med, **({"runs": runs} if runs else {})}
+                pathlib.Path(d).mkdir(parents=True, exist_ok=True)
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": 400.0}}},
+                    {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": m}},
+                ]}))
+            ecrire(a, 130.0, [130, 112, 148, 110, 150])
+            for i, med in enumerate((85.0, 100.0, 115.0, 82.0, 118.0), 1):
+                ecrire(pathlib.Path(b, str(i)), med)
+            s = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                               capture_output=True, text=True, check=True)
+            self.assertIn("(dans le bruit)", s.stdout)
+            self.assertIn("médiane des 5", s.stdout)
+
     def test_annotations_reunies_au_dela_de_la_limite_de_github(self):
         """GitHub garde 10 annotations par niveau et par étape : 12 écarts donnent 4 annotations
         seules puis une qui cite les 8 autres, aucun écart perdu."""
