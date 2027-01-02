@@ -1,0 +1,70 @@
+# Veille des nouvelles listes de trackers (cahier BD-20) : chaque mercredi, cherche sur GitHub les
+# listes de trackers publics que le catalogue ne lit pas encore, compte les trackers vivants
+# qu'elles apportent, et écarte d'office une liste qui contient des trackers privés. Le rapport va
+# dans un seul ticket « ci » tenu ouvert ; l'ajout d'une liste reste relu à la main. Sur une PR qui
+# touche ce robot ou son script, seul l'auto-test hors réseau tourne.
+name: Veille des listes de trackers
+on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: '41 5 * * 3'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/veille-listes-trackers.yml'
+      - '.github/scripts/veille_listes_trackers.py'
+      - 'core/src/main/kotlin/fr/lillite/partage/core/trackers/TrackerSources.kt'
+      - 'core/src/main/resources/fr/lillite/partage/core/trackers-prives.txt'
+      - '.github/scripts/tests/test_veille_listes_trackers.py'
+permissions:
+  contents: read
+concurrency:
+  group: veille-listes-trackers-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  autotest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Auto-test du script (sans réseau)
+        run: python3 -I .github/scripts/veille_listes_trackers.py selftest
+  veille:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    needs: autotest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Chercher les listes
+        id: listes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I .github/scripts/veille_listes_trackers.py > rapport.md
+          cat rapport.md >> "$GITHUB_STEP_SUMMARY"
+          cat rapport.md
+      - name: Rapport dans le ticket
+        # Seulement quand une liste apporte des trackers vivants : une semaine sans rien reste dans le résumé.
+        if: steps.listes.outputs.utile == 'oui'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Veille des listes de trackers : listes à relire"
+          n=$(gh issue list --state open --label ci --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          body="$(cat rapport.md)
+
+          Lien de l'exécution : ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          _Écrit par le robot « Veille des listes de trackers » (cahier BD-20). Avant d'ajouter une liste : vérifier qu'elle n'est pas une copie d'une liste déjà lue, et qu'elle est tenue à jour._"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --label ci --body "$body"; fi

@@ -22,6 +22,7 @@ on:
       - Relais des rapports
       - Veille nœuds DHT
       - Veille des réseaux
+      - Veille des listes de trackers
       - Audit de l'APK
       - Notes et ordre des releases
       - Dépendances
