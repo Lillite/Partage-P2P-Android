@@ -108,7 +108,7 @@ object Handovers {
             if (stops) runCatching { engines.holdForPassage() }
             var link: String? = null
             try {
-                link = open(context, engines, prefs, mode, stops, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
+                link = open(context, engines, prefs, mode, stops, at ?: error(appText(R.string.sv_passage_wifi)))
                 if (closings.get() != before) link = null
             } finally {
                 if (link == null) {
@@ -177,7 +177,7 @@ object Handovers {
         }
         current.value = Progress(if (mode == "sync") appText(R.string.sv_attente_appareil) else appText(R.string.sv_attente_telephone))
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
-        return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
+        return s.offer(address.hostAddress ?: error(appText(R.string.sv_passage_adresse)), mode).link()
     }
 
     /** What an offer gives: the backup, and beside it the transfers and its big parts (PN-15). */

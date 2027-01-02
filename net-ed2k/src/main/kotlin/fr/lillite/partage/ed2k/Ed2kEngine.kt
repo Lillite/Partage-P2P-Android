@@ -2535,8 +2535,8 @@ class Ed2kEngine(
         }
         _status.value = EngineStatus(
             running = true,
-            headline = "eMule actif · " + st.serverLine(),
-            details = listOf(st.kadLine(), "Réception " + Format.rate(rates.left) + " · envoi " + Format.rate(rates.right)),
+            headline = Texts.get("ed2k.ed2kEngine.actif", st.serverLine()),
+            details = listOf(st.kadLine(), Texts.get("ed2k.ed2kEngine.debits", Format.rate(rates.left), Format.rate(rates.right))),
         )
     }
 

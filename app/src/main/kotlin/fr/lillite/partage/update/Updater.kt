@@ -241,7 +241,7 @@ class Updater(private val app: PartageApp) {
     fun install(file: File) {
         _state.value = State.Installing
         runCatching { installPackage(file, app.packageName, extension = null) }
-            .onFailure { _state.value = State.Failed(appText(R.string.uy_updater_installation_impossible_detail, said(it, R.string.uy_updater_erreur_seule))) }
+            .onFailure { _state.value = State.Failed(appText(R.string.uy_updater_installation_impossible_detail, said(it, R.string.uy_updater_erreur_seule, installing = true))) }
     }
 
     private fun installPackage(file: File, packageName: String, extension: Extension?) {
@@ -267,9 +267,9 @@ class Updater(private val app: PartageApp) {
     }
 
     /** The reason for the screen, in the app's language; the exact one goes to the journal. */
-    private fun said(e: Throwable, otherwise: Int): String {
+    private fun said(e: Throwable, otherwise: Int, installing: Boolean = false): String {
         Journal.w("Mises à jour", "Arrêtée : ${e.message}", e)
-        return updateWords(e, otherwise)
+        return updateWords(e, otherwise, installing)
     }
 
     /** The project's latest releases, newest first. */
@@ -384,7 +384,7 @@ class Updater(private val app: PartageApp) {
             state.value = ExtensionState.Installing
             installPackage(file, which.packageName, which)
             ExtensionState.Installing
-        }.getOrElse { ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible)) }
+        }.getOrElse { ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible, installing = state.value is ExtensionState.Installing)) }
         state.value = result
         result
     }
@@ -397,7 +397,7 @@ class Updater(private val app: PartageApp) {
         runCatching {
             checkExtension(file, which) // again: it waited in the cache
             installPackage(file, which.packageName, which)
-        }.onFailure { state.value = ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible)) }
+        }.onFailure { state.value = ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible, installing = true)) }
     }
 
     @Suppress("DEPRECATION")

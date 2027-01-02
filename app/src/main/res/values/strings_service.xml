@@ -65,7 +65,7 @@
     <string name="maj_coupee">Le transfert a été coupé : réessaie</string>
     <string name="maj_annulee">l\'installation a été annulée</string>
     <string name="maj_bloquee">le téléphone ou son administrateur bloque cette installation</string>
-    <string name="maj_conflit">une version signée par une autre clé, ou plus récente, est déjà installée</string>
+    <string name="maj_conflit">une version signée par une autre clé est déjà installée</string>
     <string name="maj_invalide">le fichier est abîmé : relance le téléchargement</string>
     <string name="maj_incompatible">cette version ne convient pas à ce téléphone</string>
     <string name="maj_sans_suite">Android a attendu trop longtemps la confirmation</string>
@@ -78,4 +78,10 @@
     <string name="sv_plan_sites">Sites</string>
     <string name="sv_plan_sources">Sources</string>
     <string name="sv_nouveau">nouveau</string>
+    <string name="sv_passage_wifi">Connecte le téléphone au Wi-Fi de la maison</string>
+    <string name="sv_passage_adresse">Adresse du téléphone inconnue</string>
+    <string name="sv_passage_code">Code QR non reconnu ou hors du réseau local</string>
+    <string name="sv_passage_trop_grande">Sauvegarde trop grande</string>
+    <string name="maj_verifiee">la vérification des applis du téléphone (Play Protect, par exemple) l\'a refusée</string>
+    <string name="maj_plus_ancienne">une version plus récente est déjà installée</string>
 </resources>

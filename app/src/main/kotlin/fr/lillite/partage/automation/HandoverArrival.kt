@@ -76,7 +76,7 @@ object HandoverArrival {
         val arrivals = Arrivals(marker(context))
         val big = LinkedHashMap<String, File>()
         return runCatching {
-            val offer = Handover.Offer.parse(link) ?: error("Code QR non reconnu ou hors du réseau local")
+            val offer = Handover.Offer.parse(link) ?: error(appText(R.string.sv_passage_code))
             val c = Handover.Client(offer)
             progress.value = Handovers.Progress(appText(R.string.sv_connexion_appareil))
             arrivals.clear()
@@ -89,7 +89,7 @@ object HandoverArrival {
                 progress.value = Handovers.Progress(appText(R.string.sv_recu, item.name.substringAfterLast('/')), done, total)
                 when {
                     item.name == "sauvegarde" -> {
-                        require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
+                        require(item.size in 0..BackupArchive.MAX_BYTES) { appText(R.string.sv_passage_trop_grande) }
                         val bo = java.io.ByteArrayOutputStream()
                         c.fetch(item, i, bo)
                         // an earlier version sends the big parts in it

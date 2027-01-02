@@ -65,7 +65,7 @@
     <string name="maj_coupee">The transfer was cut: try again</string>
     <string name="maj_annulee">the installation was cancelled</string>
     <string name="maj_bloquee">the phone or its administrator blocks this installation</string>
-    <string name="maj_conflit">a version signed with another key, or a newer one, is already installed</string>
+    <string name="maj_conflit">a version signed with another key is already installed</string>
     <string name="maj_invalide">the file is damaged: download it again</string>
     <string name="maj_incompatible">this version does not suit this phone</string>
     <string name="maj_sans_suite">Android waited too long for the confirmation</string>
@@ -78,4 +78,10 @@
     <string name="sv_plan_sites">Sites</string>
     <string name="sv_plan_sources">Sources</string>
     <string name="sv_nouveau">new</string>
+    <string name="sv_passage_wifi">Connect the phone to the home Wi-Fi</string>
+    <string name="sv_passage_adresse">The phone\'s address is unknown</string>
+    <string name="sv_passage_code">QR code not recognised, or outside the local network</string>
+    <string name="sv_passage_trop_grande">The backup is too large</string>
+    <string name="maj_verifiee">the phone\'s app check (Play Protect, for instance) refused it</string>
+    <string name="maj_plus_ancienne">a newer version is already installed</string>
 </resources>
