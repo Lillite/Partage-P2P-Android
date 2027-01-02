@@ -1,8 +1,12 @@
 """Pièces du laboratoire « réseaux difficiles » testables sans espace de noms."""
 import os
+import shutil
 import socket
+import ssl
 import struct
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -86,6 +90,54 @@ class Portail(unittest.TestCase):
         self.lire("/fermer")
         with self.assertRaises(urllib.error.HTTPError):
             opener.open(urllib.request.Request(self.base + "/generate_204"), timeout=5)
+
+    def test_le_flux_est_servi_une_fois_ouvert(self):
+        self.lire("/ouvrir")
+        try:
+            self.assertIn(b"Element RD", self.lire("/flux.rss").read())
+        finally:
+            self.lire("/fermer")
+
+
+@unittest.skipUnless(shutil.which("openssl"), "openssl absent")
+class PortailTls(unittest.TestCase):
+    """Fermé, le portail présente son propre certificat ; ouvert, celui des sites (RD-5, RD-6)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dossier = tempfile.mkdtemp(prefix="rd-certs-")
+        ici = os.path.join(os.path.dirname(__file__), "..", "reseaux-difficiles")
+        subprocess.run(["bash", os.path.join(ici, "certificats.sh"), cls.dossier], check=True)
+        cls.s = http_server = p.http.server.ThreadingHTTPServer(("127.0.0.1", 0), p.fabrique(None))
+        ctx = p.contextes(os.path.join(cls.dossier, "site.pem"), os.path.join(cls.dossier, "portail.pem"))
+        http_server.socket = ctx.wrap_socket(http_server.socket, server_side=True)
+        threading.Thread(target=http_server.serve_forever, daemon=True).start()
+        cls.port = http_server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.s.shutdown()
+        for nom in os.listdir(cls.dossier):  # seulement les fichiers que certificats.sh a créés
+            os.remove(os.path.join(cls.dossier, nom))
+        os.rmdir(cls.dossier)
+
+    def poignee(self, nom):
+        ctx = ssl.create_default_context(cafile=os.path.join(self.dossier, "ca.pem"))
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as brut:
+            with ctx.wrap_socket(brut, server_hostname=nom) as tls:
+                return tls.getpeercert()
+
+    def test_ferme_le_nom_est_faux_ouvert_il_est_juste(self):
+        p.Etat.ouvert = False
+        with self.assertRaises(ssl.SSLCertVerificationError) as e:
+            self.poignee("flux.exemple")
+        self.assertIn("Hostname mismatch", str(e.exception))  # refusé pour son nom, pas pour autre chose
+        p.Etat.ouvert = True
+        try:
+            sans = [v for k, v in self.poignee("flux.exemple")["subjectAltName"]]
+            self.assertIn("flux.exemple", sans)
+        finally:
+            p.Etat.ouvert = False
 
 
 if __name__ == "__main__":

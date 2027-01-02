@@ -13,11 +13,14 @@ Le mode se change sans redémarrer : écrire le mot dans le fichier --mode-fichi
 Bibliothèque standard seulement.
 """
 import argparse
+import os
 import socket
 import struct
 
+# Adresse des services simulés : 203.0.113.10 dans le laboratoire ; une autre pour un essai local.
+SITES = os.environ.get("RD_ADRESSE_SITES", "203.0.113.10")
 ADRESSES = {
-    "normal": ("203.0.113.10", "2001:db8::10"),
+    "normal": (SITES, "2001:db8::10"),
     "boucle": ("127.0.0.1", "::1"),
     "zero": ("0.0.0.0", "::"),
     "blocage": ("203.0.113.66", "2001:db8::66"),

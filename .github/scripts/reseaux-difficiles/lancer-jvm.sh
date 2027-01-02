@@ -33,7 +33,11 @@ demarrer() {  # nom, commande…
 }
 demarrer dns python3 -I "$ici/dns_menteur.py" --adresse 203.0.113.53 --port 53 --mode-fichier "$mode"
 demarrer doh python3 -I "$ici/doh.py" --adresse 203.0.113.53 --port 8053
-demarrer portail python3 -I "$ici/portail.py" --adresse 203.0.113.10 --port 80
+# Autorité du laboratoire, lue par les seuls tests RD (PARTAGE_LABO_CA) ; rien n'est installé.
+"$ici/certificats.sh" "$etat/certs"
+chmod 644 "$etat/certs/ca.pem"
+demarrer portail python3 -I "$ici/portail.py" --adresse 203.0.113.10 --port 80 --port-tls 443 \
+  --cert-site "$etat/certs/site.pem" --cert-portail "$etat/certs/portail.pem"
 sleep 2
 
 # Contrôle inverse : le laboratoire ment vraiment avant de lancer les tests.
@@ -46,7 +50,7 @@ echo normal > "$mode"
 # la variable du laboratoire n'est pas une entrée de Gradle, un résultat ancien (tests ignorés) ne
 # doit jamais resservir.
 sudo --preserve-env=JAVA_HOME,GRADLE_USER_HOME ip netns exec rd-appli \
-  sudo -u "$USER" --preserve-env=JAVA_HOME,GRADLE_USER_HOME env PARTAGE_LABO_MODE="$mode" \
+  sudo -u "$USER" --preserve-env=JAVA_HOME,GRADLE_USER_HOME env PARTAGE_LABO_MODE="$mode" PARTAGE_LABO_CA="$etat/certs/ca.pem" \
   ./gradlew --offline --no-daemon "$tache" --rerun --tests "$motif"
 
 python3 -I "$ici/../verifier-tests-joues.py" "$resultats" "$motif"

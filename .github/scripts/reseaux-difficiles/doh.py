@@ -8,9 +8,10 @@ Servi en HTTP dans le monde simulé : le test porte sur le repli, pas sur TLS.
 import argparse
 import http.server
 import json
+import os
 import urllib.parse
 
-VRAIES = {1: "203.0.113.10", 28: "2001:db8::10"}
+VRAIES = {1: os.environ.get("RD_ADRESSE_SITES", "203.0.113.10"), 28: "2001:db8::10"}
 
 
 class Doh(http.server.BaseHTTPRequestHandler):
