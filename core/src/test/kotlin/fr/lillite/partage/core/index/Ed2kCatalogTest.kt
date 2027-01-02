@@ -92,6 +92,20 @@ class Ed2kCatalogTest {
         assertEquals(listOf("9.9.9.9:4662"), e.sources)
     }
 
+    @Test fun aNameRefusedByTheProtectionFilterIsNeverWrittenToTheDisk() {
+        // the same name of the list of banned words as the tests of the Flux and of the classifier
+        val r = catalog.importAll("L", sequenceOf(Ed2kCatalogEntry(md4(1), "something pthc something.avi", 10), Ed2kCatalogEntry(md4(2), "Bon.avi", 10)))
+        assertEquals(1, r.added)
+        assertEquals(1, r.unreadable)
+        assertNull(catalog.byMd4(md4(1)))
+        assertEquals(0, catalog.search("something", 10).size)
+        catalog.close()
+        // nor anywhere in the file of the base
+        val bytes = File(dir, "c.db").readBytes().toString(Charsets.ISO_8859_1)
+        assertTrue("le nom refusé est sur le disque", "pthc" !in bytes)
+        catalog = Ed2kCatalog.open(File(dir, "c.db")) ?: error("SQLite intégré introuvable")
+    }
+
     @Test fun rs105ALongListIsWrittenChunkByChunkAndPagesAreServed() {
         var calls = 0
         val r = catalog.importAll("Grande", (1..5_000).asSequence().map { Ed2kCatalogEntry(md4(it), "Episode $it serie.mkv", 1_000L + it) }) { calls++ }

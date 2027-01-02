@@ -3,6 +3,7 @@ package fr.lillite.partage.core.index
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.SearchExpr
 import java.io.File
 
@@ -243,11 +244,15 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
             }
         }.getOrNull()
 
-        /** [e] made safe to keep (MD4 in lowercase, AICH and sources checked); null when it is no file. */
+        /**
+         * [e] made safe to keep (MD4 in lowercase, AICH and sources checked); null when it is no file,
+         * or when its name is refused by the protection filter: such a name is never written to the
+         * disk, as in the eMule index of the phone (the search already left it out).
+         */
         fun valid(e: Ed2kCatalogEntry): Ed2kCatalogEntry? {
             val md4 = e.md4.lowercase()
             val name = e.name.trim().take(MAX_NAME)
-            if (!MD4.matches(md4) || name.isEmpty() || e.size <= 0) return null
+            if (!MD4.matches(md4) || name.isEmpty() || e.size <= 0 || Classifier.isBanned(name)) return null
             return Ed2kCatalogEntry(
                 md4, name, e.size, e.aich?.uppercase()?.takeIf { AICH.matches(it) },
                 e.sources.filter { SOURCE.matches(it) }.distinct().take(MAX_SOURCES),
