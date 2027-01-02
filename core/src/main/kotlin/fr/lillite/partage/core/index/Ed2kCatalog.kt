@@ -252,7 +252,8 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
         fun valid(e: Ed2kCatalogEntry): Ed2kCatalogEntry? {
             val md4 = e.md4.lowercase()
             val name = e.name.trim().take(MAX_NAME)
-            if (!MD4.matches(md4) || name.isEmpty() || e.size <= 0 || Classifier.isBanned(name)) return null
+            if (!MD4.matches(md4) || name.isEmpty() || e.size <= 0) return null
+            if (Classifier.isBanned(name)) return null
             return Ed2kCatalogEntry(
                 md4, name, e.size, e.aich?.uppercase()?.takeIf { AICH.matches(it) },
                 e.sources.filter { SOURCE.matches(it) }.distinct().take(MAX_SOURCES),
