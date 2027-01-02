@@ -2,8 +2,8 @@ package fr.lillite.partage.search
 
 import com.sun.net.httpserver.HttpServer
 import fr.lillite.partage.core.ExtendablePager
-import fr.lillite.partage.core.NumberedPager
 import fr.lillite.partage.core.NetworkId
+import fr.lillite.partage.core.NumberedPager
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchQuery
 import kotlinx.coroutines.runBlocking
