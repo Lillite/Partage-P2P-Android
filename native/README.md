@@ -142,6 +142,9 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   Correctif `patches/i2pd/0003-sam-datagrams-in-destination-thread.patch` : les datagrammes SAM
   partent sur le fil de leur destination (le routeur s'arrêtait d'un coup, mémoire abîmée) ; testé
   par `tests/fils-i2pd.sh [passages]` (ThreadSanitizer, 5 passages par défaut).
+  Correctif `patches/i2pd/0004-sam-stop-after-its-thread.patch` : à l'arrêt du routeur, le pont SAM
+  arrête son fil avant de fermer les connexions de ses clients (deux fils fermaient la même) ; testé
+  par le même script.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
   fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.

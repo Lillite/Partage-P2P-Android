@@ -427,7 +427,8 @@ fun CreateTorrentHost(vm: MainViewModel) {
                     }
                     Text(appText(R.string.outils_ecran_creer_torrent2), style = MaterialTheme.typography.titleLarge)
                 }
-                CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }
+                // what is typed for a file never comes back under another one shared later
+                androidx.compose.runtime.key(l.source) { CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) } }
             }
         }
     }

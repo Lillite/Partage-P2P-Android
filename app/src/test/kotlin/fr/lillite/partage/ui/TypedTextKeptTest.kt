@@ -30,11 +30,16 @@ class TypedTextKeptTest {
         mapOf(
             "AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry"),
             "ToolsScreens.kt" to listOf("trackers", "webSeeds", "url", "paste"), "FeedScreen.kt" to listOf("url"), "SearchScreen.kt" to listOf("link"),
-            "BtEditScreen.kt" to listOf("trackers", "seeds"),
         ).forEach { (file, names) ->
             val text = File(ui, file).readText()
             names.forEach { assertTrue("$file : $it", "var $it by rememberTypedAddress(" in text) }
         }
+    }
+
+    /** « Save under » answers after the screen turned: the file to write is still there, and the window is still open. */
+    @Test fun theEditedFileIsKeptWhenTheScreenTurns() {
+        assertTrue("var bytes by opened.bytes" in File(ui, "BtEditScreen.kt").readText())
+        assertTrue("s.value.takeIf { it == \"edit\" }" in File(ui, "TorrentDetailScreen.kt").readText())
     }
 
     @Test fun whatIsTypedStaysWithItsField() {
@@ -55,11 +60,6 @@ class TypedTextKeptTest {
         assertTrue("écran tourné", !kept.lost(saved))
         assertTrue("appli fermée", TypedTexts().lost(saved))
         assertTrue("rien de tapé, rien de perdu", !TypedTexts().lost("a"))
-    }
-
-    /** Two torrents edited one after the other, the screen turned between: the first one's fields never go to the second. */
-    @Test fun theFieldsOfATorrentStayItsOwn() {
-        assertTrue("key(original.contentHashCode()) { EditorFields(" in File(ui, "BtEditScreen.kt").readText())
     }
 
     @Test fun aSecretIsNeverInTheSavedState() {

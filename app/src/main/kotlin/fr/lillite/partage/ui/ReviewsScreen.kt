@@ -19,8 +19,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -81,6 +84,15 @@ internal fun ReviewsScreen(vm: MainViewModel) {
     }
 }
 
+/** The review being written: its stars and its text. */
+internal class ReviewDraft(val stars: MutableIntState, val text: MutableState<String>)
+
+/** That of the torrent [id], from the user's [own] when there is one: never found again under another torrent. */
+@Composable
+internal fun rememberReviewDraft(id: String, own: Pair<Int, String>?): ReviewDraft = key(id) {
+    ReviewDraft(rememberSaveable { mutableIntStateOf(own?.first ?: 5) }, rememberSaveable { mutableStateOf(own?.second.orEmpty()) })
+}
+
 @Composable
 private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBack: () -> Unit) {
     val bt = vm.bt
@@ -90,8 +102,9 @@ private fun ReviewPanel(vm: MainViewModel, t: BtTorrent, hasMine: Boolean, onBac
     var reviews by remember(t.id) { mutableStateOf<List<TorrentReview>?>(null) }
     // the user's review, when there is one, is there to be changed
     val own = remember(t.id) { bt.myReviews.list.value.firstOrNull { it.torrentId == t.id }?.record?.let { Bep44.unhex(it) }?.let { ReviewCodec.mineOf(it) } }
-    var stars by rememberSaveable(t.id) { mutableIntStateOf(own?.first ?: 5) }
-    var text by rememberSaveable(t.id) { mutableStateOf(own?.second.orEmpty()) }
+    val draft = rememberReviewDraft(t.id, own)
+    var stars by draft.stars
+    var text by draft.text
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
