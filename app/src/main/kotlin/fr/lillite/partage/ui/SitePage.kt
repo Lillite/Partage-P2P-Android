@@ -320,7 +320,8 @@ private object SiteProxy {
 
     fun use(tunnel: PageTunnel, ready: () -> Unit) {
         // (asked again in place: Android Lint only follows the question when it is next to the call)
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) || !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) return
         // closed only once the engine has left it: its port must never be another app's while pages still go there
         val before = owner
         owner = tunnel
