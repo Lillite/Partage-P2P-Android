@@ -1,0 +1,5 @@
+## 2027-01-02
+# Safer automatic removal
+- Removing a torrent by itself with its files (space, ratio, age or end) now spares those you already had before adding it
+- An archive you already had stays in place once unpacked
+- The delete window clearly says that all the files of the torrent go

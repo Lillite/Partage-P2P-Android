@@ -152,7 +152,7 @@ public class block_info_vector extends java.util.AbstractList<block_info> implem
   }
 
   private block_info doGet(int index) {
-    return new block_info(libtorrent_jni.block_info_vector_doGet(swigCPtr, this, index), false);
+    return new block_info(libtorrent_jni.block_info_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private block_info doSet(int index, block_info val) {

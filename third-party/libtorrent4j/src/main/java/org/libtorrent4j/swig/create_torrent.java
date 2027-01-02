@@ -113,7 +113,7 @@ public class create_torrent {
   }
 
   public create_file_entry file_at(int f) {
-    return new create_file_entry(libtorrent_jni.create_torrent_file_at(swigCPtr, this, f), false);
+    return new create_file_entry(libtorrent_jni.create_torrent_file_at(swigCPtr, this, f), false).swigKeep(this);
   }
 
   public long total_size() {

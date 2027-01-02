@@ -257,3 +257,7 @@ pages() { # français, anglais ou grand : VE-9 à VE-12
   # shellcheck disable=SC2046
   python3 -I .github/scripts/candidate-pages.py "$sortie/pages" $([ "$VOIE" = francais ] && echo saisie) || echec "Des pages sont en défaut ($VOIE)"
 }
+edition() { # un .torrent ouvert, l'écran tourné, un autre ouvert puis enregistré
+  preparer || return
+  python3 -I .github/scripts/candidate-edition.py "$sortie/pages" || echec "Page « Modifier un .torrent » en défaut"
+}

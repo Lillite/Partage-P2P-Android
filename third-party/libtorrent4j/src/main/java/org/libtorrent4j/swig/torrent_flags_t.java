@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class torrent_flags_t {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  torrent_flags_t swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected torrent_flags_t(long cPtr, boolean cMemoryOwn) {

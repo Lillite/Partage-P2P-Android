@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class entry {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  entry swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected entry(long cPtr, boolean cMemoryOwn) {
@@ -89,11 +95,11 @@ public class entry {
   }
 
   public entry_vector list() {
-    return new entry_vector(libtorrent_jni.entry_list(swigCPtr, this), false);
+    return new entry_vector(libtorrent_jni.entry_list(swigCPtr, this), false).swigKeep(this);
   }
 
   public boost_string_entry_map dict() {
-    return new boost_string_entry_map(libtorrent_jni.entry_dict(swigCPtr, this), false);
+    return new boost_string_entry_map(libtorrent_jni.entry_dict(swigCPtr, this), false).swigKeep(this);
   }
 
   public String to_string() {
@@ -101,7 +107,7 @@ public class entry {
   }
 
   public entry get(String key) {
-    return new entry(libtorrent_jni.entry_get(swigCPtr, this, key), false);
+    return new entry(libtorrent_jni.entry_get(swigCPtr, this, key), false).swigKeep(this);
   }
 
   public void set(String key, String value) {

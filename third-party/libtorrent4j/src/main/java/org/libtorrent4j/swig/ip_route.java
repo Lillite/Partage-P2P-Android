@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class ip_route {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  ip_route swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected ip_route(long cPtr, boolean cMemoryOwn) {
@@ -54,7 +60,7 @@ public class ip_route {
 
   public address getDestination() {
     long cPtr = libtorrent_jni.ip_route_destination_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setNetmask(address value) {
@@ -63,7 +69,7 @@ public class ip_route {
 
   public address getNetmask() {
     long cPtr = libtorrent_jni.ip_route_netmask_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setGateway(address value) {
@@ -72,7 +78,7 @@ public class ip_route {
 
   public address getGateway() {
     long cPtr = libtorrent_jni.ip_route_gateway_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setSource_hint(address value) {
@@ -81,7 +87,7 @@ public class ip_route {
 
   public address getSource_hint() {
     long cPtr = libtorrent_jni.ip_route_source_hint_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setName(byte_vector value) {
@@ -90,7 +96,7 @@ public class ip_route {
 
   public byte_vector getName() {
     long cPtr = libtorrent_jni.ip_route_name_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
   public void setMtu(int value) {

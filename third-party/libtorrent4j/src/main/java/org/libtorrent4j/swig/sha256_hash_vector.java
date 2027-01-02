@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class sha256_hash_vector extends java.util.AbstractList<sha256_hash> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  sha256_hash_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected sha256_hash_vector(long cPtr, boolean cMemoryOwn) {
@@ -152,7 +158,7 @@ public class sha256_hash_vector extends java.util.AbstractList<sha256_hash> impl
   }
 
   private sha256_hash doGet(int index) {
-    return new sha256_hash(libtorrent_jni.sha256_hash_vector_doGet(swigCPtr, this, index), false);
+    return new sha256_hash(libtorrent_jni.sha256_hash_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private sha256_hash doSet(int index, sha256_hash val) {

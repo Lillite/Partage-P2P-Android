@@ -152,7 +152,7 @@ public class bitfield_vector extends java.util.AbstractList<bitfield> implements
   }
 
   private bitfield doGet(int index) {
-    return new bitfield(libtorrent_jni.bitfield_vector_doGet(swigCPtr, this, index), false);
+    return new bitfield(libtorrent_jni.bitfield_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private bitfield doSet(int index, bitfield val) {

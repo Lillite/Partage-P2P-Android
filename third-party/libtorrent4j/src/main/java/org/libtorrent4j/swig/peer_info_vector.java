@@ -152,7 +152,7 @@ public class peer_info_vector extends java.util.AbstractList<peer_info> implemen
   }
 
   private peer_info doGet(int index) {
-    return new peer_info(libtorrent_jni.peer_info_vector_doGet(swigCPtr, this, index), false);
+    return new peer_info(libtorrent_jni.peer_info_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private peer_info doSet(int index, peer_info val) {

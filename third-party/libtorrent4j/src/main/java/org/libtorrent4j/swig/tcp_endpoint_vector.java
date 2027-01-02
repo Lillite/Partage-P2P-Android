@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class tcp_endpoint_vector extends java.util.AbstractList<tcp_endpoint> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  tcp_endpoint_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected tcp_endpoint_vector(long cPtr, boolean cMemoryOwn) {
@@ -152,7 +158,7 @@ public class tcp_endpoint_vector extends java.util.AbstractList<tcp_endpoint> im
   }
 
   private tcp_endpoint doGet(int index) {
-    return new tcp_endpoint(libtorrent_jni.tcp_endpoint_vector_doGet(swigCPtr, this, index), false);
+    return new tcp_endpoint(libtorrent_jni.tcp_endpoint_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private tcp_endpoint doSet(int index, tcp_endpoint val) {

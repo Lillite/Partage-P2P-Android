@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class stats_metric {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  stats_metric swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected stats_metric(long cPtr, boolean cMemoryOwn) {

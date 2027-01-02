@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class bdecode_node_bdecode_node_pair {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  bdecode_node_bdecode_node_pair swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected bdecode_node_bdecode_node_pair(long cPtr, boolean cMemoryOwn) {
@@ -66,7 +72,7 @@ public class bdecode_node_bdecode_node_pair {
 
   public bdecode_node getFirst() {
     long cPtr = libtorrent_jni.bdecode_node_bdecode_node_pair_first_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new bdecode_node(cPtr, false);
+    return (cPtr == 0) ? null : new bdecode_node(cPtr, false).swigKeep(this);
   }
 
   public void setSecond(bdecode_node value) {
@@ -75,7 +81,7 @@ public class bdecode_node_bdecode_node_pair {
 
   public bdecode_node getSecond() {
     long cPtr = libtorrent_jni.bdecode_node_bdecode_node_pair_second_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new bdecode_node(cPtr, false);
+    return (cPtr == 0) ? null : new bdecode_node(cPtr, false).swigKeep(this);
   }
 
 }

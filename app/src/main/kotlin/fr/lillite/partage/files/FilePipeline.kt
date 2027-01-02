@@ -116,6 +116,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     /** CF-91: what becomes of the unpacked archives. */
     val heldArchives = HeldArchives(
         File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) }, { engines.torrent.letGo(it) },
+        received = { l -> engines.torrent.receivedHere(l.map { it.absolutePath }) },
     ) { trash.put(it) != null }
 
     init {
@@ -243,6 +244,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     suspend fun extract(f: File, password: CharArray?, private: Boolean? = null): Extractor.Result = extracting.withLock {
         _work.value = Work(f.name, 0)
         val free = f.parentFile?.let { freeBytes(it) } ?: 0L
+        // asked now: its torrent may leave the list meanwhile
+        val brought = runCatching { engines.torrent.receivedHere(Extractor.volumes(f).map { it.absolutePath }) }.getOrNull()
         val r = runCatching {
             Extractor.extract(f, password = password, limits = Extractor.Limits(maxBytes = (free - 200L * 1024 * 1024).coerceAtLeast(0)),
                 progress = { b -> if (b - (_work.value?.bytes ?: 0) > 4L * 1024 * 1024) _work.value = Work(f.name, b) },
@@ -260,7 +263,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                 }
                 extracted.add(r.dir.walkTopDown().filter { it.isFile }.toList())
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
-                heldArchives.unpacked(Extractor.volumes(f), private)
+                heldArchives.unpacked(Extractor.volumes(f), private, brought)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
             }
             is Extractor.Result.Failed -> Journal.w(TAG, "Extraction de ${Journal.hidden(f.name)} : ${r.reason}")

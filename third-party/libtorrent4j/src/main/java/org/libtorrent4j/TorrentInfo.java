@@ -368,6 +368,8 @@ public final class TorrentInfo {
             }
         } catch (Throwable e) {
             throw new IllegalArgumentException("Can't decode data mapped buffer: " + e.getMessage(), e);
+        } finally {
+            java.lang.ref.Reference.reachabilityFence(buffer);
         }
     }
 }

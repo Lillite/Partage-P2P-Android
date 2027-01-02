@@ -152,7 +152,7 @@ public class stats_metric_vector extends java.util.AbstractList<stats_metric> im
   }
 
   private stats_metric doGet(int index) {
-    return new stats_metric(libtorrent_jni.stats_metric_vector_doGet(swigCPtr, this, index), false);
+    return new stats_metric(libtorrent_jni.stats_metric_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private stats_metric doSet(int index, stats_metric val) {

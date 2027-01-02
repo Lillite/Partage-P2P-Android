@@ -75,7 +75,7 @@
  "createTrackers": "Trackers",
  "createWebSeeds": "Sources web (une par ligne)",
  "delete": "Supprimer",
- "deleteFiles": "Supprimer aussi les fichiers téléchargés",
+ "deleteFiles": "Supprimer aussi tous les fichiers, même ceux déjà présents avant",
  "deleteText": "Le transfert est retiré de la liste.",
  "deleteTitle": "Supprimer {0} torrent(s)",
  "deleted": "Supprimé",

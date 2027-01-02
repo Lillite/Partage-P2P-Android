@@ -108,14 +108,19 @@ data class AutoRemove(
     /** Private torrents too (their tracker often asks for a seeding time: off by default). */
     val includePrivate: Boolean = false,
 ) {
-    /** Torrents to remove now, with the reason, oldest complete first. Only complete ones. */
-    fun pick(all: List<BtTorrent>, nowMs: Long, freeBytes: Long): List<Pair<BtTorrent, String>> {
+    /**
+     * Torrents to remove now, with the reason, oldest complete first. Only complete ones. With the files, only those
+     * of which every file came from the torrent ([ours]): nobody is there to see that one of them was the user's.
+     */
+    fun pick(all: List<BtTorrent>, nowMs: Long, freeBytes: Long, ours: (BtTorrent) -> Boolean = { true }): List<Pair<BtTorrent, String>> {
         if (!enabled) return emptyList()
         val done = all.filter { it.completedAt > 0 && it.progress >= 1f && !kept(it.category) && mayTake(it) }.sortedBy { it.completedAt }
         val out = LinkedHashMap<String, Pair<BtTorrent, String>>()
-        for (t in done) reasonOf(t, nowMs)?.let { out[t.id] = t to it }
+        val mayErase = HashMap<String, Boolean>() // reads the dates of its files: once each, and only when about to go
+        fun free(t: BtTorrent) = !withFiles || mayErase.getOrPut(t.id) { ours(t) }
+        for (t in done) reasonOf(t, nowMs)?.takeIf { free(t) }?.let { out[t.id] = t to it }
         // only removing files frees space
-        if (minFreeMiB > 0 && withFiles) freeSpace(done, freeBytes, out)
+        if (minFreeMiB > 0 && withFiles) freeSpace(done, freeBytes, out, ::free)
         return out.values.toList()
     }
 
@@ -125,13 +130,15 @@ data class AutoRemove(
         else -> null
     }
 
-    private fun freeSpace(done: List<BtTorrent>, freeBytes: Long, out: MutableMap<String, Pair<BtTorrent, String>>) {
+    private fun freeSpace(done: List<BtTorrent>, freeBytes: Long, out: MutableMap<String, Pair<BtTorrent, String>>, mayGo: (BtTorrent) -> Boolean) {
         var free = freeBytes
         val want = minFreeMiB * 1024L * 1024
         for (t in done) {
             if (free >= want) break
-            if (t.id !in out) out[t.id] = t to "espace libre sous $minFreeMiB Mio"
-            free += t.totalWanted
+            if (mayGo(t)) {
+                if (t.id !in out) out[t.id] = t to "espace libre sous $minFreeMiB Mio"
+                free += t.totalWanted
+            }
         }
     }
 
