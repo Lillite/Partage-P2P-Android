@@ -144,7 +144,7 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 |---|---|---|---|
 | AddressSanitizer | `asan.yml` | chaque nuit, manuel (tests choisis), PR prêtes qui changent le code natif (libtorrent, i2pd, leurs correctifs, les liaisons JNI, `native/build-native.sh`) | compile `libtorrent4j.so` et `libi2pd4j.so` (routeur I2P) avec le détecteur d'erreurs mémoire de GCC (`SANITIZER=address native/build-native.sh linux-x86_64`, dans `native/out-address`, jamais dans l'APK), puis lance tous les tests de net-bittorrent et de net-i2p dessus, et la nuit le banc des vrais réseaux (6 min, seul à reproduire le plantage d'i2pd du 31 déc.) ; une faute (lecture après libération, débordement, double libération) fait échouer le robot et son rapport complet est affiché (`asan-rapports.sh`, `tests/test_asan.py`) ; le moteur des tunnels (Rust) n'est pas instrumenté |
 | Audit de l'APK | `audit-apk.yml` | push sur `main`, chaque lundi, PR qui touchent ce robot | MobSF : manifeste final, composants exportés, permissions |
-| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark, tests natifs d'UnRAR, signature des APK par la clé fixe dans un job à part, liste des composants (SBOM) dans un autre ; pré-release à chaque push sur `main` ; aucune étiquette n'en publie (voir « Publier la version finale ») |
+| Compilation et tests | `build.yml` | chaque push et PR | moteur natif (4 cibles, en cache), tous les tests JVM dont l'interopérabilité aMule et i2psnark (les tests eD2k et BitTorrent en parties sur des machines à part, voir « Tests en parties »), tests natifs d'UnRAR, signature des APK par la clé fixe dans un job à part, liste des composants (SBOM) dans un autre ; pré-release à chaque push sur `main` ; aucune étiquette n'en publie (voir « Publier la version finale ») |
 | Essais de la candidate | `candidate.yml` | à la main | VE-1, VE-19 à VE-23, VE-26, VE-32 et VE-33 : l'APK publié de la version candidate, sans rien recompiler, sur émulateur : première installation, autorisations refusées, réseau coupé 20 fois, appli tuée 20 fois, stockage plein, singe, arrêts et redémarrages, sauvegarde et restauration, toutes les pages, mise à jour intégrée, carte SD retirée, WebTorrent, boutons rapides et film de 25 minutes ; puis une marche de 5 heures, réseaux et routeur I2P allumés, mémoire relevée toutes les 5 minutes |
 | Catalogue des trackers publics | `catalogue-trackers.yml` | chaque jour | lit les listes publiques, teste les trackers, publie le catalogue embarqué |
 | Clé de signature | `cle-signature.yml` | manuel, une fois | crée la clé fixe de l'appli dans les secrets du dépôt |
@@ -170,7 +170,7 @@ Le tableau est rangé par nom de fichier, dans le même ordre qu'en anglais (con
 | Performances | `performances.yml` | push sur `main`, file de fusion, PR prête, chaque lundi | version optimisée (R8) sur émulateur Android 16 : profil de démarrage, démarrage à froid avec et sans profil, fluidité, mémoire ; comparaison avec `main`, avertissement au-delà de 25 %, jamais bloquant ; la référence (main) est mesurée juste après sur le même émulateur (PF-H9) : toutes les mesures sur `main`, seulement les mesures suspectes sur une PR et dans la file de fusion ; le lundi, la référence est le commit du lundi précédent, toutes les mesures (#368) ; bancs de vitesse BitTorrent et eMule contre de fausses sources, bloquants : une baisse sous `config/vitesse.txt`, confirmée par une seconde mesure, est refusée (VT-M4) |
 | Tableaux publics et site | `publier-tableaux.yml` | appelé par l'interopérabilité, les performances et la compilation reproductible ; push sur `main` (docs, site) ; chaque heure si quelque chose a changé ; à la main | seul robot qui publie sur GitHub Pages : tableaux puis site du projet, publication bloquée si un contrôle échoue |
 | Publier la version finale | `publier-version.yml` | à la main, par le propriétaire du dépôt seulement | ne compile rien : prend une pré-version déjà essayée (`vX.Y.Z-build.NNNNN`, sans « -alpha »), contrôle ses fichiers, empreintes, signature, attestations, numéro de version, la présence de la version optimisée et tous les robots lancés par son arrivée sur `main`, puis la marque « Latest » ; sans la version recopiée dans « confirmer », c'est un essai et rien n'est publié. Une fusion pendant que les robots tournent en coupe la plupart : laisser `main` au repos jusqu'à leur fin (environ 2 h), ou relancer par « Re-run » l'exécution coupée ; un lancement manuel ne compte pas |
-| Qualité du code | `qualite.yml` | push sur `main`, file de fusion, PR prête, à la main | Detekt avec les règles ktlint (seuls les nouveaux défauts échouent, ligne de base `config/detekt/baseline.xml`), couverture des tests par Kover module par module, pages mémoire de 16 Ko des bibliothèques natives de l'APK |
+| Qualité du code | `qualite.yml` | push sur `main`, file de fusion, PR prête, à la main | Detekt avec les règles ktlint (seuls les nouveaux défauts échouent, ligne de base `config/detekt/baseline.xml`), couverture des tests par Kover module par module (mêmes parties que les tests, relevés fusionnés), pages mémoire de 16 Ko des bibliothèques natives de l'APK |
 | Relais des rapports | `relais.yml` | PR qui touchent `relais/` | tests du Worker ; déploiement sur `main` quand les secrets existent |
 | Relance des robots | `relance.yml` | fin d'un robot de sa liste (compilation, tests sur Android, parité, performances, qualité, lint, CodeQL, audit de l'APK, fuzzing, sécurité de la CI, dépendances, Scorecard, origines, données personnelles, eMuleAI, relais, veille DHT, releases, banc RS) | relance seulement les jobs tombés pour une panne d'infrastructure (machine de GitHub perdue, coupure réseau, Maven Central saturé, émulateur qui ne démarre jamais), deux fois au plus ; un vrai échec (test, compilation, constat d'un outil) n'est jamais relancé et reste rouge ; un arrêt natif (messages de la glibc comme « malloc(): » ou « double free », SIGSEGV, SIGABRT, codes de sortie 132 à 134, 136 et 139, sanitizers, ctest, Rust, plantage de la JVM) est toujours un vrai échec, même si le journal montre aussi une coupure réseau ; le script recopié dans le journal n'est pas lu, et dans les journaux système de l'émulateur (logcat) seul un plantage qui nomme l'appli compte, aucun signe de panne n'y est lu (`test_relance_plantages.py`) ; les journaux sont lus par `journal_job` (`.github/scripts/journal-job.sh`), qui marche avec toutes les versions de gh, y compris celles qui refusent un journal contenant des séquences de terminal |
 | Notes et ordre des releases | `releases.yml` | PR, file de fusion, push sur `main` (notes, script), chaque jour, à la main | tests de `releases.py`, essai à blanc ; sur `main`, remet les releases dans l'ordre et écrit leurs notes complètes FR et EN ; avertit si une nouveauté n'a pas sa traduction anglaise |
@@ -246,6 +246,36 @@ réussit qu'à la relance fait échouer la tâche. Un nom de test qui contient u
 Kotlin entre accents graves) ne peut pas être inscrit : il reste strict. Une
 ligne de la liste se retire dès que la cause est corrigée : le test redevient strict. Inscrire un
 test demande un ticket ouvert qui cherche la cause, jamais une raison du type « instable ».
+
+### Tests en parties
+
+Mesure du 2 janv. 2027 sur 7 PR prêtes : le contrôle complet durait environ 1 h 30, dont 76 min
+pour une seule étape de « Compilation et tests ». Les tests eD2k contre aMule (42 min) puis les
+tests BitTorrent (31 min) y passaient l'un après l'autre, exprès : aMule cale quand la machine est
+chargée. « Couverture des tests » refaisait les mêmes tests dans le même ordre (73 à 78 min).
+
+Depuis, ces deux modules tournent en parties, chacune seule sur sa machine : 3 parts pour
+`net-ed2k`, 2 pour `net-bittorrent` (jobs `tests-parties` de `build.yml` et `couverture-parties` de
+`qualite.yml`). Rien n'est retiré ni allégé :
+
+- `-Ppartie=:module:i/n` (`build.gradle.kts`) ne garde, dans ce module, que les classes de test
+  dont le nom de la classe englobante tombe dans la part `i` (CRC32 du nom, reste de la division
+  par `n`). Chaque classe tombe dans une seule part, toujours la même ; ses classes internes la
+  suivent. Chaque part écrit `build/parties/<tâche>.txt` : classes vues (`=`) et gardées (`+`).
+- `.github/scripts/verifier-parties.py` (jobs « Tests en parties, complets » et « Couverture des
+  tests ») échoue si une part manque ou a échoué, si les parts n'ont pas vu les mêmes classes, ou
+  si une classe n'a pas tourné exactement une fois.
+- `.github/scripts/tests/test_parties_workflows.py` refuse une part oubliée dans une matrice, un
+  `--attendus` différent ou un module en parties encore lancé par le job des autres modules.
+- Toutes les parts ont le même environnement que le job build (`.github/actions/env-tests` :
+  NDK, aMule, tampons de socket, i2psnark, BiglyBT, qbittorrent-api).
+- Couverture : chaque part dépose ses relevés binaires de Kover ; `fusion-couverture.py` les
+  fusionne avec `kover-cli` (même version que le greffon, empreinte contrôlée), puis le rapport
+  est fait sans relancer les tests, avec les réglages Kover du projet.
+- La release de `main` attend aussi « Tests en parties, complets ».
+
+Ajouter une part : une ligne dans les deux matrices et le nombre dans les deux `--attendus` ;
+le test des robots vérifie que tout concorde.
 
 ### Robots lourds seulement sur les PR prêtes
 

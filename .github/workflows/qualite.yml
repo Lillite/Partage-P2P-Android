@@ -79,13 +79,16 @@ jobs:
           path: build/reports/detekt/
           retention-days: 14
 
-  couverture:
+  # Couverture en parties (2 janv. 2027), comme les tests de build.yml : les tests eD2k contre aMule
+  # et BitTorrent, qui passaient l'un après l'autre (73 à 78 min), tournent en parties sur leurs
+  # propres machines ; les autres modules ici. Les relevés binaires de Kover sont ensuite fusionnés
+  # (job couverture) : la couverture mesurée est la même, rien n'est allégé.
+  couverture-reste:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
-    name: Couverture des tests
+    name: Couverture, autres modules
     runs-on: ubuntu-24.04
-    # Normalement ~30 min depuis les tests du moteur BitTorrent sous Kover : 3 fois plus au moins.
-    timeout-minutes: 100
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,41 +110,164 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: NDK de l'extension RAR (plusieurs essais)
-        uses: ./.github/actions/ndk
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      # Comme build.yml : les tests eD2k tournent contre aMule en local.
-      - name: aMule pour les tests d'interopérabilité eD2k
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends amule-daemon amule-utils
-          for i in 1 2 3 4; do sudo ip addr add 10.77.0.$i/32 dev lo; done
-      # Même environnement que les tests de build.yml : sans ces deux étapes, la mesure uTP de
-      # PerformanceTest tourne avec le petit tampon UDP de la machine (très lente sous Kover) et le
-      # test d'interopérabilité avec i2psnark est sauté, donc absent de la couverture.
-      - name: Tampons de socket du système
-        run: sudo sysctl -w net.core.rmem_max=4194304 net.core.wmem_max=4194304
-      - name: i2psnark pour le test d'interopérabilité de la DHT I2P
-        run: net-bittorrent/interop/i2psnark.sh
-      # La DHT Vuze est testée contre le vrai code de BiglyBT (GPL) : compilé ici depuis ses
-      # sources officielles, sans être gardé dans le dépôt (LD-40).
-      - name: BiglyBT pour le test d'interopérabilité de la DHT Vuze
-        run: net-bittorrent/interop/biglybt-dht.sh
-      # L'API compatible qBittorrent pilotée par la vraie bibliothèque qbittorrent-api (LE-26).
-      - name: qbittorrent-api pour le test d'interopérabilité de l'API qBittorrent
-        run: net-bittorrent/interop/qbittorrent-api.sh
-      # Passé 85 min (au-dessus de la durée normale, environ 65 min), les piles Java et natives des tests
-      # sont écrites dans le journal (test figé), sans rien arrêter, sauf le blocage connu à la
-      # fermeture de libtorrent : annoncé en erreur après 10 min, piles jointes (docs/ROBOTS.md).
+      # NDK, aMule, tampons de socket, i2psnark, BiglyBT, qbittorrent-api (.github/actions/env-tests),
+      # comme pour les tests de build.yml.
+      - name: Environnement des tests
+        uses: ./.github/actions/env-tests
       - name: Tests avec mesure de la couverture
-        run: .github/scripts/veille-tests.sh 85 ./gradlew -Pcouverture koverXmlReport koverHtmlReport
-      # Plantage natif de la JVM des tests (#110, vu seulement ici, sous Kover) : rapport hs_err et
-      # adresses du moteur traduites avec ses symboles, au lieu d'un simple « SIGSEGV ».
+        # koverXmlReport lance les tests des modules mesurés (build.gradle.kts), sauf les deux en parties.
+        run: .github/scripts/veille-tests.sh 45 ./gradlew -Pcouverture koverXmlReport -x :net-ed2k:testDebugUnitTest -x :net-bittorrent:testDebugUnitTest
+      # Chemins complets gardés (module compris) : la fusion range chaque relevé à sa place.
+      - name: Relevés à fusionner
+        run: |
+          d="$RUNNER_TEMP/releves"
+          find . -path '*/build/kover/bin-reports/*.ic' -not -path './.gradle/*' -print0 | while IFS= read -r -d '' f; do
+            mkdir -p "$d/$(dirname "${f#./}")"; cp "$f" "$d/${f#./}"
+          done
+          find "$d" -type f | sort
       - name: Diagnostic d'un plantage natif (hs_err)
         if: failure()
         run: .github/scripts/plantage-natif.sh .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: couverture-bin-reste
+          path: ${{ runner.temp }}/releves/
+          retention-days: 7
+          if-no-files-found: error
+
+  couverture-parties:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: moteur
+    name: Couverture ${{ matrix.module }} ${{ matrix.partie }}/${{ matrix.total }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: net-ed2k, partie: 1, total: 3 }
+          - { module: net-ed2k, partie: 2, total: 3 }
+          - { module: net-ed2k, partie: 3, total: 3 }
+          - { module: net-bittorrent, partie: 1, total: 2 }
+          - { module: net-bittorrent, partie: 2, total: 2 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      # Symboles du moteur natif pour Linux : un test figé a ses piles natives lisibles (noms de
+      # fonctions et lignes de libtorrent) dans le journal de veille-tests.sh.
+      - name: Symboles du moteur natif (piles lisibles d'un test figé)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: symboles-linux-x86_64
+          path: native/out
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # NDK, aMule, tampons de socket, i2psnark, BiglyBT, qbittorrent-api (.github/actions/env-tests),
+      # comme pour les tests de build.yml.
+      - name: Environnement des tests
+        uses: ./.github/actions/env-tests
+      # Passé 60 min (une part dure de 15 à 30 min sous Kover), piles Java et natives dans le journal.
+      - name: Tests de la part avec mesure de la couverture
+        env:
+          MODULE: ${{ matrix.module }}
+          PARTIE: ${{ matrix.partie }}
+          TOTAL: ${{ matrix.total }}
+        run: .github/scripts/veille-tests.sh 60 ./gradlew -Pcouverture ":$MODULE:testDebugUnitTest" "-Ppartie=:$MODULE:$PARTIE/$TOTAL"
+      - name: Diagnostic d'un plantage natif (hs_err)
+        if: failure()
+        run: .github/scripts/plantage-natif.sh .
+      - name: Relevés à fusionner
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          d="$RUNNER_TEMP/releves/$MODULE/build"
+          mkdir -p "$d"
+          cp -r "$MODULE/build/kover" "$MODULE/build/parties" "$d/"
+          find "$RUNNER_TEMP/releves" -type f | sort
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: couverture-bin-${{ matrix.module }}-${{ matrix.partie }}
+          path: ${{ runner.temp }}/releves/
+          retention-days: 7
+          if-no-files-found: error
+
+  couverture:
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: [moteur, couverture-reste, couverture-parties]
+    name: Couverture des tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Toutes les parts ont réussi
+        env:
+          RESTE: ${{ needs.couverture-reste.result }}
+          PARTIES: ${{ needs.couverture-parties.result }}
+        run: |
+          if [ "$RESTE" != success ] || [ "$PARTIES" != success ]; then
+            echo "::error::couverture : autres modules $RESTE, parties $PARTIES"; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Moteur natif (libtorrent pour Android et pour les tests)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: natif-*
+          path: native/out
+          merge-multiple: true
+      # Symboles du moteur natif pour Linux : un test figé a ses piles natives lisibles (noms de
+      # fonctions et lignes de libtorrent) dans le journal de veille-tests.sh.
+      - name: Symboles du moteur natif (piles lisibles d'un test figé)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: symboles-linux-x86_64
+          path: native/out
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      # Aucun test ici : seulement la compilation des modules mesurés pour le rapport.
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - name: Relevés des parts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: couverture-bin-*
+          path: ${{ runner.temp }}/couverture-bin
+      - name: Chaque classe mesurée une fois
+        run: python3 -I .github/scripts/verifier-parties.py "$RUNNER_TEMP/couverture-bin" --attendus :net-ed2k=3,:net-bittorrent=2
+      # kover-cli, même version que le greffon (gradle/libs.versions.toml), empreinte contrôlée.
+      - name: Fusion des relevés de Kover
+        env:
+          KOVER_SHA256: 6889035c98fd91484f0d37e799d73a58322a64bdcba446a2cc3a6cdaf7ff6d56
+        run: |
+          jar="$RUNNER_TEMP/kover-cli.jar"
+          v=$(sed -n 's/^kover = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
+          [ "$v" = 0.9.11 ] || { echo "::error::Kover $v : mettre à jour kover-cli et son empreinte ici"; exit 1; }
+          curl -fsSL --retry 4 -o "$jar" "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kover-cli/$v/kover-cli-$v.jar"
+          echo "$KOVER_SHA256  $jar" | sha256sum -c -
+          python3 -I .github/scripts/fusion-couverture.py "$RUNNER_TEMP/couverture-bin" . "$jar"
+      # Rapport sur les relevés fusionnés, sans relancer les tests : ils ont tourné dans les parts.
+      - name: Rapport de couverture
+        run: ./gradlew -Pcouverture koverXmlReport koverHtmlReport -x :core:test -x :search:test -x :third-party:jed2k:test -x :net-ed2k:testDebugUnitTest -x :net-bittorrent:testDebugUnitTest
       - name: Résumé
         if: always() && hashFiles('build/reports/kover/report.xml') != ''
         run: python3 .github/scripts/resume-couverture.py build/reports/kover/report.xml | tee -a "$GITHUB_STEP_SUMMARY"
