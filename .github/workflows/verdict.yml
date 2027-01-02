@@ -7,6 +7,7 @@ on:
   workflow_run:  # zizmor: ignore[dangerous-triggers] aucun code de la PR n'est récupéré ni exécuté : le script vient de main, seuls l'API et les statuts sont lus et écrits
     workflows:
       - Compilation et tests
+      - AddressSanitizer
       - Tests sur Android
       - Qualité du code
       - Performances

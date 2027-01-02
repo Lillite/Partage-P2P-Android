@@ -57,7 +57,7 @@ struct status_flags_tag;
 %extend torrent_handle {
 
     void add_piece_bytes(int piece, std::vector<int8_t> const& data, add_piece_flags_t flags = {}) {
-        $self->add_piece(piece_index_t(piece), (char const*)&data[0], flags);
+        $self->add_piece(piece_index_t(piece), (char const*)data.data(), flags);
     }
 
     libtorrent::torrent_info const* torrent_file_ptr() {

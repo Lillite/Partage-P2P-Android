@@ -56,7 +56,14 @@ android.testOptions.unitTests.all {
     // die at random with exit code 139 and no crash report. libjsig keeps the JVM's handler first
     // and chains to libtorrent's. On Android, ART's sigchain does the same for the app.
     val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
-    if (jsig.isFile) it.environment("LD_PRELOAD", jsig.absolutePath)
+    // Robot AddressSanitizer (asan.yml) : PARTAGE_ASAN_PRELOAD (libasan puis libstdc++) passe avant
+    // libjsig, sinon le détecteur n'est pas le premier chargé ; ASAN_OPTIONS vient de l'environnement.
+    val asanPreload = System.getenv("PARTAGE_ASAN_PRELOAD")?.takeIf { p -> p.isNotBlank() }
+    listOfNotNull(asanPreload, jsig.takeIf { f -> f.isFile }?.absolutePath)
+        .takeIf { l -> l.isNotEmpty() }?.let { l -> it.environment("LD_PRELOAD", l.joinToString(":")) }
+    // Sous le détecteur : ramasse-miettes série avec une jeune génération minuscule, qui passe sans
+    // arrêt et révèle un objet natif libéré trop tôt côté Java (mesuré par le fil de la vitesse).
+    if (asanPreload != null) it.jvmArgs("-XX:+UseSerialGC", "-Xmn2m")
     // Speed benches (VT-M1): never taken as « up to date », a speed not measured says nothing
     if (System.getenv("BANCS_VITESSE") == "1" || System.getenv("BANCS_COMPARAISON") == "1") it.outputs.upToDateWhen { false }
     it.testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = true }

@@ -10,6 +10,7 @@ on:
     workflows:
       # Robots qui lancent les tests des modules à relance (net-bittorrent, net-ed2k).
       - Compilation et tests
+      - AddressSanitizer
       - Qualité du code
       - Performances
       - Interopérabilité
