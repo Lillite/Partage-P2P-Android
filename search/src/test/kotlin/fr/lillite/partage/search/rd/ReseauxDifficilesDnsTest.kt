@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 import java.net.UnknownHostException
 
 /**
@@ -17,17 +16,11 @@ import java.net.UnknownHostException
  * s'il en voit un seul ignoré, pour qu'un test vide ne compte jamais comme réussi.
  */
 class ReseauxDifficilesDnsTest {
-    private val modeFichier = System.getenv("PARTAGE_LABO_MODE")
-    private val doh = System.getenv("PARTAGE_LABO_DOH") ?: "http://203.0.113.53:8053/dns-query"
+    @Before fun dansLeLaboratoire() = assumeTrue("hors du laboratoire RD", LaboRd.dansLeLaboratoire)
 
-    @Before fun dansLeLaboratoire() = assumeTrue("hors du laboratoire RD", modeFichier != null)
+    private fun mode(m: String) = LaboRd.mode(m)
 
-    private fun mode(m: String) {
-        File(modeFichier!!).writeText(m)
-        Thread.sleep(50)
-    }
-
-    private fun resolu(nom: String) = FallbackDns(listOf(doh), Dns.SYSTEM).lookup(nom).map { it.hostAddress }
+    private fun resolu(nom: String) = FallbackDns(listOf(LaboRd.doh), Dns.SYSTEM).lookup(nom).map { it.hostAddress }
 
     @Test fun rd1LeReseauRepondSaPropreMachine() {
         for (m in listOf("boucle", "zero")) {
@@ -48,14 +41,21 @@ class ReseauxDifficilesDnsTest {
         assertTrue("repli en $ms ms (5 000 au plus)", ms < 5_000)
     }
 
+    /**
+     * RD-3 : un nom que ni le réseau ni le DNS chiffré ne connaissent reste inconnu. Nom ordinaire
+     * (pas « .invalid », refusé par l'appli avant toute question) ; contrôle inverse : le DNS du
+     * réseau répond bien « inexistant ».
+     */
     @Test fun rd3UnNomQuiNExistePasResteInconnu() {
         mode("nxdomain")
-        val e = runCatching { resolu("absent.invalid") }.exceptionOrNull()
+        val systeme = runCatching { Dns.SYSTEM.lookup("absent.inconnu") }.exceptionOrNull()
+        assertTrue("le DNS du réseau doit répondre « inexistant » ($systeme)", systeme is UnknownHostException)
+        val e = runCatching { resolu("absent.inconnu") }.exceptionOrNull()
         assertEquals(UnknownHostException::class.java, e?.javaClass)
     }
 
     @Test fun rd1UneVraieReponseNePassePasParLeDnsChiffre() {
         mode("normal")
-        assertEquals(listOf("203.0.113.10"), FallbackDns(listOf("http://203.0.113.53:1/jamais"), Dns.SYSTEM).lookup("site.exemple").map { it.hostAddress }.filter { '.' in it })
+        assertEquals(listOf(LaboRd.SITES), FallbackDns(listOf("http://203.0.113.53:1/jamais"), Dns.SYSTEM).lookup("site.exemple").map { it.hostAddress }.filter { '.' in it })
     }
 }

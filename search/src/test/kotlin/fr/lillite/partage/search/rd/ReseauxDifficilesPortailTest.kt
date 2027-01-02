@@ -41,12 +41,31 @@ class ReseauxDifficilesPortailTest {
 
     private fun rss() = RssAutomation(File(dossier, "rss.json"), LaboRd.client())
 
-    /** RD-5 : en HTTP, la page de connexion n'est jamais lue comme un flux ni n'apporte d'élément. */
-    @Test fun rd5LaPageDuPortailNEstJamaisPrisePourUnFlux() = runBlocking {
-        val apercu = try { rss().preview(fluxClair) } catch (_: IOException) { null } // refus net : accepté aussi
-        if (apercu != null) {
+    /**
+     * RD-5 : en HTTP vers une adresse publique, l'appli refuse avant de lire quoi que ce soit (HTTP non
+     * chiffré seulement dans le réseau local). Contrôle inverse : un client brut reçoit bien le portail.
+     */
+    @Test fun rd5LeHttpPublicEstRefuseAvantDeLireLePortail() = runBlocking {
+        assertEquals("le portail détourne bien la requête", 302, LaboRd.codeBrut(fluxClair))
+        val e = runCatching { rss().preview(fluxClair) }.exceptionOrNull()
+        assertTrue("refus du HTTP non chiffré attendu, pas $e", LaboRd.refusNonChiffre(e, "flux.exemple"))
+    }
+
+    /**
+     * RD-5 : portail qui détourne le DNS vers sa propre adresse, dans le réseau local, où le HTTP est
+     * permis : la page de connexion est lue, et jamais prise pour un flux. Nom et redirection propres à
+     * ce test (cache DNS de la JVM).
+     */
+    @Test fun rd5LaPageDuPortailLocalNEstJamaisPrisePourUnFlux() = runBlocking {
+        LaboRd.mode("portail")
+        try {
+            val url = "http://portail-local.exemple/flux.rss"
+            assertEquals("le portail local détourne bien la requête", 302, LaboRd.codeBrut(url))
+            val apercu = rss().preview(url)
             assertEquals(FeedProbe.Kind.NOT_A_FEED, apercu.kind)
             assertTrue("aucun élément tiré du portail : ${apercu.items}", apercu.items.isEmpty())
+        } finally {
+            LaboRd.mode("normal")
         }
     }
 

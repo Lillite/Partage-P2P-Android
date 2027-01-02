@@ -99,20 +99,23 @@ class Portail(unittest.TestCase):
             self.lire("/fermer")
 
 
-@unittest.skipUnless(shutil.which("openssl"), "openssl absent")
 class PortailTls(unittest.TestCase):
     """Fermé, le portail présente son propre certificat ; ouvert, celui des sites (RD-5, RD-6)."""
 
     @classmethod
     def setUpClass(cls):
+        if not shutil.which("openssl"):
+            # Dans un robot, jamais ignoré : un test sauté y passerait pour réussi.
+            if os.environ.get("CI"):
+                raise AssertionError("openssl absent de la machine du robot")
+            raise unittest.SkipTest("openssl absent")
         cls.dossier = tempfile.mkdtemp(prefix="rd-certs-")
         ici = os.path.join(os.path.dirname(__file__), "..", "reseaux-difficiles")
         subprocess.run(["bash", os.path.join(ici, "certificats.sh"), cls.dossier], check=True)
-        cls.s = http_server = p.http.server.ThreadingHTTPServer(("127.0.0.1", 0), p.fabrique(None))
-        ctx = p.contextes(os.path.join(cls.dossier, "site.pem"), os.path.join(cls.dossier, "portail.pem"))
-        http_server.socket = ctx.wrap_socket(http_server.socket, server_side=True)
-        threading.Thread(target=http_server.serve_forever, daemon=True).start()
-        cls.port = http_server.server_address[1]
+        cls.s = p.ServeurTls(("127.0.0.1", 0), p.fabrique(None))
+        cls.s.contexte = p.contextes(os.path.join(cls.dossier, "site.pem"), os.path.join(cls.dossier, "portail.pem"))
+        threading.Thread(target=cls.s.serve_forever, daemon=True).start()
+        cls.port = cls.s.server_address[1]
 
     @classmethod
     def tearDownClass(cls):
@@ -126,6 +129,13 @@ class PortailTls(unittest.TestCase):
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as brut:
             with ctx.wrap_socket(brut, server_hostname=nom) as tls:
                 return tls.getpeercert()
+
+    def test_un_client_muet_ne_bloque_pas_les_suivants(self):
+        """Relecture : la poignée de main se fait par connexion, jamais dans accept()."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5):  # se tait
+            p.Etat.ouvert = False
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                self.poignee("flux.exemple")  # servi quand même, sans attendre le muet
 
     def test_ferme_le_nom_est_faux_ouvert_il_est_juste(self):
         p.Etat.ouvert = False

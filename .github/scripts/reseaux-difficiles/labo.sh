@@ -14,8 +14,8 @@ ns() { sudo ip netns exec "$@"; }
 
 monter() {
   descendre
-  # Sans veth ni netem (certains conteneurs), le laboratoire ne peut pas exister :
-  # échouer clairement plutôt que de laisser passer des tests vides.
+  # Modules chargés s'ils existent ; sans veth, « ip link add » échoue et arrête le script
+  # (set -e) ; sans netem, c'est la commande « profil » qui échoue : jamais de tests vides.
   sudo modprobe -q veth 2>/dev/null || true
   sudo modprobe -q sch_netem 2>/dev/null || true
   sudo ip netns add "$A"
@@ -43,7 +43,8 @@ monter() {
   ns "$A" ip -6 route add default via fd66:1::1 dev rd-wifi0
   ns "$M" sysctl -qw net.ipv4.ip_forward=1
   # Le mobile est derrière un NAT symétrique, comme chez les opérateurs.
-  ns "$M" iptables -t nat -A POSTROUTING -s 10.66.2.0/24 -j MASQUERADE --random-fully 2>/dev/null || true
+  ns "$M" iptables -t nat -A POSTROUTING -s 10.66.2.0/24 -j MASQUERADE --random-fully 2>/dev/null ||
+    echo "::warning::NAT du mobile impossible ici : RD-14 et RD-15 ne seraient pas éprouvés"
   echo "laboratoire monté"
 }
 
@@ -73,9 +74,19 @@ couper() {
   ns "$A" ip route replace default via 10.66.1.1 dev rd-wifi0
 }
 
+# Règle posée une seule fois (un test rejoué ne l'empile pas) et retirée tant qu'elle existe.
+regle() {  # on|off, commande (iptables ou ip6tables), règle…
+  local etat=$1 cmd=$2; shift 2
+  if [ "$etat" = on ]; then
+    ns "$M" "$cmd" -C "$@" 2>/dev/null || ns "$M" "$cmd" -I "$@"
+  else
+    while ns "$M" "$cmd" -C "$@" 2>/dev/null; do ns "$M" "$cmd" -D "$@"; done
+  fi
+}
+
 trou_noir() {
-  if [ "$1" = on ]; then ns "$M" iptables -I FORWARD -s 10.66.0.0/16 -j DROP; ns "$M" iptables -I INPUT -s 10.66.0.0/16 -j DROP
-  else ns "$M" iptables -D FORWARD -s 10.66.0.0/16 -j DROP; ns "$M" iptables -D INPUT -s 10.66.0.0/16 -j DROP; fi
+  regle "$1" iptables FORWARD -s 10.66.0.0/16 -j DROP
+  regle "$1" iptables INPUT -s 10.66.0.0/16 -j DROP
 }
 
 bascule() {
@@ -91,8 +102,7 @@ bascule() {
 }
 
 ipv6_sans_issue() {
-  if [ "$1" = on ]; then ns "$M" ip6tables -I INPUT -s fd66::/16 -j DROP
-  else ns "$M" ip6tables -D INPUT -s fd66::/16 -j DROP; fi
+  regle "$1" ip6tables INPUT -s fd66::/16 -j DROP
 }
 
 case "${1:-}" in

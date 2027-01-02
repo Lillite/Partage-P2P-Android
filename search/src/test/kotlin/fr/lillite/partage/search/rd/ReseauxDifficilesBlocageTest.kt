@@ -11,7 +11,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 
 /**
@@ -22,7 +21,8 @@ import java.nio.file.Files
  * son certificat vérifié aussi strictement. Ignorés hors du laboratoire.
  *
  * Nom propre à cette classe (bloque.exemple) : la JVM garde 30 s les réponses du DNS du système, un
- * nom partagé ferait passer la réponse « blocage » aux tests suivants.
+ * nom partagé ferait passer la réponse « blocage » aux tests suivants. La redirection de la page de
+ * blocage n'est jamais suivie : le HTTP public est refusé avant (premier test).
  */
 class ReseauxDifficilesBlocageTest {
     private lateinit var dossier: File
@@ -44,13 +44,15 @@ class ReseauxDifficilesBlocageTest {
 
     private fun rss() = RssAutomation(File(dossier, "rss.json"), LaboRd.client(dnsChiffre = true))
 
-    /** RD-2 : en HTTP, la page du fournisseur n'est jamais lue comme un flux. */
-    @Test fun rd2LaPageDeBlocageNEstJamaisPrisePourUnFlux() = runBlocking {
-        val apercu = try { rss().preview("http://bloque.exemple/flux.rss") } catch (_: IOException) { null }
-        if (apercu != null) {
-            assertEquals(FeedProbe.Kind.NOT_A_FEED, apercu.kind)
-            assertTrue("aucun élément tiré de la page de blocage : ${apercu.items}", apercu.items.isEmpty())
-        }
+    /**
+     * RD-2 : en HTTP, la page du fournisseur (adresse publique) n'est jamais lue : refus avant toute
+     * lecture. Contrôle inverse : un client brut reçoit bien la page de blocage.
+     */
+    @Test fun rd2LaPageDeBlocageNEstJamaisLue() = runBlocking {
+        val url = "http://bloque.exemple/flux.rss"
+        assertEquals("le serveur de blocage répond bien", 302, LaboRd.codeBrut(url))
+        val e = runCatching { rss().preview(url) }.exceptionOrNull()
+        assertTrue("refus du HTTP non chiffré attendu, pas $e", LaboRd.refusNonChiffre(e, "bloque.exemple"))
     }
 
     /** RD-2 : en HTTPS, le vrai site est retrouvé par le DNS chiffré, et son flux lu. */

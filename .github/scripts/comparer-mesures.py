@@ -175,7 +175,10 @@ def lire_reference(dossier: str) -> tuple[dict, int]:
 def releves_reference(dossier: str, meme_machine: bool) -> dict:
     """
     MR-1 : les relevés de la référence. À machine égale, ses relevés bruts ; sinon, la valeur de
-    chacune des exécutions passées de main (des relevés indépendants, chacun une médiane).
+    chacune des exécutions passées de main (des relevés indépendants, chacun une médiane), lues
+    comme lire_reference (sous-dossiers et racine) et ramenées chacune à la vitesse de machine de la
+    référence par son propre étalon : sinon la dispersion des machines passerait pour du bruit.
+    Une exécution sans étalon utilisable n'apporte pas de relevé.
     """
     if meme_machine:
         return lire_releves(dossier)
@@ -183,9 +186,20 @@ def releves_reference(dossier: str, meme_machine: bool) -> dict:
     if not racine.is_dir():
         return {}
     dossiers = sorted((d for d in racine.iterdir() if d.is_dir()), key=lambda d: int(d.name) if d.name.isdigit() else -1)[-HISTORIQUE:]
-    executions = [e for e in (lire(str(d)) for d in dossiers) if e]
-    cles = {k for e in executions for k in e}
-    return {k: [e[k] for e in executions if k in e] for k in cles}
+    executions = [lire(str(d)) for d in dossiers]
+    if any(racine.glob("*.json")):
+        executions.append(lire(dossier))
+    executions = [e for e in executions if e]
+    reference = {k: mediane([e[k] for e in executions if k in e]) for k in {k for e in executions for k in e}}
+    releves = {}
+    for e in executions:
+        f = facteur_machine(e, reference)
+        if f is None:
+            continue
+        for k, v in e.items():
+            if k != ETALON:
+                releves.setdefault(k, []).append(corrigee(k[1], v, f))
+    return releves
 
 
 def juge_mr(cle: tuple, ref_releves: dict, releves: dict, facteur: float | None) -> dict | None:
@@ -338,13 +352,15 @@ def main() -> None:
                              "revérifié à machine égale, voir le tableau suivant.")
             elif r > seuil(metrique):
                 j = juge_mr((nom, metrique), ref_releves, releves, facteur)
-                if j and j["verdict"] != "reel":
-                    # MR-4, MR-5 : rien n'est caché, l'écart reste au tableau et en note, avec ses relevés.
-                    texte += " (dans le bruit)" if j["verdict"] == "bruit" else " (instable)"
+                if j and j["verdict"] == "bruit":
+                    # MR-4 : rien n'est caché, l'écart reste au tableau et en note, avec ses relevés.
+                    texte += " (dans le bruit)"
                     bruits.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction), "
-                                  f"mais {mr.texte(j)} (règle des mesures répétées, MR-4 et MR-5)")
+                                  f"mais {mr.texte(j)} (règle des mesures répétées, MR-4)")
                 else:
-                    texte += " (dégradé)"
+                    # MR-5 : des relevés dispersés ne taisent jamais un écart, ils demandent de remesurer.
+                    instable = bool(j) and j["verdict"] == "instable"
+                    texte += " (dégradé, mesure instable : à remesurer)" if instable else " (dégradé)"
                     suite = f" ; {mr.texte(j)}" if j else ""
                     degrades.append(f"{libelle(metrique)} ({nom}) : {ref:.0f} → {v:.0f} ({r:+.0%} après correction){suite}")
             elif r < -seuil(metrique):

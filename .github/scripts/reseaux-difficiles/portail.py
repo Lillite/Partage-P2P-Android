@@ -33,7 +33,7 @@ class Etat:
     verrou = threading.Lock()
 
 
-def fabrique(sites):
+def fabrique(sites, redirection="http://portail.hotel/connexion"):
     class Portail(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -62,7 +62,7 @@ def fabrique(sites):
             if not Etat.ouvert:
                 if chemin == "/connexion":
                     return self.envoyer(200, PAGE)
-                return self.envoyer(302, b"", entetes=[("Location", "http://portail.hotel/connexion")])
+                return self.envoyer(302, b"", entetes=[("Location", redirection)])
             if sites:
                 with urllib.request.urlopen(sites + self.path, timeout=10) as r:
                     return self.envoyer(r.status, r.read(), r.headers.get("Content-Type", "application/octet-stream"))
@@ -91,6 +91,20 @@ def contextes(cert_site, cert_portail):
     return portail
 
 
+class ServeurTls(http.server.ThreadingHTTPServer):
+    """HTTPS : la poignée de main se fait dans le fil de chaque connexion, avec un délai, jamais
+    dans accept() : un client qui se tait ne bloque pas les suivants."""
+    contexte = None
+
+    def finish_request(self, request, client_address):
+        request.settimeout(10)
+        tls = self.contexte.wrap_socket(request, server_side=True)
+        try:
+            super().finish_request(tls, client_address)
+        finally:
+            tls.close()
+
+
 def demarrer(adresse, port, sites=None):
     serveur = http.server.ThreadingHTTPServer((adresse, port), fabrique(sites))
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
@@ -105,9 +119,10 @@ if __name__ == "__main__":
     p.add_argument("--port-tls", type=int)
     p.add_argument("--cert-site", help="PEM : certificat *.exemple et sa clé")
     p.add_argument("--cert-portail", help="PEM : certificat portail.hotel et sa clé")
+    p.add_argument("--redirection", default="http://portail.hotel/connexion")
     a = p.parse_args()
     if a.port_tls:
-        tls = http.server.ThreadingHTTPServer((a.adresse, a.port_tls), fabrique(a.sites))
-        tls.socket = contextes(a.cert_site, a.cert_portail).wrap_socket(tls.socket, server_side=True)
+        tls = ServeurTls((a.adresse, a.port_tls), fabrique(a.sites, a.redirection))
+        tls.contexte = contextes(a.cert_site, a.cert_portail)
         threading.Thread(target=tls.serve_forever, daemon=True).start()
-    http.server.ThreadingHTTPServer((a.adresse, a.port), fabrique(a.sites)).serve_forever()
+    http.server.ThreadingHTTPServer((a.adresse, a.port), fabrique(a.sites, a.redirection)).serve_forever()

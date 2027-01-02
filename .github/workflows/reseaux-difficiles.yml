@@ -42,11 +42,15 @@ jobs:
         uses: ./.github/actions/ndk
       - name: Tests des pièces du laboratoire
         run: python3 -m unittest discover -s .github/scripts/tests -p 'test_labo_reseaux.py' -v
-      # Tout est compilé ici, avec Internet : dans le laboratoire, Gradle tourne hors ligne.
-      - name: Compilation des tests
-        run: ./gradlew :search:testClasses
+      # Tout est compilé et téléchargé ici, avec Internet (classes et dépendances d'exécution des
+      # tests, lanceur JUnit compris : les tests RD tournent une fois, ignorés hors du laboratoire).
+      # Dans le laboratoire, Gradle tourne hors ligne.
+      - name: Compilation et dépendances des tests
+        run: ./gradlew :search:test --tests 'fr.lillite.partage.search.rd.*'
       - name: Tests RD dans le laboratoire
-        run: .github/scripts/reseaux-difficiles/lancer-jvm.sh :search:test 'fr.lillite.partage.search.rd.*' search/build/test-results/test
+        run: >-
+          .github/scripts/reseaux-difficiles/lancer-jvm.sh :search:test 'fr.lillite.partage.search.rd.*'
+          search/build/test-results/test search/src/test/kotlin/fr/lillite/partage/search/rd
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

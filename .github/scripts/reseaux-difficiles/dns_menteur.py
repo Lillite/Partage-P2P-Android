@@ -24,6 +24,8 @@ ADRESSES = {
     "boucle": ("127.0.0.1", "::1"),
     "zero": ("0.0.0.0", "::"),
     "blocage": ("203.0.113.66", "2001:db8::66"),
+    # Portail d'hôtel qui détourne le DNS vers sa propre adresse, dans le réseau local (RD-5).
+    "portail": (os.environ.get("RD_ADRESSE_PORTAIL", "10.66.1.1"), "fd66:1::1"),
 }
 MODES = tuple(ADRESSES) + ("nxdomain", "muet", "tronque")
 

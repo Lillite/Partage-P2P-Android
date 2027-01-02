@@ -282,11 +282,37 @@ class ComparerMesures(unittest.TestCase):
         self.assertIn("écart réel", s.stderr)
 
     def test_mr_des_releves_disperses_font_une_mesure_instable(self):
-        """MR-5 : écart absolu médian au-delà de 15 % de la médiane : « instable », en note."""
+        """MR-5 : relevés dispersés : l'écart reste un avertissement, avec « à remesurer »."""
         s = self.comparer_mr([130, 80, 180, 60, 200], [100, 99, 101, 100, 102], 130.0, 100.0)
-        self.assertIn("(instable)", s.stdout)
-        self.assertNotIn("::warning::", s.stderr)
+        self.assertIn("(dégradé, mesure instable : à remesurer)", s.stdout)
+        self.assertIn("::warning::", s.stderr)
         self.assertIn("mesure instable", s.stderr)
+
+    def test_mr_un_gros_ralentissement_disperse_reste_un_avertissement(self):
+        """Relecture : +100 % avec des relevés dispersés n'est jamais tu."""
+        s = self.comparer_mr([200, 140, 260, 150, 300], [100, 100, 100], 200.0, 100.0)
+        self.assertIn("::warning::", s.stderr)
+        self.assertNotIn("(dans le bruit)", s.stdout)
+
+    def test_mr_les_machines_passees_sont_corrigees_par_leur_etalon(self):
+        """Relecture : main mesuré sur des machines de vitesses différentes ; ramenées à la même vitesse,
+        ses exécutions sont serrées, et un vrai +30 % reste « dégradé »."""
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            def ecrire(d, etalon, med, runs=None):
+                m = {"median": med, **({"runs": runs} if runs else {})}
+                pathlib.Path(d).mkdir(parents=True, exist_ok=True)
+                pathlib.Path(d, "m.json").write_text(json.dumps({"benchmarks": [
+                    {"name": "etalonMachine", "metrics": {"timeToInitialDisplayMs": {"median": etalon}}},
+                    {"name": "demarrageTiede", "metrics": {"timeToInitialDisplayMs": m}},
+                ]}))
+            ecrire(a, 400.0, 130.0, [130, 129, 131, 130, 132])
+            # Même code sur des machines ×0,8 à ×1,2 : brut de 80 à 120 ms, 100 ms une fois corrigé.
+            for i, f in enumerate((0.8, 0.9, 1.0, 1.1, 1.2), 1):
+                ecrire(pathlib.Path(b, str(i)), 400.0 * f, 100.0 * f)
+            s = subprocess.run([sys.executable, str(ICI / "comparer-mesures.py"), a, b],
+                               capture_output=True, text=True, check=True)
+            self.assertIn("(dégradé)", s.stdout)
+            self.assertIn("écart réel", s.stderr)
 
     def test_mr_sans_releves_le_jugement_d_avant_reste(self):
         """Moins de 3 relevés d'un côté (ou aucun) : rien ne change, l'écart est « dégradé » comme avant."""
