@@ -127,7 +127,8 @@ class DiagnosticSpeedTest {
         exporte(fichiers, DiagnosticPeriod.ALL, 0) // mise en route
         val entier = ArrayList<Long>()
         val coupe = ArrayList<Long>()
-        repeat(4) {
+        // une machine occupée par d'autres tests ralentit une mesure, jamais ne l'accélère : on en reprend, la limite reste
+        while (entier.size < 4 || (entier.size < 16 && coupe.min() >= entier.min() * 125 / 100)) {
             entier += exporte(fichiers, DiagnosticPeriod.ALL, 0).second
             coupe += exporte(fichiers, DiagnosticPeriod.ALL, 300_000).second
         }

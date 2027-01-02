@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.nav.AppPlan
 
 /**
@@ -72,7 +73,7 @@ private fun PlanRow(row: PlanLine, unfolded: Boolean, fold: () -> Unit, go: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            (if (!folds) "" else if (unfolded) "▾ " else "▸ ") + n.title,
+            (if (!folds) "" else if (unfolded) "▾ " else "▸ ") + AppPlan.shownTitle(n, ::shownPageTitle) { appText(it) },
             Modifier.weight(1f)
                 .clickable(role = Role.Button) { if (n.open != null) go() else fold() }
                 .semantics { if (folds) stateDescription = state }

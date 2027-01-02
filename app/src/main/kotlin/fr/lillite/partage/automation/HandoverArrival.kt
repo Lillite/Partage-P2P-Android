@@ -175,7 +175,7 @@ object HandoverArrival {
         val arrivals = Arrivals(marker(context), parts)
         val big = LinkedHashMap<String, File>()
         return runCatching {
-            val offer = Handover.Offer.parse(link) ?: error("Code QR non reconnu ou hors du réseau local")
+            val offer = Handover.Offer.parse(link) ?: error(appText(R.string.sv_passage_code))
             val c = Handover.Client(offer, device = device(context))
             val r = Reception(c, parts)
             current = Receiving(c, r)
@@ -183,7 +183,7 @@ object HandoverArrival {
             if (!wanted()) r.stop()
             busy.value = if (c.pieces) Running.KEEPS else Running.LOSES
             r.onWaiting = { if (it) progress.value = Handovers.Progress(appText(R.string.reprise_sans_reponse)) }
-            progress.value = Handovers.Progress("Connexion à l'autre appareil…")
+            progress.value = Handovers.Progress(appText(R.string.sv_connexion_appareil))
             val items = r.again(c::list)
             val total = items.sumOf { it.size }
             if (offer.mode != "sync") prepare(context, engines, arrivals, parts, c, items)
@@ -192,7 +192,7 @@ object HandoverArrival {
                 Syncs.apply(engines, prefs, small)
                 c.send("fusion", BackupArchive.zip(Syncs.collect(engines, prefs)))
                 c.finish()
-                progress.value = Handovers.Progress("Synchronisation faite dans les deux sens", total, total, finished = true)
+                progress.value = Handovers.Progress(appText(R.string.sv_synchro_faite), total, total, finished = true)
             } else {
                 val placed = arrivals.settle(PartSuffix.SUFFIX, MovedTorrents::isPartsFile)
                 val mine = runCatching { attached(engines, placed, small) }.onFailure { arrivals.undo() }.getOrThrow()
@@ -203,7 +203,7 @@ object HandoverArrival {
                 parts.forget()
                 // only now: until everything is in place here, the old phone keeps its own
                 if (!c.finish()) Journal.w(TAG, "L'ancien téléphone n'a pas pu être prévenu de la fin du passage")
-                progress.value = Handovers.Progress("Tout est récupéré : l'appli redémarre", total, total, finished = true)
+                progress.value = Handovers.Progress(appText(R.string.sv_tout_recupere), total, total, finished = true)
             }
             offer.mode != "sync"
         }.also {
@@ -215,7 +215,7 @@ object HandoverArrival {
             big.values.forEach { it.delete() }
         }.getOrElse { e ->
             Journal.w(TAG, "Passage interrompu", e)
-            progress.value = Handovers.Progress("Interrompu", error = e.message ?: e.javaClass.simpleName)
+            progress.value = Handovers.Progress(appText(R.string.sv_interrompu), error = e.message ?: e.javaClass.simpleName)
             false
         }
     }
@@ -255,7 +255,7 @@ object HandoverArrival {
         }
 
         private fun backup(item: Handover.Item, i: Int): Map<String, ByteArray> {
-            require(item.size in 0..BackupArchive.MAX_BYTES) { "Sauvegarde trop grande" }
+            require(item.size in 0..BackupArchive.MAX_BYTES) { appText(R.string.sv_passage_trop_grande) }
             val bo = java.io.ByteArrayOutputStream()
             r.again {
                 bo.reset()
@@ -308,7 +308,7 @@ object HandoverArrival {
         }
 
         fun now(item: Handover.Item) {
-            text = "Reçu : ${item.name.substringAfterLast('/')}"
+            text = appText(R.string.sv_recu, item.name.substringAfterLast('/'))
             say(false)
         }
 

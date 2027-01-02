@@ -1328,8 +1328,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         portRegistry.declare(
             "BitTorrent",
             if (bt == null) emptyList() else listOf(
-                fr.lillite.partage.core.net.PortDecl("BitTorrent", tcp, bt, "pairs (TCP)", ipv4 = btIpv4, opener = btOpener),
-                fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, "µTP, DHT et trackers UDP", ipv4 = btIpv4, opener = btOpener),
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", tcp, bt, appText(R.string.sv_port_bt_tcp), ipv4 = btIpv4, opener = btOpener),
+                fr.lillite.partage.core.net.PortDecl("BitTorrent", udp, bt, appText(R.string.sv_port_bt_udp), ipv4 = btIpv4, opener = btOpener),
             ),
             // libtorrent's answers on this box (forgotten at each network change and box restart)
             opened = { d ->
@@ -1350,7 +1350,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         portRegistry.declare(
             "Tribler",
             if (port == null) emptyList() else listOf(
-                fr.lillite.partage.core.net.PortDecl("Tribler", fr.lillite.partage.core.net.MapProtocol.UDP, port, "réseau Tribler (IPv8)", ipv4 = true, ipv6 = false, opener = fr.lillite.partage.core.net.Opener.REGISTRY),
+                fr.lillite.partage.core.net.PortDecl("Tribler", fr.lillite.partage.core.net.MapProtocol.UDP, port, appText(R.string.sv_port_tribler), ipv4 = true, ipv6 = false, opener = fr.lillite.partage.core.net.Opener.REGISTRY),
             ),
         )
     }
@@ -1399,8 +1399,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 // eMule opens its own ports (CX-31 to CX-37) and watches the box itself: listed here
                 // for the IPv6 firewall and the screens.
                 val owner = fr.lillite.partage.core.net.Opener.OWNER
-                add(fr.lillite.partage.core.net.PortDecl("eMule", tcp, e, "connexions eD2k", ipv6 = s.emule.linkIpv6, opener = owner))
-                add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, "file d'attente et sources UDP", ipv6 = false, opener = owner))
+                add(fr.lillite.partage.core.net.PortDecl("eMule", tcp, e, appText(R.string.sv_port_ed2k), ipv6 = s.emule.linkIpv6, opener = owner))
+                add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.udpPort, appText(R.string.sv_port_ed2k_udp), ipv6 = false, opener = owner))
                 if (o.kad && o.kadPort != o.udpPort) add(fr.lillite.partage.core.net.PortDecl("eMule", udp, o.kadPort, "Kad", ipv6 = false, opener = owner))
             },
             opened = { d -> ed2k.state.value.let { st -> if (d.protocol == tcp) st.externalTcpPort else st.externalUdpPorts[d.port] } },
@@ -1418,8 +1418,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         portRegistry.declare(
             "I2P",
             if (i2p == null) emptyList() else listOf(
-                fr.lillite.partage.core.net.PortDecl("I2P", tcp, i2p, "routeur I2P (NTCP2)", ipv4 = ipv4),
-                fr.lillite.partage.core.net.PortDecl("I2P", udp, i2p, "routeur I2P (SSU2)", ipv4 = ipv4),
+                fr.lillite.partage.core.net.PortDecl("I2P", tcp, i2p, appText(R.string.sv_port_i2p_tcp), ipv4 = ipv4),
+                fr.lillite.partage.core.net.PortDecl("I2P", udp, i2p, appText(R.string.sv_port_i2p_udp), ipv4 = ipv4),
             ),
         )
     }

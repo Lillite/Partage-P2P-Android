@@ -1,5 +1,6 @@
 package fr.lillite.partage.nav
 
+import fr.lillite.partage.R
 import fr.lillite.partage.nav.PageRegistry.AppPage
 import fr.lillite.partage.nav.PageRegistry.Host
 import fr.lillite.partage.nav.PageRegistry.Kind
@@ -95,6 +96,29 @@ object AppPlan {
         "Accueil" to "Home", "Recherche" to "Search", "Flux" to "Feed", "Réglages" to "Settings",
         "Mes fichiers" to "My files", "Tous les transferts" to "All transfers", "Outils" to "Tools",
         "Statistiques" to "Statistics", "Centre de santé" to "Health centre",
+    )
+
+    /** What a node shows in the app, in its language: a page its own title, a place its name; a name with no translation stays. */
+    fun shownTitle(n: Node, page: (String) -> String, text: (Int) -> String): String =
+        n.open?.route?.let(page) ?: PLACES[n.title]?.let(text) ?: n.title
+
+    /** The places, whose French name is also their key in the register. */
+    internal val PLACES: Map<String, Int> = mapOf(
+        "Accueil" to R.string.ge_page_accueil, "Recherche" to R.string.ge_page_recherche, "Flux" to R.string.find_group_flux,
+        "Réglages" to R.string.oa_reglages, "Outils" to R.string.zf_reg_outils, "Statistiques" to R.string.zf_reg_statistiques,
+        "Mes fichiers" to R.string.zf_reg_mes_fichiers, "Tous les transferts" to R.string.zf_reg_tous_transferts,
+        "Centre de santé" to R.string.zf_reg_centre_sante, "Connexion" to R.string.emr_connexion,
+        "Tous les réseaux" to R.string.zf_reg_tous_reseaux, "Profil" to R.string.sv_plan_profil, "Débits" to R.string.sv_plan_debits,
+        "Sécurité" to R.string.sv_plan_securite, "Automatisation" to R.string.sv_automatisation, "Avancé" to R.string.sv_plan_avance,
+        "Fichiers" to R.string.sv_plan_fichiers, "État des ports" to R.string.sv_plan_ports, "Connexion avancée" to R.string.sv_plan_connexion,
+        "Comptes" to R.string.sv_plan_comptes,
+        "Diagnostic" to R.string.sv_plan_diagnostic,
+        "Extensions qBittorrent" to R.string.sv_plan_extensions,
+        "Gestion des flux et règles" to R.string.sv_plan_flux,
+        "Liste de souhaits" to R.string.sv_plan_souhaits,
+        "Réglages de la recherche" to R.string.sv_plan_recherche,
+        "Sites" to R.string.sv_plan_sites,
+        "Sources" to R.string.sv_plan_sources,
     )
 
     private const val PARA = "\n\n"

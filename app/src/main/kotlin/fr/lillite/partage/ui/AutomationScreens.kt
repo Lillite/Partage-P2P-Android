@@ -358,7 +358,7 @@ fun HandoverScreen(vm: MainViewModel) {
         scope.launch(Dispatchers.IO) {
             // said with the progress: the page may be made again meanwhile
             runCatching { Handovers.offer(ctx.applicationContext, vm.engines, vm.settingsStore, mode, files) }
-                .onFailure { Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName) }
+                .onFailure { Handovers.current.value = Handovers.Progress(appText(R.string.sv_interrompu), error = it.message ?: it.javaClass.simpleName) }
         }
     }
     fun receive(l: String) {
