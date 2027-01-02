@@ -234,9 +234,9 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
             MOVE -> (e as? AutoEvent.DownloadDone)?.let { moveAndShare(File(it.path), r.target) }
 
-            "NOTIFY" -> notify("Règle « ${r.name.ifBlank { "automatique" }} »", AutoRules.describe(r))
+            "NOTIFY" -> notify(appText(R.string.sv_regle, r.name.ifBlank { appText(R.string.sv_automatique) }), AutoRules.describe(r))
 
-            "STOP_APP" -> stopApp("règle automatique")
+            "STOP_APP" -> stopApp("règle automatique", appText(R.string.sv_regle_automatique))
         }
     }
 
@@ -299,7 +299,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
     private fun notify(title: String, text: String) = runCatching {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(android.app.NotificationChannel("automatisation", "Automatisation", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(android.app.NotificationChannel("automatisation", appText(R.string.sv_automatisation), android.app.NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(7960 + (title.hashCode() and 0x1F), androidx.core.app.NotificationCompat.Builder(context, "automatisation")
             .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(title).setContentText(text)
             .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
@@ -307,9 +307,10 @@ class AutomationCenter(private val context: Context, private val engines: Engine
 
     // ---- CF-88: stop when everything is done ----
 
-    fun stopApp(why: String) {
+    /** [why] goes to the journal, in French; [shown] to the notification, in the app's language. */
+    fun stopApp(why: String, shown: String) {
         Journal.i("Automatisation", "Arrêt de l'appli : $why")
-        notify("Partage P2P arrêtée", "Raison : $why. Ouvre l'appli pour reprendre.")
+        notify(appText(R.string.sv_appli_arretee), appText(R.string.sv_appli_arretee_raison, shown))
         // Through the service when it runs (it stops itself after the engines); otherwise the
         // engines directly: starting the service now would start the engines again first.
         if (fr.lillite.partage.TransferService.running) {
@@ -344,7 +345,8 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         if (items.any { !it.finished && !it.pausedByUser }) hadWork = true
         if (hadWork && StopWhenDone.shouldStop(s.stopWhenDone, items, s.stopRatio.toDouble())) {
             hadWork = false
-            stopApp(if (s.stopWhenDone == 2) "tout est téléchargé et le ratio ${s.stopRatio} est atteint" else "tous les téléchargements sont finis")
+            if (s.stopWhenDone == 2) stopApp("tout est téléchargé et le ratio ${s.stopRatio} est atteint", appText(R.string.sv_ratio_atteint, s.stopRatio))
+            else stopApp("tous les téléchargements sont finis", appText(R.string.sv_tout_fini))
         }
     }
 

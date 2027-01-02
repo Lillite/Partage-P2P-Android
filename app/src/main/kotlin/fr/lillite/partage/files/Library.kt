@@ -6,8 +6,10 @@ import android.os.Build
 import android.util.LruCache
 import android.util.Size
 import fr.lillite.partage.Engines
+import fr.lillite.partage.R
 import fr.lillite.partage.core.NetworkId
 import fr.lillite.partage.diag.trimmable
+import fr.lillite.partage.i18n.appText
 import java.io.File
 
 /**
@@ -147,14 +149,14 @@ object Library {
         val items = scan(e)
         val busy = busy(e)
         val parts = listOf(
-            Usage("eMule (terminés)", items.filter { it.network == NetworkId.ED2K }.sumOf { it.size }, items.count { it.network == NetworkId.ED2K }),
-            Usage("BitTorrent (terminés)", items.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.size }, items.count { it.network == NetworkId.BITTORRENT }),
-            Usage("En cours de téléchargement", busy.sumOf { p -> File(p).let { if (it.isDirectory) Trash.size(it) else it.length() } }, busy.size),
-            Usage("Corbeille", trash.bytes, trash.items.value.size),
+            Usage(appText(R.string.sv_place_emule), items.filter { it.network == NetworkId.ED2K }.sumOf { it.size }, items.count { it.network == NetworkId.ED2K }),
+            Usage(appText(R.string.sv_place_bt), items.filter { it.network == NetworkId.BITTORRENT }.sumOf { it.size }, items.count { it.network == NetworkId.BITTORRENT }),
+            Usage(appText(R.string.sv_place_en_cours), busy.sumOf { p -> File(p).let { if (it.isDirectory) Trash.size(it) else it.length() } }, busy.size),
+            Usage(appText(R.string.fichiers_ecran_corbeille), trash.bytes, trash.items.value.size),
         )
         // Biggest folders, two levels under the downloads folder.
         val folders = items.groupBy { folderLabel(it.file, e.downloadRoot, listOf(e.btDownloadDir, e.ed2k.downloadDir)) }
-            .map { (k, v) -> Usage(k.ifEmpty { "(racine)" }, v.sumOf { it.size }, v.size) }
+            .map { (k, v) -> Usage(k.ifEmpty { appText(R.string.sv_place_racine) }, v.sumOf { it.size }, v.size) }
             .sortedByDescending { it.bytes }.take(30)
         val used = e.torrent.pathsInUse()
         return Space(

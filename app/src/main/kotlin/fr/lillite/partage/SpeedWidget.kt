@@ -9,6 +9,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 
 /** Home screen widget: speeds, active transfers, and a pause button. */
@@ -67,11 +68,11 @@ class SpeedWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.widget_rates, "↓ ${Format.rate(list.sumOf { it.downRate } + mule.sumOf { it.downRate })}  ↑ ${Format.rate(list.sumOf { it.upRate } + mule.sumOf { it.upRate })}")
             val emuleText = if (mule.isEmpty()) "" else " · eMule $muleActive/${mule.size}"
             v.setTextViewText(R.id.widget_count, when {
-                !e.started -> "Arrêté"
-                e.torrent.isAllPaused -> "En pause · ${list.size} torrents$emuleText"
-                else -> "${list.count { it.isActive }} actifs sur ${list.size}$emuleText"
+                !e.started -> appText(R.string.sv_arrete)
+                e.torrent.isAllPaused -> appText(R.string.sv_widget_pause, list.size, emuleText)
+                else -> appText(R.string.sv_widget_actifs, list.count { it.isActive }, list.size, emuleText)
             })
-            v.setTextViewText(R.id.widget_toggle, if (e.started && pauseOn(e)) "Reprendre" else "Pause")
+            v.setTextViewText(R.id.widget_toggle, if (e.started && pauseOn(e)) appText(R.string.sv_reprendre) else appText(R.string.sv_pause))
             v.setOnClickPendingIntent(R.id.widget_toggle, PendingIntent.getBroadcast(context, 0,
                 Intent(context, SpeedWidget::class.java).setAction(ACTION_TOGGLE), PendingIntent.FLAG_IMMUTABLE))
             v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0,

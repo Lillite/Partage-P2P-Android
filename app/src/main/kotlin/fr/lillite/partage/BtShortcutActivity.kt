@@ -48,12 +48,15 @@ class BtShortcutActivity : Activity() {
                 val e = app.engines
                 val message = when {
                     // nothing runs: nothing to pause, and pausing must never start the engines
-                    pause && !e.started -> "BitTorrent n'est pas démarré : rien à mettre en pause"
+                    pause && !e.started -> appText(R.string.sv_bt_rien_a_arreter)
 
                     // resuming a stopped app starts it; its torrents start as usual
-                    !pause && !e.started -> if (TransferService.start(this)) "Démarrage de BitTorrent" else appText(R.string.zf_mvm_impossible_demarrer_reseaux) + appText(R.string.zf_mvm_erreur)
+                    !pause && !e.started -> if (TransferService.start(this)) appText(R.string.sv_bt_demarrage) else appText(R.string.zf_mvm_impossible_demarrer_reseaux) + appText(R.string.zf_mvm_erreur)
 
-                    else -> { app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }; if (pause) "BitTorrent mis en pause" else "BitTorrent repris" }
+                    else -> {
+                        app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }
+                        if (pause) appText(R.string.sv_bt_en_pause) else appText(R.string.sv_bt_repris)
+                    }
                 }
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }

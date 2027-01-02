@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.launch
 
 /**
@@ -41,7 +42,7 @@ abstract class SettingTile : TileService() {
 
 /** eMule's reduced rates (the same switch as the service notification's button). */
 class AltRatesTile : SettingTile() {
-    override val name = "Débits réduits"
+    override val name get() = appText(R.string.sv_debits_reduits)
     override fun isOn(s: UserSettings) = s.emule.altRates
     override fun toggle(s: UserSettings) = s.copy(emule = s.emule.copy(altRates = !s.emule.altRates))
 }
@@ -64,7 +65,11 @@ class BittorrentTile : SettingTile() {
  */
 class ClipboardTile : TileService() {
     override fun onStartListening() {
-        qsTile?.apply { state = Tile.STATE_INACTIVE; label = "Ajouter le lien copié"; updateTile() }
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = appText(R.string.sv_ajouter_lien_copie)
+            updateTile()
+        }
     }
 
     // The Intent form is the only one before Android 14; the PendingIntent one is used from 14 on.

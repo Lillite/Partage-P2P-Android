@@ -31,6 +31,10 @@ APPELS = re.compile(
     r'|\bsetContent(?:Title|Text)\(\s*'
     r'|\bmakeText\([^,()]*,\s*'
     r'|\bshowSnackbar\(\s*(?:message\s*=\s*)?'
+    # notification, tuile, widget, passage vers un autre téléphone, place occupée
+    r'|\baddAction\([^,()]*,\s*(?:if\s*\([^()]*\)\s*)?'
+    r'|\b(?:Handovers\.)?Progress\(\s*(?:if\s*\([^()]*\)\s*)?|\bUsage\(\s*'
+    r'|\boverride val name\s*=\s*'
     r'|\bcopyMessage\(\s*|\b_?message\.value\s*=\s*)'
     r'"((?:[^"\\]|\\.)*)"'
 )

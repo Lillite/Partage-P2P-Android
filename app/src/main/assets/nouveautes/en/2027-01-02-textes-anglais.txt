@@ -1,0 +1,4 @@
+## 2027-01-02
+# Texts: English completed, updates explained
+- In English, the notification, tiles, widget, app map, space used, Kad state, ports and the scheduler's days are no longer in French.
+- An update that fails says why in plain words: no connection, no room left, file erased, installation cancelled or refused by the phone.
