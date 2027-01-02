@@ -38,6 +38,10 @@ demarrer doh python3 -I "$ici/doh.py" --adresse 203.0.113.53 --port 8053
 chmod 644 "$etat/certs/ca.pem"
 demarrer portail python3 -I "$ici/portail.py" --adresse 203.0.113.10 --port 80 --port-tls 443 \
   --cert-site "$etat/certs/site.pem" --cert-portail "$etat/certs/portail.pem"
+# RD-2 : le serveur où le fournisseur envoie les noms bloqués ; un portail jamais ouvert, avec un
+# certificat qui n'est pas celui du site.
+demarrer blocage python3 -I "$ici/portail.py" --adresse 203.0.113.66 --port 80 --port-tls 443 \
+  --cert-site "$etat/certs/portail.pem" --cert-portail "$etat/certs/portail.pem"
 sleep 2
 
 # Contrôle inverse : le laboratoire ment vraiment avant de lancer les tests.

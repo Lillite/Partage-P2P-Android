@@ -13,7 +13,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Autorite du laborat
   -keyout ca.key -out ca.pem 2>/dev/null
 for nom in site portail; do
   case "$nom" in
-    site) cn="*.exemple"; san="DNS:*.exemple,DNS:flux.exemple,DNS:site.exemple,DNS:exemple" ;;
+    site) cn="*.exemple"; san="DNS:*.exemple,DNS:flux.exemple,DNS:site.exemple,DNS:bloque.exemple,DNS:exemple" ;;
     portail) cn="portail.hotel"; san="DNS:portail.hotel" ;;
   esac
   openssl req -newkey rsa:2048 -nodes -subj "/CN=$cn" -keyout "$nom.key" -out "$nom.csr" 2>/dev/null

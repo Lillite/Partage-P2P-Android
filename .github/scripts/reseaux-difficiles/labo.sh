@@ -37,6 +37,7 @@ monter() {
   # Adresses « publiques » des services simulés, portées par le monde.
   ns "$M" ip addr add 203.0.113.10/32 dev lo
   ns "$M" ip addr add 203.0.113.53/32 dev lo
+  ns "$M" ip addr add 203.0.113.66/32 dev lo   # serveur de blocage du fournisseur (RD-2)
   ns "$M" ip -6 addr add 2001:db8::10/128 dev lo
   ns "$A" ip route add default via 10.66.1.1 dev rd-wifi0
   ns "$A" ip -6 route add default via fd66:1::1 dev rd-wifi0
