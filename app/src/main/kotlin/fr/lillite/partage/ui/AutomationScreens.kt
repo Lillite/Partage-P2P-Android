@@ -327,7 +327,14 @@ fun HandoverScreen(vm: MainViewModel) {
     val preparing by Handovers.preparing.collectAsState()
     var confirmMove by remember { mutableStateOf<String?>(null) }
     // the page left, not made again because the phone turned or changed its theme
-    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) Handovers.close(vm.engines) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (ctx.findActivity()?.isChangingConfigurations != true) {
+                Handovers.typedLink.value = ""
+                Handovers.close(vm.engines)
+            }
+        }
+    }
     // the screen off, the phone would sleep in the middle of the passage
     val view = androidx.compose.ui.platform.LocalView.current
     val passing = progress?.let { !it.finished && it.error == null } ?: false
@@ -771,11 +778,12 @@ fun ExternalCommandScreen(vm: MainViewModel) {
 
 @Composable
 fun RemoteDevicesScreen(vm: MainViewModel) {
+    ForgetTypedAddresses()
     val s by vm.settings.collectAsState()
     val pending by Handovers.pendingRemote.collectAsState()
     var open by remember { mutableStateOf<RemoteDevice?>(null) }
     var addName by rememberSaveable { mutableStateOf("") }
-    var addUrl by rememberSaveable { mutableStateOf("") }
+    var addUrl by rememberTypedAddress("feed")
     open?.let { d -> RemoteWebView(d) { open = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->

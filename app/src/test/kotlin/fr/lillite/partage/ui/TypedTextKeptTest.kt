@@ -1,5 +1,6 @@
 package fr.lillite.partage.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -14,16 +15,31 @@ class TypedTextKeptTest {
 
     @Test fun theTypedTextIsSaved() {
         mapOf(
-            "AutomationScreens.kt" to listOf("addName", "addUrl"),
+            "AutomationScreens.kt" to listOf("addName"),
             "BtAutomationParts.kt" to listOf("gw", "name", "cat", "tag", "down", "up"),
-            "BtAutomationScreen.kt" to listOf("from", "to"),
             "OrganizeLists.kt" to listOf("name"),
-            "OrganizeParts.kt" to listOf("entry"),
             "WebUiScreen.kt" to listOf("label"),
         ).forEach { (file, names) ->
             val found = states(file)
             names.forEach { assertTrue("$file : $it", "rememberSaveable" in found[it].orEmpty()) }
         }
+    }
+
+    /** An address may hold a key: kept in memory only, whatever the field is called. */
+    @Test fun anAddressIsKeptInMemoryOnly() {
+        mapOf("AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry")).forEach { (file, names) ->
+            val text = File(ui, file).readText()
+            names.forEach { assertTrue("$file : $it", "var $it by rememberTypedAddress(" in text) }
+        }
+    }
+
+    @Test fun whatIsTypedStaysUntilThePageGoes() {
+        val kept = TypedTexts()
+        kept.of("a").value = "https://192.0.2.1/cle/announce"
+        assertEquals("https://192.0.2.1/cle/announce", kept.of("a").value)
+        assertEquals("", kept.of("b").value)
+        kept.forget()
+        assertEquals("", kept.of("a").value)
     }
 
     @Test fun aSecretIsNeverInTheSavedState() {

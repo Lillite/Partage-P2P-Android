@@ -256,6 +256,7 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
         }
     }
     val (i2pReady, i2pProgress) = i2p
+    ForgetTypedAddresses()
     LazyColumn(Modifier.fillMaxSize().testTag("bt-securite")) {
         item {
             OrgTitle(appText(R.string.bt_btautomationparts_pairs_font_prendre))

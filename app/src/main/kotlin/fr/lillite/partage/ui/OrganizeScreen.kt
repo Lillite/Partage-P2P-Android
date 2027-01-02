@@ -37,6 +37,7 @@ import java.io.File
 fun OrganizeScreen(vm: MainViewModel, bt: BtSettings) {
     val o = bt.organize
     val set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit = { f -> vm.updateBt { it.copy(organize = f(it.organize)) } }
+    ForgetTypedAddresses()
     LazyColumn(Modifier.fillMaxSize().testTag("organisation")) {
         item { FoldersPart(vm, o, set) }
         item { HorizontalDivider(); FilesPart(o, set) }

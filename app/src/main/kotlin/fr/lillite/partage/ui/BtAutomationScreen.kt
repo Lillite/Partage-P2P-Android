@@ -59,6 +59,7 @@ private fun setter(vm: MainViewModel): SetAuto = { f -> vm.updateBt { it.copy(au
 fun BtAutomationScreen(vm: MainViewModel, bt: BtSettings) {
     val a = bt.automation
     val set = setter(vm)
+    ForgetTypedAddresses()
     LazyColumn(Modifier.fillMaxSize().testTag("bt-automatisation")) {
         item { GridPart(a, set) }
         item { HorizontalDivider(); RemovePart(vm, a, set) }
@@ -190,8 +191,8 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
 @Composable
 private fun TrackersPart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto) {
     val scope = rememberCoroutineScope()
-    var from by rememberSaveable { mutableStateOf("") }
-    var to by rememberSaveable { mutableStateOf("") }
+    var from by rememberTypedAddress("tracker-from")
+    var to by rememberTypedAddress("tracker-to")
     var result by remember { mutableStateOf("") }
     Column(Modifier.padding(bottom = 16.dp)) {
         OrgTitle(appText(R.string.bt_btautomationscreen_trackers))
