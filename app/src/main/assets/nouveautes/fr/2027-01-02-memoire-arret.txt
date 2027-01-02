@@ -1,0 +1,3 @@
+## 2027-01-02
+# Mémoire rendue après « Tout arrêter »
+- Arrêter puis relancer les réseaux ne garde plus les anciennes connexions eMule ni les anciens tunnels en mémoire

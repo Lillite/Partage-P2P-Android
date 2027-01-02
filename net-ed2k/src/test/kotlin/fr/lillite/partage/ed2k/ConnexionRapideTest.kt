@@ -153,6 +153,22 @@ class ConnexionRapideTest {
         return list
     }
 
+    /** Each « Tout arrêter » kept the closed server connections in memory, and the whole old session with them (VE-17). */
+    @Test fun aStopKeepsNoServerConnection() {
+        val srv = FakeEd2kServer("A", lowIdFor = { null }).also { closers += it }
+        val e = engine(serverList(srv), mapping = false, gateway = { null })
+        repeat(2) {
+            e.start()
+            waitFor(what = "connexion au serveur") { e.state.value.server != null && e.serverNatT.tracked > 0 }
+            // this server says nothing of IPv6: an answer of it, as a real one gives
+            e.serverIpv6.ident(Any(), 0, 0, null) { _, _ -> }
+            assertEquals(1, e.serverIpv6.tracked)
+            e.stop()
+            assertEquals(0, e.serverNatT.tracked)
+            assertEquals(0, e.serverIpv6.tracked)
+        }
+    }
+
     /**
      * Runs one start against a box that opens the ports after 1.5 s and a server that gives a low ID
      * until then; returns the ID of the first login, the ms to the first high ID and the logins made.

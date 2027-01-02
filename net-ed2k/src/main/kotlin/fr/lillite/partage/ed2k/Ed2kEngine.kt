@@ -1408,6 +1408,9 @@ class Ed2kEngine(
         credits.save()
         s.abort()
         runCatching { s.join(5_000) }
+        // the hooks left above never saw these connections close: kept, each held its whole old session
+        serverNatT.stopped()
+        serverIpv6.stopped()
         lastStopAt = System.currentTimeMillis()
         session = null
         sessionDeadLogged = false

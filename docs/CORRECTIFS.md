@@ -52,6 +52,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
+| ipv8-rust-tunnels 0003-communaute-arretee-liberee | +26 / −17 | `engine.rs`, `hiddenservices.rs`, `tasks.rs`, `tunnels.rs`, `tests/common.rs` | mémoire : une communauté arrêtée est rendue ; `cargo test -p partage-tunnels` (`a_stopped_community_is_freed`) |
 | bencode sans rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | sécurité : un paquet DHT ne peut plus arrêter l'appli (imbrication, entrée tronquée, longueur ou nombre énorme) ; `cargo test -p bencode` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et
@@ -642,6 +643,20 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
 - **Vérification.** `cargo test --no-default-features` (9 tests du moteur) ; la façade se
   compile avec `--locked` ; avec `native/bencode`, `Cargo.lock` perd 50 caisses (188 → 138) et
   n'en gagne aucune.
+- **Amont.** Non proposé.
+
+### 0003-communaute-arretee-liberee
+
+- **Problème.** Une communauté (`TunnelCommunity`) se garde elle-même par un pointeur fort
+  (`self_handle`), et la fermeture de l'annonceur de circuits en garde un second. Arrêtée, elle
+  n'est donc jamais rendue : environ 5 Mo de mémoire native restent à chaque « Tout arrêter ».
+- **Correctif.** `self_handle` devient un `OnceLock<Weak<TunnelCommunity>>`, lu par `handle()`, et
+  la fermeture de l'annonceur garde un `Weak`. Une tâche en cours garde la communauté le temps de
+  finir, comme avant. Aucun échange sur le réseau ne change.
+- **Vérification.** `a_stopped_community_is_freed` (façade `native/tunnels`) : une communauté
+  démarrée puis arrêtée n'a plus aucune référence ; il échoue sans le correctif. Lancé à chaque
+  compilation du moteur Linux par `build-tunnels.sh`. `cargo test --no-default-features` (9 tests
+  du moteur).
 - **Amont.** Non proposé.
 
 ### bencode sans rustc-serialize (`native/bencode`)

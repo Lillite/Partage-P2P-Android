@@ -1,0 +1,196 @@
+From 269d38b5f1ec28fd59a1c03638f68a3389fc372a Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Sat, 2 Jan 2027 03:33:05 +0000
+Subject: [PATCH] Une communaute arretee est liberee (Weak)
+
+---
+ src/community/engine.rs         |  2 +-
+ src/community/hiddenservices.rs | 14 +++++++-------
+ src/community/tasks.rs          | 12 +++++++-----
+ src/community/tunnels.rs        | 13 ++++++++++---
+ tests/common.rs                 |  2 +-
+ 5 files changed, 26 insertions(+), 17 deletions(-)
+
+diff --git a/src/community/engine.rs b/src/community/engine.rs
+index 30f8aa4..d4860da 100644
+--- a/src/community/engine.rs
++++ b/src/community/engine.rs
+@@ -103,7 +103,7 @@ impl PyTunnelEngine {
+ 
+         tunnel_community
+             .self_handle
+-            .set(Arc::clone(&tunnel_community))
++            .set(Arc::downgrade(&tunnel_community))
+             .expect("Failed to set TunnelCommunity self_handle");
+ 
+         let mut active_communities = listener.router().communities.load_full().as_ref().clone();
+diff --git a/src/community/hiddenservices.rs b/src/community/hiddenservices.rs
+index a42f2ed..f481ede 100644
+--- a/src/community/hiddenservices.rs
++++ b/src/community/hiddenservices.rs
+@@ -486,7 +486,7 @@ impl TunnelCommunity {
+     }
+ 
+     pub fn start_peer_discovery(&self) {
+-        let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let tunnels = self.handle();
+ 
+         let tunnels_interval = tunnels.clone();
+         self.rt.task_manager.spawn_interval("do_peer_discovery", Duration::from_secs(30), true, move || {
+@@ -558,7 +558,7 @@ impl TunnelCommunity {
+         });
+ 
+         if !seeding {
+-            let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++            let tunnels = self.handle();
+             self.rt.task_manager.spawn(
+                 &format!("initial_peer_discovery_{}", to_hex(&info_hash)),
+                 async move {
+@@ -696,7 +696,7 @@ impl TunnelCommunity {
+         let response_payload =
+             IntroEstablishedPayload { circuit_id: exit_socket.circuit_id, identifier: payload.identifier };
+ 
+-        let self_clone = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let self_clone = self.handle();
+         self.rt.task_manager.spawn(&format!("ip-announce-{}", to_hex(&infohash)), async move {
+             if let Err(e) = self_clone.start_ip_announce(infohash).await {
+                 error!("Failed to announce introduction point: {e}");
+@@ -923,7 +923,7 @@ impl TunnelCommunity {
+             return Ok(());
+         }
+ 
+-        let community_clone = self.self_handle.get().unwrap().clone();
++        let community_clone = self.handle();
+         self.rt.task_manager.spawn("create-rendezvous-point", async move {
+             if let Ok(rp) = community_clone.create_rendezvous_point(&infohash).await {
+                 match rp.address.result_timeout(Duration::from_secs(30)).await {
+@@ -1087,7 +1087,7 @@ impl TunnelCommunity {
+             private_key: None,
+         };
+ 
+-        let community_clone = self.self_handle.get().unwrap().clone();
++        let community_clone = self.handle();
+         self.rt.task_manager.spawn("create-rp-downloader", async move {
+             let circuit = match community_clone
+                 .create_circuit_for_infohash(
+@@ -1282,7 +1282,7 @@ impl TunnelCommunity {
+             Err(e) => return Err(format!("Failed to do DHT lookup: {}", e)),
+         };
+ 
+-        let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let tunnels = self.handle();
+         let swarms_guard = tunnels.hs_state.swarms.load();
+         let Some(swarm) = swarms_guard.get(&owned_info_hash) else {
+             return Err(format!("Failed to do DHT lookup: unknown swarm {}", to_hex(&owned_info_hash)));
+@@ -1330,7 +1330,7 @@ impl TunnelCommunity {
+     }
+ 
+     pub fn response_ip_lookup(&self) {
+-        let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let tunnels = self.handle();
+ 
+         self.rt.task_manager.spawn("community_discover_extensions", async move {
+             let (dht_announce, dht_rx) = {
+diff --git a/src/community/tasks.rs b/src/community/tasks.rs
+index fbe302e..9840267 100644
+--- a/src/community/tasks.rs
++++ b/src/community/tasks.rs
+@@ -29,7 +29,7 @@ impl TunnelCommunity {
+     }
+ 
+     pub fn start_circuit_manager(&self) {
+-        let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let tunnels = self.handle();
+ 
+         let tunnels_interval = tunnels.clone();
+         self.rt.task_manager.spawn_interval("do_circuits", Duration::from_secs(30), true, move || {
+@@ -39,9 +39,12 @@ impl TunnelCommunity {
+             }
+         });
+ 
++        // Weak as well: this callback belongs to the community itself
++        let tunnels = Arc::downgrade(&tunnels);
+         self.rt.runtime.notifier.on(TunnelEvent::CircuitsNeeded, move |_| {
+-            let tunnels = tunnels.clone();
++            let tunnels = tunnels.upgrade();
+             async move {
++                let Some(tunnels) = tunnels else { return };
+                 info!("Got CircuitNeeded event, calling do_circuits immediately");
+                 tunnels.do_circuits().await;
+             }
+@@ -69,8 +72,7 @@ impl TunnelCommunity {
+                 info!("Want {} more data circuits of length {}", num_to_build, circuit_length);
+ 
+                 for _ in 0..num_to_build {
+-                    let tunnels_clone_task =
+-                        self.self_handle.get().expect("Self handle uninitialized").clone();
++                    let tunnels_clone_task = self.handle();
+                     create_tasks.spawn(async move {
+                         if tunnels_clone_task
+                             .create_circuit(
+@@ -604,7 +606,7 @@ impl TunnelCommunity {
+     }
+ 
+     pub fn start_dht(&self, proxy_addr: SocketAddr) {
+-        let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++        let tunnels = self.handle();
+ 
+         self.rt.task_manager.spawn("init_dht", async move {
+             let dht_wrapper = match DHTWrapper::new(proxy_addr, tunnels.rt.task_manager.clone()).await {
+diff --git a/src/community/tunnels.rs b/src/community/tunnels.rs
+index d99b3a8..71900f0 100644
+--- a/src/community/tunnels.rs
++++ b/src/community/tunnels.rs
+@@ -2,7 +2,7 @@ use std::collections::HashMap;
+ use std::fmt;
+ use std::net::SocketAddr;
+ use std::sync::atomic::Ordering;
+-use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, OnceLock, Weak};
+ use std::time::Duration;
+ 
+ use arc_swap::ArcSwap;
+@@ -28,13 +28,20 @@ pub struct TunnelCommunity {
+     pub rt: RoutingTable,
+     pub request_cache: RequestCache,
+     pub peer_cache: PeerCache,
+-    pub self_handle: OnceLock<Arc<TunnelCommunity>>,
++    /// Weak: a community that held itself was never freed, with its routing table, its caches and
++    /// its callbacks, each time the tunnels were stopped.
++    pub self_handle: OnceLock<Weak<TunnelCommunity>>,
+     pub socks_servers: Arc<ArcSwap<HashMap<SocketAddr, Socks5Server>>>,
+     pub local_addr: SocketAddr,
+     pub hs_state: Arc<HiddenServiceState>,
+ }
+ 
+ impl TunnelCommunity {
++    /// Itself, for a task that outlives the call: whoever calls a method on it holds it.
++    pub fn handle(&self) -> Arc<TunnelCommunity> {
++        self.self_handle.get().and_then(Weak::upgrade).expect("Self handle uninitialized")
++    }
++
+     pub async fn on_packet(&self, src_addr: SocketAddr, mut buffer: Buffer) -> crate::util::Result<()> {
+         let buf = buffer.inner.as_mut().unwrap();
+ 
+@@ -160,7 +167,7 @@ impl TunnelCommunity {
+                 Address::V4(addr) => return self.exit_data(circuit_id, SocketAddr::V4(addr), data).await,
+                 Address::V6(addr) => return self.exit_data(circuit_id, SocketAddr::V6(addr), data).await,
+                 Address::DomainAddress(_, _) => {
+-                    let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
++                    let tunnels = self.handle();
+ 
+                     let Ok(permit) = Arc::clone(&self.rt.runtime.dns_requests).try_acquire_owned() else {
+                         debug!("Dropping exit packet for circuit {}: too many DNS requests", circuit_id);
+diff --git a/tests/common.rs b/tests/common.rs
+index 3e5a7c3..804b1b6 100644
+--- a/tests/common.rs
++++ b/tests/common.rs
+@@ -106,7 +106,7 @@ pub fn create_community(
+         hs_state: Arc::new(HiddenServiceState::with_callback(None)),
+     });
+ 
+-    community.self_handle.set(Arc::clone(&community)).expect("Failed to set TunnelCommunity self_handle");
++    community.self_handle.set(Arc::downgrade(&community)).expect("Failed to set TunnelCommunity self_handle");
+ 
+     (community, rx_outbound)
+ }

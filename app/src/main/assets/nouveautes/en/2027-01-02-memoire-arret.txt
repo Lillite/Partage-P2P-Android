@@ -1,0 +1,3 @@
+## 2027-01-02
+# Memory given back after « Stop everything »
+- Stopping then restarting the networks no longer keeps the old eMule connections and tunnels in memory
