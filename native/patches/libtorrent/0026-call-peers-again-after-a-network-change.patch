@@ -15,10 +15,10 @@ index 28bbad9..e306349 100644
  		std::vector<address> apply_ip_filter(ip_filter const& filter, torrent_state* state);
  		std::vector<tcp::endpoint> apply_port_filter(
 diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
-index 52c9d40..62d8ba0 100644
+index 4a69c24..2b4c1c5 100644
 --- a/include/libtorrent/aux_/session_impl.hpp
 +++ b/include/libtorrent/aux_/session_impl.hpp
-@@ -869,6 +869,7 @@ namespace aux {
+@@ -873,6 +873,7 @@ namespace aux {
  			void update_privileged_ports();
  			void update_auto_sequential();
  			void update_max_failcount();
@@ -27,10 +27,10 @@ index 52c9d40..62d8ba0 100644
  
  			void update_ip_notifier();
 diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
-index 69632ae..cd9469d 100644
+index b05d3ef..6345475 100644
 --- a/include/libtorrent/aux_/torrent.hpp
 +++ b/include/libtorrent/aux_/torrent.hpp
-@@ -1256,6 +1256,10 @@ namespace libtorrent::aux {
+@@ -1269,6 +1269,10 @@ namespace libtorrent::aux {
  			return m_hash_picker.get() != nullptr;
  		}
  
@@ -42,12 +42,12 @@ index 69632ae..cd9469d 100644
  		{
  			if (!m_peer_list) return;
 diff --git a/include/libtorrent/settings_pack.hpp b/include/libtorrent/settings_pack.hpp
-index 3cf3a1c..6b53186 100644
+index e05877a..b600fad 100644
 --- a/include/libtorrent/settings_pack.hpp
 +++ b/include/libtorrent/settings_pack.hpp
-@@ -402,6 +402,15 @@ namespace aux {
- 			// traversal for WebRTC. It must have the format ``hostname:port``.
- 			webtorrent_stun_server,
+@@ -410,6 +410,15 @@ namespace aux {
+ 			// the network closes the connections made through it.
+ 			second_path,
  
 +			// Partage P2P: the device moved to another network:
 +			// "<serial> <window> <4|6|46|-> [<addresses>]". Peers lost within the
@@ -97,7 +97,7 @@ index c5f7e80..2cd8819 100644
  	{
  		TORRENT_ASSERT(is_single_thread());
 diff --git a/src/session_impl.cpp b/src/session_impl.cpp
-index ebffc70..32199d4 100644
+index 5b93020..0f7c4ba 100644
 --- a/src/session_impl.cpp
 +++ b/src/session_impl.cpp
 @@ -28,6 +28,7 @@ see LICENSE file.
@@ -108,7 +108,7 @@ index ebffc70..32199d4 100644
  #include <ctime>
  #include <algorithm>
  #include <cctype>
-@@ -5772,6 +5773,48 @@ retry:
+@@ -5835,6 +5836,48 @@ retry:
  			i->update_auto_sequential();
  	}
  
@@ -158,24 +158,24 @@ index ebffc70..32199d4 100644
  	{
  		for (auto& i : m_torrents)
 diff --git a/src/settings_pack.cpp b/src/settings_pack.cpp
-index d3e0db4..d5667e1 100644
+index 50c7507..c838105 100644
 --- a/src/settings_pack.cpp
 +++ b/src/settings_pack.cpp
-@@ -127,7 +127,8 @@ namespace {
- 		SET(peer_fingerprint, "-LT2130-", nullptr),
+@@ -128,7 +128,8 @@ namespace {
  		SET(dht_bootstrap_nodes, "dht.libtorrent.org:25401", &session_impl::update_dht_bootstrap_nodes),
  		SET(natpmp_gateway, "", nullptr),
--		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr)
-+		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr),
+ 		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr),
+-		SET(second_path, "", &session_impl::update_second_path)
++		SET(second_path, "", &session_impl::update_second_path),
 +		SET(network_change, "", &session_impl::update_network_change)
  	}});
  
  	CONSTEXPR_SETTINGS
 diff --git a/src/torrent.cpp b/src/torrent.cpp
-index e604ed9..9c77296 100644
+index e7be54c..083cd1e 100644
 --- a/src/torrent.cpp
 +++ b/src/torrent.cpp
-@@ -9988,6 +9988,15 @@ namespace {
+@@ -10077,6 +10077,15 @@ namespace {
  			set_need_save_resume(torrent_handle::if_config_changed);
  	}
  
