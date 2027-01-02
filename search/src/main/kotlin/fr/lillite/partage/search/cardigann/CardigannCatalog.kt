@@ -397,6 +397,10 @@ class CardigannCatalog(private val dir: File, private val client: OkHttpClient =
             "therarbg", "anirena", "rutracker-ru",
             // ours
             "subsplease", "audiobookbay", "academictorrents", "fitgirl", "dodi",
+            // coded in the app (RS-151, RS-153, RS-154)
+            "divxtotal", "epublibre", "dontorrent", "tamilmv", "anilibria",
+            // through their own access for programs (RS-211, RS-213)
+            "torlock", "bt4g",
         )
 
         /**

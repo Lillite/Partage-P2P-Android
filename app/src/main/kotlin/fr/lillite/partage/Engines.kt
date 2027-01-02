@@ -3833,12 +3833,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         return { it in works }
     }
 
+    /** RS-166: its only link is a page where the user does the download (a site's anti-robot check). */
+    private fun handOnly(item: fr.lillite.partage.core.feed.FeedItem): Boolean =
+        item.magnet == null && item.torrentUrl?.let(fr.lillite.partage.search.trackers.NativeTrackers::byHand) == true
+
     /**
      * Whether an item may download by itself: every feed that brought it allows it (a private
      * tracker's feed never does unless the user turned it on for that feed), and no site with
      * an account in the live feed.
      */
-    fun fluxMayDownload(item: fr.lillite.partage.core.feed.FeedItem): Boolean = item.sourceIds.all { id ->
+    fun fluxMayDownload(item: fr.lillite.partage.core.feed.FeedItem): Boolean = !handOnly(item) && item.sourceIds.all { id ->
         when {
             id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ACCOUNTS) -> false
             // what our DHT and Kad nodes come across is anyone's upload: never downloaded by itself
@@ -3957,7 +3961,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             val magnet = h.link.takeIf { it.startsWith("magnet:") }
             fr.lillite.partage.search.RssItem(
                 title = h.title, guid = h.id?.key ?: h.link, magnet = magnet,
-                torrentUrl = h.link.takeIf { magnet == null && (it.startsWith("https://") || it.startsWith("http://")) },
+                // RS-166: a page where only the user can download is no link for the rules
+                torrentUrl = h.link.takeIf { magnet == null && (it.startsWith("https://") || it.startsWith("http://")) && !fr.lillite.partage.search.trackers.NativeTrackers.byHand(it) },
                 infoHash = (h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex, size = h.size,
                 seeders = h.sources, leechers = 0, page = h.pageUrl, published = null,
             )

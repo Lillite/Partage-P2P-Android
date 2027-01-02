@@ -1,0 +1,27 @@
+# RS-151 à RS-156, RS-160 (cahier RS lot 20) : pages à relever une fois pour écrire et tester les
+# lecteurs de l'appli contre de vraies pages. Colonnes séparées par une tabulation :
+# site	adresse	[motif des pages de détail à suivre, deux au plus]
+# Les adresses viennent des listes publiques de Prowlarr et Jackett (faits, pas de code repris).
+dontorrent	https://dontorrent.bargains/buscar/matrix	/(pelicula|serie|documental)/
+dontorrent	https://dontorrent.bargains/ultimos
+mejortorrent	https://www48.mejortorrent.eu/busqueda/page/1?q=matrix	/(pelicula|serie|documental)/
+mejortorrent	https://www48.mejortorrent.eu/torrents
+divxtotal	https://divxtotal.foo/page/1/?s=matrix	/(peliculas?|series?)/
+epublibre	https://www.epublibre.org/catalogo/index/0/nuevo/todos/sin/todos/tolkien/ajax	/libro/detalle/
+hdrtorrent	https://hdrtorrents.net/?s=matrix	hdrtorrents\.net/[a-z0-9-]+/$
+bludv	https://bludv.net/?s=matrix	bludv\.net/[a-z0-9-]+/$
+comando	https://comando.la/?s=matrix	comando\.la/[a-z0-9-]+/$
+torrentdosfilmes	https://torrentdosfilmes.site/?s=matrix	torrentdosfilmes\.site/[a-z0-9-]+/$
+tamilmv	https://www.1tamilmv.ch/search/api/search.php?q=leo&page=1&per_page=20&sort=newest	/forums/topic/
+tamilmv	https://www.1tamilmv.ch/
+anilibria	https://aniliberty.top/api/v1/app/search/releases?query=naruto
+anilibria	https://aniliberty.top/api/v1/anime/releases/latest?limit=5
+ilcorsaronero	https://ilcorsaronero.link/search?q=matrix	/torrent/
+ilcorsaronero	https://ilcorsaronero.link/
+ext	https://ext.to/search/?q=matrix	/[a-z0-9-]+-\d+/$
+bitsearch	https://bitsearch.to/search?q=matrix	/torrent/
+btdig	https://btdig.com/search?q=matrix	/[0-9a-f]{40}/
+bt4g	https://bt4gprx.com/search?q=matrix	/magnet/
+torlock	https://www.torlock.com/all/torrents/matrix.html	/torrent/\d+/
+glotorrents	https://glotorrents.com/search_results.php?search=matrix	/torrent-
+idope	https://idope.hair/search/matrix/	/torrent/

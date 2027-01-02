@@ -1,4 +1,5 @@
 """Tests de la sonde des sites publics (RS-159, RS-162, RS-164, RS-165, RS-166), sans réseau."""
+import pathlib
 import os
 import sys
 import unittest
@@ -58,6 +59,17 @@ class Sonde(unittest.TestCase):
         self.assertTrue(v["navigateur"])
         self.assertFalse(v["vivant"] or v["conseille"])
         self.assertEqual(1, len(appels))
+
+    def test_rs162_les_sites_lus_par_l_appli_sont_sondes_aussi(self):
+        sites = sp.avec_sites_appli(sp.sites_publics([{"id": "tamilmv", "name": "T", "type": "public", "links": ["https://a.example/"]}]))
+        self.assertEqual(len(sp.SITES_APPLI), len(sites))
+        self.assertEqual("https://a.example/", sites[0]["lien"])
+        dossier = pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers"
+        code = "".join((dossier / f).read_text(encoding="utf-8") for f in ("PublicSites.kt", "OfficialSites.kt"))
+        for s in sp.SITES_APPLI:
+            self.assertIn(f'id = "{s["id"]}"', code)
+            self.assertIn(f'listOf("{s["links"][0]}")', code)
+        self.assertEqual(len(sp.SITES_APPLI), code.count(" : PublicSite() {"))
 
     def test_rs162_sites_publics_de_la_liste(self):
         index = [
