@@ -18,9 +18,11 @@ class NetworkChangeDebouncerTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
         d.onAddressesChanged()
-        advanceTimeBy(1_999); runCurrent()
+        advanceTimeBy(1_999)
+        runCurrent()
         assertEquals(emptyList<Long>(), runs)
-        advanceTimeBy(1); runCurrent()
+        advanceTimeBy(1)
+        runCurrent()
         assertEquals(listOf(2_000L), runs)
     }
 
@@ -28,10 +30,13 @@ class NetworkChangeDebouncerTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
         d.onAddressesChanged()
-        advanceTimeBy(300); runCurrent()
-        d.onValidated(); runCurrent()
+        advanceTimeBy(300)
+        runCurrent()
+        d.onValidated()
+        runCurrent()
         assertEquals(listOf(300L), runs)
-        advanceTimeBy(5_000); runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
         assertEquals(1, runs.size) // the 2 s fallback does not run a second time
         println("Mesure CX-4 : reprise 300 ms après le changement au lieu de 2 000 ms")
     }
@@ -39,7 +44,9 @@ class NetworkChangeDebouncerTest {
     @Test fun validatedWithoutChangeDoesNothing() = runTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
-        d.onValidated(); advanceTimeBy(5_000); runCurrent()
+        d.onValidated()
+        advanceTimeBy(5_000)
+        runCurrent()
         assertEquals(emptyList<Long>(), runs)
     }
 
@@ -47,20 +54,26 @@ class NetworkChangeDebouncerTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
         repeat(5) { d.onAddressesChanged(); advanceTimeBy(200) }
-        advanceTimeBy(5_000); runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
         assertEquals(1, runs.size)
     }
 
     @Test fun aChangeRightAfterARecoveryWaitsForTheGap() = runTest {
         val runs = mutableListOf<Long>()
         val d = debouncer(runs)
-        d.onAddressesChanged(); d.onValidated(); runCurrent()
+        d.onAddressesChanged()
+        d.onValidated()
+        runCurrent()
         assertEquals(listOf(0L), runs)
         advanceTimeBy(500)
-        d.onAddressesChanged(); d.onValidated(); runCurrent()
+        d.onAddressesChanged()
+        d.onValidated()
+        runCurrent()
         // held: the second recovery comes 2 s after the first change's recovery at the earliest
         assertEquals(1, runs.size)
-        advanceTimeBy(5_000); runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
         assertEquals(2, runs.size)
         assertEquals(true, runs[1] - runs[0] >= 2_000)
     }
@@ -73,10 +86,40 @@ class NetworkChangeDebouncerTest {
             kotlinx.coroutines.delay(3_000) // a slow recovery
         }
         d.onAddressesChanged()
-        advanceTimeBy(2_500); runCurrent()
+        advanceTimeBy(2_500)
+        runCurrent()
         assertEquals(1, runs.size)
         d.onAddressesChanged() // while the first recovery still runs
-        advanceTimeBy(10_000); runCurrent()
+        advanceTimeBy(10_000)
+        runCurrent()
         assertEquals(2, runs.size)
+    }
+
+    /** CX-67: the usual case, the network was validated before its addresses came. */
+    @Test fun aNetworkAlreadyValidatedRunsAtOnce() = runTest {
+        val runs = mutableListOf<Long>()
+        val d = debouncer(runs)
+        d.onValidated() // too early: nothing to do yet
+        d.onAddressesChanged(validated = true)
+        runCurrent()
+        assertEquals(listOf(0L), runs)
+        advanceTimeBy(500)
+        d.onAddressesChanged(validated = true)
+        runCurrent()
+        assertEquals("the gap between two recoveries still holds", 1, runs.size)
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertEquals(listOf(0L, 2_000L), runs)
+    }
+
+    @Test fun validatedDuringTheWaitEndsIt() = runTest {
+        val runs = mutableListOf<Long>()
+        val d = debouncer(runs)
+        d.onAddressesChanged()
+        advanceTimeBy(400)
+        runCurrent()
+        d.onAddressesChanged(validated = true)
+        runCurrent()
+        assertEquals(listOf(400L), runs)
     }
 }
