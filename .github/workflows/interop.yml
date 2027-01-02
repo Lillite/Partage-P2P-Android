@@ -182,10 +182,10 @@ jobs:
         env:
           VERSION: ${{ matrix.version }}
         run: |
-          if [ "$VERSION" = reference ]; then img=emuleai/emuleai:1.6.0; else img=emuleai/emuleai:latest; fi
+          if [ "$VERSION" = reference ]; then img=emuleai/emuleai:1.6.0@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa; else img=emuleai/emuleai:latest; fi
           for essai in 1 2 3; do docker pull -q "$img" && break; sleep $((essai * 20)); done
           v=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$img" 2>/dev/null || true)
-          [ -n "$v" ] && [ "$v" != "<no value>" ] || v=${img#*:}
+          [ -n "$v" ] && [ "$v" != "<no value>" ] || { v=${img#*:}; v=${v%%@*}; }
           d=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img" | sed 's/.*@//' | cut -c1-19)
           nom=eMuleAI; [ "$VERSION" = reference ] && nom="eMuleAI (référence)"
           mkdir -p "$RUNNER_TEMP/resultats"
