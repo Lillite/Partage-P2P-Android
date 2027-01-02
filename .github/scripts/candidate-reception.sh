@@ -27,11 +27,11 @@ IPFilterServers=0
 ParanoidFiltering=0
 IPFilterAutoLoad=0
 UPnPEnabled=0
-MaxUpload=2500
+MaxUpload=1200
 MaxDownload=0
 UploadCapacity=100000
 DownloadCapacity=100000
-SlotAllocation=2500
+SlotAllocation=1200
 [ExternalConnect]
 AcceptExternalConnections=1
 ECAddress=127.0.0.1
@@ -58,30 +58,41 @@ verdict() { # étape ; 1 tant que le fichier n'est pas annoncé terminé
 }
 ratees() { { adb logcat -d; adb exec-out "cat /data/data/$pkg/files/journal/* 2>/dev/null" < /dev/null; } | grep -a "Erreur d'écriture pour" | sort -u | wc -l; }
 
+etat_emule() { adb shell "stat -c %Y.%s /data/data/$pkg/files/ed2k/resume/$md4.atp 2>/dev/null" < /dev/null | tr -d '\r'; }
+rendre_source() { # appli arrêtée : aMule comme source gardée ; ni serveur ni Kad ne connaissent ce fichier
+  local d=/data/data/$pkg/files/ed2k/sources
+  adb shell "mkdir -p $d; chown \$(stat -c %u:%g /data/data/$pkg/files) $d; restorecon $d" < /dev/null
+  printf '%s %s - 0 %s000 0 0\n' "$(hostname -I | cut -d' ' -f1)" 14662 "$(date +%s)" | verser "$d/$md4.src"
+}
+
 reception() {
   recu=essai-emule.bin
   head -c 400M /dev/urandom > "$sortie/partage/$recu"
   amule_partage "$recu" || return
   preparer || return
+  adb shell am force-stop "$pkg" < /dev/null; regler partMetMinutes 5 1; regler minFreeMb 2048 50; ouvrir
   demander "$recu" || return
-  local tour but avant vues=0
+  local tour but avant etat vues=0
   for tour in 1 2 3 4; do
-    but=$((tour * 50000)); avant=$(ratees)
-    for _ in $(seq 300); do [ "$(octets)" -ge $but ] && break; sleep 1; done
-    echo "== Tour $tour : $(octets) Ko reçus"
-    [ "$(octets)" -ge $but ] || { echec "Le transfert eMule n'avance pas (tour $tour)"; adb logcat -d | grep -i "emule" | tail -20; return; }
-    # d'un coup, pour que les écritures échouent avant la pause « stockage presque plein »
-    adb shell "l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); fallocate -l \$((l - 2000))K /data/local/tmp/plein; dd if=/dev/zero of=/data/local/tmp/plein1 bs=4096 2>/dev/null; df -k /data | tail -1" < /dev/null
-    sleep $((tour * 6)); vivante "écritures refusées, tour $tour"
+    but=$(($(octets) + 40000)); avant=$(ratees); etat=$(etat_emule)
+    # au moins 40 Mo de plus, et l'état du téléchargement enregistré par l'appli (chaque minute)
+    for _ in $(seq 100); do [ "$(octets)" -ge $but ] && [ "$(etat_emule)" != "$etat" ] && break; sleep 3; done
+    echo "== Tour $tour : $(octets) Ko reçus, état $(etat_emule)"
+    [ "$(octets)" -ge $but ] || { echec "Le transfert eMule n'avance pas (tour $tour)"; return; }
+    # presque tout d'un coup, pour que les écritures échouent avant la pause « stockage presque plein »
+    adb shell "l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); fallocate -l \$((l - 40000))K /data/local/tmp/plein; dd if=/dev/zero of=/data/local/tmp/plein1 bs=65536 2>/dev/null; df -k /data | tail -1" < /dev/null
+    # tours impairs : l'appli a le temps d'enregistrer son état, stockage plein ; tours pairs : tuée aussitôt
+    if [ $((tour % 2)) = 1 ]; then sleep 80; else sleep 5; fi
+    vivante "stockage plein, tour $tour"; echo "État : $(etat_emule)"
     [ "$(ratees)" -gt "$avant" ] && { vues=$((vues + 1)); echo "ok : écriture ratée vue"; }
     verdict "stockage plein, tour $tour" && echec "Terminé avant la fin du transfert"
     # tour 3 : la place revient sans que l'appli s'arrête
     [ $tour = 3 ] || { adb shell "kill -9 \$(pidof $pkg)" < /dev/null; sleep 2; }
     adb shell "rm -f /data/local/tmp/plein*" < /dev/null
-    [ $tour = 3 ] || ouvrir
+    [ $tour = 3 ] || { rendre_source; ouvrir; }
   done
   [ $vues -gt 0 ] || echec "Aucune écriture n'a échoué : l'essai ne prouve rien"
-  for _ in $(seq 180); do verdict "à la fin" && break; sleep 5; done
+  for _ in $(seq 240); do verdict "à la fin" && break; sleep 5; done
   fini || { echec "Le téléchargement eMule ne reprend pas ($(octets) Ko)"; adb shell "cat /data/data/$pkg/files/ed2k/downloads/$md4.properties" < /dev/null; adb logcat -d | grep -a "Ed2k\|eMule" | tail -40; }
   vivante "reprise eMule"
   # une fois encore après une relance : rien ne doit avoir changé
