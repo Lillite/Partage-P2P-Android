@@ -207,11 +207,11 @@ class FullScrape(
             }
         }
 
-        /** GET with short timeouts, gzip accepted, no redirect followed. */
-        fun httpGet(url: String, proxy: java.net.Proxy = java.net.Proxy.NO_PROXY): Reply {
+        /** GET with short timeouts ([timeoutMs], longer through I2P), gzip accepted, no redirect followed. */
+        fun httpGet(url: String, proxy: java.net.Proxy = java.net.Proxy.NO_PROXY, timeoutMs: Int = TIMEOUT_MS): Reply {
             val c = fr.lillite.partage.core.net.NetGuard.open(URI(url).toURL(), proxy)
-            c.connectTimeout = TIMEOUT_MS
-            c.readTimeout = TIMEOUT_MS
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
             c.instanceFollowRedirects = false
             c.setRequestProperty("Accept-Encoding", "gzip")
             val code = c.responseCode

@@ -44,6 +44,10 @@ on:
         default: 'tout'
         type: choice
         options: [tout, lot1, lot2, lot3, lot11, lot13, lot14, lot15, lot4b, rs28, rs43, rs92, reseaux, tableau]
+      tunnels_i2p:
+        description: 'Banc reseaux : tunnels I2P entrants et sortants (IP-6, 1 à 16 ; vide = réglage par défaut ; longueur inchangée)'
+        required: false
+        default: ''
   # Une PR qui change le banc ou ce fichier le lance une fois (la mesure accompagne la PR).
   pull_request:
     # Brouillon : robot lourd sauté (choix du mainteneur, 22 déc.) ; il tourne quand la PR passe
@@ -103,6 +107,7 @@ jobs:
           MESURES: '1'
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
+          MESURES_I2P_TUNNELS: ${{ github.event.inputs.tunnels_i2p || '' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
           # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
           MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || endsWith(github.head_ref, '-reseaux') && 'reseaux' || 'lot14')) || 'tout' }}

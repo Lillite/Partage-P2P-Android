@@ -161,6 +161,10 @@ class I2pDhtService(
 
     @Volatile var dht: I2pDht? = null
         private set
+
+    /** IP-3: info-hashes other I2P nodes ask or announce to ours (the engine gives them to the I2P catalogue). */
+    @Volatile var onHeard: ((ByteArray) -> Unit)? = null
+
     /** The DHT can be turned off on its own; the UDP trackers keep working. */
     @Volatile var dhtEnabled = true
     val trackers = I2pUdpTrackers(scope)
@@ -247,6 +251,7 @@ class I2pDhtService(
             if (d == null || I2pAddr.hashOf(dest)?.contentEquals(d.myHash) != true) {
                 d = runCatching { I2pDht(l, dest, port) }.getOrNull() ?: continue
                 runCatching { if (nodesFile.isFile) d.import(nodesFile.readBytes()) }
+                d.onHeard = { ih -> onHeard?.invoke(ih) }
                 dht = d
                 // a new destination (the router restarted): the torrents are announced under it at
                 // once, not after the 15 min left of the old one's announces

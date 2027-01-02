@@ -15,6 +15,7 @@ import org.libtorrent4j.SettingsPack
 class EverySettingActsTest {
     /** Settings applied by the app, not by the settings pack, and where. */
     private val appliedByTheApp = mapOf(
+        "i2pCatalogue" to "TorrentEngine.i2pCatalogueStep : catalogue I2P (I2pCatalogueTest)",
         "autoUploadLimit" to "TorrentEngine.autoUploadStep : limite d'envoi selon le délai",
         "limitLanPeers" to "TorrentEngine.applyPeerClasses : filtre des classes de pairs",
         "firstLastPiecesFirst" to "TorrentEngine.applyFirstLast : priorité des morceaux",

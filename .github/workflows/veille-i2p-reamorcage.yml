@@ -1,0 +1,81 @@
+# Veille des serveurs de réamorçage I2P (cahier I2P, IP-9) : la liste d'i2pd (version épinglée dans
+# native/versions.properties) est comparée à celle du client I2P officiel, et chaque serveur reçoit
+# la demande d'un routeur (i2pseeds.su3). Chaque mardi ; si un serveur du client officiel absent
+# d'i2pd répond, un ticket est ouvert (un seul à la fois) pour l'ajouter avec son certificat, et
+# fermé quand il n'y en a plus. Les serveurs d'i2pd muets sont listés, sans ticket.
+# Sur une PR qui touche ce robot ou son script, seul l'auto-test hors réseau tourne.
+name: Veille réamorçage I2P
+on:
+  # File de fusion : chaque PR est retestée en entier sur main à jour juste avant d'y entrer.
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: '17 6 * * 2'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/veille-i2p-reamorcage.yml'
+      - '.github/scripts/i2p_reamorcage.py'
+      - 'native/versions.properties'
+permissions:
+  contents: read
+concurrency:
+  # Une PR annule son exécution précédente, devenue sans objet (nouveau commit). Jamais d'annulation
+  # hors PR (main, planifié, à la main).
+  group: veille-i2p-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  autotest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Auto-test du script (sans réseau)
+        run: python3 -I .github/scripts/i2p_reamorcage.py selftest
+  veille:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    needs: autotest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comparer les listes et essayer chaque serveur
+        id: check
+        run: |
+          set +e
+          python3 -I .github/scripts/i2p_reamorcage.py > rapport.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat rapport.md >> "$GITHUB_STEP_SUMMARY"
+          cat rapport.md
+      - name: Ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          title="Réamorçage I2P : un serveur du client officiel manque à l'appli"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 0 ]; then
+            [ -z "$n" ] || gh issue close "$n" --comment "Plus aucun serveur du client officiel ne manque en répondant ($(date -u +%F)).
+
+          $(cat rapport.md)
+
+          _Fermé par le robot « Veille réamorçage I2P »._"
+            exit 0
+          fi
+          if [ "$CODE" != 1 ]; then
+            echo "Le script a échoué (code $CODE) : voir le journal ci-dessus." >&2
+            exit 1
+          fi
+          body="$(cat rapport.md)
+
+          Ajouter ce serveur à --reseed.urls (I2pConfig, net-i2p I2pRouter.kt), avec le certificat de son signataire copié parmi les certificats d'i2pd de l'APK (native/build-native.sh), puis vérifier qu'i2pd se réamorce dessus. Rien n'est retiré de la liste d'i2pd.
+
+          _Ouvert par le robot « Veille réamorçage I2P »._"
+          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

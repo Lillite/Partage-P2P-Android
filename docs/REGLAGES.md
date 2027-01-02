@@ -639,6 +639,9 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `i2pBuiltIn` | `Boolean` | `false` | Routeur I2P intégré | Fait tourner un routeur I2P (i2pd) dans l'appli : torrents I2P sans autre appli. Le premier démarrage prend quelques minutes, le temps de rejoindre le réseau. |
 | `i2pMixed` | `Boolean` | `true` | I2P : torrents mixtes | Un torrent présent sur I2P et sur Internet prend ses sources des deux côtés : plus de sources, mais ton adresse est visible côté Internet. |
 | `i2pDht` | `Boolean` | `true` | I2P : DHT | La DHT d'i2psnark (le client BitTorrent d'I2P) : des pairs I2P même sans tracker I2P. Demande un routeur SAM 3.3 sur ce téléphone (le routeur intégré l'est). |
+| **Fin LH-13 à LH-18** | | | | |
+| `i2pCatalogue` | `Boolean` | `true` | — | IP-1/IP-3: the catalogue of I2P torrents (full scrape of I2P's open trackers, hashes heard on the I2P DHT, their file lists read over I2P), searchable as « Catalogue I2P ». Wi-Fi only, unless the DHT index may run on mobile data too. |
+| **Sécurité et confidentialité** | | | | |
 | `i2pBandwidthKBps` | `Int` | `512` | I2P : débit du routeur | Built-in router bandwidth (KB/s), share of it for other users' tunnels, transit on or off. |
 | `i2pSharePercent` | `Int` | `50` | I2P : part pour les autres | Part du débit qui relaie les tunnels des autres utilisateurs d'I2P. |
 | `i2pTransit` | `Boolean` | `true` | I2P : relayer pour les autres | Le réseau I2P vit de ces relais. Coupé : moins de données et de batterie, mais tunnels un peu moins bons. |

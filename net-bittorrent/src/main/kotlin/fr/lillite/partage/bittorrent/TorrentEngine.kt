@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.bittorrent.i2p.I2pCatalogue
 import fr.lillite.partage.bittorrent.i2p.I2pDhtService
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTracker
 import fr.lillite.partage.bittorrent.i2p.I2pUdpTrackers
@@ -47,6 +48,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1647,7 +1649,7 @@ class TorrentEngine(
      * cancelling the coroutine removes the temporary torrent at once, so the same magnet
      * can be added for real right after (the add screen does exactly that).
      */
-    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60, anonymousHops: Int = 0): TorrentPreview? = withContext(Dispatchers.IO) {
+    suspend fun fetchMetadata(magnet: String, timeoutSeconds: Int = 60, anonymousHops: Int = 0, i2pOnly: Boolean = false): TorrentPreview? = withContext(Dispatchers.IO) {
         check(session.isRunning) { "BitTorrent n'est pas démarré" }
         val ec = error_code()
         val atp = libtorrent.parse_magnet_uri(magnet, ec)
@@ -1668,6 +1670,9 @@ class TorrentEngine(
         atp.flags = atp.flags.and_(TorrentFlags.AUTO_MANAGED.inv()).and_(TorrentFlags.PAUSED.inv()).or_(TorrentFlags.UPLOAD_MODE)
         // A magnet of a private tracker: its file list comes from that tracker's peers only.
         if (isPrivate(atp)) atp.flags = atp.flags.or_(PRIVATE_FLAGS)
+        // IP-1: a read for the I2P catalogue stays on I2P whatever « torrents mixtes » says: never asked
+        // on the clear DHT, LSD or PEX, so a hash heard on the I2P DHT never links it to our address
+        if (i2pOnly) atp.flags = atp.flags.or_(TorrentFlags.I2P_TORRENT).or_(PRIVATE_FLAGS)
         var h: TorrentHandle? = null
         // LH-14: the file list of an anonymous torrent is asked through its tunnels too, never in the clear
         val target = if (anonymousHops <= 0) {
@@ -4923,6 +4928,8 @@ class TorrentEngine(
                     if (n % 10 == 8) runCatching { watchPeerFinds() }
                     if (n % 60 == 50) runCatching { putBackRested() }
                     if (n % 10 == 7) runCatching { harvestExchanged() }
+                    // IP-1/IP-3: the I2P catalogue
+                    if (n % 30 == 13) runCatching { i2pCatalogueStep() }
                     if (n % 60 == 40) runCatching { checkShareLimits() }
                     if (n % 300 == 150) runCatching { torrentRates.keepOnly(_torrents.value.map { it.id }.toSet()) }
                     // lot 3b
@@ -6335,6 +6342,78 @@ class TorrentEngine(
         private fun i2pName(destinationHash: ByteArray) = destinationHash.joinToString("") { "%02x".format(it) }
     }
     internal val i2pDht = I2pDhtService(scope, dataDir, i2pDhtHost)
+
+    // ---- I2P catalogue (IP-1, IP-3, IP-4) ----
+
+    /** The HTTP proxy of the router libtorrent uses for I2P (port 4444 of the I2P app given as proxy, or of the built-in router). */
+    internal fun i2pHttpProxy(): java.net.Proxy? = when {
+        settings.proxyType == ProxyType.I2P && settings.proxyHost.isNotBlank() ->
+            java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(settings.proxyHost.trim(), BtSettings.I2P_HTTP_PROXY_PORT))
+
+        settings.i2pBuiltIn -> java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", BtSettings.I2P_HTTP_PROXY_PORT))
+
+        else -> null
+    }
+
+    /** IP-1/IP-3: the torrents that live on I2P, searchable as « Catalogue I2P » ([I2pCatalogue]). */
+    val i2pCatalogue: I2pCatalogue by lazy {
+        I2pCatalogue(File(dataDir, "i2p-catalogue"), open = { url ->
+            FullScrape.httpGet(url, i2pHttpProxy() ?: throw java.io.IOException("I2P arrêté"), I2P_CATALOGUE_HTTP_TIMEOUT_MS)
+        }).also { c -> i2pDht.onHeard = { ih -> if (settings.i2pCatalogue) c.heard(ih) } }
+    }
+
+    private val i2pScrapeBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val i2pReadBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * IP-1/IP-3: every 30 s while I2P runs (its datagram session is up): the full scrapes that are
+     * due (Wi-Fi only; the first ones can take many minutes over I2P), and, apart from them, a few
+     * file lists read from their I2P swarms. Never two scrape rounds, nor two read rounds, at once.
+     */
+    internal fun i2pCatalogueStep() {
+        if (!settings.i2pCatalogue || samBridge() == null || !session.isRunning) return
+        if (runCatching { i2pDhtHost.state() }.getOrDefault(0) != 1) return
+        val metered = runCatching { onMetered() }.getOrDefault(true)
+        if (metered && !settings.dhtIndexerOnMobile) return
+        val c = i2pCatalogue
+        if (!metered) i2pCatalogueRound(i2pScrapeBusy) {
+            // stops between two trackers when the phone moves to mobile data, or I2P or the setting goes off
+            c.scrapeRound(I2pCatalogue.TRACKERS + publicTrackers.catalog.usable.map { it.url }.filter { ".i2p" in it }) {
+                // the router down or the network held: the trackers left wait, and none loses its day
+                settings.i2pCatalogue && samBridge() != null && !runCatching { onMetered() }.getOrDefault(true) &&
+                    runCatching { i2pDhtHost.state() }.getOrDefault(0) == 1 && fr.lillite.partage.core.net.NetGuard.why() == null
+            }
+        }
+        // a round that read nothing waits longer before the next one (I2pCatalogue.roundDone)
+        if (c.readsDue()) i2pCatalogueRound(i2pReadBusy) {
+            coroutineScope {
+                val hashes = c.next(I2P_CATALOGUE_READS)
+                val read = hashes.map { h ->
+                    async {
+                        val p = runCatching { fetchMetadata(c.readMagnet(h), I2P_CATALOGUE_READ_S, i2pOnly = true) }.getOrNull()
+                        c.result(h, p)
+                        p != null
+                    }
+                }.awaitAll().count { it }
+                c.roundDone(hashes.size, read)
+            }
+        }
+    }
+
+    private fun i2pCatalogueRound(busy: java.util.concurrent.atomic.AtomicBoolean, work: suspend () -> Unit) {
+        if (!busy.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                // a stop cancels the round: that is passed on, any other failure only logged
+                runCatching { work() }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException || e is Error) throw e
+                    Journal.e(TAG, "Catalogue I2P", e)
+                }
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
 
     // ---- BEP 17 HTTP seeds (RS-46) ----
 
@@ -8791,6 +8870,13 @@ private const val ELSEWHERE_MAX = 20_000
 
 /** RS-57: trackers asked for their full scrape per round (every 6 h), torrents kept from each, bytes read at most. */
 private const val FULL_SCRAPE_TRACKERS = 10
+
+/** IP-1/IP-3: file lists of the I2P catalogue read at once each round, and how long each may take (I2P is slow to connect). */
+private const val I2P_CATALOGUE_READS = 4
+private const val I2P_CATALOGUE_READ_S = 120
+
+/** A full scrape through I2P: the first answer can take a minute while the tunnels to the tracker are built. */
+private const val I2P_CATALOGUE_HTTP_TIMEOUT_MS = 120_000
 private const val FULL_SCRAPE_KEEP = 20_000
 private const val FULL_SCRAPE_MAX_BYTES = 64L * 1024 * 1024
 private const val FULL_SCRAPE_SCORE_MAX = 10
