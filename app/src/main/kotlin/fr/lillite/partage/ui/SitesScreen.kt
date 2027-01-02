@@ -139,9 +139,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val ignored = !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
                                 if (!ignored) page.going(request)
-                                else if (request.url.scheme.equals("magnet", true) && request.hasGesture()) {
-                                    vm.openAddLink(request.url.toString(), originDetail = fr.lillite.partage.search.siteOf(view.url).orEmpty())
-                                }
+                                else if (request.hasGesture()) vm.openPageMagnet(request.url.toString(), fr.lillite.partage.search.siteOf(view.url).orEmpty())
                                 return ignored
                             }
 
