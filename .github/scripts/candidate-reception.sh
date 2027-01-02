@@ -88,7 +88,8 @@ reception() {
     [ "$(ratees)" -gt "$avant" ] && { vues=$((vues + 1)); echo "ok : écriture ratée vue"; }
     verdict "stockage plein, tour $tour" && echec "Terminé avant la fin du transfert"
     # tour 3 : la place revient sans que l'appli s'arrête
-    [ $tour = 3 ] || { adb shell "kill -9 \$(pidof $pkg)" < /dev/null; sleep 2; }
+    # (arrêt forcé ensuite : Android relançait l'appli aussitôt, avant que sa source lui soit rendue)
+    [ $tour = 3 ] || { adb shell "kill -9 \$(pidof $pkg); am force-stop $pkg" < /dev/null; sleep 2; }
     adb shell "rm -f /data/local/tmp/plein*" < /dev/null
     [ $tour = 3 ] || { rendre_source; ouvrir; }
   done
