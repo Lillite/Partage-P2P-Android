@@ -330,6 +330,9 @@ class PublicSitesTest {
             assertEquals(listOf("Faro B 1x01 [HDTV]"), walk(DivxTotal, ctx, "faro").flatten().map { it.title })
             try { walk(DivxTotal, ctx, "nada"); fail() } catch (_: java.io.IOException) { }
         }
+    }
+
+    @Test fun aBrokenAnswerDoesNotHideTheOtherReleases() = runTest {
         // AniLibria: one release with broken JSON, one empty: no error, since one was read
         site(Anilibria, { _, _ ->
             mapOf(
@@ -338,6 +341,9 @@ class PublicSitesTest {
                 "/api/v1/anime/torrents/release/2" to "[]",
             )
         }) { ctx, _ -> assertTrue(walk(Anilibria, ctx, "abc").flatten().isEmpty()) }
+    }
+
+    @Test fun aTopicOutOfReachDoesNotHideTheOthers() = runTest {
         // TamilMV: a topic out of reach, tried again after the others; nothing read at all: an error
         site(TamilMv, { _, _ ->
             mapOf(
