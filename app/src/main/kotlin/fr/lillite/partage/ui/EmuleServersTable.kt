@@ -161,6 +161,7 @@ private fun TableCell(c: ServerColumn, r: ServerRow, flag: (String) -> String, d
 /** What the risk warning confirms: a connection now, automatic use, or a permanent connection. */
 enum class RiskyAction(@androidx.annotation.StringRes private val buttonRes: Int) {
     CONNECT(R.string.em_emuleserverstable_bouton_connecter), FORCE(R.string.em_emuleserverstable_bouton_forcer),
+
     /** SV-34: always logged in. */
     ALWAYS(R.string.em_emuleserverstable_bouton_toujours),
     ;

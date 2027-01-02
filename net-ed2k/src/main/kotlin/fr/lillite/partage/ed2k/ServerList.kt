@@ -218,11 +218,12 @@ class ServerList(
 
     /**
      * The user picks [choice] in the list: a server listed twice, by its name and by its address, gets
-     * « Never » (or loses it) under both. Looks names up: never on the interface thread.
+     * « Never » (or loses it) under both. Looks names up: never on the interface thread. [accepted]: the
+     * user confirmed the warning; a less safe server without it waits (SV-34).
      */
-    fun choose(id: String, choice: ServerLinkChoice) {
+    fun choose(id: String, choice: ServerLinkChoice, accepted: Boolean = false) {
         val e = get(id) ?: return
-        setLink(id, choice, accepted = choice == ServerLinkChoice.ALWAYS && (isRisky(id) || quarantine(e) != null))
+        setLink(id, choice, accepted = accepted || (!isRisky(id) && quarantine(e) != null))
         val named = !e.host.first().isDigit()
         val mine = addresses(e.host)
         _servers.value.filter { it.id != id && it.port == e.port && (named || !it.host.first().isDigit()) && addresses(it.host).any(mine::contains) }.forEach {
@@ -305,7 +306,7 @@ class ServerList(
     fun candidates(): List<ServerEntry> = servers.also { ensureLoaded() }.value.let { all ->
         // SV-32: « Never » is out of everything; SV-34: « Always » on a less safe one was chosen behind the warning.
         all.filter {
-            it.link != ServerLinkChoice.NEVER && (it.link == ServerLinkChoice.ALWAYS && it.forced || !ipFiltered(it)) && ServerTrust.quarantine(it, all) == null
+            it.link != ServerLinkChoice.NEVER && ((it.link == ServerLinkChoice.ALWAYS && it.forced) || !ipFiltered(it)) && ServerTrust.quarantine(it, all) == null
         }
     }.sortedWith(
         compareBy<ServerEntry> { prioRank(it.priority) }

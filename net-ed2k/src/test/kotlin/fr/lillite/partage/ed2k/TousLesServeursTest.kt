@@ -50,7 +50,10 @@ class TousLesServeursTest {
         File(root, "data"), File(root, "dl"), serverList = list, bundledNodes = { null },
         options = Ed2kOptions(tcpPort = ServerSocket(0).use { it.localPort }, kad = false, portMapping = false, serverPingSeconds = 1),
         serverPolicy = { ServerPolicy(secondary = secondary, udpSources = udp) }, serverClock = { System.currentTimeMillis() + ahead.get() },
-    ).also { engine = it; it.start() }
+    ).also {
+        engine = it
+        it.start()
+    }
 
     private fun Ed2kEngine.linked() = (listOfNotNull(state.value.server) + state.value.secondary).map { it.server.name }.toSet()
     private fun logins() = fakes.sumOf { it.logins.get() }
@@ -129,7 +132,10 @@ class TousLesServeursTest {
         list.setLinkOfAll(true)
         assertEquals(ServerLinkChoice.AUTO, list.get(fake.id)!!.link)
         list.setLink("9.9.9.7:4661", ServerLinkChoice.AUTO)
-        repeat(3) { list.onFailure(dead.id); list.onFailure("9.9.9.7:4661") }
+        repeat(3) {
+            list.onFailure(dead.id)
+            list.onFailure("9.9.9.7:4661")
+        }
         list.pruneDead()
         assertEquals(ServerLinkChoice.ALWAYS, list.get(dead.id)?.link)
         assertEquals(null, list.get("9.9.9.7:4661"))
@@ -137,6 +143,8 @@ class TousLesServeursTest {
         list.setLink(fake.id, ServerLinkChoice.ALWAYS)
         assertFalse("sans l'avertissement, rien", list.candidates().any { it.id == fake.id })
         list.choose(fake.id, ServerLinkChoice.ALWAYS)
+        assertFalse("toujours pas confirmé", list.candidates().any { it.id == fake.id })
+        list.choose(fake.id, ServerLinkChoice.ALWAYS, accepted = true)
         assertTrue(list.candidates().any { it.id == fake.id })
         assertTrue(list.isRisky(fake.id))
         list.choose(fake.id, ServerLinkChoice.AUTO)
@@ -158,7 +166,13 @@ class TousLesServeursTest {
         val packets = List(3) { java.util.concurrent.atomic.AtomicInteger() }
         val sockets = fakes.mapIndexed { i, f ->
             java.net.DatagramSocket(java.net.InetSocketAddress("127.0.0.1", f.port + 4)).also { s ->
-                Thread { runCatching { while (true) { s.receive(java.net.DatagramPacket(ByteArray(2048), 2048)); packets[i].incrementAndGet() } } }.apply { isDaemon = true }.start()
+                val count = {
+                    while (true) {
+                        s.receive(java.net.DatagramPacket(ByteArray(2048), 2048))
+                        packets[i].incrementAndGet()
+                    }
+                }
+                Thread { runCatching(count) }.apply { isDaemon = true }.start()
             }
         }
         try {
@@ -204,7 +218,8 @@ class TousLesServeursTest {
         servers(4)
         val e = start(secondary = 3)
         waitFor(what = "connectés") { e.linked().size == 4 }
-        fakes[1].dropClients(); fakes[2].dropClients()
+        fakes[1].dropClients()
+        fakes[2].dropClients()
         waitFor(what = "deux liens fermés") { e.linked().size == 2 }
         Thread.sleep(3_000)
         ahead.addAndGet(Ed2kServers.JUDGE_AFTER + 1_000)
@@ -278,7 +293,40 @@ class TousLesServeursTest {
         waitFor(what = "tous connectés") { e.linked().size == 3 }
         fakes.forEach { it.close() }
         waitFor(what = "tous coupés") { e.linked().isEmpty() }
-        repeat(8) { ahead.addAndGet(5_000); Thread.sleep(500) }
+        repeat(8) {
+            ahead.addAndGet(5_000)
+            Thread.sleep(500)
+        }
         assertEquals(emptyList<ServerRest>(), e.state.value.restingServers)
+    }
+
+    @Test fun aRefusedPromotionKeepsTheOtherLinks() {
+        servers(5)
+        val e = start(ServerPolicy.ALL_SERVERS)
+        waitFor(what = "principal et trois serveurs") { e.linked().size == 4 }
+        ahead.addAndGet(Ed2kServers.SECONDARY_GAP)
+        waitFor(what = "tous") { e.linked().size == 5 }
+        // from now on every new login is refused; the links in place stay
+        fakes.forEach { it.refusal = "" }
+        fakes[0].close()
+        waitFor(what = "essai refusé") { e.linked().size == 3 }
+        Thread.sleep(3_000)
+        assertEquals("les autres liens restent", 3, e.linked().size)
+        assertEquals("un seul essai", 6, fakes.sumOf { it.logins.get() })
+    }
+
+    @Test fun theOnlyServerThatRefusesIsNotHammered() {
+        servers(1)
+        fakes[0].refusal = ""
+        start(secondary = 3)
+        waitFor(what = "premier essai") { fakes[0].logins.get() == 1 }
+        // six hours, a minute at a time
+        repeat(360) {
+            ahead.addAndGet(60_000)
+            Thread.sleep(50)
+        }
+        Thread.sleep(1_500)
+        val n = fakes[0].logins.get()
+        assertTrue("$n essais en 6 heures", n in 2..14)
     }
 }

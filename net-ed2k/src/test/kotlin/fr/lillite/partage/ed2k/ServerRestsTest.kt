@@ -48,6 +48,7 @@ class ServerRestsTest {
         // closed by who knows what (a captive portal): rests, never given up
         repeat(8) { rests.refused("b:2", RefusalKind.REFUSED, t0, sure = false) }
         assertFalse(rests["b:2"]!!.stopped)
+        assertFalse("trente minutes au plus", rests.resting("b:2", t0 + 30 * minute))
         rests.refused("c:3", RefusalKind.BANNED, t0)
         rests.save()
         // another network: only what the servers did for sure is kept
@@ -60,13 +61,17 @@ class ServerRestsTest {
     }
 
     @Test fun keptAfterARestartWithItsReason() {
-        ServerRests(file).apply { refused("a:1", RefusalKind.BANNED, t0, "You are\tbanned\n"); refused("b:2", RefusalKind.CUT, t0); save() }
+        ServerRests(file).apply {
+            refused("a:1", RefusalKind.BANNED, t0, "You are\tbanned")
+            refused("b:2", RefusalKind.CUT, t0)
+            save()
+        }
         val again = ServerRests(file)
         assertTrue(again["a:1"]!!.stopped)
         assertEquals("You are banned", again["a:1"]!!.said)
         assertEquals(RefusalKind.CUT, again["b:2"]!!.kind)
         // a damaged line, or a date far ahead (clock moved back), never keeps a server away
-        file.writeText("x\n\nc:3\t1\t${t0 + 9_000_000L * minute}\tCUT\t\nd:4\tz\tz\tCUT\n")
+        file.writeText(listOf("x", "", "c:3;1;${t0 + 9_000_000L * minute};CUT;", "d:4;z;z;CUT").joinToString(System.lineSeparator()).replace(';', Char(9)))
         val odd = ServerRests(file)
         assertFalse(odd.resting("c:3", t0 + 1441 * minute))
         assertNull(odd["d:4"])
@@ -75,11 +80,14 @@ class ServerRestsTest {
     @Test fun onlyARealBanIsTakenForOne() {
         listOf(
             "You are banned", "ERROR : You have been blacklisted from this server.", "Your IP is temporarily banned",
-            "Your ip address has been blocked", "Your IP 1.2.3.4 is banned", "Your IP (1.2.3.4) has been banned.", "You've been banned", "ERROR: IP banned", "Vous êtes banni", "Votre adresse IP a été bloquée",
+            "Your ip address has been blocked", "Your IP 1.2.3.4 is banned", "Your IP (1.2.3.4) has been banned.", "You've been banned",
+            "ERROR: IP banned", "Vous êtes banni", "Votre adresse IP a été bloquée",
         ).forEach { assertTrue(it, ServerRests.saysBanned(it)) }
         listOf(
             "Welcome! Spammers will be banned.", "If you are banned, write to admin", "Fake files are blocked here",
-            "Les tricheurs seront bannis", "You are not banned", "Your client is not blocked", "Vous êtes jamais banni", "Bienvenue", "Do not ask why you were kicked",
+            "Les tricheurs seront bannis", "You are not banned",
+            "WARNING: you have blocked ports", "Your client has blocked ports, you get a LowID",
+            "Share fakes and you get banned", "Your client is not blocked", "Vous êtes jamais banni", "Bienvenue", "Do not ask why you were kicked",
         ).forEach { assertFalse(it, ServerRests.saysBanned(it)) }
         assertTrue(ServerRests.explains("ERROR : too many connections from your address"))
         assertTrue(ServerRests.explains("Server is full"))

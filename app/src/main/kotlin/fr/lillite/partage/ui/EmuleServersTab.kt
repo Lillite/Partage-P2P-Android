@@ -426,7 +426,7 @@ private fun ServerDialog(
                 Text(appText(R.string.em_emuleserverstab_connexion_choix), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()).testTag("choix-connexion-serveur"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ServerLinkChoice.entries.forEach { c ->
-                        FilterChip(s.link == c, { if (c == ServerLinkChoice.ALWAYS && isRisky && s.link != c) risky = RiskyAction.ALWAYS else vm.setServerLink(s.id, c) }, label = { Text(c.label) })
+                        FilterChip(s.link == c, { if (c == ServerLinkChoice.ALWAYS && isRisky && !s.forced) risky = RiskyAction.ALWAYS else vm.setServerLink(s.id, c) }, label = { Text(c.label) })
                     }
                 }
                 Text(appText(R.string.em_emuleserverstab_connexion_choix_aide), style = MaterialTheme.typography.bodySmall)
@@ -478,7 +478,7 @@ private fun ServerDialog(
             when (a) {
                 RiskyAction.CONNECT -> { vm.connectEd2k(s); close() }
                 RiskyAction.FORCE -> vm.setServerForced(s.id, true)
-                RiskyAction.ALWAYS -> vm.setServerLink(s.id, ServerLinkChoice.ALWAYS)
+                RiskyAction.ALWAYS -> vm.setServerLink(s.id, ServerLinkChoice.ALWAYS, accepted = true)
             }
         }, onDismiss = { risky = null })
     }

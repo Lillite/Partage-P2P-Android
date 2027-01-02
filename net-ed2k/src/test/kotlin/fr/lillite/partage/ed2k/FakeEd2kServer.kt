@@ -132,6 +132,14 @@ class FakeEd2kServer(
         send(out, 0x42) { put(hash).put(list.size.toByte()); for ((ip, port) in list) put(ip).putShort(port.toShort()) }
     }
 
+    /** SV-37: closes [c] after the message, when this server refuses. */
+    private fun refuse(c: Socket, out: OutputStream): Boolean {
+        val why = refusal ?: return false
+        if (why.isNotEmpty()) send(out, 0x38) { val m = why.toByteArray(); putShort(m.size.toShort()).put(m) }
+        c.close()
+        return true
+    }
+
     private fun serve(c: Socket) = runCatching {
         val input = DataInputStream(c.getInputStream())
         val out = c.getOutputStream()
@@ -154,11 +162,7 @@ class FakeEd2kServer(
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
                     loginPorts += port
-                    refusal?.let { why ->
-                        if (why.isNotEmpty()) send(out, 0x38) { val m = why.toByteArray(); putShort(m.size.toShort()).put(m) }
-                        c.close()
-                        return@runCatching
-                    }
+                    if (refuse(c, out)) return@runCatching
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)

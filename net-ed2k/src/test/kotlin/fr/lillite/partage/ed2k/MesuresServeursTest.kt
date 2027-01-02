@@ -29,6 +29,10 @@ class MesuresServeursTest {
         var memory = 0L
         var cpu = 0L
         var bytes = 0L
+
+        fun saw(key: String, s: SourceInfo) {
+            sources.merge(key, s) { a, b -> b.copy(origins = (a.origins + b.origins).distinct(), reached = a.reached || b.reached) }
+        }
     }
 
     @Test fun threeTenThenAll() {
@@ -68,9 +72,7 @@ class MesuresServeursTest {
                 arm.cuts += (before - now).size
                 arm.together += now.size
                 before = now
-                for (d in e.downloads.value) for (s in e.sources(d.id)) {
-                    arm.sources.merge("${d.id} ${s.address}:${s.port}", s) { a, b -> b.copy(origins = (a.origins + b.origins).distinct(), reached = a.reached || b.reached) }
-                }
+                e.downloads.value.forEach { d -> e.sources(d.id).forEach { arm.saw("${d.id} ${it.address}:${it.port}", it) } }
             }
             arm.rests = e.state.value.restingServers
             arm.messages = e.serverMessages

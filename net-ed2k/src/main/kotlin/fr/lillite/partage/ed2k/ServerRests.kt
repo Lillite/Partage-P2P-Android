@@ -54,6 +54,9 @@ data class ServerRest(
     val stopped: Boolean
         get() = kind == RefusalKind.BANNED || sure >= ServerRests.MAX_REFUSALS
 
+    /** It only gave no answer: worth a try when no other server is left. */
+    val silent: Boolean get() = kind == RefusalKind.SILENT && !stopped
+
     fun resting(t: Long): Boolean = stopped || t < until
 }
 
@@ -64,7 +67,9 @@ data class ServerRest(
  */
 internal class ServerRests(private val file: File?) {
     private val rests = ConcurrentHashMap<String, ServerRest>()
+
     @Volatile private var loaded = false
+
     @Volatile private var dirty = false
 
     fun all(): List<ServerRest> = read().values.toList()
@@ -78,7 +83,7 @@ internal class ServerRests(private val file: File?) {
         val old = get(id)?.takeIf { it.stopped || t < it.until + LADDER.last() }
         if (old?.stopped == true) return old
         val n = (old?.refusals ?: 0) + 1
-        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(LADDER.lastIndex)], kind, clean(said).ifEmpty { old?.said.orEmpty() }, (old?.sure ?: 0) + if (sure) 1 else 0)
+        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(if (sure || kind == RefusalKind.SILENT) LADDER.lastIndex else UNSURE_STEP)], kind, clean(said).ifEmpty { old?.said.orEmpty() }, (old?.sure ?: 0) + if (sure) 1 else 0)
         rests[id] = rest
         dirty = true
         return rest
@@ -94,7 +99,7 @@ internal class ServerRests(private val file: File?) {
         if (!dirty) return
         dirty = false
         runCatching {
-            file?.writeTextAtomically(rests.values.sortedBy { it.id }.joinToString("") { "${it.id}\t${it.refusals}\t${it.until}\t${it.kind.name}\t${it.said}\t${it.sure}\n" })
+            file?.writeTextAtomically(rests.values.sortedBy { it.id }.joinToString("") { listOf(it.id, it.refusals, it.until, it.kind.name, it.said, it.sure).joinToString("\t", postfix = "\n") })
         }.onFailure { Journal.w("eMule serveur", "Serveurs au repos non mémorisés : ${it.message}") }
     }
 
@@ -119,13 +124,19 @@ internal class ServerRests(private val file: File?) {
     companion object {
         /** Refusals in a row after which the app stops trying by itself. */
         const val MAX_REFUSALS = 5
+
+        /** A refusal that may be the network's (a hotel Wi-Fi that answers for everybody) rests 30 minutes at most. */
+        private const val UNSURE_STEP = 1
         private const val MAX_KEPT = 2_000
         private val LADDER = longArrayOf(2 * 60_000L, 30 * 60_000L, 2 * 3_600_000L, 24 * 3_600_000L)
 
         /** "You are banned", "your IP has been blacklisted"; never a rule such as "spammers will be banned". */
+        private const val OUT = """(banned|blacklisted|black-listed|blocked)\b"""
+        private const val MINE = """(you|your\s+(ip|address|ip\s+address|client|account))(\s+\(?[\d.:]+\)?)?\s+(are|is|were|was|(have|has)\s+been)"""
+        private const val MIEN = """\b(vous\s+(êtes|avez\s+été)|votre\s+(ip|adresse(\s+ip)?)\s+(est|a\s+été))"""
         private val BANNED = Regex(
-            """\b(you|you['’](re|ve)|your\s+(ip|address|ip\s+address|client|account))(\s+\(?[\d.:]+\)?)?(\s+(are|is|were|was|have|has|been))*\s+((?!not\b|never\b)\w+\s+)?(banned|blacklisted|black-listed|blocked)\b|^\W*(error\W*)?ip\s+(banned|blacklisted|blocked)\b""" +
-                """|\b(vous\s+(êtes|avez\s+été)|votre\s+(ip|adresse(\s+ip)?)\s+(est|a\s+été))\s+((?!pas\b|jamais\b)\w+\s+)?(bannie?|bloquée?|blacklistée?)\b""",
+            """\b($MINE|you['’]re|you['’]ve\s+been)\s+((?!not\b|never\b)\w+\s+)?$OUT|^\W*(error\W*)?ip\s+$OUT""" +
+                """|$MIEN\s+((?!pas\b|jamais\b)\w+\s+)?(bannie?|bloquée?|blacklistée?)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val CONDITION = Regex("""\b(if|when|unless|once|until|si|quand|lorsque)\b[^.!?\n]*$""", RegexOption.IGNORE_CASE)

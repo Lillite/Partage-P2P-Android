@@ -424,8 +424,10 @@ class Ed2kEngine(
     private val kadHistory = java.util.ArrayDeque<Int>()
     private val errors = ConcurrentHashMap<String, String>()
 
-    private val srv = Ed2kServers(serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"),
-        restsFile = File(dataDir, "serveurs-au-repos.tsv"))
+    private val srv = Ed2kServers(
+        serverList, serverPolicy, lastHighFile = File(dataDir, "dernier-serveur-id-haute"), now = serverClock, asksFile = File(dataDir, "demandes-sources.bin"),
+        restsFile = File(dataDir, "serveurs-au-repos.tsv"),
+    )
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
     val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
