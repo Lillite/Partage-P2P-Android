@@ -37,6 +37,9 @@ MAX_COMMITS = 300  # au-delà, le lien « Comparer » donne la suite (notes plus
 CHIFFRES = 5
 DOSSIER_TRACKERS = RACINE / "search" / "src" / "main" / "kotlin" / "fr" / "lillite" / "partage" / "search" / "trackers"
 
+# Fichiers de ce dossier qui ne contiennent que des sites publics : leurs noms peuvent être écrits dans les notes.
+FICHIERS_PUBLICS = {"PublicSites.kt"}
+
 # ---------------------------------------------------------------- discrétion (RL-31, règles du mainteneur du 10 déc.)
 # Les notes ne nomment jamais un tracker privé ni une communauté discrète, et ne donnent ni adresse
 # ni lien vers un site : « tracker privé » en général. Les textes des PR ne sont jamais recopiés.
@@ -94,6 +97,8 @@ def noms_sensibles(dossier: Path = DOSSIER_TRACKERS) -> list[str]:
     Lève une erreur si la liste est anormalement courte (dossier déplacé) : jamais de masque vide en silence."""
     noms: set[str] = set()
     for f in sorted(dossier.glob("*.kt")) if dossier.is_dir() else []:
+        if f.name in FICHIERS_PUBLICS:
+            continue
         for m in _NOM_CODE.finditer(f.read_text(encoding="utf-8")):
             for nom in m.groups():
                 if nom and len(_norm(nom)) >= 3:
