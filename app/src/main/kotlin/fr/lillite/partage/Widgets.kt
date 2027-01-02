@@ -135,7 +135,7 @@ class FluxWidget : AppWidgetProvider() {
             val muted = hub.book.settings.mutedSources
             val unread = hub.store.unread(muted)
             val latest = hub.store.query(fr.lillite.partage.core.feed.FeedFilter(), fr.lillite.partage.core.feed.FeedSort.DATE, limit = 40)
-                .filter { i -> i.seen.any { it.sourceId !in muted } }.take(rows.size)
+                .filter { i -> hub.store.shown(i, fr.lillite.partage.core.feed.FeedFilter(), muted) && !i.noSource }.take(rows.size)
             val discreet = app.prefs.settings.value.privateLockScreen
             val v = RemoteViews(context.packageName, R.layout.widget_flux)
             v.setTextViewText(R.id.titre, if (unread == 0) appText(R.string.ux_widgets_flux) else if (unread > 1) appText(R.string.ux_widgets_flux_non_lus, unread) else appText(R.string.ux_widgets_flux_non, unread))

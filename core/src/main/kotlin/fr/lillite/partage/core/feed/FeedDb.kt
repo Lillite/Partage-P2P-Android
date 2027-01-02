@@ -171,6 +171,17 @@ internal class FeedDb private constructor(
         return out
     }
 
+    @Synchronized override fun countUnder(prefix: String): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        // a range of the index seen_source, not a LIKE: the prefix ends before its last character + 1
+        db.prepare("SELECT source, count(*) FROM seen WHERE source >= ? AND source < ? GROUP BY source").use { s ->
+            s.bindText(1, prefix)
+            s.bindText(2, prefix.dropLast(1) + (prefix.last() + 1))
+            while (s.step()) out[s.getText(0)] = s.getLong(1).toInt()
+        }
+        return out
+    }
+
     @Synchronized override fun unread(muted: Set<String>): Int {
         val where = Where(FeedFilter()).apply {
             and("read = 0")
@@ -586,10 +597,14 @@ internal class FeedDb private constructor(
         /** [feedShown]: an item only from [muted] sources is left out, unless sources are asked for. */
         fun shownOnly(f: FeedFilter, muted: Set<String>) {
             if (muted.isEmpty() || f.sources.isNotEmpty()) return
+            // RS-148: the servers of a masked origin are masked with it
+            val parts = muted.filter { it == LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) }.map { "$it${LiveFeedConnector.SERVER_MARK}%" }
             and(
                 "(NOT EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id) OR " +
-                    "EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id AND seen.source NOT IN (${marks(muted.size)})))",
+                    "EXISTS (SELECT 1 FROM seen WHERE seen.item = items.id AND seen.source NOT IN (${marks(muted.size)})" +
+                    parts.joinToString("") { " AND seen.source NOT LIKE ?" } + "))",
                 *muted.toTypedArray(),
+                *parts.toTypedArray(),
             )
         }
     }

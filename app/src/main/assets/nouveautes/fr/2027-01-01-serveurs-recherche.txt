@@ -1,0 +1,4 @@
+## 2027-01-01
+# Les serveurs d'un résultat eMule
+- La fiche d'un résultat eMule dit quels serveurs l'ont donné, avec leur nom.
+- Nouveau réglage de la moisson : « Pages suivantes du serveur ». Il demande au serveur connecté la suite de ses réponses, au même rythme. Éteint par défaut en attendant la mesure.

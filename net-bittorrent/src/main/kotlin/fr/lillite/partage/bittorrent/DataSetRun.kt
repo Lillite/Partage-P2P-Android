@@ -26,14 +26,27 @@ internal class DataSetRun(
     // DhtIndex.importAll swallows what its sequence throws: a refused file and a failure are kept here to be told.
     private var refused: DataSetArchive.Unsupported? = null
     private var failure: Exception? = null
+    private var refusedFile: DataSetFormats.Refused? = null
 
     fun rows(input: InputStream): Sequence<IndexedTorrent> = sequence {
         try {
             for (e in DataSetArchive.entries(input)) {
                 val r = e.refused
                 // yield one by one, not yieldAll: yieldAll lets the reader's errors out past this try
-                if (r == null) for (t in rowsOf(e)) yield(t)
-                else {
+                if (r == null) {
+                    var given = 0
+                    try {
+                        for (t in rowsOf(e)) {
+                            given++
+                            yield(t)
+                        }
+                    } catch (x: DataSetFormats.Refused) {
+                        // RS-107: this file is refused, the next ones of the archive are read; read for nothing, it is no read file
+                        refusedFile = refusedFile ?: x
+                        if (given == 0) plain--
+                        unknown++
+                    }
+                } else {
                     refused = refused ?: r
                     unknown++
                 }
@@ -91,8 +104,8 @@ internal class DataSetRun(
     fun requireSomethingRead(added: Int) {
         failure?.let { throw IllegalStateException("Import interrompu après $added torrents ajoutés : ${it.message ?: it.javaClass.simpleName}", it) }
         if (plain > 0 || bases.isNotEmpty()) return
-        refused?.let { throw it }
-        error("Format inconnu : un CSV (torrents-csv, bitmagnet, The Pirate Bay), une base magnetico, des liens magnet, des .torrent, du JSON, un RSS d'Academic Torrents ou une sauvegarde PostgreSQL est attendu")
+        (refusedFile ?: refused)?.let { throw it }
+        error("Format inconnu : un CSV (torrents-csv, bitmagnet, The Pirate Bay), une base magnetico, des liens magnet, des .torrent, du JSON, un RSS d'Academic Torrents, une sauvegarde PostgreSQL ou une sauvegarde rats-search (.ratsdb) est attendu")
     }
 
     private companion object {

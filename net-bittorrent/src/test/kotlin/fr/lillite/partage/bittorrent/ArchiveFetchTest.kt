@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.ArchiveHarvest
 import fr.lillite.partage.core.index.ArchiveState
 import fr.lillite.partage.core.index.SqliteTorrentStore
@@ -38,7 +39,7 @@ class ArchiveFetchTest {
 
     @After fun stop() {
         server.stop(0)
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun local(url: String) = url.replace("https://archive.org", "http://127.0.0.1:${server.address.port}")

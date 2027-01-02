@@ -163,7 +163,9 @@ private fun RuleEditor(vm: MainViewModel, model: FeedModel, start: FluxRule) {
     var minSize by remember(start) { mutableStateOf(gb(start.minSize)) }
     var maxSize by remember(start) { mutableStateOf(gb(start.maxSize)) }
     var preview by remember { mutableStateOf<List<Pair<FeedItem, RuleDecision>>?>(null) }
-    val sources by model.sources.collectAsState()
+    val every by model.sources.collectAsState()
+    // RS-148: a rule reads a file when it first comes, before later servers: the servers are filters of the list only
+    val sources = remember(every) { every.filter { it.parent == null } }
     val categories by model.categories.collectAsState()
     val settings by model.rules.collectAsState()
     fun current() = r.copy(

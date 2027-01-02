@@ -1,0 +1,4 @@
+## 2027-01-01
+# The servers of an eMule result
+- The sheet of an eMule result says which servers gave it, with their names.
+- New harvest setting: « Server's next pages ». It asks the connected server for the rest of its answers, at the same pace. Off by default until it is measured.

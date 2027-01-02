@@ -1,0 +1,4 @@
+## 2026-12-31
+# Catalogue eMule hors ligne
+- Réglages eMule, « Catalogue eMule » : une collection eMule ou une liste de liens ed2k importée se cherche ensuite dans l'onglet eMule, même sans réseau, et se télécharge en un geste avec ses sources.
+- Un même fichier de plusieurs listes n'apparaît qu'une fois ; chaque liste se retire d'un coup.

@@ -106,7 +106,7 @@
     <string name="emr_amorcage_nodes_dat">Amorçage : nodes.dat</string>
     <string name="emr_aucune_adresse">Aucune adresse</string>
     <string name="emr_index_kad_local">Index Kad local</string>
-    <string name="emr_garde_reponses_recherches">Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne</string>
+    <string name="emr_garde_reponses_recherches">Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu\'à 10 % de la place libre</string>
     <string name="emr_contenu_index">Contenu de l\'index</string>
     <string name="emr_fichier">%1$s fichier(s)</string>
     <string name="emr_lecture">Lecture…</string>
@@ -579,4 +579,18 @@
     <string name="emr_reverifier_partages">Revérifier les fichiers partagés</string>
     <string name="emr_reverifier_partages_aide">Chaque fichier est relu à cet intervalle, un à la fois et seulement sur chargeur. Un fichier abîmé est retiré du partage.</string>
     <string name="emr_reverifier_partages_jamais">Jamais : un fichier abîmé continue d\'être proposé</string>
+    <!-- RS-139, RS-140, RS-149: the harvest's words and servers -->
+    <string name="moisson_mots_varies">Mots de moisson variés</string>
+    <string name="moisson_mots_varies_aide">Les mots cherchés viennent aussi de l\'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt.</string>
+    <string name="moisson_un_mot_par_serveur">Un mot par serveur</string>
+    <string name="moisson_un_mot_par_serveur_aide">La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus.</string>
+    <string name="moisson_pages_suivantes">Pages suivantes du serveur</string>
+    <string name="moisson_pages_suivantes_aide">La recherche de moisson sur le serveur connecté demande la page suivante de ses réponses, quatre au plus, au lieu d\'un nouveau mot. Même rythme : une recherche par minute au plus.</string>
+    <string name="moisson_serveurs_choisis">Serveurs moissonnés</string>
+    <string name="moisson_serveurs_tous">Tous les serveurs</string>
+    <string name="moisson_serveurs_nombre">%1$d serveurs cochés sur %2$d</string>
+    <string name="moisson_serveurs_dialogue_aide">Seuls les serveurs cochés reçoivent les recherches de moisson. Tes propres recherches ne changent pas.</string>
+    <string name="moisson_serveurs_tout_cocher">Tout cocher</string>
+    <string name="moisson_serveurs_fermer">Fermer</string>
+    <string name="moisson_serveurs_aucun">Aucun serveur connu pour l\'instant.</string>
 </resources>

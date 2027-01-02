@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.ImportResume
 import fr.lillite.partage.core.index.ImportSpace
 import fr.lillite.partage.core.index.IndexedTorrent
@@ -34,7 +35,7 @@ class ImportPassTest {
 
     @After fun close() {
         runCatching { store.close() }
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     private fun pass(key: String?, space: ImportSpace? = null, origin: String = "liste.csv") =

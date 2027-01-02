@@ -25,6 +25,16 @@ dependencies {
     implementation(libs.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    // RS-137: the eMule index base (core's Ed2kStore) opens in the unit tests, which run on the computer's
+    // JVM: SQLite's JVM build carries the computer's native library, the Android one only Android's
+    testRuntimeOnly("androidx.sqlite:sqlite-bundled-jvm:${libs.versions.sqlite.bundled.get()}")
+    testRuntimeOnly("androidx.sqlite:sqlite-jvm:${libs.versions.sqlite.bundled.get()}")
+}
+
+// RS-137: the Android builds of SQLite left out of the unit tests only (the app keeps them): the JVM ones above
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "androidx.sqlite", module = "sqlite-bundled-android")
+    exclude(group = "androidx.sqlite", module = "sqlite-android")
 }
 
 // Un test en échec est relancé jusqu'à 2 fois, seulement pour le diagnostic : le rapport dit s'il

@@ -299,7 +299,8 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
  */
 @Composable
 private fun EmptyFlux(vm: MainViewModel, model: FeedModel, showSources: () -> Unit) {
-    val sources by model.sources.collectAsState()
+    val every by model.sources.collectAsState()
+    val sources = remember(every) { every.filter { it.parent == null } }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (sources.isEmpty()) {
@@ -396,7 +397,8 @@ private fun ItemRow(
                 // RS-43: the other clients of the swarm and the files, once counted or read
                 item.peers.takeIf { it > 0 }?.let { appText(R.string.flux_enrichi_clients, it) },
                 item.files.takeIf { it > 0 }?.let { androidx.compose.ui.res.pluralStringResource(R.plurals.flux_enrichi_fichiers, it, it) },
-                item.seen.joinToString(", ") { it.sourceName }.takeIf { it.isNotEmpty() },
+                // RS-147: the servers are named in the item's sheet only
+                item.seen.filter { fr.lillite.partage.core.feed.LiveFeedConnector.parentOf(it.sourceId) == null }.joinToString(", ") { it.sourceName }.takeIf { it.isNotEmpty() },
                 timeLabel(item.published),
                 if (downloaded) appText(R.string.flux_ecran_deja_vos_telechargements) else null,
             ).joinToString(" · ")
@@ -477,7 +479,13 @@ private fun FilterBar(model: FeedModel) {
         }
     }
     when (dialog) {
-        "sources" -> MultiChoice(appText(R.string.flux_ecran_flux_affiches), sources.map { it.id to it.name }, f.sources, { model.setFilter(f.copy(sources = it)) }) { dialog = null }
+        // RS-148: a server chosen before stays offered, to be unticked, even when no file of it is left
+        "sources" -> MultiChoice(
+            appText(R.string.flux_ecran_flux_affiches),
+            sources.map { it.id to it.name } + (f.sources - sources.map { it.id }.toSet()).map { it to it },
+            f.sources,
+            { model.setFilter(f.copy(sources = it)) },
+        ) { dialog = null }
         "categories" -> MultiChoice(appText(R.string.flux_regles_categories), categories.map { it to it }, f.categories, { model.setFilter(f.copy(categories = it)) }) { dialog = null }
         "size" -> SizeDialog(f.minSize, f.maxSize, { a, b -> model.setFilter(f.copy(minSize = a, maxSize = b)) }) { dialog = null }
         "date" -> ChoiceDialog(
@@ -747,7 +755,9 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combine
 
 @Composable
 private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Unit, showList: () -> Unit) {
-    val sources by model.sources.collectAsState()
+    val every by model.sources.collectAsState()
+    // RS-148: the eD2k servers are parts of the eD2k origin, offered in the filters only
+    val sources = remember(every) { every.filter { it.parent == null } }
     val unreadBy by model.unreadBySource.collectAsState()
     val settings by model.settings.collectAsState()
     val stats by model.stats.collectAsState()

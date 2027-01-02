@@ -2,6 +2,7 @@ package fr.lillite.partage.core.index
 
 import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.ContentKind
+import fr.lillite.partage.core.files.writeTextAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -270,15 +271,7 @@ class InstanceState(private val file: File) {
 
     private fun write() {
         file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        java.io.FileOutputStream(tmp).use { out ->
-            out.write(json.encodeToString(marks.toMap()).toByteArray())
-            out.fd.sync()
-        }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        file.writeTextAtomically(json.encodeToString(marks.toMap()))
     }
 }
 

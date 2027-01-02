@@ -1,0 +1,4 @@
+## 2026-12-31
+# eMule index page
+- eMule › Tools, "eMule index": the files of the index, the space taken, the arrivals hour by hour and by origin, and the harvest words that bring the most.
+- The same page tells what each server brings: files in the hour and in all, share of new ones, last refusal. It helps to choose the harvested servers.

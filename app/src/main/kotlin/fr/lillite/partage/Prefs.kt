@@ -232,6 +232,8 @@ data class EmuleSettings(
     val lanCast: Boolean = false,
     /** Let other users of the app search our DHT index (needs the directory; off by default). */
     val directoryShareIndex: Boolean = false,
+    /** RS-143: members of the directory may receive the public part of our eMule index (off by default). */
+    val directoryShareEd2kIndex: Boolean = false,
     /** SOCKS5 proxy for outgoing eMule TCP: "host:port", empty for none. */
     val proxy: String = "",
     val proxyUser: String = "",
@@ -338,6 +340,21 @@ data class EmuleSettings(
     val serverHarvest: Boolean = true,
     /** RS-74, RS-76: the harvest goes on on mobile data too (full power by default, RS-55). */
     val harvestMobile: Boolean = true,
+    /**
+     * RS-139: harvest words also from the DHT index, the Flux and the works searched, the productive ones sooner.
+     * Off by default: the lot19b bench of 31 Dec. measured 3 % more files with RS-139 and RS-140, under the 10 % the cahier asks.
+     */
+    val harvestVariedWords: Boolean = false,
+    /** RS-140: the UDP harvest asks each server its own word (each server still gets one search every 3 min at most); off by default, as above. */
+    val harvestServerRound: Boolean = false,
+    /**
+     * RS-146: a TCP harvest word whose server has more answers asks for its next pages (4 at most) at
+     * the same pace, instead of a new word. Off by default: the lot19d bench of 1 Jan. measured under 1 %
+     * more files (6 063 against 6 050), under the 10 % the cahier asks.
+     */
+    val harvestServerMore: Boolean = false,
+    /** RS-149: the servers the harvest may ask (« host:port »); empty = every server. */
+    val harvestServers: List<String> = emptyList(),
     /** Default nodes.dat addresses already offered to this install (see [withSources]). */
     val offeredNodesUrls: List<String> = emptyList(),
     /** ED-17: keep every keyword answer for offline searches (local index). */

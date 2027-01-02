@@ -1,0 +1,5 @@
+## 2026-12-31
+# Export the eMule index
+- eMule settings, catalogue: "Export the public eMule index" writes a file of ed2k links of the files the harvest saw, to give to another user of the app, or to eMule once uncompressed.
+- No address goes in, nor the files of your own searches, nor those whose name holds a word the harvest took from your searches.
+- The eMule catalogue also reads compressed lists (.gz).

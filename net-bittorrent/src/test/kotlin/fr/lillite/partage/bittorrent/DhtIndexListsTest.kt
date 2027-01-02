@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.index.IndexQuality
 import fr.lillite.partage.core.index.IndexedTorrent
 import fr.lillite.partage.core.index.SqliteTorrentStore
@@ -30,7 +31,7 @@ class DhtIndexListsTest {
 
     @After fun close() {
         store.close()
-        dir.deleteRecursively()
+        dir.deleteTree()
     }
 
     @Test fun rs112TheUnifiedSearchTellsTheListsAndThePastilles() {

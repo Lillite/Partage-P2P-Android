@@ -1,0 +1,5 @@
+## 2026-12-31
+# Moisson eMule plus variée
+- Réglages eMule, « Un mot par serveur » : la moisson des serveurs eMule peut demander un mot différent à chaque serveur, toujours une recherche toutes les 3 minutes au plus par serveur. Éteint par défaut : le banc n'a mesuré que 3 % de fichiers en plus.
+- « Mots de moisson variés » : les mots cherchés peuvent venir aussi de l'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt. Éteint par défaut, pour la même raison.
+- Réglages eMule, « Serveurs moissonnés » : tous par défaut, ou seulement ceux que tu coches.

@@ -145,15 +145,19 @@ internal fun ToolLine(title: String, summary: String, onClick: () -> Unit) {
 internal fun EmuleToolsTab(vm: MainViewModel) {
     var health by remember { mutableStateOf(false) }
     var wizard by remember { mutableStateOf(false) }
+    var index by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp).testTag("outils-emule")) {
         // EM-15: « État d'eMule » first
         ToolLine(appText(R.string.outils_emule_etat), appText(R.string.outils_emule_etat_resume)) { health = true }
         // EM-23: the eMule step of the first-start assistant, alone
         ToolLine(appText(R.string.outils_emule_assistant), appText(R.string.outils_emule_assistant_resume)) { wizard = true }
+        // RS-145, RS-150: the eMule index and what each server brings
+        ToolLine(appText(R.string.outils_emule_index), appText(R.string.outils_emule_index_resume)) { index = true }
         ToolLine(fr.lillite.partage.nav.PageRegistry.resolve("emule")!!.title, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_emule_reglages_resume)) {
             vm.openNetworkPage(fr.lillite.partage.Tabs.EMULE, "Réglages")
         }
     }
     if (health) EmuleHealthScreen(vm) { health = false }
     if (wizard) EmuleOnboardingDialog(vm) { wizard = false }
+    if (index) Ed2kIndexScreen(vm) { index = false }
 }

@@ -42,6 +42,8 @@ data class DirectoryConfig(
      * publishes that list; empty: not on the profile (then the list is not tied to the nickname).
      */
     val torrentList: String = "",
+    /** RS-143: files of the public part of our eMule index members may receive (0: not shared). */
+    val sharedEd2kIndex: Int = 0,
 )
 
 /** One Partage P2P user found in the directory. */
@@ -66,6 +68,8 @@ data class DirectoryEntry(
     val lastSeen: Long = 0,
     /** LF-14: the key of this member's list of public torrents (64 lower-case hex digits), empty: none given. */
     val torrentList: String = "",
+    /** RS-143: files of the public part of this member's eMule index one may receive (0: not shared). */
+    val ed2kEntries: Int = 0,
 )
 
 data class DirectoryState(
@@ -266,6 +270,9 @@ class Directory(
         /** LF-14: the key of the member's list of torrents (PP-02); older versions ignore it, as any tag they do not know. */
         const val TAG_TORRENTS = "PPdk"
 
+        /** RS-143: how many files of its public eMule index the member gives; older versions ignore it. */
+        const val TAG_ED2K_INDEX = "PPde"
+
         /** A list key: exactly 64 hexadecimal digits (an ed25519 public key), anything else ignored. */
         val LIST_KEY = Regex("[0-9a-f]{64}")
         const val MAX_BIO = 200
@@ -303,6 +310,7 @@ class Directory(
             words(c.rooms, MAX_ROOMS).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_ROOMS, it.joinToString(","))) }
             c.reports.filter { HASH.matches(it) }.distinct().take(MAX_REPORTS).takeIf { it.isNotEmpty() }?.let { e.info.add(Tag.tag(0.toByte(), TAG_REPORTS, it.joinToString(","))) }
             c.torrentList.lowercase().takeIf { LIST_KEY.matches(it) }?.let { e.info.add(Tag.tag(0.toByte(), TAG_TORRENTS, it)) }
+            if (c.sharedEd2kIndex > 0) e.info.add(Tag.tag(0.toByte(), TAG_ED2K_INDEX, c.sharedEd2kIndex))
             return e
         }
 
@@ -327,7 +335,7 @@ class Directory(
             runCatching {
                 var pseudo = ""; var version = 0; var address = ""; var files: Int? = null
                 var country: String? = null; var open = false; var firewalled = false; var index = 0
-                var bio = ""; var interests = ""; var rooms = ""; var reports = ""; var torrents = ""
+                var bio = ""; var interests = ""; var rooms = ""; var reports = ""; var torrents = ""; var ed2k = 0
                 for (t in e.info) when {
                     t.id == Tag.TAG_FILENAME -> pseudo = KadNote.fixUtf8(t.asStringValue() ?: "")
                     t.name() == TAG_VERSION -> version = t.asIntValue()
@@ -342,6 +350,7 @@ class Directory(
                     t.name() == TAG_ROOMS -> rooms = KadNote.fixUtf8(t.asStringValue() ?: "")
                     t.name() == TAG_REPORTS -> reports = t.asStringValue() ?: ""
                     t.name() == TAG_TORRENTS -> torrents = t.asStringValue() ?: ""
+                    t.name() == TAG_ED2K_INDEX -> ed2k = t.asIntValue().coerceAtLeast(0)
                 }
                 if (version < 1) return@runCatching null
                 val host = address.substringBeforeLast(':')
@@ -352,7 +361,7 @@ class Directory(
                     host = host, port = port, fileCount = files, country = country, openList = open, firewalled = firewalled, indexEntries = index,
                     bio = cleanText(bio, MAX_BIO), interests = split(interests, MAX_INTERESTS), rooms = split(rooms, MAX_ROOMS),
                     reports = reports.split(',').map { it.trim().lowercase() }.filter { HASH.matches(it) }.distinct().take(MAX_REPORTS),
-                    torrentList = torrents.takeIf { LIST_KEY.matches(it) }.orEmpty(),
+                    torrentList = torrents.takeIf { LIST_KEY.matches(it) }.orEmpty(), ed2kEntries = ed2k,
                 )
             }.getOrNull()
         }.distinctBy { it.userHash }
@@ -375,6 +384,7 @@ internal object DirectoryLine {
         e.userHash, b64(e.pseudo), e.host, e.port.toString(), e.fileCount?.toString().orEmpty(), e.country.orEmpty(),
         if (e.openList) "1" else "0", if (e.firewalled) "1" else "0", e.indexEntries.toString(), b64(e.bio),
         e.interests.joinToString(","), e.rooms.joinToString(","), e.reports.joinToString(","), e.lastSeen.toString(), e.torrentList,
+        e.ed2kEntries.toString(),
     ).joinToString("\t")
 
     fun decode(line: String): DirectoryEntry? = runCatching {
@@ -390,6 +400,8 @@ internal object DirectoryLine {
             reports = p[12].split(',').filter { Directory.HASH.matches(it) }.take(Directory.MAX_REPORTS), lastSeen = p[13].toLong(),
             // LF-14: a field added later; the lines kept by an older version have 14
             torrentList = p.getOrNull(14)?.takeIf { Directory.LIST_KEY.matches(it) }.orEmpty(),
+            // RS-143: added later still; older lines have 15 fields
+            ed2kEntries = p.getOrNull(15)?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
         )
     }.getOrNull()
 }

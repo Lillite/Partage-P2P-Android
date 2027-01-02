@@ -1,0 +1,3 @@
+## 2026-12-31
+# Sauvegardes rats-search
+- L'import de listes lit aussi les sauvegardes de rats-search (.ratsdb), même coupées : les torrents reçus avant la coupure entrent dans l'index.

@@ -68,6 +68,7 @@
     <string name="rq_searchscreen_trouve">"Found on: "</string>
     <string name="rq_searchscreen_reseaux">"Networks: "</string>
     <string name="rq_searchscreen_trouve2">"Found by: "</string>
+    <string name="rq_searchscreen_serveurs_ed2k">"eD2k servers: "</string>
     <string name="rq_searchscreen_codec2">codec %1$s</string>
     <string name="rq_searchscreen_duree_min">length %1$s min %2$s s</string>
     <string name="rq_searchscreen_kbit">%1$s kbit/s</string>

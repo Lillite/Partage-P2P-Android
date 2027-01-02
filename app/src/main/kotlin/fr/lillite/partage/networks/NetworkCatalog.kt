@@ -300,6 +300,8 @@ private val communityItems = listOf(
         emule({ it.directoryEnabled }, { e, v -> e.copy(directoryEnabled = v) }), listOf("kad"),),
     NetItem("community.index", Family.COMMUNITY, "Index DHT partagé", "Les membres de l'annuaire peuvent chercher dans ton index DHT local.", listOf("directoryShareIndex"),
         emule({ it.directoryShareIndex }, { e, v -> e.copy(directoryShareIndex = v) }), listOf("kad", "community.directory", "bt.index"),),
+    NetItem("community.ed2kindex", Family.COMMUNITY, "Index eMule partagé", "Les membres de l'annuaire qui le demandent reçoivent la partie publique de ton index eMule.", listOf("directoryShareEd2kIndex"),
+        emule({ it.directoryShareEd2kIndex }, { e, v -> e.copy(directoryShareEd2kIndex = v) }), listOf("kad", "community.directory"),),
     NetItem("community.irc", Family.COMMUNITY, "IRC", "La fenêtre de discussion IRC d'eMule.", listOf("ircEnabled", "ircServer"),
         emule({ it.ircEnabled }, { e, v -> e.copy(ircEnabled = v) }), check = Check.IRC,),
 )

@@ -93,7 +93,7 @@ internal fun InstanceSection(vm: MainViewModel, running: String?) {
     if (set == null) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.instance_chaque_jour), Modifier.weight(1f))
-        Switch(s.instanceDaily, vm::setInstanceDaily, Modifier.testTag("instance-chaque-jour"))
+        Switch(s.instanceDaily, vm::setInstanceDaily, Modifier.testTag("instance-chaque-jour").named(stringResource(R.string.instance_chaque_jour)))
     }
     val importing by vm.instanceRunning.collectAsState()
     if (importing) {

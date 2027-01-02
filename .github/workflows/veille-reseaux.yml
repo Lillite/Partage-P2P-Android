@@ -1,6 +1,7 @@
 # Veille des réseaux (cahier RS-39) : chaque lundi, en lecture seule et au rythme d'un client,
 # taille estimée de la DHT et part des nœuds IPv6, trackers WebTorrent de l'appli, dernière
-# version de Tribler, BEP nouveaux, serveurs STUN de l'appli (BD-7). Le rapport va dans un seul ticket « ci », gardé ouvert, qui
+# version de Tribler, BEP nouveaux, serveurs STUN de l'appli (BD-7), et le premier lundi du mois
+# les fichiers de MagnetDB (RS-106). Le rapport va dans un seul ticket « ci », gardé ouvert, qui
 # reçoit le rapport de chaque semaine. Sur une PR qui touche ce robot ou son script, seul
 # l'auto-test hors réseau tourne.
 name: Veille des réseaux
@@ -11,11 +12,17 @@ on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
+    inputs:
+      magnetdb:
+        description: "Relire aussi MagnetDB (sinon seulement le premier lundi du mois)"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/veille-reseaux.yml'
       - '.github/scripts/veille_reseaux.py'
       - '.github/veille/beps-connus.txt'
+      - '.github/veille/magnetdb-connu.txt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/Trackers.kt'
       - 'net-bittorrent/src/main/kotlin/fr/lillite/partage/bittorrent/BtSettings.kt'
       - 'core/src/main/kotlin/fr/lillite/partage/core/net/StunFallback.kt'
@@ -51,6 +58,7 @@ jobs:
       - name: Lire les réseaux
         env:
           GH_TOKEN: ${{ github.token }}
+          VEILLE_MAGNETDB: ${{ inputs.magnetdb && '1' || '' }}
         run: |
           python3 -I .github/scripts/veille_reseaux.py > rapport.md
           cat rapport.md >> "$GITHUB_STEP_SUMMARY"

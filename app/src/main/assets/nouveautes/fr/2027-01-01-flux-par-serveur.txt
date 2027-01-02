@@ -1,0 +1,4 @@
+## 2027-01-01
+# Le Flux eMule serveur par serveur
+- Chaque fichier eMule du Flux en direct dit quel serveur l'a donné, ou quels serveurs, avec la date de chacun, dans « Vu sur ».
+- Le filtre « Flux » propose chaque serveur : cochez-en un, plusieurs, ou aucun pour les voir tous. Le choix s'enregistre dans une vue.

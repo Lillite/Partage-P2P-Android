@@ -3,6 +3,8 @@ package fr.lillite.partage.ed2k
 import fr.lillite.partage.core.SharedIndex
 import fr.lillite.partage.core.chat.Attachment
 import fr.lillite.partage.core.chat.ChatCodec
+import fr.lillite.partage.core.index.Ed2kIndexShare
+import fr.lillite.partage.core.index.Ed2kStoredFile
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.Serializable
 import org.dkf.jed2k.protocol.tag.Tag
@@ -69,6 +71,10 @@ class SpecExamplesTest {
                     SharedIndex.Answer(listOf(entry.copy(seeds = 12, seen = 1_765_000_000_000L)), false), SharedIndex.VERSION_POPULARITY,
                 ))),
                 "index-refus" to hex(index.packet(IndexExchange.KIND_REFUSED, 7, ByteArray(0))),
+                "index-emule-requete" to hex(index.packet(IndexExchange.KIND_ED2K_REQUEST, 7, Ed2kIndexShare.encodeRequest(0))),
+                "index-emule-reponse" to hex(index.packet(IndexExchange.KIND_ED2K_ANSWER, 7, Ed2kIndexShare.serve(Ed2kIndexShare.encodeRequest(0), { _, _ ->
+                    listOf(1L to Ed2kStoredFile("0123456789abcdef0123456789abcdef", "ubuntu-26.04.iso", 5_000_000_000L, 12, 3, 1_765_000_000_000L))
+                }, emptySet())!!)),
                 "natt-punch" to hex(nat.packet(NatTraversal.PUNCH, 0x01020304) { put(user).put(NatTraversal.ROLE_INIT) }),
                 "natt-data" to hex(nat.packet(NatTraversal.DATA, 0x01020304) { putInt(0).put("AB".toByteArray()) }),
                 "natt-ack" to hex(nat.packet(NatTraversal.ACK, 0x01020304) { putInt(1).putShort(64) }),

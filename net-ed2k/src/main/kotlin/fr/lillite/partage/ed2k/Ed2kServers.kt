@@ -945,6 +945,36 @@ internal class Ed2kServers(
         }
     }
 
+    /**
+     * RS-140: one round of the harvest: each server of [requests] (server id to request) gets its own
+     * UDP search, once, [GLOBAL_SEND_GAP_MS] apart; [onResults] gets the answers of those servers only.
+     */
+    fun harvestRound(requests: Map<String, SearchRequest>, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
+        if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
+        val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
+        val listener: (String, List<SearchEntry>) -> Unit = { id, entries -> if (id in requests) onResults(id, entries) }
+        searchListeners += listener
+        val targets = requests.keys.mapNotNull { list.get(it) }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        Thread({
+            for (e in targets) {
+                if (udp == null || !open.get()) break
+                requests[e.id]?.let { u.search(e, it) }
+                Thread.sleep(GLOBAL_SEND_GAP_MS)
+            }
+        }, "ed2k-harvest-round").apply { isDaemon = true; start() }
+        return AutoCloseable {
+            open.set(false)
+            searchListeners -= listener
+        }
+    }
+
+    /** RS-140: a harvest round can go out now (global search allowed, UDP channel up). */
+    val harvestRoundOpen: Boolean get() = policy().globalSearch && udp != null
+
+    /** RS-140: the servers a harvest round may ask, in the list's order (as a global search). */
+    val harvestTargets: List<String> get() = list.candidates().filter { it.fails < BACKOFF_FAILS }.map { it.id }
+
     /** RS-7: when each server last answered a UDP search (any search, harvest included). */
     private val udpSearchAnswerers = ConcurrentHashMap<String, Long>()
 

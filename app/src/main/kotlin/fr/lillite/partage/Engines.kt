@@ -355,6 +355,20 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         return fr.lillite.partage.ed2k.ProxyConfig(host.isNotEmpty(), host, port, e.proxyUser, e.proxyPassword)
     }
 
+    private val ed2kCatalogFile = File(File(context.filesDir, "ed2k"), "catalogue-emule.db")
+    @Volatile private var ed2kCatalogOpen: fr.lillite.partage.core.index.Ed2kCatalog? = null
+
+    /**
+     * RS-105: the eMule catalogue (collections and lists of ed2k links imported), opened at the
+     * first need; null while nothing was ever imported (no file is made by a search), unless [create].
+     */
+    fun ed2kCatalog(create: Boolean = false): fr.lillite.partage.core.index.Ed2kCatalog? = synchronized(ed2kCatalogFile) {
+        ed2kCatalogOpen ?: if (!create && !ed2kCatalogFile.isFile) null else fr.lillite.partage.core.index.Ed2kCatalog.open(ed2kCatalogFile).also { ed2kCatalogOpen = it }
+    }
+
+    /** RS-105: the catalogue searched from the eMule tab, even offline. */
+    val ed2kCatalogSearch = fr.lillite.partage.ed2k.Ed2kCatalogSource { ed2kCatalog() }
+
     private fun markDownloaded(files: List<Pair<String, Long>>) = ed2k.keepAsDownloaded(files)
 
     private fun movedByRule(name: String): Boolean = ed2k.movedByRule(name)
@@ -586,8 +600,39 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             kad = e.kadHarvest && fr.lillite.partage.core.FeedOrigin.KAD.name in live,
             servers = e.serverHarvest && fr.lillite.partage.core.FeedOrigin.ED2K.name in live,
             held = harvestLow(e) != null,
+            variedWords = e.harvestVariedWords,
+            serverRound = e.harvestServerRound,
+            serverMore = e.harvestServerMore,
+            chosenServers = e.harvestServers.toSet(),
         )
     }
+
+    @Volatile private var serverNames: Pair<List<fr.lillite.partage.ed2k.ServerEntry>, Map<String, String>>? = null
+
+    /** RS-147: the name of the eD2k server « host:port » in the server list (made again only when the list changes). */
+    fun ed2kServerName(id: String): String? {
+        val list = ed2kServers.servers.value
+        val names = serverNames?.takeIf { it.first === list } ?: (list to list.associate { it.id to it.name }).also { serverNames = it }
+        return names.second[id]
+    }
+
+    /**
+     * RS-139: the names the harvest takes words from: the newest torrents of the DHT index, the Flux
+     * of the last day and the works searched (titles only, never a file search of the user).
+     */
+    private fun harvestNames(): List<String> {
+        val dht = runCatching { torrent.dhtIndex.newest(HARVEST_NAMES).map { it.name } }.getOrDefault(emptyList())
+        val since = System.currentTimeMillis() - HARVEST_FLUX_MS
+        val flux = runCatching { flux.store.newest(since).take(HARVEST_NAMES).map { it.title }.toList() }.getOrDefault(emptyList())
+        return dht + flux + ed2kHarvestNames()
+    }
+
+    /**
+     * RS-139, RS-143: the names the harvest takes from the user (the works searched; the history kept
+     * off by the user is never read): files named with their words never go out in an export.
+     */
+    fun ed2kHarvestNames(): List<String> =
+        if (!searchHistory.enabled) emptyList() else searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
 
     /** RS-81: why the harvest is held now (null while it may run). */
     fun harvestLow(e: EmuleSettings = prefs.settings.value.emule): fr.lillite.partage.core.feed.FeedBackground.Low? = when {
@@ -641,6 +686,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 showFileCount = e.directoryShowFiles, showCountry = e.directoryShowCountry, openList = e.directoryOpenList,
                 country = java.util.Locale.getDefault().country,
                 sharedIndex = if (e.directoryEnabled && e.directoryShareIndex) roughCount(torrent.dhtIndex.size) else 0,
+                // RS-143: the last count (made every hour off the engine thread); 0 until the first one
+                sharedEd2kIndex = if (e.directoryEnabled && e.directoryShareEd2kIndex && e.localIndex) roughCount(ed2kShared.publicCount) else 0,
                 bio = e.directoryBio, interests = e.directoryInterests, rooms = e.directoryRooms,
                 reports = if (e.sharedSpamList) e.spamReports else emptyList(),
                 // LF-14: the list of torrents is tied to the profile only while the user publishes it
@@ -655,6 +702,38 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         var p = 1
         while (p <= n / 10) p *= 10
         return n / p * p
+    }
+
+    /**
+     * RS-143, part 2: the public part of the eMule index between members of the directory, the same
+     * files as the export (never what the user's searches or works searched name).
+     */
+    val ed2kShared by lazy {
+        fr.lillite.partage.ed2k.Ed2kIndexShared(ed2k.localIndex, ::ed2kPrivateNames, onForget = ed2k.harvest.words::forget, scope = scope)
+    }
+
+    /**
+     * RS-143: the works searched, as long as the history holds them, even turned off (it then records
+     * nothing more, but keeps them): files named with their words never leave the phone.
+     */
+    fun ed2kPrivateNames(): List<String> =
+        searchHistory.items.value.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+
+    /** RS-143: for the export, also the words of works forgotten since the app started (in memory only). */
+    fun ed2kExportPrivate(): Set<String> = (ed2kPrivateNames() + ed2kShared.forgottenWords).toSet()
+
+    /** RS-143, part 2: the pull the user starts from a member's card (one at a time; it goes on when the card closes). */
+    val ed2kPulls by lazy {
+        fr.lillite.partage.ed2k.Ed2kIndexPulls(scope, { m, body ->
+            ed2k.indexExchange.ask(m.host, m.port, body, fr.lillite.partage.ed2k.IndexExchange.KIND_ED2K_REQUEST)
+        }, { ed2kShared.receive(it) }, ready = { prefs.settings.value.emule.localIndex && ed2k.localIndex.onDisk })
+    }
+
+    /** RS-143: answers a member's page of our public eMule index, while the user shares it. */
+    private fun serveEd2kIndex(request: ByteArray): ByteArray? {
+        val e = prefs.settings.value.emule
+        if (!e.directoryEnabled || !e.directoryShareEd2kIndex || !e.localIndex) return null
+        return ed2kShared.serve(request)
     }
 
     /** Answers other users' searches in our DHT index, while the user shares it. */
@@ -2816,10 +2895,32 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             feed.remove(key)
             scope.launch(Dispatchers.IO) { runCatching { flux.store.remove(fr.lillite.partage.core.feed.FeedItem.keyOf("", 0, infoHash = h)) } }
         }
-        ed2k.onKadPublished = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
+        // RS-139: harvest words from what the other networks bring (read once per turn of the word list, off the main thread)
+        ed2k.harvest.words.names = ::harvestNames
+        // RS-138: the same files enter the local eMule index too (only queued here; written every few seconds)
+        ed2k.onKadPublished = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.PUBLISHED)
+        }
         // RS-73, RS-75: what Kad and the servers answer (searches, harvest, names found by notes)
-        ed2k.onKadSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it) }
-        ed2k.onServerSeen = { feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it) }
+        ed2k.onKadSeen = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.KAD, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.KAD)
+        }
+        ed2k.onServerSeen = {
+            feed.offer(fr.lillite.partage.core.FeedOrigin.ED2K, it)
+            ed2k.localIndex.harvested(it, fr.lillite.partage.core.index.Ed2kStore.Origin.SERVER)
+        }
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                kotlinx.coroutines.delay(ED2K_INDEX_FLUSH_MS)
+                runCatching { ed2k.localIndex.flush() }
+                // RS-143: the count the profile shows, while the user shares the index (once an hour at most)
+                if (prefs.settings.value.emule.let { it.directoryEnabled && it.directoryShareEd2kIndex && it.localIndex }) runCatching { ed2kShared.refreshCount() }
+                // RS-143: files come in named with a work forgotten since the app started: marked before it stops
+                runCatching { ed2kShared.markAgain() }
+            }
+        }
     }
 
     /** What the feed asks for its latest files while on screen: the sources enabled for searching. */
@@ -2873,7 +2974,10 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     ): List<SearchSource> {
         val s = prefs.settings.value
         val text = query?.text.orEmpty()
-        if (query != null && Ed2kEngine.hashTarget(text) != null) return if (s.ed2k && s.kad) listOf(ed2k.hashSearch) else emptyList()
+        // RS-105: the catalogue answers a search by hash too, offline
+        if (query != null && Ed2kEngine.hashTarget(text) != null) {
+            return (if (s.ed2k && s.kad) listOf(ed2k.hashSearch) else emptyList()) + listOfNotNull(ed2kCatalogSearch.takeIf { emule })
+        }
         if (query != null && Ed2kEngine.isRelated(text)) {
             return if (!s.ed2k) emptyList() else listOfNotNull(ed2k.serverSearch, ed2k.globalSearch.takeIf { s.emule.globalSearch || mode == "global" })
         }
@@ -2885,6 +2989,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             ed2k.localIndex.enabled = s.emule.localIndex
             if ((mode == "all" || mode == "kad") && s.emule.localIndex) list += ed2k.localIndexSearch
         }
+        // RS-105: the catalogue answers offline too, whatever network is on
+        if (emule) list += ed2kCatalogSearch
         if (bittorrent || i2p) {
             val web = mutableListOf<Pair<SearchSource, Boolean>>()
             searchWebSources(s, bittorrent, web)
@@ -3273,6 +3379,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // Right away (a search at start-up), then at each change.
         searchHistory.enabled = !prefs.settings.value.searchHistoryOff
         scope.launch { prefs.settings.collect { searchHistory.enabled = !it.searchHistoryOff } }
+        // RS-143: works leaving the history: their files in the eMule index are marked never to leave the
+        // phone before the words are gone (none is kept); this runs where the history changes (off the main thread)
+        searchHistory.onForget = { gone ->
+            val works = gone.filter { it.kind == fr.lillite.partage.core.SearchKind.WORKS }.map { it.text }
+            // the history still changes (the user asked for it); the reason alone is written, never a word
+            if (works.isNotEmpty()) {
+                runCatching { ed2kShared.forgetWorks(works) }
+                    .onFailure { Journal.w("Index eMule", "Fichiers d'une œuvre oubliée non marqués : ${it.javaClass.simpleName}") }
+            }
+        }
     }
 
     /** Saved searches (ED-24), checked in the background; an alert lists the new results. */
@@ -3472,7 +3588,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             listOf(
                 fr.lillite.partage.search.RssFeedConnector(rss),
                 // FX-26: the live feed, for the origins the user turned on (none by default)
-                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable),
+                fr.lillite.partage.core.feed.LiveFeedConnector(feed, { flux.book.settings.liveOrigins }, { flux.book.settings.liveSince }, ::fluxNotCountable, ::ed2kServerName, { flux.store.serverCounts() }),
                 // RS-24: the BEP 46 links, followed in BitTorrent or read in the Flux only
                 fr.lillite.partage.bittorrent.mutable.MutableFeedConnector(torrent.mutables, { flux.book.settings.mutableLinks }, { torrent.settings.mutableCheckMinutes }, ::fluxBtOn),
             )
@@ -3719,6 +3835,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.KAD) ||
                 id == fr.lillite.partage.core.feed.LiveFeedConnector.sourceId(fr.lillite.partage.core.FeedOrigin.ED2K) -> false
 
+            // RS-148: a server of the eD2k origin is never a source to download from by itself
+            fr.lillite.partage.core.feed.LiveFeedConnector.parentOf(id) != null -> false
             id.startsWith("direct:") -> true
             // RS-24: a BEP 46 link of the Flux is read only; one followed in BitTorrent downloads there, by its own choice
             fr.lillite.partage.core.feed.FeedMutable.isSource(id) -> false
@@ -4110,6 +4228,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     init {
         ed2k.offReason = { ed2kPauseReason?.removePrefix("En pause : ")?.sentence() }
         ed2k.indexExchange.serve = ::serveIndex
+        ed2k.indexExchange.serveEd2k = ::serveEd2kIndex
     }
 
     /** RS-74, RS-76: false while the engines are being built ([harvestConfig] reads fields declared late). */
@@ -4334,6 +4453,15 @@ private fun String.sentence(): String = if (startsWith("eMule")) this else repla
 
 /** RS-56: search hits passed to the index at once at most. */
 private const val SEEN_BATCH_MAX = 2_000
+
+/** RS-138: how often the files of the eMule harvest queued for the local index are written. */
+private const val ED2K_INDEX_FLUSH_MS = 5_000L
+
+/** RS-139: names read from the DHT index and from the Flux for the harvest words, each. */
+private const val HARVEST_NAMES = 1_000
+
+/** RS-139: the Flux of this last span gives harvest words. */
+private const val HARVEST_FLUX_MS = 24 * 3_600_000L
 
 /**
  * RS-90: the multicast lock BitTorrent's local peer discovery needs on Android: LSD on, on Wi-Fi,

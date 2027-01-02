@@ -233,6 +233,7 @@ object EmuleSettingsCatalog {
         s("randomPort", P, "Port au hasard à chaque démarrage", "Un nouveau port à chaque lancement. Déconseillé si tu as redirigé un port sur ta box ou ton VPN.")
         s("lanCast", P, "LanCast (même Wi-Fi)", "Les autres téléphones avec Partage P2P sur ton Wi-Fi deviennent des sources. Coupé par défaut : cela annonce l'appli sur ton réseau local.")
         s("directoryShareIndex", P, "Partager mon index avec l'annuaire", "Les autres membres de l'annuaire peuvent chercher dans ton index local. Coupé par défaut.")
+        s("directoryShareEd2kIndex", P, "Partager mon index eMule public avec l'annuaire", "Les membres qui le demandent reçoivent les fichiers vus par la moisson, jamais ceux de tes recherches. Coupé par défaut.")
         s("proxy", P, "Proxy SOCKS5", "Les connexions eMule sortantes passent par ce proxy (hôte:port ; vide : aucun).")
         s("proxyUser", P, "Identifiant du proxy", "Si le proxy en demande un.")
         s("proxyPassword", P, "Mot de passe du proxy", "Gardé sur le téléphone seulement.")
@@ -304,8 +305,21 @@ object EmuleSettingsCatalog {
                 "arrêtée jusqu'au prochain lancement au premier refus d'un serveur.",
         )
         s("harvestMobile", P, "Moisson aussi en données mobiles", "Coupé : la moisson Kad et serveurs attend le Wi-Fi.")
+        s(
+            "harvestVariedWords", P, "Mots de moisson variés",
+            "Les mots cherchés viennent aussi de l'index DHT, du Flux et des œuvres cherchées ; ceux qui apportent des fichiers nouveaux reviennent plus tôt.",
+        )
+        s(
+            "harvestServerRound", P, "Un mot par serveur",
+            "La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus.",
+        )
+        s(
+            "harvestServerMore", P, "Pages suivantes du serveur",
+            "La recherche de moisson sur le serveur connecté demande la page suivante de ses réponses, quatre au plus, au lieu d'un nouveau mot. Même rythme : une recherche par minute au plus.",
+        )
+        s("harvestServers", P, "Serveurs moissonnés", "Tous par défaut. Sinon, seuls les serveurs cochés reçoivent les recherches de moisson ; tes recherches ne changent pas.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
-        s("localIndex", T, "Index Kad local", "Garde les réponses des recherches eMule sur le téléphone : une recherche les retrouve ensuite, même hors ligne.")
+        s("localIndex", T, "Index Kad local", "Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre.")
         // ---- Downloads and sources ----
         s("maxActiveDownloads", T, "Téléchargements simultanés", "0 : tous en même temps, comme eMule.", zero = "Tous")
         s("addPaused", P, "Ajouter en pause", "Les nouveaux téléchargements attendent que tu les lances.")

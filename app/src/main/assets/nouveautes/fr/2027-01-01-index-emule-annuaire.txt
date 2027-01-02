@@ -1,0 +1,4 @@
+## 2027-01-01
+# Échanger l'index eMule avec l'annuaire
+- Nouveau choix sur ta fiche d'annuaire : « Partager mon index eMule public ». Coupé par défaut. Les membres qui le demandent reçoivent les fichiers vus par la moisson, jamais ceux de tes recherches ni aucune adresse.
+- Sur la carte d'un membre qui partage le sien : « Recevoir son index eMule ». Ses fichiers entrent dans ton index local, marqués « reçus de membres ». Rien de tes recherches ne lui est envoyé, et tu peux arrêter à tout moment.

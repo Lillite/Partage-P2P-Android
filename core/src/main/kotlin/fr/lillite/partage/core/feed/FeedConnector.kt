@@ -33,6 +33,11 @@ data class FeedSourceInfo(
     val verifyUrl: String? = null,
     /** An anti-overload pause in progress (429/503), until this time. */
     val pausedUntil: Long = 0,
+    /**
+     * RS-148: the source this one is a part of (an eD2k server of the live eD2k origin): offered in
+     * the filters, never in the list of sources to manage; masked with its [parent].
+     */
+    val parent: String? = null,
 )
 
 /**

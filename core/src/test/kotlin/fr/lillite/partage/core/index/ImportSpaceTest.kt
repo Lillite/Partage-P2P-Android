@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.index
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,7 +75,7 @@ class ImportSpaceTest {
             // a file whose size and date are both unknown has no key: it never resumes another
             assertNull(ImportResume.keyOf("liste.csv", -1, 0))
         } finally {
-            dir.deleteRecursively()
+            dir.deleteTree()
         }
     }
 }

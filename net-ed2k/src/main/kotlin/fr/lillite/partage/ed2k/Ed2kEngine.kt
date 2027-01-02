@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -919,6 +920,8 @@ class Ed2kEngine(
             var pages = 0
             var primaryDone = false
             val seen = HashSet<String>()
+            // RS-147: each (link, server) told once
+            val told = HashSet<String>()
             // RS-1: each secondary server's own pages, and those that said they have no more
             val secondaryPages = HashMap<String, Int>()
             val secondaryDone = HashSet<String>()
@@ -939,6 +942,8 @@ class Ed2kEngine(
                         async(Dispatchers.IO) { id to secondaryPageOrNothing(s, id, query, owner, secondaryPages.getOrDefault(id, 0)) }
                     }
                     val (page, more) = if (primaryDone) emptyList<SearchHit>() to false else withContext(Dispatchers.IO) { serverSearchLock.withLock {
+                        // RS-146: the server takes the user's search (a replay too): no next page of the harvest's on it
+                        harvestMoreOn = null
                         // Subscribe before sending, so a fast answer cannot be missed.
                         suspend fun ask(first: Boolean) = withTimeoutOrNull(25_000) {
                             results.onSubscription { if (first) s.search(serverRequest(query)) else s.searchMore() }
@@ -956,13 +961,17 @@ class Ed2kEngine(
                         serverSearchAt = System.currentTimeMillis()
                         val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
                         pages++
-                        alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name) } to alert.isHasMoreResults
+                        alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name).copy(via = listOfNotNull(primaryId)) } to alert.isHasMoreResults
                     } }
                     if (!more) primaryDone = true
                     localIndex.add(page)
                     harvest.userServerAnswers(page)
                     var fresh = 0
-                    for (h in page) if (seen.add(h.link)) { fresh++; emit(h) }
+                    // RS-147: the same file from a second server is told again with that server (the results merge it)
+                    for (h in page) {
+                        val pair = told.add(h.link + "|" + primaryId)
+                        if (seen.add(h.link)) { fresh++; emit(h) } else if (pair) emit(h)
+                    }
                     var othersMore = false
                     for ((id, answer) in secondary.awaitAll()) {
                         val (hits, hasMore) = answer
@@ -970,7 +979,9 @@ class Ed2kEngine(
                         if (hasMore) othersMore = true else secondaryDone += id
                         localIndex.add(hits)
                         harvest.userServerAnswers(hits)
-                        for (h in hits) if (seen.add(h.link)) { fresh++; searchGains.secondaryServers.incrementAndGet(); emit(h) }
+                        for (h in hits) {
+                            if (seen.add(h.link)) { fresh++; searchGains.secondaryServers.incrementAndGet(); emit(h) } else if (told.add(h.link + "|" + id)) emit(h)
+                        }
                     }
                     (more || othersMore) && fresh > 0
                 }
@@ -995,13 +1006,15 @@ class Ed2kEngine(
             harvest.pace.userSearched()
             // RS-7: the servers that did not answer get the request once more
             val resend = kadConfig().search.udpResend
-            val handle = srv.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { _, entries ->
+            val handle = srv.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { id, entries ->
                 // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
                 val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
-                val fresh = mine.filter { e -> seen.add(e.hash.toString()) }.map { e -> hit(e, NetworkId.ED2K, name) }
+                // RS-147: each (file, server) once; a file already shown, given by one more server, names it too
+                val told = mine.filter { e -> seen.add(e.hash.toString() + "|" + id) }
+                val fresh = told.filter { e -> seen.add(e.hash.toString()) }.map { e -> hit(e, NetworkId.ED2K, name).copy(via = listOf(id)) }
                 localIndex.add(fresh)
                 harvest.userServerAnswers(fresh)
-                fresh.forEach { trySend(it) }
+                told.forEach { e -> trySend(hit(e, NetworkId.ED2K, name).copy(via = listOf(id))) }
             }
             // Answers come within seconds; 20 s covers slow servers far away.
             // counted once the search is really open (globalSearch throws when it is off or without UDP)
@@ -1013,7 +1026,8 @@ class Ed2kEngine(
                 handle.close()
                 userGlobalOpen.decrementAndGet()
             }
-        }.flowOn(Dispatchers.IO)
+            // RS-147: one send for each (file, server): never dropped when a burst of servers answers
+        }.buffer(kotlinx.coroutines.channels.Channel.UNLIMITED).flowOn(Dispatchers.IO)
     }
 
     /**
@@ -3604,7 +3618,7 @@ class Ed2kEngine(
         words = HarvestWords({ localIndex.frequentWords() }),
         kadSearch = ::harvestKad,
         notesName = ::harvestNotesName,
-        serverSearch = ::harvestServer,
+        serverSearch = { harvestServer(it) },
         globalSearch = ::harvestGlobal,
         serverMessages = { srv.serverMessages },
         connectedServer = { srv.primary?.takeIf { it.loggedIn }?.entry?.id },
@@ -3612,8 +3626,23 @@ class Ed2kEngine(
         onServer = { h -> onServerSeen?.let { f -> runCatching { f(h) } } },
         // RS-74: the semaphore keeps the slot count it was made with; the user keeps 3 of them
         kadInFlightMax = { kadSlotCount - Ed2kHarvest.USER_KAD_SLOTS },
+        roundTargets = { srv.harvestTargets },
+        round = ::harvestRound,
+        roundOpen = { session != null && userGlobalOpen.get() == 0 && srv.harvestRoundOpen },
+        knownServers = { srv.list.servers.value.map { it.id } },
+        serverMore = { harvestServer("", more = true) },
+        // RS-146: the connected server still holds the harvest's search (no search of the user since)
+        serverHasMore = { harvestMoreHeld },
     )
     private var harvestJob: Job? = null
+
+    /**
+     * RS-146: the login (server id and its start) whose last answer to a harvest search said it has
+     * more (null: none); a new login to the same server holds no search.
+     */
+    @Volatile private var harvestMoreOn: String? = null
+
+    private fun primaryLogin(): String? = srv.primary?.let { "${it.entry.id}@${it.since}" }
 
     /** RS-76: global searches of the user now open, and the word of the harvest's own while it runs. */
     private val userGlobalOpen = java.util.concurrent.atomic.AtomicInteger()
@@ -3667,7 +3696,7 @@ class Ed2kEngine(
             }
             secondaryOwners[id] = owner
             val alert = ask(pages == 0) ?: return@withLock emptyList<SearchHit>() to false
-            alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name) } to alert.isHasMoreResults
+            alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name).copy(via = listOf(id)) } to alert.isHasMoreResults
         }
 
     /** RS-1 to RS-7: what each addition of the searches brought (bench and diagnostic). */
@@ -3718,25 +3747,41 @@ class Ed2kEngine(
      * RS-76: one search on the connected server, when the user's server search is idle and has not
      * paged for [HARVEST_AFTER_USER_MS] (taking the server back makes their next « more » start again).
      */
-    private suspend fun harvestServer(word: String): List<SearchHit>? {
+    private suspend fun harvestServer(word: String, more: Boolean = false): List<SearchHit>? {
         val s = session
         val userPaging = serverSearchOwner != null && System.currentTimeMillis() - serverSearchAt < HARVEST_AFTER_USER_MS
-        if (s == null || userPaging) return null
+        // RS-146: the next page of the harvest's own search, only while the same server still holds it
+        val barred = userPaging || (more && !harvestMoreHeld)
+        if (s == null || barred) return null
         if (srv.primary?.loggedIn != true || !serverSearchLock.tryLock()) return null
-        try {
-            val alert = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(HARVEST_SERVER_WAIT) {
-                    val primaryId = srv.primary?.entry?.id
-                    results.onSubscription { s.search(serverRequest(SearchQuery(word))) }
-                        .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
-                }
-            }
-            // the server now holds our harvest search: a « more » of the user starts again
-            serverSearchOwner = null
-            alert ?: return Ed2kHarvest.NO_ANSWER
-            return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name) }
+        return try {
+            // read again under the lock: a search of the user may have taken the server meanwhile
+            if (more && !harvestMoreHeld) null else harvestAnswer(harvestAsk(s, word, more))
         } finally {
             serverSearchLock.unlock()
+        }
+    }
+
+    /** RS-76: what the harvest keeps of the connected server's [alert] ([Ed2kHarvest.NO_ANSWER] when none came). */
+    private fun harvestAnswer(alert: SearchResultAlert?): List<SearchHit> {
+        // the server now holds our harvest search: a « more » of the user starts again
+        serverSearchOwner = null
+        val server = srv.primary?.entry?.id
+        harvestMoreOn = primaryLogin()?.takeIf { alert?.isHasMoreResults == true }
+        alert ?: return Ed2kHarvest.NO_ANSWER
+        // RS-147: each file says which server gave it
+        return alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, serverSearch.name).copy(via = listOfNotNull(server)) }
+    }
+
+    /** RS-146: the connected server still holds the harvest's search (no search of the user since) and has more of it. */
+    private val harvestMoreHeld: Boolean get() = harvestMoreOn != null && harvestMoreOn == primaryLogin() && serverSearchOwner == null
+
+    /** RS-76, RS-146: the connected server's answer to [word], or to the next page of the harvest's search when [more]. */
+    private suspend fun harvestAsk(s: org.dkf.jed2k.Session, word: String, more: Boolean): SearchResultAlert? = withContext(Dispatchers.IO) {
+        withTimeoutOrNull(HARVEST_SERVER_WAIT) {
+            val primaryId = srv.primary?.entry?.id
+            results.onSubscription { if (more) s.searchMore() else s.search(serverRequest(SearchQuery(word))) }
+                .first { r -> (primaryId == null || r.server == primaryId) && (r.results.isEmpty() || r.results.any { it.source == SearchEntry.SOURCE_SERVER }) }
         }
     }
 
@@ -3746,10 +3791,11 @@ class Ed2kEngine(
         val found = ConcurrentHashMap<String, SearchHit>()
         harvestGlobalWord = word
         val handle = runCatching {
-            srv.globalSearch(serverRequest(SearchQuery(word))) { _, entries ->
+            srv.globalSearch(serverRequest(SearchQuery(word))) { id, entries ->
                 // answers of a search of the user that starts meanwhile are theirs, not the harvest's
+                // RS-147: a file given by several servers names them all
                 entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }
-                    .forEach { e -> found.putIfAbsent(e.hash.toString(), hit(e, NetworkId.ED2K, globalSearch.name)) }
+                    .forEach { e -> found.compute(e.hash.toString()) { _, had -> viaAdded(had ?: hit(e, NetworkId.ED2K, globalSearch.name), id) } }
             }
         }.getOrNull()
         if (handle == null) {
@@ -3763,6 +3809,35 @@ class Ed2kEngine(
             harvestGlobalWord = null
         }
         return found.values.toList()
+    }
+
+    /**
+     * RS-140: one UDP round of the harvest, a word for each server; the answers by server, each kept
+     * only when it holds its word (a server that answered appears, even with nothing kept: not silent).
+     */
+    private suspend fun harvestRound(words: Map<String, String>): Map<String, List<SearchHit>>? {
+        if (session == null || userGlobalOpen.get() > 0) return null
+        val found = ConcurrentHashMap<String, ConcurrentHashMap<String, SearchHit>>()
+        harvestGlobalWord = words.values.firstOrNull()
+        val handle = runCatching {
+            srv.harvestRound(words.mapValues { serverRequest(SearchQuery(it.value)) }) { id, entries ->
+                val word = words[id] ?: return@harvestRound
+                val mine = found.getOrPut(id) { ConcurrentHashMap() }
+                entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }
+                    .forEach { e -> mine.putIfAbsent(e.hash.toString(), hit(e, NetworkId.ED2K, globalSearch.name)) }
+            }
+        }.getOrNull()
+        if (handle == null) {
+            harvestGlobalWord = null
+            return null
+        }
+        try {
+            delay(GLOBAL_SEARCH_WAIT + words.size * Ed2kServers.GLOBAL_SEND_GAP_MS)
+        } finally {
+            handle.close()
+            harvestGlobalWord = null
+        }
+        return found.mapValues { it.value.values.toList() }
     }
 
     private fun startKad(s: Session) {

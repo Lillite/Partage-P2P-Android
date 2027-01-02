@@ -193,6 +193,16 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
     }
 
     /** Unread items per source (FX-6, FX-12 counters). */
+    @Synchronized override fun countUnder(prefix: String): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        for (i in items.values) {
+            i.seen.forEachIndexed { n, s ->
+                if (s.sourceId.startsWith(prefix) && (0 until n).none { i.seen[it].sourceId == s.sourceId }) out.merge(s.sourceId, 1, Int::plus)
+            }
+        }
+        return out
+    }
+
     @Synchronized override fun unreadBySource(): Map<String, Int> {
         val out = HashMap<String, Int>()
         // PF-E6: counted in place; a source named twice in one item counts it once, as the set did

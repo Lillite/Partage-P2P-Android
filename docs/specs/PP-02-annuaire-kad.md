@@ -47,6 +47,7 @@ Tags d'entrée Kad (forme Kad : type, longueur du nom `u16` LE, nom, valeur ; ch
 | `PPdr` | chaîne | salons rejoints, mots séparés par des virgules (10 au plus) | si le membre en a rejoint |
 | `PPds` | chaîne | empreintes d'utilisateur (32 caractères hexadécimaux minuscules) signalées comme spammeurs, séparées par des virgules (16 au plus) | si le membre partage ses signalements (non par défaut) |
 | `PPdk` | chaîne | clé publique ed25519 de la liste de torrents publics du membre, exactement 64 caractères hexadécimaux minuscules ([PP-09](PP-09-avis-et-listes.md)) | si le membre publie sa liste de torrents (non par défaut) ; retirée de la fiche à la publication suivante dès qu'il coupe ce réglage |
+| `PPde` | entier | nombre de fichiers de la partie publique de l'index eMule que le membre donne, arrondi à l'ordre de grandeur ([PP-04](PP-04-echange-index.md), RS-143) | si le membre partage son index eMule (non par défaut) |
 
 Un « mot » (intérêt, salon) est en minuscules, sans accent, fait de lettres, chiffres et tirets,
 de 2 à 24 caractères.
