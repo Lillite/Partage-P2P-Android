@@ -58,7 +58,9 @@ class FallbackDns(
 
     /** An address, a name of the local network or one no DNS server may hear of: encrypted DNS has nothing to say. */
     private fun noOtherWay(hostname: String) =
-        neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)
+        neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname) ||
+            // DG-80: no DNS name holds « : » or « % » (an IPv6 address, with its interface: « fe80::1%wlan0 »)
+            ':' in hostname || '%' in hostname
 
     /** DG-80: until when the network's DNS is known to be silent (0: not known to be). */
     @Volatile private var silentUntil = 0L
@@ -82,7 +84,8 @@ class FallbackDns(
     private fun race(hostname: String): Raced {
         val mine = CompletableFuture.supplyAsync({ phone(hostname) }, WAITERS)
         val wait = if (silentUntil > clock()) 0L else grace
-        val quick = try { mine.get(wait, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) { TIMED_OUT } catch (e: ExecutionException) { throw e.cause ?: e }
+        val quick = try { mine.get(wait, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) { TIMED_OUT }
+            catch (e: ExecutionException) { throw e.cause ?: e } catch (e: InterruptedException) { interrupted(hostname) }
         if (quick !== TIMED_OUT) {
             if (wait > 0 || usable(quick)) silentUntil = 0L
             return Raced(quick, null, false)
@@ -91,7 +94,7 @@ class FallbackDns(
             silentUntil = clock() + SILENT_MS
             Journal.i("DNS", "$hostname : le DNS du réseau ne répond pas après $grace ms, DNS chiffré demandé en même temps")
         }
-        cache[hostname]?.let { (a, until) -> if (clock() < until) return Raced(null, Found(a, until - clock(), "mémoire"), true) }
+        cache[hostname]?.let { (a, until) -> if (clock() < until) return Raced(null, Found(a, until - clock(), "mémoire", kept = true), true) }
         val theirs = CompletableFuture.supplyAsync({ ask(hostname) }, WAITERS)
         // The first usable answer; when one side has nothing, the other is waited for to its own end.
         val done = CompletableFuture<Raced>()
@@ -100,7 +103,13 @@ class FallbackDns(
             else theirs.whenComplete { f, _ -> done.complete(Raced(if (e == null) a else null, f, true)) }
         }
         theirs.whenComplete { f, _ -> if (f != null) done.complete(Raced(null, f, true)) }
-        return try { done.get() } catch (e: ExecutionException) { throw e.cause ?: e }
+        return try { done.get() } catch (e: ExecutionException) { throw e.cause ?: e } catch (e: InterruptedException) { interrupted(hostname) }
+    }
+
+    /** A lookup interrupted while it waited: an I/O error for OkHttp, the interruption kept. */
+    private fun interrupted(hostname: String): Nothing {
+        Thread.currentThread().interrupt()
+        throw java.io.InterruptedIOException(hostname)
     }
 
     override fun lookup(hostname: String): List<InetAddress> {
@@ -108,12 +117,15 @@ class FallbackDns(
         if (neverAsked(hostname)) return refused(hostname)
         if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         // a name of the local network (this phone included) is at home there: no DNS server on the Internet is asked
-        if (noOtherWay(hostname)) return phone(hostname)?.takeIf { it.isNotEmpty() } ?: throw UnknownHostException(hostname)
+        if (noOtherWay(hostname)) return phone(hostname)?.takeIf { it.isNotEmpty() } ?: throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
         val raced = race(hostname)
         val first = raced.first
         if (usable(first)) return first!!
         raced.found?.let { found ->
-            if (found.by != "mémoire") cache[hostname] = found.addresses to clock() + found.ttl
+            if (!found.kept) {
+                Journal.i("DNS", "$hostname : adresse obtenue en DNS chiffré pendant le silence du réseau (${found.by})")
+                cache[hostname] = found.addresses to clock() + found.ttl
+            }
             return found.addresses
         }
         if (!raced.asked) {
@@ -139,7 +151,8 @@ class FallbackDns(
      * address changes, and only a server that proves it is the site is accepted.
      */
     fun distrust(hostname: String): Boolean {
-        if (neverAsked(hostname) || isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
+        // DG-80: a name of the local network (a box, a NAS with its own certificate) never goes to encrypted DNS either
+        if (noOtherWay(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
         val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty().map { it.hostAddress }.toSet()
         for (ep in endpoints) {
             val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
@@ -154,7 +167,8 @@ class FallbackDns(
         return false
     }
 
-    private class Found(val addresses: List<InetAddress>, val ttl: Long, val by: String)
+    /** [kept]: read from the memory of encrypted DNS answers, not asked now. */
+    private class Found(val addresses: List<InetAddress>, val ttl: Long, val by: String, val kept: Boolean = false)
 
     /** The first encrypted DNS server that knows [hostname], and for how long its answer is kept (ms). */
     private fun ask(hostname: String): Found? = endpoints.firstNotNullOfOrNull { ep ->
