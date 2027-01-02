@@ -45,6 +45,7 @@ class FeedChecks(private val app: PartageApp, private val say: (String) -> Unit)
     val step: StateFlow<Step?> = _step.asStateFlow()
 
     private val _reading = MutableStateFlow<Set<String>>(emptySet())
+
     /** The feeds being read again. */
     val reading: StateFlow<Set<String>> = _reading.asStateFlow()
 
@@ -65,7 +66,10 @@ class FeedChecks(private val app: PartageApp, private val say: (String) -> Unit)
     /** The next page to open; null, and the outcome said, when it was the last. */
     fun next(): String? {
         val now = _step.value ?: return null
-        val following = left.firstOrNull() ?: run { stop(); return null }
+        val following = left.firstOrNull() ?: run {
+            stop()
+            return null
+        }
         left = left.drop(1)
         _step.value = Step(following, now.number + 1, now.total)
         return following.url

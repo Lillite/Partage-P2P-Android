@@ -28,7 +28,15 @@ import java.util.concurrent.ConcurrentHashMap
 object SiteAccess {
     /** What the in-app page left for one site: its cookies (name=value) and the browser identity they are bound to. */
     @Serializable
-    data class Pass(val host: String, val cookies: Map<String, String>, val userAgent: String, val savedAt: Long)
+    data class Pass(val host: String, val cookies: Map<String, String>, val userAgent: String, val savedAt: Long) {
+        /**
+         * FX-31: why this access may be refused, for the log: its age (Cloudflare's own lasts 30 minutes
+         * unless the site chose otherwise) and whether it holds Cloudflare's cookie. Never a cookie's value.
+         */
+        internal fun refused(check: String, now: Long = System.currentTimeMillis()): String =
+            "$host : $check redemandée, accès enregistré il y a ${((now - savedAt) / 60_000).coerceAtLeast(0)} min, " +
+                (if (CLEARANCE in cookies) "avec" else "sans") + " le cookie de Cloudflare"
+    }
 
     private val passes = ConcurrentHashMap<String, Pass>()
     private val _sites = MutableStateFlow<List<Pass>>(emptyList())
@@ -146,7 +154,7 @@ object SiteAccess {
         val check = challenge(res)
         if (check != null) {
             res.close()
-            if (p != null) Journal.i(TAG, refused(p, check))
+            if (p != null) Journal.i(TAG, p.refused(check))
             val site = req.url.newBuilder().encodedPath("/").query(null).build().toString()
             throw NeedsVerification(
                 req.url.toString().takeIf { req.method == "GET" } ?: site,
@@ -155,14 +163,6 @@ object SiteAccess {
         }
         res
     }
-
-    /**
-     * FX-31: why a kept access may be refused, for the log: its age (Cloudflare's own lasts 30 minutes
-     * unless the site chose otherwise) and whether it holds Cloudflare's cookie. Never a cookie's value.
-     */
-    internal fun refused(p: Pass, check: String, now: Long = System.currentTimeMillis()): String =
-        "${p.host} : $check redemandée, accès enregistré il y a ${((now - p.savedAt) / 60_000).coerceAtLeast(0)} min, " +
-            (if (CLEARANCE in p.cookies) "avec" else "sans") + " le cookie de Cloudflare"
 
     /** What kind of check [res] is, or null for a normal answer. */
     fun challenge(res: Response): String? {
