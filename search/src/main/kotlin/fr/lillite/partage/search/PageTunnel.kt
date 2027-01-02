@@ -3,6 +3,7 @@ package fr.lillite.partage.search
 import fr.lillite.partage.core.LocalHosts
 import fr.lillite.partage.core.net.Loopback
 import fr.lillite.partage.core.net.NetGuard
+import fr.lillite.partage.core.net.WhileOpen
 import okhttp3.Dns
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -43,10 +44,7 @@ class PageTunnel(
 
     init {
         thread(isDaemon = true, name = "page-relais") {
-            while (!server.isClosed) {
-                // (too many files open, for instance: a short rest instead of a busy loop)
-                runCatching { server.accept() }.getOrNull()?.let(::welcome) ?: if (!server.isClosed) Thread.sleep(REST_MS) else Unit
-            }
+            while (!server.isClosed) welcome(WhileOpen.next("Page d'un site", server::isClosed) { server.accept() } ?: break)
         }
     }
 
@@ -144,7 +142,6 @@ class PageTunnel(
         const val MAX_HEAD = 8 * 1024
         const val HEADER_MS = 15_000
         const val CONNECT_MS = 8_000
-        const val REST_MS = 100L
         private val CONNECT = Regex("""^CONNECT (\[[0-9A-Fa-f:.]+]|[^\s:/]+):(\d{1,5}) HTTP/1\.[01]\r\n""")
 
         /** A public address: not this phone, a private network, an operator's inner network (CGNAT) nor a group of machines. */

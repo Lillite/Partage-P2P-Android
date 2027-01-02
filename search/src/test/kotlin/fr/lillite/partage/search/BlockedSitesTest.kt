@@ -162,7 +162,9 @@ class BlockedSitesTest {
             doh.start()
             val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), sinkhole)
             org.junit.Assert.assertThrows(UnknownHostException::class.java) { dns.lookup("site-bloque.example") }
+            val asked = doh.requestCount
             assertTrue(dns.lookup("localhost").single().isLoopbackAddress)
+            assertEquals("a local name is not asked of the Internet", asked, doh.requestCount)
         }
     }
 }

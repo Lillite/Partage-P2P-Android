@@ -51,7 +51,8 @@ class FallbackDns(
         if (neverAsked(hostname)) return refused(hostname)
         if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
-        if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
+        // a name of the local network (this phone included) is at home there: no DNS server on the Internet is asked
+        if (!first.isNullOrEmpty() && (first.none(::sinkhole) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname))) return first
         if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
         cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         ask(hostname)?.let { found ->
@@ -61,7 +62,7 @@ class FallbackDns(
         }
         // DG-61: a blocked site's answer is this phone itself (::1, 0.0.0.0): going there would only talk
         // to the app's own ports. Only a name of the local network may lead here.
-        val here = first.orEmpty().filter { !sinkhole(it) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname) }
+        val here = first.orEmpty().filterNot(::sinkhole)
         if (here.isNotEmpty()) return here
         throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
     }
