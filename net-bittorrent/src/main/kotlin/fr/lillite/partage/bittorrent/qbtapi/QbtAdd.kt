@@ -87,7 +87,7 @@ object QbtAdd {
         r.param("filePriorities")?.takeIf { it.isNotBlank() }?.let { raw ->
             val wanted = raw.split(',').map { it.trim().toIntOrNull()?.let(QbtJson::priorityOf) }
             ctx.engine.detail(id)?.files?.sortedBy { it.index }?.let { files ->
-                ctx.setFilePriorities(id, files.mapIndexedNotNull { i, f -> wanted.getOrNull(i)?.let { f.index to it } }.toMap())
+                ctx.engine.setFilePriorities(id, files.mapIndexedNotNull { i, f -> wanted.getOrNull(i)?.let { f.index to it } }.toMap())
             }
         }
         return ctx.torrents().firstOrNull { it.id == id }?.qbtHash ?: id.take(40)

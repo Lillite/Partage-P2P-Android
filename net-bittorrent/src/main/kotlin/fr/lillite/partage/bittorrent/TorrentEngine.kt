@@ -4539,6 +4539,17 @@ class TorrentEngine(
         }
     }
 
+    /**
+     * New priorities by file index, the others untouched: libtorrent answers the old ones for a moment
+     * after a change, so a whole list read then written back would undo the change just before it.
+     */
+    fun setFilePriorities(id: String, wanted: Map<Int, FilePriority>) {
+        withHandle(id) { h ->
+            wanted.forEach { (i, p) -> h.filePriority(i, org.libtorrent4j.Priority.fromSwig(p.value)) }
+            applyFirstLast(h)
+        }
+    }
+
     fun filePriorities(id: String): List<FilePriority> =
         withHandle(id) { h -> h.filePriorities().map { FilePriority.of(it.swig().toInt()) } } ?: emptyList()
 

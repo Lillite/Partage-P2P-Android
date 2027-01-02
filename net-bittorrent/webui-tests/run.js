@@ -74,6 +74,18 @@ async function signIn(page) {
         await page.locator('#new-trackers').blur();
         await page.waitForTimeout(3000);
         if (await page.inputValue('#new-trackers') !== 'udp://tracker.example.org:1337/announce') fault('détail', 'tracker saisi effacé');
+        // the same with a slow phone: typed while the answer is on its way
+        await page.fill('#new-trackers', '');
+        await page.locator('#new-trackers').blur();
+        let asked;
+        const waiting = new Promise(ok => { asked = ok; });
+        await page.route('**/api/v2/torrents/trackers*', async r => { asked(); await new Promise(ok => setTimeout(ok, 1000)); await r.continue(); });
+        await waiting;
+        await page.fill('#new-trackers', 'udp://tracker.example.org:1337/announce');
+        await page.locator('#new-trackers').blur();
+        await page.waitForTimeout(3000);
+        if (await page.inputValue('#new-trackers') !== 'udp://tracker.example.org:1337/announce') fault('détail', 'tracker saisi effacé');
+        await page.unroute('**/api/v2/torrents/trackers*');
         await page.click('#dt-general');
         await page.waitForTimeout(300);
         await axe(page, 'détail');

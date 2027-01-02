@@ -164,6 +164,10 @@ class QbtApiEngineTest {
         user = mine
         engine.apply(mine.copy(altSpeed = true, connectionsLimit = 60, downloadLimit = 1_000))
         assertEquals(7_000, json("/api/v2/app/preferences").jsonObject["dl_limit"]!!.jsonPrimitive.int)
+        // what a client reads, and may send back unchanged, is the saved limit
+        engine.apply(engine.settings.copy(altSpeed = false))
+        assertEquals("7000", get("/api/v2/transfer/downloadLimit").body)
+        engine.apply(engine.settings.copy(altSpeed = true))
         // the turtle that the client sees turned on is turned off
         assertEquals(200, post("/api/v2/transfer/toggleSpeedLimitsMode").code)
         assertEquals(mine, user)
@@ -184,7 +188,9 @@ class QbtApiEngineTest {
         }
         assertTrue("$files : pas de fichier de remplissage, l'essai ne prouve rien", files.getValue("b.bin") > 1)
         assertEquals(200, post("/api/v2/torrents/filePrio", "hash=$hash&id=${files["b.bin"]}&priority=6").code)
-        waitFor(30, "priorité changée") { priorities() == mapOf("a.bin" to 1, "b.bin" to 6) }
+        // at once after: the first change is not undone by the second
+        assertEquals(200, post("/api/v2/torrents/filePrio", "hash=$hash&id=${files["a.bin"]}&priority=0").code)
+        waitFor(30, "priorités changées") { priorities() == mapOf("a.bin" to 0, "b.bin" to 6) }
     }
 
     /** LE-18..LE-21: add a .torrent with options, read it back in every form, act on it, categories and tags. */
