@@ -59,6 +59,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     companion object {
         /** Set by the « Ajouter le lien copié » tile (CF-73). */
         const val EXTRA_CLIPBOARD = "presse-papiers"
+
+        /** OA-93: the place shown and the history, kept while Android closes the app. */
+        private const val HISTORY = "historique-pages"
     }
 
     /**
@@ -103,6 +106,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** The screen itself, measured as one step of the start (cahier PF-H4). */
     private fun create(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
+        // OA-93: the history first, so that a notification that reopens the app leaves the page shown before
+        savedStateRegistry.consumeRestoredStateForKey(HISTORY)?.getStringArrayList(HISTORY)?.let(vm.nav::restore)
+        savedStateRegistry.registerSavedStateProvider(HISTORY) { Bundle().apply { putStringArrayList(HISTORY, ArrayList(vm.nav.save())) } }
         // After a rotation or a theme change: no second permission prompt, and the same link is not handled twice.
         if (savedInstanceState == null) {
             // AL-2: at first launch, the assistant explains them first; they are asked when it closes
@@ -270,9 +276,6 @@ internal fun Root(vm: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(prefs.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME) }
     // OA-13, OA-93: the places left by links, the last one first to go back to
     val trail by vm.nav.trail.collectAsState()
-    var trailKept by rememberSaveable { mutableStateOf("") }
-    remember { vm.nav.restore(trailKept.split('\n').filter { it.isNotEmpty() }) }
-    LaunchedEffect(trail) { trailKept = trail.joinToString("\n") }
     val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     val widthDp = with(androidx.compose.ui.platform.LocalDensity.current) { windowWidth.toDp().value.toInt() }
     val wide = Tabs.useRail(widthDp)
@@ -292,6 +295,7 @@ internal fun Root(vm: MainViewModel) {
         if (place != null) vm.goBackTo(place) else tab = back ?: Tabs.HOME
     }
     BackHandler(enabled = back != null) { goBack() }
+    val arrow = fr.lillite.partage.ui.rememberBackPress()
     val goTab by vm.goTab.collectAsState()
 
     // a page chosen in the bar or the rail: the way back to « Rechercher partout » is forgotten (OA-31)
@@ -357,7 +361,12 @@ internal fun Root(vm: MainViewModel) {
     }
     val pending by vm.pending.collectAsState()
     val goSearch by vm.goSearch.collectAsState()
-    LaunchedEffect(goSearch) { if (goSearch > 0) show(Tabs.SEARCH) }
+    LaunchedEffect(goSearch) {
+        if (goSearch > 0) {
+            show(Tabs.SEARCH)
+            vm.goSearchShown()
+        }
+    }
     // The windows below (dialogs) wait until the app has started: see startupDone().
     val started = startupDone()
     // OA-31, OA-36: « Rechercher partout », from anywhere; « Retour » on a result's page comes back to it
@@ -478,7 +487,7 @@ internal fun Root(vm: MainViewModel) {
                     Modifier.padding(padding).fillMaxWidth().height(asideHeader).testTag("page-a-part"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    androidx.compose.material3.IconButton({ goBack() }, Modifier.testTag("retour-a-part")) {
+                    androidx.compose.material3.IconButton(arrow, Modifier.testTag("retour-a-part")) {
                         androidx.compose.material3.Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             androidx.compose.ui.res.stringResource(R.string.oa_retour),

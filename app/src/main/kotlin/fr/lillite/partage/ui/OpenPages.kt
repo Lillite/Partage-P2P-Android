@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.nav.Navigator
+import fr.lillite.partage.nav.PageRegistry
 import fr.lillite.partage.nav.PageStack
 
 /** OA-93: the pages open in one place, and what opens and closes them. */
@@ -46,6 +47,37 @@ internal fun rememberOpenPages(vm: MainViewModel, tab: String): OpenPages {
     val arrival by vm.arrival.collectAsState()
     LaunchedEffect(arrival) { arrival?.takeIf { it.tab == tab }?.let { pages.arrived(it.from, it.keep) } }
     return pages
+}
+
+/**
+ * OA-93: the pages of Recherche and Flux shown as a window over them. [shown] is the one on screen
+ * (null: none), also when a button of the tab opened it; [show] puts one there, or none. Returns what
+ * to call when a window closes: back to the place that asked for it, the window under it kept for later.
+ */
+@Composable
+internal fun rememberAskedWindows(vm: MainViewModel, tab: String, shown: String?, show: (String?) -> Unit): () -> Unit {
+    val pages = rememberOpenPages(vm, tab)
+    val asked by vm.networkPage.collectAsState()
+    LaunchedEffect(asked) {
+        val r = asked?.takeIf { it.tab == tab } ?: return@LaunchedEffect
+        val page = r.route?.let { PageRegistry.resolve(it)?.id }.orEmpty()
+        if (shown != null) pages.open(shown)
+        pages.asked(page, r.from, r.keep)
+        show(page)
+        vm.networkPageShown(r.serial)
+    }
+    val arrival by vm.arrival.collectAsState()
+    LaunchedEffect(arrival) {
+        val a = arrival?.takeIf { it.tab == tab } ?: return@LaunchedEffect
+        if (shown != null && pages.stack.shown.isEmpty()) {
+            pages.open(shown)
+            pages.arrived(a.from, a.keep)
+        }
+    }
+    return {
+        pages.back()
+        show(pages.stack.shown.ifEmpty { null })
+    }
 }
 
 /** Shows the last page of [stack]; those under it, and the first page, come back where they were left. A closed page is forgotten. */

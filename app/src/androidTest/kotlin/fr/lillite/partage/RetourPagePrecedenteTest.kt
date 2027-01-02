@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fr.lillite.partage.nav.PageRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -55,6 +56,9 @@ class RetourPagePrecedenteTest {
     fun santeJournauxRetourParLeGesteEtParLaFleche() {
         compose.runOnUiThread { vm.openSettings("sante") }
         attendre("Centre de santé", hasTestTag("centre-sante"))
+        // en haut de la page, la ligne n'est pas à l'écran : sinon le test ne prouverait pas que la position est gardée
+        val horsEcran = compose.onAllNodes(hasText(JOURNAL)).fetchSemanticsNodes().isEmpty()
+        assertTrue("écran trop grand pour ce test", horsEcran)
         compose.onNodeWithTag("centre-sante").performScrollToNode(hasText(JOURNAL))
         compose.onNode(hasText(JOURNAL)).performClick()
         attendre("page des journaux", hasTestTag("diagnostic"))
@@ -68,7 +72,8 @@ class RetourPagePrecedenteTest {
 
         // puis l'onglet d'où le Centre de santé a été ouvert
         retour()
-        compose.waitUntil(5_000) { vm.tabNow == Tabs.HOME }
+        attendre("Accueil", hasTestTag("accueil-partout"))
+        assertEquals(Tabs.HOME, vm.tabNow)
     }
 
     @Test
@@ -82,6 +87,7 @@ class RetourPagePrecedenteTest {
             compose.waitUntil(15_000) { vm.nav.steps != pas && vm.settingsPage.value == null && vm.networkPage.value == null && vm.goTab.value == null }
             compose.waitForIdle()
             // une fenêtre se ferme par son propre retour : la touche va à la fenêtre qui a le focus
+            if (p.id in FENETRES) compose.waitUntil(15_000) { !compose.activity.hasWindowFocus() }
             if (p.id in FENETRES) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK) else retour()
             attendre("retour depuis « ${p.title} »", hasTestTag("centre-sante"))
             compose.waitUntil(5_000) { vm.tabNow == Tabs.SETTINGS }

@@ -68,6 +68,11 @@ internal fun ReviewsScreen(vm: MainViewModel) {
     androidx.activity.compose.BackHandler(enabled = t != null) { chosen = null }
     val listState = rememberLazyListState()
     val panelState = key(chosen) { rememberLazyListState() }
+    if (t == null && list == null) {
+        // not the list before it is known: a shorter one would forget where it was left
+        Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp).testTag("avis"), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     LazyColumn(Modifier.fillMaxWidth().testTag("avis"), state = if (t != null) panelState else listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
         // the torrent chosen stays open while the list is asked again (its text typed is kept)

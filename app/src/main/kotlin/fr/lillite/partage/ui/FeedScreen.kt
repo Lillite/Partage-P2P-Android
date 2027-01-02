@@ -131,25 +131,14 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val settings by model.settings.collectAsState()
     // OA-23, OA-90: the RSS page asked by its old route (Réglages, the search) opens here, its
     // single place; closing it goes back to the tab it was asked from
-    var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
-    val asked by vm.networkPage.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(asked) {
-        val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED } ?: return@LaunchedEffect
-        askedFrom = r.from
-        if (!manage) vm.nav.stepped()
-        manage = true
-        vm.networkPageShown(r.serial)
-    }
-    val arrival by vm.arrival.collectAsState()
-    LaunchedEffect(arrival) { arrival?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED && manage }?.let { askedFrom = it.from } }
+    val askedDone = rememberAskedWindows(vm, fr.lillite.partage.Tabs.FEED, "rss".takeIf { manage }) { manage = it != null }
     // OA-93: the Flux comes back as it was left behind its rules page
     KeptPages(manage, forget = { it }) { rules ->
         if (rules) {
             Column(modifier.fillMaxSize()) {
                 FullPage(appText(R.string.flux_ecran_flux_rss_regles), {
                     manage = false
-                    askedFrom?.let { vm.goBackTo(it) }
-                    askedFrom = null
+                    askedDone()
                 }) { RssScreen(vm) }
             }
         } else {

@@ -73,11 +73,22 @@ class Navigator(start: String) {
     /** The sub-tab on screen in [of], said by the tab. */
     fun subShown(of: String, sub: String) {
         subs[of] = sub
+        // chosen by hand, the sub-tab a link had left is no longer one to go back to: it is the one shown
+        if (of == tab) _trail.value = _trail.value.dropLastWhile { it == place(of, sub) }
         if (_subAsked.value == place(of, sub)) _subAsked.value = null
     }
 
-    /** The history kept by Android while the app was closed. */
-    fun restore(places: List<String>) { if (_trail.value.isEmpty()) _trail.value = places }
+    /** What Android keeps while the app is closed: the place shown, then the history. */
+    fun save(): List<String> = listOf(here()) + _trail.value
+
+    /** Takes back what [save] gave, before any link opens; nothing when the app was not closed. */
+    fun restore(kept: List<String>) {
+        val shown = kept.firstOrNull()
+        if (shown == null || steps > 0 || _trail.value.isNotEmpty()) return
+        tab = tabOf(shown)
+        if (shown != tab) subs[tab] = subOf(shown)
+        _trail.value = kept.drop(1)
+    }
 
     companion object {
         private const val MAX = 50

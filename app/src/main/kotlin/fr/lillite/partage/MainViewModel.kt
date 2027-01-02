@@ -1053,6 +1053,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
     private val _goSearch = MutableStateFlow(0)
     val goSearch: StateFlow<Int> = _goSearch.asStateFlow()
+    /** Shown once: a rotation does not ask for it again. */
+    fun goSearchShown() { _goSearch.value = 0 }
 
     val savedSearches get() = engines.savedSearches.list
 

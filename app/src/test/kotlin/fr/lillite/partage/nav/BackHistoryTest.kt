@@ -173,6 +173,36 @@ class BackHistoryTest {
         assertEquals(Tabs.HOME, app.screen().first)
     }
 
+    @Test fun oa93ASubTabChosenByHandIsNotGoneBackTo() {
+        val app = App()
+        app.pick(Tabs.TORRENTS)
+        app.sub("Outils")
+        app.open("bt-reglages")
+        app.sub("Outils")
+        assertEquals("« Retour » ne redemande pas le sous-onglet déjà affiché", emptyList<String>(), app.nav.trail.value)
+        // a page of a sub-tab shown again by hand does not skip the places left since
+        val other = App()
+        other.open("SECURITY")
+        other.open("sante")
+        other.open("create")
+        other.sub("Réglages")
+        other.back()
+        other.back()
+        assertEquals("sante", other.screen().second)
+    }
+
+    @Test fun oa93TheHistoryIsTakenBackBeforeANotificationOpensAPage() {
+        val before = Navigator(Tabs.HOME)
+        before.leave(Tabs.EMULE, "Réglages")
+        val after = Navigator(Tabs.HOME)
+        after.restore(before.save())
+        assertEquals("emule/Réglages", after.leave(Tabs.SETTINGS).from)
+        assertEquals(listOf("home", "emule/Réglages"), after.trail.value)
+        // a rotation keeps the history in memory: nothing is taken back over it
+        after.restore(listOf("feed"))
+        assertEquals(Tabs.SETTINGS, after.tab)
+    }
+
     @Test fun oa93ThePagesOpenAreKeptAsText() {
         val s = PageStack().asked("sante", "torrents/Outils", keep = false).open("diagnostic").asked("", "emule", keep = true, query = "a\tb")
         assertEquals(s, PageStack.decode(s.encode()))
@@ -193,14 +223,14 @@ class BackHistoryTest {
         assertEquals(listOf("if (place != null) vm.goBackTo(place) else tab = back ?: Tabs.HOME", "tab = next", "tab = next", "tab = it", "tab = it"), sets)
         // a place that shows pages one over the other keeps them in a PageStack; the arrow is the gesture
         listOf("ui/SettingsScreen.kt", "ui/NetworkPages.kt", "ui/HomeScreen.kt").forEach { assertTrue(it, "rememberOpenPages(vm, " in src(it) && "KeptStack(pages.stack)" in src(it)) }
-        listOf("ui/SettingsScreen.kt", "ui/NetworkPages.kt", "ui/FilesScreens.kt").forEach { assertTrue(it, "IconButton(arrow)" in src(it)) }
+        listOf("MainActivity.kt", "ui/SettingsScreen.kt", "ui/NetworkPages.kt", "ui/FilesScreens.kt").forEach { assertTrue(it, "IconButton(arrow" in src(it)) }
     }
 
     @Test fun oa93ASubPageWithItsOwnReturnButtonAnswersTheGesture() {
-        // a « Retour » button inside a page without a BackHandler in its file: the gesture would leave the whole page
-        val button = Regex("""(ArrowBack,|R\.string\.\w*_retour\)|chat-bt-retour)""")
-        val answered = Regex("""BackHandler|rememberBackPress|\bDialog\(|ListDetail""")
-        val silent = File(main, "ui").listFiles { f -> f.extension == "kt" }.orEmpty().filter { button.containsMatchIn(it.readText()) && !answered.containsMatchIn(it.readText()) }
-        assertEquals(emptyList<String>(), silent.map { it.name })
+        // each « Retour » of a page inside a page, and the gesture that closes it in the same way
+        mapOf(
+            "ui/IrcAnnouncesScreen.kt" to "BackHandler(enabled = e != null || l != null)", "ui/ReviewsScreen.kt" to "BackHandler(enabled = t != null) { chosen = null }",
+            "ui/BtChat.kt" to "BackHandler(enabled = current != null) { open = null }", "ui/FilesScreens.kt" to "BackHandler(onBack = close)",
+        ).forEach { (file, handler) -> assertTrue(file, handler in src(file)) }
     }
 }

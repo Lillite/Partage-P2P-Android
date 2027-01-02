@@ -283,33 +283,20 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
         showQbt = true
     }
     var sourcesFirst by rememberSaveable { mutableStateOf(false) }
-    var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
-    val asked by vm.networkPage.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(asked) {
-        val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH } ?: return@LaunchedEffect
-        askedFrom = r.from
-        if (r.route == "wishes" && !showWishes) vm.nav.stepped()
-        when (r.route?.let { fr.lillite.partage.nav.PageRegistry.resolve(it)?.id }) {
-            "wishes" -> showWishes = true
-
-            SettingsPages.PRIVATE_TRACKERS -> showAccounts = true
-
-            SettingsPages.QBT_PLUGINS -> showQbt = true
-
-            else -> {
-                sourcesFirst = true
-                showOptions = true
-            }
-        }
-        vm.networkPageShown(r.serial)
+    val windowShown = when {
+        showQbt -> SettingsPages.QBT_PLUGINS
+        showAccounts -> SettingsPages.PRIVATE_TRACKERS
+        showOptions -> "search-sources"
+        showWishes -> "wishes"
+        else -> null
     }
-    val arrival by vm.arrival.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(arrival) {
-        arrival?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH && (showWishes || showAccounts || showQbt || showOptions) }?.let { askedFrom = it.from }
-    }
-    fun askedDone() {
-        askedFrom?.let { vm.goBackTo(it) }
-        askedFrom = null
+    val askedDone = rememberAskedWindows(vm, fr.lillite.partage.Tabs.SEARCH, windowShown) { page ->
+        showWishes = page == "wishes"
+        showAccounts = page == SettingsPages.PRIVATE_TRACKERS
+        showQbt = page == SettingsPages.QBT_PLUGINS
+        if (showQbt) qbtFromSites = false
+        showOptions = page == "search-sources"
+        sourcesFirst = showOptions
     }
 
     fun run(newTab: Boolean = false) {
@@ -454,7 +441,13 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                     }
                     LaunchedEffect(current.id, s.query) { picked = emptySet() }
                     val listState = rememberLazyListState()
-                    LaunchedEffect(current.id, s.query) { listState.scrollToItem(0) }
+                    // another search starts at its top; the same one comes back where it was left (OA-93)
+                    var placed by rememberSaveable { mutableStateOf("") }
+                    LaunchedEffect(current.id, s.query) {
+                        val now = "${current.id} ${s.query}"
+                        if (placed.isNotEmpty() && placed != now) listState.scrollToItem(0)
+                        placed = now
+                    }
                     // read only by the count of new rows above (PF-C16): each row has its own timer (litSince)
                     var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
                     WhileVisible(current.id, s.query) { while (true) { delay(1_000)

@@ -48,7 +48,7 @@ fun AppPlanScreen(vm: MainViewModel) {
         }
         items(shown, key = { it.key }) { row ->
             PlanRow(row, row.key in open, { open = if (row.key in open) open - row.key else open + row.key }) {
-                row.node.open?.let { o -> o.tab?.let { vm.goTo(it) } ?: o.route?.let { vm.openSettings(it) } }
+                row.node.open?.let { o -> o.tab?.let { if (it == fr.lillite.partage.Tabs.SETTINGS) vm.openSettings(null) else vm.goTo(it) } ?: o.route?.let { vm.openSettings(it) } }
             }
         }
     }

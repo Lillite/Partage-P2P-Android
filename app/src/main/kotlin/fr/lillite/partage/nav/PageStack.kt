@@ -37,13 +37,13 @@ data class PageStack(val entries: List<Entry> = emptyList(), private val next: I
         return if (keep) PageStack(entries + top.copy(serial = next, from = from), next + 1) else copy(entries = entries.dropLast(1) + top.copy(from = from))
     }
 
-    /** « Retour », [trail] being the history ([Navigator.trail]): a place no longer in it is not gone back to. */
+    /** « Retour », [trail] being the history ([Navigator.trail]): only the place left last is gone back to. */
     fun back(trail: List<String>): Back {
         var left = entries
         while (left.isNotEmpty()) {
             val top = left.last()
             left = left.dropLast(1)
-            if (top.from != null && top.from in trail) return Back(copy(entries = left), top.from)
+            if (top.from != null && top.from == trail.lastOrNull()) return Back(copy(entries = left), top.from)
             // its place is forgotten and the same page is under it: one more, a « Retour » always changes something
             if (top.from == null || left.lastOrNull()?.page.orEmpty() != top.page) return Back(copy(entries = left), null)
         }
