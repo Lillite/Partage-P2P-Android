@@ -25,7 +25,8 @@ data class PageStack(val entries: List<Entry> = emptyList(), private val next: I
 
     /** [page] asked by a link: over the pages open when it comes from here or when they will be gone back to ([keep]), else in their place. */
     fun asked(page: String, from: String?, keep: Boolean, query: String = ""): PageStack {
-        if (from == null && page == shown && (query.isEmpty() || query == this.query)) return this
+        val sameShown = page == shown && (query.isEmpty() || query == this.query)
+        if (from == null && sameShown) return this
         val under = if (from == null || keep) entries else emptyList()
         return PageStack((under + Entry(next, page, from, query)).takeLast(MAX), next + 1)
     }

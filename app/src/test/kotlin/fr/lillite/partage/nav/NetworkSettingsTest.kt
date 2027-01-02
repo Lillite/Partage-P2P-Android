@@ -155,7 +155,7 @@ class NetworkSettingsTest {
         // same sub-tab is added on top: the way back stays (CX-43); behaviour in BackHistoryTest
         assertTrue(host.contains("pages.asked(r.route.orEmpty(), r.from, r.keep, r.query)"))
         // going back does not record the page left as the one to come back to (MainActivity « before »)
-        assertTrue(src("ui/PageStackHost.kt").contains("vm.goBackTo(it)") && !host.contains("vm.goTo(it)"))
+        assertTrue(src("ui/OpenPages.kt").contains("vm.goBackTo(it)") && !host.contains("vm.goTo(it)"))
         assertTrue(src("MainActivity.kt").contains("LaunchedEffect(backAsked)"))
     }
 

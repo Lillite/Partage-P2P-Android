@@ -66,7 +66,13 @@ internal fun KeptStack(stack: PageStack, content: @Composable (String) -> Unit) 
 internal fun SubTabHistory(vm: MainViewModel, tab: String, shown: String, show: (String) -> Unit) {
     LaunchedEffect(shown) { vm.nav.subShown(tab, shown) }
     val asked by vm.nav.subAsked.collectAsState()
-    LaunchedEffect(asked) { asked?.takeIf { Navigator.tabOf(it) == tab }?.let { show(Navigator.subOf(it)) } }
+    LaunchedEffect(asked) {
+        asked?.takeIf { Navigator.tabOf(it) == tab }?.let {
+            show(Navigator.subOf(it))
+            // seen, even when it was already the one shown: not asked again the next time the tab comes back
+            vm.nav.subShown(tab, Navigator.subOf(it))
+        }
+    }
 }
 
 /** The arrow at the top of a page does what the back gesture does, whatever the page. */
