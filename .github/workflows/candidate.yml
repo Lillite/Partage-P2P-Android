@@ -8,6 +8,9 @@ on:
       etiquette:
         description: "Étiquette de la pré-version à essayer"
         required: true
+      reception:
+        description: "Seulement la réception eMule, écritures ratées"
+        type: boolean
       marche:
         description: "Cinq heures d'affilée, au lieu des essais courts"
         type: boolean
@@ -24,9 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # « marche » : cinq heures, seulement à la demande. Sinon, tous les autres essais.
+        # « marche » : cinq heures, seulement à la demande. « reception » : elle seule. Sinon, tous les autres essais.
         include: >-
-          ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || '[
+          ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || inputs.reception && '[{"quoi":"reception","api":30},{"quoi":"reception","api":37}]' || '[
             {"quoi":"essais","api":28},
             {"quoi":"essais","api":29},
             {"quoi":"essais","api":30},
@@ -51,7 +54,9 @@ jobs:
             {"quoi":"plein","api":30,"voie":"Copies"},
             {"quoi":"plein","api":30,"voie":"Emule"},
             {"quoi":"plein","api":37,"voie":"Copies"},
-            {"quoi":"plein","api":37,"voie":"Emule"}
+            {"quoi":"plein","api":37,"voie":"Emule"},
+            {"quoi":"reception","api":30},
+            {"quoi":"reception","api":37}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,6 +70,9 @@ jobs:
           sha256sum "$RUNNER_TEMP/candidate.apk"
           gh release download "$ANCIENNE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ANCIENNE-x86_64.apk" --output "$RUNNER_TEMP/ancien.apk"
           sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent
+      - name: aMule, pour l'essai de réception
+        if: matrix.quoi == 'reception'
+        run: sudo apt-get install -qy --no-install-recommends amule-daemon amule-utils
       - name: Partageur WebTorrent et film d'essai
         if: matrix.quoi == 'quotidien'
         run: |
@@ -111,5 +119,6 @@ jobs:
           path: |
             candidate/
             !candidate/partage/
+            !candidate/amule-temp/
           retention-days: 14
           if-no-files-found: ignore
