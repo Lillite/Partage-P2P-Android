@@ -332,7 +332,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     private fun checkStopWhenDone() {
         val s = prefs.settings.value
         if (s.stopWhenDone == 0) { hadWork = false; return }
-        val list = engines.transfers.value
+        val list = engines.ownTransfers()
         // Ratios come from BitTorrent (eMule has none per file: its finished files count as reached).
         val ratios = runCatching { engines.torrent.torrents.value.associate { it.id to it.ratio.toDouble() } }.getOrDefault(emptyMap())
         val items = list.map { t ->
@@ -404,7 +404,7 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     private var workSinceDone = false
 
     private fun checkAllDone() {
-        val list = engines.transfers.value
+        val list = engines.ownTransfers()
         val working = list.any { it.state in ACTIVE || (it.state == TransferState.PAUSED && !pausedByUser(it)) }
         if (working) { workSinceDone = true; return }
         if (workSinceDone && list.isNotEmpty()) { workSinceDone = false; event(AutoEvent.AllDone) }

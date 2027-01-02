@@ -1,0 +1,5 @@
+## 2026-12-31
+# Mesurer la vitesse, depuis l'appli
+- Centre de santé › Mesurer la vitesse : l'écriture et la vérification du dossier choisi, y compris au plus lent
+- Un essai d'une minute avec un torrent libre compare BitTorrent à ta connexion, dit ce qui freine, puis supprime tout
+- La fiche d'un torrent freiné par le stockage mène à cette mesure

@@ -1001,6 +1001,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         combine(torrent.transfers, ed2k.transfers) { a, b -> a + b }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** The transfers without the speed trial (OPT-20), which is no download of the user's. */
+    fun ownTransfers(): List<TransferInfo> = transfers.value.filterNot { it.network == fr.lillite.partage.core.NetworkId.BITTORRENT && torrent.isTrial(it.id) }
+
     @Volatile var started = false
         private set
 

@@ -84,6 +84,7 @@ Un test JVM (`AppPlanTest`) échoue quand ce fichier ne correspond plus au regis
   - Centre de santé (`sante`)
     - Diagnostic
       - Garder l'appli active (`keepalive`)
+      - Mesurer la vitesse (`mesures`)
       - Journal, plantages et rapports (`diagnostic`), anciennes routes : `bug`, `crashes`, `health`, `journal`
   - Mises à jour (`update`)
   - Nouveautés (`news`)
