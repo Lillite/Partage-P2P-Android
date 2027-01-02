@@ -15,7 +15,7 @@ object NativeTrackers {
         DivxTotal, EpubLibre, DonTorrent, TamilMv, Anilibria,
         // through the access the sites offer to programs (RS-211, RS-213)
         Torlock, Bt4g,
-    )
+    ) + SearchPage.ALL // opened by the user, never asked by the app (RS-218, RS-219)
     private val byId = ALL.associateBy { it.id }
     fun get(id: String): NativeTracker? = byId[id]
 
