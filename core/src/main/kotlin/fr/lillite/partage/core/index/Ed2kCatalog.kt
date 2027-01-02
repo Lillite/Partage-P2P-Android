@@ -3,6 +3,7 @@ package fr.lillite.partage.core.index
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.SearchExpr
 import java.io.File
 
@@ -56,7 +57,7 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
                             bad++
                             continue
                         }
-                        val id = list ?: CatalogSql.originId(db, origin, now).also { list = it }
+                        val id = list ?: CatalogSql.originId(db, listName(origin), now).also { list = it }
                         if (put(clean, id, now)) added++ else merged++
                     }
                     db.execSQL("COMMIT")
@@ -225,12 +226,27 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
         private val SOURCE = Regex("[^,\\s|]{1,253}:\\d{1,5}")
         private const val MAX_NAME = 500
 
+        /**
+         * A name refused by the protection filter, also when a link left it undecoded (`%20` in
+         * place of the spaces, when the decoding of the link failed on a wrong `%`).
+         */
+        fun refused(name: String): Boolean =
+            Classifier.isBanned(name) || (PERCENT.containsMatchIn(name) && Classifier.isBanned(name.replace(PERCENT, " ")))
+
+        /** The name kept for a list: a file name refused by the protection filter is never written. */
+        fun listName(origin: String): String =
+            if (refused(origin)) "Liste ${"%08x".format(origin.hashCode())}" else origin
+
+        private val PERCENT = Regex("%[0-9A-Fa-f]{2}")
+
         /** The catalogue in [file], made if it is not there; null when SQLite cannot open it. */
         fun open(file: File): Ed2kCatalog? = runCatching {
             file.parentFile?.mkdirs()
             val db = BundledSQLiteDriver().open(file.path)
             try {
                 db.execSQL("PRAGMA journal_mode=WAL")
+                // a removed list leaves no name in the free pages of the file
+                db.execSQL("PRAGMA secure_delete=ON")
                 db.execSQL("CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, md4 TEXT NOT NULL UNIQUE, name TEXT NOT NULL, size INTEGER NOT NULL, aich TEXT, sources TEXT, added INTEGER NOT NULL)")
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(name, content='', contentless_delete=1, prefix='2 3')")
                 db.execSQL("CREATE TABLE IF NOT EXISTS origins(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, last INTEGER NOT NULL)")
@@ -243,11 +259,16 @@ class Ed2kCatalog private constructor(private val db: SQLiteConnection) : AutoCl
             }
         }.getOrNull()
 
-        /** [e] made safe to keep (MD4 in lowercase, AICH and sources checked); null when it is no file. */
+        /**
+         * [e] made safe to keep (MD4 in lowercase, AICH and sources checked); null when it is no file,
+         * or when its name is refused by the protection filter: such a name is never written to the
+         * disk, as in the eMule index of the phone (the search already left it out).
+         */
         fun valid(e: Ed2kCatalogEntry): Ed2kCatalogEntry? {
             val md4 = e.md4.lowercase()
             val name = e.name.trim().take(MAX_NAME)
             if (!MD4.matches(md4) || name.isEmpty() || e.size <= 0) return null
+            if (refused(name)) return null
             return Ed2kCatalogEntry(
                 md4, name, e.size, e.aich?.uppercase()?.takeIf { AICH.matches(it) },
                 e.sources.filter { SOURCE.matches(it) }.distinct().take(MAX_SOURCES),
