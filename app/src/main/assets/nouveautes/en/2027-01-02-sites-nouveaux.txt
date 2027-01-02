@@ -1,0 +1,4 @@
+## 2027-01-02
+# Five more sites in the search and the Feed
+- DivxTotal and DonTorrent (films and series in Spanish), ePubLibre (books in Spanish), TamilMV (films of South India) and AniLibria (anime dubbed in Russian) are searched with the others, and their news can feed the Feed.
+- DonTorrent checks each download in the browser: the app shows its results, and the download is done on the site's page.

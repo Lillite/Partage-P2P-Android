@@ -145,7 +145,7 @@ class PublicSitesTest {
             mapOf(
                 "/catalogo/index/0/nuevo/todos/sin/todos/el%20libro/ajax" to "<div id=contenido>Se han encontrado 19 libros en la web $book</div>",
                 "/catalogo/index/18/nuevo/todos/sin/todos/el%20libro/ajax" to "<div id=contenido></div>",
-                "/catalogo/index/0/nuevo/todos/sin/todos/ajax" to "<div id=contenido>$book</div>",
+                "/catalogo/index/0/nuevo/novedades/sin/todos" to "<div id=contenido>$book</div>",
                 "/libro/detalle/77" to """<a href="${magnet.replace("&", "&amp;")}" id="en_desc" class="btn">Descargar (magnet link)</a>""",
             )
         }) { ctx, base ->
@@ -214,17 +214,21 @@ class PublicSitesTest {
     }
 
     @Test fun tamilMvNewsOpenTheNewestTopicsOnceEach() = runTest {
-        // more topics than one pass opens, and a link to another site
+        // more topics than one pass opens, a link to another site, and after the releases the members' posts
         val ids = (100..109).toList()
+        val posts = (900..930).joinToString("") { """<a href="/index.php?/forums/topic/$it-post/">x</a>""" }
+        val older = (1..20).joinToString("") { """<a href="/index.php?/forums/topic/$it-old/">x</a>""" }
         site(TamilMv, { base, _ ->
-            mapOf("/" to ids.joinToString("") { """<a href="${base}index.php?/forums/topic/$it-film/">[1080p]</a>""" } + """<a href="https://ailleurs.invalid/index.php?/forums/topic/999-x/">x</a>""") +
+            mapOf("/" to ids.joinToString("") { """<a href="${base}index.php?/forums/topic/$it-film/">[1080p]</a>""" } + """<a href="https://ailleurs.invalid/index.php?/forums/topic/999-x/">x</a>""" + older + posts) +
                 ids.associate { "/index.php?/forums/topic/$it-film/" to mvTopic((it - 100).toString()) }
         }) { ctx, _ ->
             val first = TamilMv.search(ctx, SearchQuery.RECENT, 0)
             assertEquals((9 downTo 4).map { "Film (2026) $it.mkv" }, first.map { it.title })
             val second = TamilMv.search(ctx, SearchQuery.RECENT, 0)
             assertEquals((9 downTo 0).map { "Film (2026) $it.mkv" }, second.map { it.title })
-            assertEquals(ids.size, asked.count { "/forums/topic/" in it })
+            assertEquals(ids.toSet(), asked.mapNotNull { Regex("topic/(\\d+)-film").find(it)?.groupValues?.get(1)?.toInt() }.toSet())
+            assertEquals(12, asked.count { "/forums/topic/" in it }) // six a pass, none twice
+            assertTrue(asked.none { "-post/" in it })
             assertEquals(java.time.Instant.parse("2026-12-30T18:41:45Z").toEpochMilli(), first[0].published)
         }
     }

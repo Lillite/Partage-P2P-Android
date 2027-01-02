@@ -197,7 +197,9 @@ object EpubLibre : PublicSite() {
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         val words = enc(query.plainText.trim().replace('/', ' ')).replace("+", "%20")
-        val doc = ctx.doc(ctx.site + "catalogo/index/${page * PAGE}/nuevo/todos/sin/todos/" + (if (words.isEmpty()) "" else "$words/") + "ajax")
+        // without words: its own page of news (« novedades »)
+        val list = if (words.isEmpty()) "nuevo/novedades/sin/todos" else "nuevo/todos/sin/todos/$words/ajax"
+        val doc = ctx.doc(ctx.site + "catalogo/index/${page * PAGE}/$list")
         return doc.select("a.popover-libro[href*=/libro/detalle/]").mapNotNull { a ->
             val title = (a.selectFirst("h1")?.text() ?: a.attr("title")).trim().ifEmpty { return@mapNotNull null }
             val author = a.selectFirst("h2")?.text()?.trim().orEmpty()
@@ -283,7 +285,8 @@ object TamilMv : PublicSite() {
         val topics = ctx.doc(ctx.site).select("a[href*=/forums/topic/]")
             .mapNotNull { a -> TOPIC.find(a.attr("href"))?.groupValues?.get(1)?.toLongOrNull()?.let { it to ctx.abs(a.attr("href")) } }
             .filter { host(it.second) == host(ctx.site) }.toMap()
-        val newest = topics.keys.sortedDescending().take(KEPT / 2)
+        // the site's own releases come first on the page; the posts of its members, without magnets, at its end
+        val newest = topics.keys.take(KEPT / 2).sortedDescending()
         for (tid in newest.filter { synchronized(read) { it !in read } }.take(OPENED * 2)) {
             val hits = topic(ctx.doc(topics.getValue(tid)), null)
             synchronized(read) { read[tid] = hits }
@@ -297,7 +300,7 @@ object TamilMv : PublicSite() {
             val link = a.attr("href").trim()
             val title = MagnetPageSource.dn(link)?.replace(PREFIX, "")?.trim()?.ifEmpty { null } ?: card?.title ?: return@mapNotNull null
             val magnet = fr.lillite.partage.core.Links.parseMagnet(link) ?: return@mapNotNull null
-            val size = SIZE.find(link)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+            val size = SIZE.find(link)?.groupValues?.get(1)?.toLongOrNull() ?: MagnetPageSource.sizeIn(title)
             SearchHit(
                 title = title, size = size, link = link, network = fr.lillite.partage.core.NetworkId.BITTORRENT, origin = name, id = magnet.infoHash,
                 pageUrl = doc.location(), published = published,

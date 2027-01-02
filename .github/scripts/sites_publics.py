@@ -49,6 +49,17 @@ MAX_COPIES = 0.4
 VERSION = 1
 
 
+# RS-151, RS-153, RS-154 : sites publics que l'appli lit par son propre code, absents de la liste de Prowlarr
+# (adresses : PublicSites.kt ; le test vérifie qu'elles sont les mêmes).
+SITES_APPLI = [
+    {"id": "divxtotal", "name": "DivxTotal", "type": "public", "language": "es-ES", "links": ["https://divxtotal.foo/"]},
+    {"id": "epublibre", "name": "ePubLibre", "type": "public", "language": "es-ES", "links": ["https://www.epublibre.org/"]},
+    {"id": "dontorrent", "name": "DonTorrent", "type": "public", "language": "es-ES", "links": ["https://dontorrent.bargains/"]},
+    {"id": "tamilmv", "name": "TamilMV", "type": "public", "language": "ta-IN", "links": ["https://www.1tamilmv.ch/"]},
+    {"id": "anilibria", "name": "AniLibria", "type": "public", "language": "ru-RU", "links": ["https://aniliberty.top/"]},
+]
+
+
 def lire(url, delai=DELAI):
     """(code, texte, adresse finale, millisecondes) ; code 0 quand rien n'a répondu."""
     debut = time.monotonic()
@@ -139,6 +150,12 @@ def sites_publics(index):
             "adulte": bool(ADULTE.search(texte)),
         })
     return [s for s in out if s["id"]]
+
+
+def avec_sites_appli(sites):
+    """La liste de Prowlarr, plus les sites lus par le code de l'appli qu'elle n'a pas."""
+    connus = {s["id"] for s in sites}
+    return sites + [s for s in sites_publics(SITES_APPLI) if s["id"] not in connus]
 
 
 def verifier_forme(donnees):
@@ -240,7 +257,7 @@ def main():
     if code != 200:
         print(f"Liste de Prowlarr illisible (code {code}).")
         return 1
-    sites = sites_publics(json.loads(texte))
+    sites = avec_sites_appli(sites_publics(json.loads(texte)))
     donnees = {"version": VERSION, "date": time.strftime("%Y-%m-%d", time.gmtime()), "sites": {}}
     verdicts = sonder_tous(sites)
     for s in sites:
