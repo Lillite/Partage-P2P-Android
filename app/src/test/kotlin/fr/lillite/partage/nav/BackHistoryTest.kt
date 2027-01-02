@@ -191,6 +191,22 @@ class BackHistoryTest {
         assertEquals("sante", other.screen().second)
     }
 
+    @Test fun oa93ATabComingBackOnItsOldSubTabForgetsNothing() {
+        val nav = Navigator(Tabs.TORRENTS)
+        nav.subShown(Tabs.TORRENTS, "Outils")
+        nav.leave(Tabs.TORRENTS, "Réglages")
+        nav.leave(Tabs.SETTINGS)
+        nav.leave(Tabs.TORRENTS, "Outils")
+        nav.backTo("settings")
+        nav.backTo("torrents/Réglages")
+        // the tab says the sub-tab it was left on, then the one asked
+        nav.subShown(Tabs.TORRENTS, "Outils")
+        assertEquals(listOf("torrents/Outils"), nav.trail.value)
+        nav.subShown(Tabs.TORRENTS, "Réglages")
+        assertEquals(listOf("torrents/Outils"), nav.trail.value)
+        assertNull(nav.subAsked.value)
+    }
+
     @Test fun oa93TheHistoryIsTakenBackBeforeANotificationOpensAPage() {
         val before = Navigator(Tabs.HOME)
         before.leave(Tabs.EMULE, "Réglages")
@@ -232,5 +248,10 @@ class BackHistoryTest {
             "ui/IrcAnnouncesScreen.kt" to "BackHandler(enabled = e != null || l != null)", "ui/ReviewsScreen.kt" to "BackHandler(enabled = t != null) { chosen = null }",
             "ui/BtChat.kt" to "BackHandler(enabled = current != null) { open = null }", "ui/FilesScreens.kt" to "BackHandler(onBack = close)",
         ).forEach { (file, handler) -> assertTrue(file, handler in src(file)) }
+        // a new file with such a button and nothing that answers the gesture
+        val button = Regex("""(ArrowBack,|R\.string\.\w*_retour\)|chat-bt-retour)""")
+        val answered = Regex("""BackHandler|rememberBackPress|\bDialog\(|ListDetail""")
+        val silent = File(main, "ui").listFiles { f -> f.extension == "kt" }.orEmpty().filter { button.containsMatchIn(it.readText()) && !answered.containsMatchIn(it.readText()) }
+        assertEquals(emptyList<String>(), silent.map { it.name })
     }
 }

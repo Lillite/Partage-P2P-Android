@@ -74,7 +74,9 @@ class Navigator(start: String) {
     fun subShown(of: String, sub: String) {
         subs[of] = sub
         // chosen by hand, the sub-tab a link had left is no longer one to go back to: it is the one shown
-        if (of == tab) _trail.value = _trail.value.dropLastWhile { it == place(of, sub) }
+        // (not while another one is asked: the tab coming back says first the one it was left on)
+        val waited = _subAsked.value
+        if (of == tab && (waited == null || waited == place(of, sub))) _trail.value = _trail.value.dropLastWhile { it == place(of, sub) }
         if (_subAsked.value == place(of, sub)) _subAsked.value = null
     }
 
