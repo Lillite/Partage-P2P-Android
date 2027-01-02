@@ -15,6 +15,7 @@ fun BtSettings.reset(): BtSettings = BtSettings.preset(profile).let { base ->
         proxyPeers = proxyPeers, proxyTrackers = proxyTrackers, proxyHostnames = proxyHostnames,
         ipFilterEnabled = ipFilterEnabled, ipFilterUrl = ipFilterUrl, applyIpFilterToTrackers = applyIpFilterToTrackers,
         banOverDownloaders = banOverDownloaders,
+        dhtIndexerOnMobile = dhtIndexerOnMobile, dhtFullPowerMobile = dhtFullPowerMobile, dhtReadOnlyOnMobile = dhtReadOnlyOnMobile,
         i2pBuiltIn = i2pBuiltIn, i2pMixed = i2pMixed, i2pDht = i2pDht, i2pBandwidthKBps = i2pBandwidthKBps, i2pSharePercent = i2pSharePercent,
         i2pTransit = i2pTransit, i2pInboundQuantity = i2pInboundQuantity, i2pOutboundQuantity = i2pOutboundQuantity,
         i2pInboundLength = i2pInboundLength, i2pOutboundLength = i2pOutboundLength,

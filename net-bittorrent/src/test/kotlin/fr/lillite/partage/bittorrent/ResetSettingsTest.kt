@@ -5,10 +5,12 @@ import org.junit.Test
 
 /** « Tout rétablir » : les valeurs du profil, sans toucher au chemin du trafic ni aux filtres. */
 class ResetSettingsTest {
+    private val usual = BtSettings.preset(BtProfile.entries.last())
     private val protective = BtSettings(
-        profile = BtProfile.entries.last(), networkInterface = "tun0", encryption = Encryption.REQUIRED, anonymousMode = true,
+        profile = usual.profile, networkInterface = "tun0", encryption = Encryption.REQUIRED, anonymousMode = true,
         proxyType = ProxyType.SOCKS5, proxyHost = "proxy.example.org", proxyPort = 1080, proxyUser = "u", proxyPassword = "p", proxyPeers = false, proxyTrackers = false, proxyHostnames = false,
         ipFilterEnabled = true, ipFilterUrl = "https://example.org/liste.p2p", applyIpFilterToTrackers = false, banOverDownloaders = false,
+        dhtIndexerOnMobile = !usual.dhtIndexerOnMobile, dhtFullPowerMobile = !usual.dhtFullPowerMobile, dhtReadOnlyOnMobile = !usual.dhtReadOnlyOnMobile,
         i2pBuiltIn = true, i2pMixed = false, i2pDht = false, i2pBandwidthKBps = 64, i2pSharePercent = 7, i2pTransit = false, i2pInboundQuantity = 4, i2pOutboundQuantity = 5, i2pInboundLength = 5, i2pOutboundLength = 6,
         triblerAnswer = false, triblerRelay = true, triblerExit = true, triblerRelayWifiCharging = false, triblerRelayCeilingKiB = 9,
         tribler = false, triblerTunnels = false, triblerHops = 3, triblerAnonymousByDefault = true, triblerSearchThroughTunnels = false,
@@ -25,6 +27,7 @@ class ResetSettingsTest {
         proxyType = proxyType, proxyHost = proxyHost, proxyPort = proxyPort, proxyUser = proxyUser, proxyPassword = proxyPassword,
         proxyPeers = proxyPeers, proxyTrackers = proxyTrackers, proxyHostnames = proxyHostnames,
         ipFilterEnabled = ipFilterEnabled, ipFilterUrl = ipFilterUrl, applyIpFilterToTrackers = applyIpFilterToTrackers, banOverDownloaders = banOverDownloaders,
+        dhtIndexerOnMobile = dhtIndexerOnMobile, dhtFullPowerMobile = dhtFullPowerMobile, dhtReadOnlyOnMobile = dhtReadOnlyOnMobile,
         i2pBuiltIn = i2pBuiltIn, i2pMixed = i2pMixed, i2pDht = i2pDht, i2pBandwidthKBps = i2pBandwidthKBps, i2pSharePercent = i2pSharePercent, i2pTransit = i2pTransit,
         i2pInboundQuantity = i2pInboundQuantity, i2pOutboundQuantity = i2pOutboundQuantity, i2pInboundLength = i2pInboundLength, i2pOutboundLength = i2pOutboundLength,
         triblerAnswer = triblerAnswer, triblerRelay = triblerRelay, triblerExit = triblerExit, triblerRelayWifiCharging = triblerRelayWifiCharging, triblerRelayCeilingKiB = triblerRelayCeilingKiB,
