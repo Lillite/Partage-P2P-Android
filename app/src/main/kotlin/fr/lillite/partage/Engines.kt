@@ -154,6 +154,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     private val cpuApply = Any()
+    private val btApply = Any()
 
     /**
      * The app's own folder on shared storage (Android/data/…): where downloads went before
@@ -3927,7 +3928,6 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
 
     /** BitTorrent takes its settings of the moment: read and applied under one lock, so that an older copy never lands last. */
     fun applyBitTorrent() = synchronized(btApply) { torrent.apply(torrentSettings(link)) }
-    private val btApply = Any()
 
     /**
      * On mobile data, or when the user says the link is poor, the connection and queue
