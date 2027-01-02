@@ -1,0 +1,4 @@
+## 2027-01-02
+# eMule : toujours un serveur à joindre
+- Quand plus aucun serveur ne répond, l'appli remet ses propres serveurs et relit aussitôt les annuaires
+- Nouvelle option, éteinte par défaut : ajouter les serveurs sur lesquels sont les autres clients, vérifiés avant usage (réglage « Ajouter les serveurs des autres clients »)

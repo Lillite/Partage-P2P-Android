@@ -329,9 +329,29 @@ internal class Ed2kServers(
             resumeEntry = null
             if (r.id !in busy && welcome(r.id)) { openPrimary(r); return }
         }
-        val next = nextServer(busy) ?: return
+        // AE-9: rescue only when no candidate is left at all, not while they wait out RETRY_DELAY
+        val next = nextServer(busy) ?: run { if (busy.isEmpty() && tcpCandidates().isEmpty()) rescue(); return }
         firstConnectionDone = true
         openPrimary(next)
+    }
+
+    /** When [rescue] last ran (ms), so that it runs at most every [RESCUE_EVERY]. */
+    @Volatile private var rescuedAt = 0L
+
+    /**
+     * AE-9: no server left to dial and none connected. The app's own servers come back, and the
+     * directories are read again at once; at most every [RESCUE_EVERY]. Not when the user keeps
+     * to favourites only: that list is theirs.
+     */
+    internal fun rescue(): Boolean {
+        if (policy().favoritesOnly) return false
+        val t = now()
+        if (rescuedAt != 0L && t - rescuedAt < RESCUE_EVERY) return false
+        rescuedAt = t
+        val back = list.restoreBundled()
+        val reread = list.rereadDirectories?.invoke() == true
+        Journal.i(TAG, "Aucun serveur à joindre : $back serveur(s) de l'appli remis" + if (reread) ", annuaires relus" else "")
+        return true
     }
 
     /** The server [connectNext] dials: the preferred one, else the first candidate free of recent failures. */
@@ -990,6 +1010,9 @@ internal class Ed2kServers(
 
         /** Between two secondary servers made the main one. */
         const val PROMOTION_GAP = 60_000L
+
+        /** AE-9: the rescue with no server left runs at most this often (ms). */
+        const val RESCUE_EVERY = 30 * 60_000L
 
         const val LOGIN_TIMEOUT = 20_000L
         /** A link that closed this long before the network was said lost was cut by that loss. */

@@ -20,6 +20,7 @@ internal object EmuleScreenTitles {
         "Afficher les messages des serveurs" to R.string.emr_afficher_messages_serveurs,
         "Ajouter en pause" to R.string.emr_ajouter_pause,
         "Ajouter les serveurs annoncés" to R.string.emr_ajouter_serveurs_annonces,
+        "Ajouter les serveurs des autres clients" to R.string.emr_ajouter_serveurs_clients,
         "Amis seulement" to R.string.emr_amis_seulement,
         "Amorçage : nodes.dat" to R.string.emr_amorcage_nodes_dat,
         "Annuaires de serveurs (server.met)" to R.string.emr_annuaires_serveurs_server,

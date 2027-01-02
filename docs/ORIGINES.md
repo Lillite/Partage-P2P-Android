@@ -41,7 +41,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 
 | Famille | Source |
 |---|---|
-| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 et AE-6 (accepté le 31 déc. 2026) |
+| [AE](#ae) | Cahier « Améliorer encore eMule », AE-1, AE-6 et AE-9 (accepté le 31 déc. 2026) |
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |

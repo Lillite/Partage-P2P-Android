@@ -1,0 +1,4 @@
+## 2027-01-02
+# eMule: always a server to reach
+- When no server answers any more, the app puts its own servers back and reads the directories again at once
+- New option, off by default: add the servers other clients are on, checked before use (setting "Add other clients' servers")

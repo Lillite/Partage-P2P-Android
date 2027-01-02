@@ -196,6 +196,7 @@ fun EmuleSettingsScreen(vm: MainViewModel) {
         Switch2(appText(R.string.emr_mise_jour_liste), appText(R.string.emr_depuis_annuaires_dessous), e.updateListOnStart) { v -> vm.updateEmule { it.copy(updateListOnStart = v) } }
         Clickable(appText(R.string.emr_annuaires_serveurs_server), e.listUrls.joinToString("\n").ifEmpty { appText(R.string.emr_aucun) }) { editing = "urls" }
         Switch2(appText(R.string.emr_ajouter_serveurs_annonces), appText(R.string.emr_serveurs_connectes_donnent), e.addAnnouncedServers) { v -> vm.updateEmule { it.copy(addAnnouncedServers = v) } }
+        Switch2(appText(R.string.emr_ajouter_serveurs_clients), appText(R.string.emr_serveurs_clients_aide), e.addClientServers) { v -> vm.updateEmule { it.copy(addClientServers = v) } }
         Count(
             appText(R.string.emr_retirer_serveur_mort),
             appText(R.string.emr_echecs_suite_jamais),

@@ -143,6 +143,7 @@ object EmuleSettingsCatalog {
         s("offeredListUrls", I, "Annuaires déjà proposés", "Adresses par défaut déjà ajoutées à cette installation (une adresse que tu as retirée n'est pas remise).")
         s("lastListUpdate", I, "Dernière mise à jour de la liste", "Date de la dernière mise à jour de la liste des serveurs.")
         s("addAnnouncedServers", T, "Ajouter les serveurs annoncés", "Les serveurs connectés donnent l'adresse de leurs voisins ; ils rejoignent ta liste.")
+        s("addClientServers", T, "Ajouter les serveurs des autres clients", "Les clients qui te demandent un fichier disent sur quel serveur ils sont. Ce serveur rejoint ta liste, mis à l'écart tant qu'il n'est pas vérifié, 20 par heure au plus. Éteint par défaut : beaucoup de faux serveurs circulent ainsi, qui peuvent espionner tes recherches ou renvoyer de faux fichiers.")
         s("maxServerFails", T, "Retirer un serveur mort après", "Un serveur qui ne répond plus ce nombre de fois de suite est retiré (0 : jamais). Tes serveurs statiques et ceux que tu as ajoutés restent.", unit = " échecs", zero = "Jamais")
         s("blockedServers", P, "Serveurs bloqués", "Serveurs que tu ne veux jamais contacter (nom ou adresse, * pour n'importe quoi).")
         s("showServerMessages", T, "Afficher les messages des serveurs", "Message de bienvenue et avertissements des serveurs, dans l'onglet Serveurs.")
