@@ -14,6 +14,7 @@ import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
 import fr.lillite.partage.bittorrent.vuzeDhtBinds
 import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import fr.lillite.partage.bittorrent.withMeasuredActive
+import fr.lillite.partage.bittorrent.withMeasuredTribler
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal
@@ -2743,8 +2744,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             }
             return prefs.settings.value.bt ?: preset
         }
-        return saved.withMeasuredActive().withFasterConnects().also { moved ->
-            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()?.withFasterConnects()) }
+        return saved.withMeasuredActive().withFasterConnects().withMeasuredTribler().also { moved ->
+            if (moved != saved) prefs.update { it.copy(bt = it.bt?.withMeasuredActive()?.withFasterConnects()?.withMeasuredTribler()) }
         }
     }
 
