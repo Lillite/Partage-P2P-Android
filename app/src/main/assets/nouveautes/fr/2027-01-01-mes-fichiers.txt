@@ -1,0 +1,5 @@
+## 2027-01-01
+# Mes fichiers
+- La page montre tous tes téléchargements terminés, aussi ceux du dossier Téléchargements du téléphone, et jamais tes autres fichiers
+- Supprimer un seul fichier d'un torrent met ce torrent en pause au lieu de le bloquer sur une erreur ; « Annuler » remet tout comme avant
+- « Effacer mes traces » ne met à la corbeille que ce que l'appli a téléchargé

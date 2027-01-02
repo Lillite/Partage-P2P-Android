@@ -46,6 +46,7 @@ import fr.lillite.partage.bittorrent.CreateRules
 import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.core.TorrentEditor
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.files.openToReplace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,7 +152,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
+                runCatching { ctx.contentResolver.openToReplace(uri)!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
             }.onSuccess { done = res.getString(R.string.lf_editer_enregistre) }.onFailure { done = res.getString(R.string.lf_erreur, it.message ?: "") }
         }
     }

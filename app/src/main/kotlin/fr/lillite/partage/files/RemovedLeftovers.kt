@@ -10,9 +10,6 @@ import java.util.Locale
  * noted when a torrent was removed ([BtHistoryEntry.left]) can be listed.
  */
 internal object RemovedLeftovers {
-    /** The last blocks of a torrent can reach the disk a little after its removal. */
-    private const val LATE_WRITE_MS = 60_000L
-
     /** What one torrent left: [files] to clean, shown as [shown] (the only file, or the folder they are in). */
     data class Left(val shown: File, val files: List<File>)
 
@@ -26,13 +23,7 @@ internal object RemovedLeftovers {
         // the phone's storage ignores case: « Pack » and « pack » are the same folder
         val taken = used.mapTo(HashSet()) { key(File(it)) }
         val byTorrent = history.filter { it.removedAt > 0 }.map { e ->
-            e.left.filter { l ->
-                val f = File(l.path).absoluteFile
-                val at = f.lastModified()
-                f.path.startsWith(root, ignoreCase = true) && key(f) !in taken &&
-                    // a file with another date is another one, under the same name
-                    f.isFile && (at == l.modified || at in e.removedAt..e.removedAt + LATE_WRITE_MS)
-            }.map { File(it.path).absoluteFile }
+            stillThere(e).filter { f -> f.path.startsWith(root, ignoreCase = true) && key(f) !in taken }
         }
         val free = byTorrent.flatten().mapTo(HashSet(), ::key)
         val whole = byTorrent.mapNotNull { files -> commonFolder(files, dir)?.takeIf { isFree(it, taken, free) } }.distinctBy(::key)
@@ -43,6 +34,12 @@ internal object RemovedLeftovers {
             val files = all.filter { f -> whole.none { f.startsWith(it) } && listed.add(key(f)) }
             commonFolder(files, dir)?.let { listOf(Left(it, files)) } ?: files.map { Left(it, listOf(it)) }
         }
+    }
+
+    /** The files the removed torrent [e] left that are still there: with another date, it is another file under the same name. */
+    fun stillThere(e: BtHistoryEntry): List<File> = if (e.removedAt <= 0) emptyList() else e.left.mapNotNull { l ->
+        val f = File(l.path).absoluteFile
+        f.takeIf { it.isFile && e.stillLeft(l, it.lastModified()) }
     }
 
     private fun key(f: File) = f.absolutePath.lowercase(Locale.ROOT)

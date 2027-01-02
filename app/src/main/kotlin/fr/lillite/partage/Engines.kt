@@ -434,6 +434,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
                     val name = torrent.torrents.value.firstOrNull { it.id == id }?.name ?: id
                     downloadLog.record(fr.lillite.partage.core.ContentId.BtInfoHash(id.lowercase()), name)
                 }
+                p.copied.remove(id) || !automation.copiesFiles()
             }
         }
     }

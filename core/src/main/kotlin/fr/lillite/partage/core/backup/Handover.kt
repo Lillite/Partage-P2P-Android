@@ -401,7 +401,7 @@ object Handover {
 
         /** Fetches [item] into [target], a file of this passage only (see [Arrivals]), flushed to the disk. */
         fun fetchToFile(item: Item, index: Int, target: File): Long = java.io.FileOutputStream(target).use { out ->
-            fetch(item, index, out).also { runCatching { out.fd.sync() } }
+            fetch(item, index, out).also { out.fd.sync() } // a storage found full there is a failure too (DG-71)
         }
 
         /** Sync (CF-90): sends [bytes] back under [name]. */

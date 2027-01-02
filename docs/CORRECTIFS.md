@@ -48,6 +48,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
 | libtorrent 0026-call-peers-again-after-a-network-change | +97 / −1 | `session_impl.cpp`, `torrent.cpp`, `peer_list.cpp`, `settings_pack.cpp` | `RepriseReseauTest`, `NetworkChangeSettingTest` (CX-65) |
+| libtorrent 0027-flush-a-copied-file-before-its-original-goes | +76 / −0 | `copy_file.cpp`, `test_copy_file.cpp` | données : tests C++ `test_copy_file` (`native/tests/tests-libtorrent.sh`, CI du moteur Linux) (DG-71) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | conformité SAM 3.3 : relecture du code d'i2pd (non testable sans réseau I2P) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | démarrage jamais bloqué : `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
@@ -550,6 +551,17 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   d'où elles partent (uTP, connexions en cours d'ouverture).
 - **Vérification.** `RepriseReseauTest` : douze sources coupées reviennent en moins de 5 s (30 s sans le
   correctif), de même après 3 s sans réseau ; une connexion restée sur l'ancienne adresse est refaite, une seule fois.
+- **Amont.** Non proposé.
+
+### 0027-flush-a-copied-file-before-its-original-goes
+
+- **Problème.** Un torrent déplacé vers un autre stockage est copié, puis ses originaux sont effacés. Un
+  stockage plein ne le dit parfois qu'une fois la mémoire tampon écrite : la copie avait le bon nom et la
+  bonne taille, un contenu faux, et l'original disparaissait.
+- **Correctif.** `copy_file` vide la copie sur le stockage (`fsync`) avant de rendre la main ; une erreur
+  arrête le déplacement et les originaux restent.
+- **Vérification.** `test_copy_file`, cas `storage_full_when_flushed` : stockage plein annoncé au dernier
+  moment, et système de fichiers sans `fsync`.
 - **Amont.** Non proposé.
 
 ## i2pd

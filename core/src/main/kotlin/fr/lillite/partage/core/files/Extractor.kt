@@ -255,6 +255,7 @@ object Extractor {
                     sink.finish()
                     if (out.files == 0) { work.deleteTree()
                         return Result.Failed(Texts.get("files.extract.empty")) }
+                    out.flushed()
                     if (!work.renameTo(dest)) { work.deleteTree()
                         return Result.Failed(Texts.get("files.extract.rename")) }
                     Result.Done(dest, out.files, out.bytes)
@@ -289,6 +290,17 @@ object Extractor {
         }
 
         fun dir(name: String) { target(name)?.mkdirs() }
+
+        /** Really on the storage: the archive may go to the trash next (DG-71). */
+        private fun flush(o: java.io.FileOutputStream) {
+            runCatching { o.fd.sync() }.onFailure { throw Stop(Texts.get("files.extract.noSpace")) }
+        }
+
+        /** [flush] for what an [External] reader wrote. */
+        fun flushed() = root.walkTopDown().filter { it.isFile }.forEach { f ->
+            if (cancelled()) throw Stop(Texts.get("files.extract.cancelled"))
+            java.io.FileOutputStream(f, true).use(::flush)
+        }
 
         /** An empty file for an entry an [External] reader writes, and what it may write there. */
         fun external(name: String): Target? {
@@ -328,6 +340,7 @@ object Extractor {
                     o.write(buf, 0, n)
                     progress(bytes)
                 }
+                flush(o)
             }
             files++
         }
