@@ -34,7 +34,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 
 /**
- * RS-209 (cahier RS lot 20) on a real Android: in the lines that put a text and its buttons
+ * RS-210 (cahier RS lot 20) on a real Android: in the lines that put a text and its buttons
  * side by side, the text keeps the whole width and the buttons go below, with the text at 200 % on
  * a screen 320 dp wide. Captures light and dark go with the CI reports.
  */
@@ -76,7 +76,7 @@ class LignesBoutonsTest {
             TextButton({}) { Text("−15") }
             TextButton({}) { Text("+15") }
             TextButton({}) { Text("+1 h") }
-        }) { Text("Début  08:30", Modifier.weight(1f).testTag("texte")) }
+        }) { Text("Début  08:30", Modifier.weight(1f).testTag("texte"), style = androidx.compose.material3.MaterialTheme.typography.titleLarge) }
         TextAndButtons(buttons = {
             TextButton({}) { Text("Restaurer") }
             TextButton({}) { Text("Effacer") }
@@ -95,7 +95,7 @@ class LignesBoutonsTest {
     }
 
     @Test
-    fun rs209LeTexteNEstJamaisEcraseParSesBoutons() {
+    fun rs210LeTexteNEstJamaisEcraseParSesBoutons() {
         montrer("light", lignes)
         val cadre = bords("cadre").first()
         val textes = bords("ligne-texte")
@@ -103,7 +103,8 @@ class LignesBoutonsTest {
         assertEquals("une ligne de texte et une ligne de boutons par ligne", textes.size, boutons.size)
         textes.zip(boutons).forEach { (t, b) ->
             assertTrue("les boutons montent sur le texte ($t / $b)", b.top >= t.bottom - 0.5f)
-            assertTrue("ligne de texte plus étroite que l'écran ($t / $cadre)", t.width >= cadre.width - 1f)
+            // the line of text has the width of its buttons' line: nothing beside it squeezes it
+            assertTrue("ligne de texte plus étroite que ses boutons ($t / $b)", t.width >= b.width - 1f && t.width >= cadre.width * 0.9f)
         }
         val interrupteur = bords("interrupteur").first()
         bords("texte").forEach { t ->

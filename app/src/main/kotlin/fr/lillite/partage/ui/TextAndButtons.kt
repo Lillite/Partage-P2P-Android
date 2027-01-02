@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
 /**
- * RS-209 : un texte suivi de ses boutons. Le texte prend toute la largeur (à côté d'un éventuel
+ * RS-210 : un texte suivi de ses boutons. Le texte prend toute la largeur (à côté d'un éventuel
  * interrupteur ou d'une icône, dans [beside]) et les boutons passent dessous, à la ligne quand la
  * place manque. Avant, texte et boutons partageaient une seule ligne : avec une grande police ou un
  * écran étroit, les boutons écrasaient le texte, coupé en plein mot.

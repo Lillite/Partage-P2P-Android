@@ -1,1 +1,3 @@
-Onze lignes de l'appli ne coupent plus leur texte : les heures calmes, la liste des faux fichiers, l'historique des recherches, les profils, les appareils distants, la corbeille, la barre de sélection, les morceaux du journal, les heures des outils, les fichiers d'un torrent et les règles eMule gardent le texte sur toute la largeur et mettent leurs boutons dessous, même en grande police.
+## 2027-01-02
+# Plus aucun texte écrasé par des boutons
+- Onze endroits de l'appli gardent leur texte sur toute la largeur et mettent leurs boutons dessous, même en grande police ou sur un petit écran : heures calmes, liste des faux fichiers, historique des recherches, profils, appareils distants, corbeille, barre de sélection, morceaux du journal, heures des outils, fichiers d'un torrent et règles eMule.
