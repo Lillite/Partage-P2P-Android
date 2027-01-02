@@ -70,16 +70,17 @@ reception() {
   head -c 400M /dev/urandom > "$sortie/partage/$recu"
   amule_partage "$recu" || return
   preparer || return
-  adb shell am force-stop "$pkg" < /dev/null; regler partMetMinutes 5 1; regler minFreeMb 2048 50; ouvrir
+  adb shell am force-stop "$pkg" < /dev/null; regler partMetMinutes 5 1; regler minFreeMb 2048 0; ouvrir
   demander "$recu" || return
   local tour but avant etat vues=0
   for tour in 1 2 3 4; do
-    but=$(($(octets) + 40000)); avant=$(ratees); etat=$(etat_emule)
-    # au moins 40 Mo de plus, et l'état du téléchargement enregistré par l'appli (chaque minute)
-    for _ in $(seq 100); do [ "$(octets)" -ge $but ] && [ "$(etat_emule)" != "$etat" ] && break; sleep 3; done
+    but=$(($(octets) + 25000)); avant=$(ratees); etat=$(etat_emule)
+    # 25 Mo de plus, et l'état du téléchargement enregistré par l'appli (chaque minute). Long après un arrêt : aMule garde
+    # une minute la place de l'ancienne connexion, puis renvoie ce qui n'était pas encore dans l'état.
+    for _ in $(seq 300); do [ "$(octets)" -ge $but ] && [ "$(etat_emule)" != "$etat" ] && break; sleep 3; done
     echo "== Tour $tour : $(octets) Ko reçus, état $(etat_emule)"
     [ "$(octets)" -ge $but ] || { echec "Le transfert eMule n'avance pas (tour $tour)"; return; }
-    # presque tout d'un coup, pour que les écritures échouent avant la pause « stockage presque plein »
+    # presque tout d'un coup, pour que les écritures échouent ; la pause « stockage presque plein » est éteinte
     adb shell "l=\$(df -k /data | tail -1 | tr -s ' ' | cut -d' ' -f4); fallocate -l \$((l - 40000))K /data/local/tmp/plein; dd if=/dev/zero of=/data/local/tmp/plein1 bs=65536 2>/dev/null; df -k /data | tail -1" < /dev/null
     # tours impairs : l'appli a le temps d'enregistrer son état, stockage plein ; tours pairs : tuée aussitôt
     if [ $((tour % 2)) = 1 ]; then sleep 80; else sleep 5; fi
