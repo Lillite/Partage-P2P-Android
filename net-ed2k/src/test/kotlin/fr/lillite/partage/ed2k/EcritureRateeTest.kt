@@ -209,10 +209,51 @@ class EcritureRateeTest {
         waitFor("carte retirée") { away.isDirectory }
         waitFor("pas annoncé terminé") { e.dl(id)?.finished == false && e.transfers.value.single { it.id == id }.let { it.state == fr.lillite.partage.core.TransferState.CHECKING && it.progress < 1f } }
         Thread.sleep(5_000) // several tries, the card still away
-        assertEquals("parties oubliées", bytes.size.toLong(), e.dl(id)!!.done)
+        assertEquals("parties oubliées", listOf<Byte>(2, 2), e.dl(id)!!.parts.toList())
+        assertTrue("affiché à 100 %", e.dl(id)!!.done < bytes.size)
         assertTrue(away.renameTo(dl))
         waitFor("fin une fois la carte revenue", 60_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
         assertArrayEquals(bytes, File(dl, "carte.bin").readBytes())
+    }
+
+    /** The card taken out before anything failed: the end waits for it. */
+    @Test fun aCompleteFileOnACardTakenOutIsNotFinishedWithoutIt() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val id = import(e, "sortie.bin", bytes, 2)
+        val away = File(root, "ailleurs")
+        assertTrue(dl.renameTo(away))
+        Thread.sleep(6_000) // its end is asked for, the card still away
+        assertEquals(emptyList<HistoryEntry>(), e.history.value)
+        assertEquals(0L, e.dl(id)!!.finishedAt)
+        dl.list()?.let { assertEquals(emptyList<String>(), it.toList()) }
+        dl.delete()
+        assertTrue(away.renameTo(dl))
+        waitFor("fin une fois la carte revenue", 60_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(dl, "sortie.bin").readBytes())
+    }
+
+    /** A flush that fails while the file is being proven: what was read then proves nothing, it is checked again. */
+    @Test fun aFailureDuringTheProofKeepsTheDoubt() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        var kept = false
+        e.syncFile = { ch ->
+            when (calls.getAndIncrement()) {
+                0 -> throw java.io.IOException("No space left on device")
+                1 -> e.doubtForTest(File(data, "resume").list()!!.first { it.endsWith(".doute") }.removeSuffix(".doute"))
+                else -> kept = kept || File(data, "resume").list()!!.any { it.endsWith(".doute") }
+            }
+            ch.force(true)
+        }
+        val id = import(e, "pendant.bin", bytes, 2)
+        waitFor("fin", 60_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertTrue("terminé sans nouveau contrôle", kept)
     }
 
     /** Bad parts of a download paused by the user wait for them. */

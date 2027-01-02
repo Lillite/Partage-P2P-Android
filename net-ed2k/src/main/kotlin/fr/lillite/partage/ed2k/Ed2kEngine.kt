@@ -2062,6 +2062,10 @@ class Ed2kEngine(
     /** Puts the complete file in its folder (category or chosen); null when it is doubtful or cannot be noted first. */
     private fun placeFinished(m: DownloadMeta, cat: Ed2kCategory?, partial: File, size: Long): File? {
         val src = completeFile(m, partial, size)
+        if (!src.isFile) { // the card out, or the file deleted: never finished without it
+            doubt(m.id)
+            return null
+        }
         val folder = m.folder ?: cat?.folder.orEmpty()
         val dir = if (folder.isEmpty()) downloadDir else File(downloadDir, DownloadStore.safeFolder(folder))
         dir.mkdirs()
@@ -2077,18 +2081,22 @@ class Ed2kEngine(
      * once, the next flush succeeds. Their file is written again and read back before it is called complete. Noted beside the
      * resume data: the app may be killed in between.
      */
-    private val doubtful: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val doubtful = ConcurrentHashMap<String, Int>() // with how many times: one more during a proof, and it proves nothing
 
     private fun doubtFile(id: String) = File(resumeDir, "$id.$DOUBT")
 
     /** False when it cannot be noted now, on a full storage: asked again at the next save. */
     private fun doubt(id: String): Boolean = synchronized(resumeLock) {
         if (id in removedIds) return false
-        doubtful += id
-        doubtFile(id).isFile || runCatching { doubtFile(id).createNewFile() }.getOrDefault(false)
+        doubtful.merge(id, 1, Int::plus)
+        noted(id)
     }
 
-    private fun isDoubtful(id: String) = id in doubtful || doubtFile(id).isFile
+    private fun noted(id: String): Boolean = doubtFile(id).isFile || runCatching { doubtFile(id).createNewFile() }.getOrDefault(false)
+
+    private fun isDoubtful(id: String) = doubtful.containsKey(id) || doubtFile(id).isFile
+
+    internal fun doubtForTest(id: String) = doubt(id)
 
     /** Downloads being proven, and those whose proof could not be made: tried again less and less often. */
     private val proving: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -2111,13 +2119,10 @@ class Ed2kEngine(
      * doubt stays until the whole file is proven: the resume data written before may still count them.
      */
     private fun proveWhole(s: Session, id: String, src: File, partial: File, size: Long): Boolean {
-        val wrong = wrongIn(s, id, src, size) ?: return proveLater(id)
-        if (wrong.isEmpty()) {
-            proofTries.remove(id)
-            doubtful -= id
-            doubtFile(id).delete()
-            return true
-        }
+        val (times, added) = doubtful[id] to metas[id]?.added
+        // removed and added again meanwhile: this proof is not about it
+        val wrong = wrongIn(s, id, src, size)?.takeIf { metas[id]?.added == added } ?: return proveLater(id)
+        if (wrong.isEmpty()) return proven(id, times)
         // moved by a previous try, to another storage perhaps: it goes on where it was received
         if (src != partial && moveWhole(src, partial) != partial) return proveLater(id)
         proofTries.remove(id)
@@ -2137,6 +2142,17 @@ class Ed2kEngine(
 
         else -> writtenAndRead(s, src, size)?.let { read ->
             if (read.md4Hex.equals(id, true)) emptyList() else handle(id)?.with { t -> wrongParts(t, read) }
+        }
+    }
+
+    /** False when another flush failed during the proof: what was read may not be on the storage. */
+    private fun proven(id: String, times: Int?): Boolean = synchronized(resumeLock) {
+        proofTries.remove(id)
+        (doubtful[id] == times).also {
+            if (it) {
+                doubtful.remove(id)
+                doubtFile(id).delete()
+            }
         }
     }
 
@@ -2319,6 +2335,9 @@ class Ed2kEngine(
         id
     }
 
+    /** Not at 100 % before a doubtful file is proven whole. */
+    private fun shownDone(id: String, h: TransferHandle, done: Long): Long = if (h.isFinished && isDoubtful(id)) minOf(done, h.size / 100 * 99) else done
+
     private fun publishDownloads() {
         val s = session
         val handles = runCatching { s?.transfers?.filter { it.isValid }.orEmpty() }.getOrDefault(emptyList()).associateBy { it.hash.toString().lowercase() }
@@ -2335,7 +2354,7 @@ class Ed2kEngine(
             val (data, eff) = view
             val (parts, avail, src) = data
             list += Ed2kDownload(
-                id = id, name = m.name, size = h.size, done = st.totalDone, downRate = st.downloadPayloadRate.toLong(),
+                id = id, name = m.name, size = h.size, done = shownDone(id, h, st.totalDone), downRate = st.downloadPayloadRate.toLong(),
                 status = m.status, finished = h.isFinished && !isDoubtful(id), error = problem(id),
                 category = m.category, priority = m.priority, autoPriority = m.autoPriority, effectivePriority = Ed2kPriority.of(eff),
                 sequential = m.sequential, firstLast = m.firstLast, a4af = m.a4af,
@@ -2612,7 +2631,7 @@ class Ed2kEngine(
                 name = metas[id]?.name ?: h.file?.name ?: id,
                 state = state,
                 totalBytes = h.size,
-                doneBytes = if (state == TransferState.CHECKING) minOf(st.totalDone, h.size / 100 * 99) else st.totalDone, // not at 100 % before it is proven
+                doneBytes = shownDone(id, h, st.totalDone),
                 downRate = st.downloadPayloadRate.toLong(),
                 upRate = st.uploadRate.toLong(),
                 peers = st.numPeers,
@@ -4157,11 +4176,16 @@ class Ed2kEngine(
         // The parts are on the disk before the resume data says so: after a power cut nothing is
         // declared received that is not there.
         // Nor is anything more counted on a doubtful file while the doubt itself cannot be noted.
-        if (flushFile(id, File(atp.filepath.asString())) && (id !in doubtful || doubt(id))) writeParams(id, atp)
+        val f = File(atp.filepath.asString())
+        if (!f.isFile && countsParts(atp)) doubt(id) // the card is out: its last parts may not be on it
+        if (flushFile(id, f) && (!doubtful.containsKey(id) || noted(id))) writeParams(id, atp)
     }
 
     /** Replaced in the tests. */
     @Volatile internal var syncFile: (java.nio.channels.FileChannel) -> Unit = { it.force(true) }
+
+    private fun countsParts(atp: AddTransferParams): Boolean =
+        atp.resumeData.data?.pieces?.let { p -> (0 until p.size()).any(p::getBit) } == true
 
     private val flushLocks = ConcurrentHashMap<String, Any>()
 
