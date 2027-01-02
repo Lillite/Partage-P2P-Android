@@ -3,6 +3,7 @@ package fr.lillite.partage.ui
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.http.SslError
+import android.os.SystemClock
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -91,6 +92,12 @@ internal class SitePage(url: String) {
     var hidden by mutableStateOf(false)
         private set
 
+    /** When the user last touched the page or one of its links, until something was offered for it (0: nothing touched). */
+    @Volatile private var touchedAt = 0L
+
+    /** When a touch was last used for a link (see [wanted]). */
+    @Volatile private var usedAt = 0L
+
     /** Asked again, and not on its way yet: what the engine draws meanwhile is still the old page. */
     private var awaited = false
     private var loads = 0
@@ -120,6 +127,7 @@ internal class SitePage(url: String) {
 
     /** From shouldInterceptRequest, on any thread: a new page is on its way. */
     fun requested(request: WebResourceRequest) {
+        if (request.hasGesture()) followed()
         if (!request.isForMainFrame) return
         going(request)
         view?.post {
@@ -128,6 +136,25 @@ internal class SitePage(url: String) {
                 awaited = false
             }
         }
+    }
+
+    /** The user's finger. */
+    fun touched() { touchedAt = SystemClock.elapsedRealtime() }
+
+    /**
+     * A link the engine says was opened by the user: by TalkBack or a keyboard too. It says so for a few
+     * seconds after one touch, whatever the page does: not heard again just after a touch was used.
+     */
+    fun followed() {
+        if (usedAt == 0L || SystemClock.elapsedRealtime() - usedAt > GESTURE_MS) touched()
+    }
+
+    /** DG-79: one link, magnet or file, per touch, and soon after it: a page that offers some by itself is not listened to. */
+    fun wanted(): Boolean {
+        val at = touchedAt
+        touchedAt = 0L
+        val now = SystemClock.elapsedRealtime()
+        return (at != 0L && now - at < TOUCH_MS).also { if (it) usedAt = now }
     }
 
     /** A link or a redirection leads the page itself elsewhere. */
@@ -266,6 +293,8 @@ internal class SitePage(url: String) {
 
     internal companion object {
         private const val HTTPS = 443
+        private const val TOUCH_MS = 10_000L
+        private const val GESTURE_MS = 6_000L
         private const val ON_ITS_WAY_MS = 2_000L
 
         /** Replaced by the tests: what encrypted DNS knows, and the relay to some sites. */

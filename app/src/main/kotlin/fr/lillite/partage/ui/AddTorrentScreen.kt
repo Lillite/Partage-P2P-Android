@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +92,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                     IconButton({ vm.cancelAdd() }) { Icon(Icons.Default.Close, appText(R.string.bt_addtorrentscreen_annuler)) }
                     Text(appText(R.string.bt_addtorrentscreen_ajouter_torrent), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     val canAdd = req.magnet != null || preview != null
+                    val ready = settled(req, canAdd)
                     Button(
                         onClick = {
                             vm.confirmAdd(
@@ -122,7 +124,7 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
                                 ),
                             )
                         },
-                        enabled = canAdd,
+                        enabled = canAdd && ready,
                         modifier = Modifier.padding(end = 8.dp),
                     ) { Text(appText(R.string.bt_addtorrentscreen_ajouter)) }
                 }
@@ -418,3 +420,20 @@ private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities:
         style = MaterialTheme.typography.bodySmall,
     )
 }
+
+/**
+ * DG-79: false for a moment when a web page made the sheet open: the page chose that moment, perhaps
+ * under a finger that was touching it again and again at the place of « Ajouter ».
+ */
+@Composable
+private fun settled(req: MainViewModel.AddRequest, canAdd: Boolean): Boolean {
+    var ready by remember(req.token, canAdd) { mutableStateOf(!req.fromPage) }
+    LaunchedEffect(req.token, canAdd) {
+        if (!canAdd || !req.fromPage) return@LaunchedEffect
+        kotlinx.coroutines.delay(SETTLED_MS)
+        ready = true
+    }
+    return ready
+}
+
+private const val SETTLED_MS = 700L

@@ -779,6 +779,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token: Long = 0,
         /** LH-14: through the Tribler tunnels with this many relays (0: in the clear); its file list is asked through them too. */
         val anonymousHops: Int = 0,
+        /** DG-79: opened by a web page, which chose the moment: the first instants of the sheet take no touch meant for the page. */
+        val fromPage: Boolean = false,
     )
 
     /** LH-14: the hops a new torrent starts with (Réglages › BitTorrent: « Nouveaux torrents anonymes »). */
@@ -837,8 +839,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** DG-77: a link touched in the page of [site]: only a magnet whose add screen asks first; those that would start at once are left alone. */
     fun openPageMagnet(link: String, site: String) {
+        // never in place of what the user is about to confirm
+        if (_addRequest.value != null) return
         val magnet = fr.lillite.partage.core.Links.parse(link) is fr.lillite.partage.core.ParsedLink.Magnet
-        if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) openAddLink(link, originDetail = site)
+        if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) {
+            openAddLink(link, originDetail = site)
+            markFromPage()
+        }
+    }
+
+    private fun markFromPage() = _addRequest.update { it?.copy(fromPage = true) }
+
+    /** The .torrent of a page being read: one at a time, whatever the page offers meanwhile. */
+    private var pageJob: Job? = null
+
+    /** DG-79: a .torrent touched in the page of [site], read with that page's own access; the add screen then asks as always. */
+    fun openPageTorrent(link: String, cookies: String?, userAgent: String, site: String) {
+        if (_addRequest.value != null || pageJob?.isActive == true) return
+        _message.value = appText(R.string.zf_mvm_lecture_page_site)
+        pageJob = viewModelScope.launch {
+            runCatching { fr.lillite.partage.search.SearchDownloads.fromPage(link, cookies, userAgent) }
+                .onSuccess { r ->
+                    _message.value = null
+                    when (r) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openPageMagnet(r.uri, site)
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> if (_addRequest.value == null) {
+                            openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
+                            markFromPage()
+                        }
+                    }
+                }
+                .onFailure { e -> _message.value = appText(R.string.zf_mvm_echec2) + (e.message ?: appText(R.string.zf_mvm_lien_illisible)) }
+        }
     }
 
     /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
@@ -946,7 +978,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (coroutineContext[Job]?.isActive == false) return@launch
             // Only if the sheet is still this one (not cancelled or replaced meanwhile).
-            updateAdd(token) { r }
+            updateAdd(token) { r.copy(fromPage = it.fromPage) }
         }
     }
 
