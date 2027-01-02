@@ -68,6 +68,8 @@ class FluxVerificationTest {
             }
         }
         site.start(InetAddress.getByName(HOTES.first()), 0)
+        // the test phones are in airplane mode: the app is told it has a network, these sites being on the phone itself
+        app.engines.onNetworkUp()
         oublier()
         avant = rss.feeds
         rss.setFeeds(HOTES.map { RssFeed(adresse(it), "Flux $it") })
@@ -79,6 +81,7 @@ class FluxVerificationTest {
 
     @After
     fun remettre() {
+        app.engines.onNetworkLost()
         rss.setFeeds(avant)
         oublier()
         site.close()
@@ -117,6 +120,8 @@ class FluxVerificationTest {
     }
 
     private fun visible(texte: String) = compose.onAllNodes(hasText(texte, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun dit(texte: String) = vm.message.value == texte || visible(texte)
 
     private fun toucher(texte: Int) = compose.onAllNodes(hasText(app.getString(texte))).onFirst().performClick()
 
@@ -183,10 +188,24 @@ class FluxVerificationTest {
         attendre("second site") { pages.size == 2 && cookie(pages[1]) }
         toucher(R.string.ui_sitesscreen_fini)
         val (saute, fait) = pages.toList()
-        attendre("refus dit") { vm.message.value == app.getString(R.string.flux_verif_refuse, "Flux $fait") || visible(app.getString(R.string.flux_verif_refuse, "Flux $fait")) }
+        attendre("refus dit") { dit(app.getString(R.string.flux_verif_refuse, "Flux $fait")) }
         assertEquals("site passé : pas relu", 1, sante(saute).failures)
         assertEquals(2, sante(fait).failures)
         attendre("bouton toujours là") { compose.onAllNodes(bouton(fait)).fetchSemanticsNodes().isNotEmpty() || runCatching { montrer(bouton(fait)) }.isSuccess }
+    }
+
+    /** FX-29 : sans réseau, l'accès est gardé, rien n'est demandé au site et l'appli le dit. */
+    @Test
+    fun horsLigneRienNEstDemande() {
+        val hote = HOTES.first()
+        montrer(bouton(hote))
+        compose.onNode(bouton(hote)).performClick()
+        attendre("page du site") { pages == listOf(hote) && cookie(hote) }
+        app.engines.onNetworkLost()
+        toucher(R.string.ui_sitesscreen_fini)
+        attendre("hors ligne dit") { dit(app.getString(R.string.flux_verif_hors_ligne, "Flux $hote")) }
+        assertEquals(1, sante(hote).failures)
+        assertTrue("accès gardé", SiteAccess.pass(hote) != null)
     }
 
     /** FX-31 : chaque site de la série est nommé avec ce qui lui est arrivé. */
