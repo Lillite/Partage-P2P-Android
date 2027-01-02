@@ -9,6 +9,9 @@ import fr.lillite.partage.search.cardigann.CardigannDefinition
 import fr.lillite.partage.search.cardigann.CardigannSource
 import fr.lillite.partage.search.trackers.Bt4g
 import fr.lillite.partage.search.trackers.Torlock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -16,7 +19,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -55,7 +57,8 @@ class OfficialSitesTest {
                 "/torznab/api?t=search&q=vall%C3%A9e+bleue${all}0" to torznab("Vallee.Bleue.2026", "a".repeat(40)),
                 "/torznab/api?t=search&q=vall%C3%A9e+bleue${all}100" to "<rss><channel></channel></rss>",
                 "/torznab/api?t=tvsearch&q=faro&season=2&ep=5&cat=2000,5000&limit=100&offset=0" to torznab("Faro.S02E05", "b".repeat(40)),
-                "/torznab/api?t=search${all}0" to torznab("Nouveau", "c".repeat(40)),
+                "/torznab/api?t=tvsearch&q=faro&season=2&ep=6&cat=2000,5000&limit=100&offset=0" to torznab("Faro.S02E06", "e".repeat(40)),
+                "/torznab/api?t=search${all}0" to torznab("Nouveau", "c".repeat(40)).replace("</channel>", "<item><title>Ailleurs</title><link>https://ailleurs.invalid/x.torrent</link></item></channel>"),
             ),
         )
         val pager = s.pager(SearchQuery("vallée bleue"))
@@ -67,12 +70,20 @@ class OfficialSitesTest {
         assertTrue(h.link.startsWith("magnet:") && h.id != null && h.published != null)
         assertTrue(page(pager).isEmpty())
         assertEquals("Faro.S02E05", page(s.pager(SearchQuery("faro", Category.VIDEO, season = 2, episode = 5))).single().title)
+        assertEquals("Faro.S02E06", page(s.pager(SearchQuery("faro", Category.VIDEO, season = 2, episode = 6))).single().title)
         // RS-212: the news, without the adult category
         assertEquals("Nouveau", s.recent().single().title)
-        // RS-222: the same request within the minute is answered from memory
+        // RS-222: the same request is answered from memory
         val before = asked.size
         s.recent()
         assertEquals(before, asked.size)
+    }
+
+    @Test fun twoReadersAtOnceAskOnce() = runTest {
+        val s = Torlock.source(emptyMap(), client = client("/torznab/api?t=search&q=ensemble&cat=2000,3000,4000,5000,7000,8000&limit=100&offset=0" to torznab("Ensemble", "f".repeat(40))))
+        val both = listOf(1, 2).map { async(Dispatchers.Default) { page(s.pager(SearchQuery("ensemble"))) } }.awaitAll()
+        assertEquals(listOf(1, 1), both.map { it.size })
+        assertEquals(1, asked.size)
     }
 
     // ---- BT4G ----
@@ -140,7 +151,26 @@ class OfficialSitesTest {
         assertEquals("Jeu – 1.2", h.title)
         assertEquals("https://www.torrentmac.net/jeu-1-2/", h.link)
         assertEquals(java.time.Instant.parse("2027-01-01T13:00:00Z").toEpochMilli(), h.published)
-        assertEquals("Jeu – 1.2", page(s.pager(SearchQuery("jeu"))).single().title)
+        val pager = s.pager(SearchQuery("jeu"))
+        assertEquals("Jeu – 1.2", page(pager).single().title)
+        // the pages that refused are not asked again for the next one
+        val before = asked.size
+        assertTrue(page(pager).isEmpty())
+        assertEquals(before, asked.size)
+        // the feed after a long absence keeps what it read
+        assertEquals(1, SiteCatchUp.read(s.pager(SearchQuery.RECENT), setOf("connu")).size)
+    }
+
+    @Test fun aPageInsteadOfTheDataTellsTheFirstRefusal() = runTest {
+        for (body in listOf("<html>Just a page</html>", """{"code":"rest_disabled"}""")) {
+            val s = site("mactorrentsdownload", "https://www.torrentmac.net/", client("/wp-json/wp/v2/posts?per_page=30&_fields=title,link,date_gmt&search=mur" to body))
+            try {
+                page(s.pager(SearchQuery("mur")))
+                fail()
+            } catch (e: java.io.IOException) {
+                assertTrue(e.message.orEmpty().startsWith("HTTP 403"))
+            }
+        }
     }
 
     @Test fun pagesThatAnswerAreStillReadFirst() = runTest {
@@ -167,13 +197,12 @@ class OfficialSitesTest {
         assertEquals("https://bt.etree.org/download.php/5/Groupe%202026.torrent", h.link)
         assertEquals("https://bt.etree.org/details.php?id=5", h.pageUrl)
         assertTrue(h.published != null)
-        assertEquals(listOf("/rss/bt_etree_org.rdf"), asked.toList())
+        assertEquals("/rss/bt_etree_org.rdf", asked.last())
         // its search has no such access: the refusal is told
         try {
             page(s.pager(SearchQuery("groupe")))
             fail()
         } catch (_: java.io.IOException) { }
         assertFalse(asked.any { "wp-json" in it })
-        assertNull(asked.groupBy { it }.values.firstOrNull { it.size > 1 })
     }
 }

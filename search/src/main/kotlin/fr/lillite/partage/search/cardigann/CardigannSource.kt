@@ -79,7 +79,13 @@ class CardigannSource(
     override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0)
 
     override fun pager(query: SearchQuery): SearchPager =
-        NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
+        NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES, fetch = pages(query))
+
+    /** The pages of one search; once the site's pages refused and its own access answered, they are not asked again. */
+    private fun pages(query: SearchQuery): suspend (Int) -> List<SearchHit> {
+        var official = false
+        return { page -> if (official) emptyList() else fetch(query, page) { official = true } }
+    }
 
     // ---- requests ----
 
@@ -200,41 +206,31 @@ class CardigannSource(
 
     // ---- fetching ----
 
-    /** RS-216: the site's own access for programs, before its pages or when they ask for a check ([OfficialFeeds]). */
-    private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
+    /** RS-216: the site's own access for programs, when its pages ask for a check ([OfficialFeeds]); [official]: it answered. */
+    private suspend fun fetch(query: SearchQuery, page: Int, official: () -> Unit = {}): List<SearchHit> {
         val feed = OfficialFeeds.of(def.id)
         val path = feed?.path?.invoke(query) ?: return fetchPages(query, page)
-        if (feed.first) return if (page > 0) emptyList() else try {
-            official(feed, path)
-        } catch (_: java.io.IOException) {
-            fetchPages(query, page)
-        }
         return try {
             fetchPages(query, page)
         } catch (e: java.io.IOException) {
             // « slow down » or a failure of the site: it is left alone
             if (page > 0 || !(e is NeedsVerification || e.message.orEmpty().startsWith("HTTP 403"))) throw e
-            try { official(feed, path) } catch (_: java.io.IOException) { throw e }
+            try { official(feed, path).also { official() } } catch (_: java.io.IOException) { throw e }
         }
     }
 
     private suspend fun official(feed: OfficialFeeds.Feed, path: String): List<SearchHit> {
         val key = def.id + "\u0000GET" + site + path
-        SitePolicy.cached(key)?.let { return it }
-        val body = polite { Http.fetch(client, site + path, "GET", emptyList(), emptyMap(), Charsets.UTF_8).first }
-        val hits = feed.parse(body, this).onEach { fr.lillite.partage.search.SearchDownloads.remember(it.link, this) }
-        SitePolicy.remember(key, hits)
-        return hits
-    }
-
-    /** One request by the rules of [SitePolicy]. */
-    private suspend fun <T> polite(request: suspend () -> T): T = SitePolicy.exclusive(def.id, careful) {
-        pace()
-        try {
-            request().also { SitePolicy.succeeded(def.id) }
-        } catch (e: java.io.IOException) {
-            SitePolicy.failed(def.id, careful, e)
-            throw e
+        return SitePolicy.exclusive(def.id, careful) {
+            SitePolicy.cached(key)?.let { return@exclusive it }
+            pace()
+            val body = try {
+                Http.fetch(client, site + path, "GET", emptyList(), emptyMap(), Charsets.UTF_8, "PartageP2P").first.also { SitePolicy.succeeded(def.id) }
+            } catch (e: java.io.IOException) {
+                SitePolicy.failed(def.id, careful, e)
+                throw e
+            }
+            feed.parse(body, this).onEach { fr.lillite.partage.search.SearchDownloads.remember(it.link, this) }.also { SitePolicy.remember(key, it) }
         }
     }
 

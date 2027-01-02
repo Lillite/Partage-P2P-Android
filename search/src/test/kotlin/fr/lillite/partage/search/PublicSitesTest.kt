@@ -281,14 +281,14 @@ class PublicSitesTest {
     // ---- news through the source, as the Flux reads them ----
 
     /** [t] as the app uses it, on its real address, each page answered here; the rest is « 404 ». */
-    private fun source(t: NativeTracker, pages: Map<String, String>) = t.source(
+    private fun source(t: NativeTracker, pages: Map<String, String>, missing: Int = 404) = t.source(
         emptyMap(),
         client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
             val url = chain.request().url.toString()
             asked += url
             val body = pages[url.removePrefix(t.links.first())]
             okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
-                .code(if (body == null) 404 else 200).message("x").body(body.orEmpty().toResponseBody()).build()
+                .code(if (body == null) missing else 200).message("x").body(body.orEmpty().toResponseBody()).build()
         }.build(),
     )
 
@@ -341,6 +341,17 @@ class PublicSitesTest {
                 "/api/v1/anime/torrents/release/2" to "[]",
             )
         }) { ctx, _ -> assertTrue(walk(Anilibria, ctx, "abc").flatten().isEmpty()) }
+    }
+
+    @Test fun aRefusalStopsTheFollowingPages() = runTest {
+        val s = source(TamilMv, mapOf("search/api/search.php?q=refus&page=1&per_page=20&sort=newest" to """{"results":[{"tid":1,"title":"a"},{"tid":2,"title":"b"},{"tid":3,"title":"c"}]}"""), missing = 403)
+        try {
+            s.pager(SearchQuery("refus")).next { }
+            fail()
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message.orEmpty().startsWith("HTTP 403"))
+        }
+        assertEquals(1, asked.count { "/forums/topic/" in it })
     }
 
     @Test fun aTopicOutOfReachDoesNotHideTheOthers() = runTest {

@@ -11,9 +11,12 @@ import fr.lillite.partage.search.TorznabSource
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
+/** On the access made for programs, the app says what it is. */
+private val AS_AN_APP = mapOf("User-Agent" to "PartageP2P")
+
 /**
  * RS-211, RS-212: TorLock, through the Torznab interface it offers to « any app or client », without
- * a key (torlock.com/apis.html). It asks not to repeat a request within a minute: the answers are
+ * a key (torlock.com/apis.html). It asks not to repeat a request within a minute: an answer is
  * kept fifteen ([fr.lillite.partage.search.SitePolicy]).
  */
 object Torlock : PublicSite() {
@@ -33,7 +36,8 @@ object Torlock : PublicSite() {
             append("&cat=").append(TorznabSource.categoryIds(query.category) ?: CATEGORIES)
             append("&limit=").append(TorznabSource.PAGE).append("&offset=").append(page * TorznabSource.PAGE)
         }
-        return reader.parse(ctx.get(url))
+        return reader.parse(ctx.get(url, AS_AN_APP)).filter { it.link.startsWith("magnet:") || own(ctx, it.link) }
+            .map { h -> if (h.pageUrl?.let { own(ctx, it) } != false) h else h.copy(pageUrl = null) }
     }
 
     /** Everything but adult works, as with the other general sources. */
@@ -55,7 +59,7 @@ object Bt4g : PublicSite() {
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
         if (page > 0 || query.plainText.isBlank()) return emptyList()
-        val doc = Jsoup.parse(ctx.get(ctx.site + "search?q=" + enc(query.plainText) + "&page=rss"), "", Parser.xmlParser())
+        val doc = Jsoup.parse(ctx.get(ctx.site + "search?q=" + enc(query.plainText) + "&page=rss", AS_AN_APP), "", Parser.xmlParser())
         return doc.select("item").mapNotNull { i ->
             val title = i.selectFirst("title")?.text()?.trim()?.ifEmpty { null } ?: return@mapNotNull null
             val link = i.selectFirst("link")?.text()?.trim().orEmpty()
