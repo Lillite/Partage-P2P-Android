@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +42,7 @@ internal fun RemovableFolder(vm: MainViewModel, label: String, path: String, onC
 
 @Composable
 internal fun CategoriesPart(vm: MainViewModel, o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrganizeSettings) -> Unit) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     Column(Modifier.padding(horizontal = 16.dp)) {
         OrgTitle(appText(R.string.ui_organizelists_dossiers_categories))
         OrgNote(appText(R.string.ui_organizelists_torrent_categorie_telecharge))

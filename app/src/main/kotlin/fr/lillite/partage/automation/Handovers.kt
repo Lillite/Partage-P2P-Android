@@ -65,6 +65,9 @@ object Handovers {
     /** A « partagep2p://passage » link opened from the camera: shown on the page, used only on confirmation. */
     val pendingLink = MutableStateFlow<String?>(null)
 
+    /** The link being typed: kept when the screen turns. */
+    val typedLink = MutableStateFlow("")
+
     /** A « partagep2p://piloter » link (CF-89): another Partage P2P to add, on confirmation. */
     val pendingRemote = MutableStateFlow<String?>(null)
 

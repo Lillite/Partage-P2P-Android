@@ -1,0 +1,5 @@
+## 2027-01-02
+# Écrans : texte gardé et boutons lisibles
+- Un texte tapé dans ces pages reste là quand l'écran tourne : nouveau téléphone, piloter un autre Partage P2P, interface web, sécurité, organisation, débits et trackers de BitTorrent.
+- En très grand texte, les boutons, les onglets et les jours du planificateur passent à la ligne ou défilent au lieu d'être coupés.
+- L'aperçu de la page Apparence est lu en une fois par TalkBack.

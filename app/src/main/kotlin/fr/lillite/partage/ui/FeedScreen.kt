@@ -143,7 +143,7 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             }
         } else {
             Column(modifier.fillMaxSize()) {
-                PrimaryTabRow(tab) {
+                WordTabRow(tab) {
                     Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) appText(R.string.flux_ecran_tout, unread) else appText(R.string.flux_ecran_tout2)) })
                     val fresh = settings.alerts.sumOf { it.fresh.size }
                     Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) appText(R.string.flux_ecran_alertes, fresh) else appText(R.string.flux_ecran_alertes2)) })
@@ -1062,7 +1062,7 @@ private fun mutableProblem(problem: String): String = when (problem) {
  */
 @Composable
 private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (String) -> Unit, close: () -> Unit) {
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by rememberTypedAddress()
     var name by rememberSaveable { mutableStateOf("") }
     var account by rememberSaveable { mutableStateOf(false) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }

@@ -11,6 +11,9 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -18,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The page that edits a .torrent: its fields, the screen turned or another file opened. */
@@ -35,7 +39,7 @@ class EditedFieldsTest {
             ).toByteArray()
     }
 
-    private class NoUi : AbstractApplier<Unit>(Unit) {
+    internal class NoUi : AbstractApplier<Unit>(Unit) {
         override fun onClear() = Unit
         override fun insertBottomUp(index: Int, instance: Unit) = Unit
         override fun insertTopDown(index: Int, instance: Unit) = Unit
@@ -43,18 +47,24 @@ class EditedFieldsTest {
         override fun remove(index: Int, count: Int) = Unit
     }
 
+    /** What the app keeps while it lives, the screen turned or not. */
+    private class Memory : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+
     /** The page as it is made again with the [saved] state; no file is open yet. */
-    private class Page(private val scope: CoroutineScope, saved: Map<String, List<Any?>>?) {
+    private class Page(private val scope: CoroutineScope, saved: Map<String, List<Any?>>?, private val memory: Memory = Memory()) {
         private val clock = BroadcastFrameClock()
         private val recomposer = Recomposer(scope.coroutineContext)
         private val running = scope.launch(clock, CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
         private val registry = SaveableStateRegistry(saved) { true }
         private var file by mutableStateOf<ByteArray?>(null)
         private var edited: EditedFields? = null
+        private var id by mutableStateOf<String?>(null)
         private val composition = Composition(NoUi(), recomposer).apply {
             setContent {
-                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
-                    edited = file?.let { f -> rememberParsed(f)?.let { rememberEditedFields(f, it.getOrThrow().first) } }
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry, LocalViewModelStoreOwner provides memory) {
+                    edited = file?.let { f -> rememberParsed(f)?.let { rememberEditedFields(f, it.getOrThrow().first, id) } }
                 }
             }
         }
@@ -65,7 +75,8 @@ class EditedFieldsTest {
             delay(5)
         }
 
-        suspend fun open(f: ByteArray): EditedFields {
+        suspend fun open(f: ByteArray, of: String? = null): EditedFields {
+            id = of
             file = f
             frames()
             return withTimeout(10_000) {
@@ -75,7 +86,10 @@ class EditedFieldsTest {
         }
 
         /** The screen turns: this page goes, another one is made from its saved state. */
-        fun turned(): Page = Page(scope, registry.performSave()).also { close() }
+        fun turned(): Page = Page(scope, registry.performSave(), memory).also { close() }
+
+        /** The system ends the app: only the saved state is left. */
+        fun ended(): Page = Page(scope, registry.performSave()).also { close() }
 
         fun close() {
             composition.dispose()
@@ -96,6 +110,30 @@ class EditedFieldsTest {
         val page = Page(this, null).apply { open(first) }
         assertEquals(ofSecond, page.open(second).all())
         page.close()
+    }
+
+    /** Trackers applied change the file of a torrent of the list: what else is typed stays. */
+    @Test fun whatIsTypedStaysOnceTrackersAreApplied() = runBlocking {
+        val page = Page(this, null)
+        page.open(first, "a").comment.value = "tapé"
+        val turned = page.turned()
+        assertEquals("tapé", turned.open(second, "a").comment.value)
+        assertEquals("second", turned.open(second, "b").comment.value)
+        turned.close()
+    }
+
+    /** An address typed is in memory only: lost with the app, the page asks to check before anything is saved. */
+    @Test fun anAddressLostWithTheAppIsTold() = runBlocking {
+        val page = Page(this, null)
+        page.open(first).trackers.value = "http://192.0.2.3/c"
+        val turned = page.turned()
+        turned.open(first).let { assertEquals("http://192.0.2.3/c" to false, it.trackers.value to it.addressesLost.value) }
+        val ended = turned.ended()
+        ended.open(first).let { assertEquals("http://192.0.2.1/a" to true, it.trackers.value to it.addressesLost.value) }
+        ended.close()
+        val untouched = Page(this, null).apply { open(first) }.ended()
+        assertTrue("rien de tapé, rien à vérifier", !untouched.open(first).addressesLost.value)
+        untouched.close()
     }
 
     @Test fun whatIsTypedStaysWithItsTorrentWhenTheScreenTurns() = runBlocking {

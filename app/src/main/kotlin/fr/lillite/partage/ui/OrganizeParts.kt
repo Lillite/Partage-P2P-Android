@@ -179,7 +179,7 @@ private fun NumberField(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OrgTextList(label: String, values: List<String>, suggestions: List<String>, valid: (String) -> Boolean, onChange: (List<String>) -> Unit) {
-    var entry by remember { mutableStateOf("") }
+    var entry by rememberTypedAddress() // in memory only
     Column(Modifier.padding(horizontal = 16.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             values.forEach { v ->

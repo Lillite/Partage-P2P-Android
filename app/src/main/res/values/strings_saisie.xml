@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sv_adresses_a_verifier">Android a fermé l\'appli pendant la saisie : vérifie les trackers et les web seeds ci-dessous avant de continuer.</string>
+    <string name="sv_adresses_verifiees">C\'est vérifié</string>
+</resources>

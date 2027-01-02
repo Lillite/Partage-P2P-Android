@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -303,12 +304,12 @@ private fun Note(text: String) {
     Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** AF-21: a sample of the app drawn with [p]: a download row, buttons, a switch, chips, a bottom bar. */
+/** AF-21: a sample of the app drawn with [p], one picture for a screen reader (its buttons do nothing): a download row, buttons, a switch, chips, a bottom bar. */
 @Composable
 private fun Preview(p: DisplaySettings) {
     DisplaySizes(p) {
         MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = displayTypography(p), shapes = displayShapes(p)) {
-            Card(Modifier.fillMaxWidth().padding(8.dp).semantics { contentDescription = appText(R.string.apparence_ecran_apercu_affichage) }) {
+            Card(Modifier.fillMaxWidth().padding(8.dp).clearAndSetSemantics { contentDescription = appText(R.string.apparence_ecran_apercu_affichage) }) {
                 Text(appText(R.string.apparence_ecran_apercu), Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Row(Modifier.fillMaxWidth().rowPadding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -318,12 +319,12 @@ private fun Preview(p: DisplaySettings) {
                     }
                     IconButton({}) { Icon(Icons.Default.Pause, appText(R.string.apparence_ecran_pause)) }
                 }
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ButtonsLine(Modifier.padding(horizontal = 12.dp)) {
                     Button({}) { Text(appText(R.string.apparence_ecran_telecharger)) }
                     OutlinedButton({}) { Text(appText(R.string.apparence_ecran_annuler)) }
                     Switch(true, {})
                 }
-                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ButtonsLine(Modifier.padding(horizontal = 12.dp)) {
                     FilterChip(true, {}, { Text("eMule") })
                     FilterChip(false, {}, { Text("BitTorrent") })
                 }

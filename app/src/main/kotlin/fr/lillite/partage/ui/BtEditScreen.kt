@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -49,6 +50,7 @@ import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.core.TorrentEditor
 import fr.lillite.partage.core.TorrentFiles
 import fr.lillite.partage.files.openToReplace
+import fr.lillite.partage.security.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,12 +58,20 @@ import kotlinx.coroutines.withContext
 /** Route of the page (LF-6): BitTorrent › Outils. */
 internal const val BT_EDIT_PAGE = "bt-edit"
 
+/** The file open on the page, as long as the page is: too big for the saved state. */
+internal class OpenedTorrent : androidx.lifecycle.ViewModel() {
+    val bytes = mutableStateOf<ByteArray?>(null)
+}
+
 /** LF-6, LF-7 page: a .torrent of the phone, opened then saved under a new name. */
 @Composable
 fun BtEditScreen(vm: MainViewModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    // kept when the screen turns, also while « save under » is open: its answer finds the file again
+    val opened: OpenedTorrent = androidx.lifecycle.viewmodel.compose.viewModel()
+    var bytes by opened.bytes
+    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) opened.bytes.value = null } }
     var error by remember { mutableStateOf<String?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -122,7 +132,7 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
 
         else -> p.getOrThrow().let { (fields, name) ->
             // the answer of « save under » too is for this torrent only
-            key(original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
+            key(id ?: original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
         }
     }
 }
@@ -147,22 +157,29 @@ internal class EditedFields(
     val keepDate: MutableState<Boolean>,
     val private: MutableState<Boolean>,
     val source: MutableState<String>,
+    val addressesLost: MutableState<Boolean>,
 )
 
-/** The fields of the torrent [original], filled from [first] and kept when the screen turns. */
+/**
+ * The fields of the torrent [original], filled from [first] and kept when the screen turns. One of the list is known by
+ * its [id]: its own file changes once trackers are applied.
+ */
 @Composable
-internal fun rememberEditedFields(original: ByteArray, first: TorrentEditor.Fields): EditedFields =
+internal fun rememberEditedFields(original: ByteArray, first: TorrentEditor.Fields, id: String? = null): EditedFields =
     // the key, not an input of rememberSaveable: an input is not looked at when a saved value comes back
-    key(original.contentHashCode()) {
+    key(id ?: original.contentHashCode()) {
+        // the app ended by the system meanwhile: nothing is saved before the addresses are checked
+        val lost = rememberSaveable { mutableStateOf(false) }
         EditedFields(
-            trackers = rememberSaveable { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) },
-            seeds = rememberSaveable { mutableStateOf(first.webSeeds.joinToString("\n")) },
+            trackers = rememberTypedAddress(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) { lost.value = true },
+            seeds = rememberTypedAddress(first.webSeeds.joinToString("\n")) { lost.value = true },
             nodes = rememberSaveable { mutableStateOf(first.nodes.joinToString("\n")) },
             comment = rememberSaveable { mutableStateOf(first.comment) },
             creator = rememberSaveable { mutableStateOf(first.createdBy) },
             keepDate = rememberSaveable { mutableStateOf(first.creationDate != null) },
             private = rememberSaveable { mutableStateOf(first.isPrivate) },
             source = rememberSaveable { mutableStateOf(first.source) },
+            addressesLost = lost,
         )
     }
 
@@ -171,7 +188,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     val ctx = LocalContext.current
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    val edited = rememberEditedFields(original, first)
+    val edited = rememberEditedFields(original, first, id)
     var trackers by edited.trackers
     var seeds by edited.seeds
     var nodes by edited.nodes
@@ -180,6 +197,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     var keepDate by edited.keepDate
     var private by edited.private
     var source by edited.source
+    var addressesLost by edited.addressesLost
     var done by remember { mutableStateOf<String?>(null) }
     val tiers = TorrentCreator.tiers(trackers)
     val fields = TorrentEditor.Fields(
@@ -190,7 +208,8 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     val changesIdentity = private != first.isPrivate || source.trim() != first.source
     val refused = CreateRules.invalidTrackers(trackers) + CreateRules.invalidWebSeeds(seeds) + CreateRules.invalidNodes(nodes)
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-bittorrent")) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
+        // the addresses typed were lost while the system window was open: asked for again once they are checked
+        if (uri == null || addressesLost) return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { ctx.contentResolver.openToReplace(uri)!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
@@ -199,6 +218,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("editeur-torrent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(name, style = MaterialTheme.typography.titleSmall)
+        if (addressesLost) AddressesToCheck { addressesLost = false }
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().testTag("editeur-trackers"), label = { Text(stringResource(R.string.lf_editer_trackers)) }, minLines = 3)
         OutlinedTextField(seeds, { seeds = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_graines)) }, minLines = 2)
         if (!private) OutlinedTextField(nodes, { nodes = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.lf_editer_noeuds)) }, minLines = 2)
@@ -215,14 +235,14 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
             style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ save.launch(TorrentFiles.fileNameFor(name)) }) { Text(stringResource(R.string.lf_editer_enregistrer)) }
+            Button({ save.launch(TorrentFiles.fileNameFor(name)) }, enabled = !addressesLost) { Text(stringResource(R.string.lf_editer_enregistrer)) }
             if (id != null && !changesIdentity) {
                 OutlinedButton({
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { vm.bt.replaceTrackers(id, tiers) }
                         done = res.getString(if (ok) R.string.lf_editer_applique else R.string.lf_editer_absent)
                     }
-                }) { Text(stringResource(R.string.lf_editer_appliquer)) }
+                }, enabled = !addressesLost) { Text(stringResource(R.string.lf_editer_appliquer)) }
             }
         }
         done?.let { Text(it) }

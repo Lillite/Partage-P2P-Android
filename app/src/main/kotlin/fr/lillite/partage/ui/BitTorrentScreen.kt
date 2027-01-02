@@ -162,7 +162,7 @@ internal fun rememberBtBanner(vm: MainViewModel, portTest: Boolean? = null): BtB
 fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
     val st = rememberBtBanner(vm)
     val stats by vm.stats.collectAsState()
-    val settings by vm.settings.collectAsState()
+    val large = largeText()
     val level = BtReach.level(st.input)
     val bg = when (level) {
         BtReach.Level.OPEN -> MaterialTheme.colorScheme.primaryContainer
@@ -189,24 +189,32 @@ fun BtStatusBanner(vm: MainViewModel, onClick: () -> Unit) {
                     Text(line2, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (line3.isNotEmpty()) Text(line3, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // beside the text, it would leave a large one half of the width
+                if (large) TurtleButton(vm, stats.altSpeedActive)
             }
-            // the button follows the user's switch; a slow-down set by the schedule is said apart
-            val byHand = (settings.bt ?: vm.btSettings()).altSpeed
-            // the banner's own content colour (onPrimaryContainer, onErrorContainer…): the theme's primary
-            // colour was nearly invisible on the light banner in the dark theme
-            TextButton(
-                { vm.updateBt { it.copy(altSpeed = !it.altSpeed) } },
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-            ) {
-                val turtle = when {
-                    byHand -> appText(R.string.bt_bittorrentscreen_tortue_oui)
-                    stats.altSpeedActive -> appText(R.string.bt_bittorrentscreen_tortue_planifiee)
-                    else -> appText(R.string.bt_bittorrentscreen_tortue_non)
-                }
-                Text(turtle, style = MaterialTheme.typography.labelSmall)
-            }
+            if (!large) TurtleButton(vm, stats.altSpeedActive)
         }
+    }
+}
+
+@Composable
+private fun TurtleButton(vm: MainViewModel, slowed: Boolean) {
+    val settings by vm.settings.collectAsState()
+    // the button follows the user's switch; a slow-down set by the schedule is said apart
+    val byHand = (settings.bt ?: vm.btSettings()).altSpeed
+    // the banner's own content colour (onPrimaryContainer, onErrorContainer…): the theme's primary
+    // colour was nearly invisible on the light banner in the dark theme
+    TextButton(
+        { vm.updateBt { it.copy(altSpeed = !it.altSpeed) } },
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+    ) {
+        val turtle = when {
+            byHand -> appText(R.string.bt_bittorrentscreen_tortue_oui)
+            slowed -> appText(R.string.bt_bittorrentscreen_tortue_planifiee)
+            else -> appText(R.string.bt_bittorrentscreen_tortue_non)
+        }
+        Text(turtle, style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -597,7 +597,7 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
     if (workOfHit) WorkOfHitDialog(vm) { workOfHit = false }
 
     if (addLink) {
-        var link by rememberSaveable { mutableStateOf("") }
+        var link by rememberTypedAddress()
         AlertDialog(
             onDismissRequest = { addLink = false },
             title = { Text(appText(R.string.rq_searchscreen_ajouter_lien)) },

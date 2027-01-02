@@ -1,0 +1,5 @@
+## 2027-01-02
+# Screens: text kept and readable buttons
+- Text typed on these pages stays when the screen turns: new phone, controlling another Partage P2P, web interface, BitTorrent security, organisation, rates and trackers.
+- With very large text, buttons, tabs and the scheduler's days wrap or scroll instead of being cut.
+- The preview on the Appearance page is read as one item by TalkBack.

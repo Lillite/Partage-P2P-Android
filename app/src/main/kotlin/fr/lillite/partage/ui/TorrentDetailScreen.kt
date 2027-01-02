@@ -42,6 +42,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -57,7 +60,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -67,8 +69,8 @@ import fr.lillite.partage.TextOut
 import fr.lillite.partage.bittorrent.BtDetail
 import fr.lillite.partage.bittorrent.BtTorrent
 import fr.lillite.partage.bittorrent.FilePriority
-import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.PeerFlags
+import fr.lillite.partage.bittorrent.StreamServer
 import fr.lillite.partage.bittorrent.WebTorrentShare
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.core.resumable
@@ -105,7 +107,10 @@ fun TorrentDetailPane(vm: MainViewModel, id: String, onClose: () -> Unit, onDele
     var detail by remember(id) { mutableStateOf<BtDetail?>(null) }
     var tab by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf<String?>(null) }
+    // the editor stays open when the screen turns, for this torrent only; the others lose what is typed: closed
+    var dialog by androidx.compose.runtime.key(id) {
+        rememberSaveable(saver = Saver({ s -> s.value.takeIf { it == "edit" } }, { mutableStateOf<String?>(it) })) { mutableStateOf<String?>(null) }
+    }
     val ctx = LocalContext.current
     val torrentFiles: fr.lillite.partage.TorrentFilesModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val adv = rememberAdvanced(vm, id)

@@ -51,7 +51,7 @@ fun RssScreen(vm: MainViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var version by remember { mutableIntStateOf(0) } // bumps after each change, to re-read the store
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(tab) {
+        WordTabRow(tab) {
             Tab(tab == 0, { tab = 0 }, text = { Text(appText(R.string.flux_rss_flux)) })
             Tab(tab == 1, { tab = 1 }, text = { Text(appText(R.string.flux_rss_regles)) })
         }
@@ -67,7 +67,7 @@ private fun Feeds(vm: MainViewModel, version: Int, changed: () -> Unit) {
     fun edit(f: RssFeed, change: (RssFeed) -> RssFeed) { vm.rss.setFeeds(vm.rss.feeds.map { if (it.url == f.url) change(it) else it }); changed() }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ButtonsLine(Modifier.padding(8.dp)) {
                 OutlinedButton({ adding = true }) { Text(appText(R.string.flux_rss_ajouter_flux)) }
                 OutlinedButton({ vm.refreshRss(); changed() }) { Text(appText(R.string.flux_rss_actualiser)) }
             }
@@ -153,7 +153,7 @@ private fun AddFeedDialog(vm: MainViewModel, close: () -> Unit, added: () -> Uni
         title = { Text(appText(R.string.flux_rss_flux_rss)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                PrimaryTabRow(mode) {
+                WordTabRow(mode) {
                     Tab(mode == 0, { mode = 0 }, text = { Text(appText(R.string.flux_rss_coller_adresse)) })
                     Tab(mode == 1, { mode = 1 }, text = { Text(appText(R.string.flux_rss_site_connecte)) })
                 }
