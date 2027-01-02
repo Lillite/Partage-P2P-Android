@@ -1,6 +1,7 @@
 package fr.lillite.partage.bittorrent.i2p
 
 import fr.lillite.partage.core.Journal
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
 /**
@@ -57,12 +58,7 @@ internal class TriedHashes(private val file: File, private val now: () -> Long) 
 
     private fun rewrite() {
         runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.bufferedWriter().use { w -> map.forEach { (h, at) -> w.write("$h\t$at\n") } }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            file.writeTextAtomically(map.entries.joinToString("") { (h, at) -> "$h\t$at\n" })
             lines = map.size
         }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées non écrite (${it.javaClass.simpleName})") }
     }
