@@ -340,7 +340,12 @@ class PageSiteEchecTest {
         attendre("ajout fermé") { compose.onAllNodes(ajouter).fetchSemanticsNodes().isEmpty() }
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { vm.openPageMagnet("${MAGNET}page", HOTE) }
-        repeat(12) { compose.mainClock.advanceTimeByFrame() }
+        // the window comes in real time, the delay runs on the test's clock: 30 frames at most, under half a second
+        for (image in 1..30) {
+            compose.mainClock.advanceTimeByFrame()
+            if (compose.onAllNodes(ajouter).fetchSemanticsNodes().isNotEmpty()) break
+            Thread.sleep(50)
+        }
         compose.onNode(ajouter).assertIsNotEnabled()
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNode(ajouter).assertIsEnabled()

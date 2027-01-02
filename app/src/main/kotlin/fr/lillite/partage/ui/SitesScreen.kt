@@ -139,7 +139,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                             // touched (DG-77): it opens the app's own add screen, which asks before anything is downloaded.
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val ignored = !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
-                                if (request.hasGesture()) page.touched()
+                                if (request.hasGesture()) page.followed()
                                 if (!ignored) page.going(request)
                                 else if (request.hasGesture() && page.wanted()) vm.openPageMagnet(request.url.toString(), fr.lillite.partage.search.siteOf(view.url).orEmpty())
                                 return ignored
