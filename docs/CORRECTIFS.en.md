@@ -604,7 +604,9 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   the router closes the first one. Without the patch, 3 passes out of 8 crash at the same place as on
   the test phone; with it, none in 20 passes.
 - **Known limits.** Destinations stop after the bridge: one of them can still write to a connection
-  right as it closes. Never seen, and already possible before.
+  right as it closes. Never seen, and already possible before. ThreadSanitizer also reports an older
+  simultaneous access, with no crash seen, when a client waiting for a connection leaves while the
+  router runs: the test does not count it.
 - **Upstream.** Not proposed (same order in i2pd's main branch on 2 January 2027).
 
 ## ipv8-rust-tunnels

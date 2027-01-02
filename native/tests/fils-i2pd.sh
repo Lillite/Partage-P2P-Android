@@ -46,9 +46,11 @@ for n in $(seq "$passages"); do
     grep -m1 -B5 -A40 -E 'i2p::datagram::Datagram(Session|Destination)::|SAMSession::SendDatagram' "$T/rapport" >&2
     exit 1
   fi
-  if grep -qE 'SAMSocket::Terminate' "$T/rapport"; then
+  # les deux dans le même signalement : Terminate seul touche aussi des courses connues d'i2pd, sans arrêt
+  awk -v RS='==================' '/SAMSocket::Terminate/ && /SAMBridge::Stop/' "$T/rapport" > "$T/arret"
+  if [ -s "$T/arret" ]; then
     echo "Passage $n : connexion du pont SAM fermée par deux fils à la fois" >&2
-    grep -m1 -B5 -A40 'SAMSocket::Terminate' "$T/rapport" >&2
+    head -60 "$T/arret" >&2
     exit 1
   fi
 done

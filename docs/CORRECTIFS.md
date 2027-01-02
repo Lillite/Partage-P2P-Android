@@ -622,6 +622,8 @@ I2P par torrent. Relevé sur la branche RC_2_1 de libtorrent le 24 déc. :
   endroit que sur le téléphone d'essai ; avec lui, aucun en 20 passages.
 - **Limites connues.** Les destinations s'arrêtent après le pont : l'une d'elles peut encore écrire
   vers une connexion à l'instant où elle se ferme. Jamais vu, et déjà possible avant.
+  ThreadSanitizer signale aussi un accès simultané, antérieur et sans plantage vu, quand un client qui
+  attend une connexion part pendant que le routeur tourne : le test ne le compte pas.
 - **Amont.** Non proposé (même ordre dans la branche principale d'i2pd au 2 janvier 2027).
 
 ## ipv8-rust-tunnels
