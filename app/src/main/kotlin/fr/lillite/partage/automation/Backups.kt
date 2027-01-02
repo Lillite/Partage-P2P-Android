@@ -90,6 +90,13 @@ object Backups {
     const val INDEX_PART = "index/index-torrents.db.gz"
 
     /**
+     * IP-1: the live files of the I2P catalogue (an SQLite index too) are never copied either: a
+     * copy taken while it writes is not consistent, and it passes [MAX_FILE] soon. The catalogue
+     * fills itself again from the I2P DHT and trackers after a restore.
+     */
+    internal val I2P_CATALOGUE_FILES = Regex("""bittorrent/i2p-catalogue/i2p-index\.db(-wal|-shm|-journal)?""")
+
+    /**
      * PF-E7: the same for the base of the Flux, never copied from its live files; while the Flux is
      * kept there, its log of an earlier version (kept a few days after its conversion) is not saved
      * either: a consistent copy written as such a log goes in [FLUX_PART], compressed, when it fits
@@ -189,7 +196,8 @@ object Backups {
     internal val DAMAGED = Regex("""\.(illisible|abimee|a-reparer|a-vider)""")
 
     private fun saved(path: String, f: File): Boolean {
-        val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path) || CATALOG_FILES.matches(path) || EMULE_INDEX_FILES.matches(path)
+        val ownCopy = INDEX_FILES.matches(path) || FLUX_FILES.matches(path) || CATALOG_FILES.matches(path) ||
+            EMULE_INDEX_FILES.matches(path) || I2P_CATALOGUE_FILES.matches(path)
         val passing = f.name.endsWith(".tmp") || DAMAGED.containsMatchIn(f.name) || f.name.endsWith(".passage")
         return path !in SKIP_FILES && !ownCopy && !passing
     }

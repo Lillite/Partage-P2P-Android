@@ -33,12 +33,15 @@ class I2pCatalogue(
     /** Opens an I2P address (GET) through the router's HTTP proxy. */
     open: (String) -> FullScrape.Reply,
     val index: DhtIndex = DhtIndex(File(dir.apply { mkdirs() }, "i2p-index.jsonl"), maxEntries = MAX_ENTRIES),
+    /** Clock (ms). */
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val scrape = FullScrape(File(dir, "scrape").apply { mkdirs() }) { url ->
         val host = FullScrape.keyOf(url)
-        runCatching { peeked(openShortOrLong(open, url)) }
+        var reply: FullScrape.Reply? = null
+        runCatching { peeked(withDeadline(openShortOrLong(open, url).also { reply = it }, now() + ANSWER_MAX_MS, now)) }
             .onSuccess { (r, start) -> answers[host] = "HTTP ${r.code}" + if (start.isEmpty()) "" else ", « $start »" }
-            .onFailure { answers[host] = it.javaClass.simpleName }
+            .onFailure { answers[host] = it.javaClass.simpleName; runCatching { reply?.body?.close() } }
             .getOrThrow()
             .first
     }
@@ -50,9 +53,61 @@ class I2pCatalogue(
     /** Hashes waiting for their metadata: hash -> score (complete sources, or 1 when heard). */
     private val queue = LinkedHashMap<String, Int>()
 
-    /** Hashes already tried, so a dead or private torrent is not asked again (bounded; under the queue's lock). */
-    private val tried = object : LinkedHashMap<String, Boolean>(TRIED_MAX, 0.75f, false) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > TRIED_MAX
+    /**
+     * Hashes already tried and when (ms), so a dead or private torrent is not asked again (bounded;
+     * under the queue's lock). Kept in [triedFile] across restarts, forgotten after [TRIED_DAYS].
+     */
+    private val tried = object : LinkedHashMap<String, Long>(TRIED_MAX, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > TRIED_MAX
+    }
+    private val triedFile = File(dir, "essayees.txt")
+    @Volatile private var triedLoaded = false
+    private var triedLines = 0
+
+    /** The tracker that gave each queued hash in its full scrape: its magnet asks it first (under the queue's lock). */
+    private val origins = HashMap<String, String>()
+
+    /** Read rounds that found nothing in a row, and the time before which none is due (ms). */
+    private var emptyRounds = 0
+    @Volatile private var readsAt = 0L
+
+    /** Loads the hashes tried before this start (once, off the DHT's thread: [next] calls it). */
+    private fun loadTried() {
+        if (triedLoaded) return
+        synchronized(queue) {
+            if (triedLoaded) return
+            triedLoaded = true
+            val oldest = now() - TRIED_DAYS * DAY_MS
+            runCatching {
+                if (triedFile.isFile) triedFile.forEachLine { line ->
+                    val h = line.substringBefore('\t')
+                    val at = line.substringAfter('\t', "").toLongOrNull() ?: return@forEachLine
+                    if (at >= oldest && HEX.matches(h)) tried[h] = at
+                    triedLines++
+                }
+            }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées illisible (${it.javaClass.simpleName})") }
+            for (h in tried.keys) { queue.remove(h); origins.remove(h) }
+            // rewritten when mostly stale, so the file never grows past about twice the kept list
+            if (triedLines > 2 * tried.size + TRIED_SLACK) writeTried()
+        }
+    }
+
+    private fun writeTried() {
+        runCatching {
+            val tmp = File(dir, "essayees.txt.tmp")
+            tmp.bufferedWriter().use { w -> tried.forEach { (h, at) -> w.write("$h\t$at\n") } }
+            if (!tmp.renameTo(triedFile)) { triedFile.delete(); tmp.renameTo(triedFile) }
+            triedLines = tried.size
+        }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées non écrite (${it.javaClass.simpleName})") }
+    }
+
+    private fun saveTried(hashes: List<String>, at: Long) {
+        if (hashes.isEmpty()) return
+        runCatching {
+            dir.mkdirs()
+            triedFile.appendText(hashes.joinToString("") { "$it\t$at\n" })
+            triedLines += hashes.size
+        }.onFailure { Journal.w(TAG, "Catalogue I2P : empreintes essayées non enregistrées (${it.javaClass.simpleName})") }
     }
 
     private val scraped = AtomicInteger()
@@ -94,7 +149,7 @@ class I2pCatalogue(
         for (url in trackers.mapNotNull(::scrapeUrl).distinctBy(FullScrape::keyOf)) {
             if (!goOn()) break
             val outcome = scrape.run(url, keep = SCRAPE_KEEP, maxBytes = SCRAPE_MAX_BYTES) { list ->
-                list.forEach { t -> if (offer(t.hash, t.seeds.coerceAtLeast(1) + 1)) offered++ }
+                list.forEach { t -> if (offer(t.hash, t.seeds.coerceAtLeast(1) + 1, announceOf(url))) offered++ }
                 scraped.addAndGet(list.size)
             }
             if (outcome != FullScrape.Outcome.NOT_DUE) {
@@ -116,35 +171,74 @@ class I2pCatalogue(
      * Queues [hash] unless it was tried; a higher [score] moves it forward. Memory only: it runs on
      * the I2P DHT's receiving thread, so whether the catalogue has it already is checked in [next].
      */
-    fun offer(hash: String, score: Int): Boolean {
+    fun offer(hash: String, score: Int, tracker: String? = null): Boolean {
         val h = hash.lowercase().takeIf { HEX.matches(it) } ?: return false
         synchronized(queue) {
             if (tried.containsKey(h)) return false
             val old = queue[h]
             if (old != null) {
                 if (score > old) queue[h] = score
+                if (tracker != null) origins.putIfAbsent(h, tracker)
                 return false
             }
             if (queue.size >= QUEUE_MAX) {
                 val weakest = queue.minByOrNull { it.value } ?: return false
                 if (weakest.value >= score) return false
                 queue.remove(weakest.key)
+                origins.remove(weakest.key)
             }
             queue[h] = score
+            if (tracker != null) origins[h] = tracker
         }
         return true
     }
 
+    /**
+     * The magnet a catalogue read uses: the tracker that listed [hash] in its full scrape first
+     * (it knows the swarm), then the usual I2P trackers. Taken once: the read consumes it.
+     */
+    fun readMagnet(hash: String): String {
+        val h = hash.lowercase()
+        val from = synchronized(queue) { takenOrigins.remove(h) }
+        return magnet(h, null, listOfNotNull(from))
+    }
+
+    /** Origins of the hashes [next] gave out, until their read asks for them. */
+    private val takenOrigins = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > READS_IN_FLIGHT_MAX
+    }
+
+    /**
+     * Whether a read round is due: a round that read nothing waits longer each time (30 s, 1, 2, 4,
+     * 8 then 15 min at most), so an empty or dead queue does not keep asking the same trackers.
+     */
+    fun readsDue(): Boolean = now() >= readsAt
+
+    /** A read round ended with [read] file lists out of [asked]. */
+    fun roundDone(asked: Int, read: Int) {
+        if (asked == 0 || read > 0) {
+            emptyRounds = 0
+            readsAt = if (asked == 0) now() + EMPTY_QUEUE_WAIT_MS else 0L
+            return
+        }
+        emptyRounds = (emptyRounds + 1).coerceAtMost(BACKOFF_STEPS)
+        readsAt = now() + minOf(BACKOFF_MAX_MS, BACKOFF_BASE_MS shl (emptyRounds - 1))
+    }
+
     /** The [n] best queued hashes not in the catalogue yet, taken out of the queue (each is tried once). */
     fun next(n: Int): List<String> {
+        loadTried()
         val out = ArrayList<String>(n)
         while (out.size < n) {
+            val t = now()
             val batch = synchronized(queue) {
                 val best = queue.entries.sortedByDescending { it.value }.take(n - out.size).map { it.key }
                 for (h in best) {
                     queue.remove(h)
-                    tried[h] = true
+                    tried[h] = t
+                    origins.remove(h)?.let { takenOrigins[h] = it }
                 }
+                saveTried(best, t)
                 best
             }
             if (batch.isEmpty()) break
@@ -176,6 +270,18 @@ class I2pCatalogue(
         const val MAX_ENTRIES = 100_000
         const val QUEUE_MAX = 5_000
         const val TRIED_MAX = 50_000
+        /** Tried hashes are forgotten after this many days: a swarm may come back. */
+        const val TRIED_DAYS = 30L
+        private const val TRIED_SLACK = 1_000
+        private const val DAY_MS = 86_400_000L
+        /** A full scrape answer must be read whole within this time (ms). */
+        const val ANSWER_MAX_MS = 20 * 60_000L
+        const val BACKOFF_BASE_MS = 30_000L
+        const val BACKOFF_MAX_MS = 15 * 60_000L
+        private const val BACKOFF_STEPS = 6
+        /** With nothing queued, the next look is this much later (ms). */
+        const val EMPTY_QUEUE_WAIT_MS = 60_000L
+        private const val READS_IN_FLIGHT_MAX = 64
         const val SCRAPE_KEEP = 5_000
         const val SCRAPE_MAX_BYTES = 16L shl 20
         private const val HASH_BYTES = 20
@@ -199,10 +305,34 @@ class I2pCatalogue(
         )
 
         /** The magnet of a catalogue torrent: its hash, its name when known, the I2P trackers. */
-        fun magnet(hash: String, name: String? = null): String =
+        fun magnet(hash: String, name: String? = null, first: List<String> = emptyList()): String =
             "magnet:?xt=urn:btih:${hash.lowercase()}" +
                 (name?.let { "&dn=" + URLEncoder.encode(it, "UTF-8") } ?: "") +
-                MAGNET_TRACKERS.joinToString("") { "&tr=" + URLEncoder.encode(it, "UTF-8") }
+                (first.filter { announceOk(it) } + MAGNET_TRACKERS).distinct().joinToString("") { "&tr=" + URLEncoder.encode(it, "UTF-8") }
+
+        /** Only an http address on I2P goes in a catalogue magnet (it must stay an I2P torrent). */
+        private fun announceOk(u: String): Boolean =
+            runCatching { URI(u) }.getOrNull()?.let { it.scheme == "http" && it.host?.lowercase()?.endsWith(".i2p") == true } == true
+
+        /** The announce address of a full scrape address (« /s » gives « /a », the reverse of [scrapeUrl]). */
+        internal fun announceOf(scrape: String): String? {
+            val u = runCatching { URI(scrape) }.getOrNull() ?: return null
+            val tail = PATHS_I2P.entries.firstOrNull { it.value == u.rawPath }?.key ?: return null
+            return scrape.substringBefore(u.rawPath) + tail
+        }
+
+        /**
+         * A reply whose body must be read whole before [deadline] (ms): a tracker sending a byte now
+         * and then can no longer keep the scrape round busy for hours.
+         */
+        internal fun withDeadline(r: FullScrape.Reply, deadline: Long, now: () -> Long): FullScrape.Reply {
+            val body = r.body ?: return r
+            return FullScrape.Reply(r.code, object : java.io.FilterInputStream(body) {
+                private fun check() { if (now() > deadline) throw java.net.SocketTimeoutException("réponse trop longue") }
+                override fun read(): Int { check(); return super.read() }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { check(); return super.read(b, off, len) }
+            })
+        }
 
         /**
          * The full scrape address of an I2P tracker's announce address: « /a » gives « /s »
@@ -277,6 +407,12 @@ class I2pCatalogueSource(private val catalogue: I2pCatalogue) : fr.lillite.parta
     override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.LOCAL_MS
     override val name = I2pCatalogue.NAME
     override val network = fr.lillite.partage.core.NetworkId.BITTORRENT
+
+    /**
+     * RS-26: never counted by the public trackers or the DHT: that would send hashes found on I2P
+     * from the real address, in the clear.
+     */
+    override val countable = false
 
     override fun pager(query: fr.lillite.partage.core.SearchQuery): fr.lillite.partage.core.SearchPager = fr.lillite.partage.core.NumberedPager { page ->
         catalogue.index.search(fr.lillite.partage.core.index.IndexQuery.of(query), PAGE, page * PAGE).flatMap(::hitsOf)
