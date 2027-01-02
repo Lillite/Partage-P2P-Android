@@ -112,7 +112,7 @@ demander() { # nom ; « attendre » : ajouté une fois la liste des fichiers re�
   for _ in 1 2 3; do [[ "$(textes)" == *"L'appli a été arrêtée"* ]] || break; toucher "Plus tard" 3; done
   [ "${2:-}" = attendre ] && for _ in $(seq 15); do [[ "$(textes)" == *sélectionnés* ]] && break; sleep 2; done
   echo "Fenêtre d'ajout de $1 : $(textes | cut -c1-220)"
-  toucher Ajouter || { echec "Ajout de $1 impossible"; return 1; }
+  toucher Ajouter 3 || toucher Télécharger || { echec "Ajout de $1 impossible"; return 1; }
 }
 identique() { # nom : le fichier reçu est-il celui partagé, octet pour octet ?
   local chemin
