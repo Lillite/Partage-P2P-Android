@@ -371,6 +371,73 @@ class PannesEmuleTest {
         assertEquals(1, dl.walkTopDown().count { it.isFile })
     }
 
+    /** The system tells a lost write once: the next flush succeeds, the file is not whole for all that. */
+    @Test fun aFileWithALostWriteIsNeverDeclaredComplete() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val failed = java.util.concurrent.atomic.AtomicInteger()
+        val part = File(dl, "perdu.bin")
+        e.syncFile = { ch ->
+            if (failed.getAndIncrement() == 0) {
+                // what the system had not written yet, in the second part, is gone
+                java.io.RandomAccessFile(part, "rw").use {
+                    it.seek(PART + 1_000)
+                    it.write(ByteArray(4_096))
+                }
+                throw java.io.IOException("No space left on device")
+            }
+            ch.force(true)
+        }
+        val id = import(e, part.name, bytes, 2)
+        waitFor("seconde partie à recevoir de nouveau", detail = { e.downloads.value }) { failed.get() > 1 && e.dl(id)?.let { it.finishedAt == 0L && it.done < bytes.size } == true }
+        assertEquals("la première partie reste", PART, e.dl(id)!!.done)
+        assertEquals(emptyList<HistoryEntry>(), e.history.value)
+        // killed before the resume data without that part is written: the older ones still count it
+        val killed = File(root, "tue")
+        data.copyRecursively(killed)
+        assertTrue("le doute reste noté", File(killed, "resume/$id.doute").isFile)
+    }
+
+    /** Nor after a restart, from resume data that count all the parts. */
+    @Test fun aDoubtOutlivesTheApp() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        val failed = java.util.concurrent.atomic.AtomicInteger()
+        e.syncFile = {
+            failed.incrementAndGet()
+            throw java.io.IOException("No space left on device")
+        }
+        val id = import(e, "doute.bin", bytes, 2)
+        waitFor("écriture ratée") { failed.get() > 0 }
+        e.stop()
+        java.io.RandomAccessFile(File(dl, "doute.bin"), "rw").use {
+            it.seek(PART + 1_000)
+            it.write(ByteArray(4_096))
+        }
+        val again = engine()
+        again.finishRetryMs = 500
+        again.start()
+        waitFor("seconde partie à recevoir de nouveau", detail = { again.downloads.value }) { again.dl(id)?.let { it.finishedAt == 0L && it.done == PART } == true }
+        assertEquals(emptyList<HistoryEntry>(), again.history.value)
+    }
+
+    /** The same with nothing lost: it ends as usual. */
+    @Test fun aFileWholeAfterAFailedFlushEnds() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        e.syncFile = { if (calls.getAndIncrement() == 0) throw java.io.IOException("No space left on device") else it.force(true) }
+        val id = import(e, "entier.bin", bytes, 2)
+        waitFor("fin", detail = { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(dl, "entier.bin").readBytes())
+        assertEquals(emptyList<String>(), File(data, "resume").list().orEmpty().filter { id in it })
+    }
+
     /** An older backup put back: the files for some people only of both sides stay so, at once and after a restart. */
     @Test fun aBackupNeverOpensAPrivateFile() {
         val (old, recent) = "%032x".format(21) to "%032x".format(22)
