@@ -1013,13 +1013,18 @@ class TorrentEngine(
             }.getOrDefault(false)
         }
 
+    /** BD-7: whether a STUN check may run now. */
+    private fun stunCheckNow(s: BtSettings): Boolean {
+        // never while the network is cut on purpose (VPN lost, data not allowed) nor in silent mode
+        val open = session.isRunning && !silent && fr.lillite.partage.core.net.NetGuard.why() == null
+        // only while something may use WebRTC: an active torrent with a WebTorrent tracker, session not paused
+        return open && stunCheckAllowed(s) && stunChoice.due() && synchronized(sessionLock) { webRtcInUse() }
+    }
+
     /** BD-7: the user's STUN server checked now and then; the first fallback that answers while it is silent. */
     private fun stunDue() {
         val s = settings
-        // never while the network is cut on purpose (VPN lost, data not allowed) nor in silent mode
-        if (!session.isRunning || silent || !stunCheckAllowed(s) || !stunChoice.due() || fr.lillite.partage.core.net.NetGuard.why() != null) return
-        // only while something may use WebRTC: an active torrent with a WebTorrent tracker, session not paused
-        if (!synchronized(sessionLock) { webRtcInUse() }) return
+        if (!stunCheckNow(s)) return
         val started = stunChoice.generation
         val picked = fr.lillite.partage.core.net.StunFallback.pick(s.webtorrentStunServer, s.webtorrentStunFallbacks) {
             fr.lillite.partage.core.net.StunFallback.answers(it)
