@@ -2,6 +2,7 @@ package fr.lillite.partage.ui
 
 import android.content.Context
 import android.view.ContextThemeWrapper
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.compose.material3.Checkbox
@@ -73,6 +74,8 @@ internal class WebPageLook {
         // The page's engine takes « dark or light » from the theme of the context the view is made with.
         val themed = ContextThemeWrapper(context, themeOf(look().dark))
         val made = WebView(themed)
+        // DG-75: said outright, or the engine takes the screen's height (« 100vh ») for zero and such pages collapse
+        made.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         theme = themed
         view = made
         phoneTextZoom = made.settings.textZoom

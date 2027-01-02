@@ -266,8 +266,15 @@ class PageSiteEchecTest {
         verifierLeHautDeLaPage()
     }
 
-    private fun toucherLaPage() {
-        val e = ecran()
+    /** Touches the page's link, which fills the screen's height and whose [couleur] is checked first. */
+    private fun toucherLaPage(couleur: Int) {
+        app.prefs.update { it.copy(theme = "light") }
+        lateinit var e: Bitmap
+        attendre("lien sur toute la hauteur de la page") {
+            e = ecran()
+            val vu = e.getPixel(20, (e.height * 0.7f).toInt())
+            listOf(Color.red(vu) - Color.red(couleur), Color.green(vu) - Color.green(couleur), Color.blue(vu) - Color.blue(couleur)).all { Math.abs(it) < 40 }
+        }
         val debut = SystemClock.uptimeMillis()
         for ((action, apres) in listOf(MotionEvent.ACTION_DOWN to 0L, MotionEvent.ACTION_UP to 60L)) {
             val doigt = MotionEvent.obtain(debut, debut + apres, action, e.width / 2f, e.height * 0.7f, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
@@ -300,7 +307,7 @@ class PageSiteEchecTest {
         attendre("fichier lancé par la page") { demandes.get() > 0 }
         compose.waitForIdle()
         assertEquals(null, vm.addRequest.value)
-        toucherLaPage()
+        toucherLaPage(Color.rgb(0, 0, 170))
         attendre("ajout ouvert") { vm.addRequest.value?.preview != null }
         assertEquals("Essai.datee", vm.addRequest.value?.label)
         assertEquals(HOTE, vm.addRequest.value?.originDetail)
@@ -363,7 +370,7 @@ class PageSiteEchecTest {
         attendre("lien lancé par la page") { demandes.any { it.endsWith("/essaye") } }
         compose.waitForIdle()
         assertEquals(null, vm.addRequest.value)
-        toucherLaPage()
+        toucherLaPage(Color.rgb(0, 170, 0))
         attendre("ajout ouvert") { vm.addRequest.value != null }
         assertEquals("Essai touché", vm.addRequest.value?.label)
         assertEquals(HOTE, vm.addRequest.value?.originDetail)
