@@ -46,7 +46,29 @@ interface SearchSource {
      */
     val countable: Boolean get() = !withAccount
 
+    /**
+     * RS-187: further requests « Chercher encore plus » may make to this source in one round (the
+     * user's setting applies below it). None for a site with an account, a source that may front one
+     * and the phone's own indexes (read whole by their pages); one for the heavy network searches.
+     */
+    val furtherQueries: Int get() = when {
+        withAccount || !countable || liveEveryMillis == LiveSearch.LOCAL_MS -> 0
+        liveEveryMillis == LiveSearch.HEAVY_MS -> 1
+        else -> SearchFurther.QUERIES_MAX
+    }
+
+    /** Pause between two requests of « Chercher encore plus », on top of the source's own pace. */
+    val furtherGapMillis: Long get() = when {
+        withAccount -> CAREFUL_GAP_MS
+        liveEveryMillis == LiveSearch.LOCAL_MS -> 0
+        liveEveryMillis == LiveSearch.HEAVY_MS -> HEAVY_GAP_MS
+        else -> TITLE_GAP_MS
+    }
+
     companion object {
+        /** RS-190: between two heavy network searches of « Chercher encore plus ». */
+        const val HEAVY_GAP_MS = 10_000L
+
         /** Titles of a work asked of a site with an account, main title included (OE-7). */
         const val CAREFUL_TITLES = 3
 
@@ -109,20 +131,47 @@ interface PagedSearchSource : SearchSource {
  * brings nothing new (sites that repeat their last page), or after [maxPages].
  */
 class NumberedPager(
-    private val maxPages: Int = 500,
+    private var maxPages: Int = 500,
+    /** False when [maxPages] is a rule of the site or of the anti-ban care, never to be passed. */
+    private val extendable: Boolean = false,
     private val fetch: suspend (page: Int) -> List<SearchHit>,
-) : SearchPager {
+) : SearchPager, ExtendablePager {
     private var page = 0
     /** Keys already given, so a site that loops back cannot keep the search going forever. */
     private val seen = HashSet<String>()
 
     override suspend fun next(emit: suspend (SearchHit) -> Unit): Boolean {
         if (page >= maxPages) return false
-        val hits = fetch(page++)
+        // RS-185: a page that fails is the one asked again, none is skipped
+        val hits = fetch(page)
+        page++
         var fresh = 0
         for (h in hits) if (seen.add(h.id?.key ?: h.link)) { fresh++; emit(h) }
+        stoppedShort = fresh > 0 && page >= maxPages
         return fresh > 0 && page < maxPages
     }
+
+    private var stoppedShort = false
+
+    override val canExtend: Boolean get() = extendable && stoppedShort
+
+    override fun extend(): Boolean {
+        if (!canExtend) return false
+        maxPages += step
+        stoppedShort = false
+        return true
+    }
+
+    private val step = maxPages
+}
+
+/** RS-186: a pager that the app's own page limit may have stopped. */
+interface ExtendablePager {
+    /** The pages ended by the app's limit alone. */
+    val canExtend: Boolean
+
+    /** Lifts the limit when it alone ended the pages; false when the source had nothing more. */
+    fun extend(): Boolean
 }
 
 /** A network that downloads (and shares) files. */

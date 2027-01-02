@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recherche_plus">Search further</string>
+    <string name="recherche_plus_arreter">Stop</string>
+    <string name="recherche_plus_en_cours">Searching further… New results: %1$d.</string>
+    <string name="recherche_plus_trouves">%1$d new results found.</string>
+    <string name="recherche_plus_un">1 new result found.</string>
+    <string name="recherche_plus_zero">Nothing new this time. You can search again: other words will be tried.</string>
+    <string name="recherche_plus_rien">Nothing new any more: every source gave what it could. You can try again later.</string>
+    <string name="recherche_plus_sans_reponse">Sources that do not answer: %1$d.</string>
+    <string name="recherche_plus_memoire">Stopped before filling the phone\'s memory: close other search tabs to go further.</string>
+    <string name="recherche_plus_arretee">Search stopped, the results found stay.</string>
+    <string name="recherche_plus_limite">Limit of %1$d results reached. “Search further” raises it, as long as the phone\'s memory allows.</string>
+    <string name="recherche_plus_reglage">Search further: requests per source at each press: %1$d</string>
+    <string name="recherche_plus_reglage_aide">The more there are, the more each press finds and the longer it takes. Sites with an account never get any. Applies to the next searches.</string>
+</resources>

@@ -79,7 +79,7 @@ class CardigannSource(
     override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0)
 
     override fun pager(query: SearchQuery): SearchPager =
-        NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES) { page -> fetch(query, page) }
+        NumberedPager(maxPages = if (careful) SitePolicy.CAREFUL_PAGES else MAX_PAGES, extendable = !careful) { page -> fetch(query, page) }
 
     // ---- requests ----
 

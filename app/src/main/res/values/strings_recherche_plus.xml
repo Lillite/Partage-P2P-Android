@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recherche_plus">Chercher encore plus</string>
+    <string name="recherche_plus_arreter">Arrêter</string>
+    <string name="recherche_plus_en_cours">Recherche plus loin en cours… Résultats nouveaux : %1$d.</string>
+    <string name="recherche_plus_trouves">%1$d résultats nouveaux trouvés.</string>
+    <string name="recherche_plus_un">1 résultat nouveau trouvé.</string>
+    <string name="recherche_plus_zero">Rien de nouveau cette fois. Tu peux encore relancer : d\'autres mots seront essayés.</string>
+    <string name="recherche_plus_rien">Plus rien de nouveau : toutes les sources ont donné ce qu\'elles pouvaient. Tu peux réessayer plus tard.</string>
+    <string name="recherche_plus_sans_reponse">Sources qui ne répondent pas : %1$d.</string>
+    <string name="recherche_plus_memoire">Arrêtée avant de remplir la mémoire du téléphone : ferme d\'autres onglets de recherche pour aller plus loin.</string>
+    <string name="recherche_plus_arretee">Recherche arrêtée, les résultats trouvés restent.</string>
+    <string name="recherche_plus_limite">Limite de %1$d résultats atteinte. « Chercher encore plus » la relève, tant que la mémoire du téléphone le permet.</string>
+    <string name="recherche_plus_reglage">Chercher encore plus : demandes par source et par appui : %1$d</string>
+    <string name="recherche_plus_reglage_aide">Plus il y en a, plus chaque appui trouve et plus il dure. Les sites à compte n\'en reçoivent jamais. Valable pour les recherches suivantes.</string>
+</resources>

@@ -895,6 +895,10 @@ class Ed2kEngine(
         // of them (server flood limits).
         override val maxTitles = SearchSource.CAREFUL_TITLES
         override val variantPages = false
+
+        // RS-190: « Chercher encore plus » keeps the official client's pace on a server
+        override val furtherGapMillis = SERVER_SEARCH_GAP_MS
+
         /** Alone (saved searches): every page the server has, as eMule's « Plus » until the end. */
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
             val p = pager(query)
@@ -980,19 +984,27 @@ class Ed2kEngine(
      * eMule's "global" search: the request goes by UDP to every server of the list at
      * once, not only the connected one. Same hash from several servers: shown once.
      */
-    val globalSearch: SearchSource = object : SearchSource {
+    val globalSearch: SearchSource = object : fr.lillite.partage.core.FurtherSource {
         // asks every server by UDP: rare in a live search
         override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.HEAVY_MS
         override val name = "Tous les serveurs eD2k"
         override val network = NetworkId.ED2K
-        override fun search(query: SearchQuery): Flow<SearchHit> = callbackFlow {
+        override fun search(query: SearchQuery): Flow<SearchHit> = ask(query, kadConfig().search.udpResend)
+
+        /** RS-190: the same search, sent once more to the servers that stay silent; narrowed by a word: the usual way. */
+        override fun further(query: SearchQuery, word: String?): fr.lillite.partage.core.SearchPager? =
+            if (word != null) null else fr.lillite.partage.core.SearchPager { emit ->
+                ask(query, resend = true).collect { emit(it) }
+                false
+            }
+
+        private fun ask(query: SearchQuery, resend: Boolean): Flow<SearchHit> = callbackFlow {
             if (hashTarget(query.text) != null) { close(); awaitClose(); return@callbackFlow }
             awaitSession()
             val request = serverRequest(query)
             val seen = ConcurrentHashMap.newKeySet<String>()
             harvest.pace.userSearched()
             // RS-7: the servers that did not answer get the request once more
-            val resend = kadConfig().search.udpResend
             val handle = srv.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { id, entries ->
                 // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
                 val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
@@ -1030,7 +1042,7 @@ class Ed2kEngine(
      * and aMule answer. It stops when a page brings no new file, or at the protocol's 0x7FFF.
      * The search alone (saved searches) keeps the « Réponses max. » setting.
      */
-    val kadSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource {
+    val kadSearch: SearchSource = object : fr.lillite.partage.core.PagedSearchSource, fr.lillite.partage.core.FurtherSource {
         override val name = "Kad"
         override val network = NetworkId.KAD
 
@@ -1038,6 +1050,40 @@ class Ed2kEngine(
             val max = kadConfig().maxResults.let { if (it <= 0) Int.MAX_VALUE else it.coerceAtLeast(10) }
             var n = 0
             pager(query).next { if (n++ < max) emit(it) }
+        }
+
+        /**
+         * RS-189: every word of the search and its other spelling, or the files published under an
+         * added [word]: each keyword is kept by other nodes. One Kad search per page, each keyword in
+         * turn, with its following pages; the nodes that stay mute are asked once more.
+         */
+        override fun further(query: SearchQuery, word: String?): fr.lillite.partage.core.SearchPager? {
+            if (isRelated(query.text) || hashTarget(query.text) != null) return null
+            val plans = furtherPlans(query, word, ::accentedSpelling)
+            if (plans.isEmpty()) return null
+            val left = ArrayDeque(plans.map { it to 0 })
+            val seen = HashSet<String>()
+            return fr.lillite.partage.core.SearchPager { emit ->
+                awaitSession()
+                val k = kad ?: error("Kad est désactivé")
+                harvest.pace.userSearched()
+                // taken off the list once answered: a failure asks the same keyword again
+                val (plan, from) = left.first()
+                val page = withContext(Dispatchers.IO) {
+                    val started = System.currentTimeMillis()
+                    val answer = kadSearchSlots.withPermit { kadAsk(tuning = SearchTuning.ALL) { l -> k.searchKeywords(plan.keyword, plan.expression, from, l) } }
+                    val files = answer.filter { kadMatches(query, KadNote.fixUtf8(it.fileName ?: ""), it.fileSize) && seen.add(it.hash.toString()) }
+                        .map { hit(it, NetworkId.KAD, name) }
+                    recordKadSearch(KadSearchInfo("Mots-clés (encore plus)", query.text, files.size, started, false))
+                    localIndex.add(files)
+                    harvest.userKadAnswers(files)
+                    files
+                }
+                left.removeFirst()
+                if (page.isNotEmpty() && from + KAD_PAGE <= 0x7FFF) left.addLast(plan to from + KAD_PAGE)
+                page.forEach { emit(it) }
+                left.isNotEmpty()
+            }
         }
 
         override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
@@ -1148,11 +1194,11 @@ class Ed2kEngine(
     private suspend fun kadAsk(
         onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
         background: Boolean = false,
+        tuning: SearchTuning = kadConfig().search,
         start: (org.dkf.jed2k.kad.Listener) -> Unit,
     ): List<KadSearchEntry> {
         val done = kotlinx.coroutines.CompletableDeferred<List<KadSearchEntry>>()
         val started = System.currentTimeMillis()
-        val tuning = kadConfig().search
         // RS-3, RS-4, RS-34: every Kad search (keywords, sources, notes) with the engine's choice
         tuning.applyToKad()
         val adaptive = tuning.adaptiveWait
@@ -4428,6 +4474,17 @@ class Ed2kEngine(
             }
             if (t.accentVariants) addSpellings(q, base, (listOf(base.keyword) + words).distinct(), plans, accented)
             return plans.take(SearchTuning.MAX_KAD_PLANS)
+        }
+
+        /**
+         * RS-189: the Kad searches that go further than [kadPlans] for [q]: without [word], its words and
+         * their spellings (the longest first, asked again with more patience); with one, that keyword
+         * and the whole search as its expression.
+         */
+        fun furtherPlans(q: SearchQuery, word: String?, accented: (String) -> String?): List<KadPlan> = when {
+            word == null -> kadPlans(q, SearchTuning.ALL, accented)
+            KadPublisher.words(word).none { it == word.lowercase() } -> emptyList()
+            else -> listOf(KadPlan(word.lowercase(), kadQuery(q)?.expression))
         }
 
         /** RS-6: the other spelling of each of [words] not looked up yet, its expression with that spelling. */
