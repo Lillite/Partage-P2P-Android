@@ -320,6 +320,9 @@
     <string name="zf_reg_exporter">Export…</string>
     <string name="zf_reg_importer">Import…</string>
     <string name="zf_reg_tout_retablir_valeurs">Reset everything (values of the %1$s profile)</string>
+    <string name="zf_reg_retablir_titre">Reset the BitTorrent settings?</string>
+    <string name="zf_reg_retablir_detail">The BitTorrent settings go back to the values of the %1$s profile: rates, queue, organization, schedule and automation. Your rules, groups, presets, watched folders, category folders, own trackers and raw settings are erased.\n\nKept as they are: proxy, network interface, anonymous mode, encryption, VPN, I2P, tunnels, IP filter, block lists, mobile data limits and quota. Your torrents do not change.</string>
+    <string name="zf_reg_retablir_oui">Reset</string>
     <string name="zf_reg_importer_reglages">Import settings</string>
     <string name="zf_reg_colle_ici_json">Paste the exported JSON here</string>
     <string name="zf_reg_importer2">Import</string>

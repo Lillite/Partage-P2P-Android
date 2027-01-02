@@ -198,6 +198,7 @@
     <string name="rq_torrentfilesmodel_partage_impossible">Sharing impossible: %1$s</string>
     <string name="rq_torrentfilesmodel_enregistrement_impossible">Saving impossible: %1$s</string>
     <string name="rq_organizeparts_de_a">From %1$s to %2$s</string>
+    <string name="rq_organizeparts_fin_saisie">Saved once you finish typing.</string>
     <string name="rq_searchscreen_origine_il_y_a">%1$s · %2$s · %3$s ago</string>
     <string name="rq_diagnostics_arreter">Stop</string>
     <string name="rq_torrentfilesmodel_torrent_prive_cle">". Private torrent: it holds your personal key, never give it to anyone."</string>

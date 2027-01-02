@@ -62,6 +62,7 @@ import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
 import fr.lillite.partage.bittorrent.RawSettings
 import fr.lillite.partage.bittorrent.SettingItem
+import fr.lillite.partage.bittorrent.reset
 import fr.lillite.partage.i18n.appText
 import kotlinx.serialization.json.Json
 
@@ -855,6 +856,8 @@ private fun RawEditor(vm: MainViewModel, bt: BtSettings) {
 private fun Backup(vm: MainViewModel, bt: BtSettings) {
     val ctx = LocalContext.current
     var importing by remember { mutableStateOf(false) }
+    var resetting by rememberSaveable { mutableStateOf(false) }
+    if (resetting) ResetDialog(bt.profile, { vm.updateBt { it.reset() } }) { resetting = false }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(appText(R.string.zf_reg_reglages_bittorrent_sont), style = MaterialTheme.typography.bodyMedium)
         TextButton({
@@ -862,7 +865,7 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
             TextOut.share(ctx, appText(R.string.zf_reg_exporter_reglages), text, type = "application/json")
         }) { Text(appText(R.string.zf_reg_exporter)) }
         TextButton({ importing = true }) { Text(appText(R.string.zf_reg_importer)) }
-        TextButton({ vm.updateBt { BtSettings.preset(it.profile) } }) { Text(appText(R.string.zf_reg_tout_retablir_valeurs, bt.profile.label)) }
+        TextButton({ resetting = true }) { Text(appText(R.string.zf_reg_tout_retablir_valeurs, bt.profile.label)) }
     }
     if (importing) {
         var text by remember { mutableStateOf("") }
@@ -875,6 +878,17 @@ private fun Backup(vm: MainViewModel, bt: BtSettings) {
             dismissButton = { TextButton({ importing = false }) { Text(appText(R.string.zf_reg_annuler)) } },
         )
     }
+}
+
+@Composable
+private fun ResetDialog(profile: BtProfile, reset: () -> Unit, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(appText(R.string.zf_reg_retablir_titre)) },
+        text = { Text(appText(R.string.zf_reg_retablir_detail, profile.label), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton({ reset(); close() }) { Text(appText(R.string.zf_reg_retablir_oui)) } },
+        dismissButton = { TextButton(close) { Text(appText(R.string.zf_reg_annuler)) } },
+    )
 }
 
 @Composable
