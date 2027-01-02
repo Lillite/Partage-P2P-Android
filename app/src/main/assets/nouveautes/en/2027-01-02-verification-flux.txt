@@ -1,6 +1,6 @@
 ## 2027-01-02
 # Feeds: pass a site's check on the spot
-- A "Pass the check" button under a feed whose site asks for one; that feed is then read at once
+- When a site asks for a check, its feed shows a button to do it in the app, then loads again at once
 - Several sites waiting: one button opens them one after the other, and a site can be skipped
 - The app says when a site asks for the check again right after
 - The unread count no longer covers the network's name in the list of feeds
