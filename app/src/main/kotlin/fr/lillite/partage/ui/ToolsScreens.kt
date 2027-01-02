@@ -527,11 +527,7 @@ fun SchedulerScreen(vm: MainViewModel) {
         TimeRow(appText(R.string.outils_ecran_de), sch.fromMinute) { set(sch.copy(fromMinute = it)) }
         TimeRow(appText(R.string.outils_ecran_a), sch.toMinute) { set(sch.copy(toMinute = it)) }
         if (sch.toMinute < sch.fromMinute) Text(appText(R.string.outils_ecran_plage_passe_minuit), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            (1..7).forEach { d ->
-                FilterChip(d in sch.days, { set(sch.copy(days = if (d in sch.days) sch.days - d else sch.days + d)) }, { Text(RateSchedule.dayLabel(d)) })
-            }
-        }
+        DayChips(sch.days) { set(sch.copy(days = it)) }
     }
 }
 

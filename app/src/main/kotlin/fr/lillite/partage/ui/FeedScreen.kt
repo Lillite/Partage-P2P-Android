@@ -150,7 +150,7 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         return
     }
     Column(modifier.fillMaxSize()) {
-        PrimaryTabRow(tab) {
+        WordTabRow(tab) {
             Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) appText(R.string.flux_ecran_tout, unread) else appText(R.string.flux_ecran_tout2)) })
             val fresh = settings.alerts.sumOf { it.fresh.size }
             Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) appText(R.string.flux_ecran_alertes, fresh) else appText(R.string.flux_ecran_alertes2)) })

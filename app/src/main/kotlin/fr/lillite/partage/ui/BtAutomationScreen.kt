@@ -190,8 +190,8 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
 @Composable
 private fun TrackersPart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto) {
     val scope = rememberCoroutineScope()
-    var from by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     Column(Modifier.padding(bottom = 16.dp)) {
         OrgTitle(appText(R.string.bt_btautomationscreen_trackers))

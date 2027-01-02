@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -139,11 +140,11 @@ fun BtRatesScreen(vm: MainViewModel, bt: BtSettings) {
 /** LD-9, LD-10: groups that share a limit. */
 @Composable
 private fun GroupsPart(a: BtAutomationSettings, set: SetA) {
-    var name by remember { mutableStateOf("") }
-    var cat by remember { mutableStateOf("") }
-    var tag by remember { mutableStateOf("") }
-    var down by remember { mutableStateOf("") }
-    var up by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var cat by rememberSaveable { mutableStateOf("") }
+    var tag by rememberSaveable { mutableStateOf("") }
+    var down by rememberSaveable { mutableStateOf("") }
+    var up by rememberSaveable { mutableStateOf("") }
     Column {
         OrgTitle(appText(R.string.bt_btautomationparts_priorites_groupes_debit))
         OrgNote(appText(R.string.bt_btautomationparts_priorite_chaque_torrent))
@@ -299,7 +300,7 @@ fun BtSecurityScreen(vm: MainViewModel, bt: BtSettings) {
                 },
             )
             OrgSwitch(appText(R.string.bt_btautomationparts_demander_port_vpn), appText(R.string.bt_btautomationparts_methode_proton_vpn), a.vpnNatPmp) { v -> set { it.copy(vpnNatPmp = v) } }
-            var gw by remember(a.vpnGateway) { mutableStateOf(a.vpnGateway) }
+            var gw by rememberSaveable(a.vpnGateway) { mutableStateOf(a.vpnGateway) }
             // saved by its button: each typed letter would reconfigure the engine
             OutlinedTextField(gw, { gw = it.trim() }, Modifier.padding(horizontal = 16.dp), singleLine = true, label = { Text(appText(R.string.bt_btautomationparts_passerelle_vpn)) })
             TextButton({ set { s -> s.copy(vpnGateway = gw) } }, Modifier.padding(horizontal = 8.dp), enabled = gw != a.vpnGateway && gw.isNotBlank()) { Text(appText(R.string.bt_btautomationparts_enregistrer_passerelle)) }

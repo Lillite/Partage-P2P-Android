@@ -114,7 +114,7 @@ fun OriginsScreen(modifier: Modifier = Modifier) {
     // Each tab keeps its search, filters and scroll when another tab is shown or the screen turns.
     val saved = rememberSaveableStateHolder()
     Column(modifier.fillMaxSize().testTag("origines")) {
-        PrimaryTabRow(selectedTabIndex = tab) {
+        WordTabRow(tab) {
             listOf(appText(R.string.ui_originsscreen_fonctions), appText(R.string.ui_originsscreen_projets2), appText(R.string.ui_originsscreen_licences)).forEachIndexed { i, t ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
             }

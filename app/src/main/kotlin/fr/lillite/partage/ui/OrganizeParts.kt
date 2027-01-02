@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +106,7 @@ internal fun OrgNumber(label: String, value: Int, range: IntRange, onValid: (Boo
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OrgTextList(label: String, values: List<String>, suggestions: List<String>, valid: (String) -> Boolean, onChange: (List<String>) -> Unit) {
-    var entry by remember { mutableStateOf("") }
+    var entry by rememberSaveable { mutableStateOf("") }
     Column(Modifier.padding(horizontal = 16.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             values.forEach { v ->
