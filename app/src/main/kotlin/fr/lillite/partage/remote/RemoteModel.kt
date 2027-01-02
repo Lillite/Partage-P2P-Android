@@ -106,9 +106,10 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         poll = viewModelScope.launch(Dispatchers.IO) {
             // a client removed from the Seedbox list: nothing of it stays on screen
             val c = store.list.value.firstOrNull { it.id == id } ?: return@launch _view.update { v -> if (v.id == id) View() else v }
-            refusals.of(c)?.let { why -> return@launch _view.update { v -> if (v.id == id) v.copy(error = why, refused = true, loading = false) else v } }
             // a certificate to accept stops the reading until the user answers; another client chosen or this one removed too
             polling.run(c, { refresh(id) }) { _view.value.untrusted == null && _view.value.id == id }
+            // refused now, before, or to an action or to the watch of finished downloads
+            _view.update { it.refusedBy(id, refusals.of(c)) }
         }
     }
 
@@ -148,16 +149,18 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val c = clientOf(id) ?: return@launch
             val cfg = store.list.value.firstOrNull { it.id == id } ?: return@launch
+            val wasRefused = refusals.of(cfg) != null
             val failure = runCatching { c.what() }.exceptionOrNull()
             val error = failure?.let { it.message ?: it.javaClass.simpleName }
-            // refused: said once, not asked a second time; answered again after a refusal: the list follows again
-            if (failure is SeedboxRefused) {
-                refusals.note(cfg, failure)
-            } else if (failure == null && refusals.of(cfg) != null) {
-                refusals.forget(cfg)
-                if (onScreen) restart()
-            } else {
-                refusals.note(cfg, refresh(id))
+            if (refusals.note(cfg, failure)) {
+                // refused: said on the page, not asked a second time
+                _view.update { it.refusedBy(id, refusals.of(cfg)) }
+            } else if (!wasRefused || failure == null) {
+                val troubled = wasRefused || _view.value.error != null
+                val again = refresh(id)
+                refusals.note(cfg, again)
+                // it answers again: the list follows again now
+                if (again == null && troubled) withContext(Dispatchers.Main) { if (onScreen) restart() }
             }
             withContext(Dispatchers.Main) { done(error) }
         }
@@ -187,6 +190,10 @@ class RemoteModel(application: Application) : AndroidViewModel(application) {
         const val TOO_BIG = "trop-gros"
     }
 }
+
+/** [why] the client [id] refused, shown with its button; unchanged when it did not, or when another one is shown. */
+internal fun RemoteModel.View.refusedBy(id: String, why: String?): RemoteModel.View =
+    if (why == null || this.id != id) this else copy(error = why, refused = true, loading = false)
 
 /** LE-45: the option of the chosen client. */
 fun RemoteModel.setNotify(on: Boolean) {
