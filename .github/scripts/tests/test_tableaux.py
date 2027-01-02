@@ -298,7 +298,20 @@ class Performances(unittest.TestCase):
         self.assertEqual(m["arretes"]({"vt_am_rapides_incomplet_mio_s": 297.2, "vt_qb_muets_incomplet_mio_s": 2}, T.VITESSE),
                          ["aMule n'a pas fini « eMule, 20 sources sans limite » (297.2 Mio/s).",
                           "qBittorrent n'a pas fini « BitTorrent, pairs muets, fichier entier » (2.0 Mio/s)."])
-        self.assertEqual(m["absents"]({"vt_qb_muets_incomplet_mio_s": 2, "vt_am_rapides_moyenne_mio_s": 3}), ["eMule sous Wine : non mesuré."])
+        # une comparaison en panne, même en partie, se voit
+        appli = {c: 10 for c in T.VITESSE if c.endswith("_mio_s")}
+        complet = appli | {p + c.removeprefix(n): 5 for c in appli for p, (_, n) in m["AUTRES"].items() if c.startswith(n)}
+        self.assertEqual(m["absents"](complet, T.VITESSE), [])
+        self.assertEqual(m["absents"]({c: v for c, v in complet.items() if not c.startswith("vt_em_")}, T.VITESSE), ["eMule sous Wine : non mesuré."])
+        partiel = {c: v for c, v in complet.items() if c not in ("vt_em_egales_moyenne_mio_s", "vt_em_rapides_moyenne_mio_s", "vt_ed2k_compresse_moyenne_mio_s")}
+        self.assertEqual(m["absents"](partiel | {"vt_em_rapides_incomplet_mio_s": 4}, T.VITESSE),
+                         ["L'appli en eMule : pas de mesure pour « eMule, blocs compressés ».", "eMule sous Wine : pas de mesure pour « eMule, 40 sources égales »."])
+        sans_nous = {"vt_em_egales_moyenne_mio_s": 8, "vt_em_rapides_moyenne_mio_s": 70}
+        texte = m["tableau"](m["ecarts"](sans_nous, T.VITESSE), m["absents"](sans_nous, T.VITESSE))
+        self.assertNotIn("Aucun retard", texte)
+        self.assertIn("Aucune comparaison possible.\n- L'appli en BitTorrent : non mesuré.", texte)
+        self.assertIn("- L'appli en eMule : non mesuré.", texte)
+        self.assertEqual(m["reprises"]({"vt_em_egales_essais": 2}, T.VITESSE), ["eMule sous Wine a fini « eMule, 40 sources égales » à l'essai 2 seulement."])
 
     # TP-2, TP-3, TP-4, TP-6, TP-7 : ajout, rattrapage unique, dégradation, CSV, badges
     def test_tp_chaine_complete(self):

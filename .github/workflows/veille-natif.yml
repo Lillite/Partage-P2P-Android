@@ -219,7 +219,7 @@ jobs:
           mobsf=$(sed -n 's#.*mobile-security-framework-mobsf:\(v[0-9.]*\).*#\1#p' .github/workflows/audit-apk.yml | head -1)
           verifier MobSF "$mobsf" "$(derniere opensecurity/mobile-security-framework-mobsf)" .github/workflows/audit-apk.yml
           emuleai=$(sed -n 's#.*emuleai/emuleai:\([0-9.]*\).*#\1#p' .github/workflows/interop-emuleai.yml | head -1)
-          verifier eMuleAI "$emuleai" "$(derniere emuleai/emuleai)" .github/workflows/interop-emuleai.yml
+          verifier eMuleAI "$emuleai" "$(derniere emuleai/emuleai)" ".github/workflows/interop-emuleai.yml, interop.yml et performances.yml, et AppVersion dans EmuleAiInteropTest et ComparaisonEmuleTest"
           actionlint=$(sed -n 's#.*docker://rhysd/actionlint:\([0-9.]*\).*#\1#p' .github/workflows/securite-ci.yml | head -1)
           verifier actionlint "$actionlint" "$(derniere_ghcr rhysd/actionlint)" .github/workflows/securite-ci.yml
           gitleaks=$(sed -n 's#.*gitleaks/gitleaks:\(v[0-9.]*\).*#\1#p' .github/workflows/securite-ci.yml | head -1)

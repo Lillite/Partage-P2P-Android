@@ -27,12 +27,20 @@ class ComparaisonEmuleTest {
         // eMule throws away the private addresses of a link: this public one only exists on this machine, without a way out
         docker("network", "create", "--internal", "--subnet", "$NET.0/24", "--gateway", HOST, NAME)
         val missed = mutableListOf<String>()
+        var secondChances = 2
         try {
-            for ((name, c) in CasEmule.ALL) {
-                // eMule has no such buffers
-                if (name == "petits_tampons") continue
-                // seen once: everything sent, the file never finished; a second chance, as for aMule
-                runCatching { once(c).let { if (it.whole) it else once(c) } }.onFailure { missed += "$name : ${it.message}" }.onSuccess { r ->
+            // eMule has no such buffers
+            for ((name, c) in CasEmule.ALL - "petits_tampons") {
+                // eMule does not work today: the robot has other things to do
+                if (missed.size >= 2) {
+                    missed += "$name : pas essayé"
+                    continue
+                }
+                runCatching {
+                    // seen once: everything sent, the file never finished; two second chances in all, for the time it takes
+                    val first = once(c)
+                    if (first.whole || secondChances-- <= 0) first else once(c).also { if (it.whole) MeasureLog.note("vt_em_${name}_essais" to 2.0) }
+                }.onFailure { missed += "$name : ${it.message}" }.onSuccess { r ->
                     println("COMPARAISON eMule $name : $r")
                     if (r.useful == 0) missed += "$name : rien reçu" else MeasureLog.note((if (r.whole) "vt_em_${name}_moyenne_mio_s" else "vt_em_${name}_incomplet_mio_s") to r.mean)
                 }
@@ -46,14 +54,14 @@ class ComparaisonEmuleTest {
     /** A new eMule for each case: two of them share the same file, which it would take as already there. */
     private fun once(c: CasEmule): ResultatEmule {
         val f = c.content()
-        val sources = CasEmule(c.parts, sources = c.sources.map { it.copy(named = true) }).start(HOST, f)
+        val sources = c.start(HOST, f, named = true)
         val server = FakeEd2kServer("banc", bind = InetAddress.getByName(HOST), plainSources = true, sources = { sources.map { InetAddress.getByName(it.host).address to it.port } })
         try {
             docker("create", "--name", NAME, "--network", NAME, "-e", "DISPLAY_MODE=novnc", image)
             settings(server.port)
             docker("start", NAME)
             // eMule only asks its sources once connected
-            wait("eMule connecté", 300) { server.logins.get() > 0 }
+            wait("eMule connecté", 180) { server.logins.get() > 0 }
             wait("fichier ajouté", 120) {
                 docker("exec", "-u", "emuleai", "-e", "DISPLAY=:0", NAME, "timeout", "20", "wine", "/opt/emuleai/eMuleAI.exe", f.link(sources), check = false)
                 // given again only if nothing was asked: eMule would note each link

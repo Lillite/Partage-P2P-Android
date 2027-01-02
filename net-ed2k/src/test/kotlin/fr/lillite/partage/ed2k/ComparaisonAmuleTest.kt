@@ -20,7 +20,12 @@ class ComparaisonAmuleTest {
             if (name == "petits_tampons") continue
             // under a heavy load aMule 2.3.3 stops reading some connections for good (AmuleStallWatch): three chances
             var r = once(name, c)
-            repeat(2) { if (!r.whole) r = once(name, c) }
+            var tries = 1
+            while (!r.whole && tries < 3) {
+                r = once(name, c)
+                tries++
+            }
+            if (r.whole && tries > 1) MeasureLog.note("vt_am_${name}_essais" to tries.toDouble())
             // stopped on the way every time: said so, apart from the real figures
             MeasureLog.note((if (r.whole) "vt_am_${name}_moyenne_mio_s" else "vt_am_${name}_incomplet_mio_s") to r.mean)
         }
@@ -40,7 +45,7 @@ class ComparaisonAmuleTest {
 
     private fun AmuleInteropTest.download(c: CasEmule): ResultatEmule {
         val f = c.content()
-        val sources = c.start(HOST, f).onEach { closeables += it }
+        val sources = c.start(HOST, f, named = true).onEach { closeables += it }
         // aMule only asks its sources once connected, and forgets those of a link now and then: the server gives them too
         val server = FakeEd2kServer("banc", bind = InetAddress.getByName(HOST), plainSources = true, sources = { sources.map { InetAddress.getByName(it.host).address to it.port } })
         fakes += server

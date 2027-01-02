@@ -20,7 +20,8 @@ import java.nio.file.Files
 internal class CasEmule(val parts: Int, val bufferMb: Int = 32, val compressible: Boolean = false, val sources: List<Envoi>) {
     fun content() = ContenuFactice(parts * Ed2kHasher.PART_SIZE.toInt(), compressible)
 
-    fun start(host: String, f: ContenuFactice): List<FausseSource> = sources.mapIndexed { i, how -> FausseSource(host, f, i + 1, how) }
+    /** [named]: for another program, the sources greet as a real eMule does ([Envoi.named]). */
+    fun start(host: String, f: ContenuFactice, named: Boolean = false): List<FausseSource> = sources.mapIndexed { i, how -> FausseSource(host, f, i + 1, how.copy(named = named)) }
 
     companion object {
         private const val KIB = 1024
