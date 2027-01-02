@@ -47,6 +47,7 @@ import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private fun kib(v: Int) = if (v <= 0) 0 else (v / 1024).coerceAtLeast(1)
 
@@ -138,8 +139,8 @@ private fun GridRange(g: WeekGrid, brush: GridAction, days: List<String>, apply:
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (d in 1..7) FilterChip(d in on, { on = if (d in on) on - d else on + d }, { Text(days[d - 1]) })
     }
-    OrgNumber(appText(R.string.al_grille_de), from, 0..23, { fromOk = it }) { from = it }
-    OrgNumber(appText(R.string.al_grille_a), to, 1..24, { toOk = it }) { to = it }
+    OrgNumberLive(appText(R.string.al_grille_de), from, 0..23, { fromOk = it }) { from = it }
+    OrgNumberLive(appText(R.string.al_grille_a), to, 1..24, { toOk = it }) { to = it }
     if (to <= from) OrgNote(appText(R.string.al_grille_lendemain))
     Button({ apply(on.toSet(), from, to) }, Modifier.padding(horizontal = 16.dp), enabled = on.isNotEmpty() && fromOk && toOk) { Text(appText(R.string.al_grille_poser, brush.label)) }
     for (d in 1..7) {
@@ -168,9 +169,9 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
     Column {
         OrgTitle(appText(R.string.bt_btautomationscreen_suppression_automatique))
         OrgSwitch(appText(R.string.bt_btautomationscreen_retirer_torrents_termines), appText(R.string.bt_btautomationscreen_coupe_defaut_seulement), r.enabled) { v -> upd { x -> x.copy(enabled = v) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_ratio_non), (r.ratio * 100).toInt(), 0..100_000) { v -> upd { x -> x.copy(ratio = v / 100f) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_termines_depuis_jours), r.ageDays, 0..3650) { v -> upd { x -> x.copy(ageDays = v) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_quand_espace_libre), r.minFreeMiB.toInt(), 0..10_000_000) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_ratio_non), (r.ratio * 100).roundToInt(), 0..100_000, deletes = true) { v -> upd { x -> x.copy(ratio = v / 100f) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_termines_depuis_jours), r.ageDays, 0..3650, deletes = true) { v -> upd { x -> x.copy(ageDays = v) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_quand_espace_libre), r.minFreeMiB.toInt(), 0..10_000_000, deletes = true) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
         OrgSwitch(appText(R.string.bt_btautomationscreen_supprimer_aussi_fichiers), appText(R.string.bt_btautomationscreen_sans_cela_seul), r.withFiles) { v -> upd { x -> x.copy(withFiles = v) } }
         OrgTextList(appText(R.string.bt_btautomationscreen_categories_jamais_retirees), r.keepCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> upd { x -> x.copy(keepCategories = v.toSet()) } }
         OrgSwitch(
@@ -179,7 +180,11 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
             r.includePrivate,
         ) { v -> upd { x -> x.copy(includePrivate = v) } }
         val previewScope = rememberCoroutineScope()
-        TextButton({ previewScope.launch { preview = withContext(Dispatchers.IO) { vm.engines.torrent.autoRemovePreview(r) } } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationscreen_apercu_serait_retire)) }
+        val drafts = LocalDrafts.current
+        TextButton({
+            drafts.saveAll()
+            previewScope.launch { preview = withContext(Dispatchers.IO) { vm.engines.torrent.autoRemovePreview(vm.btSettings().automation.autoRemove) } }
+        }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.bt_btautomationscreen_apercu_serait_retire)) }
         preview?.let { list ->
             if (list.isEmpty()) OrgNote(appText(R.string.bt_btautomationscreen_rien_serait_retire)) else list.forEach { (name, why) -> OrgNote(appText(R.string.em_libelle_valeur, name, why)) }
         }

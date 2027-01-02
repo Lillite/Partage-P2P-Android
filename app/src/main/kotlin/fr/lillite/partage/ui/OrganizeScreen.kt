@@ -115,7 +115,7 @@ private fun EndPart(o: BtOrganizeSettings, set: ((BtOrganizeSettings) -> BtOrgan
         OrgChoice(appText(R.string.ui_organizescreen_quand_tout_termine), AllDone.Mode.entries, o.allDone, { it.label }) { v -> set { it.copy(allDone = v) } }
         OrgSwitch(appText(R.string.ui_organizescreen_attendre_aussi_fin), null, o.allDoneIncludesSeeding) { v -> set { it.copy(allDoneIncludesSeeding = v) } }
         OrgChoice(appText(R.string.ui_organizescreen_action_limite_partage), EndAction.entries - EndAction.NOTHING, o.limitAction, { it.label }) { v -> set { it.copy(limitAction = v) } }
-        OrgNumber(appText(R.string.ui_organizescreen_limite_minutes_sans), o.inactiveSeedMinutes, 0..525_600) { v -> set { it.copy(inactiveSeedMinutes = v) } }
+        OrgNumber(appText(R.string.ui_organizescreen_limite_minutes_sans), o.inactiveSeedMinutes, 0..525_600, deletes = true) { v -> set { it.copy(inactiveSeedMinutes = v) } }
         OrgNote(appText(R.string.ui_organizescreen_ratio_duree_partage))
     }
 }

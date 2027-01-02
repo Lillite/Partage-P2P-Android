@@ -1,0 +1,4 @@
+## 2027-01-02
+# Réglages BitTorrent plus sûrs à modifier
+- « Tout rétablir » demande une confirmation et garde le proxy, l'interface, le mode anonyme, le VPN, I2P et les filtres
+- Un nombre tapé dans l'automatisation ou l'organisation est enregistré à la fin de la saisie
