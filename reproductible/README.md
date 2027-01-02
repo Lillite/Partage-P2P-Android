@@ -2,6 +2,7 @@
 
 | Date | Version | Mode | Reproductible | Fichiers identiques |
 |---|---|---|---|---|
+| 2027-01-02T09:22 | v1.0.0-build.02861 | release publiée | oui | 10/10 |
 | 2027-01-02T08:41 | v1.0.0-build.02854 | release publiée | oui | 10/10 |
 | 2027-01-02T06:18 | v1.0.0-build.02830 | release publiée | oui | 10/10 |
 | 2027-01-02T03:51 | v1.0.0-build.02795 | release publiée | oui | 10/10 |
