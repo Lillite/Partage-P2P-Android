@@ -84,7 +84,10 @@ sealed interface SendResult {
 }
 
 /** A refusal the user can act on (wrong password, address, banned address…), in plain French. */
-class SeedboxException(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class SeedboxException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** The password, the key or this phone's address refused: asking again by itself would only get the address blocked. */
+class SeedboxRefused(message: String) : SeedboxException(message)
 
 interface SeedboxClient {
     suspend fun test(): SeedboxInfo

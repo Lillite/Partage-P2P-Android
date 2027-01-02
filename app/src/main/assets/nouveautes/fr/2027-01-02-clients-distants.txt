@@ -1,0 +1,4 @@
+## 2027-01-02
+# Clients distants : un mot de passe refusé n'est plus réessayé
+- Après un refus (qBittorrent ou Transmission), l'appli attend que vous corrigiez le mot de passe ou touchiez Réessayer
+- Un client injoignable est redemandé de moins en moins souvent, au lieu de toutes les 2 secondes

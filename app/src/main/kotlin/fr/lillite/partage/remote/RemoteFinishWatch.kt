@@ -16,6 +16,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.search.seedbox.SeedboxConfig
 import fr.lillite.partage.search.seedbox.remote.RemoteClient
 import fr.lillite.partage.search.seedbox.remote.RemoteFinish
+import fr.lillite.partage.search.seedbox.remote.RemoteRefusals
 import fr.lillite.partage.search.seedbox.remote.Remotes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -23,7 +24,8 @@ import kotlinx.coroutines.launch
 /**
  * LE-45: a notification when a torrent of a remote client finishes, for the clients where the
  * option is on (off by default). Each one is asked every 5 minutes, page closed or not; the first
- * look only learns what is there ([RemoteFinish]). An unreachable client is simply asked again later.
+ * look only learns what is there ([RemoteFinish]). An unreachable client is simply asked again later;
+ * one that refuses the password is left alone until its entry changes or the user tries again ([RemoteRefusals]).
  */
 object RemoteFinishWatch {
     private const val EVERY_MS = 5 * 60_000L
@@ -48,8 +50,11 @@ object RemoteFinishWatch {
 
     /** One look at [c]: one client per entry, kept, so its session is reused instead of a new sign-in every time. */
     private suspend fun look(app: PartageApp, c: SeedboxConfig) {
+        if (RemoteRefusals.shared.of(c) != null) return
         val (client, finish) = seen[c] ?: ((Remotes.client(c) ?: return) to RemoteFinish()).also { seen[c] = it }
-        val list = runCatching { client.torrents() }.getOrNull() ?: return
+        val answer = runCatching { client.torrents() }
+        if (RemoteRefusals.shared.note(c, answer.exceptionOrNull())) Journal.w("Clients distants", "Connexion refusée par un client : plus demandé avant une nouvelle connexion")
+        val list = answer.getOrNull() ?: return
         finish.update(list).forEach { notify(app, c.name, it.hash, it.name) }
     }
 
