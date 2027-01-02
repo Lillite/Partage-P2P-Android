@@ -355,6 +355,31 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sen
     })
 }
 
+/// A community that knows itself by a Weak only: nothing keeps it once the node lets it go.
+fn new_community(
+    prefix: [u8; 22],
+    rt: RoutingTable,
+    socks_servers: Arc<ArcSwap<HashMap<SocketAddr, Socks5Server>>>,
+    local_addr: SocketAddr,
+    seeder: E2ECallback,
+) -> Result<Arc<TunnelCommunity>, String> {
+    let community = Arc::new(TunnelCommunity {
+        prefix,
+        rt,
+        request_cache: RequestCache::new(),
+        peer_cache: PeerCache::new(),
+        self_handle: OnceLock::new(),
+        socks_servers,
+        local_addr,
+        hs_state: Arc::new(HiddenServiceState::with_callback(Some(seeder))),
+    });
+    community
+        .self_handle
+        .set(Arc::downgrade(&community))
+        .map_err(|_| "communauté déjà liée".to_string())?;
+    Ok(community)
+}
+
 /// Starts the tunnel community on [prefix] (22 bytes) with our key (LibNaCLSK, 74 bytes).
 /// [flags]: what we offer to others (PeerFlag bits; 0 by default: neither relay nor exit).
 #[no_mangle]
@@ -396,27 +421,18 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_sta
         let settings = Arc::new(ArcSwap::from_pointee(settings));
         let handle_rt = n.manager.handle.clone();
         let _guard = handle_rt.enter();
-        let community = Arc::new(TunnelCommunity {
+        let community = new_community(
             prefix,
-            rt: RoutingTable::new(
+            RoutingTable::new(
                 n.tx_outbound.clone(),
                 sk,
                 settings,
                 TaskManager::new(handle_rt.clone()),
             ),
-            request_cache: RequestCache::new(),
-            peer_cache: PeerCache::new(),
-            self_handle: OnceLock::new(),
-            socks_servers: n.socks_servers.clone(),
-            local_addr: n.listener.local_addr(),
-            hs_state: Arc::new(HiddenServiceState::with_callback(Some(e2e_callback(
-                n._receiver.clone(),
-            )))),
-        });
-        community
-            .self_handle
-            .set(Arc::clone(&community))
-            .map_err(|_| "communauté déjà liée".to_string())?;
+            n.socks_servers.clone(),
+            n.listener.local_addr(),
+            e2e_callback(n._receiver.clone()),
+        )?;
         let router = n.listener.router();
         let mut active = router.communities.load_full().as_ref().clone();
         active.insert(prefix, Community::Tunnel(community.clone()));
@@ -696,4 +712,46 @@ pub extern "system" fn Java_fr_lillite_partage_tribler_tunnels_NativeTunnels_clo
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each « Tout arrêter » kept the whole community (circuits, caches, callbacks) in memory.
+    #[test]
+    fn a_stopped_community_is_freed() {
+        let runtime = Runtime::new().unwrap();
+        let _guard = runtime.enter();
+        let (tx, _rx) = flume::bounded::<(SocketAddr, Buffer)>(64);
+        let settings = TunnelSettings {
+            prefix: vec![0; 22],
+            min_circuits: 1,
+            ..TunnelSettings::default()
+        };
+        let community = new_community(
+            [0; 22],
+            RoutingTable::new(
+                tx,
+                PrivateKey::generate("curve25519").unwrap(),
+                Arc::new(ArcSwap::from_pointee(settings)),
+                TaskManager::new(runtime.handle().clone()),
+            ),
+            Arc::default(),
+            "127.0.0.1:1".parse().unwrap(),
+            E2ECallback::Rust(Arc::new(|_, _, _| Ok(()))),
+        )
+        .unwrap();
+        TunnelCommunity::start(&community);
+        // its periodic tasks have run, each holding the community while it works
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(Arc::ptr_eq(&community, &community.handle()));
+        let left = Arc::downgrade(&community);
+        let tasks = community.rt.task_manager.clone();
+        runtime.block_on(async move {
+            tasks.shutdown(5).await;
+            community.shutdown().await;
+        });
+        assert!(left.upgrade().is_none(), "{} références restent", left.strong_count());
+    }
 }
