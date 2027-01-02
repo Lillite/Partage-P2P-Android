@@ -961,6 +961,8 @@ class Ed2kEngine(
                         val alert = ask(pages == 0)
                         if (alert == null) {
                             silent = true
+                            // what the server made of this request is unknown: the next page starts from a replay
+                            serverSearchOwner = null
                             return@withLock emptyList<SearchHit>() to askAgain
                         }
                         pages++
