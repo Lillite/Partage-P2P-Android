@@ -5723,40 +5723,36 @@ class TorrentEngine(
      * (a bitmagnet export, for instance), a magnetico database, each possibly gzipped. [scratch]
      * holds a database while it is read (SQLite needs a file), then is deleted. Returns the number
      * of torrents added; names of child abuse material are dropped as always.
+     *
+     * RS-94, RS-95: also lines of magnet links, .torrent files, JSON (bitmagnet, apibay), Academic
+     * Torrents' RSS and PostgreSQL text dumps, through gzip, bzip2, xz, zip and tar layers, nested,
+     * all told by their bytes. The text lists of an archive are read in one pass; its SQLite bases
+     * wait in numbered scratch files beside [scratch] and are read after it. A private torrent never
+     * enters the public index ([lastImport] counts them).
      */
     fun importDataSet(input: java.io.InputStream, scratch: File, onProgress: (Int) -> Unit = {}): Int {
-        var buf = java.io.BufferedInputStream(input, IMPORT_BUFFER)
-        if (headOf(buf).let { it.size >= 2 && it[0] == 0x1f.toByte() && it[1] == 0x8b.toByte() }) {
-            buf = java.io.BufferedInputStream(java.util.zip.GZIPInputStream(buf, IMPORT_BUFFER), IMPORT_BUFFER)
-        }
-        return when (fr.lillite.partage.core.index.IndexImport.detect(headOf(buf))) {
-            fr.lillite.partage.core.index.IndexImport.Format.CSV -> dhtIndex.importAll(fr.lillite.partage.core.index.IndexImport.csv(buf), onProgress = onProgress)
-            fr.lillite.partage.core.index.IndexImport.Format.MAGNETICO -> try {
-                scratch.parentFile?.mkdirs()
-                scratch.outputStream().use { buf.copyTo(it) }
+        val run = DataSetRun(scratch)
+        try {
+            var added = dhtIndex.importAll(run.rows(input), onProgress = onProgress)
+            run.requireSomethingRead(added)
+            for (f in run.bases) {
                 // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
-                if (fr.lillite.partage.core.index.IndexImport.isOurs(scratch)) dhtIndex.importFile(scratch, onProgress)
-                else fr.lillite.partage.core.index.IndexImport.magnetico(scratch) { dhtIndex.importAll(it, onProgress = onProgress) }
-            } finally {
-                scratch.delete()
+                added += if (fr.lillite.partage.core.index.IndexImport.isOurs(f)) dhtIndex.importFile(f, onProgress)
+                else fr.lillite.partage.core.index.IndexImport.magnetico(f) { dhtIndex.importAll(it, onProgress = onProgress) }
             }
-            null -> error("Format inconnu : un fichier torrents-csv, un CSV avec en-tête ou une base magnetico est attendu")
+            lastImport = ImportReport(added, run.tally.privates, run.tally.v2Only, run.tally.unreadable, run.unknown)
+            return added
+        } finally {
+            run.bases.forEach { it.delete() }
         }
     }
 
-    private fun headOf(buf: java.io.BufferedInputStream): ByteArray {
-        buf.mark(HEAD_BYTES)
-        // readNBytes needs Android 13: read by hand.
-        val head = ByteArray(HEAD_BYTES)
-        var n = 0
-        while (n < HEAD_BYTES) {
-            val r = buf.read(head, n, HEAD_BYTES - n)
-            if (r < 0) break
-            n += r
-        }
-        buf.reset()
-        return head.copyOf(n)
-    }
+    /** RS-94: what the last [importDataSet] met besides the torrents it added (shown to the user). */
+    data class ImportReport(val added: Int, val privates: Int, val v2Only: Int, val unreadable: Int, val unknownFiles: Int)
+
+    /** RS-94: the report of the last import of a data set; null before the first. */
+    @Volatile var lastImport: ImportReport? = null
+        private set
 
     /**
      * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
@@ -8799,8 +8795,6 @@ private const val FULL_SCRAPE_FIRST_DELAY_MS = 5 * 60_000L
 
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"
-private const val IMPORT_BUFFER = 1 shl 16
-private const val HEAD_BYTES = 4096
 
 /** Alerts too frequent for the debug log (DHT traffic of other nodes, cache flushes). */
 private fun isNoisyAlert(a: Alert<*>): Boolean =
