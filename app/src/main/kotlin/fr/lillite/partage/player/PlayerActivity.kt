@@ -63,7 +63,10 @@ class PlayerActivity : ComponentActivity() {
     private var request: PlayRequests.Request? = null
     private var openTv by mutableStateOf(false)
     private var settings by mutableStateOf(PlayerSettings())
-    private var resume by mutableStateOf<ResumeOffer?>(null)
+
+    /** Kept with the player, not with this screen: a screen made again still asks. */
+    private var resume: ResumeOffer? by PlayerSaver::asked
+
     private var externalFor: PlayItem? = null
 
     private val external = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->

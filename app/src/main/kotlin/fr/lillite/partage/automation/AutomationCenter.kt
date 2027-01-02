@@ -123,6 +123,12 @@ class AutomationCenter(private val context: Context, private val engines: Engine
         }
         prefs.update { cur -> runCatching { prefs.fromJson(SettingsDiff.overlay(prefs.toJson(cur), overlay)) }.getOrDefault(cur) }
         Journal.i("Automatisation", "Profil ${Journal.hidden(p.name)} appliqué ($why)")
+        applyNow()
+    }
+
+    /** The engines take the settings just changed now, not at the next start. Never on the caller's thread (often the network's). */
+    private fun applyNow() {
+        scope.launch { if (engines.started) runCatching { engines.applySettings() }.onFailure { Journal.w("Automatisation", "Réglages non appliqués", it) } }
     }
 
     /**
@@ -217,9 +223,11 @@ class AutomationCenter(private val context: Context, private val engines: Engine
     private suspend fun act(r: AutoRule, e: AutoEvent) {
         Journal.i("Automatisation", AutoRules.describe(r) { id -> prefs.settings.value.profiles.firstOrNull { it.id == id }?.name ?: id })
         when (r.action) {
-            "SPEED_MAX" -> prefs.update { it.copy(bt = it.bt?.copy(altSpeed = false), emule = it.emule.copy(altRates = false)) }
-
-            "SPEED_TURTLE" -> prefs.update { it.copy(bt = it.bt?.copy(altSpeed = true), emule = it.emule.copy(altRates = true)) }
+            "SPEED_MAX", "SPEED_TURTLE" -> {
+                val bt = engines.btSettings()
+                prefs.update { it.slowed(r.action == "SPEED_TURTLE", bt) }
+                applyNow()
+            }
 
             "PAUSE_ALL" -> engines.transfers.value.filter { it.state != TransferState.FINISHED && it.state != TransferState.SEEDING && it.state != TransferState.PAUSED && it.state != TransferState.ERROR }
                 .also { l -> pausedByRule.hold(l.map { it.network to it.id }); pausedByRule.save() }
@@ -465,3 +473,7 @@ internal fun sharedByRule(e: fr.lillite.partage.EmuleSettings, tree: String, per
     shareFolders = e.shareFolders + tree,
     shareHeld = if (personal && tree !in e.shareWhole) (e.shareHeld + tree).distinct() else e.shareHeld,
 )
+
+/** Reduced speed on or off on both networks; [bt]: BitTorrent's settings when none are saved yet. */
+internal fun UserSettings.slowed(on: Boolean, bt: fr.lillite.partage.bittorrent.BtSettings): UserSettings =
+    copy(bt = (this.bt ?: bt).copy(altSpeed = on), emule = emule.copy(altRates = on))
