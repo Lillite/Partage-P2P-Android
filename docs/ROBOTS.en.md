@@ -346,22 +346,6 @@ The privacy check also refuses the person names listed in the `PARTAGE_NOMS_PRIV
 (optional repository secret in CI); these names are never written in the repository, not even as
 hashes, since a hashed name is recovered by dictionary.
 
-### Reading a full diagnostic from the app
-
-`lire-journal.py` reads a diagnostic created by the app (`.txt` or `.txt.gz`, even one gigabyte) and
-sorts what it finds: crashes and stops, memory, slowness, disconnections, operations that never end,
-battery and storage, errors, repetitions. It runs on the computer and sends nothing.
-
-```bash
-python3 -I .github/scripts/lire-journal.py diagnostic.txt.gz --resume summary.json > report.md
-python3 -I .github/scripts/lire-journal.py new.txt.gz --avant summary.json        # new, rising, gone
-python3 -I .github/scripts/lire-journal.py diagnostic.txt.gz --depuis-build 2699  # before and after a build
-```
-
-Names, sites and addresses are masked as well as possible. The report and the summary still describe
-one person's usage: they never go into the repository, a PR or an issue. The tests only use made-up
-logs. The script cannot see what the app does not write: a cause, a wrong display.
-
 ### Library checksums
 
 `gradle/verification-metadata.xml` holds the SHA-256 checksum of each library and plugin Gradle
