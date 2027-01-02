@@ -54,6 +54,8 @@ abstract class NativeTracker : SiteInfo {
     open val delayMs: Long = 0
     /** False for sites that only give one page of results. */
     open val pageable: Boolean = true
+    /** True when only the user can download, on the site's page: never offered to the automatic rules. */
+    open val byHand: Boolean = false
     override fun defaultConfig(): Map<String, Any?> = settings.associate { (it["name"] as String) to it["default"] }
 
     /** One page of results; an empty list ends the search. */
@@ -196,7 +198,7 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
     override fun pager(query: SearchQuery): SearchPager {
         val own = if (query.plainText.isBlank()) null else tracker.pager(ctx, query)
         val most = if (careful) SitePolicy.CAREFUL_PAGES else fr.lillite.partage.search.cardigann.CardigannSource.MAX_PAGES
-        return own ?: NumberedPager(maxPages = if (tracker.pageable) most else 1) { page -> fetch(query, page) }
+        return own ?: NumberedPager(maxPages = if (tracker.pageable) most else 1) { page -> fetch(query, page, recent = query.recent) }
     }
 
     private suspend fun fetch(query: SearchQuery, page: Int, recent: Boolean = false): List<SearchHit> {

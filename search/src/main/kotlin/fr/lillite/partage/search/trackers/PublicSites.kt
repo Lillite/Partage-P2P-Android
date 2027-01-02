@@ -50,21 +50,38 @@ abstract class PublicSite : NativeTracker() {
                 queue += list
                 if (list.isEmpty() || page >= pages) last = true
             }
-            var failed: Exception? = null
-            var given = 0
-            repeat(OPENED) {
-                val card = queue.removeFirstOrNull() ?: return@repeat
-                try {
-                    kept(key + card.link) { open(card) }.forEach { given++; emit(it) }
-                } catch (e: java.io.IOException) {
-                    failed = e
-                }
-            }
-            // one page out of reach does not hide the others; none reached: say why
-            if (given == 0) failed?.let { throw it }
+            val cards = List(minOf(OPENED, queue.size)) { queue.removeFirst() }
+            eachPage(cards) { c -> kept(key + c.link) { open(c) }.forEach { emit(it) } }
             queue.isNotEmpty() || !last
         }
     }
+
+    /**
+     * [read] on each of [items], a page of the site each: one that is out of reach or unreadable does
+     * not hide the others. Says why when none could be read, unless there is [already] something to show.
+     * Returns the items that failed.
+     */
+    protected suspend fun <T> eachPage(items: List<T>, already: Boolean = false, read: suspend (T) -> Unit): List<T> {
+        var failure: Exception? = null
+        val failed = ArrayList<T>()
+        for (item in items) try {
+            read(item)
+        } catch (e: java.io.IOException) {
+            failure = e; failed += item
+        } catch (e: IllegalArgumentException) { // broken JSON included
+            failure = e; failed += item
+        }
+        if (!already && failed.size == items.size) failure?.let { throw it }
+        return failed
+    }
+
+    /** Whether [link] is a page of the site itself: a page's links elsewhere are never followed nor given as results. */
+    protected fun own(ctx: Ctx, link: String): Boolean {
+        val u = link.toHttpUrlOrNull() ?: return false
+        return u.host.removePrefix("www.") == host(ctx.site).removePrefix("www.")
+    }
+
+    protected fun noLink(): Nothing = throw IllegalStateException(Texts.get("search.cardigann.noLink", name))
 
     protected suspend fun kept(key: String, read: suspend () -> List<SearchHit>): List<SearchHit> =
         SitePolicy.cached(key) ?: read().also { SitePolicy.remember(key, it) }
@@ -106,34 +123,34 @@ object DivxTotal : PublicSite() {
         val seen = HashSet<String>()
         val key = "$id\u0000${ctx.site}\u0000${query.plainText}\u0000"
         return SearchPager { emit ->
+            var films = 0
             if (series.isEmpty() && more) {
                 val p = page++
                 val doc = ctx.doc(ctx.site + "page/${p + 1}/?s=" + enc(query.plainText))
-                more = doc.select("ul.pagination a[href*=/page/${p + 2}/]").isNotEmpty()
-                rows(ctx, doc).filter { seen.add(it.link) && related(it.title, query.plainText) }.forEach {
-                    if (isSeries(it.link)) series += it else emit(film(ctx, it))
-                }
+                val found = rows(ctx, doc).filter { seen.add(it.link) && related(it.title, query.plainText) }
+                // a page without any work of the search: the following ones are further still from it
+                more = found.isNotEmpty() && page < PAGES && doc.select("ul.pagination a[href*=/page/${p + 2}/]").isNotEmpty()
+                found.forEach { if (isSeries(it.link)) series += it else { films++; emit(film(ctx, it)) } }
             }
-            repeat(OPENED) {
-                val s = series.removeFirstOrNull() ?: return@repeat
-                kept(key + s.link) { episodes(ctx, ctx.doc(s.link)) }.forEach { emit(it) }
-            }
+            val opened = List(minOf(OPENED, series.size)) { series.removeFirst() }
+            eachPage(opened, already = films > 0) { s -> kept(key + s.link) { episodes(ctx, ctx.doc(s.link)) }.forEach { emit(it) } }
             series.isNotEmpty() || more
         }
     }
 
-    /** The latest films and series. */
+    /** The latest films and series: one page of each. */
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
+        if (page > 0) return emptyList()
         val films = rows(ctx, ctx.doc(ctx.site + "peliculas/")).map { film(ctx, it) }
         val doc = ctx.doc(ctx.site + "series/")
         val series = doc.select(".serie-card").mapNotNull { c ->
             val a = c.selectFirst(".seccontnom a[href]") ?: return@mapNotNull null
             val title = a.text().trim()
-            val link = ctx.abs(a.attr("href"))
+            val link = ctx.abs(a.attr("href")).takeIf { own(ctx, it) } ?: return@mapNotNull null
             // « Frisco King 1x02 »: the episode is kept in the link, so that each new one is a news of its own
             val episode = EPISODE.find(title)?.value ?: return@mapNotNull null
             SearchDownloads.remember("$link#$episode", ctx.source)
-            card(title, "$link#$episode", Published.parse(c.selectFirst(".seccontfetam")?.text())).copy(pageUrl = link)
+            card(title, "$link#$episode", date(c.selectFirst(".seccontfetam")?.text())).copy(pageUrl = link)
         }
         return films + series
     }
@@ -141,9 +158,16 @@ object DivxTotal : PublicSite() {
     private fun rows(ctx: Ctx, doc: Document): List<SearchHit> = doc.select(".table-archive tbody tr").mapNotNull { r ->
         val a = r.selectFirst("td:nth-child(1) a[href]") ?: return@mapNotNull null
         val title = a.text().trim().ifEmpty { return@mapNotNull null }
-        card(title, ctx.abs(a.attr("href")), Published.parse(r.selectFirst("td:nth-child(3)")?.text()))
+        val link = ctx.abs(a.attr("href")).takeIf { own(ctx, it) } ?: return@mapNotNull null
+        card(title, link, date(r.selectFirst("td:nth-child(3)")?.text()))
             .copy(size = size(r.selectFirst("td:nth-child(4)")?.text()))
     }
+
+    /** « 03-02-2026 », always the day first on this Spanish site. */
+    private fun date(s: String?): Long? = DATE.matchEntire(s.orEmpty().trim())?.destructured?.let { (d, m, y) -> Published.parse("$y-$m-$d") }
+
+    /** « 1x02 » and « 01x2 » are the same episode. */
+    private fun episode(s: String?): List<Int>? = EPISODE.find(s.orEmpty())?.value?.let { e -> NUMBER.findAll(e).map { it.value.toInt() }.toList() }
 
     private fun isSeries(link: String) = "/series/" in link
 
@@ -168,22 +192,27 @@ object DivxTotal : PublicSite() {
      */
     private fun torrent(ctx: Ctx, e: Element): String? {
         val button = e.selectFirst("a[href*=download_tt.php]")?.attr("href")?.let(ctx::abs)?.toHttpUrlOrNull() ?: return null
-        if (button.host != host(ctx.site)) return null
+        if (!own(ctx, button.toString())) return null
         val file = button.queryParameter("u")?.let { runCatching { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull() }?.toHttpUrlOrNull()
         return (file?.takeIf { it.host == button.host && it.scheme == button.scheme && it.encodedPath.endsWith(".torrent", true) } ?: button).toString()
     }
 
     override suspend fun resolveDownload(ctx: Ctx, url: String): String {
+        if (!own(ctx, url)) noLink()
         if (url.endsWith(".torrent", true) || "download_tt.php" in url) return url
         val doc = ctx.doc(url.substringBefore('#'))
-        val episode = url.substringAfter('#', "")
-        val from = if (episode.isEmpty()) doc else doc.select("table.series-eps-table tbody tr")
-            .firstOrNull { r -> EPISODE.find(r.selectFirst(".ep-link")?.text().orEmpty())?.value.equals(episode, true) }
-        return from?.let { torrent(ctx, it) } ?: throw IllegalStateException(Texts.get("search.cardigann.noLink", name))
+        val wanted = episode(url.substringAfter('#', ""))
+        val from = if (wanted == null) doc else doc.select("table.series-eps-table tbody tr")
+            .firstOrNull { r -> episode(r.selectFirst(".ep-link")?.text()) == wanted }
+        return from?.let { torrent(ctx, it) } ?: noLink()
     }
 
     private fun size(s: String?): Long = s?.takeIf { it.any(Char::isDigit) }?.let(PublicSources::parseSize) ?: 0
     private val EPISODE = Regex("\\d{1,2}x\\d{1,3}(?:[-–]\\d{1,3})?", RegexOption.IGNORE_CASE)
+    private val NUMBER = Regex("\\d+")
+    private val DATE = Regex("(\\d{2})-(\\d{2})-(\\d{4})")
+    /** Pages of a search read at most, as the list is scrolled. */
+    private const val PAGES = 50
     private val SECTION = Regex("/peliculas-([a-z0-9-]+)/")
 }
 
@@ -203,7 +232,8 @@ object EpubLibre : PublicSite() {
         return doc.select("a.popover-libro[href*=/libro/detalle/]").mapNotNull { a ->
             val title = (a.selectFirst("h1")?.text() ?: a.attr("title")).trim().ifEmpty { return@mapNotNull null }
             val author = a.selectFirst("h2")?.text()?.trim().orEmpty()
-            val link = ctx.abs(a.attr("href"))
+            // the page's own links sometimes lead to the site's test server: only the book's number is taken
+            val link = ctx.site + "libro/detalle/" + (BOOK.find(a.attr("href"))?.groupValues?.get(1) ?: return@mapNotNull null)
             SearchDownloads.remember(link, ctx.source)
             card(if (author.isEmpty()) "$title [epub]" else "$title - $author [epub]", link)
         }
@@ -211,8 +241,11 @@ object EpubLibre : PublicSite() {
 
     override suspend fun resolveDownload(ctx: Ctx, url: String): String {
         if (url.startsWith("magnet:", true)) return url
-        return ctx.doc(url).selectFirst("a[href^=magnet:]")?.attr("href")?.trim() ?: throw IllegalStateException(Texts.get("search.cardigann.noLink", name))
+        if (!own(ctx, url)) noLink()
+        return ctx.doc(url).selectFirst("a[href^=magnet:]")?.attr("href")?.trim() ?: noLink()
     }
+
+    private val BOOK = Regex("/libro/detalle/(\\d+)")
 
     /** Books per page of its catalogue. */
     private const val PAGE = 18
@@ -276,21 +309,34 @@ object TamilMv : PublicSite() {
         open = { c -> topic(ctx.doc(c.link), c) },
     )
 
-    /** Topics already read for the news, by number: a topic is opened once, the newest first, a few at each pass. */
-    private val read = object : LinkedHashMap<Long, List<SearchHit>>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<SearchHit>>) = size > KEPT
+    /**
+     * Topics already read for the news, by address: a topic is opened once, the newest first, a few at
+     * each pass, and again when its address changes (the forum follows its title, which changes when
+     * versions are added).
+     */
+    private val read = object : LinkedHashMap<String, List<SearchHit>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SearchHit>>) = size > KEPT
     }
 
+    /** Topics that did not answer: tried again after the others. */
+    private val missed = HashSet<String>()
+
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
+        if (page > 0) return emptyList()
         val topics = ctx.doc(ctx.site).select("a[href*=/forums/topic/]")
             .mapNotNull { a -> TOPIC.find(a.attr("href"))?.groupValues?.get(1)?.toLongOrNull()?.let { it to ctx.abs(a.attr("href")) } }
-            .filter { host(it.second) == host(ctx.site) }.toMap()
+            .filter { own(ctx, it.second) }.distinctBy { it.first }
         // the site's own releases come first on the page; the posts of its members, without magnets, at its end
-        val newest = topics.keys.take(KEPT / 2).sortedDescending()
-        for (tid in newest.filter { synchronized(read) { it !in read } }.take(OPENED * 2)) {
-            val hits = topic(ctx.doc(topics.getValue(tid)), null)
-            synchronized(read) { read[tid] = hits }
+        val newest = topics.take(KEPT / 2).sortedByDescending { it.first }.map { it.second }
+        val unread = synchronized(read) {
+            missed.retainAll(newest.toSet())
+            newest.filter { it !in read }.sortedBy { it in missed }
         }
+        val failed = eachPage(unread.take(OPENED * 2), already = unread.size < newest.size) { link ->
+            val hits = topic(ctx.doc(link), null)
+            synchronized(read) { read[link] = hits; missed -= link }
+        }
+        synchronized(read) { missed += failed }
         return newest.flatMap { synchronized(read) { read[it] }.orEmpty() }
     }
 
@@ -324,10 +370,11 @@ object DonTorrent : PublicSite() {
     override val name = "DonTorrent"
     override val description = Texts.get("search.tracker.desc.dontorrent")
     override val links = listOf("https://dontorrent.bargains/")
+    override val byHand = true
     override val language = "es-ES"
 
     override suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit> {
-        if (query.plainText.isBlank()) return news(ctx)
+        if (query.plainText.isBlank()) return if (page > 0) emptyList() else news(ctx)
         val form = listOf("valor" to query.plainText, "Buscar" to "Buscar") + if (page > 0) listOf("p" to "${page + 1}") else emptyList()
         return Jsoup.parse(ctx.post(ctx.site + "buscar", form), ctx.site).select("li.search-result").mapNotNull { r ->
             val a = r.selectFirst("a.search-result-link[href]") ?: return@mapNotNull null
@@ -343,7 +390,7 @@ object DonTorrent : PublicSite() {
 
     private fun entry(ctx: Ctx, a: Element, format: String?, date: String?): SearchHit? {
         val link = ctx.abs(a.attr("href"))
-        if (!WORK.containsMatchIn(link) || host(link) != host(ctx.site)) return null
+        if (!WORK.containsMatchIn(link) || !own(ctx, link)) return null
         val title = a.text().trim().trimEnd('.').trim().ifEmpty { return null }
         val f = format?.trim('(', ')', ' ').orEmpty()
         val full = if (f.isEmpty() || title.contains("[$f]", true)) title else "$title [$f]"

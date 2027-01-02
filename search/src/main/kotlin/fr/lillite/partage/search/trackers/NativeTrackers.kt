@@ -16,4 +16,9 @@ object NativeTrackers {
     )
     private val byId = ALL.associateBy { it.id }
     fun get(id: String): NativeTracker? = byId[id]
+
+    private val byHandHosts = ALL.filter { it.byHand }.flatMap { it.links }.map { NativeTracker.host(it) }.toSet()
+
+    /** RS-166: [url] is a page of a site whose downloads only the user can do, in the browser. */
+    fun byHand(url: String): Boolean = NativeTracker.host(url) in byHandHosts
 }

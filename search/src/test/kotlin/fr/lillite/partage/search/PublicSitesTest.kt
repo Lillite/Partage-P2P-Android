@@ -9,6 +9,7 @@ import fr.lillite.partage.search.trackers.DivxTotal
 import fr.lillite.partage.search.trackers.DonTorrent
 import fr.lillite.partage.search.trackers.EpubLibre
 import fr.lillite.partage.search.trackers.NativeTracker
+import fr.lillite.partage.search.trackers.NativeTrackers
 import fr.lillite.partage.search.trackers.PublicSite
 import fr.lillite.partage.search.trackers.TamilMv
 import kotlinx.coroutines.test.runTest
@@ -16,9 +17,9 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -119,7 +120,7 @@ class PublicSitesTest {
                 "/series/" to """<div class="col-lg-3 serie-card"><p class=secconimagen><a href="${base}series/faro/"><img></a></p>
                     <p class=seccontnom><a href='${base}series/faro/' title="Faro" rel=bookmark>Faro 1x02 </a></p><p class=seccontfetam>21-12-2026</p></div>""",
                 "/series/faro/" to "<table class=series-eps-table><tbody>" + dxEpisode(base, "Faro 1x03", "HDTV", "${base}a/faro-1x03.torrent") +
-                    dxEpisode(base, "Faro 1x02", "HDTV", "${base}a/faro-1x02.torrent") + "</tbody></table>",
+                    dxEpisode(base, "Faro 1x2", "HDTV", "${base}a/faro-1x02.torrent") + "</tbody></table>",
             )
         }) { ctx, base ->
             val hits = DivxTotal.search(ctx, SearchQuery.RECENT, 0)
@@ -277,7 +278,127 @@ class PublicSitesTest {
         }
     }
 
+    // ---- news through the source, as the Flux reads them ----
+
+    /** [t] as the app uses it, on its real address, each page answered here; the rest is « 404 ». */
+    private fun source(t: NativeTracker, pages: Map<String, String>) = t.source(
+        emptyMap(),
+        client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url.toString()
+            asked += url
+            val body = pages[url.removePrefix(t.links.first())]
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(if (body == null) 404 else 200).message("x").body(body.orEmpty().toResponseBody()).build()
+        }.build(),
+    )
+
+    @Test fun theFluxReadsTheNewsOfEachSiteAndOnlyOnePageWhenThereIsOne() = runTest {
+        // an item already known but absent: the catch-up asks for the following pages, as after a long absence
+        val known = setOf("connu")
+        val book = """<a href="https://test.epublibre.org/libro/detalle/5" class="popover-libro"><h1>Libro</h1></a>"""
+        val cases = mapOf(
+            DivxTotal to mapOf("peliculas/" to dxTable(dxRow("https://divxtotal.foo/peliculas/luna/", "Luna", "11-11-2026", "N/A")), "series/" to ""),
+            EpubLibre to mapOf("catalogo/index/0/nuevo/novedades/sin/todos" to book, "catalogo/index/18/nuevo/novedades/sin/todos" to ""),
+            Anilibria to mapOf(
+                "api/v1/anime/torrents?limit=50&page=1" to """{"data":[${aniTorrent("d".repeat(40), "New [1]")}]}""",
+                "api/v1/anime/torrents?limit=50&page=2" to """{"data":[]}""",
+            ),
+            TamilMv to mapOf("" to """<a href="/index.php?/forums/topic/7-film/">x</a>""", "index.php?/forums/topic/7-film/" to mvTopic("7")),
+            DonTorrent to mapOf("ultimos" to """<div id="ultimos_torrents"><span>2027-01-01</span> <a href='pelicula/31/Luna'>Luna</a></div>"""),
+        )
+        for ((t, pages) in cases) {
+            asked.clear()
+            val s = source(t, pages)
+            assertEquals(t.name, 1, SiteCatchUp.read(s.pager(SearchQuery.RECENT), known).size)
+            // a page of news that has no second one is not read again for it
+            assertEquals(t.name, pages.size, asked.size)
+            assertTrue(t.name, s.recent().isNotEmpty())
+        }
+    }
+
     // ---- common ----
+
+    @Test fun oneUnreadablePageDoesNotHideTheOthers() = runTest {
+        // DivxTotal: the page of a series does not answer, the other one is still there
+        site(DivxTotal, { base, _ ->
+            mapOf(
+                "/page/1/?s=faro" to dxTable(dxRow("${base}series/faro-a/", "Faro A", "21-12-2026", "N/A") + dxRow("${base}series/faro-b/", "Faro B", "21-12-2026", "N/A")),
+                "/series/faro-b/" to "<table class=series-eps-table><tbody>" + dxEpisode(base, "Faro B 1x01", "HDTV", "${base}a/b.torrent") + "</tbody></table>",
+                "/page/1/?s=nada" to dxTable(dxRow("${base}series/nada/", "Nada", "21-12-2026", "N/A")),
+            )
+        }) { ctx, _ ->
+            assertEquals(listOf("Faro B 1x01 [HDTV]"), walk(DivxTotal, ctx, "faro").flatten().map { it.title })
+            try { walk(DivxTotal, ctx, "nada"); fail() } catch (_: java.io.IOException) { }
+        }
+        // AniLibria: one release with broken JSON, one empty: no error, since one was read
+        site(Anilibria, { _, _ ->
+            mapOf(
+                "/api/v1/app/search/releases?query=abc" to """[{"id":1},{"id":2}]""",
+                "/api/v1/anime/torrents/release/1" to "<html>",
+                "/api/v1/anime/torrents/release/2" to "[]",
+            )
+        }) { ctx, _ -> assertTrue(walk(Anilibria, ctx, "abc").flatten().isEmpty()) }
+        // TamilMV: a topic out of reach, tried again after the others; nothing read at all: an error
+        site(TamilMv, { _, _ ->
+            mapOf(
+                "/" to """<a href="/index.php?/forums/topic/3-c/">x</a><a href="/index.php?/forums/topic/2-b/">x</a><a href="/index.php?/forums/topic/2-other/">x</a>""",
+                "/index.php?/forums/topic/2-b/" to mvTopic("2"),
+            )
+        }) { ctx, _ -> assertEquals(listOf("Film (2026) 2.mkv"), TamilMv.search(ctx, SearchQuery.RECENT, 0).map { it.title }) }
+        site(TamilMv, { _, _ -> mapOf("/" to """<a href="/index.php?/forums/topic/3-c/">x</a>""") }) { ctx, _ ->
+            try { TamilMv.search(ctx, SearchQuery.RECENT, 0); fail() } catch (_: java.io.IOException) { }
+        }
+    }
+
+    @Test fun tamilMvReadsATopicAgainWhenItsTitleChanges() = runTest {
+        var slug = "film-1080p"
+        MockWebServer().use { srv ->
+            srv.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    asked += request.target
+                    val page = if (request.target == "/") """<a href="/index.php?/forums/topic/5-$slug/">x</a>""" else if (slug in request.target) mvTopic(if ("4k" in slug) "e" else "d") else ""
+                    return MockResponse.Builder().body(page).build()
+                }
+            }
+            srv.start()
+            val ctx = NativeTracker.Ctx(TamilMv, srv.url("/").toString(), emptyMap(), Http.client, object : DownloadSource {})
+            assertEquals(listOf("Film (2026) d.mkv"), TamilMv.search(ctx, SearchQuery.RECENT, 0).map { it.title })
+            slug = "film-4k"
+            assertEquals(listOf("Film (2026) e.mkv"), TamilMv.search(ctx, SearchQuery.RECENT, 0).map { it.title })
+        }
+    }
+
+    @Test fun linksElsewhereAreNeverFollowed() = runTest {
+        site(DivxTotal, { base, _ ->
+            mapOf(
+                "/page/1/?s=luna" to dxTable(
+                    dxRow("https://ailleurs.invalid/peliculas/luna/", "Luna piège", "11-11-2026", "N/A") + dxRow("${base}peliculas/luna/", "Luna", "03-02-2026", "N/A"),
+                    // the site says there is always another page
+                    "<ul class=pagination><li><a href='${base}page/2/?s=luna'>2</a></li></ul>",
+                ),
+                "/page/2/?s=luna" to dxTable(dxRow("${base}peliculas/otra/", "Otra", "11-11-2026", "N/A"), "<ul class=pagination><li><a href='${base}page/3/?s=luna'>3</a></li></ul>"),
+            )
+        }) { ctx, _ ->
+            val hits = walk(DivxTotal, ctx, "luna").flatten()
+            assertEquals(listOf("Luna"), hits.map { it.title })
+            // the day first, always
+            assertEquals(java.time.LocalDate.of(2026, 2, 3), java.time.Instant.ofEpochMilli(hits[0].published!!).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+            // a page without any work of the search ends it
+            assertTrue(asked.none { "/page/3/" in it })
+            val before = asked.size
+            for (t in listOf(DivxTotal, EpubLibre)) try {
+                t.resolveDownload(ctx, "https://ailleurs.invalid/x.torrent")
+                fail()
+            } catch (_: IllegalStateException) { }
+            assertEquals(before, asked.size)
+        }
+    }
+
+    @Test fun aPageWhereOnlyTheUserDownloadsIsToldApart() {
+        assertTrue(NativeTrackers.byHand("https://dontorrent.bargains/serie/5/6/Faro-3#3x03"))
+        assertFalse(NativeTrackers.byHand("https://divxtotal.foo/peliculas/luna/"))
+        assertFalse(NativeTrackers.byHand("magnet:?xt=urn:btih:${"a".repeat(40)}"))
+    }
 
     @Test fun theyFollowTheRulesOfPublicSites() {
         val ids = listOf(DivxTotal, EpubLibre, DonTorrent, TamilMv, Anilibria).onEach { t ->
@@ -292,8 +413,6 @@ class PublicSitesTest {
         val cat = CardigannCatalog(java.nio.file.Files.createTempDirectory("sites").toFile())
         assertTrue(cat.sites().filter { it.id in ids }.none { it.needsAccount })
         assertTrue(cat.sources().map { it.name }.containsAll(listOf("DivxTotal", "ePubLibre", "DonTorrent", "TamilMV", "AniLibria")))
-        // a blank search has no walk of its own: the news
-        assertNull(EpubLibre.pager(NativeTracker.Ctx(EpubLibre, "https://x.invalid/", emptyMap(), Http.client, object : DownloadSource {}), SearchQuery("x")))
     }
 
     @Test fun relatedKeepsAnyWordWhateverItsAccents() {
