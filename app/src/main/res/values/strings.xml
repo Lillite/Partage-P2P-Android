@@ -1167,6 +1167,7 @@
     <string name="tribler_tunnels_circuits">Circuits prêts : %1$d · en construction : %2$d · cachés : %3$d</string>
     <string name="tribler_tunnels_pairs">Relais connus : %1$d</string>
     <string name="tribler_tunnels_debit">Par vos circuits : %1$s</string>
+    <string name="tribler_torrents_anonymes_debit">Torrents anonymes : ↓ %1$s · ↑ %2$s</string>
     <string name="tribler_relais_actif">Pour les autres : circuits relayés : %1$d, sorties : %2$d, %3$s</string>
     <string name="tribler_relais_off">Pour les autres : rien (relais et sortie désactivés).</string>
     <string name="tribler_relais_wifi">Pour les autres : en pause hors Wi-Fi.</string>

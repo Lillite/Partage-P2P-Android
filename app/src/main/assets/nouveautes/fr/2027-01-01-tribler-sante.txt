@@ -1,0 +1,4 @@
+## 2027-01-01
+# Tribler dans le Centre de santé
+- Le Centre de santé dit si Tribler marche, combien de pairs il a trouvés, ou pourquoi il est arrêté
+- Les débits des torrents anonymes (reçu et envoyé) s'affichent à côté des tunnels, dans Connexion avancée de BitTorrent

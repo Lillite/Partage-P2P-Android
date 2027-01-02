@@ -124,6 +124,16 @@
     <string name="rx_healthcenter_chaque_reseau_active">Chaque réseau activé marche ou attend son tour</string>
     <string name="rx_healthcenter_etat_chaque_reseau">État de chaque réseau dans « Tous les réseaux »</string>
     <string name="rx_healthcenter_desactive">Désactivé</string>
+    <string name="rx_healthcenter_tribler">Tribler</string>
+    <plurals name="rx_healthcenter_tribler_pairs">
+        <item quantity="one">En marche : %1$d pair</item>
+        <item quantity="other">En marche : %1$d pairs</item>
+    </plurals>
+    <string name="rx_healthcenter_tribler_aide">Recherche chez les pairs Tribler et tunnels anonymes. Détail dans Connexion avancée de BitTorrent.</string>
+    <string name="rx_healthcenter_tribler_aucun_pair">En marche, aucun pair pour l’instant</string>
+    <string name="rx_healthcenter_tribler_aucun_pair_pourquoi">Les premiers pairs arrivent en général en moins d’une minute. Sinon, le réseau filtre peut-être le trafic UDP.</string>
+    <string name="rx_healthcenter_tribler_demarrage">Démarrage en cours</string>
+    <string name="rx_healthcenter_tribler_arrete">Arrêté</string>
     <string name="rx_healthcenter_activable_bittorrent_reglages">Activable dans BitTorrent › Réglages</string>
     <string name="rx_healthcenter_etat_cours_lecture">État en cours de lecture</string>
     <string name="rx_healthcenter_reseaux_sont_demarres">Les réseaux ne sont pas démarrés</string>
