@@ -74,7 +74,7 @@ def ouvrir(n):
             dossier = trouver("Téléchargements", "Downloads", "Download")
             if dossier is not None:
                 toucher_systeme(dossier)
-        fichier = trouver(nom, essais=4)
+        fichier = trouver(nom)
     if fichier is None:
         p.shell("input swipe 360 1200 360 500 400")
         fichier = trouver(nom, essais=3)
@@ -130,6 +130,7 @@ def retirer(chemin):
 
 def balayer():
     p.shell("content call --uri content://media --method scan_volume --arg external_primary")
+    time.sleep(3)
 
 
 def haut():
