@@ -283,6 +283,14 @@ class PageSiteEchecTest {
         attendre("ajout ouvert") { vm.addRequest.value != null }
         assertEquals("Essai touché", vm.addRequest.value?.label)
         assertEquals(HOTE, vm.addRequest.value?.originDetail)
+        // a magnet that would start without asking, and one for eMule alone, open nothing
+        compose.runOnUiThread {
+            vm.cancelAdd()
+            vm.openPageMagnet("magnet:?xs=urn:btpk:" + "ab".repeat(32), HOTE)
+            vm.openPageMagnet("magnet:?xt=urn:ed2k:31d6cfe0d16ae931b73c59d7e0c089c0&xl=10&dn=Essai", HOTE)
+        }
+        compose.waitForIdle()
+        assertEquals(null, vm.addRequest.value)
     }
 
     /** The web pages of every window of the app. */

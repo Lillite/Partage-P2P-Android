@@ -46,14 +46,18 @@ class FallbackDns(
         return fr.lillite.partage.core.LocalHosts.isI2pHost(h) || h == "invalid" || h.endsWith(".invalid")
     }
 
+    /** An address, a name of the local network or one no DNS server may hear of: encrypted DNS has nothing to say. */
+    private fun noOtherWay(hostname: String) =
+        neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)
+
     override fun lookup(hostname: String): List<InetAddress> {
         // LD-41: an I2P name (and the placeholder of a missing I2P router) is never asked of a DNS server
         if (neverAsked(hostname)) return refused(hostname)
         if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
         // a name of the local network (this phone included) is at home there: no DNS server on the Internet is asked
-        if (!first.isNullOrEmpty() && (first.none(::sinkhole) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname))) return first
-        if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
+        if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
+        if (isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)) return first ?: throw UnknownHostException(hostname)
         cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
         ask(hostname)?.let { found ->
             Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${found.by})")
@@ -75,7 +79,7 @@ class FallbackDns(
      * address changes, and only a server that proves it is the site is accepted.
      */
     fun distrust(hostname: String): Boolean {
-        if (neverAsked(hostname) || isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
+        if (noOtherWay(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
         val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty()
         val found = ask(hostname) ?: return false
         if (!elsewhere(phone, found.addresses)) return false // same answer: the site itself is at fault
@@ -130,7 +134,7 @@ class FallbackDns(
      * encrypted DNS gives another way (a sinkhole, no answer, or an operator's own server).
      */
     fun otherWay(hostname: String): Boolean {
-        if (neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)) return false
+        if (noOtherWay(hostname)) return false
         if ((distrusted[hostname] ?: 0L) > clock()) return true
         val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty()
         if (phone.isNotEmpty() && phone.none(::sinkhole)) return distrust(hostname)

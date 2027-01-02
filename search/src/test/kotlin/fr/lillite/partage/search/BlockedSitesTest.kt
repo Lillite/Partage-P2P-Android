@@ -165,6 +165,10 @@ class BlockedSitesTest {
             val asked = doh.requestCount
             assertTrue(dns.lookup("localhost").single().isLoopbackAddress)
             assertEquals("a local name is not asked of the Internet", asked, doh.requestCount)
+            val silent = FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { throw UnknownHostException(it) })
+            org.junit.Assert.assertThrows(UnknownHostException::class.java) { silent.lookup("localhost") }
+            assertFalse(silent.distrust("localhost"))
+            assertEquals(asked, doh.requestCount)
         }
     }
 }

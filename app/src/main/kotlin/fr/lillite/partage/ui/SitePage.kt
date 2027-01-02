@@ -105,6 +105,7 @@ internal class SitePage(url: String) {
     fun open(view: WebView) {
         this.view = view
         // a new view after the VPN rule held everything: what was tried before no longer says anything
+        leaveRelay()
         fresh()
         hidden = false
         load()

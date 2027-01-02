@@ -835,6 +835,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (mutable != null) followMutable(mutable) else openAddOtherLink(link, label, origin, originDetail)
     }
 
+    /** DG-77: a link touched in the page of [site]: only a magnet whose add screen asks first; those that would start at once are left alone. */
+    fun openPageMagnet(link: String, site: String) {
+        val magnet = fr.lillite.partage.core.Links.parse(link) is fr.lillite.partage.core.ParsedLink.Magnet
+        if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) openAddLink(link, originDetail = site)
+    }
+
     /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
     private fun openSitePage(
         link: String,
