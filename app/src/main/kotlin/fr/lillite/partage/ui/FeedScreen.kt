@@ -131,40 +131,35 @@ fun FeedScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val settings by model.settings.collectAsState()
     // OA-23, OA-90: the RSS page asked by its old route (Réglages, the search) opens here, its
     // single place; closing it goes back to the tab it was asked from
-    var askedFrom by rememberSaveable { mutableStateOf<String?>(null) }
-    val asked by vm.networkPage.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(asked) {
-        val r = asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED } ?: return@LaunchedEffect
-        askedFrom = r.from
-        manage = true
-        vm.networkPageShown(r.serial)
-    }
-    if (manage) {
-        Column(modifier.fillMaxSize()) {
-            FullPage(appText(R.string.flux_ecran_flux_rss_regles), {
-                manage = false
-                askedFrom?.let { vm.goBackTo(it) }
-                askedFrom = null
-            }) { RssScreen(vm) }
-        }
-        return
-    }
-    Column(modifier.fillMaxSize()) {
-        PrimaryTabRow(tab) {
-            Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) appText(R.string.flux_ecran_tout, unread) else appText(R.string.flux_ecran_tout2)) })
-            val fresh = settings.alerts.sumOf { it.fresh.size }
-            Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) appText(R.string.flux_ecran_alertes, fresh) else appText(R.string.flux_ecran_alertes2)) })
-            Tab(tab == 2, { tab = 2 }, text = { Text(appText(R.string.flux_rss_flux)) })
-            Tab(tab == 3, { tab = 3 }, text = { Text(appText(R.string.flux_rss_regles)) })
-        }
-        // « Créer une règle du Flux » from an item opens the editor in the Règles sub-tab
-        val draft by model.ruleDraft.collectAsState()
-        LaunchedEffect(draft) { if (draft != null) tab = 3 }
-        when (tab) {
-            0 -> FeedList(vm, model) { tab = 2 }
-            1 -> FeedAlertsTab(vm, model) { tab = 0 }
-            2 -> FeedSourcesTab(vm, model, { manage = true }) { tab = 0 }
-            else -> FeedRulesTab(vm, model) { manage = true }
+    val askedDone = rememberAskedWindows(vm, fr.lillite.partage.Tabs.FEED, "rss".takeIf { manage }) { manage = it != null }
+    // OA-93: the Flux comes back as it was left behind its rules page
+    KeptPages(manage, forget = { it }) { rules ->
+        if (rules) {
+            Column(modifier.fillMaxSize()) {
+                FullPage(appText(R.string.flux_ecran_flux_rss_regles), {
+                    manage = false
+                    askedDone()
+                }) { RssScreen(vm) }
+            }
+        } else {
+            Column(modifier.fillMaxSize()) {
+                PrimaryTabRow(tab) {
+                    Tab(tab == 0, { tab = 0 }, text = { Text(if (unread > 0) appText(R.string.flux_ecran_tout, unread) else appText(R.string.flux_ecran_tout2)) })
+                    val fresh = settings.alerts.sumOf { it.fresh.size }
+                    Tab(tab == 1, { tab = 1 }, text = { Text(if (fresh > 0) appText(R.string.flux_ecran_alertes, fresh) else appText(R.string.flux_ecran_alertes2)) })
+                    Tab(tab == 2, { tab = 2 }, text = { Text(appText(R.string.flux_rss_flux)) })
+                    Tab(tab == 3, { tab = 3 }, text = { Text(appText(R.string.flux_rss_regles)) })
+                }
+                // « Créer une règle du Flux » from an item opens the editor in the Règles sub-tab
+                val draft by model.ruleDraft.collectAsState()
+                LaunchedEffect(draft) { if (draft != null) tab = 3 }
+                when (tab) {
+                    0 -> FeedList(vm, model) { tab = 2 }
+                    1 -> FeedAlertsTab(vm, model) { tab = 0 }
+                    2 -> FeedSourcesTab(vm, model, { manage = true }) { tab = 0 }
+                    else -> FeedRulesTab(vm, model) { manage = true }
+                }
+            }
         }
     }
 }
@@ -189,7 +184,13 @@ private fun FeedList(vm: MainViewModel, model: FeedModel, showSources: () -> Uni
     LaunchedEffect(filter.text) { if (filter.text != text) text = filter.text }
     // a new search, filter or sort starts at the top of its list
     val sort by model.sort.collectAsState()
-    LaunchedEffect(filter, sort) { state.scrollToItem(0) }
+    // (OA-93: not when the Flux comes back with the same ones, it stays where it was left)
+    var placed by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(filter, sort) {
+        val now = "$filter $sort"
+        if (placed.isNotEmpty() && placed != now) state.scrollToItem(0)
+        placed = now
+    }
     // FX-2: the search follows the typing, without a request to any site
     LaunchedEffect(Unit) { snapshotFlow { text }.debounce(250).collect { if (it != model.filter.value.text) model.search(it) } }
 

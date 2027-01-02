@@ -70,6 +70,7 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
     var feeds by remember { mutableStateOf(emptyList<IrcFeed>()) }
     var why by remember { mutableStateOf<String?>(null) }
     var states by remember { mutableStateOf(emptyMap<String, IrcAnnounceClient.State?>()) }
+    var loaded by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var logOf by rememberSaveable { mutableStateOf<String?>(null) }
@@ -81,6 +82,7 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
                 states = feeds.associate { it.id to engines.ircAnnounces.state(it.id) }
                 why = engines.ircBlocked()
             }
+            loaded = true
             delay(IRC_REFRESH_MS)
         }
     }
@@ -105,6 +107,9 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
     }
     val e = editing?.let { id -> feeds.firstOrNull { it.id == id } }
     val l = logOf?.let { id -> feeds.firstOrNull { it.id == id } }
+    // OA-93: the gesture closes the source open as its button does; the list comes back where it was left
+    androidx.activity.compose.BackHandler(enabled = e != null || l != null) { if (e != null) editing = null else logOf = null }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     when {
         e != null -> IrcFeedEditor(e, onBack = { editing = null }, onSave = { f ->
             scope.launch {
@@ -128,7 +133,8 @@ fun IrcAnnouncesScreen(vm: MainViewModel) {
 
         l != null -> IrcFeedLog(engines.ircAnnounces, l) { logOf = null }
 
-        else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("irc-annonces")) {
+        // not before the sources are read: a shorter list would forget where it was left
+        loaded -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("irc-annonces"), state = listState) {
             item {
                 Text(stringResource(R.string.irc_annonces_aide), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
                 why?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("irc-annonces-etat")) }

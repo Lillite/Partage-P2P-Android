@@ -86,7 +86,8 @@ class PlanEpinglesVisiteTest {
             compose.waitUntil(10_000) { vm.recentPages.value.firstOrNull()?.id == "route:display" }
             compose.onNodeWithTag("epingler-page").performClick()
             compose.waitUntil(10_000) { vm.pins.value.any { it.id == "route:display" } }
-            compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            // (OA-93: « Retour » would lead to the page before it)
+            compose.runOnUiThread { vm.openSettings(null) }
             attendre("épinglés en tête des Réglages", hasTestTag("epingle-route:display"))
             deuxThemes("epingles")
             compose.onNodeWithTag("epingles-gerer").performClick()

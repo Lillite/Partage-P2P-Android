@@ -1080,6 +1080,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _goSearch = MutableStateFlow(0)
     val goSearch: StateFlow<Int> = _goSearch.asStateFlow()
 
+    /** Shown once: a rotation does not ask for it again. */
+    fun goSearchShown() { _goSearch.value = 0 }
+
     val savedSearches get() = engines.savedSearches.list
 
     fun search(text: String, category: Category) { if (text.isNotBlank()) search(SearchQuery(text.trim(), category)) }
@@ -2655,14 +2658,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _goTab = MutableStateFlow<String?>(null)
     /** A tab another screen asked to show (dashboard, universal search). */
     val goTab: StateFlow<String?> = _goTab.asStateFlow()
-    fun goTo(tab: String) { _goTab.value = tab }
+    fun goTo(tab: String) {
+        jumpTo(tab)
+        _goTab.value = tab
+    }
+
+    /** OA-93: the places left by links; « Retour » goes back through them. */
+    val nav = fr.lillite.partage.nav.Navigator(settings.value.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME)
+    private val _arrival = MutableStateFlow<fr.lillite.partage.nav.Arrival?>(null)
+
+    /** A tab just shown by a link, as it was left. */
+    val arrival: StateFlow<fr.lillite.partage.nav.Arrival?> = _arrival.asStateFlow()
+    fun arrivalSeen(seen: fr.lillite.partage.nav.Arrival) { _arrival.compareAndSet(seen, null) }
+
+    /** OA-93: a link shows [tab]: the place left is remembered. Réglages opens at its list, the other tabs as they were left. */
+    fun jumpTo(tab: String) {
+        val jump = nav.leave(tab)
+        val from = jump.from ?: return
+        if (tab == Tabs.SETTINGS) _settingsPage.value = fr.lillite.partage.nav.PageAsk("", null, from, jump.keep)
+        else _arrival.value = fr.lillite.partage.nav.Arrival(tab, from, jump.keep)
+    }
 
     // ---- Files (lot F) ----
 
     /** A page of the Home tab to open: « transferts » or « fichiers ». */
-    private val _homePage = MutableStateFlow<String?>(null)
-    val homePage: StateFlow<String?> = _homePage.asStateFlow()
-    fun openHomePage(p: String) { _homePage.value = p; goTo(Tabs.HOME) }
+    private val _homePage = MutableStateFlow<fr.lillite.partage.nav.PageAsk?>(null)
+    val homePage: StateFlow<fr.lillite.partage.nav.PageAsk?> = _homePage.asStateFlow()
+    fun openHomePage(p: String) {
+        val jump = nav.leave(Tabs.HOME)
+        _homePage.value = fr.lillite.partage.nav.PageAsk(p, null, jump.from, jump.keep)
+        _goTab.value = Tabs.HOME
+    }
     fun homePageShown() { _homePage.value = null }
 
     val trashItems get() = engines.files.trash.items
@@ -2791,9 +2817,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
 
-    private val _settingsPage = MutableStateFlow<Pair<String?, String>?>(null)
-    /** A settings page (null: the list, with [Pair.second] typed in its search field) asked by the universal search. */
-    val settingsPage: StateFlow<Pair<String?, String>?> = _settingsPage.asStateFlow()
+    private val _settingsPage = MutableStateFlow<fr.lillite.partage.nav.PageAsk?>(null)
+
+    /** A settings page (empty: the list, with its query typed in its search field) asked by a link. */
+    val settingsPage: StateFlow<fr.lillite.partage.nav.PageAsk?> = _settingsPage.asStateFlow()
+
     /**
      * Opens Réglages on [page], a route of the page register (OA-5, OA-90): its own id or an old
      * alias. A route nobody knows opens the settings list instead of an empty page, and is logged.
@@ -2806,13 +2834,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val known = page == null || fr.lillite.partage.nav.PageRegistry.resolve(page) != null
         if (!known) fr.lillite.partage.core.Journal.w("Réglages", "page inconnue : $page, liste des réglages ouverte")
-        _settingsPage.value = (if (known) page else null) to query
-        goTo(Tabs.SETTINGS)
+        val jump = nav.leave(Tabs.SETTINGS)
+        // asked just after another link that did not open yet: the place left is the first one's
+        val first = _settingsPage.value?.takeIf { jump.from == null }
+        _settingsPage.value = fr.lillite.partage.nav.PageAsk((if (known) page else null).orEmpty(), query, jump.from ?: first?.from, first?.keep ?: jump.keep)
+        _goTab.value = Tabs.SETTINGS
     }
     fun settingsPageShown() { _settingsPage.value = null }
 
     /** « Rechercher partout » asked open (OA-36): [query] typed in, [scope] the network it is limited to (null: the whole app). */
-    data class FindAsk(val query: String, val scope: String?, val serial: Long, val filters: List<String> = emptyList(), val tab: String? = null)
+    data class FindAsk(val query: String, val scope: String?, val serial: Long, val filters: List<String> = emptyList(), val tab: String? = null, val steps: Int = 0)
     private var findSerial = 0L
     private val _findAsk = MutableStateFlow<FindAsk?>(null)
     val findAsk: StateFlow<FindAsk?> = _findAsk.asStateFlow()
@@ -2826,7 +2857,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** OA-31: the search a result was opened from; « Retour » on its page opens it again, with the same input. */
     val findReturn: StateFlow<FindAsk?> = _findReturn.asStateFlow()
-    fun findOpened(query: String, scope: String?, filters: List<String>) { _findReturn.value = FindAsk(query, scope, ++findSerial, filters) }
+    fun findOpened(query: String, scope: String?, filters: List<String>) { _findReturn.value = FindAsk(query, scope, ++findSerial, filters, steps = nav.steps) }
     fun findReturnUsed() { _findReturn.value = null }
 
     /** The tab the result opened: another tab shown later forgets the return. */
@@ -2835,21 +2866,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The page changed by the user (another tab, page or sub-page): « Retour » no longer leads to the search. */
     fun findPageChanged(tab: String) { _findReturn.value?.tab?.let { if (it != tab) _findReturn.value = null } }
 
-    /** A page asked in a network tab (OA-19, OA-20): [route] null for the sub-tab itself; [from] the tab to go back to. */
-    data class NetworkPage(val tab: String, val sub: String, val route: String?, val query: String, val from: String?, val serial: Long)
+    /** A page asked in a network tab (OA-19, OA-20): [route] null for the sub-tab itself; [from] and [keep]: see `Navigator.Jump`. */
+    data class NetworkPage(val tab: String, val sub: String, val route: String?, val query: String, val from: String?, val serial: Long, val keep: Boolean)
     private val _networkPage = MutableStateFlow<NetworkPage?>(null)
     val networkPage: StateFlow<NetworkPage?> = _networkPage.asStateFlow()
     private var networkSerial = 0L
-    /** The tab shown now, kept by the main screen: a page opened from another tab goes back to it (OA-90). */
-    @Volatile var tabNow: String = Tabs.HOME
+
+    /** The tab shown now: a page opened from another tab goes back to it (OA-90). */
+    val tabNow: String get() = nav.tab
     fun openNetworkPage(tab: String, sub: String, route: String? = null, query: String = "") {
-        _networkPage.value = NetworkPage(tab, sub, route, query, tabNow.takeIf { it != tab }, ++networkSerial)
-        goTo(tab)
+        // Recherche and Flux have no sub-tab of pages: the place asked there is a window over them
+        val jump = nav.leave(tab, sub.takeIf { tab == Tabs.TORRENTS || tab == Tabs.EMULE })
+        _networkPage.value = NetworkPage(tab, sub, route, query, jump.from, ++networkSerial, jump.keep)
+        _goTab.value = tab
     }
     private val _goBack = MutableStateFlow<String?>(null)
-    /** A tab to go back to (OA-90), without recording the page left as the one to come back to. */
+
+    /** A tab to go back to (OA-90, OA-93), without recording the page left as the one to come back to. */
     val goBack: StateFlow<String?> = _goBack.asStateFlow()
-    fun goBackTo(tab: String) { _goBack.value = tab }
+
+    /** Back to a [place] of the history (`Navigator`); nothing when a page of the bar was chosen since. */
+    fun goBackTo(place: String) { if (nav.backTo(place)) _goBack.value = nav.tab }
     fun goBackShown() { _goBack.value = null }
     fun networkPageShown(serial: Long) { if (_networkPage.value?.serial == serial) _networkPage.value = null }
     fun tabShown() { _goTab.value = null }
