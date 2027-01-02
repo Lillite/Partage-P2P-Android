@@ -77,9 +77,9 @@ object FurtherWords {
 
     /** A word in more than this share of the titles hardly narrows the search. */
     private const val MAX_SHARE = 0.5
-    private val SPLIT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-    private val RESOLUTION = Regex("\\d{3,4}[pi]")
-    private val YEAR = Regex("(19|20)\\d\\d")
+    private val SPLIT = Regex("""[^\p{L}\p{M}\p{N}]+""")
+    private val RESOLUTION = Regex("""\d{3,4}[pi]""")
+    private val YEAR = Regex("""(19|20)\d\d""")
 
     /**
      * The words that best split [titles], as the titles write them: the most frequent one, then each
@@ -202,6 +202,7 @@ internal class SourceTrack(val source: SearchSource) {
 }
 
 /** RS-184 to RS-195: the rounds of « Chercher encore plus » of one search. All shared state is read and written under [lock]. */
+@Suppress("TooManyFunctions") // the steps of one round, in their order
 internal class FurtherRounds(
     private val further: SearchFurther,
     private val query: SearchQuery,
@@ -273,6 +274,7 @@ internal class FurtherRounds(
         }
     }
 
+    @Suppress("ComplexCondition") // dry only when nothing failed, nothing came and nothing is left
     private suspend fun roundOf(t: SourceTrack) {
         t.mainDone.await()
         val before = lock.withLock { states[t.source.name] }
@@ -357,6 +359,7 @@ internal class FurtherRounds(
     }
 
     /** Reads [r] as far as a round goes: whether something is left to read, and the error that stopped it. */
+    @Suppress("ReturnCount") // each end of the reading has its own answer
     private suspend fun read(t: SourceTrack, r: Resume): Pair<Boolean, String?> {
         var pages = 0
         var still = 0
@@ -384,6 +387,7 @@ internal class FurtherRounds(
     }
 
     /** RS-187 to RS-190: the source's own wider search, then the other titles, spellings and words. The error that stopped it, if any. */
+    @Suppress("CyclomaticComplexMethod", "ReturnCount", "ComplexCondition", "LoopWithTooManyJumpStatements") // each rule that spares a source stands alone
     private suspend fun deeper(t: SourceTrack): String? {
         if (SearchQuery.isLinkQuery(query.text) || query.recent) return null
         val own = t.source as? FurtherSource

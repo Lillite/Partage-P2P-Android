@@ -195,7 +195,10 @@ class FurtherSearchTest {
         val kad = object : Site("Kad", answer = { _, _ -> List(6) { hit("Kad", "linux debian $it") } + List(7) { hit("Kad", "linux n$it") } }), FurtherSource {
             override fun further(query: SearchQuery, word: String?): SearchPager? {
                 words += word
-                return SearchPager { emit -> emit(hit("Kad", "linux trouve ${word ?: "ailleurs"}")); false }
+                return SearchPager { emit ->
+                    emit(hit("Kad", "linux trouve ${word ?: "ailleurs"}"))
+                    false
+                }
             }
         }
         val o = open(kad, queries = 1)

@@ -375,8 +375,7 @@ class UnifiedSearch(
             while (pagers.isNotEmpty() && demand != null) {
                 combine(demand, have, asked) { d, h, a -> d > h || merger.full || a > 0 }.first { it }
                 // RS-183: « Chercher encore plus » reads the pages left itself
-                if (asked.value > 0) { end = SourceState.Done(count, more = false); break }
-                if (lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
+                if (asked.value > 0 || lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
                 lock.withLock {
                     // one new « wave » per rise of the demand: its results go after those already shown
                     val d = demand.value
@@ -609,6 +608,7 @@ private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Added {
 /** RS-147: [hit], placed as [placed], is a result already listed given again by an eD2k server (see [Merger.copy]). */
 private fun isServerCopy(placed: Added, hit: SearchHit): Boolean = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
 
+@Suppress("TooManyFunctions") // one list, each function a way in or out of it
 internal class Merger(
     private val query: SearchQuery,
     maxHits: Int,
