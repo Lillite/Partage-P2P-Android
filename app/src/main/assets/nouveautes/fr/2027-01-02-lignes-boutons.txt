@@ -1,0 +1,3 @@
+## 2027-01-02
+# Plus aucun texte écrasé par des boutons
+- Onze endroits de l'appli gardent leur texte sur toute la largeur et mettent leurs boutons dessous, même en grande police ou sur un petit écran : heures calmes, liste des faux fichiers, historique des recherches, profils, appareils distants, corbeille, barre de sélection, morceaux du journal, heures des outils, fichiers d'un torrent et règles eMule.

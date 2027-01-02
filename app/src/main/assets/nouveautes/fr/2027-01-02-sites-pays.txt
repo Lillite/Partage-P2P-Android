@@ -1,0 +1,6 @@
+## 2027-01-02
+# Les sites de recherche de tous les pays
+- L'écran des sites de recherche se trie par langue et par pays, avec « Tout allumer » et « Tout éteindre » pour une langue entière. Un site qui demande un compte n'est jamais allumé ainsi.
+- Chaque semaine, un robot du projet essaie tous les sites publics. Ceux qui répondent vite et bien s'allument d'eux-mêmes, tant que tu n'as pas choisi tes sites toi-même : dès que tu allumes ou éteins un site, ton choix reste tel quel. Les sources déjà intégrées, les sites pour adultes et ceux de logiciels piratés ne s'allument jamais seuls.
+- Un site qui montre les signes d'une fausse copie (ou, pour un site déjà connu de l'appli, qui propose un programme à installer) est éteint et marqué d'une pastille, sans être retiré de la liste.
+- Les sites publics sont interrogés plus poliment : une demande à la fois, deux secondes entre deux, et une pause quand un site demande de ralentir.

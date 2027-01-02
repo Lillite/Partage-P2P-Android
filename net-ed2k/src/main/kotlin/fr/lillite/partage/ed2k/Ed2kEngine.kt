@@ -3615,7 +3615,7 @@ class Ed2kEngine(
     /** RS-73 to RS-78: the eMule side of the live feed (keyword harvest, server harvest, naming). */
     val harvest: Ed2kHarvest = Ed2kHarvest(
         config = { kadConfig().harvest },
-        words = HarvestWords({ localIndex.frequentWords() }),
+        words = HarvestWords({ localIndex.frequentWords() }, balanced = { localIndex.frequentWords(share = it) }),
         kadSearch = ::harvestKad,
         notesName = ::harvestNotesName,
         serverSearch = { harvestServer(it) },

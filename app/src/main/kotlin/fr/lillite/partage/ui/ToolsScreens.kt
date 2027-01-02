@@ -556,13 +556,12 @@ private fun rateLabel(v: Int) = if (v <= 0) appText(R.string.outils_ecran_illimi
 
 @Composable
 private fun TimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$label  %02d:%02d".format(minute / 60, minute % 60), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+    TextAndButtons(buttons = {
         TextButton({ onChange((minute - 60 + 1440) % 1440) }) { Text("−1 h") }
         TextButton({ onChange((minute - 15 + 1440) % 1440) }) { Text("−15") }
         TextButton({ onChange((minute + 15) % 1440) }) { Text("+15") }
         TextButton({ onChange((minute + 60) % 1440) }) { Text("+1 h") }
-    }
+    }) { Text("$label  %02d:%02d".format(minute / 60, minute % 60), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge) }
 }
 
 // ---- Statistics ----

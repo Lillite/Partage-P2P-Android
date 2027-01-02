@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.index
 
 import fr.lillite.partage.core.SearchExpr
+import fr.lillite.partage.core.lang.Translit
 import fr.lillite.partage.core.normalize
 import kotlin.math.ln
 
@@ -69,19 +70,21 @@ object IndexText {
     /**
      * The FTS5 MATCH text of [e]: every typed word of 2 characters or more as a prefix
      * (« matrix » finds « matrix » and « matrixx »), its equivalents as whole words; words that
-     * are only punctuation (« & », « - ») are left out. Null when FTS5 cannot say it (a search
+     * are only punctuation (« & », « - ») are left out. RS-173: with [other], each word of the Latin
+     * or the Cyrillic alphabet that has a spelling in the other is that spelling, as a whole word
+     * (the store asks it after the rest, when few torrents were found). Null when FTS5 cannot say it (a search
      * that only excludes, or no word at all): the store then reads the newest torrents and checks
      * the expression on each.
      */
-    fun ftsQuery(e: SearchExpr, withEquivalents: Boolean = true): String? = when (e) {
-        is SearchExpr.Term -> termQuery(e.text, withEquivalents)
+    fun ftsQuery(e: SearchExpr, withEquivalents: Boolean = true, other: Boolean = false): String? = when (e) {
+        is SearchExpr.Term -> termQuery(e.text, withEquivalents, other)
 
-        is SearchExpr.And -> group(e.items, " AND ", withEquivalents)
+        is SearchExpr.And -> group(e.items, " AND ", withEquivalents, other)
 
-        is SearchExpr.Or -> group(e.items, " OR ", withEquivalents)
+        is SearchExpr.Or -> group(e.items, " OR ", withEquivalents, other)
 
         is SearchExpr.Not -> {
-            val base = e.base?.let { ftsQuery(it, withEquivalents) }
+            val base = e.base?.let { ftsQuery(it, withEquivalents, other) }
             val ex = ftsQuery(e.excluded, withEquivalents = false)
             when {
                 base == null -> null
@@ -95,13 +98,13 @@ object IndexText {
     }
 
     /** The items that hold a word, joined; null if one of them cannot be said (or none holds a word). */
-    private fun group(items: List<SearchExpr>, op: String, withEquivalents: Boolean): String? {
+    private fun group(items: List<SearchExpr>, op: String, withEquivalents: Boolean, other: Boolean): String? {
         val worded = items.filterNot { it is SearchExpr.Term && norm(it.text).isEmpty() }
-        val parts = worded.map { ftsQuery(it, withEquivalents) ?: return null }
+        val parts = worded.map { ftsQuery(it, withEquivalents, other) ?: return null }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(op) { "($it)" }
     }
 
-    private fun termQuery(text: String, withEquivalents: Boolean): String? {
+    private fun termQuery(text: String, withEquivalents: Boolean, other: Boolean): String? {
         val words = norm(text).split(' ').filter { it.isNotEmpty() }
         return when {
             words.isEmpty() -> null
@@ -113,7 +116,13 @@ object IndexText {
                 val w = words[0]
                 // One letter as a prefix would read most of the index: whole word then.
                 val typed = if (w.length >= 2) "\"$w\"*" else "\"$w\""
-                (listOf(typed) + if (withEquivalents) equivalents(w).map { "\"$it\"" } else emptyList()).joinToString(" OR ")
+                // RS-173: in the other alphabet (Latin or Cyrillic), the word as it would be spelled there, whole
+                val spelled = if (other) Translit.other(w) else null
+                if (spelled != null) {
+                    "\"$spelled\""
+                } else {
+                    (listOf(typed) + if (withEquivalents) equivalents(w).map { "\"$it\"" } else emptyList()).joinToString(" OR ")
+                }
             }
         }
     }

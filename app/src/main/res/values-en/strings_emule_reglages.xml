@@ -585,6 +585,10 @@
     <string name="moisson_un_mot_par_serveur">One word per server</string>
     <string name="moisson_un_mot_par_serveur_aide">The UDP harvest search asks each server a different word. Each server still gets one search every 3 min at most.</string>
     <string name="moisson_pages_suivantes">Server\'s next pages</string>
+    <string name="moisson_langues">Every language in the harvest</string>
+    <string name="moisson_langues_aide">One harvest word in three comes from the language table (35 languages, each in turn). Same search pace.</string>
+    <string name="moisson_frein_langue">Hold back the main language</string>
+    <string name="moisson_frein_langue_aide">The frequent words of a language over 40 % of your answers count less, so the harvest does not search mostly in your language.</string>
     <string name="moisson_pages_suivantes_aide">The harvest search on the connected server asks for the next page of its answers, four at most, instead of a new word. Same pace: one search a minute at most.</string>
     <string name="moisson_serveurs_choisis">Harvested servers</string>
     <string name="moisson_serveurs_tous">All servers</string>

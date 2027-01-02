@@ -103,6 +103,8 @@ class Ed2kIndexShared(
     }
 
     private fun mark(words: Set<String>): Int {
+        // RS-170: the languages shown are read again at once
+        index.languagesRead = null
         val st = index.markStore
         if (st == null) {
             // no base to mark (the index in memory): one left on disk from before must not come back unmarked

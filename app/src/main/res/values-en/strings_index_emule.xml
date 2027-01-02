@@ -20,6 +20,11 @@
     <string name="index_emule_page_heure">%1$d to %2$d h ago: %3$s (%4$s)</string>
     <string name="index_emule_page_mots">Most productive words</string>
     <string name="index_emule_page_mots_aucun">No harvest word has been used yet.</string>
+    <string name="index_emule_page_langues">Languages of the files</string>
+    <string name="index_emule_page_langues_index">In the index (the %1$s files seen last):</string>
+    <string name="index_emule_page_langues_jour">Came in the last 24 h (%1$s files read):</string>
+    <string name="index_emule_page_langue_aucune">language not told</string>
+    <string name="index_emule_page_langues_autres">others</string>
     <string name="index_emule_page_mot">%1$s: %2$s new files a search</string>
     <string name="index_emule_page_serveurs">What each server brings</string>
     <string name="index_emule_page_serveurs_aucun">No server has answered the harvest since the app started.</string>

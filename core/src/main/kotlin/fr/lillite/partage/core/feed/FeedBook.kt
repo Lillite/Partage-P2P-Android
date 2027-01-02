@@ -18,6 +18,8 @@ data class FeedSettings(
     val mutedSources: Set<String> = emptySet(),
     /** Days kept (FX-16): 0 = forever, the default asked for by the user. */
     val retentionDays: Int = 0,
+    /** RS-177: items kept per source (0 = no limit, the default: the Flux is kept forever, as asked). */
+    val perSource: Int = 0,
     /** An item scrolled past is marked read (FX-6). */
     val readOnScroll: Boolean = true,
     /** Unread count on the Flux tab (FX-25). */

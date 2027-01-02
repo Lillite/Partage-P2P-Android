@@ -69,7 +69,8 @@ class Ed2kHarvestTest {
     }
 
     @Test fun wordsComeFromTheIndexFirstThenFixedWordsAndYearsOf3BytesAtLeast() {
-        val w = HarvestWords({ listOf("Concert", "ab", "documentaire", "concert") }, 2026)
+        // RS-168 off: the list of RS-74 alone (the language words come between, see Ed2kHarvestLanguagesTest)
+        val w = HarvestWords({ listOf("Concert", "ab", "documentaire", "concert") }, 2026).apply { languageTour = false }
         val first = (1..4).map { w.next() }
         assertEquals(listOf("concert", "documentaire", "mp3", "flac"), first)
         val all = first + (1..HarvestWords.FIXED.size + HarvestWords.YEARS).map { w.next() }

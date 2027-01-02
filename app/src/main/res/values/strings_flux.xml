@@ -346,4 +346,10 @@
     <string name="flux_mutable_ajoute_bt_coupe">Lien BEP 46 ajouté au Flux : il sera lu quand BitTorrent sera lancé.</string>
     <string name="flux_mutable_deja_flux">Ce lien BEP 46 est déjà dans le Flux.</string>
     <string name="flux_mutable_deja_suivi">Ce lien est déjà suivi dans BitTorrent : il apparaît déjà dans le Flux.</string>
+    <string name="flux_place_arretee">Le Flux ne reçoit plus rien de neuf : le téléphone a moins de place que la marge laissée aux imports (réglée dans Index).</string>
+    <string name="flux_place_par_source">Par source : </string>
+    <string name="flux_place_part">Éléments gardés par source : </string>
+    <string name="flux_place_sans_limite">sans limite</string>
+    <string name="flux_place_part_titre">Éléments gardés par source</string>
+    <string name="flux_place_sans_limite_recommande">Sans limite (recommandé)</string>
 </resources>

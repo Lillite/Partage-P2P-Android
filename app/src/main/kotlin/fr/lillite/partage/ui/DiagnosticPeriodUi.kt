@@ -5,7 +5,6 @@ package fr.lillite.partage.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -151,13 +150,12 @@ internal fun PiecesList(r: DiagnosticExport.Ready, share: (File) -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("diagnostic-morceaux")) {
         Text(appText(R.string.diag_morceaux_liste, r.files.size.toString()), style = MaterialTheme.typography.bodyMedium)
         r.files.forEachIndexed { i, f ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${f.name} (${size(sizes.getOrElse(i) { 0 })})", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                val open = appText(R.string.diag_diagnostichub_ouvrir)
-                val send = appText(R.string.diag_diagnostichub_partager)
+            val open = appText(R.string.diag_diagnostichub_ouvrir)
+            val send = appText(R.string.diag_diagnostichub_partager)
+            TextAndButtons(buttons = {
                 TextButton({ refused = runCatching { DiagnosticExport.open(ctx, DiagnosticExport.uriOf(ctx, f), r.mime) }.isFailure }, Modifier.named("$open ${f.name}")) { Text(open) }
                 TextButton({ share(f) }, Modifier.named("$send ${f.name}")) { Text(send) }
-            }
+            }) { Text("${f.name} (${size(sizes.getOrElse(i) { 0 })})", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall) }
         }
         if (r.result.oversized > 0) Text(appText(R.string.diag_morceaux_trop_gros), style = MaterialTheme.typography.bodySmall)
         if (refused) Text(appText(R.string.diag_diagnostichub_aucune_appli_ouvrir), color = MaterialTheme.colorScheme.error)

@@ -62,12 +62,29 @@ class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: 
             runCatching { store.sweepBanned() }
         }
         val fresh = store.add(incoming)
-        purge()
+        purge(force = false)
         return Collected(book.checkAlerts(fresh), fresh)
     }
 
+    /** RS-181: the items received before the filter were looked at (once per start, and once for good). */
     @Volatile private var swept = false
 
-    /** Keeps the history within the user's choice (FX-16; forever by default). */
-    fun purge() = store.purge(book.settings.retentionDays)
+    /** RS-177: when the part of each source was last kept (it reads every provenance: at most once an hour). */
+    @Volatile private var trimmedAt = 0L
+
+    /**
+     * Keeps the history within the user's choice (FX-16; forever by default). RS-177: the part of
+     * each source at once when [force] (a setting changed), else at most once an hour.
+     */
+    fun purge(force: Boolean = true): Int {
+        val gone = store.purge(book.settings.retentionDays)
+        val now = System.currentTimeMillis()
+        if (!force && now - trimmedAt < TRIM_EVERY_MS) return gone
+        trimmedAt = now
+        return gone + store.trimSources(book.settings.perSource)
+    }
+
+    private companion object {
+        const val TRIM_EVERY_MS = 3_600_000L
+    }
 }

@@ -948,6 +948,14 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(appText(R.string.flux_ecran_historique), style = MaterialTheme.typography.titleSmall)
                 Text(appText(R.string.flux_ecran_element_garde_telephone, stats.first, Format.size(stats.second)), style = MaterialTheme.typography.bodySmall)
+                // RS-178: the Flux stopped growing for the room an import leaves, and the part of each source
+                val full by model.full.collectAsState()
+                if (full) Text(appText(R.string.flux_place_arretee), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                val parts by produceState(emptyList<Pair<String, Int>>(), settings.perSource) { value = model.sourceParts() }
+                if (parts.isNotEmpty()) Text(
+                    appText(R.string.flux_place_par_source) + parts.take(SOURCE_PARTS_SHOWN).joinToString(" · ") { (n, c) -> "$n $c" },
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 // RS-43: the share of complete entries (sources, size and files known), and the switch
                 val c by model.completeness.collectAsState()
                 if (c.total > 0) {
@@ -962,6 +970,9 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                     Switch(appSettings.fluxEnrich, null, RowControl)
                 }
                 Text(appText(R.string.flux_enrichi_reglage_aide), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton({ dialog = "perSource" }) {
+                    Text(appText(R.string.flux_place_part) + if (settings.perSource == 0) appText(R.string.flux_place_sans_limite) else " ${settings.perSource}")
+                }
                 TextButton({ dialog = "retention" }) {
                     Text(appText(R.string.flux_ecran_conserver) + if (settings.retentionDays == 0) appText(R.string.flux_ecran_pour_toujours) else appText(R.string.flux_ecran_n_jours, settings.retentionDays))
                 }
@@ -989,6 +1000,12 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
             appText(R.string.flux_ecran_conserver_historique),
             listOf(0 to appText(R.string.flux_ecran_toujours_recommande), 7 to appText(R.string.flux_ecran_7_jours), 30 to appText(R.string.flux_ecran_30_jours), 90 to appText(R.string.flux_ecran_90_jours), 365 to appText(R.string.flux_ecran_un_an)),
             { d -> model.updateSettings { it.copy(retentionDays = d) } },
+        ) { dialog = null }
+        // RS-177: the part of each source; the oldest items of a source leave first, favourites and « plus tard » stay
+        "perSource" -> ChoiceDialog(
+            appText(R.string.flux_place_part_titre),
+            listOf(0 to appText(R.string.flux_place_sans_limite_recommande)) + PER_SOURCE_CHOICES.map { it to "$it" },
+            { n -> model.updateSettings { it.copy(perSource = n) } },
         ) { dialog = null }
         "rythme" -> ChoiceDialog(
             appText(R.string.flux_ecran_lire_chaque_site),
@@ -1170,3 +1187,9 @@ private fun RecommendedFeeds(vm: MainViewModel, model: FeedModel, followed: Set<
 /** PF-E7: the height of a row waiting for its page (about that of a row, so that the list does not jump). */
 private val PLACE_NORMAL = 72.dp
 private val PLACE_COMPACT = 48.dp
+
+/** RS-178: the sources named under the size of the Flux, the largest first. */
+private const val SOURCE_PARTS_SHOWN = 6
+
+/** RS-177: the parts offered per source (0, no limit, stays the default). */
+private val PER_SOURCE_CHOICES = listOf(1_000, 5_000, 20_000, 100_000)

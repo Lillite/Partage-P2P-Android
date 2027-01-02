@@ -1,0 +1,6 @@
+## 2027-01-01
+# Every language in the eMule Feed
+- The eMule Feed harvest now searches in 35 languages, each in turn, at the same pace as before. Setting « Every language in the harvest ».
+- The words of your language no longer fill the harvest alone when they are over 40 % of your answers. Setting « Hold back the main language ».
+- Chinese, Japanese and Korean words of two characters are now searched too.
+- The « eMule index » page shows the part of each language in the index and in what came in the last 24 h.

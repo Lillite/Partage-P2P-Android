@@ -173,6 +173,10 @@ internal class FeedDb private constructor(
 
     @Synchronized override fun countUnder(prefix: String): Map<String, Int> {
         val out = HashMap<String, Int>()
+        if (prefix.isEmpty()) {
+            db.prepare("SELECT source, count(*) FROM seen GROUP BY source").use { s -> while (s.step()) out[s.getText(0)] = s.getLong(1).toInt() }
+            return out
+        }
         // a range of the index seen_source, not a LIKE: the prefix ends before its last character + 1
         db.prepare("SELECT source, count(*) FROM seen WHERE source >= ? AND source < ? GROUP BY source").use { s ->
             s.bindText(1, prefix)
@@ -204,6 +208,95 @@ internal class FeedDb private constructor(
         if (retentionDays <= 0) return 0
         val limit = clock() - retentionDays * FeedStore.DAY_MS
         return delete("received < ? AND favorite = 0 AND later = 0", listOf(limit))
+    }
+
+    /** RS-177: one cut at a time (the settings and a collection may ask together), the base's lock taken batch by batch. */
+    private val trimming = Any()
+
+    // the lock of the base is taken batch by batch: cutting a large Flux down never holds its screen for long
+    override fun trimSources(cap: Int): Int {
+        if (cap <= 0) return 0
+        synchronized(trimming) {
+            // favourites and « plus tard » are not counted: the part is of the items that may leave
+            val over = ArrayList<Pair<String, Long>>()
+            synchronized(this) {
+                db.prepare(
+                    "SELECT s.source, count(*) FROM seen s JOIN items i ON i.id = s.item WHERE i.favorite = 0 AND i.later = 0 " +
+                        "GROUP BY s.source HAVING count(*) > ?",
+                ).use { s ->
+                    s.bindLong(1, cap.toLong())
+                    while (s.step()) over += s.getText(0) to s.getLong(1) - cap
+                }
+            }
+            var gone = 0
+            for ((source, extra) in over) gone += trimSource(source, extra)
+            return gone
+        }
+    }
+
+    /** RS-177: the [extra] oldest items of [source] that may leave, by batches read in the order of the index items_received. */
+    private fun trimSource(source: String, extra: Long): Int {
+        var left = extra
+        var gone = 0
+        while (left > 0) {
+            synchronized(this) {
+                val ids = ArrayList<Long>()
+                db.prepare(
+                    "SELECT i.id FROM items i WHERE i.favorite = 0 AND i.later = 0 " +
+                        "AND EXISTS (SELECT 1 FROM seen s WHERE s.item = i.id AND s.source = ?) ORDER BY i.received, i.id LIMIT ?",
+                ).use { s ->
+                    s.bindText(1, source)
+                    s.bindLong(2, minOf(left, TRIM_BATCH.toLong()))
+                    while (s.step()) ids += s.getLong(0)
+                }
+                if (ids.isEmpty()) {
+                    left = 0
+                } else {
+                    gone += dropSource(source, ids)
+                    left -= ids.size
+                    version++
+                }
+            }
+        }
+        return gone
+    }
+
+    /**
+     * RS-177: the provenance of [source] off [ids], the items no source holds any more gone; in one
+     * transaction. The item keeps its other sources, in its row as in `seen`.
+     */
+    private fun dropSource(source: String, ids: List<Long>): Int {
+        val list = ids.joinToString(",")
+        // most items have one source: those go in two statements; the others keep their row, less this source
+        val shared = HashSet<Long>()
+        db.prepare("SELECT DISTINCT item FROM seen WHERE item IN ($list) AND source != ?").use { s ->
+            s.bindText(1, source)
+            while (s.step()) shared += s.getLong(0)
+        }
+        val alone = ids.filterNot { it in shared }.joinToString(",")
+        val rows = byIdMap(shared.toList())
+        var gone = 0
+        transaction {
+            if (alone.isNotEmpty()) {
+                db.execSQL("DELETE FROM seen WHERE item IN ($alone)")
+                db.execSQL("DELETE FROM items WHERE id IN ($alone)")
+                gone = changes()
+            }
+            for ((id, i) in rows) update(id, i.copy(seen = i.seen.filter { it.sourceId != source }))
+        }
+        count -= gone
+        return gone
+    }
+
+    @Synchronized override fun keysPresent(keys: Collection<String>): Set<String> {
+        val out = HashSet<String>()
+        keys.distinct().chunked(BATCH).forEach { part ->
+            db.prepare("SELECT key FROM items WHERE key IN (${part.joinToString(",") { "?" }})").use { s ->
+                part.forEachIndexed { n, k -> s.bindText(n + 1, k) }
+                while (s.step()) out += s.getText(0)
+            }
+        }
+        return out
     }
 
     @Synchronized override fun clear(): Boolean {
@@ -623,6 +716,7 @@ internal class FeedDb private constructor(
 
         /** Rows read or written by one statement. */
         private const val BATCH = 500
+        private const val TRIM_BATCH = 5_000
 
         private const val ORDER_BY_ID = "id"
 

@@ -25,6 +25,12 @@ import java.nio.file.Files
  * With MESURES_VARIANTES=lot19d (RS-146): P (one page of answers a word) against M (the next pages
  * while the server has more, up to 4), RS-139, RS-140 and the Kad harvest off in both; M is kept only
  * with at least 10 % more distinct files than P.
+ * With MESURES_VARIANTES=lot20 (RS-168, RS-169, RS-171): L0 (no language word, no brake) against L1
+ * (the language tour and the brake), the server harvest as the app has it by default (Prefs: Kad
+ * harvest, RS-139, RS-140 and RS-146 off), both starting from the same index of the user's answers,
+ * 70 % French and 30 % without a language told ([FRENCH_SEED] names), so that the brake has words to weigh. The table gives the distinct files and the part of each language among them;
+ * L1 is kept if its distinct files are not 2 % under L0's and the part of the languages other than
+ * French and English grows.
  * The variants A, B and S keep RS-139 and RS-140 off, so that they stay comparable with the runs before.
  */
 class MesuresEmuleTest {
@@ -45,9 +51,11 @@ class MesuresEmuleTest {
         /** Kad diagnostics: harvest searches made and contacts in the routing table at the end. */
         val kadSearches: Long = 0,
         val kadContacts: Int = 0,
+        /** RS-171: files of each language among the distinct files (« » = none told). */
+        val languages: List<Pair<String, Int>> = emptyList(),
     )
 
-    private fun run(harvest: Boolean, minutes: Int, kadHarvest: Boolean = harvest, warmUp: Int = 0, lot19b: Boolean? = null, more: Boolean? = null): Row {
+    private fun run(harvest: Boolean, minutes: Int, kadHarvest: Boolean = harvest, warmUp: Int = 0, lot19b: Boolean? = null, more: Boolean? = null, lang: Boolean? = null): Row {
         val root = Files.createTempDirectory("mesure-emule").toFile()
         val list = ServerList(File(root, "server.met"), { ServerMet.read(File(assets, "server.met").readBytes(), ServerOrigin.BUNDLED) })
         val e = Ed2kEngine(
@@ -61,17 +69,22 @@ class MesuresEmuleTest {
                         variedWords = lot19b ?: false, serverRound = lot19b ?: false,
                         // RS-146: off but in its own A/B (lot19d)
                         serverMore = more ?: false,
+                        // RS-168, RS-169: off but in their own A/B (lot20)
+                        languageTour = lang ?: false, languageBrake = lang ?: false,
                     ),
                 )
             },
         )
         warming = warmUp > 0
         val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-        val key = { h: fr.lillite.partage.core.SearchHit -> h.id?.key ?: h.link }
+        val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val key = { h: fr.lillite.partage.core.SearchHit -> (h.id?.key ?: h.link).also { k -> if (lang != null) names.putIfAbsent(k, h.title) } }
         e.onKadPublished = { seen += key(it) }
         e.onKadSeen = { seen += key(it) }
         e.onServerSeen = { seen += key(it) }
         try {
+            // RS-171: the same very French answers of the user in both variants, before the start
+            if (lang != null) e.localIndex.add(frenchSeed())
             list.ensureLoaded()
             e.start()
             var publishedBefore = 0L
@@ -85,10 +98,11 @@ class MesuresEmuleTest {
             Thread.sleep(minutes * 60_000L)
             val s = e.harvest.status()
             return Row(
-                variantOf(harvest, kadHarvest, lot19b, more),
+                variantOf(harvest, kadHarvest, lot19b, more, lang),
                 minutes, seen.size, s.publishedLastHour - publishedBefore, s.kadFiles, s.serverFiles,
                 s.unnamedNamed, e.state.value.server != null, e.kadOpenForPublishes,
                 s.kadSearches, e.state.value.kad?.contacts ?: 0,
+                if (lang != null) languageCounts(seen.mapNotNull { names[it] }) else emptyList(),
             )
         } finally {
             e.close()
@@ -122,6 +136,8 @@ class MesuresEmuleTest {
 
             "lot19d" -> repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = false, more = it) } }
 
+            "lot20" -> repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = false, lang = it) } }
+
             "kad" -> {
                 val warmUp = (System.getenv("MESURES_CHAUFFE")?.toIntOrNull() ?: 3).coerceIn(0, 15)
                 repeat(rounds) { r -> order(r).forEach { rows += run(true, minutes, kadHarvest = it, warmUp = warmUp) } }
@@ -142,26 +158,61 @@ class MesuresEmuleTest {
             appendLine("| ${r.variant} | ${r.files} | ${r.files * 60 / r.minutes} | ${r.published} | ${r.kadFiles} | ${r.serverFiles} | ${r.named} | ${yes(r.server)} | ${yes(r.kadOpen)} | ${r.kadSearches} | ${r.kadContacts} |")
         }
         fun med(v: String) = rows.filter { it.variant.startsWith(v) }.map { it.files }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
-        val ref = when {
-            rows.any { it.variant.startsWith("P") } -> "P"
-            rows.any { it.variant.startsWith("R") } -> "R"
-            rows.any { it.variant.startsWith("S") } -> "S"
-            else -> "A"
-        }
-        val top = when (ref) {
-            "P" -> "M"
-            "R" -> "V"
-            else -> "B"
-        }
+        val (ref, top) = referenceOf(rows)
         val a = med(ref)
         val b = med(top)
         appendLine()
-        appendLine("Médiane des fichiers distincts : $ref = $a, $top = $b, gain = ${if (a > 0) "${(b - a) * 100 / a} %" else "n.c. ($ref = 0)"} (seuil de garde : 10 %).")
+        val keep = if (ref == "L0") "2 % de baisse au plus, et plus de langues autres que le français et l'anglais" else "10 %"
+        appendLine("Médiane des fichiers distincts : $ref = $a, $top = $b, gain = ${if (a > 0) "${(b - a) * 100 / a} %" else "n.c. ($ref = 0)"} (seuil de garde : $keep).")
+        if (ref == "L0") appendLanguages(rows)
+    }
+
+    /** RS-171: the part of each language in each run, and of the languages other than French and English. */
+    private fun StringBuilder.appendLanguages(rows: List<Row>) {
+        appendLine()
+        appendLine("| Variante | Hors français et anglais | Langues (part des fichiers distincts) |")
+        appendLine("| --- | --- | --- |")
+        rows.forEach { r ->
+            val total = r.languages.sumOf { it.second }.coerceAtLeast(1)
+            val other = r.languages.filter { it.first !in setOf("fr", "en", "") }.sumOf { it.second }
+            val parts = r.languages.take(12).joinToString(" · ") { (c, n) -> "${c.ifEmpty { "?" }} ${n * 100 / total} %" }
+            appendLine("| ${r.variant} | ${other * 100 / total} % | $parts |")
+        }
+    }
+
+    /** RS-171: [FRENCH_SEED] answers of a French user, 70 % French (titles and tags) and 30 % untold, the same in each run. */
+    private fun frenchSeed(): List<fr.lillite.partage.core.SearchHit> {
+        val words = listOf("amour", "nuit", "guerre", "enfants", "maison", "retour", "histoire", "monde", "secret", "vie", "temps", "femme", "homme", "ville", "roi")
+        val tags = listOf("FRENCH", "TRUEFRENCH", "VOSTFR", "VFF", "FRENCH.Integrale")
+        val untold = listOf("concert", "live", "documentary", "linux", "ubuntu", "album", "discography", "tutorial", "course", "podcast")
+        return (0 until FRENCH_SEED).map { i ->
+            val name = if (i % 10 < 7) {
+                "${words[i % words.size]}.${words[(i / words.size) % words.size]}.${tags[i % tags.size]}.720p.mkv"
+            } else {
+                "${untold[i % untold.size]}.${untold[(i / untold.size) % untold.size]}.$i.mp4"
+            }
+            val md4 = "f%031x".format(i)
+            fr.lillite.partage.core.SearchHit(name, 700_000_000L + i, "ed2k://|file|$name|${700_000_000L + i}|$md4|/", fr.lillite.partage.core.NetworkId.ED2K, "banc", fr.lillite.partage.core.ContentId.Ed2kHash(md4))
+        }
+    }
+
+    private companion object {
+        const val FRENCH_SEED = 2_000
     }
 }
 
+/** The variant measured against and the one measured, from the rows of the bench. */
+private fun referenceOf(rows: List<MesuresEmuleTest.Row>): Pair<String, String> = when {
+    rows.any { it.variant.startsWith("L0") } -> "L0" to "L1"
+    rows.any { it.variant.startsWith("P") } -> "P" to "M"
+    rows.any { it.variant.startsWith("R") } -> "R" to "V"
+    rows.any { it.variant.startsWith("S") } -> "S" to "B"
+    else -> "A" to "B"
+}
+
 /** The name of a variant of [MesuresEmuleTest] from what it turns on. */
-private fun variantOf(harvest: Boolean, kadHarvest: Boolean, lot19b: Boolean?, more: Boolean?): String = when {
+private fun variantOf(harvest: Boolean, kadHarvest: Boolean, lot19b: Boolean?, more: Boolean?, lang: Boolean? = null): String = when {
+    lang != null -> if (lang) "L1 (toutes les langues)" else "L0 (sans les langues)"
     more != null -> if (more) "M (pages suivantes)" else "P (une page)"
     lot19b != null -> if (lot19b) "V (un mot par serveur)" else "R (un mot pour tous)"
     !harvest -> "A (avant)"

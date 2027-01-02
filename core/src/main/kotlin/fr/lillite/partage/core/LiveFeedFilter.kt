@@ -5,7 +5,9 @@ package fr.lillite.partage.core
  * begin a word of the name (« 1080 » finds « 1080p »), « -mot » leaves out the names that hold
  * it; the category is read as the search reads it (the extension, else what the release name
  * says), and a name that says nothing is kept, as in the search. Banned names never come this far
- * (the feed refuses them).
+ * (the feed refuses them). RS-174: a word in an alphabet written without spaces (Chinese,
+ * Japanese, Thai…) is looked for anywhere in a word of the name, since such a name is often one
+ * word: « 地球 » finds « 流浪地球2 ».
  */
 class LiveFeedFilter(words: String = "", val category: Category = Category.ALL) {
     private val terms = words.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -15,6 +17,9 @@ class LiveFeedFilter(words: String = "", val category: Category = Category.ALL) 
 
     // « -x-men » leaves out the names that hold « x men », words in that order
     private val unwanted = terms.filter { it.startsWith("-") }.map { normalize(it.drop(1)) }.filter { it.isNotBlank() }
+
+    // RS-174: the words read anywhere in a word of the name
+    private val inside = (wanted + unwanted).filter(fr.lillite.partage.core.lang.Scripts::unspaced).toSet()
 
     /** No word and every category: everything is shown. */
     val empty: Boolean get() = wanted.isEmpty() && unwanted.isEmpty() && category == Category.ALL
@@ -28,7 +33,7 @@ class LiveFeedFilter(words: String = "", val category: Category = Category.ALL) 
         }
         if (wanted.isEmpty() && unwanted.isEmpty()) return true
         val words = names ?: wordsOf(hit.title)
-        val has = { t: String -> words.any { it.startsWith(t) } }
+        val has = { t: String -> if (t in inside) words.any { it.contains(t) } else words.any { it.startsWith(t) } }
         val joined = " " + words.joinToString(" ")
         // an exclusion of several words is that phrase, each word begun as for the wanted words
         val holds = { t: String -> if (' ' in t) joined.contains(" $t") else has(t) }

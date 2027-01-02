@@ -1,6 +1,7 @@
 package fr.lillite.partage.core.index
 
 import androidx.sqlite.SQLiteConnection
+import fr.lillite.partage.core.lang.Scripts
 
 /**
  * RS-64 to RS-68: one search in the SQLite index (called under the store's lock). FTS5 with the
@@ -22,6 +23,12 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         } else {
             fts(match, q, cap).forEach { found.putIfAbsent(it.first.hash, it) }
             if (found.size < FEW) partial(q, terms, cap - found.size).forEach { found.putIfAbsent(it.first.hash, it) }
+            // RS-173: the words in the other alphabet (Latin or Cyrillic), after everything else
+            if (found.size < FEW) {
+                IndexText.ftsQuery(q.expr, other = true)?.takeIf { it != match }?.let { alt ->
+                    fts(alt, q, cap - found.size).forEach { found.putIfAbsent(it.first.hash, it.first to it.second + OTHER_ALPHABET_PENALTY) }
+                }
+            }
             // RS-65: corrected spelling only when nothing at all was found (« did you mean »).
             if (found.isEmpty()) corrected(terms.positive)?.let { fixed -> fts(fixed, q, cap).forEach { found[it.first.hash] = it.first to it.second + CORRECTED_PENALTY } }
         }
@@ -33,12 +40,31 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         if (room <= 0 || terms.positive.isEmpty()) return emptyList()
         val out = ArrayList<Pair<IndexedTorrent, Double>>()
         // The trigram tokenizer needs 3 characters at least.
-        if (terms.positive.all { it.length >= 3 }) {
+        if (terms.positive.all { it.codePointCount(0, it.length) >= 3 }) {
             val tri = terms.positive.joinToString(" AND ") { "\"$it\"" }
             out += fts(tri, q, room, table = "tri", weights = "1.0").map { it.first to it.second + PARTIAL_PENALTY }
+        } else {
+            out += pairs(terms.positive, q, room)
         }
         if (out.size < room) out += inText(terms.positive, q, room - out.size).map { it to PATH_PENALTY }
         return out
+    }
+
+    /**
+     * RS-175: a word of one or two letters written without spaces (Chinese, Japanese, Thai…) over
+     * the whole index, by the letter pairs of the names; the other words of the query are then
+     * looked for in the text of each candidate.
+     */
+    private fun pairs(words: List<String>, q: IndexQuery, room: Int): List<Pair<IndexedTorrent, Double>> {
+        val unspaced = words.filter(Scripts::paired)
+        val match = SqlPairs.match(unspaced) ?: return emptyList()
+        // every short word must be one of those: a short Latin word is not in the pairs
+        if (words.any { it.codePointCount(0, it.length) < 3 && it !in unspaced }) return emptyList()
+        val rest = words - unspaced.toSet()
+        return fts(match, q, room * FILTERED_FACTOR, table = "pairs", weights = "1.0", newest = SqlPairs.oneLetter(unspaced))
+            .filter { (t, _) -> rest.isEmpty() || IndexText.textOf(t).let { text -> rest.all { it in text } } }
+            .take(room)
+            .map { it.first to it.second + PARTIAL_PENALTY }
     }
 
     /** Each word that FTS5 does not know with its closest known words (null if none needed or found). */
@@ -99,13 +125,13 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
      * The best [cap] matches by bm25, ranked inside FTS5 before the join (only those rows are read);
      * with filters, more are ranked so that the filtered page still fills.
      */
-    private fun fts(match: String, q: IndexQuery, cap: Int, table: String = "fts", weights: String = "$NAME_WEIGHT, 1.0"): List<Pair<IndexedTorrent, Double>> =
+    private fun fts(match: String, q: IndexQuery, cap: Int, table: String = "fts", weights: String = "$NAME_WEIGHT, 1.0", newest: Boolean = false): List<Pair<IndexedTorrent, Double>> =
         runCatching {
             val filters = SqlRows.filters(q, "t.")
             val inner = if (filters.isEmpty()) cap else cap * FILTERED_FACTOR
             db.prepare(
                 "SELECT ${SqlRows.COLUMNS.split(", ").joinToString(", ") { "t.$it" }}, m.r FROM " +
-                    "(SELECT rowid AS id, bm25($table, $weights) AS r FROM $table WHERE $table MATCH ? ORDER BY r LIMIT ?) m " +
+                    "(SELECT rowid AS id, bm25($table, $weights) AS r FROM $table WHERE $table MATCH ? ORDER BY ${if (newest) "rowid DESC" else "r"} LIMIT ?) m " +
                     "JOIN torrents t ON t.id = m.id WHERE 1 = 1 $filters ORDER BY m.r LIMIT ?",
             ).use { st ->
                 st.bindText(1, match)
@@ -140,6 +166,9 @@ internal class SqliteSearch(private val db: SQLiteConnection) {
         /** Found by part of a word, by a corrected word, or inside a path: after the exact matches of equal relevance. */
         const val PARTIAL_PENALTY = 2.0
         const val CORRECTED_PENALTY = 4.0
+
+        /** RS-173: found by the spelling of a word in the other alphabet. */
+        const val OTHER_ALPHABET_PENALTY = 3.0
         const val PATH_PENALTY = 6.0
     }
 }

@@ -425,13 +425,12 @@ fun NetworkProfilesScreen(vm: MainViewModel) {
         ATitle(appText(R.string.auto_ecran_profils))
         ASmall(appText(R.string.auto_ecran_profil_garde_partie))
         s.profiles.forEach { p ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, Modifier.weight(1f))
+            TextAndButtons(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), buttons = {
                 TextButton({ center.applyProfile(p.id, "à la main") }) { Text(appText(R.string.auto_ecran_appliquer)) }
                 TextButton({
                     vm.update { it.copy(profiles = it.profiles.filterNot { x -> x.id == p.id }, networkRules = it.networkRules.map { r -> if (r.profile == p.id) r.copy(profile = "") else r }) }
                 }) { Text(appText(R.string.auto_ecran_supprimer)) }
-            }
+            }) { Text(p.name, Modifier.weight(1f)) }
         }
         TextButton({ newProfile = true }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.auto_ecran_nouveau_profil_partir)) }
         HorizontalDivider()
@@ -803,13 +802,14 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
         )
         if (s.remoteDevices.isEmpty()) ASmall(appText(R.string.auto_ecran_aucun_appareil))
         s.remoteDevices.forEach { d ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextAndButtons(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), buttons = {
+                TextButton({ open = d }, enabled = remoteOk(d.url)) { Text(appText(R.string.outils_ecran_ouvrir)) }
+                TextButton({ vm.update { it.copy(remoteDevices = it.remoteDevices - d) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
+            }) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name)
                     Text(d.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton({ open = d }, enabled = remoteOk(d.url)) { Text(appText(R.string.outils_ecran_ouvrir)) }
-                TextButton({ vm.update { it.copy(remoteDevices = it.remoteDevices - d) } }) { Text(appText(R.string.fichiers_ecran_retirer)) }
             }
         }
         HorizontalDivider()

@@ -585,6 +585,10 @@
     <string name="moisson_un_mot_par_serveur">Un mot par serveur</string>
     <string name="moisson_un_mot_par_serveur_aide">La recherche UDP de moisson demande un mot différent à chaque serveur. Chaque serveur reçoit toujours une recherche toutes les 3 min au plus.</string>
     <string name="moisson_pages_suivantes">Pages suivantes du serveur</string>
+    <string name="moisson_langues">Toutes les langues dans la moisson</string>
+    <string name="moisson_langues_aide">Un mot de moisson sur trois vient de la table des langues (35 langues, chacune à son tour). Même rythme de recherche.</string>
+    <string name="moisson_frein_langue">Freiner la langue dominante</string>
+    <string name="moisson_frein_langue_aide">Les mots fréquents d\'une langue qui dépasse 40 % de tes réponses comptent moins, pour que la moisson ne cherche pas surtout dans ta langue.</string>
     <string name="moisson_pages_suivantes_aide">La recherche de moisson sur le serveur connecté demande la page suivante de ses réponses, quatre au plus, au lieu d\'un nouveau mot. Même rythme : une recherche par minute au plus.</string>
     <string name="moisson_serveurs_choisis">Serveurs moissonnés</string>
     <string name="moisson_serveurs_tous">Tous les serveurs</string>

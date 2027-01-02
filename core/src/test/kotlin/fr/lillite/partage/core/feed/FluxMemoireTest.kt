@@ -22,15 +22,23 @@ class FluxMemoireTest {
     /** PF-E7: the memory does not grow with the Flux: a million items in the same limit. */
     @Test fun aFluxOfAMillionItemsFitsInTheSameMemory() = probe(MILLION)
 
-    private fun probe(items: Int) {
+    /**
+     * RS-179: a million items from 100 sources written in 12 rounds (the Flux grows each day from
+     * every site), then the part of each source counted and kept (RS-177, 5 000 per source): still
+     * in the same limit (the cahier asked for less than 64 MB).
+     */
+    @Test fun rs179AMillionItemsFromAHundredSourcesInTwelveWritesFitInTheSameMemory() =
+        probe(MILLION, sources = 100, writes = 12, part = 5_000)
+
+    private fun probe(items: Int, sources: Int = 1, writes: Int = 1, part: Int = 0) {
         val file = File(dir.root, "flux.jsonl")
-        FluxMemoireSonde.write(file, items)
+        FluxMemoireSonde.write(file, items, sources, writes)
         // a Java machine of its own, with a heap of [LIMIT_MB]: the Flux read again from the disk and used
         val java = File(System.getProperty("java.home"), "bin/java").path
         val log = File(dir.root, "sonde.txt")
         // one garbage collector whatever the machine's processors, the output in a file (read once it ended)
         val p = ProcessBuilder(
-            java, "-Xmx${LIMIT_MB}m", "-XX:+UseSerialGC", "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path,
+            java, "-Xmx${LIMIT_MB}m", "-XX:+UseSerialGC", "-Dstdout.encoding=UTF-8", "-Dfile.encoding=UTF-8", "-cp", System.getProperty("java.class.path"), FluxMemoireSonde::class.java.name, file.path, "$part",
         ).redirectErrorStream(true).redirectOutput(log).start()
         val ended = p.waitFor(10, TimeUnit.MINUTES)
         if (!ended) p.destroyForcibly()
@@ -39,6 +47,8 @@ class FluxMemoireTest {
         assertEquals("limite $LIMIT_MB Mo :\n$out", 0, p.exitValue())
         assertTrue(out, out.contains("lus $items · pages $items"))
         assertTrue(out, out.contains("sur disque true"))
+        if (sources > 1) assertTrue(out, out.contains("sources $sources"))
+        if (part > 0) assertTrue(out, out.contains("après la part ${sources * part}"))
         println(out)
     }
 
@@ -148,19 +158,28 @@ object FluxMemoireSonde {
     /** Up to this many, the items made are given back (to compare them with those read). */
     private const val KEPT_MADE = 10_000
 
-    fun write(file: File, n: Int): List<FeedItem> {
+    /** [n] items from [sources] sources (one by default, the DHT), in [writes] rounds, each a Flux opened again. */
+    fun write(file: File, n: Int, sources: Int = 1, writes: Int = 1): List<FeedItem> {
         val r = java.util.Random(1)
         val made = ArrayList<FeedItem>(n)
-        val store = FeedStore(file)
+        var store = FeedStore(file)
         val batch = ArrayList<FeedItem>()
+        val perWrite = (n + writes - 1) / writes
         for (i in 0 until n) {
+            if (i > 0 && i % perWrite == 0) {
+                store.add(batch)
+                batch.clear()
+                store = FeedStore(file)
+            }
+            val source = if (sources == 1) FeedSeen("direct:dht", "En direct : DHT", 1_766_000_000_000 + i * 1000L, null)
+            else FeedSeen("site:s${i % sources}", "Site ${i % sources}", 1_766_000_000_000 + i * 1000L, null)
             val title = (1..(5 + r.nextInt(6))).joinToString(".") { words[r.nextInt(words.size)] } + "-GRP$i"
             val h = "%040x".format(i.toLong() * 7919)
             batch += FeedItem(
                 key = FeedItem.keyOf(title, 1000L + i, infoHash = h), network = FeedNetwork.entries.first(), title = title,
                 size = r.nextInt(1 shl 30).toLong(), published = 1_766_000_000_000 + i * 1000L,
                 magnet = "magnet:?xt=urn:btih:$h&dn=" + java.net.URLEncoder.encode(title, "UTF-8"), infoHash = h, seeders = r.nextInt(100),
-                seen = listOf(FeedSeen("direct:dht", "En direct : DHT", 1_766_000_000_000 + i * 1000L, null)),
+                seen = listOf(source),
             )
             if (n <= KEPT_MADE) made += batch.last()
             if (batch.size == 5_000) {
@@ -198,6 +217,16 @@ object FluxMemoireSonde {
         val walked = store.everything().count()
         val recent = store.newest(0).take(1_000).count()
         val byDate = store.rows(FeedFilter(), FeedSort.DATE).items().count()
+        // RS-177, RS-179: the part of each source counted, then kept when the test asks for one
+        val part = args.getOrNull(1)?.toIntOrNull() ?: 0
+        val sources = store.countBySource().size
+        if (part > 0) {
+            t = System.nanoTime()
+            store.trimSources(part)
+            println("Mesure RS-179 : sources $sources · part $part en ${ms(t)} ms · après la part ${store.size}")
+        } else {
+            println("sources $sources")
+        }
         val heap = Runtime.getRuntime().let { r -> (r.totalMemory() - r.freeMemory()) / 1_048_576 }
         println(
             "lus ${rows.size} · pages $seen · non lus $unread · flux ${perFeed.size} · trouvés ${found.size} · widget ${widget.size} · " +

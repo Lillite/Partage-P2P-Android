@@ -1029,16 +1029,14 @@ private fun QuietHoursDialog(on: Boolean, from: Int, to: Int, save: (Boolean, In
         text = {
             Column {
                 Toggle(appText(R.string.zf_reg_activer), appText(R.string.zf_reg_pendant_ces_heures), enabled) { enabled = it }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(appText(R.string.zf_reg_debut, hm(f)), Modifier.weight(1f))
+                TextAndButtons(buttons = {
                     TextButton({ f = (f + 1410) % 1440 }) { Text(appText(R.string.zf_reg_min)) }
                     TextButton({ f = (f + 30) % 1440 }) { Text(appText(R.string.zf_reg_min2)) }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(appText(R.string.zf_reg_fin, hm(t)), Modifier.weight(1f))
+                }) { Text(appText(R.string.zf_reg_debut, hm(f)), Modifier.weight(1f)) }
+                TextAndButtons(buttons = {
                     TextButton({ t = (t + 1410) % 1440 }) { Text(appText(R.string.zf_reg_min)) }
                     TextButton({ t = (t + 30) % 1440 }) { Text(appText(R.string.zf_reg_min2)) }
-                }
+                }) { Text(appText(R.string.zf_reg_fin, hm(t)), Modifier.weight(1f)) }
             }
         },
         confirmButton = { TextButton({ save(enabled, f, t); close() }) { Text(appText(R.string.zf_reg_enregistrer)) } },

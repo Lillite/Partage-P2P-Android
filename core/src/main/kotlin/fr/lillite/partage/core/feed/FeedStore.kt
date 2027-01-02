@@ -39,9 +39,37 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * its read and favourite states stay. Returns the releases never received before, for the
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
-    fun add(incoming: List<FeedItem>): List<FeedItem> =
-        // a name of the protection filter never enters the Flux, whatever the source (no setting)
-        backend.add(incoming.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) })
+    fun add(incoming: List<FeedItem>): List<FeedItem> {
+        // RS-181: a name of child abuse material never enters the Flux, whatever the source (no setting)
+        val allowed = incoming.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) }
+        if (!roomLeft()) {
+            // RS-178: under the room an import leaves, the Flux stops growing; what it holds still gains its new sources
+            full = true
+            val held = backend.keysPresent(allowed.map { it.key })
+            return backend.add(allowed.filter { it.key in held })
+        }
+        full = false
+        return backend.add(allowed)
+    }
+
+    /**
+     * RS-178: whether the phone still has the room an import leaves (ImportSpace: 1 Gio or 5 %);
+     * false stops the Flux growing. Always true until the app gives it.
+     */
+    @Volatile var roomLeft: () -> Boolean = { true }
+
+    /** RS-178: the last items were refused for the room (shown by the screen). */
+    @Volatile var full = false
+        private set
+
+    /** RS-178: the items of each source (an item of several sources counts for each), counted again only when the Flux changed. */
+    fun countBySource(): Map<String, Int> {
+        val v = backend.version
+        counted?.let { (at, map) -> if (at == v) return map }
+        return backend.countUnder("").also { counted = v to it }
+    }
+
+    @Volatile private var counted: Pair<Long, Map<String, Int>>? = null
 
     /**
      * Takes out, once, the items with a name of the protection filter received before the Flux
@@ -105,6 +133,9 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * Favourites and « à voir plus tard » always stay (FX-7).
      */
     fun purge(retentionDays: Int): Int = backend.purge(retentionDays)
+
+    /** RS-177: at most [cap] items of each source (0: no limit, the default), favourites and « plus tard » kept. */
+    fun trimSources(cap: Int): Int = backend.trimSources(cap)
 
     /** Forgets every item (from the settings, after a confirmation). False when a damaged base is only emptied at the next start. */
     fun clear(): Boolean = backend.clear().also {

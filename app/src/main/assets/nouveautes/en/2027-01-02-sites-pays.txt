@@ -1,0 +1,6 @@
+## 2027-01-02
+# Search sites from every country
+- The search sites screen sorts by language and country, with “Turn all on” and “Turn all off” for a whole language. A site that needs an account is never turned on this way.
+- Every week, a project robot tries every public site. Those that answer fast and well turn on by themselves, as long as you have not picked your sites yourself: once you turn a site on or off, your choice stays as it is. Built-in sources, adult sites and cracked software sites never turn on by themselves.
+- A site showing the signs of a fake copy (or, for a site the app already knew, offering a program to install) is turned off and marked with a badge, without being taken off the list.
+- Public sites are asked more politely: one request at a time, two seconds apart, and a pause when a site asks to slow down.

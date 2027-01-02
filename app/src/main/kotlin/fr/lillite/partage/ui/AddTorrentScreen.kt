@@ -202,11 +202,10 @@ fun AddTorrentScreen(vm: MainViewModel, req: MainViewModel.AddRequest) {
 
                         if (preview != null) {
                             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(appText(R.string.bt_addtorrentscreen_fichiers), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            TextAndButtons(buttons = {
                                 TextButton({ files.indices.forEach { if (!files[it].padding) priorities[it] = FilePriority.NORMAL } }) { Text(appText(R.string.bt_addtorrentscreen_tout)) }
                                 TextButton({ files.indices.forEach { priorities[it] = FilePriority.SKIP } }) { Text(appText(R.string.bt_addtorrentscreen_rien)) }
-                            }
+                            }) { Text(appText(R.string.bt_addtorrentscreen_fichiers), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall) }
                             FileTreeTools(tree, treeRoot)
                         }
                     }

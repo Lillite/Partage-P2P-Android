@@ -131,6 +131,8 @@ class FluxPariteTest {
         val more = items(r, 300)
         both(log, db) { it.add(more) }
         both(log, db) { it.purge(10) }
+        // RS-177: the part of each source, the oldest leaving first, the same on both
+        both(log, db) { it.trimSources(150) }
         both(log, db) { it.forgetSource("rss:d") }
         both(log, db) { it.remove(keys[17]) }
         assertSame(log, db, r, "après la purge")

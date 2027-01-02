@@ -439,6 +439,12 @@
     <string name="ui_sitesscreen_filtrer">Filter</string>
     <string name="ui_sitesscreen_actifs">Active</string>
     <string name="ui_sitesscreen_compte">With account</string>
+    <string name="ui_sitesscreen_langue_aucune">No language</string>
+    <string name="ui_sitesscreen_langue_toutes">Every language</string>
+    <string name="ui_sitesscreen_langue_tout_allumer">Turn all on (%1$d)</string>
+    <string name="ui_sitesscreen_langue_tout_eteindre">Turn all off</string>
+    <string name="ui_sitesscreen_langue_laisses_eteints">Left off: %1$d (possible copy, for adults, or kept off on purpose). Each one can be turned on by hand.</string>
+    <string name="ui_sitesscreen_copie_douteuse">Possible fake copy: check the address before turning it on</string>
     <string name="ui_sitesscreen_compte_connecte">" · signed in"</string>
     <string name="ui_sitesscreen_compte2">" · account"</string>
     <string name="ui_sitesscreen_acces_enregistres_cookies">Saved logins (cookies encrypted on the phone)</string>
@@ -446,6 +452,9 @@
     <string name="ui_sitesscreen_mettre_jour">Update</string>
     <string name="ui_sitesscreen_definition_cours_telechargement">Downloading definition… reopen in a moment.</string>
     <string name="ui_sitesscreen_definition_indisponible">Definition not available right now: check the connection, then reopen this window.</string>
+    <string name="ui_sitesscreen_resume_public">Public site</string>
+    <string name="ui_sitesscreen_resume_semi_prive">Semi-private site</string>
+    <string name="ui_sitesscreen_resume_prive">Site with an account</string>
     <string name="ui_sitesscreen_site_public">Public site.</string>
     <string name="ui_sitesscreen_site_compte_recherches">Account site (%1$s): careful searches (5 pages, at most one request every 2 s, 30 per 10 min) so you never get banned.</string>
     <string name="ui_sitesscreen_connecte_toi_site">" Sign in on the site with “Sign in”; the app never sees your password."</string>

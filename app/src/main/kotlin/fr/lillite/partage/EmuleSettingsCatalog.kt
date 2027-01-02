@@ -317,6 +317,14 @@ object EmuleSettingsCatalog {
             "harvestServerMore", P, "Pages suivantes du serveur",
             "La recherche de moisson sur le serveur connecté demande la page suivante de ses réponses, quatre au plus, au lieu d'un nouveau mot. Même rythme : une recherche par minute au plus.",
         )
+        s(
+            "harvestLanguageTour", P, "Toutes les langues dans la moisson",
+            "Un mot de moisson sur trois vient de la table des langues (35 langues, chacune à son tour). Même rythme de recherche.",
+        )
+        s(
+            "harvestLanguageBrake", P, "Freiner la langue dominante",
+            "Les mots fréquents d'une langue qui dépasse 40 % de tes réponses comptent moins, pour que la moisson ne cherche pas surtout dans ta langue.",
+        )
         s("harvestServers", P, "Serveurs moissonnés", "Tous par défaut. Sinon, seuls les serveurs cochés reçoivent les recherches de moisson ; tes recherches ne changent pas.")
         s("offeredNodesUrls", I, "Adresses nodes.dat déjà proposées", "Adresses par défaut déjà ajoutées à cette installation.")
         s("localIndex", T, "Index Kad local", "Garde sur le téléphone les réponses des recherches eMule et les fichiers de la moisson du Flux (serveurs, Kad) : une recherche les retrouve ensuite, même hors ligne. Jusqu'à 10 % de la place libre.")

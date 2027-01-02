@@ -603,6 +603,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             variedWords = e.harvestVariedWords,
             serverRound = e.harvestServerRound,
             serverMore = e.harvestServerMore,
+            languageTour = e.harvestLanguageTour,
+            languageBrake = e.harvestLanguageBrake,
             chosenServers = e.harvestServers.toSet(),
         )
     }
@@ -3582,7 +3584,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      */
     val flux: fr.lillite.partage.core.feed.FeedHub by lazy {
         fr.lillite.partage.core.feed.FeedHub(
-            fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")),
+            fr.lillite.partage.core.feed.FeedStore(File(context.filesDir, "flux.jsonl")).also { store ->
+                // RS-178: the Flux stops growing under the room an import leaves (the same threshold, set in Index)
+                store.roomLeft = {
+                    val s = prefs.settings.value
+                    !fr.lillite.partage.core.index.ImportSpace(
+                        { context.filesDir.usableSpace }, { context.filesDir.totalSpace },
+                        s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX),
+                    ).short()
+                }
+            },
             fr.lillite.partage.core.feed.FeedBook(File(context.filesDir, "flux.json")),
         ) {
             listOf(
