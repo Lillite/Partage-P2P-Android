@@ -375,6 +375,108 @@ class PannesBitTorrentTest {
         assertEquals("grand", told.await()?.name)
     }
 
+    /** A move never takes the place of a file already there (PN-34). */
+    @Test fun aMoveNeverReplacesAFileOfTheUser(): Unit = runBlocking {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        // the order of the files in the torrent is the one of the folder, which differs from a machine to another
+        val middle = engine!!.detail(id)!!.files.first { it.path.endsWith("b.bin") }.index
+        val taken = File(root, "pris")
+        val mine = File(taken, "pack/b.bin").also { it.parentFile!!.mkdirs() }.apply { writeText("à moi") }
+        val refused = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(5_000) { engine!!.moveRefused.first() } }
+        engine!!.move(id, taken.path)
+        assertEquals(taken.path, refused.await()?.folder)
+        assertFalse(engine!!.moveFile(id, middle, mine.parent!!))
+        Thread.sleep(1_000)
+        assertEquals("à moi", mine.readText())
+        assertEquals(dl.path, row(id)?.savePath)
+        assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        // the copies of a move cut short are its own; an older file, or one without its original, is not
+        val cut = File(root, "coupe")
+        File(cut, "pack").mkdirs()
+        // as libtorrent leaves it: its full size, and zeros where it had no time to write
+        val whole = File(dl, "pack/a.bin").readBytes()
+        val copy = File(cut, "pack/a.bin").apply { writeBytes(whole.copyOf(150_000).copyOf(whole.size)) }
+        val older = File(cut, "pack/c.bin").apply { writeText("à moi") }
+        assertTrue(older.setLastModified(System.currentTimeMillis() - 3_600_000))
+        engine!!.noteMoving(id, cut.path, System.currentTimeMillis() - 60_000)
+        assertFalse(engine!!.move(id, cut.path))
+        assertFalse("its own copy stayed", copy.exists())
+        assertEquals("à moi", older.readText())
+        assertTrue(older.delete())
+        // the same for a rename: never over a file of the user, nor over another file of the torrent
+        val beside = File(dl, "pack/mien.bin").apply { writeText("à moi") }
+        assertFalse(engine!!.renameFile(id, middle, "pack/mien.bin"))
+        assertFalse(engine!!.renameFile(id, middle, "pack/a.bin"))
+        Thread.sleep(500)
+        assertEquals("à moi", beside.readText())
+        assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        // a free folder: moved
+        val free = cut
+        engine!!.move(id, free.path)
+        assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
+    }
+
+    /** PN-34: a file as recent as the cut copies, but with something of its own, is the user's. */
+    @Test fun onlyTheCopyOfACutMoveIsTakenForOne() {
+        val original = File(root, "original.bin").apply { writeBytes(ByteArray(2_000_000) { (it % 250 + 1).toByte() }) }
+        val bytes = original.readBytes()
+        val since = System.currentTimeMillis() - 60_000
+        fun left(name: String, content: ByteArray) = File(root, name).apply { writeBytes(content) }
+        assertTrue(StorageReach.isCutCopy(left("coupe.bin", bytes.copyOf(700_000).copyOf(bytes.size)), original, since))
+        assertTrue(StorageReach.isCutCopy(left("vide.bin", ByteArray(0)), original, since))
+        assertFalse(StorageReach.isCutCopy(left("autre.bin", "à moi".toByteArray()), original, since))
+        assertFalse(StorageReach.isCutCopy(left("fin.bin", bytes.clone().also { it[it.size - 1] = 0x7F }), original, since))
+        assertFalse(StorageReach.isCutCopy(left("long.bin", bytes + 1), original, since))
+        assertFalse("the same file", StorageReach.isCutCopy(original, original, since))
+        assertFalse("older", StorageReach.isCutCopy(left("vieux.bin", bytes).also { it.setLastModified(since - 60_000) }, original, since))
+    }
+
+    /** PN-34: the app killed during the move to the final folder, which left a cut copy there: the move is done at the next start. */
+    @Test fun aFinalMoveCutByAKillIsDoneAgain() {
+        start()
+        add(torrent(dl, "autre")) // another torrent, back at the same time
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        // the end already told of this first run is over before the final folder is written
+        waitFor(3_000) { engine!!.endSettled(id) }
+        val final = File(root, "final")
+        val copy = File(final, "pack/a.bin").also { it.parentFile!!.mkdirs() }
+        copy.writeBytes(File(dl, "pack/a.bin").readBytes().copyOf(100_000).copyOf(300_000))
+        engine!!.meta.update(id) { it.copy(finalPath = final.path, movingTo = final.path, movingSince = System.currentTimeMillis() - 60_000) }
+        kill()
+        start()
+        assertTrue("not moved", waitFor(30_000) { File(final, "pack/c.bin").length() == 300_000L && !File(dl, "pack/a.bin").exists() })
+        assertTrue(copy.readBytes().contentEquals(Random(0).nextBytes(300_000)))
+        assertTrue(waitFor { row(id)?.savePath == final.path && engine!!.meta[id].finalPath.isBlank() })
+    }
+
+    /** PN-34: what another torrent uses is never taken for a cut copy. */
+    @Test fun theFileOfAnotherTorrentIsNotACutCopy() {
+        start()
+        val id = add(torrent(dl))
+        val there = File(root, "la")
+        val other = TorrentBuilder().path(File(there, "pack").also { File(dl, "pack").copyRecursively(it) }).pieceSize(32_768).flags(TorrentBuilder.V1_ONLY).generate().entry().bencode()
+        val second = add(other, AddOptions(savePath = there.path))
+        assertTrue(waitFor(30_000) { listOf(id, second).all { (row(it)?.progress ?: 0f) >= 1f } })
+        engine!!.noteMoving(id, there.path, System.currentTimeMillis() - 60_000)
+        assertFalse(engine!!.move(id, there.path))
+        assertEquals(300_000L, File(there, "pack/a.bin").length())
+    }
+
+    /** PN-34: BitTorrent stopped in the middle of a move, whose answer never comes: the next move is not refused for it. */
+    @Test fun aStopDuringAMoveDoesNotRefuseTheNextOne() {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        assertTrue(engine!!.move(id, File(root, "un").path))
+        engine!!.stop()
+        engine!!.start()
+        assertTrue(waitFor(30_000) { row(id) != null })
+        assertTrue(waitFor(10_000) { engine!!.move(id, File(root, "deux").path) })
+    }
+
     @Test fun aResumeFileThatCannotBeWrittenKeepsTheOldOneAndIsWrittenLater() {
         val dir = File(root, "ecriture").apply { mkdirs() }
         val lock = Any()

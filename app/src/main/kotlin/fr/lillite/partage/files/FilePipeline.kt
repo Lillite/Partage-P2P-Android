@@ -107,6 +107,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
      */
     private val seenIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** Torrents whose copies asked by the rules are all proven: only then may an end action delete their files (DG-71). */
+    val copied: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** What was being done to finished files when the app was killed. */
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
 
@@ -176,7 +179,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val first = d.files.firstOrNull()?.let { File(base, it.path) }
                     Organizer.folderFor(t.name, files, first?.let(::tags), folders())?.let { dir ->
                         val target = File(engines.btDownloadDir, dir).apply { mkdirs() }
-                        engines.torrent.move(id, target.absolutePath)
+                        // files of the same names there: the torrent stays, and is handled where it is
+                        if (!engines.torrent.move(id, target.absolutePath)) return@let
                         // libtorrent moves in the background: wait for it before unpacking.
                         var waited = 0
                         while (waited < 600 && engines.torrent.torrents.value.firstOrNull { it.id == id }?.savePath?.let { File(it).canonicalPath } != target.canonicalPath) {
@@ -190,8 +194,8 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val f = d.files[0]
                     val clean = NameCleaner.clean(f.path.substringAfterLast('/'), s.nameRules.map { NameCleaner.Rule(it.find, it.replace, it.regex) })
                     if (clean != f.path.substringAfterLast('/')) {
-                        engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
-                        Journal.i(TAG, "Nom nettoyé : $clean")
+                        val done = engines.torrent.renameFile(id, f.index, f.path.substringBeforeLast('/', "").let { if (it.isEmpty()) clean else "$it/$clean" })
+                        Journal.i(TAG, if (done) "Nom nettoyé : $clean" else "Nom gardé : un autre fichier s'appelle déjà ainsi")
                     }
                 }
             }.onFailure { Journal.w(TAG, "Traitement du torrent ${Journal.hidden(t.name)}", it) }
@@ -210,7 +214,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
             val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
             unfinished.end(BT + id)
-            runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
+            if (runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }.getOrDefault(false)) copied += id
         }
     }
 
@@ -254,6 +258,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val set = done.getStringSet("extraits", emptySet()).orEmpty()
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
+                extracted.add(r.dir.walkTopDown().filter { it.isFile }.toList())
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
                 heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
@@ -265,7 +270,16 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     }
 
     /** Folders made by an extraction: never taken for leftovers of a removed torrent. */
-    fun extractedFolders(): Set<String> = done.getStringSet("extraits", emptySet()).orEmpty()
+    val extractedFolders: Set<String> get() = done.getStringSet("extraits", emptySet()).orEmpty()
+
+    /** The traces are erased: what is gone is not noted any more. */
+    fun forgetGone() {
+        extracted.forgetGone()
+        synchronized(done) { done.edit { putStringSet("extraits", extractedFolders.filterTo(HashSet()) { File(it).isDirectory }) } }
+    }
+
+    /** What the app unpacked, for « Mes fichiers ». */
+    internal val extracted = ExtractedFiles(File(context.filesDir, "fichiers-extraits.txt"))
 
     // ---- Safety (CF-52) ----
 

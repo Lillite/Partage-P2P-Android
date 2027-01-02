@@ -2,6 +2,8 @@
 <resources>
     <string name="panne_pas_de_place">Not enough room</string>
     <string name="panne_pas_de_place_texte">“%1$s” is %2$s and %3$s is left. The download starts, then waits for room.</string>
+    <string name="panne_copie_sans_place">not enough room: %1$s to copy, %2$s free, %3$s of it to keep</string>
+    <string name="panne_copie_differente">the copy read back differs from the file</string>
     <string name="sauvegarde_mdp_perdu">The password typed was lost while the file was being chosen. Type it again, then start over.</string>
     <string name="passage_preparation">Preparing the backup…</string>
     <string name="panne_passage_expire">Code closed: 15 minutes without a sign of the other device. Show a new code to start again.</string>
@@ -29,4 +31,8 @@
     <string name="panne_dossier_aide">New downloads go to the app\'s own folder meanwhile. Check the memory card and the permission to access files, or choose another folder.</string>
     <string name="panne_dossier_canal">Download folders</string>
     <string name="panne_flux_vider">The Feed is damaged: it will be cleared the next time the app starts.</string>
+    <string name="deplacement_refuse">Torrent not moved</string>
+    <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
+    <string name="deplacement_refuse_journal">Move refused, at least in part. Nothing was replaced. The reason is in the torrent\'s log.</string>
+    <string name="renommage_refuse_journal">File not renamed. Nothing was replaced. The reason is in the torrent\'s log.</string>
 </resources>

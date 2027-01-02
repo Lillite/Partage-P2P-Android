@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -203,7 +202,7 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                     FilterChip(onlyAccounts, { onlyAccounts = !onlyAccounts }, label = { Text(appText(R.string.ui_sitesscreen_compte)) }, modifier = Modifier.padding(start = 6.dp))
                 }
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(shown, key = { it.id }) { s ->
+                    itemsByKey(shown, key = { it.id }) { s ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(s.name + if (s.needsAccount) (if (connected(s)) appText(R.string.ui_sitesscreen_compte_connecte) else appText(R.string.ui_sitesscreen_compte2)) else "", style = MaterialTheme.typography.bodyMedium)
@@ -225,7 +224,7 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
                             HorizontalDivider(Modifier.padding(vertical = 6.dp))
                             Text(appText(R.string.ui_sitesscreen_acces_enregistres_cookies), style = MaterialTheme.typography.labelLarge)
                         }
-                        items(accesses, key = { "a:" + it.host }) { p ->
+                        itemsByKey(accesses, key = { "a:" + it.host }) { p ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(p.host, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                                 TextButton({ vm.forgetSiteAccess(p.host) }) { Text(appText(R.string.ui_sitesscreen_oublier)) }

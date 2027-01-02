@@ -23,6 +23,10 @@ def run(nom, status="completed", conclusion="success", tentative=1, fini_il_y_a=
 
 
 class TestVerdict(unittest.TestCase):
+    def setUp(self):
+        verdict._jobs_lus.clear()  # lectures des jobs gardées pour toute une exécution du verdict
+        verdict._attente_limite[0] = 0
+
     def test_tout_vert_donne_succes(self):
         etat, desc, attente = verdict.decider([run("A"), run("B", conclusion="skipped")], set(), MAINTENANT)
         self.assertEqual((etat, attente), ("success", 0))
@@ -675,6 +679,202 @@ class ListeDesRobotsEcoutes(unittest.TestCase):
     def test_le_verdict_ne_se_relance_pas_sur_une_execution_sautee(self):
         texte = open(os.path.join(self.DOSSIER, "verdict.yml"), encoding="utf-8").read()
         self.assertIn("&& github.event.workflow_run.conclusion != 'skipped'", texte)
+
+
+class ListeEnRetard(unittest.TestCase):
+    """Le verdict part à la fin d'un robot : une liste qui ne le montre pas fini est relue (PR 466)."""
+
+    FINI = {"id": 42, "name": "Compilation et tests", "status": "completed", "conclusion": "success"}
+
+    def lire(self, lectures, declencheur="42"):
+        attentes = []
+        with mock.patch.object(verdict, "executions", side_effect=lectures):
+            runs = verdict.lire_executions("o/d", "a" * 40, "pull_request", False, declencheur, attentes.append)
+        return runs, attentes
+
+    def test_liste_vide_puis_complete_est_relue(self):
+        runs, attentes = self.lire([[], [], [self.FINI]])
+        self.assertEqual(runs, [self.FINI])
+        self.assertEqual(attentes, [5, 10])
+
+    def test_declencheur_encore_en_cours_est_relu(self):
+        en_cours = dict(self.FINI, status="in_progress", conclusion=None)
+        runs, attentes = self.lire([[en_cours], [self.FINI]])
+        self.assertEqual(runs, [self.FINI])
+        self.assertEqual(attentes, [5])
+
+    def test_liste_juste_du_premier_coup_sans_attente(self):
+        self.assertEqual(self.lire([[self.FINI]]), ([self.FINI], []))
+
+    def test_sans_declencheur_une_seule_lecture(self):
+        self.assertEqual(self.lire([[]], declencheur=""), ([], []))
+
+    def test_toujours_absent_leve_apres_cinq_lectures(self):
+        lectures = [[] for _ in range(5)]
+        attentes = []
+        with mock.patch.object(verdict, "executions", side_effect=lectures) as ex, self.assertRaises(RuntimeError):
+            verdict.lire_executions("o/d", "a" * 40, "pull_request", False, "42", attentes.append)
+        self.assertEqual(ex.call_count, 5)
+        self.assertEqual(attentes, [5, 10, 20, 40])
+
+    def test_principal_ne_pose_aucun_statut_si_la_liste_reste_fausse(self):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append(chemin)
+            return {"draft": False, "state": "open", "head": {"sha": "a" * 40}} if "/pulls/" in chemin else []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", return_value=[]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 1)
+        self.assertEqual(ecrits, [])
+
+    def test_relance_du_declencheur_apres_l_attente_ne_bloque_pas(self):
+        # 1re lecture : 42 en échec récent (relance possible) ; ensuite relance.yml l'a relancé, même numéro.
+        maintenant = verdict.datetime.datetime.now(verdict.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rouge = dict(self.FINI, conclusion="failure", run_attempt=1, created_at=maintenant, updated_at=maintenant)
+        relance = dict(self.FINI, status="queued", conclusion=None, run_attempt=2, created_at=maintenant, updated_at=maintenant)
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append((corps["state"], corps["description"]))
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", side_effect=[[rouge], [relance]]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict, "lourds", return_value=frozenset()), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        self.assertEqual(ecrits, [("pending", "1 robot(s) en cours : Compilation et tests")])
+
+    def test_principal_pose_le_vert_apres_une_liste_vide(self):
+        ecrits = []
+
+        def api(methode, chemin, corps=None):
+            if methode == "POST":
+                ecrits.append((chemin, corps["state"], corps["description"]))
+            return []
+        env = {"DEPOT": "o/d", "SHA": "a" * 40, "EVENEMENT": "pull_request", "GH_TOKEN": "x", "RUN_ID": "42"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(verdict, "executions", side_effect=[[], [self.FINI]]), \
+                mock.patch.object(verdict, "est_brouillon", return_value=False), \
+                mock.patch.object(verdict, "regles_pour", return_value=None), \
+                mock.patch.object(verdict, "lourds", return_value=frozenset()), \
+                mock.patch.object(verdict.time, "sleep"), \
+                mock.patch.object(verdict, "api", side_effect=api):
+            self.assertEqual(verdict.principal(), 0)
+        self.assertEqual(ecrits, [("repos/o/d/statuses/" + "a" * 40, "success", "1 robots verts")])
+
+
+class MoinsDAppels(unittest.TestCase):
+    """Limite d'appels du dépôt (1 000 par heure, 1er janv. 2027) : moins de lectures, attente du renouvellement."""
+
+    def setUp(self):
+        verdict._jobs_lus.clear()
+        verdict._attente_limite[0] = 0
+
+    def _executions(self, runs, vu):
+        def faux(methode, chemin, corps=None):
+            vu.append(chemin)
+            if "/jobs" in chemin:
+                return {"jobs": []}
+            return {"workflow_runs": [dict(r) for r in runs]}
+        with mock.patch.object(verdict, "api", side_effect=faux):
+            return verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+
+    def test_seule_la_derniere_annulee_d_un_robot_est_relue(self):
+        runs = [dict(run("A", conclusion="cancelled", cree="2026-12-22T01:00:00Z"), id=1),
+                dict(run("A", conclusion="cancelled", cree="2026-12-22T02:00:00Z"), id=2),
+                dict(run("A", conclusion="cancelled", cree="2026-12-22T03:00:00Z"), id=3)]
+        vu = []
+        par = {r["id"]: r for r in self._executions(runs, vu)}
+        self.assertEqual([c for c in vu if "/jobs" in c], ["repos/o/d/actions/runs/3/attempts/1/jobs?per_page=100"])
+        self.assertTrue(par[3]["jamais_lancee"])
+        self.assertFalse(par[1]["jamais_lancee"])  # jamais remplacée sans lecture
+
+    def test_une_annulee_plus_ancienne_qu_une_reussite_n_est_pas_relue(self):
+        runs = [dict(run("A", conclusion="cancelled", cree="2026-12-22T01:00:00Z"), id=1),
+                dict(run("A", cree="2026-12-22T02:00:00Z"), id=2)]
+        vu = []
+        self._executions(runs, vu)
+        self.assertFalse([c for c in vu if "/jobs" in c])
+
+    def test_jobs_lus_une_fois_par_execution_du_verdict(self):
+        runs = [dict(run("A", conclusion="cancelled"), id=5)]
+        vu = []
+        self._executions(runs, vu)
+        self._executions(runs, vu)
+        self.assertEqual(sum("/jobs" in c for c in vu), 1)
+
+    def _refus(self, code, entetes):
+        return verdict.urllib.error.HTTPError("u", code, "x", entetes, None)
+
+    def test_attente_de_la_limite(self):
+        self.assertEqual(verdict.attente_limite(self._refus(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1100"}), maintenant=1000), 105)
+        self.assertEqual(verdict.attente_limite(self._refus(403, {"Retry-After": "30"})), 31)
+        self.assertEqual(verdict.attente_limite(self._refus(429, {})), 60)
+        self.assertIsNone(verdict.attente_limite(self._refus(403, {"X-RateLimit-Remaining": "12", "X-RateLimit-Reset": "1100"}), maintenant=1000))  # droit manquant
+        self.assertIsNone(verdict.attente_limite(self._refus(404, {})))
+
+    def test_api_attend_le_renouvellement_puis_reussit(self):
+        refus = self._refus(403, {"Retry-After": "30"})
+        dormi = []
+        with mock.patch.object(verdict, "appel", side_effect=[refus, refus, {"ok": 1}]):
+            self.assertEqual(verdict.api("GET", "x", dormir=dormi.append), {"ok": 1})
+        self.assertEqual(dormi, [31, 31])
+
+    def test_l_attente_se_cumule_jusqu_au_maximum(self):
+        refus = self._refus(403, {"Retry-After": str(verdict.LIMITE_ATTENTE_MAX // 3)})
+        dormi = []
+        with mock.patch.object(verdict, "appel", side_effect=[refus] * 5 + [{"ok": 1}]), self.assertRaises(verdict.urllib.error.HTTPError):
+            verdict.api("GET", "x", dormir=dormi.append)
+        self.assertEqual(len(dormi), 2)  # la 3e attente dépasserait le maximum
+
+    def test_jobs_relus_pour_une_nouvelle_tentative(self):
+        vu = []
+        self._executions([dict(run("A", conclusion="cancelled"), id=5)], vu)
+        self._executions([dict(run("A", conclusion="cancelled", tentative=2), id=5)], vu)
+        self.assertEqual(sum("/jobs" in c for c in vu), 2)
+
+    def test_une_lecture_des_jobs_ratee_n_est_pas_gardee(self):
+        essais = []
+
+        def faux(methode, chemin, corps=None):
+            if "/jobs" in chemin:
+                essais.append(chemin)
+                if len(essais) == 1:
+                    raise self._refus(403, {"X-RateLimit-Remaining": "0"})
+                return {"jobs": []}
+            return {"workflow_runs": [dict(run("A", conclusion="cancelled"), id=5)]}
+        with mock.patch.object(verdict, "api", side_effect=faux):
+            premiere = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+            seconde = verdict.executions("o/d", "abc", "pull_request", avec_cible=False)
+        self.assertFalse(premiere[0]["jamais_lancee"])
+        self.assertTrue(seconde[0]["jamais_lancee"])
+        self.assertEqual(len(essais), 2)
+
+    def test_declencheur_deja_relance_accepte_des_la_premiere_lecture(self):
+        relance = {"id": 42, "name": "A", "status": "queued", "run_attempt": 2}
+        self.assertTrue(verdict.vu_fini([relance], "42", tentative=1))
+        self.assertFalse(verdict.vu_fini([relance], "42", tentative=2))
+        self.assertFalse(verdict.vu_fini([dict(relance, run_attempt=1)], "42", tentative=1))
+
+    def test_api_ne_reessaie_pas_un_vrai_refus(self):
+        refus = self._refus(403, {})
+        with mock.patch.object(verdict, "appel", side_effect=[refus, {"ok": 1}]), self.assertRaises(verdict.urllib.error.HTTPError):
+            verdict.api("GET", "x", dormir=lambda s: None)
+
+    def test_api_abandonne_au_dela_de_l_attente_maximale(self):
+        refus = self._refus(403, {"Retry-After": str(verdict.LIMITE_ATTENTE_MAX)})
+        with mock.patch.object(verdict, "appel", side_effect=[refus, {"ok": 1}]), self.assertRaises(verdict.urllib.error.HTTPError):
+            verdict.api("GET", "x", dormir=lambda s: None)
 
 
 if __name__ == "__main__":

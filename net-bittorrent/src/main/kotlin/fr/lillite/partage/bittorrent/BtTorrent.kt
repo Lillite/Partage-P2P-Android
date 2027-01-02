@@ -57,6 +57,10 @@ data class BtTorrent(
     val isActive: Boolean get() = downRate > 1024 || upRate > 1024
 }
 
+/** A file moved to the trash: the priority it had, and what tells it from another one put there under its name. */
+@Serializable
+data class ReleasedFile(val priority: Int, val size: Long, val modified: Long)
+
 /** Data the app adds to each torrent: category, tags and dates. */
 @Serializable
 data class TorrentMeta(
@@ -68,6 +72,14 @@ data class TorrentMeta(
     val tags: Set<String> = emptySet(),
     val addedAt: Long = 0,
     val completedAt: Long = 0,
+    /** Whether the app downloads its files ([TorrentOrigin.ours]), once the history is erased; null = not known (added before the 1.0.0). */
+    val downloadedHere: Boolean? = null,
+    /** The files (by number) that were on the disk before the add: the user's, even if a shared piece was written again. Null = not looked at. */
+    val alreadyThere: Set<Int>? = null,
+    /** Its files the user moved to the trash: ticked again when they come back. */
+    val released: Map<String, ReleasedFile> = emptyMap(),
+    /** Those of [released] it waits for, paused by their departure and not by the user: it goes on with the last one back. */
+    val waitsFor: Set<String> = emptySet(),
     /** First and last pieces first for this torrent (LB-4); null = the general setting. */
     val firstLast: Boolean? = null,
     /** Ratio to reach for this torrent (LB-5, LB-22); null = the general setting. */
@@ -114,6 +126,9 @@ data class TorrentMeta(
     val paused: Boolean = false,
     /** Where its files were last moved, empty = never: they are found again there if its resume data is damaged. */
     val movedTo: String = "",
+    /** Where its files are being moved, and since when (ms): what a move cut short left there is its own, never taken for the user's. */
+    val movingTo: String = "",
+    val movingSince: Long = 0,
 )
 
 /** Keeps [TorrentMeta] in one JSON file, written atomically. */

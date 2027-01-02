@@ -276,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportIdentity(uri: android.net.Uri) {
         background {
-            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
+            runCatching { app.contentResolver.openToReplace(uri)!!.use { it.write(engines.ed2k.exportIdentity().toByteArray()) } }
                 .onSuccess { _message.value = appText(R.string.zf_mvm_identite_emule_exportee) }
                 .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
@@ -524,7 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportEmuleSettings(uri: android.net.Uri) {
         background {
-            runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
+            runCatching { app.contentResolver.openToReplace(uri)!!.use { it.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()) } }
                 .onSuccess { _message.value = appText(R.string.zf_mvm_reglages_emule_exportes) }
                 .onFailure { _message.value = appText(R.string.zf_mvm_export_impossible, it.message) }
         }
@@ -538,7 +538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         background {
             runCatching {
                 val files = engines.ed2k.backupFiles()
-                app.contentResolver.openOutputStream(uri, "wt")!!.use { os ->
+                app.contentResolver.openToReplace(uri)!!.use { os ->
                     java.util.zip.ZipOutputStream(os).use { z ->
                         z.putNextEntry(java.util.zip.ZipEntry("reglages-emule.json")); z.write(EmuleProfile.export(app.prefs.settings.value.emule).toByteArray()); z.closeEntry()
                         files.forEach { (n, b) -> z.putNextEntry(java.util.zip.ZipEntry("emule/$n")); z.write(b); z.closeEntry() }
@@ -1128,6 +1128,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wipeTraces(files: Boolean) {
         app.io.launch {
             val done = ArrayList<String>()
+            // before the histories go: they tell which files the app downloaded
+            val items = if (files) runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList()) else emptyList()
             runCatching {
                 engines.searchHistory.clear()
                 // RS-37: the names of the sites asked go too (accounts included)
@@ -1142,12 +1144,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.crashes.clear(); fr.lillite.partage.core.Journal.clear() }.onSuccess { done += "journal" }
             var moved = 0
             if (files) {
-                // Finished torrents first, whole (the torrent leaves the list, then its file or folder).
-                engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t ->
-                    if (runCatching { trash(java.io.File(t.savePath, t.name)) }.getOrNull() != null) moved++
+                // The finished torrents leave the list, then the files the app downloaded go: never those the
+                // user had before and shares, nor what they put in the same folders.
+                engines.torrent.torrents.value.filter { it.progress >= 1f }.forEach { t -> runCatching { engines.torrent.remove(t.id, false) } }
+                kotlinx.coroutines.delay(1_500)
+                val roots = engines.downloadRoot.let { listOf(it, java.io.File(it, "eMule"), java.io.File(it, "BitTorrent")) } + engines.btDownloadDir + engines.ed2k.downloadDir
+                fr.lillite.partage.files.Library.groups(items.map { it.file }, roots).forEach { f ->
+                    if (runCatching { engines.files.trash.put(f) }.getOrNull() != null) moved++
+                    // the folder cannot move whole: what it holds, one by one
+                    else if (f.isDirectory) items.filter { it.file.startsWith(f) }.forEach { if (runCatching { engines.files.trash.put(it.file) }.getOrNull() != null) moved++ }
                 }
-                val items = runCatching { fr.lillite.partage.files.Library.scan(engines) }.getOrDefault(emptyList())
-                items.forEach { if (runCatching { trash(it.file) }.getOrNull() != null) moved++ }
+                engines.files.forgetGone()
+                runCatching { engines.ed2k.shared.rescan() }
                 done += appText(R.string.zf_mvm_fichier_mis_corbeille, moved)
             }
             _message.value = appText(R.string.zf_mvm_traces_effacees) + done.joinToString()
@@ -1799,7 +1807,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             tmp.delete()
             val n = engines.torrent.dhtIndex.exportTo(tmp)
-            app.contentResolver.openOutputStream(uri, "wt")!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            app.contentResolver.openToReplace(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
             n
         } finally { tmp.delete() }
     }
@@ -2495,7 +2503,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     fr.lillite.partage.ed2k.CollectionFile(it.name, it.size, it.md4Hex.lowercase(), it.aichBase32)
                 }
                 require(files.isNotEmpty()) { appText(R.string.zf_mvm_aucun_fichier) }
-                app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
+                app.contentResolver.openToReplace(uri)!!.use { it.write(fr.lillite.partage.ed2k.Ed2kCollection("Partage P2P", "", files).toText().toByteArray()) }
                 appText(R.string.zf_mvm_collection_fichier_enregistree, files.size)
             }.getOrElse { appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
         }
@@ -2582,15 +2590,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * torrent leaves the list first (its files are kept, then trashed), so nothing breaks.
      */
     suspend fun trash(f: java.io.File): fr.lillite.partage.files.Trash.Item? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
-            ?.let { t -> runCatching { engines.torrent.remove(t.id, false) }; kotlinx.coroutines.delay(1_500) }
-        engines.files.trash.put(f).also { if (it == null) _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name) else engines.ed2k.let { e -> runCatching { e.shared.rescan() } } }
+        val whole = engines.torrent.torrents.value.firstOrNull { java.io.File(it.savePath, it.name).absolutePath == f.absolutePath }
+        if (whole != null) {
+            runCatching { engines.torrent.remove(whole.id, false) }
+            kotlinx.coroutines.delay(1_500)
+        }
+        // one file of a torrent: the torrent lets go of it first, else it stops on an error for all its files
+        if (whole == null && f.isFile) runCatching { engines.torrent.releaseFile(f.absolutePath) }
+        val item = engines.files.trash.put(f)
+        if (item == null) {
+            runCatching { engines.torrent.takeBack(f.absolutePath) }
+            _message.value = appText(R.string.zf_mvm_impossible_mettre_corbeille, f.name)
+        } else {
+            runCatching { engines.ed2k.shared.rescan() }
+        }
+        item
     }
 
     fun restore(item: fr.lillite.partage.files.Trash.Item) {
         app.io.launch {
             engines.files.heldArchives.forget(item.from)
             val f = engines.files.trash.restore(item)
+            if (f != null && !item.folder && f.absolutePath == item.from) runCatching { engines.torrent.takeBack(item.from) }
             _message.value = if (f != null) appText(R.string.zf_mvm_restaure, f.name) else appText(R.string.zf_mvm_restauration_impossible2)
             runCatching { engines.ed2k.shared.rescan() }
         }

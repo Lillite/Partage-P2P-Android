@@ -40,35 +40,67 @@ object Library {
     /** Paths of what is still downloading, files or torrent folders. */
     fun busy(e: Engines): Set<String> {
         val ed2k = runCatching { e.ed2k.unfinishedFiles() }.getOrDefault(emptySet())
-        val bt = e.torrent.torrents.value.filter { it.progress < 1f }.map { File(it.savePath, it.name).absolutePath }
+        val bt = e.torrent.torrents.value
+            // nothing wanted in it any more (archives let go once unpacked): nothing under way
+            .filter { it.progress < 1f && !(it.totalWanted == 0L && it.totalSize > 0) }.map { File(it.savePath, it.name).absolutePath }
         return ed2k + bt
     }
 
-    /** Every finished file under the downloads folder (hidden folders, the trash among them, left out). */
+    /**
+     * Every finished file (hidden folders, the trash among them, left out): all of the app's own folder, and
+     * elsewhere only what the app is known to have written. The phone's Download folder, where downloads go by
+     * default, also holds the user's own files: they are never listed, since a listed file can be deleted.
+     */
     fun scan(e: Engines, limit: Int = 50_000): List<Item> {
-        val busy = busy(e)
-        val ed2kDir = File(e.downloadRoot, "eMule").absolutePath
-        val btDir = e.btDownloadDir.absolutePath
-        val out = ArrayList<Item>()
-        fun walk(d: File, depth: Int) {
-            val list = d.listFiles() ?: return
-            for (f in list) {
-                if (out.size >= limit) return
-                if (f.name.startsWith(".")) continue
-                val p = f.absolutePath
-                if (p in busy) continue
-                if (f.isDirectory) { if (depth < 24) walk(f, depth + 1); continue }
-                if (!f.isFile) continue
-                val net = when {
-                    p.startsWith(ed2kDir + File.separator) -> NetworkId.ED2K
-                    p.startsWith(btDir + File.separator) -> NetworkId.BITTORRENT
-                    else -> null
-                }
-                out += Item(f, f.length(), f.lastModified(), typeOf(f.name), net)
-            }
-        }
-        walk(e.downloadRoot, 0)
-        return out
+        val bt = runCatching { e.torrent.finishedFiles() }.getOrDefault(emptyList()) + e.torrent.history.entries.value.filter { it.finishedAt > 0 }.flatMap(RemovedLeftovers::stillThere)
+        return list(
+            e.downloadRoot, busy(e),
+            mapOf(NetworkId.ED2K to runCatching { e.ed2k.finishedFiles() }.getOrDefault(emptyList()), NetworkId.BITTORRENT to bt),
+            e.files.extracted.present(), limit,
+        )
+    }
+
+    /** [own]: the app's folder; [known]: the files each network wrote, wherever they are; [extracted]: the files unpacked from archives. */
+    internal fun list(own: File, busy: Set<String>, known: Map<NetworkId, List<File>>, extracted: List<File>, limit: Int = 50_000): List<Item> {
+        val from = HashMap<String, NetworkId>()
+        known.forEach { (net, files) -> files.forEach { from.putIfAbsent(it.absolutePath, net) } }
+        val folders = mapOf("eMule" to NetworkId.ED2K, "BitTorrent" to NetworkId.BITTORRENT).mapKeys { File(own, it.key).absolutePath + File.separator }
+        fun networkOf(path: String) = from[path] ?: folders.entries.firstOrNull { path.startsWith(it.key) }?.value
+        return (finishedIn(own, busy) + known.values.asSequence().flatten() + extracted)
+            .filter { isFinished(it, busy) }.distinctBy { it.absolutePath }.take(limit)
+            .map { Item(it, it.length(), it.lastModified(), typeOf(it.name), networkOf(it.absolutePath)) }.toList()
+    }
+
+    /** The files below [d], without going into hidden folders nor those still downloading. */
+    private fun finishedIn(d: File, busy: Set<String>, depth: Int = 0): Sequence<File> = d.listFiles().orEmpty().asSequence()
+        .filterNot { it.name.startsWith(".") || it.absolutePath in busy }
+        .flatMap { if (!it.isDirectory) sequenceOf(it) else if (depth < 24) finishedIn(it, busy, depth + 1) else emptySequence() }
+
+    private fun isFinished(f: File, busy: Set<String>): Boolean =
+        !f.name.startsWith(".") && f.isFile && generateSequence(f.absoluteFile) { it.parentFile }.none { it.path in busy }
+
+    /**
+     * What to move to the trash for [files]: a folder below one of [roots] is taken whole, to come back in one go,
+     * when it holds nothing else; else the files alone, and what the user put beside them stays.
+     */
+    internal fun groups(files: List<File>, roots: List<File>): List<File> {
+        val ours = files.mapTo(HashSet()) { it.absolutePath }
+        val tops = roots.map { it.absoluteFile }
+        val whole = HashMap<File, Boolean>()
+        fun free(d: File) = whole.getOrPut(d) { d.walkTopDown().filter { !it.isDirectory }.all { it.absolutePath in ours } }
+        return files.map { f ->
+            val root = tops.filter { f.absoluteFile.startsWith(it) }.maxByOrNull { it.path.length } ?: return@map f
+            generateSequence(f.absoluteFile.parentFile) { it.parentFile }.takeWhile { it != root }
+                .filter { d -> tops.none { it.startsWith(d) } }.toList().lastOrNull(::free) ?: f
+        }.distinctBy { it.absolutePath }
+    }
+
+    /** How « Place occupée » names the folder of [f]: two levels under the downloads folder it is in. */
+    internal fun folderLabel(f: File, own: File, folders: List<File>): String {
+        val dir = f.absoluteFile.parentFile ?: return ""
+        if (dir.startsWith(own)) return dir.relativeTo(own).path.split(File.separator).take(3).joinToString("/")
+        val base = folders.filter { dir.startsWith(it) }.maxByOrNull { it.path.length } ?: return dir.path
+        return (listOf(base.name) + dir.relativeTo(base).path.split(File.separator).filter { it.isNotEmpty() }.take(2)).joinToString("/")
     }
 
     // ---- Thumbnails ----
@@ -121,12 +153,12 @@ object Library {
             Usage("Corbeille", trash.bytes, trash.items.value.size),
         )
         // Biggest folders, two levels under the downloads folder.
-        val folders = items.groupBy { it.file.parentFile?.relativeTo(e.downloadRoot)?.path?.split(File.separator)?.take(3)?.joinToString("/").orEmpty() }
+        val folders = items.groupBy { folderLabel(it.file, e.downloadRoot, listOf(e.btDownloadDir, e.ed2k.downloadDir)) }
             .map { (k, v) -> Usage(k.ifEmpty { "(racine)" }, v.sumOf { it.size }, v.size) }
             .sortedByDescending { it.bytes }.take(30)
         val used = e.torrent.pathsInUse()
         return Space(
-            parts, folders, leftovers(e, used, busy, e.files.extractedFolders()), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace,
+            parts, folders, leftovers(e, used, busy, e.files.extractedFolders), trash.bytes, e.files.freeBytes(e.downloadRoot), e.downloadRoot.totalSpace,
             torrentsKnown = used != null,
         )
     }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -212,7 +211,7 @@ fun EmuleServersTab(vm: MainViewModel, state: Ed2kState) {
                 onOpen = { selected = it.entry },
             )
         } else {
-            items(shown, key = { it.id }) { s ->
+            itemsByKey(shown, key = { it.id }) { s ->
                 ServerRow(s, vm.flag(s.host), inUse[s.id], wifiFav = s.id in e.wifiFavorites, mobileFav = s.id in e.mobileFavorites, ServerTrust.quarantine(s, servers), verdict(s)) { selected = s }
                 HorizontalDivider()
             }
