@@ -22,29 +22,37 @@ class ClientServers(
 
     /** A client said it is logged on to [server]; returns whether it joined the list. */
     @Synchronized fun seen(server: InetSocketAddress): Boolean {
-        if (!list.rules.addFromClients) return false
-        val ip = server.address as? Inet4Address ?: return false
-        if (server.port !in 1..65535 || !publicIpv4(ip)) return false
-        val host = ip.hostAddress ?: return false
-        val id = "$host:${server.port}"
-        if (id in seen) return false
-        val t = now()
-        while (addedAt.isNotEmpty() && t - addedAt.first() >= HOUR) addedAt.removeFirst()
-        // over the hourly limit, the address is not marked seen: a later hour may take it
-        if (addedAt.size >= MAX_PER_HOUR) return false
+        val host = if (list.rules.addFromClients) hostOf(server) else null
+        val id = host?.let { "$it:${server.port}" }
+        if (host == null || id == null || id in seen || !roomThisHour()) return false
+        // over the hourly limit the address is not marked seen (above): a later hour may take it
         seen.add(id)
         if (seen.size > MAX_SEEN) seen.remove(seen.first())
-        if (list.get(id) != null) return false
-        val added = list.merge(listOf(ServerEntry(host, host, server.port)), ServerOrigin.CLIENT) > 0
-        if (added) addedAt.addLast(t)
+        val added = list.get(id) == null && list.merge(listOf(ServerEntry(host, host, server.port)), ServerOrigin.CLIENT) > 0
+        if (added) addedAt.addLast(now())
         return added
+    }
+
+    /** The address of [server] when it may be a server of the list: public IPv4, a real port. */
+    private fun hostOf(server: InetSocketAddress): String? {
+        val ip = server.address as? Inet4Address
+        return if (ip != null && server.port in 1..65535 && publicIpv4(ip)) ip.hostAddress else null
+    }
+
+    /** Whether one more server may come in this hour (the older ones are forgotten first). */
+    private fun roomThisHour(): Boolean {
+        val t = now()
+        while (addedAt.isNotEmpty() && t - addedAt.first() >= HOUR) addedAt.removeFirst()
+        return addedAt.size < MAX_PER_HOUR
     }
 
     companion object {
         /** New servers from clients taken in an hour at most. */
         const val MAX_PER_HOUR = 20
+
         /** Addresses remembered as already seen (the oldest are forgotten first). */
         const val MAX_SEEN = 4_096
+
         private const val HOUR = 3_600_000L
 
         /** A public unicast IPv4 address: not private, loopback, link-local, shared (100.64/10), multicast or reserved. */
