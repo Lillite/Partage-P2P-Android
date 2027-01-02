@@ -60,9 +60,12 @@ interface SearchSource {
     /** Pause between two requests of « Chercher encore plus », on top of the source's own pace. */
     val furtherGapMillis: Long get() = when {
         liveEveryMillis == LiveSearch.LOCAL_MS -> 0
+
         // a personal indexer may front a site with an account
         withAccount || !countable -> CAREFUL_GAP_MS
+
         liveEveryMillis == LiveSearch.HEAVY_MS -> HEAVY_GAP_MS
+
         else -> TITLE_GAP_MS
     }
 

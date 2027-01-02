@@ -37,7 +37,9 @@ internal fun furtherText(f: FurtherState): String {
             f.atLimit || f.memoryFull || f.stopped -> null
             else -> appText(R.string.recherche_plus_zero)
         }
+
         1 -> appText(R.string.recherche_plus_un)
+
         else -> appText(R.string.recherche_plus_trouves, f.found)
     }
     return listOfNotNull(

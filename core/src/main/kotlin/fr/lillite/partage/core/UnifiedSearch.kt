@@ -309,7 +309,9 @@ class UnifiedSearch(
                 lock.withLock { states[source.name] = end; publish() }
             }
             val every = source.liveEveryMillis
-            if (live != null && every != null && (first is SourceState.Done || track != null)) launch {
+            // RS-184: a source that failed may answer a later push, and is refreshed from then on
+            val mayLive = first is SourceState.Done || track != null
+            if (live != null && every != null && mayLive) launch {
                 if (first !is SourceState.Done) track?.recovered?.await()
                 var last = System.currentTimeMillis()
                 while (true) {

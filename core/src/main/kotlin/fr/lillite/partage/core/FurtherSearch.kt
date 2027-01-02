@@ -266,6 +266,7 @@ internal class FurtherRounds(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod") // one line per thing the summary says
     private suspend fun round(number: Int) {
         val stops = further.stops.value
         lock.withLock {
@@ -339,6 +340,7 @@ internal class FurtherRounds(
     }
 
     /** Whether the source still has something to be asked in the next rounds. */
+    @Suppress("ComplexCondition") // dry only when nothing failed, nothing came and nothing is left
     private suspend fun settle(t: SourceTrack, gained: Boolean, note: String?) {
         t.stuck = note != null
         if (gained) t.still = 0
@@ -351,6 +353,7 @@ internal class FurtherRounds(
     /** Whether the source may get requests of its own making at all. */
     private fun askable(t: SourceTrack): Boolean = when {
         SearchQuery.isLinkQuery(query.text) || query.recent || minOf(t.source.furtherQueries, further.queries) <= 0 -> false
+
         // a source that gave a short list gave it whole: narrower requests would only repeat it
         else -> t.source is FurtherSource || t.count() >= WORTH_MORE
     }
@@ -459,6 +462,7 @@ internal class FurtherRounds(
      * RS-187 to RS-190: the source's own wider search, then the other titles, spellings and words,
      * [already] requests of a round before being counted in. The error that stopped it, if any.
      */
+    @Suppress("CyclomaticComplexMethod", "ReturnCount") // each rule that spares a source stands alone
     private suspend fun deeper(t: SourceTrack, already: Int): String? {
         if (t.dry || !askable(t)) return null
         val own = t.source as? FurtherSource
@@ -476,6 +480,7 @@ internal class FurtherRounds(
         return null
     }
 
+    @Suppress("ComplexCondition")
     private suspend fun ask(t: SourceTrack, pager: SearchPager, accept: suspend (SearchHit) -> Unit, dryStop: Boolean): String? {
         val r = Resume(pager, accept, PAGES_PER_QUERY, dryStop)
         // in the list before it is sent: a stop, a failure or a round's end leaves it for the next one

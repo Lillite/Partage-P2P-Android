@@ -905,6 +905,8 @@ class Ed2kEngine(
             var pages = 0
             while (pages++ < 100 && p.next { emit(it) }) Unit
         }
+
+        @Suppress("LongMethod") // one page: the primary server and the others, together
         override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
             if (hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
             val owner = Any()
@@ -1202,6 +1204,7 @@ class Ed2kEngine(
      * came before the end is kept when the search does not end in time (before: nothing at all).
      * [strict]: a search that could not be made, or got no answer in time, is an error, not an empty list.
      */
+    @Suppress("CyclomaticComplexMethod") // each way the search may end
     private suspend fun kadAsk(
         onPartial: ((List<KadSearchEntry>) -> Unit)? = null,
         background: Boolean = false,
