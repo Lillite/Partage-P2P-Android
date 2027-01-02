@@ -1,0 +1,3 @@
+## 2027-01-02
+# I2P : arrêt du routeur intégré plus sûr
+- Le routeur I2P intégré pouvait tomber pendant son propre arrêt, sans effet sur le reste de l'appli : c'est corrigé
