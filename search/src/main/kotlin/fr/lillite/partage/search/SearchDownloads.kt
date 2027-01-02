@@ -3,6 +3,7 @@ package fr.lillite.partage.search
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -44,16 +45,30 @@ object SearchDownloads {
         return torrent(target, client, source?.downloadHeaders(target).orEmpty())
     }
 
+    /** DG-78: whether what a web page offers to download is a .torrent file, by its kind, its name or its address. */
+    fun isTorrent(url: String, disposition: String?, type: String?): Boolean =
+        type?.substringBefore(';')?.trim().equals("application/x-bittorrent", true) ||
+            disposition.orEmpty().contains(".torrent", true) ||
+            url.toHttpUrlOrNull()?.encodedPath.orEmpty().endsWith(".torrent", true)
+
+    /** DG-78: a .torrent touched in the app's web page, asked as that page would: with [cookies] it has for [url], and its identity. */
+    suspend fun fromPage(url: String, cookies: String?, userAgent: String, client: OkHttpClient = Http.client): Result =
+        // the page's own cookies, not those kept from an earlier visit
+        torrent(url, client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build(), buildMap {
+            put("User-Agent", userAgent)
+            if (!cookies.isNullOrBlank()) put("Cookie", cookies)
+        })
+
     /** A .torrent file with the site's cookies; a redirection to a magnet gives the magnet. */
     suspend fun torrent(url: String, client: OkHttpClient = Http.client, headers: Map<String, String> = emptyMap()): Result = withContext(Dispatchers.IO) {
         val c = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
         var target = url
-        // A key in the headers only goes to the site that gave it, never to a redirection elsewhere.
-        val keyHost = url.toHttpUrlOrNull()?.host
+        // A key in the headers only goes to the site that gave it, never to a redirection elsewhere nor in the clear.
+        val from = url.toHttpUrlOrNull()
         repeat(6) {
             val u = target.toHttpUrlOrNull() ?: throw IOException(Texts.get("search.dl.unsupported"))
             val rb = Request.Builder().url(u).header("User-Agent", Http.BROWSER_UA).header("Referer", u.newBuilder().encodedPath("/").query(null).build().toString())
-            if (u.host == keyHost) headers.forEach { (k, v) -> rb.header(k, v) }
+            if (u.host == from?.host && (u.isHttps || !from.isHttps)) headers.forEach { (k, v) -> rb.header(k, v) }
             I2pSites.newCall(c, rb.build()).execute().use { r ->
                 when {
                     r.isRedirect -> {

@@ -13,4 +13,7 @@
     <string name="page_site_reessayer">Try again</string>
     <string name="page_site_navigateur">Open in my browser</string>
     <string name="page_site_navigateur_aide">Your browser lets you check that the site works, but signing in there is not passed on to the app.</string>
+    <string name="page_site_chercher">Search on the site</string>
+    <string name="page_site_fermer">Close</string>
+    <string name="page_site_chercher_aide">Touch a magnet link or a .torrent file: the app will ask you before adding it.</string>
 </resources>

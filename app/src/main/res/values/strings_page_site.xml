@@ -13,4 +13,7 @@
     <string name="page_site_reessayer">Réessayer</string>
     <string name="page_site_navigateur">Ouvrir dans mon navigateur</string>
     <string name="page_site_navigateur_aide">Ton navigateur permet de vérifier que le site marche, mais une connexion faite là-bas ne se transmet pas à l\'appli.</string>
+    <string name="page_site_chercher">Recherche sur le site</string>
+    <string name="page_site_fermer">Fermer</string>
+    <string name="page_site_chercher_aide">Touche un lien magnet ou un fichier .torrent : l\'appli te demandera confirmation avant de l\'ajouter.</string>
 </resources>

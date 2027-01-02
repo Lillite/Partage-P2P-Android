@@ -91,6 +91,9 @@ internal class SitePage(url: String) {
     var hidden by mutableStateOf(false)
         private set
 
+    /** The last page asked was by the page itself (a script), not by a touch. */
+    @Volatile private var byItself = false
+
     /** Asked again, and not on its way yet: what the engine draws meanwhile is still the old page. */
     private var awaited = false
     private var loads = 0
@@ -122,6 +125,7 @@ internal class SitePage(url: String) {
     fun requested(request: WebResourceRequest) {
         if (!request.isForMainFrame) return
         going(request)
+        byItself = !request.hasGesture()
         view?.post {
             if (view != null) {
                 failure = null
@@ -130,6 +134,9 @@ internal class SitePage(url: String) {
         }
     }
 
+    /** DG-78: a download from [url] is for the user when they touched its link, or when it comes from the site whose page they read. */
+    fun offers(url: String): Boolean = siteOf(url)?.let { !byItself || it == siteOf(view?.url) } ?: false
+
     /** A link or a redirection leads the page itself elsewhere. */
     fun going(request: WebResourceRequest) {
         if (request.isForMainFrame) heading = siteOf(request.url.toString())
@@ -137,6 +144,7 @@ internal class SitePage(url: String) {
 
     /** A page took the place of the one before: it is drawn, or loaded in full. */
     fun drawn() {
+        byItself = false
         if (failure != null || awaited || !hidden) return
         hidden = false
         view?.settings?.offscreenPreRaster = false

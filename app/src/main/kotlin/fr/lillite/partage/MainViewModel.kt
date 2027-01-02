@@ -812,6 +812,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) openAddLink(link, originDetail = site)
     }
 
+    /** DG-78: a .torrent touched in the page of [site], read with that page's own access; the add screen then asks as always. */
+    fun openPageTorrent(link: String, cookies: String?, userAgent: String, site: String) {
+        _message.value = appText(R.string.zf_mvm_lecture_page_site)
+        viewModelScope.launch {
+            runCatching { fr.lillite.partage.search.SearchDownloads.fromPage(link, cookies, userAgent) }
+                .onSuccess { r ->
+                    _message.value = null
+                    when (r) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openPageMagnet(r.uri, site)
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
+                    }
+                }
+                .onFailure { e -> _message.value = appText(R.string.zf_mvm_echec2) + (e.message ?: appText(R.string.zf_mvm_lien_illisible)) }
+        }
+    }
+
     /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
     private fun openSitePage(
         link: String,

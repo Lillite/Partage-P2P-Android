@@ -60,10 +60,11 @@ import kotlinx.coroutines.withContext
  * The app's own page for a site that wants a human first: Cloudflare's check, a captcha, or a
  * sign-in. The user does it here; "J'ai fini" keeps the site's cookies and this page's browser
  * identity, which the searches then reuse. Nothing is filled in or clicked for the user.
+ * [toSearch]: the page is there to search on the site itself (RS-218): no access to keep, only a page to close.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit) {
+fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit, toSearch: Boolean = false) {
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(url) }
     val agent = remember { arrayOf(fr.lillite.partage.search.Http.BROWSER_UA) }
@@ -78,9 +79,9 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(appText(R.string.ui_sitesscreen_verification_site), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton(onCancel) { Text(appText(R.string.ui_searchextras_annuler)) }
-                    TextButton({
+                    Text(appText(if (toSearch) R.string.page_site_chercher else R.string.ui_sitesscreen_verification_site), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onCancel) { Text(appText(if (toSearch) R.string.page_site_fermer else R.string.ui_searchextras_annuler)) }
+                    if (!toSearch) TextButton({
                         val page = current
                         CookieManager.getInstance().flush()
                         onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
@@ -96,7 +97,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                     WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
                 }
                 Text(
-                    appText(R.string.ui_sitesscreen_passe_verification_connecte),
+                    appText(if (toSearch) R.string.page_site_chercher_aide else R.string.ui_sitesscreen_passe_verification_connecte),
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                 )
                 // DG-75: its room is kept when it goes, so that the page under it never moves
@@ -172,6 +173,12 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                         }
                         view.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
+                        }
+                        // DG-78: a .torrent file goes to the app's add screen; any other download stays ignored
+                        view.setDownloadListener { link, _, disposition, type, _ ->
+                            if (fr.lillite.partage.search.SearchDownloads.isTorrent(link, disposition, type) && page.offers(link)) {
+                                vm.openPageTorrent(link, CookieManager.getInstance().getCookie(link), agent[0], fr.lillite.partage.search.siteOf(view.url).orEmpty())
+                            }
                         }
                         page.open(view)
                         view

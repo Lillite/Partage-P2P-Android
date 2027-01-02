@@ -4,4 +4,4 @@
 - If a page does not open, the app says why, with "Try again" and "Open in my browser"
 - An address holding a personal key is never opened nor shown any more
 - The top of the page is no longer hidden under the header
-- A magnet link touched in a site's page opens the app's own torrent screen
+- A magnet link or a .torrent file touched in a site's page opens the app's own torrent screen
