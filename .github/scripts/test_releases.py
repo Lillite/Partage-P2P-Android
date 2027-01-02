@@ -484,7 +484,7 @@ class Automatisation(unittest.TestCase):
 class Discretion(unittest.TestCase):
     def test_RL31_les_sites_publics_ne_sont_pas_masques(self):
         noms = R.noms_sensibles()
-        for public in ("DonTorrent", "DivxTotal"):
+        for public in ("DonTorrent", "DivxTotal", "TorLock", "MejorTorrent"):
             self.assertNotIn(public, noms)
         # Un tracker privé écrit dans un de ces fichiers échapperait au masque : chaque site y est public.
         for nom in sorted(R.FICHIERS_PUBLICS):

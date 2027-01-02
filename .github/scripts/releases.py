@@ -38,7 +38,7 @@ CHIFFRES = 5
 DOSSIER_TRACKERS = RACINE / "search" / "src" / "main" / "kotlin" / "fr" / "lillite" / "partage" / "search" / "trackers"
 
 # Fichiers de ce dossier qui ne contiennent que des sites publics : leurs noms peuvent être écrits dans les notes.
-FICHIERS_PUBLICS = {"PublicSites.kt"}
+FICHIERS_PUBLICS = {"PublicSites.kt", "OfficialSites.kt", "SearchPage.kt"}
 
 # ---------------------------------------------------------------- discrétion (RL-31, règles du mainteneur du 10 déc.)
 # Les notes ne nomment jamais un tracker privé ni une communauté discrète, et ne donnent ni adresse
