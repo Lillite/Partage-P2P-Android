@@ -64,6 +64,8 @@ class TypedTextKeptTest {
         assertTrue("l'adresse n'est pas dans l'état enregistré", "192" !in saved)
         assertTrue("écran tourné", !kept.lost(saved))
         assertTrue("appli fermée", TypedTexts().lost(saved))
+        kept.of("a", "avant").value = "avant"
+        assertTrue("remis comme avant, tapé quand même", TypedTexts().lost(kept.saved("a")))
         assertTrue("rien de tapé, rien de perdu", !TypedTexts().lost("a"))
     }
 

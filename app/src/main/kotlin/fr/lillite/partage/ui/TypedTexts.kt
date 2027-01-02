@@ -16,14 +16,24 @@ import java.util.UUID
 
 /** Texts being typed that may hold a key: in memory only, unlike rememberSaveable, whose state the system writes outside the app. */
 internal class TypedTexts : ViewModel() {
-    private class Typed(val initial: String) { val text = mutableStateOf(initial) }
+    /** One typed back as it was counts as typed: what it starts from may change meanwhile (trackers applied). */
+    private class Typed(private val text: MutableState<String>) : MutableState<String> by text {
+        var touched = false
+            private set
+        override var value: String
+            get() = text.value
+            set(v) {
+                if (v != text.value) touched = true
+                text.value = v
+            }
+    }
 
     private val texts = HashMap<String, Typed>()
 
-    fun of(token: String, initial: String): MutableState<String> = texts.getOrPut(token) { Typed(initial) }.text
+    fun of(token: String, initial: String): MutableState<String> = texts.getOrPut(token) { Typed(mutableStateOf(initial)) }
 
     /** What goes in the saved state: the token, and whether something was typed there. */
-    fun saved(token: String): String = (if (texts[token]?.let { it.text.value != it.initial } == true) TYPED else "") + token
+    fun saved(token: String): String = (if (texts[token]?.touched == true) TYPED else "") + token
 
     /** True when something was typed for this saved state and is no longer here: the app itself was ended meanwhile. */
     fun lost(saved: String): Boolean = saved.startsWith(TYPED) && saved.removePrefix(TYPED) !in texts
