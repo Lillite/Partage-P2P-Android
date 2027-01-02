@@ -4,6 +4,7 @@ import fr.lillite.partage.core.ContentId
 import fr.lillite.partage.core.ParsedLink
 import fr.lillite.partage.core.files.deleteTree
 import kotlinx.coroutines.runBlocking
+import org.dkf.jed2k.protocol.Hash
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -259,6 +260,54 @@ class EcritureRateeTest {
         assertTrue(notes.delete() && kept.renameTo(notes) && away.renameTo(folder))
         waitFor("fin une fois la carte revenue", 60_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
         assertArrayEquals(bytes, File(folder, "range.bin").readBytes())
+    }
+
+    /** The same when the app restarts without that card: nothing is received again. */
+    @Test fun aFileMovedToACardIsWaitedForAfterARestartToo() {
+        val bytes = content(PART.toInt() + 500_000)
+        val card = File(root, "carte").apply { mkdirs() }
+        val away = File(root, "ailleurs")
+        val (notes, kept) = File(data, "downloads") to File(data, "downloads-gardes")
+        val e = engine()
+        e.start()
+        e.afterMove = { if (notes.isDirectory && notes.renameTo(kept)) notes.writeText("") }
+        val id = import(e, "range.bin", bytes, 2)
+        e.downloadDir = card
+        waitFor("rangé sur la carte") { File(card, "range.bin").isFile && notes.isFile }
+        Thread.sleep(500)
+        e.stop()
+        assertTrue(notes.delete() && kept.renameTo(notes) && card.renameTo(away))
+        val again = engine()
+        again.finishRetryMs = 500
+        again.start()
+        Thread.sleep(4_000)
+        assertTrue("repris à zéro", !File(dl, "range.bin").exists())
+        assertEquals("annoncé hors d'atteinte", 0L, again.dl(id)!!.finishedAt)
+        assertTrue(away.renameTo(card))
+        waitFor("fin une fois la carte revenue", 60_000, { again.downloads.value }) { again.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(card, "range.bin").readBytes())
+    }
+
+    /** A write refused by the storage: what was written just before may be gone too. */
+    @Test fun aWriteErrorMakesTheFileDoubtful() {
+        val e = engine()
+        e.start()
+        val id = import(e, "erreur.bin", content(PART.toInt() + 500_000), 1)
+        val alert = org.dkf.jed2k.alert.TransferDiskIOErrorAlert(Hash.fromString(id.uppercase()), org.dkf.jed2k.exception.ErrorCode.IO_EXCEPTION)
+        Ed2kEngine::class.java.getDeclaredMethod("handleAlert", org.dkf.jed2k.alert.Alert::class.java).apply { isAccessible = true }.invoke(e, alert)
+        assertTrue(File(data, "resume/$id.doute").isFile)
+    }
+
+    /** Part hashes of another file: no part could ever be right, the import is refused. */
+    @Test fun aPartMetWithTheHashesOfAnotherFileIsRefused() {
+        val bytes = content(PART.toInt() + 500_000)
+        val part = File(dl, "autre.import").apply { writeBytes(bytes) }
+        val h = java.nio.channels.FileChannel.open(part.toPath()).use { Ed2kHasher.hash(it, bytes.size.toLong()) }
+        val e = engine()
+        e.start()
+        val met = partMet(h.md4, h.parts.reversed(), "autre.bin", bytes.size.toLong(), null)
+        assertTrue(runCatching { runBlocking { e.importPart(met, part) } }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue("fichier d'eMule touché", part.readBytes().contentEquals(bytes))
     }
 
     /** A flush that fails while the file is being proven: what was read then proves nothing, it is checked again. */

@@ -1,0 +1,5 @@
+## 2027-01-02
+# Files: more careful when the storage is full
+- Moving a torrent to another storage first checks the room available, and says so clearly when there is not enough.
+- Renaming or moving an eMule file with a full storage keeps the old name instead of leaving an empty file.
+- A restored backup keeps its eMule friends and statistics.

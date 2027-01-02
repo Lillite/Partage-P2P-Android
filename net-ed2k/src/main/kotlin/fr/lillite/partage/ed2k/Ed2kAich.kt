@@ -85,6 +85,12 @@ class Ed2kAich(
         return null
     }
 
+    /** A backup was put back. */
+    fun reload() {
+        linked.clear()
+        load()
+    }
+
     private fun load() {
         runCatching {
             if (!trustedFile.isFile) return

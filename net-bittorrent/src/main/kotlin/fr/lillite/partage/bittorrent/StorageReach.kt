@@ -9,11 +9,16 @@ enum class AwayPause { NONE, QUEUED, FORCED }
 /** A torrent larger than the room left where it goes: it starts, then waits for room. */
 data class NoRoom(val name: String, val bytes: Long, val freeBytes: Long)
 
-/** A torrent left where it was: [folder] has files of the same names, which are not its own. */
-data class MoveRefused(val name: String, val folder: String)
+/** A torrent left where it was: [folder] has files of the same names, which are not its own, or not [missing] bytes more of room. */
+data class MoveRefused(val name: String, val folder: String, val missing: Long = 0)
 
 /** Whether a download folder can be reached now: a memory card may be out, or not mounted yet after a reboot. */
 internal object StorageReach {
+    /** Whether a move from [a] to [b] copies; null when the system does not say. */
+    fun sameStorage(a: File, b: File): Boolean? = runCatching { device(a) == device(b) }.getOrNull()
+
+    private fun device(f: File): Any = java.nio.file.Files.getAttribute(generateSequence(f.absoluteFile) { it.parentFile }.first { it.exists() }.toPath(), "unix:dev")
+
     /** The dates of a card go by two seconds. */
     private const val CLOCK_STEP_MS = 2_000L
 

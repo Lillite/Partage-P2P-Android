@@ -250,7 +250,10 @@ class Ed2kEngine(
             val old = field
             field = v
             runCatching { v.mkdirs() }
-            if (old.absolutePath != v.absolutePath) rememberFolder(old)
+            if (old.absolutePath != v.absolutePath) {
+                rememberFolder(old)
+                noteFolder(v) // out of reach at the next start, it is still known as ours
+            }
             scope.launch(Dispatchers.IO) { runCatching { shared.rescan() } }
         }
     private val foldersFile = File(dataDir, FOLDERS_FILE)
@@ -1403,6 +1406,7 @@ class Ed2kEngine(
         s.serverNatT = null
         s.serverIpv6 = null
         bans.save()
+        saveLateHistory()
         uploads.sessionRef = null
         shared.stop()
         credits.save()
@@ -1752,7 +1756,14 @@ class Ed2kEngine(
     private fun movedInHistory(id: String, from: File, to: File) = synchronized(historyLock) {
         if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
         _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
-        store.rewriteHistory(_history.value.reversed())
+        historyLate = !store.rewriteHistory(_history.value.reversed())
+    }
+
+    /** The last change of the history could not be written: done with the next save. */
+    @Volatile private var historyLate = false
+
+    private fun saveLateHistory() {
+        if (historyLate) synchronized(historyLock) { historyLate = !store.rewriteHistory(_history.value.reversed()) }
     }
 
     /** Renames a download (applied to the file once complete) or a finished file. */
@@ -1761,16 +1772,27 @@ class Ed2kEngine(
         val m = metas[id] ?: return
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
+            if (f.name == safe) return // its own name: not « (1) » of itself
             val to = uniqueFile(safe, f.parentFile ?: downloadDir)
-            if (f.renameTo(to)) {
-                store.marks.keep(listOf(to.name to m.size))
-                updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
-                movedInHistory(id, f, to)
-            }
+            if (putAt(m, f, to) { it.copy(name = to.name, path = to.absolutePath) }) store.marks.keep(listOf(to.name to m.size))
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(name = safe) }
         }
+    }
+
+    /**
+     * A finished file gets its new name or folder only if that can be written too: on a storage full to the last
+     * byte, it would be lost to the list at the next start. Then it goes back where it was.
+     */
+    private fun putAt(m: DownloadMeta, from: File, to: File, change: (DownloadMeta) -> DownloadMeta): Boolean {
+        if (!from.renameTo(to)) return false
+        val kept = synchronized(metaLock) {
+            val next = change(metas[m.id] ?: m)
+            (store.save(next) || !to.renameTo(from)).also { if (it) metas[m.id] = next }
+        }
+        if (kept) movedInHistory(m.id, from, to) else Journal.w(TAG, "Nom ou dossier de ${Journal.hidden(from.name)} non enregistré : fichier laissé à sa place")
+        return kept
     }
 
     /** Mass rename: same rule for every chosen download, in the given order. */
@@ -1786,12 +1808,13 @@ class Ed2kEngine(
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
             val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
+            if (f.parentFile?.canonicalFile == dir.canonicalFile) { // already there
+                updateMeta(id) { it.copy(folder = clean) }
+                return
+            }
             dir.mkdirs()
             val to = uniqueFile(f.name, dir)
-            if (f.renameTo(to)) {
-                updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
-                movedInHistory(id, f, to)
-            }
+            putAt(m, f, to) { it.copy(folder = clean, path = to.absolutePath) }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(folder = clean) }
@@ -2124,7 +2147,8 @@ class Ed2kEngine(
         val wrong = wrongIn(s, id, src, size)?.takeIf { metas[id]?.added == added } ?: return proveLater(id)
         if (wrong.isEmpty()) return proven(id, times)
         // moved by a previous try, to another storage perhaps: it goes on where it was received
-        if (src != partial && moveWhole(src, partial) != partial) return proveLater(id)
+        // (never for an eMule stopped meanwhile: the next start may hold the file where it is)
+        if (session !== s || (src != partial && moveWhole(src, partial) != partial)) return proveLater(id)
         proofTries.remove(id)
         Journal.w(TAG, "Fichier pas entier sur le stockage : ${wrong.size} partie(s) à recevoir de nouveau")
         receiveAgain(id, wrong)
@@ -2168,7 +2192,7 @@ class Ed2kEngine(
         java.nio.channels.FileChannel.open(src.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE).use { ch ->
             writeAgain(s, ch, size)
             syncFile(ch)
-            Ed2kHasher.hash(ch, size)
+            Ed2kHasher.hash(ch, size, cancelled = { session !== s })
         }
     }.onFailure { Journal.w(TAG, "Vérification de ${Journal.hidden(src.name)} remise à plus tard", it) }.getOrNull()
 
@@ -2580,6 +2604,7 @@ class Ed2kEngine(
                 val id = a.hash.toString().lowercase()
                 errors[id] = "Erreur d'écriture sur le stockage"
                 noteWriteError(id)
+                doubt(id) // the blocks written just before may be lost with this one
                 Journal.e(TAG, "Erreur d'écriture pour ${a.hash} : ${a.ec}")
             }
             // jed2k reports a failed listen only through this alert (details "" = listening): without
@@ -2891,21 +2916,52 @@ class Ed2kEngine(
     fun restoreFiles(files: Map<String, ByteArray>): Int {
         check(session == null) { "Arrête eMule avant la restauration" }
         var n = 0
-        files.forEach { (name, bytes) ->
-            when {
-                name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
-                // the marks set since that backup stay: a file for some people only never becomes open to all
-                name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
+        val written = HashSet<String>()
+        try {
+            files.forEach { (name, bytes) ->
+                when {
+                    name == "identite.txt" -> {
+                        importIdentity(String(bytes))
+                        n++
+                    }
 
-                name in backupNames -> {
-                    File(dataDir, name).writeBytesAtomically(bytes)
-                    n++
+                    // the marks set since that backup stay: a file for some people only never becomes open to all
+                    name == PrivateFiles.NAME -> {
+                        community.privateFiles.merge(String(bytes))
+                        n++
+                    }
+
+                    name in backupNames -> {
+                        File(dataDir, name).writeBytesAtomically(bytes)
+                        written += name
+                        n++
+                    }
                 }
             }
+        } finally { // one that fails does not leave the others to be written over
+            cachedHash = null
+            reloadRestored(written)
         }
-        cachedHash = null
         Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
         return n
+    }
+
+    /** What is kept in memory is read again: its next save would take the place of what was restored. */
+    private fun reloadRestored(names: Set<String>) {
+        if ("amis.txt" in names) community.reloadFriends()
+        if ("stats.txt" in names) stats.reload()
+        if ("bans.tsv" in names) bans.reload()
+        if ("clients.met" in names) credits.load()
+        if ("fakes.txt" in names) fakes.reload()
+        if ("notes-clients.tsv" in names) metClients.reloadNotes()
+        if ("notes-en-cours.tsv" in names) shared.reloadPendingNotes()
+        if ("aich-trusted.tsv" in names) aich.reload()
+        if ("server.met" in names) serverList.load()
+        if ("categories.properties" in names) _categories.value = store.categories()
+        if ("history.tsv" in names) synchronized(historyLock) {
+            historyLate = false
+            _history.value = store.history().sortedByDescending { it.finished }
+        }
     }
 
     /** PN-22: writes everything now, eMule going on; waits for the downloads' answers at most [waitMs]. True when all came. */
@@ -2930,6 +2986,7 @@ class Ed2kEngine(
         credits.save()
         bans.save()
         stats.save()
+        saveLateHistory()
     }
 
     /**
@@ -4297,7 +4354,7 @@ class Ed2kEngine(
         runCatching {
             val atp = savedParams(f, id)
             val target = File(atp.filepath.asString())
-            if (isAway(target)) {
+            if (outOfReach(id, target)) {
                 // A card not mounted yet, a folder of another run: nothing is touched, tried again later.
                 // shown in the list all the same
                 val status = if (atp.paused.toInt() != 0) DownloadStatus.PAUSED else DownloadStatus.ACTIVE
@@ -4341,6 +4398,13 @@ class Ed2kEngine(
             f.copyTo(File(f.path + ".bad"), overwrite = true)
             AddTransferParams(Hash.fromString(id.uppercase()), m.added, m.size, uniqueFile(m.name), m.status != DownloadStatus.ACTIVE)
         }
+
+    /** Where it is received, or the folder its complete file was already moved to: waited for. */
+    private fun outOfReach(id: String, partial: File): Boolean {
+        if (isAway(partial)) return true
+        val moved = metas[id]?.movingTo?.takeUnless { partial.isFile }?.let { File(it).canonicalPath } ?: return false
+        return (previousFolders() + downloadDir).any { !it.isDirectory && moved.startsWith(it.canonicalPath + File.separator) }
+    }
 
     /** The complete file already moved to its folder when the app was killed, or null. */
     private fun movedFile(id: String, atp: AddTransferParams, partial: File): File? {

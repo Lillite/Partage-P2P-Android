@@ -31,24 +31,33 @@ class KeystoreSealer(private val alias: String = "partage-emule-identite") : Sec
         return gen.generateKey()
     }
 
-    override fun seal(plain: ByteArray): ByteArray {
-        val c = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return c.iv + c.doFinal(plain)
-    }
+    override fun seal(plain: ByteArray): ByteArray = GcmBox.seal(key(), plain)
 
-    override fun open(sealed: ByteArray): ByteArray {
-        require(sealed.size > IV + 16) { "Données scellées trop courtes" }
-        // never a new key here: it could not open anything, and would replace the one that can
-        val key = checkNotNull(existingKey()) { "Clé absente du Keystore" }
-        val c = Cipher.getInstance(TRANSFORM)
-        c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, IV))
-        return c.doFinal(sealed, IV, sealed.size - IV)
-    }
+    // never a new key here: it could not open anything, and would replace the one that can
+    override fun open(sealed: ByteArray): ByteArray = GcmBox.open(sealed) { checkNotNull(existingKey()) { "Clé absente du Keystore" } }
 
     private companion object {
         val CREATION = Any()
         const val STORE = "AndroidKeyStore"
-        const val TRANSFORM = "AES/GCM/NoPadding"
-        const val IV = 12
+    }
+}
+
+/** What [KeystoreSealer] writes: the 12-byte IV, the ciphertext, its 16-byte tag. */
+internal object GcmBox {
+    private const val TRANSFORM = "AES/GCM/NoPadding"
+    private const val IV = 12
+    private const val TAG = 16
+
+    fun seal(key: SecretKey, plain: ByteArray): ByteArray {
+        val c = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key) }
+        return c.iv + c.doFinal(plain)
+    }
+
+    /** Nothing but the IV and the tag is an empty text, sealed: a list the user emptied, not a cut file. */
+    fun open(sealed: ByteArray, key: () -> SecretKey): ByteArray {
+        require(sealed.size >= IV + TAG) { "Données scellées trop courtes" }
+        val c = Cipher.getInstance(TRANSFORM)
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(8 * TAG, sealed, 0, IV))
+        return c.doFinal(sealed, IV, sealed.size - IV)
     }
 }
