@@ -1,0 +1,3 @@
+## 2027-01-01
+# eMule : une bonne source n'attend plus les sources muettes
+- Quand des sources donnaient une place sans rien envoyer, elles gardaient les morceaux demandés, et une bonne source pouvait attendre sans rien envoyer puis être quittée. Elle reprend maintenant ces morceaux au bout de quelques secondes

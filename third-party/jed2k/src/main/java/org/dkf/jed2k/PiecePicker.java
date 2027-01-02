@@ -6,11 +6,6 @@ import java.util.*;
 
 public class PiecePicker extends BlocksEnumerator {
 
-    /**
-     * maximum count of downloading pieces at the moment to activate end game mode on piece picker
-     */
-    public static final int END_GAME_DP_LIMIT = 4;
-
     private enum PieceState {
         NONE((byte)0),
         DOWNLOADING((byte)1),
@@ -349,8 +344,10 @@ public class PiecePicker extends BlocksEnumerator {
             return;
         }
 
-        // nothing new left at this source: the blocks of slower sources, and of silent ones (VT-E21)
-        if (numRequested < orderLength && isEndGame()) {
+        // Nothing new left at this source: the blocks of slower sources, and of silent ones (VT-E21). Whatever
+        // the number of parts started (ED-100): up to four, a good source that has no other part waited 30 s
+        // for blocks that silent ones held, then was let go.
+        if (numRequested < orderLength) {
             addDownloadingBlocks(rq, orderLength - numRequested, peer, speed, true, remote);
         }
     }
@@ -398,11 +395,6 @@ public class PiecePicker extends BlocksEnumerator {
      */
     public final int numDowloadingPieces() { return downloadingPieces.size(); }
 
-
-    public final boolean isEndGame() {
-        return totalPieces() - numHave() - numDowloadingPieces() == 0 ||
-                numDowloadingPieces() > END_GAME_DP_LIMIT;
-    }
 
     /**
      * mark piece as "we have" - piece flushed to disk and getHash value verified
