@@ -1130,3 +1130,10 @@ object RawSettings {
         }
     }
 }
+
+/** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
+fun BtSettings.withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) {
+    this
+} else {
+    copy(triblerMaxPeers = if (triblerMaxPeers == BtSettings.TRIBLER_PEERS_BEFORE) BtSettings.TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
+}
