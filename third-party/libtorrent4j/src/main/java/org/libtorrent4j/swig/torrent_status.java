@@ -588,9 +588,8 @@ public class torrent_status {
     return (cPtr == 0) ? null : new renamed_files(cPtr, false).swigKeep(this);
   }
 
-  public torrent_info torrent_file_ptr() {
-    long cPtr = libtorrent_jni.torrent_status_torrent_file_ptr(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_info(cPtr, false).swigKeep(this);
+  public torrent_file_share torrent_file_shared() {
+    return new torrent_file_share(libtorrent_jni.torrent_status_torrent_file_shared(swigCPtr, this), true);
   }
 
   public long get_next_announce() {

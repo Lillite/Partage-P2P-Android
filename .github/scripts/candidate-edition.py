@@ -182,6 +182,8 @@ def rotation_pendant_enregistrement(cas, avant, apres):
     if not ouvrir("deux"):
         return
     time.sleep(3)
+    if not any("traceur-deux" in t for t in p.textes(p.ecran())):
+        return p.echec(PAGE, "le second fichier ne s'affiche pas après l'enregistrement", p.ecran())
     octets = lire(chemin)
     print(f"Rotation pendant l'enregistrement ({cas}) : {len(octets)} octets", flush=True)
     if b"-deux" in octets:

@@ -175,7 +175,7 @@ public class torrent_info {
   }
 
   public byte_span get_info_section() {
-    return new byte_span(libtorrent_jni.torrent_info_get_info_section(swigCPtr, this), true);
+    return new byte_span(libtorrent_jni.torrent_info_get_info_section(swigCPtr, this), true).swigKeep(this);
   }
 
   public static torrent_info create_torrent_info(bdecode_node info_section, error_code ec, load_torrent_limits cfg) {

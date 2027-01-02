@@ -694,10 +694,14 @@ Some native functions do not touch libtorrent: they are written in
   again at 1, below the number kept by those who follow it: nodes and followers refused the new
   version (BEP 44, "never backwards"). Checked by
   `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
-- DG-81: every object read inside another one (the "info" part of a decoded .torrent, a file list,
-  a line of a vector) keeps a reference to it. Without this, Java could free the original object
+- DG-81: an object read inside another one (the "info" part of a decoded .torrent and its bytes, a
+  file list, a line of a vector) keeps a reference to it. Without this, Java could free the original object
   while libtorrent was still reading its part, and the app stopped. Added to the generated classes
-  by `swig/garder-parent.py`, called by `run-swig.sh`. Checked by `NativeParentsKeptTest`.
+  by `swig/garder-parent.py`, called by `run-swig.sh`. In the same way,
+  `torrent_handle::torrent_file_shared` (and the one of `torrent_status`) replaces
+  `torrent_file_ptr`: Java holds its own share of a torrent's description, readable even if the
+  torrent is removed at that moment. Not covered: the alerts (their memory belongs to the session)
+  and the map iterators, which the app does not use. Checked by `NativeParentsKeptTest`.
 
 ## Adding a patch
 

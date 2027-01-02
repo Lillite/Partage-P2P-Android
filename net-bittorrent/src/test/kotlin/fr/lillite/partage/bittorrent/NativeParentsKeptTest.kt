@@ -1,8 +1,11 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.core.files.deleteTree
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.libtorrent4j.FileStorage
+import org.libtorrent4j.SessionManager
+import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import org.libtorrent4j.Vectors
 import org.libtorrent4j.swig.add_torrent_params
@@ -13,9 +16,10 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.io.path.createTempDirectory
 
 /**
- * DG-71: an object of libtorrent read inside another one keeps that other one. Java freed the decoded
+ * DG-81: an object of libtorrent read inside another one keeps that other one. Java freed the decoded
  * .torrent while libtorrent still read its « info » part, and the app stopped (SIGSEGV).
  */
 class NativeParentsKeptTest {
@@ -81,6 +85,36 @@ class NativeParentsKeptTest {
         assertEquals("nothing is kept for ever", true, collected(readTheFileListOfADescription()))
     }
 
+    /** The bytes of a description are read after the last mention of it, as for a .torrent given back to the user. */
+    @Test
+    fun theBytesOfADescriptionStayReadable() {
+        val (span, info) = TorrentInfo(torrent(3)).swig().let { it.get_info_section() to WeakReference(it) }
+        val before = (0 until span.size().toInt()).map { span.at(it.toLong()) }
+        assertEquals(false, collected(info))
+        assertEquals(before, (0 until span.size().toInt()).map { span.at(it.toLong()) })
+    }
+
+    /** A torrent removed while its file list is read: the session frees its description, Java keeps its own share. */
+    @Test
+    fun theFileListOutlivesARemovedTorrent() {
+        val dir = createTempDirectory("retire").toFile()
+        val session = SessionManager()
+        session.start()
+        try {
+            session.download(TorrentInfo(torrent(REMOVED)), dir)
+            val h = session.swig().get_torrents().let { assertEquals(1, it.size); TorrentHandle(it[0]) }
+            val files = h.torrentFile().files()
+            session.swig().remove_torrent(h.swig())
+            val end = System.nanoTime() + 20_000_000_000
+            while (h.isValid && System.nanoTime() < end) Thread.sleep(20)
+            assertEquals("the torrent is gone", false, h.isValid)
+            (0 until REMOVED).forEach { assertEquals("fichier-$it.bin", files.fileName(it)) }
+        } finally {
+            session.stop()
+            dir.deleteTree()
+        }
+    }
+
     /** The crash itself: big .torrent files decoded by several threads while Java collects without a pause. */
     @Test
     fun decodingHoldsWhileJavaCollects() {
@@ -89,7 +123,12 @@ class NativeParentsKeptTest {
         val small = torrent(1)
         repeat(WARM_UP) { TorrentInfo(small) }
         val over = AtomicBoolean()
-        val gc = thread { while (!over.get()) { System.gc(); System.runFinalization() } }
+        val gc = thread {
+            while (!over.get()) {
+                System.gc()
+                System.runFinalization()
+            }
+        }
         val pool = Executors.newFixedThreadPool(READERS)
         try {
             // get(): a failure of a reader is a failure of the test
@@ -102,6 +141,7 @@ class NativeParentsKeptTest {
     }
 
     private companion object {
+        const val REMOVED = 50_000
         const val WARM_UP = 30_000
         const val READERS = 4
         const val FILES = 150_000

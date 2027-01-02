@@ -25,10 +25,26 @@ ALERTE = re.compile(r"_alert$|^alert")
 # A method of an object, never a static field or a static method.
 METHODE = re.compile(r"^  (?:public|protected|private) (?!static|final static)[\w.]+ \w+\(.*\) \{\n(?:    .*\n)*?  \}\n", re.M)
 NON_POSSEDE = re.compile(r"(new (\w+)\((?:cPtr|libtorrent_jni\..*), false\));")
-# A decoded node owns its C++ object, but reads the tokens of the node it comes from.
-NOEUD = re.compile(r"(new (bdecode_node|bdecode_node_bdecode_node_pair)\(libtorrent_jni\.bdecode_node_(?:list_at|dict_at_node|dict_find_\w+)\(.*\), true\));")
+# These own their C++ object, but it reads the memory of the one it comes from: the tokens of a
+# decoded node, the bytes of a torrent_info (byte_span).
+VUE = re.compile(
+    r"(new (bdecode_node|bdecode_node_bdecode_node_pair|byte_span)\(libtorrent_jni\."
+    r"(?:bdecode_node_(?:list_at|dict_at_node|dict_find_\w+)|torrent_info_get_info_section|byte_span_(?:first|last|subspan)\w*)"
+    r"\(.*\), true\));"
+)
 # The tokens themselves point into the bytes that were decoded.
 OCTETS = "  public static int bdecode(byte_vector buffer, bdecode_node ret, error_code ec) {\n"
+
+
+def non_gardes(texte: str) -> list[str]:
+    """The lines of an object's own methods that still give an object without its parent."""
+    restes, methode = [], ""
+    for ligne in texte.splitlines():
+        if re.match(r"  (public|protected|private) ", ligne):
+            methode = ligne
+        elif re.search(r"\breturn\b.*\bnew \w+\(.*, false\);", ligne) and " static " not in methode:
+            restes.append(ligne.strip())
+    return restes
 
 
 def main(dossier: pathlib.Path) -> int:
@@ -40,13 +56,16 @@ def main(dossier: pathlib.Path) -> int:
         return m[1] + ".swigKeep(this);"
 
     for f, t in textes.items():
-        t = METHODE.sub(lambda m: NOEUD.sub(garder, NON_POSSEDE.sub(garder, m[0])), t)
+        t = METHODE.sub(lambda m: VUE.sub(garder, NON_POSSEDE.sub(garder, m[0])), t)
         if f.stem == "bdecode_node":
             if OCTETS not in t:
                 sys.exit("garder-parent.py : bdecode_node.bdecode(byte_vector) introuvable")
             if OCTETS + "    ret.swigKeep" not in t:
                 t = t.replace(OCTETS, OCTETS + "    ret.swigKeep(buffer);\n")
         textes[f] = t
+        oubli = non_gardes(t)
+        if oubli:
+            sys.exit(f"garder-parent.py : {f.name}, forme inconnue, objet non gardé : {oubli[0]}")
     for c in sorted(enfants):
         f = dossier / f"{c}.java"
         t = textes.get(f)
