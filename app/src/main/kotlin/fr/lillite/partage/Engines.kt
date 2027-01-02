@@ -2176,6 +2176,8 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // a new network is a network, networks running or not (a router started later must not start
         // offline); unless it was lost again during the 2 s of the burst
         if (anyNetwork()) phoneOnline = true
+        // RD-3: the new network's DNS is not assumed silent like the old one's
+        fr.lillite.partage.search.Http.dns.networkChanged()
         rss.networkBack()
         if (!started) return@NetworkChangeDebouncer
         // VP-4: a network that must not be used: quiet, not told to come back on it
