@@ -17,6 +17,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
@@ -50,6 +53,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -301,6 +305,46 @@ class PageSiteEchecTest {
         assertEquals("Essai.datee", vm.addRequest.value?.label)
         assertEquals(HOTE, vm.addRequest.value?.originDetail)
         assertTrue("cookie de la page absent : $temoins", temoins.last().orEmpty().contains("essai=page"))
+    }
+
+    /** DG-79 : une page n'obtient qu'une lecture de fichier à la fois. */
+    @Test
+    fun unSeulFichierDePageALaFois() {
+        val demandes = AtomicInteger()
+        val s = MockWebServer()
+        s.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                demandes.incrementAndGet()
+                return MockResponse.Builder().code(404).headersDelay(2, TimeUnit.SECONDS).build()
+            }
+        }
+        s.start(ici, 0)
+        fermer += s::close
+        compose.runOnUiThread { repeat(3) { vm.openPageTorrent("http://$HOTE:${s.port}/$it.torrent", null, "Essai", HOTE) } }
+        attendre("fichier demandé") { demandes.get() > 0 }
+        // the answer comes after two seconds: any other request would have left long before
+        val fin = SystemClock.uptimeMillis() + 3_000
+        attendre("réponse lue") { SystemClock.uptimeMillis() > fin }
+        assertEquals(1, demandes.get())
+    }
+
+    /** DG-79 : « Ajouter » ne prend pas un toucher destiné à la page qui vient d'ouvrir l'ajout. */
+    @Test
+    fun ajoutVenuDUnePagePasConfirmeAussitot() {
+        fermer += { vm.cancelAdd() }
+        val ajouter = hasText(app.getString(R.string.bt_addtorrentscreen_ajouter)) and hasClickAction()
+        // once for nothing, so that the app is ready and the sheet known to open
+        compose.runOnUiThread { vm.openPageMagnet("${MAGNET}avant", HOTE) }
+        attendre("ajout ouvert") { compose.onAllNodes(ajouter).fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnUiThread { vm.cancelAdd() }
+        attendre("ajout fermé") { compose.onAllNodes(ajouter).fetchSemanticsNodes().isEmpty() }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { vm.openPageMagnet("${MAGNET}page", HOTE) }
+        repeat(12) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNode(ajouter).assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(ajouter).assertIsEnabled()
+        compose.mainClock.autoAdvance = true
     }
 
     /** DG-77 : un magnet touché ouvre l'ajout de l'appli ; celui que la page lance seule est ignoré. */
