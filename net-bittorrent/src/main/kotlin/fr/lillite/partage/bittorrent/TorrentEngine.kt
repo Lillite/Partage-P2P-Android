@@ -3345,7 +3345,7 @@ class TorrentEngine(
                 // the processing (lot F) ends before the end action, which may remove the torrent
                 val mayDelete = runCatching { onTorrentFinished?.invoke(id) ?: true }.onFailure { Journal.w(TAG, "Fin du torrent $id", it) }.getOrDefault(false)
                 val action = (meta[id].endAction ?: settings.organize.finishAction).let { if ((noDelete || !mayDelete) && it == EndAction.REMOVE_FILES) EndAction.REMOVE else it }
-                if (first) runCatching { endAction(id, action, "téléchargement terminé") }
+                if (first) runCatching { endAction(id, action, "téléchargement terminé", justFinished = true) }
                     .onFailure { Journal.w(TAG, "Action de fin de $id", it) }
             } finally {
                 if (first) meta.update(id) { it.copy(endDone = true) }
@@ -3378,12 +3378,25 @@ class TorrentEngine(
     }
 
     /** LC-8, LC-20: runs an end action on a torrent. */
-    internal fun endAction(id: String, action: EndAction, why: String) {
+    internal fun endAction(id: String, action: EndAction, why: String, justFinished: Boolean = false) {
         when (action) {
             EndAction.NOTHING -> return
             EndAction.PAUSE -> pause(id)
             EndAction.REMOVE -> remove(id, false)
-            EndAction.REMOVE_FILES -> remove(id, true)
+
+            EndAction.REMOVE_FILES -> {
+                // libtorrent counts what came once a second: a torrent just finished is asked again (on its own thread)
+                var ours = allReceivedHere(id)
+                repeat(if (justFinished) 5 else 0) {
+                    if (!ours) {
+                        Thread.sleep(500)
+                        ours = allReceivedHere(id)
+                    }
+                }
+                if (!ours) Journal.i(TAG, "Fichiers de $id gardés : certains étaient peut-être déjà là avant")
+                remove(id, ours)
+            }
+
             EndAction.SUPER_SEED -> setSuperSeeding(id, true)
         }
         Journal.i(TAG, "Action « ${action.label} » sur $id ($why)")
@@ -3810,6 +3823,8 @@ class TorrentEngine(
         withHandle(id) {
             // nothing received yet: whatever is found was put there by the user
             if (it.status().allTimeDownload() == 0L) lookAgainAtFiles(id)
+            // later too, a file put there by the user may be found
+            if (meta[id].startedEmpty == true) meta.update(id) { m -> m.copy(startedEmpty = false) }
             checkAgain(id, it)
         }
     }
@@ -3984,14 +3999,52 @@ class TorrentEngine(
         val users = (0 until fs.numFiles()).filterTo(HashSet()) { i ->
             val f = File(names.path(i, save)).absoluteFile
             val at = f.lastModified()
-            !fs.padFileAt(i) && at in 1L until checked && left[f.path]?.let { entry?.stillLeft(it, at) } != true
+            !fs.padFileAt(i) && at < checked && (at > 0 || f.exists()) && left[f.path]?.let { entry?.stillLeft(it, at) } != true
         }
-        meta.update(id) { it.copy(alreadyThere = users) }
+        // read after the check: what came meanwhile counts as found, and the amount received decides instead
+        val empty = users.isEmpty() && h.status().totalDone() == 0L
+        meta.update(id) { it.copy(alreadyThere = users, startedEmpty = empty) }
+    }
+
+    /**
+     * Whether every file of [id] came from the torrent, so that they may go without anyone asked. Not when it was taken
+     * over from another client, nor when a file is older than the add; and, unless its first check found nothing, not
+     * when it received less than its size (the rest was there). On a doubt, no.
+     */
+    private fun allReceivedHere(id: String): Boolean = withHandle(id) { h ->
+        val fs = h.torrentFile()?.files() ?: return@withHandle false
+        val m = meta[id]
+        val st = h.status()
+        val names = namesOf(h, fs)
+        val save = h.savePath()
+        m.addedAt > 0 && wroteItsFiles(id, history[id]) && m.alreadyThere.isNullOrEmpty() &&
+            (m.startedEmpty == true || st.allTimeDownload() >= st.totalWanted()) &&
+            (0 until fs.numFiles()).none { !fs.padFileAt(it) && File(names.path(it, save)).lastModified() in 1L until m.addedAt - FILE_CLOCK_MS }
+    } ?: false
+
+    /**
+     * Whether all of [paths] were brought by torrents ([allReceivedHere]); null when it cannot be told now: no torrent
+     * of the session uses any of them, or BitTorrent is stopped.
+     */
+    fun receivedHere(paths: Collection<String>): Boolean? = synchronized(sessionLock) {
+        if (!session.isRunning) return null
+        // each file, under both its names, with whether one of its torrents brought it
+        val names = paths.map { setOf(it, runCatching { File(it).canonicalPath }.getOrDefault(it)) }
+        val brought = arrayOfNulls<Boolean>(names.size)
+        forEachHandle(anonymousToo = true) { h ->
+            val its = pathsOf(h)
+            val mine = names.indices.filter { i -> names[i].any { it in its } }
+            if (mine.isNotEmpty()) {
+                val all = allReceivedHere(idOf(h))
+                mine.forEach { brought[it] = all || brought[it] == true }
+            }
+        }
+        if (brought.all { it == null }) null else brought.all { it == true }
     }
 
     /** The files of [id] are not those it had: looked at again after the check that follows. */
     private fun lookAgainAtFiles(id: String) {
-        if (wroteItsFiles(id, history[id])) meta.update(id) { it.copy(downloadedHere = true, alreadyThere = null) }
+        if (wroteItsFiles(id, history[id])) meta.update(id) { it.copy(downloadedHere = true, alreadyThere = null, startedEmpty = null) }
     }
 
     /** The files of [h] the user wants and did not have before, with the size of each. */
@@ -8404,7 +8457,7 @@ class TorrentEngine(
     private fun automationTenMinutes() {
         val a = settings.automation
         val now = System.currentTimeMillis()
-        for ((t, why) in a.autoRemove.pick(_torrents.value, now, freeSpace())) {
+        for ((t, why) in a.autoRemove.pick(_torrents.value, now, freeSpace()) { allReceivedHere(it.id) }) {
             if (t.id in ending || t.id in moving) continue // its files are being copied
             Journal.i(TAG, "Retrait automatique de ${t.id} : $why")
             removeLocked(t.id, a.autoRemove.withFiles)
@@ -8420,7 +8473,7 @@ class TorrentEngine(
 
     /** LD-20: what the automatic removal would take now, for the preview. */
     fun autoRemovePreview(rule: AutoRemove): List<Pair<String, String>> =
-        rule.copy(enabled = true).pick(_torrents.value, System.currentTimeMillis(), freeSpace()).map { (t, why) -> t.name to why }
+        rule.copy(enabled = true).pick(_torrents.value, System.currentTimeMillis(), freeSpace()) { allReceivedHere(it.id) }.map { (t, why) -> t.name to why }
 
     // LD-26 to LD-29: peers and addresses kept out
 

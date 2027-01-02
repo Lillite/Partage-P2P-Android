@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class info_hash_t {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  info_hash_t swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected info_hash_t(long cPtr, boolean cMemoryOwn) {
@@ -98,7 +104,7 @@ public class info_hash_t {
 
   public sha1_hash getV1() {
     long cPtr = libtorrent_jni.info_hash_t_v1_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha1_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha1_hash(cPtr, false).swigKeep(this);
   }
 
   public void setV2(sha256_hash value) {
@@ -107,7 +113,7 @@ public class info_hash_t {
 
   public sha256_hash getV2() {
     long cPtr = libtorrent_jni.info_hash_t_v2_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha256_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha256_hash(cPtr, false).swigKeep(this);
   }
 
   public boolean op_eq(info_hash_t n) {

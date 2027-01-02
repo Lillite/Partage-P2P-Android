@@ -43,8 +43,8 @@ namespace libtorrent {
 
 %extend torrent_status {
 
-    torrent_info const* torrent_file_ptr() {
-        return $self->torrent_file.lock().get();
+    libtorrent::torrent_file_share torrent_file_shared() {
+        return {$self->torrent_file.lock()};
     }
 
     int64_t get_next_announce() {

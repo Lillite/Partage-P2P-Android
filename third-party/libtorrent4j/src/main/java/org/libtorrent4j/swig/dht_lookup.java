@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class dht_lookup {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  dht_lookup swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected dht_lookup(long cPtr, boolean cMemoryOwn) {
@@ -110,7 +116,7 @@ public class dht_lookup {
 
   public sha1_hash getTarget() {
     long cPtr = libtorrent_jni.dht_lookup_target_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha1_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha1_hash(cPtr, false).swigKeep(this);
   }
 
   public String get_type() {

@@ -152,7 +152,7 @@ public class announce_entry_vector extends java.util.AbstractList<announce_entry
   }
 
   private announce_entry doGet(int index) {
-    return new announce_entry(libtorrent_jni.announce_entry_vector_doGet(swigCPtr, this, index), false);
+    return new announce_entry(libtorrent_jni.announce_entry_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private announce_entry doSet(int index, announce_entry val) {

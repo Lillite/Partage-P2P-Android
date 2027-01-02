@@ -70,10 +70,20 @@ class ImportEngineTest {
         val third = TorrentEngine(File(root, "data3"), File(root, "ailleurs3"), settings())
         try {
             third.start()
-            val t = ImportedTorrent(ImportClient.TRANSMISSION, t1, savePath = dl.absolutePath, category = "Musique", paused = false, origin = "x.resume")
+            val t = ImportedTorrent(
+                ImportClient.TRANSMISSION, t1, savePath = dl.absolutePath, category = "Musique", paused = false, origin = "x.resume",
+                downloaded = 1L shl 30, addedAt = 1_000_000, doneAt = 1_000_100,
+            )
             third.importTorrent(t, dl.absolutePath, recheck = false)
             waitFor(60) { third.transfers.value.any { it.id == ids[0] && it.state == TransferState.SEEDING } }
             assertEquals(TorrentOrigin.IMPORT, third.history[ids[0]]!!.origin)
+            // LD-20, LC-8: what the other client downloaded is the user's, never erased by itself
+            val before = dl.walkTopDown().filter { it.isFile }.associate { it.path to it.length() }
+            assertEquals(emptyList<Any>(), third.autoRemovePreview(AutoRemove(ageDays = 1, minFreeMiB = 1L shl 40, withFiles = true)))
+            third.endAction(ids[0], EndAction.REMOVE_FILES, "essai")
+            waitFor(20) { third.transfers.value.none { it.id == ids[0] } }
+            kotlinx.coroutines.delay(1_500)
+            assertEquals(before, dl.walkTopDown().filter { it.isFile }.associate { it.path to it.length() })
         } finally { third.stop() }
     }
 

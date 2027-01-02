@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class string_int_pair {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  string_int_pair swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected string_int_pair(long cPtr, boolean cMemoryOwn) {

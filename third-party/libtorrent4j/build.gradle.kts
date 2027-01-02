@@ -3,7 +3,8 @@
 // with SWIG for the libtorrent of native/versions.properties (swig/run-swig.sh).
 // The native side (libtorrent4j.so) is built by native/build-native.sh.
 // Changes: pread/mmap disk I/O constructors, file_priorities/file_status/ip_ban alerts,
-// unknown alerts no longer throw, TorrentInfo.info(key) rebuilt on the info section.
+// unknown alerts no longer throw, TorrentInfo.info(key) rebuilt on the info section,
+// an object read inside another one keeps it reachable (swig/garder-parent.py).
 plugins {
     `java-library`
 }

@@ -66,7 +66,7 @@ public class byte_vector_byte_vector_pair {
 
   public byte_vector getFirst() {
     long cPtr = libtorrent_jni.byte_vector_byte_vector_pair_first_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
   public void setSecond(byte_vector value) {
@@ -75,7 +75,7 @@ public class byte_vector_byte_vector_pair {
 
   public byte_vector getSecond() {
     long cPtr = libtorrent_jni.byte_vector_byte_vector_pair_second_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
 }

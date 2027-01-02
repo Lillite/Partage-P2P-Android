@@ -152,7 +152,7 @@ public class ip_interface_vector extends java.util.AbstractList<ip_interface> im
   }
 
   private ip_interface doGet(int index) {
-    return new ip_interface(libtorrent_jni.ip_interface_vector_doGet(swigCPtr, this, index), false);
+    return new ip_interface(libtorrent_jni.ip_interface_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private ip_interface doSet(int index, ip_interface val) {

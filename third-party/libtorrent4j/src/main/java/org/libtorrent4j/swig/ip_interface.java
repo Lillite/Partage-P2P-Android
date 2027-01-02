@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class ip_interface {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  ip_interface swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected ip_interface(long cPtr, boolean cMemoryOwn) {
@@ -54,7 +60,7 @@ public class ip_interface {
 
   public address getInterface_address() {
     long cPtr = libtorrent_jni.ip_interface_interface_address_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setNetmask(address value) {
@@ -63,7 +69,7 @@ public class ip_interface {
 
   public address getNetmask() {
     long cPtr = libtorrent_jni.ip_interface_netmask_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setName(byte_vector value) {
@@ -72,7 +78,7 @@ public class ip_interface {
 
   public byte_vector getName() {
     long cPtr = libtorrent_jni.ip_interface_name_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
   public void setFriendly_name(byte_vector value) {
@@ -81,7 +87,7 @@ public class ip_interface {
 
   public byte_vector getFriendly_name() {
     long cPtr = libtorrent_jni.ip_interface_friendly_name_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
   public void setDescription(byte_vector value) {
@@ -90,7 +96,7 @@ public class ip_interface {
 
   public byte_vector getDescription() {
     long cPtr = libtorrent_jni.ip_interface_description_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new byte_vector(cPtr, false);
+    return (cPtr == 0) ? null : new byte_vector(cPtr, false).swigKeep(this);
   }
 
   public void setPreferred(boolean value) {

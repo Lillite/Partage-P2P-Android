@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class address_sha1_hash_pair_vector extends java.util.AbstractList<address_sha1_hash_pair> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  address_sha1_hash_pair_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected address_sha1_hash_pair_vector(long cPtr, boolean cMemoryOwn) {
@@ -152,7 +158,7 @@ public class address_sha1_hash_pair_vector extends java.util.AbstractList<addres
   }
 
   private address_sha1_hash_pair doGet(int index) {
-    return new address_sha1_hash_pair(libtorrent_jni.address_sha1_hash_pair_vector_doGet(swigCPtr, this, index), false);
+    return new address_sha1_hash_pair(libtorrent_jni.address_sha1_hash_pair_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private address_sha1_hash_pair doSet(int index, address_sha1_hash_pair val) {

@@ -76,6 +76,8 @@ data class TorrentMeta(
     val downloadedHere: Boolean? = null,
     /** The files (by number) that were on the disk before the add: the user's, even if a shared piece was written again. Null = not looked at. */
     val alreadyThere: Set<Int>? = null,
+    /** Nothing of it was found on the disk by its first check: all it has came from the torrent. Null = not known. */
+    val startedEmpty: Boolean? = null,
     /** Its files the user moved to the trash: ticked again when they come back. */
     val released: Map<String, ReleasedFile> = emptyMap(),
     /** Those of [released] it waits for, paused by their departure and not by the user: it goes on with the last one back. */

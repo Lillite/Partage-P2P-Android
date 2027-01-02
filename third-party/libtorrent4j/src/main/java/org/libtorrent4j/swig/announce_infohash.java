@@ -62,7 +62,7 @@ public class announce_infohash {
 
   public error_code getLast_error() {
     long cPtr = libtorrent_jni.announce_infohash_last_error_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new error_code(cPtr, false);
+    return (cPtr == 0) ? null : new error_code(cPtr, false).swigKeep(this);
   }
 
   public void setScrape_incomplete(int value) {

@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class torrent_info {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  torrent_info swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected torrent_info(long cPtr, boolean cMemoryOwn) {
@@ -57,11 +63,11 @@ public class torrent_info {
   }
 
   public file_storage layout() {
-    return new file_storage(libtorrent_jni.torrent_info_layout(swigCPtr, this), false);
+    return new file_storage(libtorrent_jni.torrent_info_layout(swigCPtr, this), false).swigKeep(this);
   }
 
   public file_storage files_impl() {
-    return new file_storage(libtorrent_jni.torrent_info_files_impl(swigCPtr, this), false);
+    return new file_storage(libtorrent_jni.torrent_info_files_impl(swigCPtr, this), false).swigKeep(this);
   }
 
   public sha1_hash_vector similar_torrents() {
@@ -105,7 +111,7 @@ public class torrent_info {
   }
 
   public info_hash_t info_hashes() {
-    return new info_hash_t(libtorrent_jni.torrent_info_info_hashes(swigCPtr, this), false);
+    return new info_hash_t(libtorrent_jni.torrent_info_info_hashes(swigCPtr, this), false).swigKeep(this);
   }
 
   public boolean v1() {
@@ -169,7 +175,7 @@ public class torrent_info {
   }
 
   public byte_span get_info_section() {
-    return new byte_span(libtorrent_jni.torrent_info_get_info_section(swigCPtr, this), true);
+    return new byte_span(libtorrent_jni.torrent_info_get_info_section(swigCPtr, this), true).swigKeep(this);
   }
 
   public static torrent_info create_torrent_info(bdecode_node info_section, error_code ec, load_torrent_limits cfg) {

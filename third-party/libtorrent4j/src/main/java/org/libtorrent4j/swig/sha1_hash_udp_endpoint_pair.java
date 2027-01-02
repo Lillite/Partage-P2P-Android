@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class sha1_hash_udp_endpoint_pair {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  sha1_hash_udp_endpoint_pair swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected sha1_hash_udp_endpoint_pair(long cPtr, boolean cMemoryOwn) {
@@ -66,7 +72,7 @@ public class sha1_hash_udp_endpoint_pair {
 
   public sha1_hash getFirst() {
     long cPtr = libtorrent_jni.sha1_hash_udp_endpoint_pair_first_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha1_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha1_hash(cPtr, false).swigKeep(this);
   }
 
   public void setSecond(udp_endpoint value) {
@@ -75,7 +81,7 @@ public class sha1_hash_udp_endpoint_pair {
 
   public udp_endpoint getSecond() {
     long cPtr = libtorrent_jni.sha1_hash_udp_endpoint_pair_second_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new udp_endpoint(cPtr, false);
+    return (cPtr == 0) ? null : new udp_endpoint(cPtr, false).swigKeep(this);
   }
 
 }
