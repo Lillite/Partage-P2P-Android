@@ -942,8 +942,9 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 Text(appText(R.string.flux_ecran_historique), style = MaterialTheme.typography.titleSmall)
                 Text(appText(R.string.flux_ecran_element_garde_telephone, stats.first, Format.size(stats.second)), style = MaterialTheme.typography.bodySmall)
                 // RS-178: the Flux stopped growing for the room an import leaves, and the part of each source
-                if (model.full) Text(appText(R.string.flux_place_arretee), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                val parts by produceState(emptyList<Pair<String, Int>>(), Unit) { value = model.sourceParts() }
+                val full by model.full.collectAsState()
+                if (full) Text(appText(R.string.flux_place_arretee), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                val parts by produceState(emptyList<Pair<String, Int>>(), settings.perSource) { value = model.sourceParts() }
                 if (parts.isNotEmpty()) Text(
                     appText(R.string.flux_place_par_source) + parts.take(SOURCE_PARTS_SHOWN).joinToString(" · ") { (n, c) -> "$n $c" },
                     style = MaterialTheme.typography.bodySmall,

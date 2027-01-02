@@ -40,11 +40,12 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      */
     fun add(incoming: List<FeedItem>): List<FeedItem> {
         // RS-181: a name of child abuse material never enters the Flux, whatever the source (no setting)
-        val allowed = incoming.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned }
+        val allowed = incoming.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) }
         if (!roomLeft()) {
             // RS-178: under the room an import leaves, the Flux stops growing; what it holds still gains its new sources
             full = true
-            return backend.add(allowed.filter { backend.get(it.key) != null })
+            val held = backend.keysPresent(allowed.map { it.key })
+            return backend.add(allowed.filter { it.key in held })
         }
         full = false
         return backend.add(allowed)
@@ -60,8 +61,27 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
     @Volatile var full = false
         private set
 
-    /** RS-178: the items of each source (an item of several sources counts for each). */
-    fun countBySource(): Map<String, Int> = backend.countUnder("")
+    /** RS-178: the items of each source (an item of several sources counts for each), counted again only when the Flux changed. */
+    fun countBySource(): Map<String, Int> {
+        val v = backend.version
+        counted?.let { (at, map) -> if (at == v) return map }
+        return backend.countUnder("").also { counted = v to it }
+    }
+
+    @Volatile private var counted: Pair<Long, Map<String, Int>>? = null
+
+    /**
+     * RS-181: takes out, once, the items with a name of child abuse material received before this
+     * filter (the Flux is kept forever); a file beside the Flux says it was done. Returns the items gone.
+     */
+    fun sweepBanned(): Int {
+        val done = File(file.path + ".filtre-v1")
+        if (done.exists()) return 0
+        val banned = walk(null).filter { fr.lillite.partage.core.Classifier.isBanned(it.title) }.map { it.key }.toList()
+        banned.forEach { backend.remove(it) }
+        runCatching { done.writeText("RS-181\n") }
+        return banned.size
+    }
 
     /** Changes the state of some items (read, favourite, later, hidden). */
     fun change(keys: Collection<String>, f: (FeedItem) -> FeedItem) = backend.change(keys, f)

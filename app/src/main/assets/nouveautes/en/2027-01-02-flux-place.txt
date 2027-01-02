@@ -1,6 +1,6 @@
 ## 2027-01-02
 # The room the Flux takes
 - The Flux settings show the part of each source, besides the room taken on the phone.
-- A new setting keeps at most a number of items per source (no limit by default, as before): the oldest leave first, favourites and "watch later" always stay.
+- A new setting keeps at most a number of items per source (no limit by default, as before): the oldest leave first, favourites and "watch later" always stay, without counting in the part.
 - When the phone has less room than the margin left to imports, the Flux takes in nothing new, and its settings say so.
 - A name of child abuse material never enters the Flux, whatever the source.

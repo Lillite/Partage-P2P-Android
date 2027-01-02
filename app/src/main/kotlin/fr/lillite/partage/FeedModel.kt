@@ -71,6 +71,10 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
     private val _stats = MutableStateFlow(0 to 0L)
     /** Items kept and bytes on disk (FX-16). */
     val stats: StateFlow<Pair<Int, Long>> = _stats.asStateFlow()
+    private val _full = MutableStateFlow(false)
+
+    /** RS-178: the last items were refused for lack of room on the phone. */
+    val full: StateFlow<Boolean> = _full.asStateFlow()
     private val _completeness = MutableStateFlow(fr.lillite.partage.core.feed.Completeness(0, 0, 0, 0, 0))
 
     /** RS-43 measure: the torrents of the Flux whose sources, size and files are known. */
@@ -143,6 +147,7 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         // the badge of the tab and the size, always (counted in place)
         _unread.value = store.unread(muted)
         _stats.value = store.size to store.diskBytes
+        _full.value = store.full
         // PF-E6: the whole list sorted, its counts per feed and its categories only while a page of the
         // Flux is on screen (it says so, and reads them again when it opens). With the Flux kept forever
         // (hundreds of thousands of items) and new ones every few seconds from the live feed, doing it
@@ -386,8 +391,6 @@ class FeedModel(application: Application) : AndroidViewModel(application) {
         hub.store.countBySource().entries.sortedByDescending { it.value }.map { (names[it.key] ?: it.key) to it.value }
     }
 
-    /** RS-178: the last items were refused for lack of room on the phone. */
-    val full: Boolean get() = hub.store.full
 
     fun clearHistory() = work {
         if (!hub.store.clear()) viewModelScope.launch {

@@ -9,8 +9,8 @@ publics : les sites qui demandent un compte sont traités à part, et aucun n'es
 ## D'où viennent les sites
 
 - **La liste publique de Prowlarr**, relue chaque semaine par l'appli : une définition par site
-  (adresse, page de recherche, lecture des résultats). Les définitions de Jackett qui manquent à
-  Prowlarr s'y ajoutent.
+  (adresse, page de recherche, lecture des résultats), plus quelques définitions de Jackett qui
+  manquent à Prowlarr.
 - **Les définitions écrites pour l'appli**, pour les sites que Prowlarr et Jackett lisent par du
   code plutôt que par une définition. Elles sont écrites à neuf : le code de Jackett (GPL-2.0
   seule) n'est pas recopié.
@@ -27,13 +27,17 @@ un geste.
 
 ## Les sites allumés par défaut
 
-- La liste fixe de l'appli, vérifiée à la main.
+- La liste fixe de l'appli, vérifiée à la main (elle compte aussi quelques sites de jeux en
+  « repack »).
 - Plus chaque site public que la sonde du lundi conseille : vivant, réponse médiane de 8 s au plus,
   au moins deux réponses sur trois, pas pour adultes, sans signe de fausse copie.
-- Jamais : un site à compte, une source déjà intégrée (interrogée une seule fois), un site pour
-  adultes, un site de logiciels piratés, un site joignable seulement par I2P ou seulement en HTTP.
-  Ces sites restent dans la liste, et chacun s'allume à la main.
-- Dès que l'utilisateur allume ou éteint un site, son choix ne bouge plus.
+- Jamais parmi les sites ajoutés par la sonde : un site à compte, une source déjà intégrée
+  (interrogée une seule fois), un site pour adultes, un site de logiciels piratés, un site joignable
+  seulement par I2P ou seulement en HTTP. Ces sites restent dans la liste, et chacun s'allume à la
+  main.
+- Dès que l'utilisateur allume ou éteint un site, la liste entière de ses sites ne suit plus la
+  sonde : les sites conseillés plus tard ne s'ajoutent plus d'eux-mêmes, et rien n'est éteint à sa
+  place.
 
 ## La sonde du lundi
 
@@ -51,7 +55,8 @@ La sonde relève trois signes : la page part sur un domaine qui n'est dans aucun
 elle propose un programme à installer (.exe, .msi, .dmg, .scr, .bat), ou elle n'a aucun lien
 magnet ni .torrent. Un site qui en montre un est éteint par défaut et marqué « Copie douteuse
 possible ». Pour un site de la liste fixe, seul le programme à installer compte. Aucun site n'est
-retiré de la liste : l'utilisateur garde le dernier mot.
+retiré de la liste pour ces signes : l'utilisateur garde le dernier mot. Seuls quelques clones
+connus de sites fermés, qui se font passer pour l'original, sont bloqués pour de bon.
 
 ## La politesse
 

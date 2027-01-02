@@ -9,7 +9,7 @@ need an account are handled apart, and none is named here.
 ## Where the sites come from
 
 - **Prowlarr's public list**, read again every week by the app: one definition per site (address,
-  search page, how the results are read). Jackett's definitions missing from Prowlarr are added.
+  search page, how the results are read), plus a few Jackett definitions missing from Prowlarr.
 - **Definitions written for the app**, for the sites Prowlarr and Jackett read with code rather
   than a definition. They are written anew: Jackett's code (GPL-2.0 only) is not copied.
 - **Built-in sources** (The Pirate Bay, YTS, Internet Archive, LimeTorrents, Knaben, Torrents-CSV,
@@ -24,13 +24,14 @@ kept off on purpose, an adult site or a site marked as a possible copy: each sta
 
 ## The sites turned on by default
 
-- The app's own list, checked by hand.
+- The app's own list, checked by hand (it also holds a few game "repack" sites).
 - Plus every public site the Monday probe advises: alive, median answer within 8 s, at least two
   answers out of three, not for adults, no sign of a fake copy.
-- Never: a site that needs an account, a source already built in (queried once only), an adult
-  site, a cracked software site, a site reachable only through I2P or only in HTTP. These sites stay
-  in the list, and each can be turned on by hand.
-- Once the user turns a site on or off, their choice stays as it is.
+- Never among the sites the probe adds: a site that needs an account, a source already built in
+  (queried once only), an adult site, a cracked software site, a site reachable only through I2P or
+  only in HTTP. These sites stay in the list, and each can be turned on by hand.
+- Once the user turns a site on or off, their whole list of sites no longer follows the probe:
+  sites advised later are no longer added by themselves, and nothing is turned off for them.
 
 ## The Monday probe
 
@@ -46,7 +47,9 @@ as many sites as the week before) is not published, and a ticket says so.
 The probe notes three signs: the page moves to a domain that is in none of the site's addresses, it
 offers a program to install (.exe, .msi, .dmg, .scr, .bat), or it has no magnet or .torrent link. A
 site showing one is turned off by default and marked "Possible copy". For a site of the app's own
-list, only the program to install counts. No site is taken off the list: the user has the last word.
+list, only the program to install counts. No site is taken off the list for these signs: the user
+has the last word. Only a few known clones of closed sites, passing themselves off as the original,
+are blocked for good.
 
 ## Politeness
 

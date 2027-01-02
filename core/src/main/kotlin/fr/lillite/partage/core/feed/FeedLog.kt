@@ -242,8 +242,9 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
         var gone = 0
         var changed = false
         for ((source, keys) in bySource) {
-            // favourites and « plus tard » count in the part, and always stay
-            val leaving = keys.mapNotNull { items[it] }.filterNot { it.favorite || it.later }.take(maxOf(0, keys.size - cap))
+            // favourites and « plus tard » always stay, and are not counted in the part
+            val free = keys.mapNotNull { items[it] }.filterNot { it.favorite || it.later }
+            val leaving = free.take(maxOf(0, free.size - cap))
             for (i in leaving) {
                 changed = true
                 val rest = i.seen.filter { it.sourceId != source }
@@ -258,6 +259,8 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
         if (changed) compact()
         return gone
     }
+
+    @Synchronized override fun keysPresent(keys: Collection<String>): Set<String> = keys.filterTo(HashSet()) { it in items }
 
     /** Forgets every item (from the settings, after a confirmation). */
     @Synchronized override fun clear(): Boolean {
