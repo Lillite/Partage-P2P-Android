@@ -13,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Sites with accounts (private, semi-private) are searched with care: few pages, a pause of
  * [CAREFUL_GAP_MS] at least between two requests, at most [CAREFUL_BUDGET] requests per 10 minutes,
  * a long pause after a « slow down » answer (429, 503), and recent answers reused instead of asked again.
+ * RS-165: a public site is asked politely too: one request at a time, [PUBLIC_GAP_MS] between two,
+ * and after a « slow down » a pause of [PUBLIC_COOLDOWN_MS], twice as long at each new one, up to
+ * [PUBLIC_MAX_COOLDOWN_MS]. Its number of pages does not change.
  */
 object SitePolicy {
     const val CAREFUL_PAGES = 5
@@ -23,6 +26,13 @@ object SitePolicy {
     /** The longest pause after repeated « slow down » answers (the pause doubles each time). */
     const val MAX_COOLDOWN_MS = 24 * 60 * 60_000L
     const val CACHE_MS = 15 * 60_000L
+
+    /** RS-165: between two requests to one public site. */
+    const val PUBLIC_GAP_MS = 2_000L
+
+    /** RS-165: the first pause of a public site that asked to slow down, and the longest. */
+    const val PUBLIC_COOLDOWN_MS = 60_000L
+    const val PUBLIC_MAX_COOLDOWN_MS = 60 * 60_000L
 
     private val lastRequest = ConcurrentHashMap<String, Long>()
 
@@ -46,13 +56,15 @@ object SitePolicy {
 
     /**
      * A failed request: a site that asks to slow down (429, 503) is left alone for [COOLDOWN_MS],
-     * twice as long at each new « slow down » in a row, up to [MAX_COOLDOWN_MS].
+     * twice as long at each new « slow down » in a row, up to [MAX_COOLDOWN_MS]. RS-165: a public
+     * site from [PUBLIC_COOLDOWN_MS] up to [PUBLIC_MAX_COOLDOWN_MS].
      */
     fun failed(site: String, careful: Boolean, e: Throwable, now: Long = System.currentTimeMillis(), elapsed: Long = Elapsed.at(now)) {
         val m = e.message.orEmpty()
-        if (careful && (m.startsWith("HTTP 429") || m.startsWith("HTTP 503"))) {
+        if (m.startsWith("HTTP 429") || m.startsWith("HTTP 503")) {
             val n = strikes.merge(site, 1, Int::plus) ?: 1
-            val pause = minOf(MAX_COOLDOWN_MS, COOLDOWN_MS shl (n - 1).coerceAtMost(10))
+            val (first, most) = if (careful) COOLDOWN_MS to MAX_COOLDOWN_MS else PUBLIC_COOLDOWN_MS to PUBLIC_MAX_COOLDOWN_MS
+            val pause = minOf(most, first shl (n - 1).coerceAtMost(10))
             cooldown[site] = Pause(elapsed + pause, now + pause)
             persist()
         }
@@ -110,18 +122,23 @@ object SitePolicy {
     private fun minutesUp(ms: Long): Long = if (ms <= 0) 0 else maxOf(1, (ms + 59_900) / 60_000)
 
     /**
-     * Runs [block] alone for this site when [careful]: two requests to a site with an account are
-     * never in flight at once (a search, the live feed and an RSS check wait for each other).
+     * Runs [block] alone for this site: two requests to one site are never in flight at once (a
+     * search, the live feed and an RSS check wait for each other); RS-165: public sites too.
      */
+    @Suppress("UNUSED_PARAMETER", "UnusedParameter") // [careful] kept for the callers: every site is asked one request at a time
     suspend fun <T> exclusive(site: String, careful: Boolean, block: suspend () -> T): T =
-        if (!careful) block() else locks.getOrPut(site) { kotlinx.coroutines.sync.Mutex() }.let { l -> l.lock(); try { block() } finally { l.unlock() } }
+        locks.getOrPut(site) { kotlinx.coroutines.sync.Mutex() }.let { l -> l.lock(); try { block() } finally { l.unlock() } }
 
     /** Waits for the site's turn; throws when the care rules say to stop for now. */
     suspend fun pace(site: String, name: String, careful: Boolean, delayMs: Long = 0) {
-        if (careful) {
-            // PN-10: all by the time since the phone started: a change of date neither frees nor blocks a site
+        // PN-10: all by the time since the phone started: a change of date neither frees nor blocks a site.
+        // RS-165: a public site that asked to slow down waits too.
+        cooldown[site]?.let { until ->
             val now = Elapsed.source()
-            cooldown[site]?.let { until -> if (until.at > now) throw IOException(Texts.get("search.policy.slowDown", name, minutesUp(until.at - now))) }
+            if (until.at > now) throw IOException(Texts.get("search.policy.slowDown", name, minutesUp(until.at - now)))
+        }
+        if (careful) {
+            val now = Elapsed.source()
             val recent = budget.getOrPut(site) { java.util.ArrayDeque() }
             synchronized(recent) {
                 while (recent.isNotEmpty() && now - recent.peekFirst() > BUDGET_WINDOW_MS) recent.pollFirst()
@@ -130,7 +147,7 @@ object SitePolicy {
                 recent.addLast(now)
             }
         }
-        val gap = maxOf(delayMs, if (careful) CAREFUL_GAP_MS else 0L)
+        val gap = maxOf(delayMs, if (careful) CAREFUL_GAP_MS else PUBLIC_GAP_MS)
         if (gap <= 0) return
         while (true) {
             val now = Elapsed.source()

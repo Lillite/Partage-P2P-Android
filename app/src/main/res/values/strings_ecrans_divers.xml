@@ -439,6 +439,12 @@
     <string name="ui_sitesscreen_filtrer">Filtrer</string>
     <string name="ui_sitesscreen_actifs">Actifs</string>
     <string name="ui_sitesscreen_compte">Avec compte</string>
+    <string name="ui_sitesscreen_langue_aucune">Sans langue</string>
+    <string name="ui_sitesscreen_langue_toutes">Toutes les langues</string>
+    <string name="ui_sitesscreen_langue_tout_allumer">Tout allumer (%1$d)</string>
+    <string name="ui_sitesscreen_langue_tout_eteindre">Tout éteindre</string>
+    <string name="ui_sitesscreen_langue_laisses_eteints">Laissés éteints : %1$d (copie douteuse, pour adultes, ou éteints exprès). Chacun s\'allume à la main.</string>
+    <string name="ui_sitesscreen_copie_douteuse">Copie douteuse possible : vérifie l’adresse avant de l’allumer</string>
     <string name="ui_sitesscreen_compte_connecte">" · compte connecté"</string>
     <string name="ui_sitesscreen_compte2">" · compte"</string>
     <string name="ui_sitesscreen_acces_enregistres_cookies">Accès enregistrés (cookies chiffrés sur le téléphone)</string>
