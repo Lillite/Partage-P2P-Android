@@ -137,6 +137,12 @@ object PageRegistry {
                 keywords = listOf("écran éteint", "optimisation", "batterie", "arrière-plan", "l'appli s'arrête", "tuée en arrière-plan", "optimisation de la batterie"),
             ),
         )
+        add(
+            route(
+                "mesures", "Mesurer la vitesse", Place(Host.HEALTH, "Diagnostic"),
+                keywords = listOf("vitesse", "débit", "test de vitesse", "lent", "stockage lent", "carte mémoire", "essai", "speedtest"),
+            ),
+        )
         // JD-2: one page, opened by its own key and by the keys of the four pages it gathers
         add(
             route(

@@ -205,6 +205,7 @@ fun HealthCenterScreen(vm: MainViewModel, open: (String) -> Unit) {
             // OA-52, JD-1: one entry for the log, the crash reports, the app's health and bug reports
             Entry(DIAGNOSTIC_TITLE, diagnosticSummary(unseen)) { open("diagnostic") }
             Entry(appText(R.string.diag_healthcenterscreen_garder_appli_active), appText(R.string.diag_healthcenterscreen_appli_arrete_ecran)) { open("keepalive") }
+            Entry(appText(R.string.mesure_titre), appText(R.string.mesure_resume)) { open("mesures") }
         }
     }
 }

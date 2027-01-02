@@ -94,7 +94,7 @@ IP et pairs bannis, Flux RSS, Liste de souhaits et séries, Seedbox, Créer un t
 d'un fichier, Mes fichiers, Tous les transferts, Place occupée, Corbeille, Sauvegarde,
 Statistiques, Application, batterie et stockage (thème, onglet d'ouverture, ordre des onglets,
 optimisation de la batterie), Centre de santé (un tableau de l'état de chaque réseau, des ports, du VPN, de l'espace,
-de la batterie et des autorisations, « Tout réparer », et sa partie Diagnostic : Garder l'appli active, Journal, plantages et rapports, une seule page :
+de la batterie et des autorisations, « Tout réparer », et sa partie Diagnostic : Garder l'appli active, Mesurer la vitesse (stockage, connexion et BitTorrent comparés), Journal, plantages et rapports, une seule page :
 fichier de diagnostic au contenu choisi, enregistré dans Téléchargements ou partagé, rapports de
 plantage, santé de l'appli, signalement de bug, journal en direct), Mises à jour, Nouveautés, Aide et glossaire, Origines,
 projets et licences (lue depuis [ORIGINES.md](ORIGINES.md) et [PROJETS.md](PROJETS.md) copiés dans

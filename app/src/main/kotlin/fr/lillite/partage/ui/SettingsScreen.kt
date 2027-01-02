@@ -166,6 +166,10 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         // own key: « trackers » is the public trackers page, which used to win both entries
         SettingsPages.PRIVATE_TRACKERS -> SitesDialog(vm, accountsFirst = true) { go(null) }
         "keepalive" -> KeepAliveScreen(vm)
+
+        // OPT-19, OPT-20: the storage and the connection, measured on demand
+        "mesures" -> SpeedMeasureScreen(vm)
+
         "update" -> UpdateScreen(vm)
         "news" -> NewsHistoryScreen(vm.newsFresh)
         "wishes" -> WishlistScreen(vm)
@@ -246,6 +250,9 @@ internal fun settingsTitle(p: String): String =
         else -> shownPageTitle(p)
     }
 
+/** The pages of the Centre de santé, « Diagnostic » part. */
+private val HEALTH_TITLES = mapOf("keepalive" to "Garder l'appli active", "mesures" to "Mesurer la vitesse")
+
 internal fun pageTitle(p: String) = when (p) {
     "bt-reglages" -> "Réglages BitTorrent"
     "emule-outils" -> "Outils eMule"
@@ -256,7 +263,7 @@ internal fun pageTitle(p: String) = when (p) {
     "emule-connexion-avancee" -> "Connexion avancée eMule"
     "diagnostic", "journal", "health", "bug", "crashes" -> DIAGNOSTIC_TITLE
     SettingsPages.PRIVATE_TRACKERS -> "Trackers privés"
-    "keepalive" -> "Garder l'appli active"
+    in HEALTH_TITLES -> HEALTH_TITLES.getValue(p)
     "sante" -> "Centre de santé"
     "update" -> "Mises à jour"
     "news" -> "Nouveautés"
@@ -326,6 +333,7 @@ private val PAGE_TITLE_RES: Map<String, Int> = mapOf(
     "emule-connexion-avancee" to R.string.zf_reg_connexion_avancee_emule,
     SettingsPages.PRIVATE_TRACKERS to R.string.zf_reg_trackers_prives,
     "keepalive" to R.string.zf_reg_garder_appli_active,
+    "mesures" to R.string.mesure_titre,
     "sante" to R.string.zf_reg_centre_sante,
     "update" to R.string.zf_reg_mises_jour,
     "news" to R.string.zf_reg_nouveautes,

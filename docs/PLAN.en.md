@@ -84,6 +84,7 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
   - Centre de santé (`sante`)
     - Diagnostic
       - Garder l'appli active (`keepalive`)
+      - Mesurer la vitesse (`mesures`)
       - Journal, plantages et rapports (`diagnostic`), old routes: `bug`, `crashes`, `health`, `journal`
   - Mises à jour (`update`)
   - Nouveautés (`news`)

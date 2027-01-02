@@ -199,21 +199,35 @@ class DemarrageRapideTest {
         assertTrue("$first", first in 20..90)
     }
 
+    /** OPT-21: the fast pace is there as soon as the download is added, not at the next step two seconds later. */
+    @Test fun theFasterPaceStartsWithTheDownload() {
+        val e = engine("leech", quiet.copy(connectionsPerSecond = 20, connectBurstPerSecond = 120))
+        waitFor(20) { e.callPace != null }
+        for (n in 5..8) {
+            assertEquals(20, e.callPace!!.perSecond)
+            runBlocking { e.add(Links.parse("magnet:?xt=urn:btih:${"%040x".format(n)}")!!) }
+            assertEquals(120, e.callPace!!.perSecond)
+            assertEquals("120", applied(e, "connection_speed"))
+            runBlocking { e.remove("%040x".format(n), true) }
+            waitFor(20) { e.callPace!!.perSecond == 20 }
+        }
+    }
+
     /** The faster pace is for downloads; a value forced by name in the expert list always wins. */
     @Test fun theFasterPaceIsOnlyForDownloads() {
-        val e = engine("leech", quiet.copy(connectionsPerSecond = 20, connectBurstPerSecond = 150))
+        val e = engine("leech", quiet.copy(connectionsPerSecond = 20, connectBurstPerSecond = 120))
         waitFor(20) { e.callPace != null }
         assertEquals(20, e.callPace!!.perSecond)
         runBlocking { e.add(Links.parse("magnet:?xt=urn:btih:${"%040x".format(5)}")!!) }
-        waitFor(20) { e.callPace!!.perSecond == 150 }
-        assertEquals("150", applied(e, "connection_speed"))
+        waitFor(20) { e.callPace!!.perSecond == 120 }
+        assertEquals("120", applied(e, "connection_speed"))
         runBlocking { e.remove("%040x".format(5), true) }
         waitFor(20) { e.callPace!!.perSecond == 20 }
         assertEquals("20", applied(e, "connection_speed"))
 
-        val forced = engine("forcé", quiet.copy(connectionsPerSecond = 20, connectBurstPerSecond = 150, rawOverrides = mapOf("connection_speed" to "7", BtSettings.HALF_OPEN to "9")))
+        val forced = engine("forcé", quiet.copy(connectionsPerSecond = 20, connectBurstPerSecond = 120, rawOverrides = mapOf("connection_speed" to "7", BtSettings.HALF_OPEN to "9")))
         runBlocking { forced.add(Links.parse("magnet:?xt=urn:btih:${"%040x".format(5)}")!!) }
-        waitFor(20) { forced.callPace?.perSecond == 150 }
+        waitFor(20) { forced.callPace?.perSecond == 120 }
         assertEquals("7", applied(forced, "connection_speed"))
         assertEquals("9", applied(forced, BtSettings.HALF_OPEN))
     }
