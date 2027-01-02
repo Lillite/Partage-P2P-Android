@@ -1,0 +1,3 @@
+## 2026-12-31
+# Imported torrent lists: zstd files
+- Lists compressed with zstd, even a tar archive compressed with zstd, now import directly, without unpacking them first

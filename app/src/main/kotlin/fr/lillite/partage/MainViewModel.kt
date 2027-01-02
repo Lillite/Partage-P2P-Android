@@ -1873,13 +1873,156 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _indexImport = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val indexImport: kotlinx.coroutines.flow.StateFlow<String?> = _indexImport
 
-    /** RS-30: imports a data set the user picked (torrents-csv, CSV with a header, magnetico database). */
-    fun importIndex(uri: android.net.Uri) = runIndexImport { progress ->
-        app.contentResolver.openInputStream(uri)!!.use { engines.torrent.importDataSet(it, java.io.File(app.cacheDir, "import-index.db"), progress) }
+    /** RS-30, RS-94: imports a data set the user picked (every format of DataSetFormats and IndexImport, archives included). */
+    fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone, inForeground = true) { _ ->
+        // RS-97: the file's own name is the list's name
+        val name = pickedName(uri)
+        val size = pickedLong(uri, android.provider.OpenableColumns.SIZE, -1L)
+        // RS-99: the same file picked again after a cut resumes where it was
+        val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 16) } }.getOrDefault(ByteArray(0))
+        val modified = pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
+        val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, modified, head)
+        val space = engines.torrent.defaultImportSpace()
+        importBaseInPlace(uri, head, name, size, key, space)?.let { return@runIndexImport it }
+        app.contentResolver.openInputStream(uri)!!.use { raw ->
+            val counted = fr.lillite.partage.core.index.CountingInputStream(raw)
+            val clock = fr.lillite.partage.core.index.ImportClock(size)
+            engines.torrent.importDataSet(
+                counted, java.io.File(app.cacheDir, "import-index.db"), { read -> importProgress(read, counted.count, size, space, clock) },
+                origin = name, resumeKey = key, space = space, pause = importPause(clock),
+            )
+        }
+    }
+
+    /** RS-97: the file's own name, the list's name. */
+    private fun pickedName(uri: android.net.Uri): String = runCatching {
+        app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "import"
+
+    /** RS-99: a number the system tells of a picked file (its size, its date), [none] when it does not. */
+    private fun pickedLong(uri: android.net.Uri, column: String, none: Long): Long = runCatching {
+        app.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else none }
+    }.getOrNull() ?: none
+
+    /**
+     * RS-99: a SQLite base is read where it is when the system lends its file (no copy in the
+     * cache). Null for another file, or when SQLite cannot open it there (the reason is written to
+     * the journal): it is then copied, after its room is checked. Once open in place, an error is
+     * the import's own, told as such.
+     */
+    private fun importBaseInPlace(uri: android.net.Uri, head: ByteArray, name: String, size: Long, key: String?, space: fr.lillite.partage.core.index.ImportSpace): Int? {
+        if (!String(head, Charsets.ISO_8859_1).startsWith("SQLite format 3")) return null
+        val pfd = runCatching { app.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        pfd?.use {
+            val lent = java.io.File("/proc/self/fd/${it.fd}")
+            val torrents = fr.lillite.partage.core.index.ImportBase.torrentsIn(lent)
+            if (torrents != null) {
+                // RS-99: the count is exact before the start, and so is the room it takes (what an earlier cut wrote aside)
+                val rest = (torrents - engines.torrent.importResumeAt(key, name)).coerceAtLeast(0)
+                val bytes = rest * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+                val told = if (space.short(bytes)) appText(R.string.zf_mvm_import_estimation_trop, rest, bytesText(bytes), bytesText(space.floor))
+                else appText(R.string.zf_mvm_import_estimation, rest, bytesText(bytes))
+                val clock = fr.lillite.partage.core.index.ImportClock(torrents)
+                return engines.torrent.importBaseInPlace(lent, { read -> importRowsProgress(read, torrents, told, clock) }, name, key, space, importPause(clock))
+            }
+        }
+        fr.lillite.partage.core.Journal.w("Index", "Base SQLite non lue sur place (fichier non prêté ou chemin refusé par le système, base en mode WAL, ou sans table de torrents) : copiée avant d'être lue")
+        if (size > 0 && space.short(size)) error(appText(R.string.zf_mvm_import_place_copie, bytesText(size), bytesText(space.floor)))
+        return null
+    }
+
+    /** RS-99: where an import of a base read in place is, in rows of the [total] it holds. */
+    private fun importRowsProgress(read: Int, total: Long, estimate: String, clock: fr.lillite.partage.core.index.ImportClock) {
+        val percent = if (total > 0) (read * 100L / total).toInt().coerceIn(0, 100) else 0
+        _indexImport.value = appText(R.string.zf_mvm_import_cours_lignes, read, total, percent) + timeLeft(clock, read.toLong()) + "\n" + estimate
+    }
+
+    /** RS-99: « environ 1:23:45 restantes », once the pace is known. */
+    private fun timeLeft(clock: fr.lillite.partage.core.index.ImportClock, done: Long): String =
+        clock.left(done)?.let { " · " + appText(R.string.zf_mvm_import_reste, android.text.format.DateUtils.formatElapsedTime(it / 1000)) }.orEmpty()
+
+    /**
+     * RS-99: the import waits, between two chunks written, while the user's battery rule holds the
+     * transfers (« seulement en charge », or below the « pause batterie faible » level, not charging);
+     * its time left does not count the wait.
+     */
+    private fun importPause(clock: fr.lillite.partage.core.index.ImportClock?) = fr.lillite.partage.bittorrent.ImportPause(
+        blocked = {
+            val prefs = app.prefs.settings.value
+            val bm = app.getSystemService(android.os.BatteryManager::class.java)
+            val percent = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            when {
+                // « Démarrer quand même » of the transfers, or « Importer quand même » of this import
+                importAnyway || app.engines.holdOverridden || bm.isCharging -> null
+                prefs.chargingOnly -> appText(R.string.zf_mvm_import_pause_chargeur)
+                prefs.lowBatteryPercent > 0 && percent in 0 until prefs.lowBatteryPercent -> appText(R.string.zf_mvm_import_pause_batterie, percent, prefs.lowBatteryPercent)
+                else -> null
+            }
+        },
+        onPaused = { why ->
+            clock?.pause()
+            _importPaused.value = true
+            _indexImport.value = why
+        },
+        onResumed = {
+            clock?.resume()
+            _importPaused.value = false
+            _indexImport.value = appText(R.string.zf_mvm_import_repart)
+        },
+    )
+
+    /** RS-99: « Importer quand même »: the import paused by the battery rule goes on (for this import only). */
+    @Volatile private var importAnyway = false
+
+    private val _importPaused = MutableStateFlow(false)
+
+    /** RS-99: the import waits for the battery rule (the « Importer quand même » button shows). */
+    val importPaused: StateFlow<Boolean> = _importPaused.asStateFlow()
+
+    fun importAnywayNow() {
+        importAnyway = true
+    }
+
+    private fun bytesText(bytes: Long): String = android.text.format.Formatter.formatFileSize(app, bytes)
+
+    /**
+     * RS-99: where an import is, in lines and in bytes of the file; once 10 000 lines are read, what
+     * the whole import should take, and whether the free space is enough.
+     */
+    private fun importProgress(read: Int, readBytes: Long, total: Long, space: fr.lillite.partage.core.index.ImportSpace?, clock: fr.lillite.partage.core.index.ImportClock? = null) {
+        if (readBytes < 0 || total <= 0) {
+            _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read)
+            return
+        }
+        val percent = (readBytes * 100 / total).toInt().coerceIn(0, 100)
+        val now = appText(R.string.zf_mvm_import_cours_octets, read, bytesText(readBytes), bytesText(total), percent) + (clock?.let { timeLeft(it, readBytes) }.orEmpty())
+        val estimate = space?.estimate(read.toLong(), readBytes, total)
+        _indexImport.value = when {
+            estimate == null -> now
+            estimate.fits -> now + "\n" + appText(R.string.zf_mvm_import_estimation, estimate.torrents, bytesText(estimate.bytes))
+            else -> now + "\n" + appText(R.string.zf_mvm_import_estimation_trop, estimate.torrents, bytesText(estimate.bytes), bytesText(space.floor))
+        }
+    }
+
+    /** RS-94: the end of an import, with what was left aside when anything was. */
+    private fun importDone(added: Int): String {
+        val total = appText(R.string.zf_mvm_import_termine_torrents, added)
+        val r = engines.torrent.lastImport ?: return total
+        // RS-114: the v2 hashes alone are kept now, counted apart
+        val v2 = if (r.v2Only > 0) appText(R.string.zf_mvm_import_dont_v2, total, r.v2Only) else total
+        // RS-99: resumed after a cut, said with the lines passed over
+        val done = if (r.resumedAt > 0) appText(R.string.zf_mvm_import_repris, v2, r.resumedAt) else v2
+        val aside = if (r.privates + r.unreadable + r.unknownFiles == 0) done
+        else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.unreadable, r.unknownFiles)
+        // RS-99: stopped short of the free space floor, and how to go on
+        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(engines.torrent.defaultImportSpace().floor)) else aside
     }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
-    fun importTorrentsCsv() = runIndexImport { progress -> engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress) }
+    // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
+    fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->
+        engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress)
+    }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
     suspend fun indexCounts(): fr.lillite.partage.core.index.IndexCounts =
@@ -1924,14 +2067,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         running: String = appText(R.string.zf_mvm_import_cours),
         done: (Int) -> String = { appText(R.string.zf_mvm_import_termine_torrents, it) },
         failed: (String) -> String = { appText(R.string.zf_mvm_import_impossible, it) },
+        /** RS-99: an import of a list goes on with the app in the background, shown in its own notification. */
+        inForeground: Boolean = false,
         block: ((Int) -> Unit) -> Int,
     ) {
         if (_indexImport.value != null) return
         _indexImport.value = running
+        // RS-99: its own foreground service (nothing else started), its notification following its state
+        val shown = if (!inForeground) null else {
+            val of = ImportNotification.started()
+            ImportService.start(app, running)
+            app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
+        }
+        importAnyway = false
+        _importPaused.value = false
         app.io.launch {
-            _message.value = runCatching {
-                done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
-            }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            val result = try {
+                runCatching {
+                    done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+                }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            } finally {
+                if (shown != null) ImportService.stop(app)
+            }
+            _message.value = result
+            _importPaused.value = false
+            shown?.cancelAndJoin()
+            if (shown != null) ImportNotification.done(app, result)
             _indexImport.value = null
         }
     }

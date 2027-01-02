@@ -78,7 +78,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17, PN-20 à PN-23 et PN-29 à PN-31 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
-| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.) |
+| [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-114 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15, 16 et 30 déc.) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
 | [SB](#sb) | Cahier de l'envoi vers une seedbox (numérotation SB créée ici) (accepté d'avance le 9 déc. 2026) |
 | [SE](#se) | Cahier des sources eMule / eD2k / Kad (serveurs, nodes.dat, filtres) (accepté d'avance le 9 déc. 2026) |

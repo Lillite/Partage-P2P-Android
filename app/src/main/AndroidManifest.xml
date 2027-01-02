@@ -184,6 +184,16 @@
                 android:value="Peer-to-peer file transfers that must keep their connections open while the screen is off." />
         </service>
 
+        <!-- RS-99: an import of a torrent list, kept in the foreground while it runs (screen off too). -->
+        <service
+            android:name=".ImportService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Import of a large torrent list chosen by the user into the local search index, which can take hours." />
+        </service>
+
         <!-- Built-in I2P router (i2pd), in its own process: ending the process stops the router. -->
         <service
             android:name=".I2pService"

@@ -8,9 +8,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-# commons-compress : Zstandard passe par la bibliothèque native zstd-jni, que l'appli n'embarque pas
-# (l'extraction propose zip, 7z, tar, gz, bz2, xz). Les classes qui y renvoient ne servent jamais.
--dontwarn com.github.luben.zstd.**
+# RS-98 : zstd-jni est embarqué (archive Android, ses propres règles R8) : plus aucune classe à taire.
 
 # ---- Version optimisée (cahier PF-A2) : rien ne doit changer de comportement après R8 ----
 # Noms des classes de l'appli et des moteurs gardés : le Journal, le diagnostic, les rapports de

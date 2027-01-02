@@ -272,6 +272,8 @@ baselineProfile {
 
 dependencies {
     implementation(project(":core"))
+    // RS-98: the zstd decoder of core's list imports, as the Android archive (arm64, armv7, x86_64 kept by abiFilters)
+    implementation(libs.zstd.jni) { artifact { type = "aar" } }
     implementation(project(":search"))
     implementation(project(":net-bittorrent"))
     implementation(project(":net-ed2k"))

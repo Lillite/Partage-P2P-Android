@@ -105,7 +105,7 @@ class DhtIndexTest {
             fr.lillite.partage.core.index.IndexedTorrent(h(30_000), " ", 1, 0) +
             fr.lillite.partage.core.index.IndexedTorrent(h(30_001), "pthc", 1, 0)
         val progress = ArrayList<Int>()
-        assertEquals(25_000, idx.importAll(rows.asSequence()) { progress += it })
+        assertEquals(25_000, idx.importAll(rows.asSequence(), onProgress = { progress += it }))
         assertEquals(listOf(10_000, 20_000, 25_003), progress)
         assertEquals("Torrent 7", idx.get(h(7))!!.name)
     }

@@ -1,0 +1,7 @@
+## 2026-12-31
+# Listes de torrents importées : place et reprise
+- Un import s'arrête proprement avant de remplir le téléphone, en laissant au moins 1 Go ou 5 % de place libre
+- Un import coupé reprend à la ligne où il était : il suffit de choisir de nouveau le même fichier
+- Pendant l'import, l'appli montre la part du fichier déjà lue et la place que la liste prendra
+- Une base SQLite est lue sur place quand le système le permet, sans copie
+- Les torrents d'une liste importée ne sont plus effacés quand l'index fait de la place

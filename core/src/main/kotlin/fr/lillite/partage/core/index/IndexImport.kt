@@ -3,6 +3,7 @@ package fr.lillite.partage.core.index
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import fr.lillite.partage.core.Classifier
 import fr.lillite.partage.core.TextScan
 import java.io.BufferedReader
@@ -33,24 +34,24 @@ object IndexImport {
      * The torrents of a CSV with a header. The separator (« ; », « , » or a tab) is read from the
      * header; quoted fields may hold it. Rows without a valid info-hash or name are skipped.
      */
-    fun csv(input: InputStream, now: Long = System.currentTimeMillis()): Sequence<IndexedTorrent> = sequence {
+    fun csv(input: InputStream, now: Long = System.currentTimeMillis(), tally: DataSetFormats.Tally? = null): Sequence<IndexedTorrent> = sequence {
         input.bufferedReader(Charsets.UTF_8).use { r ->
             val header = r.readLine()?.removePrefix("﻿") ?: return@use
             val sep = Csv.delimiterOf(header)
             val cols = Columns.of(Csv.split(header, sep)) ?: return@use
-            while (true) {
-                val fields = Csv.record(r, sep) ?: break
-                cols.torrent(fields, now)?.let { yield(it) }
+            for (fields in generateSequence { Csv.record(r, sep) }) {
+                if (fields.any { it.isNotBlank() }) cols.read(fields, now, tally)?.let { yield(it) }
             }
         }
     }
 
     /**
      * The torrents of a magnetico database (tables `torrents` and `files`), with up to 20 file
-     * paths each. Both tables are read in the order of the torrent ids, side by side.
+     * paths each. Both tables are read in the order of the torrent ids, side by side. Opened read
+     * only, like every base of an import: the user's own file (RS-99, read in place) is never written.
      */
     fun <R> magnetico(file: File, now: Long = System.currentTimeMillis(), block: (Sequence<IndexedTorrent>) -> R): R {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         // Closed whatever happens, also when the reader stops early or fails.
         return try {
             val withSwarm = columnsOf(db, "torrents").containsAll(listOf("n_seeders", "n_leechers"))
@@ -78,7 +79,7 @@ object IndexImport {
      * whose `torrents` table has the app's own column `ntext` (a magnetico base has none).
      */
     fun isOurs(file: File): Boolean = runCatching {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         try {
             "ntext" in SqlRows.columns(db, "torrents")
         } finally {
@@ -92,7 +93,7 @@ object IndexImport {
      * older export lacks are read as their default.
      */
     fun <R> ours(file: File, block: (Sequence<IndexedTorrent>) -> R): R {
-        val db = BundledSQLiteDriver().open(file.path)
+        val db = BundledSQLiteDriver().open(file.path, SQLITE_OPEN_READONLY)
         return try {
             val have = SqlRows.columns(db, "torrents")
             val select = SqlRows.COLUMNS.split(", ").joinToString(", ") { c -> if (c in have) c else DEFAULTS[c] ?: "NULL" }
@@ -118,6 +119,7 @@ object IndexImport {
             hash = hash, name = name, size = if (t.isNull(3)) 0 else t.getLong(3).coerceAtLeast(0),
             files = files, paths = paths, seen = discovered?.coerceAtMost(now) ?: now,
             kind = Classifier.classify(name).kind.name, seeds = seeds, peers = peers,
+            published = discovered?.coerceAtMost(now),
         )
     }
 
@@ -153,14 +155,23 @@ object IndexImport {
 
     private fun columnsOf(db: SQLiteConnection, table: String): Set<String> = SqlRows.columns(db, table)
 
-    /** A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), or 20 raw bytes; null otherwise. */
+    /**
+     * A hash in hexadecimal (40), PostgreSQL's « \x » form, base 32 (32), base 64 (RS-94: 27 or 28
+     * with its « = »), or 20 raw bytes; RS-114: a v2 hash (64 hexadecimal, or « urn:btmh:1220… »);
+     * null otherwise.
+     */
     fun hashOf(raw: String): String? {
-        val s = raw.trim().removePrefix("\\x").removePrefix("urn:btih:")
+        val t = raw.trim().removePrefix("\\x")
+        // RS-114: behind « urn:btmh:1220 », exactly a SHA-256 in hexadecimal; behind « urn:btih: », never one
+        if (t.startsWith("urn:btmh:1220", true)) return t.substring(13).takeIf { isHex(it, 64) }?.lowercase()?.takeIf { h -> h.any { it != '0' } }
+        val btih = t.startsWith("urn:btih:", true)
+        val s = if (btih) t.substring(9) else t
         return when {
-            s.length == 40 && s.all(TextScan::isHex) -> s.lowercase()
+            isHex(s, 40) || (!btih && isHex(s, 64)) -> s.lowercase()
             s.length == 32 -> base32(s.uppercase())
+            (s.length == 28 && s.endsWith("=")) || s.length == 27 -> base64Hash(s)
             else -> null
-        }?.takeIf { it != "0".repeat(40) }
+        }?.takeIf { h -> h.any { it != '0' } }
     }
 
     fun hashOf(raw: ByteArray): String? = if (raw.size == 20) raw.joinToString("") { "%02x".format(it) }.takeIf { it != "0".repeat(40) } else null
@@ -188,19 +199,17 @@ object IndexImport {
         val s = raw.trim()
         if (s.isEmpty()) return null
         s.toLongOrNull()?.let { return (if (it < SECONDS_LIMIT) it * 1000 else it).takeIf { ms -> ms > 0 } }
-        if (Regex("""\d{4}-\d{2}-\d{2}""").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-        val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
-        return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
-            ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+        return englishDate(s) ?: isoTime(s)
     }
 
     /** Where each wanted column is in a CSV header (names of torrents-csv, bitmagnet, magnetico and others). */
-    private class Columns(private val at: Map<String, Int>) {
+    internal class Columns(private val at: Map<String, Int>) {
         fun torrent(f: List<String>, now: Long): IndexedTorrent? {
             val hash = get(f, "hash")?.let(::hashOf) ?: return null
             val name = get(f, "name")?.trim().orEmpty()
             if (name.isEmpty()) return null
-            val seen = get(f, "created")?.let(::timeOf)?.coerceAtMost(now) ?: now
+            val published = get(f, "created")?.let(::timeOf)?.coerceAtMost(now)
+            val seen = published ?: now
             val seeds = get(f, "seeds")?.trim()?.toIntOrNull()?.coerceAtLeast(0)
             return IndexedTorrent(
                 hash = hash, name = name, size = get(f, "size")?.trim()?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
@@ -209,21 +218,37 @@ object IndexImport {
                 kind = Classifier.classify(name).kind.name, seeds = seeds,
                 peers = get(f, "peers")?.trim()?.toIntOrNull()?.coerceAtLeast(0),
                 scraped = if (seeds == null) null else get(f, "scraped")?.let(::timeOf),
+                published = published,
             )
+        }
+
+        /**
+         * RS-94: [torrent], except that a row marked private (a `private` column of bitmagnet's
+         * exports) never comes out; private and unreadable rows are counted in [tally].
+         */
+        fun read(f: List<String>, now: Long, tally: DataSetFormats.Tally?): IndexedTorrent? {
+            if (get(f, "private")?.trim()?.lowercase() in PRIVATE) {
+                tally?.let { it.privates++ }
+                return null
+            }
+            return torrent(f, now) ?: null.also { tally?.let { it.unreadable++ } }
         }
 
         private fun get(f: List<String>, what: String) = at[what]?.let { f.getOrNull(it) }
 
         companion object {
             private val ALIASES = mapOf(
-                "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1"),
+                // RS-94: « hash(b64) », « #added » and « size(bytes) » head The Pirate Bay's dumps
+                "hash" to listOf("infohash", "info_hash", "hash", "btih", "infohash_v1", "hash(b64)"),
                 "name" to listOf("name", "title"),
-                "size" to listOf("size_bytes", "size", "total_size", "length"),
+                "size" to listOf("size_bytes", "size", "total_size", "length", "size(bytes)"),
                 "seeds" to listOf("seeders", "seeds", "complete", "n_seeders"),
                 "peers" to listOf("leechers", "peers", "incomplete", "n_leechers"),
-                "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published"),
+                "created" to listOf("created_unix", "discovered_on", "created_at", "created", "published", "#added", "added", "dt"),
                 "scraped" to listOf("scraped_date", "scraped_at", "updated_on", "updated_at"),
+                "private" to listOf("private", "is_private"),
             )
+            private val PRIVATE = setOf("t", "true", "1")
 
             /** Null when the header has no info-hash or no name column. */
             fun of(header: List<String>): Columns? {
@@ -284,3 +309,40 @@ object IndexImport {
     /** Below this, a number is seconds since 1970 (year 2286); above, milliseconds. */
     private const val SECONDS_LIMIT = 10_000_000_000L
 }
+
+/** RS-94: a hash in base 64 (The Pirate Bay's dumps), with or without its padding. */
+private fun base64Hash(s: String): String? = runCatching { java.util.Base64.getDecoder().decode(s.trimEnd('=') + "=") }.getOrNull()
+    ?.let(IndexImport::hashOf)
+
+private val ENGLISH_DATE = Regex("""\d{4}-[A-Za-z]{3}-\d{2}( \d{2}:\d{2}(:\d{2})?)?""")
+
+/** RS-94: « 2008-Dec-17 08:12:18 », the dates of The Pirate Bay's dumps (always in English, UTC). */
+private fun englishDate(s: String): Long? {
+    if (!ENGLISH_DATE.matches(s)) return null
+    val pattern = when {
+        s.length > 17 -> "yyyy-MMM-dd HH:mm:ss"
+        s.length > 11 -> "yyyy-MMM-dd HH:mm"
+        else -> "yyyy-MMM-dd"
+    }
+    // « Dec », « DEC » and « dec » alike
+    val f = java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(pattern).toFormatter(java.util.Locale.ENGLISH)
+    return runCatching {
+        if (s.length > 11) LocalDateTime.parse(s, f).toInstant(ZoneOffset.UTC).toEpochMilli()
+        else java.time.LocalDate.parse(s, f).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+/** An ISO day, or an ISO time with or without its zone. */
+private fun isoTime(s: String): Long? {
+    if (Regex("""\d{4}-\d{2}-\d{2}""").matches(s)) return runCatching { java.time.LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+    val iso = s.replace(' ', 'T').let { if (Regex("[+-]\\d\\d$").containsMatchIn(it)) "$it:00" else it }
+    return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull()
+}
+
+/** RS-114: a v2 hash (64 hexadecimal: BitTorrent v2, BEP 52) and not a v1 one. */
+fun isV2Hash(hash: String): Boolean = hash.length == V2_HEX_LENGTH
+
+private const val V2_HEX_LENGTH = 64
+
+private fun isHex(s: String, length: Int) = s.length == length && s.all(TextScan::isHex)

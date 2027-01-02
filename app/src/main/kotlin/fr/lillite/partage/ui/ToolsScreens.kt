@@ -655,6 +655,9 @@ private fun DataSetImport(vm: MainViewModel) {
         style = MaterialTheme.typography.bodySmall,
     )
     running?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    // RS-99: an import paused by the battery rule goes on at once if the user asks
+    val paused by vm.importPaused.collectAsState()
+    if (paused) OutlinedButton(onClick = { vm.importAnywayNow() }) { Text(appText(R.string.outils_ecran_importer_quand_meme)) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = running == null) { Text(appText(R.string.outils_ecran_choisir_fichier)) }
         OutlinedButton(onClick = { vm.importTorrentsCsv() }, enabled = running == null) { Text(appText(R.string.outils_ecran_telecharger_torrents_csv)) }

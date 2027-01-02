@@ -2808,7 +2808,8 @@ class TorrentEngine(
     fun scrapeSoon(hashes: List<String>, fromSearch: Boolean = true) {
         if (!settings.dhtScrape || !settings.dht) return
         val now = System.currentTimeMillis()
-        hashes.map { it.lowercase() }.filter { h -> dhtIndex.get(h)?.let { now - (it.scraped ?: 0L) > SCRAPE_FRESH_MS } ?: false }.forEach { h ->
+        // RS-114: a v2 hash alone is never scraped (the DHT is asked by v1 hashes)
+        hashes.map { it.lowercase() }.filter { h -> h.length == 40 && dhtIndex.get(h)?.let { now - (it.scraped ?: 0L) > SCRAPE_FRESH_MS } ?: false }.forEach { h ->
             if (!scrapeQueue.offer(h, if (fromSearch) SEARCH_PRIORITY else 0) && fromSearch) scrapeQueue.bump(h, SEARCH_PRIORITY)
         }
     }
@@ -6023,46 +6024,78 @@ class TorrentEngine(
      * (a bitmagnet export, for instance), a magnetico database, each possibly gzipped. [scratch]
      * holds a database while it is read (SQLite needs a file), then is deleted. Returns the number
      * of torrents added; names of child abuse material are dropped as always.
+     *
+     * RS-94, RS-95: also lines of magnet links, .torrent files, JSON (bitmagnet, apibay), Academic
+     * Torrents' RSS and PostgreSQL text dumps, through gzip, bzip2, xz, zip and tar layers, nested,
+     * all told by their bytes. The text lists of an archive are read in one pass; its SQLite bases
+     * wait in numbered scratch files beside [scratch] and are read after it. A private torrent never
+     * enters the public index ([lastImport] counts them).
      */
-    fun importDataSet(input: java.io.InputStream, scratch: File, onProgress: (Int) -> Unit = {}): Int {
-        var buf = java.io.BufferedInputStream(input, IMPORT_BUFFER)
-        if (headOf(buf).let { it.size >= 2 && it[0] == 0x1f.toByte() && it[1] == 0x8b.toByte() }) {
-            buf = java.io.BufferedInputStream(java.util.zip.GZIPInputStream(buf, IMPORT_BUFFER), IMPORT_BUFFER)
-        }
-        return when (fr.lillite.partage.core.index.IndexImport.detect(headOf(buf))) {
-            fr.lillite.partage.core.index.IndexImport.Format.CSV -> dhtIndex.importAll(fr.lillite.partage.core.index.IndexImport.csv(buf), onProgress = onProgress)
-            fr.lillite.partage.core.index.IndexImport.Format.MAGNETICO -> try {
-                scratch.parentFile?.mkdirs()
-                scratch.outputStream().use { buf.copyTo(it) }
-                // RS-71: an index exported by the app keeps everything it knew; any other SQLite base is magnetico's.
-                if (fr.lillite.partage.core.index.IndexImport.isOurs(scratch)) dhtIndex.importFile(scratch, onProgress)
-                else fr.lillite.partage.core.index.IndexImport.magnetico(scratch) { dhtIndex.importAll(it, onProgress = onProgress) }
-            } finally {
-                scratch.delete()
-            }
-            null -> error("Format inconnu : un fichier torrents-csv, un CSV avec en-tête ou une base magnetico est attendu")
+    fun importDataSet(
+        input: java.io.InputStream,
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        /** RS-97: the name of the list (shown and searchable); null for the app's own backup, read as before. */
+        origin: String? = null,
+        /** RS-99: names the file ([fr.lillite.partage.core.index.ImportResume.keyOf]): picked again after a cut, it resumes. */
+        resumeKey: String? = null,
+        /** RS-99: the room the import leaves free; by default 1 GB or 5 % of where the index lives. */
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** RS-99: the import waits while the user's battery rule says so. */
+        pause: ImportPause = ImportPause.NEVER,
+    ): Int {
+        // RS-99: only a list is watched by its room (a backup of the app is restored whole, as before)
+        val watched = space?.takeIf { origin != null }
+        val run = DataSetRun(scratch, watched)
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, watched, origin, onProgress, pause)
+        try {
+            var added = pass.part(run.rows(input))
+            run.requireSomethingRead(added)
+            for (f in run.bases) added += pass.base(f) ?: break
+            lastImport = pass.report(added, run.tally.privates, run.tally.unreadable, run.unknown)
+            return added
+        } finally {
+            run.bases.forEach { it.delete() }
         }
     }
 
-    private fun headOf(buf: java.io.BufferedInputStream): ByteArray {
-        buf.mark(HEAD_BYTES)
-        // readNBytes needs Android 13: read by hand.
-        val head = ByteArray(HEAD_BYTES)
-        var n = 0
-        while (n < HEAD_BYTES) {
-            val r = buf.read(head, n, HEAD_BYTES - n)
-            if (r < 0) break
-            n += r
-        }
-        buf.reset()
-        return head.copyOf(n)
+    /**
+     * RS-99: imports a SQLite base read where it is, without a copy: [base] may be the file the
+     * system lends (« /proc/self/fd/… »), only read. Fails if SQLite cannot read it there (a base
+     * in WAL mode wants to write beside it): the caller then copies it, room checked.
+     */
+    fun importBaseInPlace(
+        base: File,
+        onProgress: (Int) -> Unit = {},
+        origin: String? = null,
+        resumeKey: String? = null,
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        pause: ImportPause = ImportPause.NEVER,
+    ): Int {
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress, pause)
+        val added = pass.base(base) ?: 0
+        lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
+        return added
     }
+
+    /** RS-99: rows of the list [origin] an earlier cut of the file [key] wrote already (0 for none). */
+    fun importResumeAt(key: String?, origin: String?): Long =
+        ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin, {}).skip
+
+    /** RS-99: 1 GB or 5 % of the storage where the index lives, whichever is bigger, left free by an import. */
+    fun defaultImportSpace(): fr.lillite.partage.core.index.ImportSpace =
+        fr.lillite.partage.core.index.ImportSpace({ dataDir.usableSpace }, { dataDir.totalSpace })
+
+
+    /** RS-94: the report of the last import of a data set; null before the first. */
+    @Volatile var lastImport: DataSetReport? = null
+        private set
 
     /**
      * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
      * arrives: nothing is stored but the index itself. Through the app's proxy; blocking.
      */
-    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}): Int {
+    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}, pause: ImportPause = ImportPause.NEVER): Int {
         if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
         val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
@@ -6072,7 +6105,11 @@ class TorrentEngine(
         try {
             if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
             val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
-            return body.use { importDataSet(it, scratch, onProgress) }
+            // RS-99: the same edition downloaded again after a cut resumes at its line
+            val key = fr.lillite.partage.core.index.ImportResume.keyOf(
+                TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
+            )
+            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause) }
         } finally {
             c.disconnect()
         }
@@ -9238,10 +9275,14 @@ private const val FULL_SCRAPE_SCORE_MAX = 10
 private const val SCRAPE_BACKLOG_MAX = 100_000
 private const val FULL_SCRAPE_FIRST_DELAY_MS = 5 * 60_000L
 
+/** RS-97: the name torrents-csv's torrents remember. */
+const val TORRENTS_CSV_ORIGIN = "torrents-csv"
+
+/** RS-99: where an import cut short starts again (in the engine's data folder). */
+internal const val IMPORT_RESUME = "import-reprise.txt"
+
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"
-private const val IMPORT_BUFFER = 1 shl 16
-private const val HEAD_BYTES = 4096
 
 /** Alerts too frequent for the debug log (DHT traffic of other nodes, cache flushes). */
 private fun isNoisyAlert(a: Alert<*>): Boolean =

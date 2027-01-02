@@ -1,0 +1,7 @@
+## 2026-12-31
+# Imported torrent lists: space and resume
+- An import stops cleanly before filling the phone, leaving at least 1 GB or 5 % free
+- An import cut short resumes at its line: just pick the same file again
+- While importing, the app shows how much of the file is read and the room the list will take
+- A SQLite database is read in place when the system allows it, without a copy
+- The torrents of an imported list are no longer erased when the index makes room

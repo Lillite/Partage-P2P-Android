@@ -141,7 +141,8 @@ internal class MemoryTorrentStore(private val file: File, private val maxEntries
     /** Every term as part of the text (accents and case ignored), with the filters and the ranking of RS-67/68. */
     override fun search(q: IndexQuery, limit: Int, offset: Int): List<IndexedTorrent> {
         val terms = IndexText.norm(q.text).split(' ').filter { it.isNotEmpty() }
-        if (terms.isEmpty()) return emptyList()
+        // RS-97: no origin is kept in memory, so nothing is « from this list »
+        if (terms.isEmpty() || q.origin != null) return emptyList()
         val found = entries.values.asSequence()
             .filter { (_, t) -> terms.all { t.contains(it) } }
             .map { it.first.toIndexed() }
