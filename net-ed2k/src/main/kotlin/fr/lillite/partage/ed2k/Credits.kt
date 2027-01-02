@@ -49,6 +49,7 @@ class Credits(private val file: File, private val now: () -> Long = { System.cur
 
     fun load() {
         map.clear()
+        dirty = false
         runCatching { if (file.isFile) read(file.readBytes()).forEach { (k, v) -> map[k] = v } }
             .onFailure { Journal.w(TAG, "clients.met illisible : ${it.message}") }
     }

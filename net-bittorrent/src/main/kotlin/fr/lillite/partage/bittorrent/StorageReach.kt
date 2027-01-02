@@ -12,11 +12,19 @@ data class NoRoom(val name: String, val bytes: Long, val freeBytes: Long)
 /** A file longer than the storage it goes to can hold ([limit]): a card or a key in FAT32. */
 data class TooLarge(val file: String, val bytes: Long, val limit: Long)
 
-/** A torrent left where it was: [folder] has files of the same names, which are not its own, or cannot hold one of its files ([tooLarge]). */
-data class MoveRefused(val name: String, val folder: String, val tooLarge: TooLarge? = null)
+/**
+ * A torrent left where it was: [folder] has files of the same names, which are not its own, or cannot hold one of its files ([tooLarge]),
+ * or not [missing] bytes more of room.
+ */
+data class MoveRefused(val name: String, val folder: String, val tooLarge: TooLarge? = null, val missing: Long = 0)
 
 /** Whether a download folder can be reached now: a memory card may be out, or not mounted yet after a reboot. */
 internal object StorageReach {
+    /** Whether a move from [a] to [b] copies; null when the system does not say. */
+    fun sameStorage(a: File, b: File): Boolean? = runCatching { device(a) == device(b) }.getOrNull()
+
+    private fun device(f: File): Any = java.nio.file.Files.getAttribute(generateSequence(f.absoluteFile) { it.parentFile }.first { it.exists() }.toPath(), "unix:dev")
+
     /** The dates of a card go by two seconds. */
     private const val CLOCK_STEP_MS = 2_000L
 

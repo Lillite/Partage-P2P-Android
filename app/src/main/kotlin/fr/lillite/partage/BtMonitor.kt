@@ -141,8 +141,9 @@ class BtMonitor(private val context: Context, private val engines: Engines, priv
     }
 
     private fun moveRefused(e: fr.lillite.partage.bittorrent.MoveRefused) {
+        val folder = fr.lillite.partage.ui.displayPath(e.folder)
         val text = e.tooLarge?.let { appText(R.string.carte_fichier_trop_grand_texte, it.file, Format.size(it.bytes), Format.size(it.limit)) }
-            ?: appText(R.string.deplacement_refuse_texte, e.name, fr.lillite.partage.ui.displayPath(e.folder))
+            ?: if (e.missing > 0) appText(R.string.deplacement_sans_place_texte, e.name, folder, Format.size(e.missing)) else appText(R.string.deplacement_refuse_texte, e.name, folder)
         notify(ID_MOVE_REFUSED, appText(R.string.deplacement_refuse), text, library = false)
     }
 

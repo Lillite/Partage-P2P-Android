@@ -30,7 +30,7 @@ class DownloadFolderTest {
             assertEquals(setOf("film.bin", "musique.bin"), e.shared.files.value.map { it.known.name }.toSet())
             // remembered across restarts, once
             e.rememberFolder(old)
-            assertEquals("${old.absolutePath}\n", File(root, "data/dossiers-precedents.txt").readText())
+            assertEquals("${old.absolutePath}\n${neu.absolutePath}\n", File(root, "data/dossiers-precedents.txt").readText())
         } finally {
             e.close()
             root.deleteTree()

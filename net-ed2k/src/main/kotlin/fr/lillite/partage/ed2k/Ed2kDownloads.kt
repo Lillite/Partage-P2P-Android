@@ -335,10 +335,10 @@ internal class DownloadStore(private val dir: File) {
     /** CM-3: see [DownloadMarks]. */
     val marks = DownloadMarks(dir)
 
-    fun rewriteHistory(list: List<HistoryEntry>) {
+    /** False when it could not be written. */
+    fun rewriteHistory(list: List<HistoryEntry>): Boolean =
         runCatching { historyFile.writeTextAtomically(list.joinToString("") { historyLine(it) }) }
-            .onFailure { Journal.w("eMule", "Enregistrement de l'historique impossible", it) }
-    }
+            .onFailure { Journal.w("eMule", "Enregistrement de l'historique impossible", it) }.isSuccess
 
     companion object {
         /** A relative sub-folder without ".." or absolute parts. */

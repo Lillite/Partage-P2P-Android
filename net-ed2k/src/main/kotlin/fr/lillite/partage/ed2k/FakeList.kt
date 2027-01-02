@@ -16,6 +16,12 @@ class FakeList(private val file: File) {
 
     init { load() }
 
+    /** A backup was put back. */
+    @Synchronized fun reload() {
+        entries.clear()
+        load()
+    }
+
     private fun load() {
         if (!file.isFile) return
         runCatching {

@@ -54,6 +54,7 @@
     <string name="reprise_arreter_tout">Stop the passage</string>
     <string name="deplacement_refuse">Torrent not moved</string>
     <string name="deplacement_refuse_texte">“%1$s” stays where it is: files of the same names are already in %2$s. Nothing was replaced.</string>
+    <string name="deplacement_sans_place_texte">“%1$s” stays where it is: %3$s more is needed in %2$s.</string>
     <string name="deplacement_refuse_journal">Move refused, at least in part. Nothing was replaced. The reason is in the torrent\'s log.</string>
     <string name="renommage_refuse_journal">File not renamed. Nothing was replaced. The reason is in the torrent\'s log.</string>
 </resources>

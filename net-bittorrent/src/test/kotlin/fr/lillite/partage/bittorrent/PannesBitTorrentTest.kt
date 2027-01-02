@@ -445,6 +445,35 @@ class PannesBitTorrentTest {
         assertTrue(waitFor { File(free, "pack/b.bin").length() == 300_000L && !File(dl, "pack/b.bin").exists() })
     }
 
+    /** To another storage the files are copied: a move that cannot fit is not begun. */
+    @Test fun aMoveThatCannotFitIsNotBegun(): Unit = runBlocking {
+        start()
+        val id = add(torrent(dl))
+        assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
+        val card = File(root, "carte")
+        val e = engine!!
+        e.freeSpaceOf = { 1_000 }
+        e.sameStorage = { _, _ -> false }
+        val refused = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(5_000) { e.moveRefused.first() } }
+        assertFalse(e.move(id, card.path))
+        assertTrue((refused.await()?.missing ?: 0) > 300_000)
+        assertFalse(card.exists())
+        // its final folder is kept: the move is asked for again at the next end
+        e.meta.update(id) { it.copy(finalPath = card.path) }
+        val again = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(20_000) { e.moveRefused.first() } }
+        e.recheck(id)
+        assertTrue("refusé de nouveau", again.await() != null)
+        Thread.sleep(500)
+        assertEquals(card.path, e.meta[id].finalPath)
+        e.meta.update(id) { it.copy(finalPath = "") }
+        // the same storage: only renamed, no room needed
+        e.sameStorage = { _, _ -> true }
+        assertTrue(e.move(id, card.path))
+        assertTrue(waitFor { File(card, "pack/b.bin").length() == 300_000L })
+        // the real answer, and none for what the system does not tell
+        assertEquals(true, StorageReach.sameStorage(card, File(root, "pas/encore/la")))
+    }
+
     /** PN-34: a file as recent as the cut copies, but with something of its own, is the user's. */
     @Test fun onlyTheCopyOfACutMoveIsTakenForOne() {
         val original = File(root, "original.bin").apply { writeBytes(ByteArray(2_000_000) { (it % 250 + 1).toByte() }) }
