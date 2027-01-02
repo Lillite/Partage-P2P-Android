@@ -482,6 +482,16 @@ class Automatisation(unittest.TestCase):
 
 
 class Discretion(unittest.TestCase):
+    def test_RL31_les_sites_publics_ne_sont_pas_masques(self):
+        noms = R.noms_sensibles()
+        for public in ("TorLock", "DonTorrent", "MejorTorrent"):
+            self.assertNotIn(public, noms)
+        # Un tracker privé écrit dans un de ces fichiers échapperait au masque : chaque site y est public.
+        for nom in sorted(R.FICHIERS_PUBLICS):
+            code = (R.DOSSIER_TRACKERS / nom).read_text(encoding="utf-8")
+            self.assertNotRegex(code, r'type\b[^\n]*=\s*"(?:semi-)?private"', nom)
+            self.assertNotRegex(code, r"\b(?:object|class)\s+(?!PublicSite\b)\w+[^\n]*:\s*(?:NativeTracker|Gazelle|Avistaz)\w*", nom)
+
     def test_RL31_aucun_tracker_prive_nomme_aucune_adresse(self):
         noms = R.noms_sensibles()
         self.assertGreaterEqual(len(noms), 40)
