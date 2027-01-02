@@ -18,6 +18,7 @@ import fr.lillite.partage.search.qbt.QbtOrigin
 import fr.lillite.partage.search.qbt.QbtPluginSource
 import fr.lillite.partage.webui.WebUiSecrets
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking // used on the web server's own thread for each connection only
 import java.io.File
@@ -32,7 +33,7 @@ class QbtAppHooks(
     private val engines: Engines,
     private val secrets: WebUiSecrets,
     stateDir: File,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     override val launchTime: Long,
 ) : QbtHooks {
     override fun shutdown() {
@@ -45,7 +46,9 @@ class QbtAppHooks(
     override fun changeUserSettings(change: (BtSettings) -> BtSettings) {
         engines.btSettings() // a first launch without saved settings writes the phone's profile
         engines.prefs.update { s -> s.copy(bt = s.bt?.let(change)) }
-        engines.applySettings()
+        // read back at once by the client; the rest (ports, servers) may wait for a network starting again
+        engines.applyBitTorrent()
+        scope.launch(Dispatchers.IO) { runCatching { engines.applySettings() }.onFailure { Journal.w(TAG, "Réglages non appliqués", it) } }
     }
 
     override val privateDirs: List<File> = listOf(context.dataDir)

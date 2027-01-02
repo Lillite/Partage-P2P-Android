@@ -102,9 +102,8 @@ object QbtAppRoutes {
             HttpResponse.text(200, if (ctx.engine.settings.altSpeed) "1" else "0")
         },
         Route(Router.POST, "$API/transfer/toggleSpeedLimitsMode", Right.WRITE) { _, _ ->
-            // the opposite of what the client sees, even when the turtle is on for the moment only
-            val on = !ctx.engine.settings.altSpeed
-            ctx.changeSettings { it.copy(altSpeed = on) }
+            // the opposite of what the client sees
+            ctx.changeSettings { it.copy(altSpeed = !ctx.engine.settings.altSpeed) }
             HttpResponse.empty(200)
         },
         Route(Router.POST, "$API/transfer/setSpeedLimitsMode", Right.WRITE) { r, _ ->
@@ -128,12 +127,13 @@ object QbtAppRoutes {
         },
     )
 
-    /** The limit in force: the reduced one while the turtle is on, like qBittorrent. */
+    /** The limit as saved, which a client may send back: the reduced one while the turtle is on, like qBittorrent. */
     private fun current(ctx: QbtContext, down: Boolean): Int {
-        val s = ctx.engine.settings
+        val s = ctx.settings
+        val alt = ctx.engine.settings.altSpeed
         return when {
-            s.altSpeed && down -> s.altDownloadLimit
-            s.altSpeed -> s.altUploadLimit
+            alt && down -> s.altDownloadLimit
+            alt -> s.altUploadLimit
             down -> s.downloadLimit
             else -> s.uploadLimit
         }.coerceAtLeast(0)

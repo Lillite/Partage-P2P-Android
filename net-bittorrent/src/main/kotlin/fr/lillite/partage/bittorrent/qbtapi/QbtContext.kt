@@ -2,7 +2,6 @@ package fr.lillite.partage.bittorrent.qbtapi
 
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtTorrent
-import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
@@ -158,10 +157,6 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
         const val EXTRA_MS = 2_000L
     }
 }
-
-/** New priorities by file index. The engine counts the padding files too, which the lists leave out. */
-internal fun QbtContext.setFilePriorities(id: String, wanted: Map<Int, FilePriority>) =
-    engine.setFilePriorities(id, engine.filePriorities(id).mapIndexed { i, p -> wanted[i] ?: p })
 
 /** LE-23: the app's RSS as the qBittorrent routes need it. */
 interface QbtRss : QbtRssRules {
