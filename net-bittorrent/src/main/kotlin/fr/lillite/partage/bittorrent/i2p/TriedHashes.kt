@@ -58,6 +58,7 @@ internal class TriedHashes(private val file: File, private val now: () -> Long) 
 
     private fun rewrite() {
         runCatching {
+            // atomic: a failed write leaves the old list whole
             file.writeTextAtomically(map.entries.joinToString("") { (h, at) -> "$h\t$at\n" })
             lines = map.size
         }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées non écrite (${it.javaClass.simpleName})") }
