@@ -68,6 +68,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [LG](#lg) | Cahier du lot 6 BitTorrent, médias : lecteur intégré, télé, sous-titres, infos et captures, LG-1 à LG-23 (accepté d'avance le 24 déc. 2026) |
 | [LH](#lh) | Cahier du lot 7, réseau Tribler : recherche Content Discovery (7a) et tunnels anonymes (7b), LH-1 à LH-24 (accepté d'avance le 24 déc. 2026) |
 | [MOD](#mod) | Inventaire des mods eMule (numérotation MOD créée pour ce document, dans l'ordre de l'inventaire) (validé le 9 déc. 2026) |
+| [MR](#mr) | Cahier « Mesures répétées », MR-1 à MR-9 (accepté le 2 janv. 2027) |
 | [OA](#oa) | Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026) |
 | [OE](#oe) | Cahier « trouver plus d'œuvres et chercher sous tous les titres », OE-1 à OE-45 (accepté d'avance le 14 déc. 2026) |
 | [OPT](#opt) | Étude des moteurs BitTorrent : optimisations OPT-1 à OPT-11, mesurées (9 déc. 2026) |
@@ -76,6 +77,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [PF](#pf) | Cahier performances et fluidité, PF-A1 à PF-I10, PF-C11 à PF-C15, PF-D10, PF-H7 et PF-H8 (accepté d'avance le 10 déc. 2026) |
 | [PN](#pn) | Cahier « Résistance aux pannes », PN-1 à PN-17, PN-20 à PN-23 et PN-29 à PN-31 |
 | [PR](#pr) | Fonctions livrées par une PR sans cahier numéroté (numérotation PR-n créée ici) (descriptions des PR) |
+| [RD](#rd) | Cahier « Réseaux difficiles », RD-1 à RD-16 (accepté le 2 janv. 2027) |
 | [RE](#re) | Recherche : sites, moteurs, bases de médias (numérotation RE créée ici) (9 déc. 2026) |
 | [RS](#rs) | Cahier « plus de résultats, sources, nœuds et pairs », RS-0 à RS-92 (accepté d'avance le 10 déc. 2026, étendu les 11, 14, 15 et 16 déc.) |
 | [RX](#rx) | Page « Tous les réseaux », RX-1 à RX-22 (accepté d'avance le 14 déc. 2026) |
@@ -237,6 +239,10 @@ Lignes de cette famille : [origines/LH.md](origines/LH.md).
 
 Lignes de cette famille : [origines/MOD.md](origines/MOD.md).
 
+## MR
+
+Lignes de cette famille : [origines/MR.md](origines/MR.md).
+
 ## OA
 
 Lignes de cette famille : [origines/OA.md](origines/OA.md).
@@ -268,6 +274,10 @@ Lignes de cette famille : [origines/PN.md](origines/PN.md).
 ## PR
 
 Lignes de cette famille : [origines/PR.md](origines/PR.md).
+
+## RD
+
+Lignes de cette famille : [origines/RD.md](origines/RD.md).
 
 ## RE
 

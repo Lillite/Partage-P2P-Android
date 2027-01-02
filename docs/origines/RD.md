@@ -1,0 +1,22 @@
+# Famille RD de docs/ORIGINES.md
+
+Cahier « Réseaux difficiles » : laboratoire hors ligne qui rejoue DNS menteur, portail de Wi-Fi d'hôtel, réseaux lents, coupures et bascule Wi-Fi vers mobile (accepté le 2 janv. 2027).
+
+| ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
+|---|---|---|---|---|---|---|---|---|---|---|
+| RD-1 |DNS du réseau qui répond 127.0.0.1, 0.0.0.0 ou ::1 : nom redemandé en DNS chiffré, résultats obtenus | Nouveau (conçu pour Partage P2P) | — | — | — | DNS, DoH | search (FallbackDns), laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) ; ReseauxDifficilesDnsTest.rd1… |
+| RD-2 |DNS qui donne une fausse adresse publique (page de blocage) : page reconnue, jamais prise pour un résultat | Nouveau (conçu pour Partage P2P) | — | — | — | DNS, DoH, HTTP | search (Http, FallbackDns.distrust), laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-3 |DNS muet : repli sur le DNS chiffré en moins de 5 s ; un nom inexistant reste inconnu | Nouveau (conçu pour Partage P2P) | — | — | — | DNS, DoH | search (FallbackDns), laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) ; ReseauxDifficilesDnsTest.rd3… |
+| RD-4 |Navigateur intégré derrière un DNS menteur : la page s'ouvre par le DNS chiffré | Nouveau (conçu pour Partage P2P) | — | — | — | DNS, DoH | app (navigateur), job émulateur RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-5 |Portail de Wi-Fi d'hôtel fermé : message clair, aucune page du portail prise pour un résultat, un flux ou un .torrent | Nouveau (conçu pour Partage P2P) | — | — | — | HTTP | app, search, laboratoire RD (portail.py) | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-6 |Portail ouvert ensuite : ce qui avait échoué est relu tout seul en moins de 30 s | Nouveau (conçu pour Partage P2P) | — | — | — | HTTP | app (InternetWatch, Engines), laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-7 |Réseaux 3G, satellite, gigue : réponses reçues, source lente mais vivante gardée, écran fluide | Nouveau (conçu pour Partage P2P) | — | — | — | — | search, laboratoire RD (netem) | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-8 |Pertes fortes (10 %) : le téléchargement avance, aucun morceau faux gardé | Nouveau (conçu pour Partage P2P) | — | — | — | BEP 3, eD2k | net-bittorrent, net-ed2k, laboratoire RD (netem) | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-9 |Débit montant étranglé : le débit descendant ne s'effondre pas | Nouveau (conçu pour Partage P2P) | — | — | — | BEP 3, eD2k | net-bittorrent, net-ed2k, laboratoire RD (netem) | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-10 |Lien coupé 5 s : tout reprend sans action, sans perte ni doublon | Nouveau (conçu pour Partage P2P) | — | — | — | — | app, moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-11 |Lien coupé 60 s : état hors ligne affiché, reprise complète, aucune fuite de fils ni de connexions | Nouveau (conçu pour Partage P2P) | — | — | — | — | app, moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-12 |Route « trou noir » : requêtes abandonnées à leur délai, jamais bloquées pour toujours | Nouveau (conçu pour Partage P2P) | — | — | — | — | search, moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-13 |IPv6 annoncé sans issue : repli IPv4 rapide | Nouveau (conçu pour Partage P2P) | — | — | — | IPv6 | search (Happy Eyeballs), moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-14 |Bascule Wi-Fi vers mobile : nouvelle adresse annoncée, eMule reconnecté derrière le NAT mobile, reprise sans perte | Nouveau (conçu pour Partage P2P) | — | — | — | BEP 3, BEP 5, eD2k | app (NetworkMove), moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-15 |Bascule mobile vers Wi-Fi, réglage « Wi-Fi seulement » respecté dans les deux sens | Nouveau (conçu pour Partage P2P) | — | — | — | — | app, moteurs, laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
+| RD-16 |Coupure puis VPN absent : aucun paquet hors du VPN quand le réglage l'exige | Nouveau (conçu pour Partage P2P) | — | — | — | — | core (NetGuard), laboratoire RD | — | Réimplémentation | En cours (brouillon, après la 1.0.0) |
