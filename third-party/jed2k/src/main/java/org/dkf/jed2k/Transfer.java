@@ -310,7 +310,7 @@ public class Transfer {
     }
 
     final boolean wantMorePeers() {
-        return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
+        return !isPaused() && !isFinished() && policy.hasConnectCandidate();
     }
 
     void addStats(Statistics s) {
@@ -322,8 +322,11 @@ public class Transfer {
         Peer p = new Peer(endpoint, true, sourceFlag);
         p.userHash = userHash;
         p.cryptOptions = cryptOptions;
-        policy.addPeer(p);
+        if (policy.addPeer(p)) session.contactsWaiting = true;
     }
+
+    /** VT-E7: sources that were never contacted, and can be; counted up to [enough]. */
+    int neverTried(int enough) { return policy.neverTried(enough); }
 
     /** Priority used now (auto: from the number of sources, like eMule: ≤ 100 high, < 200 normal). */
     public int effectivePriority() {
@@ -401,7 +404,7 @@ public class Transfer {
 
     final void addPeer(Endpoint endpoint, int sourceFlag) throws JED2KException {
         if (session.blocked(endpoint)) return;
-        policy.addPeer(new Peer(endpoint, true, sourceFlag));
+        if (policy.addPeer(new Peer(endpoint, true, sourceFlag))) session.contactsWaiting = true;
     }
 
     /** Banned or filtered since it was added. */
@@ -427,6 +430,7 @@ public class Transfer {
         session.connections.add(c);
         connections.add(c);
         policy.setConnection(peerInfo, c);
+        session.nowConnectedTo(peerInfo.getEndpoint());
         c.connect();
         return peerInfo.getConnection();
     }

@@ -63,6 +63,7 @@
     <string name="emr_connexions_plus_serveur">Connexions en plus du serveur principal : sources et rappels de chacun</string>
     <string name="emr_serveurs_secondaires_donnees">Serveurs secondaires en données mobiles</string>
     <string name="emr_conseille_chaque_connexion">0 conseillé : chaque connexion garde la radio éveillée</string>
+    <string name="emr_tous_serveurs">Tous</string>
     <string name="emr_recherche_globale_udp">Recherche globale UDP</string>
     <string name="emr_chaque_recherche_interroge">Chaque recherche interroge tous les serveurs de la liste, pas seulement le serveur connecté</string>
     <string name="emr_sources_udp_tous">Sources UDP sur tous les serveurs</string>

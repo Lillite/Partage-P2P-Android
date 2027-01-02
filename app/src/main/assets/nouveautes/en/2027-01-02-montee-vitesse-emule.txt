@@ -1,0 +1,5 @@
+## 2027-01-02
+# eMule: full speed comes sooner
+- Sources that do not answer no longer hold up the good ones for 30 seconds when a file starts
+- Sources are contacted as soon as they are found, within the pace set
+- The speed shown is no longer five seconds late at the start

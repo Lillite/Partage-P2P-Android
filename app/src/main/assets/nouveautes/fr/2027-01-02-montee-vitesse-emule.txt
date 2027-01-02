@@ -1,0 +1,5 @@
+## 2027-01-02
+# eMule : la pleine vitesse arrive plus vite
+- Les sources qui ne répondent pas ne bloquent plus les bonnes pendant 30 secondes au départ d'un fichier
+- Les sources trouvées sont contactées tout de suite, sans dépasser l'allure réglée
+- La vitesse affichée n'a plus cinq secondes de retard au démarrage
