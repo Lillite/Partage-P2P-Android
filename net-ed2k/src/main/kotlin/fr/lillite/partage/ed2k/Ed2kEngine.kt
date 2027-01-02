@@ -2920,9 +2920,16 @@ class Ed2kEngine(
         try {
             files.forEach { (name, bytes) ->
                 when {
-                    name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
+                    name == "identite.txt" -> {
+                        importIdentity(String(bytes))
+                        n++
+                    }
+
                     // the marks set since that backup stay: a file for some people only never becomes open to all
-                    name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
+                    name == PrivateFiles.NAME -> {
+                        community.privateFiles.merge(String(bytes))
+                        n++
+                    }
 
                     name in backupNames -> {
                         File(dataDir, name).writeBytesAtomically(bytes)
