@@ -1,0 +1,4 @@
+## 2027-01-01
+# Diagnostic: the I2P router log
+- The diagnostic file can now include the last lines of the built-in I2P router, to explain an I2P problem
+- Addresses, your I2P destinations and router identities are always hidden in it

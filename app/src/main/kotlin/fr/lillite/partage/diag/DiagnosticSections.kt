@@ -77,6 +77,7 @@ internal class DiagnosticSections(private val app: PartageApp) {
             },
             DiagnosticFile.Section(Part.ACTIONS) { w -> Journal.actions().forEach(w) },
             DiagnosticFile.Section(Part.ANDROID, ::writeAndroidLog),
+            DiagnosticFile.Section(Part.I2P_ROUTER) { w -> writeI2pRouterLog(app.filesDir, w, cleaner) },
         )
     }
 
@@ -222,3 +223,18 @@ internal class DiagnosticSections(private val app: PartageApp) {
 
 /** The last lines, from memory, of the period (JD-36). */
 private fun recent(period: DiagnosticPeriod) = Journal.ring().filter { it.wall in period || it.session == period.session }.takeLast(1_500)
+
+/** JR-15: the built-in router never ran here (an outside router, or I2P never used). */
+private const val NO_I2P_LOG = "(pas de journal du routeur I2P intégré)"
+
+/** JR-15: i2pd's own journal, its last lines, masked whatever the cleaning asked. */
+private fun writeI2pRouterLog(filesDir: java.io.File, w: (String) -> Unit, cleaner: ReportScrubber?) {
+    val f = fr.lillite.partage.core.I2pdLog.file(filesDir)
+    if (!f.isFile) {
+        w(NO_I2P_LOG)
+        return
+    }
+    w("Fichier : ${f.length()} octets, écrit le ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(f.lastModified()))}")
+    // already cleaned line by line: marked, so the file's filter does not clean them twice
+    fr.lillite.partage.core.I2pdLog.tail(f, cleaner).forEach { line -> w(if (cleaner != null) JournalExport.CLEANED + line else line) }
+}
