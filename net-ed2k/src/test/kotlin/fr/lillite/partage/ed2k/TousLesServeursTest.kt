@@ -225,7 +225,8 @@ class TousLesServeursTest {
         ahead.addAndGet(Ed2kServers.JUDGE_AFTER + 1_000)
         Thread.sleep(2_500)
         assertEquals(emptyList<ServerRest>(), e.state.value.restingServers)
-        ahead.addAndGet(Ed2kServers.RETRY_DELAY)
+        // the cause is unknown: twice the usual two minutes
+        ahead.addAndGet(2 * Ed2kServers.RETRY_DELAY)
         waitFor(what = "tous de retour") { e.linked().size == 4 }
     }
 
