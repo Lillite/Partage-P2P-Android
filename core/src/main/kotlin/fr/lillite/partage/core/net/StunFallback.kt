@@ -32,24 +32,28 @@ object StunFallback {
 
     /** « host:port », « stun:host:port », « [v6]:port » or a bare host (port 3478); null for garbage. */
     fun server(text: String): Server? {
-        var t = text.trim()
-        if (t.startsWith("stun:", ignoreCase = true)) t = t.substring(5)
-        if (t.isEmpty() || t.length > 255 || t.any { it.isWhitespace() || it == '/' || it == '@' }) return null
-        val (host, port) = when {
-            t.startsWith("[") -> {
-                val end = t.indexOf(']').takeIf { it > 1 } ?: return null
-                val rest = t.substring(end + 1)
-                t.substring(1, end) to if (rest.isEmpty()) DEFAULT_PORT else rest.removePrefix(":").toIntOrNull() ?: return null
-            }
+        val t = text.trim().let { if (it.startsWith("stun:", ignoreCase = true)) it.substring(5) else it }
+        val (host, port) = (if (plausible(t)) hostAndPort(t) else null) ?: return null
+        return if (host.isEmpty() || port !in 1..65535) null else Server(host.lowercase(), port)
+    }
 
-            t.count { it == ':' } == 1 -> t.substringBefore(':') to (t.substringAfter(':').toIntOrNull() ?: return null)
+    /** Short enough, and none of what an address never holds (spaces, « / », « @ »). */
+    private fun plausible(t: String): Boolean =
+        t.isNotEmpty() && t.length <= 255 && t.none { it.isWhitespace() || it == '/' || it == '@' }
 
-            ':' in t -> return null
+    /** « [v6]:port », « [v6] », « host:port » or « host »; null when the port is not a number or the colons make no sense. */
+    private fun hostAndPort(t: String): Pair<String, Int>? = when {
+        t.startsWith("[") -> bracketed(t)
+        t.count { it == ':' } == 1 -> t.substringAfter(':').toIntOrNull()?.let { t.substringBefore(':') to it }
+        ':' in t -> null
+        else -> t to DEFAULT_PORT
+    }
 
-            else -> t to DEFAULT_PORT
-        }
-        if (host.isEmpty() || port !in 1..65535) return null
-        return Server(host.lowercase(), port)
+    private fun bracketed(t: String): Pair<String, Int>? {
+        val end = t.indexOf(']').takeIf { it > 1 } ?: return null
+        val rest = t.substring(end + 1)
+        val port = if (rest.isEmpty()) DEFAULT_PORT else rest.removePrefix(":").toIntOrNull()
+        return port?.let { t.substring(1, end) to it }
     }
 
     /**
@@ -59,8 +63,7 @@ object StunFallback {
     fun pick(preferred: String, fallbacks: List<String>, answers: (Server) -> Boolean): String? {
         val seen = HashSet<Server>()
         for (text in listOf(preferred) + fallbacks.take(MAX_FALLBACKS)) {
-            val s = server(text) ?: continue
-            if (!seen.add(s)) continue
+            val s = server(text)?.takeIf { seen.add(it) } ?: continue
             if (runCatching { answers(s) }.getOrDefault(false)) return text.trim()
         }
         return null
