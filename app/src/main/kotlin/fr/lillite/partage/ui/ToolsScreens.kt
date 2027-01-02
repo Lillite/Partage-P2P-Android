@@ -428,7 +428,12 @@ fun CreateTorrentHost(vm: MainViewModel) {
                     Text(appText(R.string.outils_ecran_creer_torrent2), style = MaterialTheme.typography.titleLarge)
                 }
                 // what is typed for a file never comes back under another one shared later
-                androidx.compose.runtime.key(l.source) { CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) } }
+                androidx.compose.runtime.key(l.source) {
+                    CreateTorrentScreen(vm, l) {
+                        vm.closeCreateTorrent()
+                        vm.goTo(fr.lillite.partage.Tabs.TORRENTS)
+                    }
+                }
             }
         }
     }
@@ -465,7 +470,8 @@ private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 fun IpFilterScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
-    var url by rememberTypedAddress(bt.ipFilterUrl)
+    var urlLost by rememberSaveable { mutableStateOf(false) }
+    var url by rememberTypedAddress(bt.ipFilterUrl) { urlLost = true }
     var paste by rememberTypedAddress()
     var size by remember { mutableIntStateOf(0) }
     var bans by remember { mutableStateOf(emptyList<String>()) }
@@ -486,9 +492,10 @@ fun IpFilterScreen(vm: MainViewModel) {
             Switch(bt.ipFilterEnabled, null, RowControl)
         }
         Text(appText(R.string.outils_ecran_formats_acceptes_emule), style = MaterialTheme.typography.bodySmall)
+        if (urlLost) AddressesToCheck { urlLost = false }
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_adresse_https_liste)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
+            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = !urlLost && url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
             OutlinedButton({ vm.setIpFilterText("") }) { Text(appText(R.string.outils_ecran_vider_liste)) }
         }
         HorizontalDivider()

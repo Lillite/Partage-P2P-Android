@@ -36,6 +36,10 @@ class TypedTextKeptTest {
         }
     }
 
+    @Test fun anAddressLostIsCheckedBeforeAListIsLoaded() {
+        assertTrue("enabled = !urlLost && url.startsWith(" in File(ui, "ToolsScreens.kt").readText())
+    }
+
     /** « Save under » answers after the screen turned: the file to write is still there, and the window is still open. */
     @Test fun theEditedFileIsKeptWhenTheScreenTurns() {
         assertTrue("var bytes by opened.bytes" in File(ui, "BtEditScreen.kt").readText())

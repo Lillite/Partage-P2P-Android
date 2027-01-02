@@ -401,7 +401,11 @@ fun HandoverScreen(vm: MainViewModel) {
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))
         OutlinedTextField(pasted, { Handovers.typedLink.value = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("partagep2p://passage?…") }, singleLine = true)
-        TextButton({ Handovers.pendingLink.value = pasted; Handovers.typedLink.value = "" }, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
+        val go = {
+            Handovers.pendingLink.value = pasted
+            Handovers.typedLink.value = ""
+        }
+        TextButton(go, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
 
         progress?.let { p ->
             HorizontalDivider()

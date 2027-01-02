@@ -17,7 +17,7 @@ import java.util.UUID
 /** Addresses being typed: in memory only, unlike rememberSaveable, whose state the system writes outside the app. */
 internal class TypedTexts : ViewModel() {
     /** One typed back as it was counts as typed: what it starts from may change meanwhile (trackers applied). */
-    private class Typed(private val text: MutableState<String>) : MutableState<String> by text {
+    private class Typed(private val text: MutableState<String>) : MutableState<String> {
         var touched = false
             private set
         override var value: String
@@ -26,6 +26,10 @@ internal class TypedTexts : ViewModel() {
                 if (v != text.value) touched = true
                 text.value = v
             }
+
+        override fun component1(): String = value
+
+        override fun component2(): (String) -> Unit = { value = it }
     }
 
     private val texts = HashMap<String, Typed>()
