@@ -2,7 +2,10 @@
 <resources>
     <string name="flux_verif_faire">Faire la vérification</string>
     <string name="flux_verif_faire_pour">Faire la vérification de %1$s</string>
-    <string name="flux_verif_toutes">Faire les %1$d vérifications, l\'une après l\'autre</string>
+    <plurals name="flux_verif_toutes">
+        <item quantity="one">Faire la vérification</item>
+        <item quantity="other">Faire les %1$d vérifications, l\'une après l\'autre</item>
+    </plurals>
     <string name="flux_verif_lecture">Lecture du flux en cours</string>
     <string name="flux_verif_etape">Site %1$d sur %2$d : %3$s</string>
     <string name="flux_verif_passer">Passer ce site</string>

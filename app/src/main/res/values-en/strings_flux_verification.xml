@@ -2,7 +2,10 @@
 <resources>
     <string name="flux_verif_faire">Pass the check</string>
     <string name="flux_verif_faire_pour">Pass the check of %1$s</string>
-    <string name="flux_verif_toutes">Pass the %1$d checks, one after the other</string>
+    <plurals name="flux_verif_toutes">
+        <item quantity="one">Pass the check</item>
+        <item quantity="other">Pass the %1$d checks, one after the other</item>
+    </plurals>
     <string name="flux_verif_lecture">Reading the feed</string>
     <string name="flux_verif_etape">Site %1$d of %2$d: %3$s</string>
     <string name="flux_verif_passer">Skip this site</string>

@@ -863,6 +863,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _message.value = null
                     when (r) {
                         is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openPageMagnet(r.uri, site)
+
                         is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> if (_addRequest.value == null) {
                             openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
                             markFromPage()
@@ -1388,7 +1389,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
-        if (feedChecks.step.value != null) { _verify.value = feedChecks.passed(url, cookies, userAgent); return }
+        if (feedChecks.step.value != null) {
+            _verify.value = feedChecks.passed(url, cookies, userAgent)
+            return
+        }
         _verify.value = null
         // RS-218: the app never reads this site
         if (fr.lillite.partage.search.trackers.NativeTrackers.pageOnly(url)) return

@@ -164,7 +164,7 @@ class FluxVerificationTest {
 
     @Test
     fun lesSitesLUnApresLAutre() {
-        val toutes = hasText(app.getString(R.string.flux_verif_toutes, 2))
+        val toutes = hasText(app.resources.getQuantityString(R.plurals.flux_verif_toutes, 2, 2))
         montrer(toutes)
         compose.onNode(toutes).performClick()
         attendre("premier site") { pages.size == 1 && cookie(pages[0]) && visible(app.getString(R.string.flux_verif_etape, 1, 2, "")) }
@@ -180,7 +180,7 @@ class FluxVerificationTest {
     @Test
     fun unSitePasseEtUnSiteQuiRefuseEncore() {
         refuseToujours = true
-        val toutes = hasText(app.getString(R.string.flux_verif_toutes, 2))
+        val toutes = hasText(app.resources.getQuantityString(R.plurals.flux_verif_toutes, 2, 2))
         montrer(toutes)
         compose.onNode(toutes).performClick()
         attendre("premier site") { pages.size == 1 }
