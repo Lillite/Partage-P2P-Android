@@ -328,6 +328,8 @@ class OrganizeEngineTest {
                     val room = AutoRemove(minFreeMiB = 1L shl 40, withFiles = true)
                     if (age == null) waitFor(20) { leecher.autoRemovePreview(room).size == 1 }
                     else { delay(2_500); assertEquals("âge $age", emptyList<Any>(), leecher.autoRemovePreview(room)) }
+                    assertEquals("âge $age", age == null, leecher.receivedHere(a.path))
+                    assertEquals("âge $age", age == null, leecher.meta[id].startedEmpty)
                     leecher.endAction(id, EndAction.REMOVE_FILES, "essai")
                     waitFor(20) { leecher.transfers.value.none { it.id == id } }
                     if (age == null) waitFor(20) { !a.exists() && !File(dl, "pack/b.bin").exists() }

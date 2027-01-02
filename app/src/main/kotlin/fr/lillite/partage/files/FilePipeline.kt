@@ -116,6 +116,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     /** CF-91: what becomes of the unpacked archives. */
     val heldArchives = HeldArchives(
         File(context.filesDir, "archives-en-attente.txt"), { engines.torrent.filesInUse() ?: engines.torrent.filesSaved() }, { settings.archiveAfter(it) }, { engines.torrent.letGo(it) },
+        received = { engines.torrent.receivedHere(it.absolutePath) },
     ) { trash.put(it) != null }
 
     init {

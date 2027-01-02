@@ -1,4 +1,5 @@
 ## 2027-01-02
 # Retrait automatique plus prudent
 - Retirer un torrent tout seul avec ses fichiers (espace, ratio, âge ou fin) épargne maintenant ceux que vous aviez déjà avant de l'ajouter
+- Une archive que vous aviez déjà reste en place après son extraction
 - La fenêtre de suppression dit clairement que tous les fichiers du torrent partent
