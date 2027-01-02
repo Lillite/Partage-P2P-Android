@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pages_web_titre">Pages web</string>
+    <string name="pages_web_ou">Les pages de sites ouvertes dans l\'appli : connexion à un site, interface d\'un autre appareil. Le bouton « Affichage », au-dessus d\'une page, règle une exception pour ce site.</string>
+    <string name="pages_web_sombres">Pages sombres</string>
+    <string name="pages_web_suivre_appli">Comme l\'appli</string>
+    <string name="pages_web_toujours">Toujours</string>
+    <string name="pages_web_jamais">Jamais</string>
+    <string name="pages_web_sombres_detail">Un site qui a son propre thème sombre l\'utilise ; les autres sont assombris, sauf les rares qui l\'interdisent. Les images gardent leurs couleurs.</string>
+    <string name="pages_web_moteur_ancien">Le moteur web de ce téléphone est trop ancien pour assombrir les pages : mets à jour « Android System WebView » dans le Play Store.</string>
+    <string name="pages_web_forcer_zoom">Forcer le zoom</string>
+    <string name="pages_web_forcer_zoom_detail">Zoomer avec deux doigts même sur les sites qui l\'interdisent. Les pages de contrôle anti-robot ne sont pas modifiées.</string>
+    <string name="pages_web_taille_texte">Taille du texte des pages web</string>
+    <string name="pages_web_exceptions">Exceptions (toucher un site pour la retirer)</string>
+    <string name="pages_web_exception_claire">Garde ses couleurs claires</string>
+    <string name="pages_web_exception_zoom">Zoom non forcé</string>
+    <string name="pages_web_affichage">Affichage</string>
+    <string name="pages_web_sombre_ce_site">Page sombre sur ce site</string>
+    <string name="pages_web_zoom_ce_site">Zoom forcé sur ce site</string>
+    <string name="pages_web_controle">Page de contrôle ou d\'erreur : zoom non forcé</string>
+</resources>

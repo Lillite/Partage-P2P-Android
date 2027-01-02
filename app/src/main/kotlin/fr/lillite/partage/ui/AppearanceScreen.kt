@@ -83,6 +83,8 @@ import fr.lillite.partage.Display.normalized
 import fr.lillite.partage.DisplaySettings
 import fr.lillite.partage.MainViewModel
 import fr.lillite.partage.R
+import fr.lillite.partage.WebPageSettings
+import fr.lillite.partage.WebPages
 import fr.lillite.partage.i18n.appText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -218,6 +220,8 @@ fun AppearanceScreen(vm: MainViewModel) {
                 Label(appText(R.string.apparence_ecran_coins))
                 Segmented(shown(Display.CORNERS), s.corners) { v -> set { it.copy(corners = v) } }
 
+                WebPagesSection(prefs.webPages) { change -> vm.update { it.copy(webPages = WebPages.normalized(change(it.webPages))) } }
+
                 Heading(appText(R.string.apparence_ecran_revenir_arriere))
                 val now = Display.Look(prefs.theme, prefs.dynamicColor, prefs.display)
                 Entry(appText(R.string.apparence_ecran_annuler_changements), appText(R.string.apparence_ecran_revenir_affichage_avait), enabled = Display.canUndo(now, opening)) {
@@ -267,6 +271,36 @@ fun AppearanceScreen(vm: MainViewModel) {
             dismissButton = { TextButton({ resetAsk = false }) { Text(appText(R.string.apparence_ecran_annuler)) } },
         )
     }
+}
+
+/** AF-31 to AF-34: how the web pages opened inside the app look, and the sites that keep their own look. */
+@Composable
+private fun WebPagesSection(s: WebPageSettings, set: ((WebPageSettings) -> WebPageSettings) -> Unit) {
+    Heading(appText(R.string.pages_web_titre))
+    Note(appText(R.string.pages_web_ou))
+    Label(appText(R.string.pages_web_sombres))
+    // chips, not one row in three equal parts: « Comme l'appli » was cut there
+    Chips(
+        listOf("app" to appText(R.string.pages_web_suivre_appli), "always" to appText(R.string.pages_web_toujours), "never" to appText(R.string.pages_web_jamais)),
+        s.dark,
+    ) { v -> set { it.copy(dark = v) } }
+    // off the main thread: the first question loads the phone's web engine
+    val darkens by androidx.compose.runtime.produceState(true) { value = withContext(Dispatchers.Default) { WebPageLook.darkensPages() } }
+    Note(appText(if (darkens) R.string.pages_web_sombres_detail else R.string.pages_web_moteur_ancien))
+    Toggle(appText(R.string.pages_web_forcer_zoom), appText(R.string.pages_web_forcer_zoom_detail), s.forceZoom) { v -> set { it.copy(forceZoom = v) } }
+    Percent(appText(R.string.pages_web_taille_texte), s.textPercent, WebPages.TEXT_RANGE, {}) { v -> set { it.copy(textPercent = v) } }
+    if (s.lightSites.isNotEmpty() || s.ownZoomSites.isNotEmpty()) Label(appText(R.string.pages_web_exceptions))
+    s.lightSites.sorted().forEach { site ->
+        Entry(site, appText(R.string.pages_web_exception_claire)) { set { it.copy(lightSites = it.lightSites - site) } }
+    }
+    s.ownZoomSites.sorted().forEach { site ->
+        Entry(site, appText(R.string.pages_web_exception_zoom)) { set { it.copy(ownZoomSites = it.ownZoomSites - site) } }
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(text, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** AF-21: a sample of the app drawn with [p]: a download row, buttons, a switch, chips, a bottom bar. */

@@ -1,0 +1,7 @@
+## 2027-01-02
+# Connexion aux sites : des pages qui s'ouvrent enfin
+- Un site bloqué par le réseau s'ouvre dans la page de connexion comme dans la recherche, sans rien régler
+- Si une page ne s'ouvre pas, l'appli dit pourquoi, avec « Réessayer » et « Ouvrir dans mon navigateur »
+- Une adresse qui contient une clé personnelle n'est plus jamais ouverte ni affichée
+- Le haut de la page n'est plus caché sous le bandeau
+- Un lien magnet touché dans la page d'un site ouvre l'ajout de torrent de l'appli

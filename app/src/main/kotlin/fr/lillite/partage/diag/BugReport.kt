@@ -85,6 +85,7 @@ class BugReport(private val app: PartageApp) {
         listOf(s.emule.ircNick, s.emule.directoryPseudo, s.emule.proxyUser, s.smtpUser, s.smtpHost, s.mailFrom, s.mailTo) +
             listOfNotNull(s.telegramChat.takeIf { it != 0L }?.toString()) +
             s.networkRules.map { it.match }.filter { it.startsWith("wifi:") }.map { it.removePrefix("wifi:") } +
+            s.webPages.lightSites + s.webPages.ownZoomSites +
             s.remoteDevices.flatMap { listOf(it.name, runCatching { it.url.toUri().host }.getOrNull().orEmpty()) }
     }.getOrDefault(emptyList())
 

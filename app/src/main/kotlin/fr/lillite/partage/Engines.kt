@@ -3855,13 +3855,21 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Fetches the feeds that are due (none by itself offline, DG-52) and adds what the rules select. Returns the titles added. */
     suspend fun checkRss(force: Boolean = false): List<String> = if (!force && !phoneOnline) emptyList() else rssLock.withLock { checkRssNow(force) }
 
+    /**
+     * FX-29: reads again the feeds [ids], whose sites just had their check passed in the app's page.
+     * False when the phone is offline: nothing is asked, a private feed keeps its turn.
+     */
+    suspend fun checkVerified(ids: Set<String>): Boolean = rssLock.withLock {
+        phoneOnline.also { if (it) checkRssNow(force = false, verified = ids) }
+    }
+
     /** One RSS pass at a time (« Actualiser » and the background pass): no feed read twice, no item added twice. */
     private val rssLock = kotlinx.coroutines.sync.Mutex()
 
     /** DG-19: the ready-made feeds are offered once per launch at most (the book remembers it for good). */
     @Volatile private var fluxDefaultsChecked = false
 
-    private suspend fun checkRssNow(force: Boolean): List<String> {
+    private suspend fun checkRssNow(force: Boolean, verified: Set<String>? = null): List<String> {
         if (!prefs.settings.value.bittorrent) return emptyList()
         // DG-19: the first time, the free-content feeds when there is none, read in this very pass (the Flux is never empty)
         if (!fluxDefaultsChecked) {
@@ -3873,7 +3881,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         val added = mutableListOf<String>()
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
+            rss.refresh(force = force, foreground = appVisible || verified != null, siteRecent = ::siteRecent, verified = verified)
                 .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
                 .also { _ -> runCatching { noteSeenFeeds() } }
         }

@@ -468,6 +468,8 @@ data class UserSettings(
     val dynamicColor: Boolean = true,
     /** Text size, interface scale, compact mode, accent colour and the rest of Réglages › Apparence (cahier AF). */
     val display: DisplaySettings = DisplaySettings(),
+    /** Dark web pages, forced zoom, text size and the exceptions per site (AF-31 to AF-34, Apparence › Pages web). */
+    val webPages: WebPageSettings = WebPageSettings(),
     /**
      * Keep the processor (and Wi-Fi) awake while something transfers, screen off. Off: Android may
      * put the phone to sleep and transfers slow down or stop until it wakes, but the battery lasts longer.
@@ -802,7 +804,7 @@ fun migrate(s: UserSettings): UserSettings = s.copy(emule = s.emule.unlimited().
     // (a saved order already went through the cahier BB; new settings have never had a bar of five)
     .let { if (it.barVersion < 2) Tabs.organize(it, saved = s.barVersion >= 1 || Tabs.order(s.tabOrder) != Tabs.ALL) else it }
     // AF-27: display values out of range (hand-edited or imported file) brought back in range
-    .let { with(Display) { it.copy(display = it.display.normalized()) } }
+    .let { with(Display) { it.copy(display = it.display.normalized(), webPages = WebPages.normalized(it.webPages)) } }
     // OA-41: settings saved before the levels keep every setting in sight (nothing visible goes away)
     .let { if (it.levelsVersion < 1) it.copy(allSettings = true, levelsVersion = 1) else it }
 

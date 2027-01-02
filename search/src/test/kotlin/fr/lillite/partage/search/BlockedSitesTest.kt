@@ -7,6 +7,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Dns
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -31,6 +32,68 @@ class BlockedSitesTest {
             assertEquals(listOf("203.0.113.7"), dns.lookup("yts.pw").map { it.hostAddress })
             assertEquals(2, doh.requestCount)
         }
+    }
+
+    /** DG-72: what the app's web page asks when a site did not open by the phone's own answer. */
+    @Test fun anotherWayOnlyWhenEncryptedDnsKnowsOne() {
+        fun asked(phone: Dns, encrypted: String?, name: String = "site.example"): Boolean = MockWebServer().use { doh ->
+            doh.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest) =
+                    if (encrypted != null && request.url.queryParameter("type") == "A") MockResponse.Builder().body(dohAnswer(encrypted)).build()
+                    else MockResponse.Builder().body("{\"Status\":0}").build()
+            }
+            doh.start()
+            FallbackDns(listOf(doh.url("/dns-query").toString()), phone).otherWay(name)
+        }
+        fun says(ip: String) = Dns { listOf(InetAddress.getByName(ip)) }
+        assertTrue("the phone itself", asked(says("127.0.0.1"), "203.0.113.7"))
+        assertTrue("no address", asked(Dns { throw UnknownHostException(it) }, "203.0.113.7"))
+        assertTrue("the operator's own server", asked(says("192.0.2.9"), "203.0.113.7"))
+        assertFalse("the same address: the site itself is down", asked(says("203.0.113.7"), "203.0.113.7"))
+        assertFalse("nothing better", asked(says("127.0.0.1"), null))
+        assertFalse("an address, not a name", asked(says("127.0.0.1"), "203.0.113.7", "192.168.1.20"))
+        assertFalse("the phone's own name", asked(says("127.0.0.1"), "203.0.113.7", "localhost"))
+        assertFalse("never asked of a DNS server", asked(says("127.0.0.1"), "203.0.113.7", "site.i2p"))
+    }
+
+    /** DG-72: a site that is merely down is not « blocked » because the phone has no IPv6 or got one address out of two. */
+    @Test fun theSamePlaceSeenDifferentlyIsNotABlock() {
+        fun told(v4: String, phone: List<String>): Boolean = MockWebServer().use { doh ->
+            doh.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest) = MockResponse.Builder()
+                    .body(if (request.url.queryParameter("type") == "A") v4 else dohAnswer("2001:db8::7", 28)).build()
+            }
+            doh.start()
+            FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { phone.map(InetAddress::getByName) }).otherWay("site.example")
+        }
+        fun asked(vararg phone: String) = told(dohAnswer("203.0.113.7"), phone.toList())
+        fun askedV6(phone: String) = told("""{"Status":0}""", listOf(phone))
+        assertFalse("IPv4 only", asked("203.0.113.7"))
+        assertFalse("IPv6 only", asked("2001:db8::7"))
+        assertFalse("one address in common", asked("203.0.113.8", "203.0.113.7"))
+        assertTrue("another server", asked("192.0.2.9"))
+        assertTrue("a site on IPv6 only", askedV6("192.0.2.9"))
+        assertFalse("a site on IPv6 only, unchanged", askedV6("2001:db8::7"))
+    }
+
+    /** DG-72: a page left open for long still goes to the site, not to the operator's server. */
+    @Test fun theRightAddressLastsAsLongAsThePage() {
+        var now = 0L
+        val operator = Dns { listOf(InetAddress.getByName("192.0.2.9")) }
+        val doh = MockWebServer()
+        doh.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest) =
+                MockResponse.Builder().body(if (request.url.queryParameter("type") == "A") dohAnswer("203.0.113.7") else """{"Status":0}""").build()
+        }
+        doh.start()
+        val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), operator, { now })
+        assertTrue(dns.otherWay("site.example"))
+        now += 3_600_000
+        assertEquals("the phone's answer is back", "192.0.2.9", dns.lookup("site.example").single().hostAddress)
+        assertEquals("203.0.113.7", dns.encrypted("site.example").single().hostAddress)
+        doh.close()
+        now += 3_600_000
+        assertEquals("encrypted DNS out of reach: the last answer", "203.0.113.7", dns.encrypted("site.example").single().hostAddress)
     }
 
     @Test fun sinkholeAnswerIsNotTrusted() {
@@ -99,7 +162,9 @@ class BlockedSitesTest {
             doh.start()
             val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), sinkhole)
             org.junit.Assert.assertThrows(UnknownHostException::class.java) { dns.lookup("site-bloque.example") }
+            val asked = doh.requestCount
             assertTrue(dns.lookup("localhost").single().isLoopbackAddress)
+            assertEquals("a local name is not asked of the Internet", asked, doh.requestCount)
         }
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="flux_verif_faire">Pass the check</string>
+    <string name="flux_verif_faire_pour">Pass the check of %1$s</string>
+    <string name="flux_verif_toutes">Pass the %1$d checks, one after the other</string>
+    <string name="flux_verif_lecture">Reading the feed</string>
+    <string name="flux_verif_etape">Site %1$d of %2$d: %3$s</string>
+    <string name="flux_verif_passer">Skip this site</string>
+    <string name="flux_verif_relu">Feed read again: %1$s.</string>
+    <string name="flux_verif_refuse">Check still asked for right after: %1$s. If the site\'s page showed properly, this site refuses to be read by the app.</string>
+    <string name="flux_verif_echec">%1$s: %2$s.</string>
+    <string name="flux_verif_sans_acces">No access received, feed not read again: %1$s. Wait for the site\'s page to show before tapping \"Done\".</string>
+    <string name="flux_verif_hors_ligne">Access saved, feed not read again yet, no network: %1$s.</string>
+</resources>

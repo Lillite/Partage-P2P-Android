@@ -345,6 +345,11 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         /** Latest uploads of a site searched by the app (« site:<id> » feeds); null when it is not available. */
         siteRecent: (suspend (String) -> List<RssItem>?)? = null,
         elapsed: Long = Elapsed.at(now),
+        /**
+         * FX-29: only these feeds, those whose site just had its check passed by the user: read at once,
+         * without their interval. The site's own pace and pauses ([SitePolicy]) still hold.
+         */
+        verified: Set<String>? = null,
     ): List<RssMatch> {
         val out = mutableListOf<RssMatch>()
         val begun = Elapsed.source()
@@ -352,15 +357,17 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         var readCount = 0; var itemCount = 0; var failedCount = 0
         try { for (feed in state.feeds.filter { it.enabled }) {
             val private = isPrivate(feed)
+            // a reading under way may have gone well in the meantime: nothing left to ask then
+            if (verified != null && (feed.url !in verified || healthOf[feed.url]?.error == null)) continue
             if (private && !foreground && !feed.background) continue
             val last = state.lastRefresh[feed.url] ?: 0
             // « Actualiser » skips the user's interval on public feeds only: a private feed keeps its care floor.
             val wait = if (force && !private) 0L else intervalMinutes(feed) * 60_000L
             // the feeds are read one after the other: each one counts from its own turn, not from the start of the pass
             val turn = Elapsed.source() - begun
-            if (if (private) !privateDue(feed.url, wait, now + turn, elapsed + turn) else last > 0 && !Due.passed(last, wait, now)) continue
+            if (verified == null && if (private) !privateDue(feed.url, wait, now + turn, elapsed + turn) else last > 0 && !Due.passed(last, wait, now)) continue
             // DG-52: a public feed that failed is left alone a while, longer each time; « Actualiser » asks it anyway
-            if (!force && now < retryAt(feed.url, now)) continue
+            if (!force && verified == null && now < retryAt(feed.url, now)) continue
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
             if (private) noteAsked(feed.url, now + turn, elapsed + turn)
             val started = System.currentTimeMillis()
@@ -426,6 +433,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val error: String? = null,
         /** Failures in a row. */
         val failures: Int = 0,
+        /** FX-28: the page where the user passes the check the site asked for, when that is the error. */
+        val verifyUrl: String? = null,
     )
 
     /** DG-52: [failures] in a row of a public feed, and when it may be read again by itself; [slow]: its site asked for the pause. */
@@ -446,9 +455,20 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         val now = System.currentTimeMillis()
         healthOf.compute(feed.url) { _, h ->
             val old = h ?: Health()
-            if (error == null) old.copy(lastTry = now, lastOk = now, lastMillis = now - started, items = count ?: old.items, error = null, failures = 0)
-            else old.copy(lastTry = now, lastMillis = now - started, error = safeError(error), failures = old.failures + 1)
+            if (error == null) old.copy(lastTry = now, lastOk = now, lastMillis = now - started, items = count ?: old.items, error = null, failures = 0, verifyUrl = null)
+            else old.copy(lastTry = now, lastMillis = now - started, error = safeError(error), failures = old.failures + 1, verifyUrl = verifyPage(feed, error))
         }
+    }
+
+    /**
+     * FX-28: the page of a check. An address that may hold a key never reaches the web page: the front
+     * page of the site instead (a private feed's own address, a request of a site with an account).
+     */
+    private fun verifyPage(feed: RssFeed, error: Throwable): String? {
+        val url = (error as? fr.lillite.partage.core.NeedsVerification)?.url ?: return null
+        val page = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null } ?: return null
+        val mayHoldAKey = looksPrivate(url) || page.rawUserInfo != null || (isPrivate(feed) && (!feed.url.startsWith(SITE) || page.rawQuery != null))
+        return if (mayHoldAKey) frontPage(url) else url
     }
 
     /** 5 min after a first failure, doubled each time up to [RETRY_MAX_MS]; that at once when the site asks to slow down. */

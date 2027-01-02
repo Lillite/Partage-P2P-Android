@@ -1,0 +1,6 @@
+## 2027-01-02
+# Flux : faire la vérification d'un site sur place
+- Un flux bloqué par une vérification (Cloudflare, captcha) a son bouton « Faire la vérification » ; il est relu dès le retour
+- Plusieurs sites en attente : un bouton les ouvre l'un après l'autre, et un site peut être passé
+- L'appli dit quand un site redemande la vérification juste après
+- Le nombre de non-lus ne recouvre plus le nom du réseau dans la liste des flux
