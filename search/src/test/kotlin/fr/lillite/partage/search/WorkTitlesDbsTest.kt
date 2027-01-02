@@ -54,7 +54,7 @@ class WorkTitlesDbsTest {
     @Test fun tvmazeAkas() {
         val t = TvMazeDb().parseAkas("""[{"name":"Le Trône de fer","country":{"name":"France","code":"FR","timezone":"Europe/Paris"}},
             {"name":"Juego de tronos","country":{"name":"Spain","code":"ES"}},{"name":"GoT","country":null}]""")
-        assertEquals(listOf(LangTitle("Le Trône de fer", "fr", "TVmaze"), LangTitle("Juego de tronos", "es", "TVmaze"), LangTitle("GoT", null, "TVmaze")), t)
+        assertEquals(listOf(LangTitle("Le Trône de fer", "fr", "TVmaze", region = true), LangTitle("Juego de tronos", "es", "TVmaze", region = true), LangTitle("GoT", null, "TVmaze")), t)
     }
 
     @Test fun tvmazeTitlesByNumberOrLookup() = runBlocking {
@@ -75,9 +75,9 @@ class WorkTitlesDbsTest {
 
     @Test fun tmdbAlternativeTitlesAndTranslations() {
         val db = TmdbDb("k")
-        assertEquals(listOf(LangTitle("El origen", "es", "TMDB")),
+        assertEquals(listOf(LangTitle("El origen", "es", "TMDB", region = true)),
             db.parseAlternative("""{"id":27205,"titles":[{"iso_3166_1":"ES","title":"El origen","type":""}]}"""),)
-        assertEquals(listOf(LangTitle("Juego de tronos", "es", "TMDB")),
+        assertEquals(listOf(LangTitle("Juego de tronos", "es", "TMDB", region = true)),
             db.parseAlternative("""{"id":1399,"results":[{"iso_3166_1":"ES","title":"Juego de tronos","type":""}]}"""),)
         assertEquals(listOf(LangTitle("Origine", "it", "TMDB"), LangTitle("Le Trône de fer", "fr", "TMDB")), db.parseTranslations("""{"id":1,"translations":[{"iso_3166_1":"IT","iso_639_1":"it","name":"Italiano","data":{"title":"Origine"}},
                {"iso_3166_1":"FR","iso_639_1":"fr","data":{"name":"Le Trône de fer"}},{"iso_639_1":"de","data":{"title":""}}]}"""))
@@ -127,7 +127,7 @@ class WorkTitlesDbsTest {
             {"type":"French","title":"L'Attaque des Titans"},{"type":"Synonym","title":"AoT"}],"title_synonyms":["SnK"]}}""")
         assertEquals(listOf("x-jat", "ja", "fr", null, null), j.map { it.lang })
         assertEquals("SnK", j.last().text)
-        assertEquals(listOf(LangTitle("Le Trône de fer", "fr", "Trakt")), TraktDb("x").parseAliases("""[{"title":"Le Trône de fer","country":"fr"}]"""))
+        assertEquals(listOf(LangTitle("Le Trône de fer", "fr", "Trakt", region = true)), TraktDb("x").parseAliases("""[{"title":"Le Trône de fer","country":"fr"}]"""))
         val tv = TvdbDb("k").parseExtended("""{"data":{"name":"Shingeki no Kyojin","originalLanguage":"jpn","aliases":[{"language":"fra","name":"L'Attaque des Titans"},{"language":"eng","name":"AoT"}]}}""")
         assertEquals(listOf("Shingeki no Kyojin", "L'Attaque des Titans", "AoT"), tv.map { it.text })
         assertEquals("fr", tv[1].lang)

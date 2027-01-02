@@ -1,0 +1,6 @@
+## 2026-12-31
+# Search: language of the titles and exact search
+- On a work's page, each title shows its language; the « Langues de recherche » chips (all, none, original, one per language) pick the titles sent to the networks
+- The languages ticked by default are set in Works › Media databases, in the order you want; an option keeps only the files in those languages
+- New « Exacte » chip, on or off at each search: only the words typed, as an exact phrase or all the words, and for a work the same title; accents and case as you choose
+- Left-out results can be shown on the spot, with no new search; new « Les noms doivent contenir » filter

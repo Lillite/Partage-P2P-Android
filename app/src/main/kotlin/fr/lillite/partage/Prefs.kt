@@ -667,6 +667,15 @@ data class UserSettings(
     val imdbAkas: Boolean = false,
     /** The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. */
     val animeOffline: Boolean = false,
+    /**
+     * OE-49: languages a work's titles are ticked in by default on its card, in order (language keys
+     * of [fr.lillite.partage.core.TitleLanguages]); empty = every language, as before.
+     */
+    val workLanguages: List<String> = emptyList(),
+    /** OE-53: the « Exacte » chip is on when the search screen opens (off by default: a choice at each search). */
+    val exactDefault: Boolean = false,
+    /** OE-54, OE-55, OE-65: how exact (an [fr.lillite.partage.core.ExactSearch.code]: mode, case, accents). */
+    val exactKind: String = "PHRASE",
     /** Saved searches with an alert are checked this often, in hours. */
     val savedSearchHours: Int = 6,
     /** Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. */

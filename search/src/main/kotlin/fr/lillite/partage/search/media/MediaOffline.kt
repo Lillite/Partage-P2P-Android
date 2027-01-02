@@ -241,7 +241,7 @@ class ImdbAkas(
             GZIPInputStream(f.inputStream(), 1 shl 16).bufferedReader().use { r ->
                 r.lineSequence().filter { it.startsWith(id + "\t") }.mapNotNull { line ->
                     val c = line.split('\t')
-                    if (c.size < 4) null else LangTitle(c[1], c[2].ifEmpty { c[3].lowercase() }.ifEmpty { null }, name)
+                    if (c.size < 4) null else LangTitle(c[1], c[2].ifEmpty { c[3].lowercase() }.ifEmpty { null }, name, region = c[2].isEmpty() && c[3].isNotEmpty())
                 }.toList()
             }
         }

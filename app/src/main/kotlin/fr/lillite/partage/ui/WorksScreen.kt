@@ -139,19 +139,26 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
     androidx.compose.runtime.LaunchedEffect(w) { vm.startWorkTitles(w) }
     val collected by vm.workTitles.collectAsState()
     val settings by vm.settings.collectAsState()
-    val choices = remember(w, collected) { vm.titleChoices(w, collected) }
+    // OE-46: each title with its language, those of the setting first (OE-49)
+    val withLang = remember(w, collected, settings.workLanguages) { vm.titleLanguages(w, collected) }
+    val choices = remember(withLang) { withLang.map { it.text } }
+    val exactOn by vm.exactOn.collectAsState()
+    // OE-51: only the files in the languages chosen for the titles
+    var fileLangs by remember(w) { mutableStateOf(false) }
 
     /** The titles the user ticked or unticked; null until they touch one (then the setting decides). */
     var picked by remember(w) { mutableStateOf<Set<String>?>(null) }
-    val defaults = choices.take(settings.workTitles.coerceIn(1, fr.lillite.partage.MAX_WORK_TITLES)).toSet()
+    // OE-48, OE-49, OE-59: languages of the setting, the chosen title alone for an exact search
+    val defaults = remember(withLang, exactOn, settings.workTitles, settings.workLanguages) { vm.defaultTitles(withLang, exactOn).toSet() }
     val ticked = picked ?: defaults
     fun go(title: String) {
         vm.searchFilesFor(w, title, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
         onFiles(); close()
     }
     fun goAll() {
+        // untouched: the view model takes the same defaults, once the titles still coming in have arrived (3 s at most)
         val chosen = picked?.let { p -> choices.filter { it in p }.ifEmpty { listOf(w.title) } }
-        vm.searchFilesForAll(w, chosen, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0)
+        vm.searchFilesForAll(w, chosen, season.toIntOrNull() ?: 0, episode.toIntOrNull() ?: 0, filesInTitleLanguages = fileLangs)
         onFiles(); close()
     }
     val dismiss = { vm.stopWorkTitles(); close() }
@@ -195,9 +202,23 @@ private fun WorkDialog(w: Work, vm: MainViewModel, close: () -> Unit, onFiles: (
                     TextButton({ picked = choices.toSet() }) { Text(appText(R.string.rq_searchscreen_tout)) }
                     TextButton({ picked = setOf(w.title) }) { Text(appText(R.string.rq_worksscreen_aucun)) }
                 }
+                // OE-53, OE-59: the exact search, from the card too
+                ExactChip(vm, forWorks = true)
+                WorkLanguagesRow(
+                    withLang, ticked, w.originalLanguage, fileLangs,
+                    onTicked = { picked = it }, onFileLanguages = { fileLangs = it },
+                    onKeep = { keys -> vm.setWorkLanguages(if (keys.size == languagesOf(withLang).size) emptyList() else keys) },
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    choices.forEach { t ->
-                        FilterChip(t in ticked, { picked = if (t in ticked) ticked - t else ticked + t }, label = { Text(t, maxLines = 1) })
+                    withLang.forEach { c ->
+                        val t = c.text
+                        // OE-46: the language of each title, under it
+                        FilterChip(t in ticked, { picked = if (t in ticked) ticked - t else ticked + t }, label = {
+                            Column {
+                                Text(t, maxLines = 1)
+                                Text(titleNote(c), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                            }
+                        })
                     }
                 }
                 Text(appText(R.string.rq_worksscreen_chercher_fichiers_sous), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
@@ -253,6 +274,8 @@ fun MediaDbsDialog(vm: MainViewModel, close: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall)
                 androidx.compose.material3.Slider(settings.carefulTitles.toFloat(), { val n = kotlin.math.round(it).toInt(); if (n != settings.carefulTitles) vm.setCarefulTitles(n) },
                     valueRange = 1f..carefulMax.toFloat(), steps = carefulMax - 2)
+                // OE-49: the languages a work's titles are ticked in by default, in order
+                WorkLanguagesSetting(settings.workLanguages) { vm.setWorkLanguages(it) }
                 for (i in MediaCatalog.ALL.filter { it.id != "imdbfiles" && it.id != "imdbakas" && it.id != "animeoffline" }) {
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     DbBlock(i, on = i.id !in settings.mediaDbsOff, keys = keys, setOn = { vm.setMediaDb(i.id, it) },

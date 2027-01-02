@@ -85,7 +85,7 @@ class TvMazeDb(private val client: OkHttpClient = Http.client, private val base:
     fun parseAkas(json: String): List<LangTitle> = parse(json).arr().mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
         val n = o.s("name") ?: return@mapNotNull null
-        LangTitle(n, o.o("country").s("code")?.lowercase(), name)
+        o.o("country").s("code")?.lowercase().let { c -> LangTitle(n, c, name, region = c != null) }
     }
 
     /** Every episode of a show with its broadcast time (series follow-up, CF-44). No key. */
@@ -140,12 +140,14 @@ class AniListDb(private val client: OkHttpClient = Http.client, private val endp
             // AniList scores out of 100
             rating = m.i("averageScore")?.let { it / 10.0 },
             runtime = m.i("duration"),
+            // OE-64: AniList gives the country of origin (JP, KR, CN, TW)
+            originalLanguage = m.s("countryOfOrigin")?.let { fr.lillite.partage.core.TitleLanguages.key(it, region = true) }?.takeIf { it.isNotEmpty() },
         )
     }
 
     private companion object {
         const val QUERY = "query(\$q:String){Page(perPage:15){media(search:\$q,type:ANIME){id idMal siteUrl title{romaji english native} " +
-            "synonyms startDate{year} episodes duration averageScore description(asHtml:false) coverImage{medium}}}}"
+            "synonyms countryOfOrigin startDate{year} episodes duration averageScore description(asHtml:false) coverImage{medium}}}}"
     }
 }
 
@@ -262,7 +264,7 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
         val o = parse(json).obj()
         return (o?.get("titles") ?: o?.get("results")).arr().mapNotNull { e ->
             val t = e.obj() ?: return@mapNotNull null
-            t.s("title")?.let { LangTitle(it, t.s("iso_3166_1")?.lowercase(), name) }
+            t.s("title")?.let { t.s("iso_3166_1")?.lowercase().let { c -> LangTitle(it, c, name, region = c != null) } }
         }
     }
 
@@ -293,6 +295,8 @@ class TmdbDb(private val key: String, private val language: String = "fr-FR", pr
             page = r.i("id")?.let { "https://www.themoviedb.org/${if (movie) "movie" else "tv"}/$it" },
             // TMDB gives 0 when nobody voted yet: no rating then
             rating = r.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 && (r.i("vote_count") ?: 1) > 0 },
+            // OE-64: the language the work was made in
+            originalLanguage = r.s("original_language")?.takeIf { it.isNotBlank() && it != "xx" },
         )
     }
 }

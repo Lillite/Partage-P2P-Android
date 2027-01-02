@@ -144,6 +144,9 @@ Où : Réglages (écran principal) et ses sous-pages. Code : `app/src/main/kotli
 | `carefulTitles` | `Int` | `3` | Titles of a work sent to each site with an account (private trackers, OE-45), the main one included: 1 to 6. The next title only when the ones before found nothing, 5 s apart at least. |
 | `imdbAkas` | `Boolean` | `false` | IMDb's titles in every language (OE-25): an option, off by default, needs IMDb's files, Wi-Fi only. |
 | `animeOffline` | `Boolean` | `false` | The anime offline database (OE-36): an option, off by default, fetched on Wi-Fi only. |
+| `workLanguages` | `List<String>` | `emptyList()` | OE-49: languages a work's titles are ticked in by default on its card, in order (language keys of [fr.lillite.partage.core.TitleLanguages]); empty = every language, as before. |
+| `exactDefault` | `Boolean` | `false` | OE-53: the « Exacte » chip is on when the search screen opens (off by default: a choice at each search). |
+| `exactKind` | `String` | `"PHRASE"` | OE-54, OE-55, OE-65: how exact (an [fr.lillite.partage.core.ExactSearch.code]: mode, case, accents). |
 | `savedSearchHours` | `Int` | `6` | Saved searches with an alert are checked this often, in hours. |
 | `searchSort` | `String` | `"RELEVANCE"` | Order of the result list (CF-37): a [fr.lillite.partage.core.search.ResultSort] name. |
 | `hideOwned` | `Boolean` | `false` | Results already here (shared, downloading, downloaded, deleted since) are hidden (CF-38). |

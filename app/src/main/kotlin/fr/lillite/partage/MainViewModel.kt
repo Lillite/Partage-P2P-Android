@@ -1,6 +1,5 @@
 package fr.lillite.partage
 
-import fr.lillite.partage.core.readUpTo
 import android.app.Application
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -9,19 +8,22 @@ import fr.lillite.partage.core.Category
 import fr.lillite.partage.core.MergedHit
 import fr.lillite.partage.core.SearchQuery
 import fr.lillite.partage.core.SearchSnapshot
+import fr.lillite.partage.core.TitleVariants
 import fr.lillite.partage.core.TransferInfo
+import fr.lillite.partage.core.readUpTo
+import fr.lillite.partage.core.withLanguages
 import fr.lillite.partage.files.openToReplace
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.ui.saving
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Most titles of a work one search takes (OE-7: setting from 1 to 30). */
@@ -1018,6 +1020,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val snapshot: SearchSnapshot? = null,
         /** LD-41: the I2P chip when the search was run. */
         val i2p: Boolean = true,
+        /** OE-60: the results an exact search leaves out are shown again, on the spot (no new request). */
+        val exactOff: Boolean = false,
+        /** The work the search was run for (OE-60: « Relancer avec tous les titres »), null for a search typed by hand. */
+        val work: fr.lillite.partage.core.Work? = null,
+        /** OE-51: only the files announcing one of these languages (or several, or none) are shown; empty: all. */
+        val fileLanguages: Set<String> = emptySet(),
     )
 
     private val _searchTabs = MutableStateFlow<List<SearchTab>>(emptyList())
@@ -1075,12 +1083,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         bittorrent: Boolean = settings.value.searchBittorrent,
         mode: String = settings.value.emuleSearchMode,
         i2p: Boolean = settings.value.searchI2p,
+        work: fr.lillite.partage.core.Work? = null,
+        fileLanguages: Set<String> = emptySet(),
     ) {
         ensureRunning()
-        fr.lillite.partage.core.PastSearch(q.text, fr.lillite.partage.core.SearchKind.FILES, emule, bittorrent, mode).let { p -> background { engines.searchHistory.add(p) } }
+        fr.lillite.partage.core.PastSearch(q.text, fr.lillite.partage.core.SearchKind.FILES, emule, bittorrent, mode, exact = q.exact?.code.orEmpty())
+            .let { p -> background { engines.searchHistory.add(p) } }
         val reuse = if (newTab) null else _searchTabs.value.firstOrNull { it.id == _currentSearch.value }
         val id = reuse?.id ?: nextTabId++
-        val tab = SearchTab(id, q, emule, bittorrent, mode, i2p = i2p)
+        val tab = SearchTab(id, q, emule, bittorrent, mode, i2p = i2p, work = work, fileLanguages = fileLanguages)
         _searchTabs.update { tabs ->
             val list = if (reuse != null) tabs.map { if (it.id == id) tab else it } else tabs + tab
             // eight tabs at most: the oldest goes
@@ -1114,6 +1125,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSearchTab(id: Long) { _currentSearch.value = id }
+
+    // ---- exact search (OE-53 to OE-61) ----
+
+    /** The « Exacte » chip for this session: null until touched, then the setting [UserSettings.exactDefault] no longer decides. */
+    private val _exactOn = MutableStateFlow<Boolean?>(null)
+    val exactOn: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(_exactOn, app.prefs.settings) { on, s -> on ?: s.exactDefault }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
+    fun setExactOn(on: Boolean) { _exactOn.value = on }
+
+    /** How exact (mode, case, accents), kept in the settings: the same next time. */
+    val exactKind: fr.lillite.partage.core.ExactSearch get() = fr.lillite.partage.core.ExactSearch.of(settings.value.exactKind) ?: fr.lillite.partage.core.ExactSearch()
+    fun setExactKind(e: fr.lillite.partage.core.ExactSearch) = app.prefs.update { it.copy(exactKind = e.code) }
+    fun setExactDefault(on: Boolean) = app.prefs.update { it.copy(exactDefault = on) }
+
+    /** The exact search a new search is run as, or null when the chip is off. A « same title » search is for works only. */
+    fun currentExact(forWork: Boolean = false): fr.lillite.partage.core.ExactSearch? {
+        if (!(_exactOn.value ?: settings.value.exactDefault)) return null
+        val e = exactKind
+        return if (!forWork && e.mode == fr.lillite.partage.core.ExactMode.SAME_TITLE) e.copy(mode = fr.lillite.partage.core.ExactMode.PHRASE) else e
+    }
+
+    /** A search of the history again as it was run (OE-61): exact or not, and how. */
+    fun restoreExact(code: String) {
+        val e = fr.lillite.partage.core.ExactSearch.of(code)
+        setExactOn(e != null)
+        if (e != null) setExactKind(e)
+    }
+
+    /** OE-60: shows again (or hides again) what the exact search of tab [id] leaves out, without searching again. */
+    fun setTabExactOff(id: Long, off: Boolean) = _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(exactOff = off) else it } }
+
+    /** OE-60: the same work again, with every title of the setting and not exact. */
+    fun searchWorkAgainWithAllTitles(tab: SearchTab) {
+        val w = tab.work ?: return
+        searchFilesForAll(w, null, tab.query.season, tab.query.episode, exact = null, fileLanguages = tab.fileLanguages)
+    }
 
     // ---- search history ----
 
@@ -1256,7 +1303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
         _message.value = appText(R.string.zf_mvm_acces_enregistre, host)
-        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p) }
+        _searchTabs.value.firstOrNull { it.id == _currentSearch.value }?.let { search(it.query, false, it.emule, it.bittorrent, it.mode, it.i2p, work = it.work, fileLanguages = it.fileLanguages) }
     }
 
     fun forgetSiteAccess(host: String) = fr.lillite.partage.search.SiteAccess.forget(host)
@@ -1490,7 +1537,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (season > 0) append(" S%02d".format(season))
             if (season > 0 && episode > 0) append("E%02d".format(episode))
         }
-        search(work.query(text, season, episode), newTab = true)
+        search(work.query(text, season, episode).copy(exact = currentExact(forWork = true)), newTab = true, work = work)
     }
 
     // ---- Every title of a work, searched together (OE-16, OE-26) ----
@@ -1516,29 +1563,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The titles proposed for [work] (OE-14): all of them, up to the most a search can take (30). */
     fun titleChoices(work: fr.lillite.partage.core.Work, titles: fr.lillite.partage.search.media.TitleCollection?): List<String> =
-        fr.lillite.partage.core.TitleVariants.of(work.title, work.originalTitle, titles?.titles ?: work.knownTitles(),
-            java.util.Locale.getDefault().language.ifEmpty { "fr" }, MAX_WORK_TITLES,
+        titleLanguages(work, titles).map { it.text }
+
+    /**
+     * The same titles with their language (OE-46): those of the languages of the setting first
+     * (OE-49), the chosen one still on top.
+     */
+    fun titleLanguages(work: fr.lillite.partage.core.Work, titles: fr.lillite.partage.search.media.TitleCollection?): List<fr.lillite.partage.core.TitleChoice> =
+        TitleVariants.withLanguages(work.title, work.originalTitle, titles?.titles ?: work.knownTitles(),
+            java.util.Locale.getDefault().language.ifEmpty { "fr" }, MAX_WORK_TITLES, work.originalLanguage, settings.value.workLanguages,
         )
+
+    /**
+     * The titles ticked when the user has not touched them: the chosen one alone for an exact search
+     * (OE-59); otherwise those of the languages of the setting (OE-49), the chosen one alone when none
+     * is in them (OE-48), or the first ones of the setting when it names no language (as before).
+     */
+    fun defaultTitles(choices: List<fr.lillite.partage.core.TitleChoice>, exact: Boolean): List<String> =
+        fr.lillite.partage.core.TitleLanguages.defaultTitles(
+            choices, exact, settings.value.workTitles.coerceIn(1, MAX_WORK_TITLES), settings.value.workLanguages,
+        )
+
+    /** OE-49: the languages ticked by default on a work's card, in order (empty: every language). */
+    fun setWorkLanguages(keys: List<String>) = app.prefs.update { it.copy(workLanguages = keys.distinct()) }
 
     /**
      * « Chercher les fichiers » with every title (OE-26): the titles the user kept ([chosen]), or, when
      * they did not touch them, the first ones of the setting; when the titles are still coming in, at
      * most 3 s more for them.
      */
-    fun searchFilesForAll(work: fr.lillite.partage.core.Work, chosen: List<String>?, season: Int = 0, episode: Int = 0) {
+    fun searchFilesForAll(
+        work: fr.lillite.partage.core.Work,
+        chosen: List<String>?,
+        season: Int = 0,
+        episode: Int = 0,
+        exact: fr.lillite.partage.core.ExactSearch? = currentExact(forWork = true),
+        fileLanguages: Set<String> = emptySet(),
+        filesInTitleLanguages: Boolean = false,
+    ) {
         viewModelScope.launch {
             val titles = if (chosen != null) chosen else {
                 if (workTitlesFor == work && _workTitles.value?.done != true)
                     kotlinx.coroutines.withTimeoutOrNull(TITLES_WAIT_MS) { _workTitles.first { it?.done == true } }
-                titleChoices(work, _workTitles.value.takeIf { workTitlesFor == work }).take(settings.value.workTitles.coerceIn(1, MAX_WORK_TITLES))
+                defaultTitles(titleLanguages(work, _workTitles.value.takeIf { workTitlesFor == work }), exact != null)
             }
             fun withEpisode(t: String) = buildString {
                 append(t)
                 if (season > 0) append(" S%02d".format(season))
                 if (season > 0 && episode > 0) append("E%02d".format(episode))
             }
+            // OE-51: the languages of the titles really searched (the defaults may change while the titles come in)
+            val langs = if (!filesInTitleLanguages) fileLanguages else {
+                val all = titleLanguages(work, _workTitles.value.takeIf { workTitlesFor == work })
+                fr.lillite.partage.ui.tickedLanguages(all, titles.toSet()).toSet()
+            }
             val main = titles.firstOrNull() ?: work.title
-            search(work.query(withEpisode(main), season, episode, titles.drop(1).map(::withEpisode)), newTab = true)
+            search(
+                work.query(withEpisode(main), season, episode, titles.drop(1).map(::withEpisode)).copy(exact = exact), newTab = true,
+                work = work, fileLanguages = langs,
+            )
         }
     }
 

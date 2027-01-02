@@ -70,6 +70,12 @@ data class SearchQuery(
      * null for a search typed by hand. Sites with separate series and film searches use it.
      */
     val series: Boolean? = null,
+    /**
+     * OE-53: an exact search (null: as before). The text goes out as typed and every result is checked
+     * on the phone ([ExactMatch.keeps]), on the screen, so that the results left out can be shown again
+     * without a new request (OE-60).
+     */
+    val exact: ExactSearch? = null,
 ) {
     /** The text with eMule's operators (AND, OR, NOT, quotes, parentheses). */
     val expr: SearchExpr = SearchExpr.parse(text)

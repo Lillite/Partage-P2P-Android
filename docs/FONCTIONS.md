@@ -34,6 +34,8 @@ Messages, Tous les transferts, Mes fichiers, Espace libre. Familles : CF (lot S)
 | Pages à la demande, tri, masquer ce qui est déjà là, filtres enregistrés | barre de résultats | CF (lot R) |
 | Fiche d'œuvre (film, série, anime) depuis les bases de médias | appui sur une œuvre | RE, CF |
 | Recherche d'œuvre élargie (plus de bases, nouvel essai sans accents, article ou sous-titre) et recherche des fichiers sous tous les titres et toutes les langues de l'œuvre | Œuvres › fiche › « Titres cherchés ensemble » | OE |
+| Langue de chaque titre d'une œuvre, puces « Langues de recherche » (Toutes, Aucune, VO, une par langue), langues par défaut réglables, fichiers dans ces langues seulement | Œuvres › fiche ; Œuvres › Bases de médias | OE |
+| Recherche exacte activable à chaque recherche (suite exacte, tous les mots, même titre ; accents, majuscules), résultats écartés visibles sur place, filtre « Les noms doivent contenir » | puce « Exacte » ; Filtres | OE |
 | Historique des recherches (supprimable, désactivable) | champ de recherche | RE |
 | Recherches enregistrées, liste de souhaits et séries suivies | Recherche › Liste de souhaits | ED, CF |
 | Recherche vocale, sélection multiple | barre de recherche | CF |
