@@ -1,0 +1,4 @@
+## 2026-12-31
+# Le catalogue de tes autres clients
+- Dans BitTorrent, Outils, « Importer et exporter la liste », le dossier de qBittorrent, Transmission, µTorrent ou Deluge peut maintenant aller au catalogue de recherche, sans rien télécharger, comme une liste au nom du client.
+- Deluge et les fichiers de reprise libtorrent se reprennent aussi dans les téléchargements, avec les morceaux déjà reçus.

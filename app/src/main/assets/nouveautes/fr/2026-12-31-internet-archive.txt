@@ -1,0 +1,4 @@
+## 2026-12-31
+# Internet Archive dans l'index
+- Les torrents d'Internet Archive entrent dans l'index, collection par collection : films libres, concerts, livres audio, logiciels, et toute autre collection au choix
+- La moisson se fait chaque jour en Wi-Fi et en charge, ou tout de suite par un bouton de la page Index, et reprend là où elle s'était arrêtée

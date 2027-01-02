@@ -1877,14 +1877,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importIndex(uri: android.net.Uri) = runIndexImport(done = ::importDone, inForeground = true) { _ ->
         // RS-97: the file's own name is the list's name
         val name = pickedName(uri)
+        toldInHistory(name) { importList(uri, name) }
+    }
+
+    /** RS-97, RS-99: the import of the list [name] picked at [uri], read in place or copied. */
+    private fun importList(uri: android.net.Uri, name: String): Int {
         val size = pickedLong(uri, android.provider.OpenableColumns.SIZE, -1L)
         // RS-99: the same file picked again after a cut resumes where it was
         val head = runCatching { app.contentResolver.openInputStream(uri)!!.use { it.readUpTo(1 shl 16) } }.getOrDefault(ByteArray(0))
         val modified = pickedLong(uri, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED, 0L)
         val key = fr.lillite.partage.core.index.ImportResume.keyOf(name, size, modified, head)
-        val space = engines.torrent.defaultImportSpace()
-        importBaseInPlace(uri, head, name, size, key, space)?.let { return@runIndexImport it }
-        app.contentResolver.openInputStream(uri)!!.use { raw ->
+        val space = importSpace()
+        importBaseInPlace(uri, head, name, size, key, space)?.let { return it }
+        return app.contentResolver.openInputStream(uri)!!.use { raw ->
             val counted = fr.lillite.partage.core.index.CountingInputStream(raw)
             val clock = fr.lillite.partage.core.index.ImportClock(size)
             engines.torrent.importDataSet(
@@ -1946,7 +1951,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * transfers (« seulement en charge », or below the « pause batterie faible » level, not charging);
      * its time left does not count the wait.
      */
-    private fun importPause(clock: fr.lillite.partage.core.index.ImportClock?) = fr.lillite.partage.bittorrent.ImportPause(
+    private fun importPause(clock: fr.lillite.partage.core.index.ImportClock?, stopped: () -> Boolean = { false }) = fr.lillite.partage.bittorrent.ImportPause(
         blocked = {
             val prefs = app.prefs.settings.value
             val bm = app.getSystemService(android.os.BatteryManager::class.java)
@@ -1969,6 +1974,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _importPaused.value = false
             _indexImport.value = appText(R.string.zf_mvm_import_repart)
         },
+        stopped = stopped,
     )
 
     /** RS-99: « Importer quand même »: the import paused by the battery rule goes on (for this import only). */
@@ -2015,13 +2021,241 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val aside = if (r.privates + r.unreadable + r.unknownFiles == 0) done
         else appText(R.string.zf_mvm_import_laisses_cote, done, r.privates, r.unreadable, r.unknownFiles)
         // RS-99: stopped short of the free space floor, and how to go on
-        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(engines.torrent.defaultImportSpace().floor)) else aside
+        return if (r.stoppedForSpace) appText(R.string.zf_mvm_import_arrete_place, aside, bytesText(importSpace().floor)) else aside
     }
+
+    /** RS-99, RS-111: the room an import leaves, as the user set it on the « Listes importées » screen. */
+    private fun importSpace(): fr.lillite.partage.core.index.ImportSpace {
+        val s = app.prefs.settings.value
+        return engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX))
+    }
+
+    /** RS-111: the lists imported, with their torrents and pastilles (read on the IO threads). */
+    suspend fun importedLists(): List<fr.lillite.partage.core.index.ListOrigin> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.dhtIndex.origins() }
+
+    /** RS-111: the imports of lists, newest first, with their errors. */
+    suspend fun importHistory(): List<fr.lillite.partage.core.index.ImportHistory.Entry> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.torrent.importHistory() }
+
+    /** RS-97, RS-111: forgets the list [name] (what another list or the DHT gave stays), told when done. */
+    fun removeList(name: String) = runIndexImport(
+        running = appText(R.string.listes_retrait_cours, name),
+        done = { app.resources.getQuantityString(R.plurals.listes_retire, it, name, it) },
+    ) { _ ->
+        val removed = engines.torrent.dhtIndex.removeOriginOrFail(name)
+        // RS-101: its harvest starts again from the beginning (else only the new items would come back)
+        if (name == fr.lillite.partage.core.index.ArchiveHarvest.ORIGIN) engines.torrent.forgetArchiveHarvest()
+        // RS-102: the same for the user's own instance
+        engines.torrent.forgetInstance(name)
+        removed
+    }
+
+    /** RS-103: the pace at which the lists imported once are looked at again (days, 0 = never). */
+    fun setListUpdateDays(days: Int) {
+        update { it.copy(listUpdateDays = days.coerceIn(0, LIST_UPDATE_DAYS_MAX)) }
+        ListUpdateJob.schedule(app, days.coerceIn(0, LIST_UPDATE_DAYS_MAX), ListUpdateJob.harvests(app))
+    }
+
+    /** RS-101: Internet Archive harvested every day on Wi-Fi and charging, or not. */
+    fun setArchiveHarvest(on: Boolean) {
+        update { it.copy(archiveHarvest = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+    }
+
+    /** RS-101: a collection harvested, or no longer (only valid identifiers; never fewer than one). */
+    fun toggleArchiveCollection(name: String) {
+        val c = name.trim()
+        if (!fr.lillite.partage.core.index.ArchiveHarvest.validCollection(c)) {
+            _message.value = appText(R.string.ia_collection_invalide, c)
+            return
+        }
+        update { s ->
+            val now = if (c in s.archiveCollections) s.archiveCollections - c else s.archiveCollections + c
+            s.copy(archiveCollections = now.ifEmpty { s.archiveCollections })
+        }
+    }
+
+    /** RS-102: the user's own instance (bitmagnet, magneticow), and whether a password is kept (never the password itself). */
+    val instance: StateFlow<InstanceStore.Saved?> by lazy { app.instances.saved.also { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.instances.load() } } }
+
+    /** RS-102: sets the instance (its password sealed; null keeps the one kept); an invalid address or a password in clear is told. */
+    fun saveInstance(kind: fr.lillite.partage.core.index.InstanceHarvest.Kind, url: String, user: String, password: String?) {
+        val i = fr.lillite.partage.core.index.InstanceHarvest.Instance(kind, url.trim(), user.trim())
+        if (!i.valid()) {
+            _message.value = appText(R.string.instance_adresse_invalide)
+            return
+        }
+        if (!fr.lillite.partage.core.index.HomeNetwork.passwordSafe(i.base, password.orEmpty())) {
+            _message.value = appText(R.string.instance_mot_de_passe_en_clair)
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val before = app.instances.load()?.instance
+            runCatching { app.instances.save(i, password) }
+                .onSuccess {
+                    // another instance, or another kind: its import starts from the beginning
+                    if (before != null && before.key != i.copy(url = i.base).key) engines.torrent.forgetInstance(before.origin)
+                    val saved = app.instances.saved.value
+                    _message.value = appText(if (saved?.hasPassword == true) R.string.instance_enregistree else R.string.instance_enregistree_sans)
+                    ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+                }
+                .onFailure { _message.value = appText(R.string.zf_mvm_import_impossible, it.message ?: appText(R.string.zf_mvm_erreur)) }
+        }
+    }
+
+    /** RS-102: forgets the instance (its torrents stay in the index, under its list; set again, it is read whole). */
+    fun removeInstance() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            app.instances.load()?.instance?.let { engines.torrent.forgetInstance(it.origin) }
+            app.instances.remove()
+            ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+        }
+    }
+
+    fun setInstanceDaily(on: Boolean) {
+        update { it.copy(instanceDaily = on) }
+        ListUpdateJob.schedule(app, settings.value.listUpdateDays, ListUpdateJob.harvests(app))
+    }
+
+    private val _instanceRunning = MutableStateFlow(false)
+
+    /** RS-102: an import of the instance runs (its « Arrêter » button). */
+    val instanceRunning: StateFlow<Boolean> = _instanceRunning
+
+    /** RS-102: an import of the instance now (whole the first time, then the new torrents), stopped by its button. */
+    fun importInstanceNow() {
+        val i = app.instances.saved.value?.instance ?: return
+        runIndexImport(
+            running = appText(R.string.instance_import_cours, i.origin),
+            done = { app.resources.getQuantityString(R.plurals.instance_import_fini, it, it) },
+            failed = { if (archiveStop.get()) appText(R.string.instance_import_arrete) else appText(R.string.zf_mvm_import_impossible, it) },
+            inForeground = true,
+        ) { progress ->
+            val s = settings.value
+            archiveStop.set(false)
+            _instanceRunning.value = true
+            try {
+                engines.torrent.harvestInstance(
+                    i, app.instances.password(), onProgress = progress, pause = importPause(null) { archiveStop.get() },
+                    space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+                )
+            } finally {
+                _instanceRunning.value = false
+            }
+        }
+    }
+
+    /** RS-101: the harvest started from the screen is to end at its next page (the « Arrêter » button). */
+    private val archiveStop = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val _archiveRunning = MutableStateFlow(false)
+
+    /** RS-101: a harvest started from the screen is under way (its « Arrêter » button shows). */
+    val archiveRunning: StateFlow<Boolean> = _archiveRunning
+
+    fun stopArchiveHarvest() = archiveStop.set(true)
+
+    /**
+     * RS-101: a pass of the Internet Archive harvest now, in its notification: it waits while the
+     * battery rule holds (« Importer quand même » lifts it), stops on the « Arrêter » button and
+     * goes on at its page next time.
+     */
+    fun harvestArchiveNow() = runIndexImport(
+        running = appText(R.string.ia_moisson_cours),
+        done = { app.resources.getQuantityString(R.plurals.ia_moisson_finie, it, it) },
+        failed = { if (archiveStop.get()) appText(R.string.ia_moisson_arretee) else appText(R.string.zf_mvm_import_impossible, it) },
+        inForeground = true,
+    ) { progress ->
+        val s = settings.value
+        archiveStop.set(false)
+        _archiveRunning.value = true
+        try {
+            engines.torrent.harvestArchive(
+                s.archiveCollections, onProgress = progress, pause = importPause(null) { archiveStop.get() },
+                space = engines.torrent.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+            )
+        } finally {
+            _archiveRunning.value = false
+        }
+    }
+
+    /** RS-104: the enrichment's daily cap (0: off). */
+    fun setEnrichPerDay(n: Int) = update { it.copy(enrichPerDay = n.coerceIn(0, ENRICH_PER_DAY_MAX)) }
+
+    /** RS-104: what the enrichment did; read off the main thread. */
+    suspend fun enrichStatus(): fr.lillite.partage.bittorrent.EnrichStatus? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { engines.torrent.enrichStatus() }.getOrNull() }
+
+    /** RS-109: the size of the index (torrents; 0 = automatic). */
+    fun setIndexMaxTorrents(n: Int) = update { it.copy(indexMaxTorrents = n.coerceIn(0, INDEX_MAX_TORRENTS_MAX)) }
+
+    /** RS-109: what [n] chosen would give: the torrents the index may keep, and those that would go at once. */
+    fun indexSizeEffect(n: Int): Pair<Int, Int> {
+        val t = engines.torrent
+        val s = settings.value
+        val c = if (n <= 0) null else fr.lillite.partage.bittorrent.DhtIndex.SizeChoice(
+            n.coerceAtMost(INDEX_MAX_TORRENTS_MAX),
+            t.defaultImportSpace(s.importMinFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, s.importFreePercent.coerceIn(0, IMPORT_PERCENT_MAX)),
+        )
+        return runCatching { t.dhtIndex.capacityFor(c) to t.dhtIndex.wouldRemove(c) }.getOrDefault(0 to 0)
+    }
+
+    /** RS-111: the room left by an import of a list, set by the user. */
+    fun setImportRoom(minFreeGb: Int, percent: Int) {
+        update { it.copy(importMinFreeGb = minFreeGb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX), importFreePercent = percent.coerceIn(0, IMPORT_PERCENT_MAX)) }
+    }
+
+    /**
+     * RS-113: the torrents another client keeps in [folder] into the catalogue, as the list [origin]
+     * (« qBittorrent », « Transmission »…): shown on the « Listes importées » screen, removed in one go.
+     */
+    fun catalogClientFolder(folder: fr.lillite.partage.bittorrent.importer.ImportFolder, origin: String, resumeKey: String?) =
+        runIndexImport(done = ::importDone, inForeground = true) { progress ->
+            toldInHistory(origin) { engines.torrent.catalogClientFolder(folder, origin, progress, importSpace(), resumeKey, importPause(null)) }
+        }
 
     /** RS-30: downloads and imports the torrents-csv data set, only when the user asks. */
     // RS-99: never paused (a download left waiting is closed by the server): cut, it resumes at its line when started again
     fun importTorrentsCsv() = runIndexImport(done = ::importDone, inForeground = true) { progress ->
-        engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress)
+        toldInHistory(fr.lillite.partage.bittorrent.TORRENTS_CSV_ORIGIN) {
+            engines.torrent.importTorrentsCsv(java.io.File(app.cacheDir, "import-index.db"), progress, space = importSpace())
+        }
+    }
+
+    /** RS-100, RS-108: the lists the app offers in one button (built into the app, checked each week in the repository). */
+    val publicLists: fr.lillite.partage.core.index.ListCatalog by lazy { fr.lillite.partage.core.index.ListCatalog.bundled() }
+
+    /**
+     * RS-100, RS-108: gets the list [e] of the catalogue. A list read as it arrives is imported at
+     * once (Wi-Fi, through the proxy, like torrents-csv); one sent by BitTorrent (magnet or
+     * .torrent) is added to the downloads, then imported from the file once it is there.
+     */
+    fun getPublicList(e: fr.lillite.partage.core.index.ListCatalog.Entry) {
+        when (e.get) {
+            fr.lillite.partage.core.index.ListCatalog.HTTP -> runIndexImport(done = ::importDone, inForeground = true) { progress ->
+                toldInHistory(e.name) { engines.torrent.importListUrl(e.url, e.name, java.io.File(app.cacheDir, "import-index.db"), progress, space = importSpace()) }
+            }
+            fr.lillite.partage.core.index.ListCatalog.MAGNET -> download(e.url, appText(R.string.listes_publiques_par_bittorrent, e.name))
+            else -> app.io.launch {
+                runCatching { engines.torrent.fetchTorrentFile(e.url) }
+                    .onSuccess { addTorrentFile(it) }
+                    .onFailure { _message.value = appText(R.string.zf_mvm_echec2) + (it.message ?: appText(R.string.zf_mvm_erreur)) }
+            }
+        }
+    }
+
+    /** RS-111: a failed import of the list [origin] is told in the history, whatever stopped it (a cancel is not a failure). */
+    private inline fun toldInHistory(origin: String, block: () -> Int): Int {
+        val at = System.currentTimeMillis()
+        return try {
+            block()
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            if (e !is kotlin.coroutines.cancellation.CancellationException) {
+                runCatching { engines.torrent.recordImportFailure(origin, at, e.message ?: e.javaClass.simpleName) }
+            }
+            throw e
+        }
     }
 
     /** RS-72: the index in numbers, read on the IO threads (a large SQLite index takes a moment). */
@@ -2072,28 +2306,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         block: ((Int) -> Unit) -> Int,
     ) {
         if (_indexImport.value != null) return
+        // RS-103: never beside an update of a list under way
+        if (!ImportGate.enter()) {
+            _message.value = appText(R.string.listes_maj_en_cours)
+            return
+        }
         _indexImport.value = running
         // RS-99: its own foreground service (nothing else started), its notification following its state
-        val shown = if (!inForeground) null else {
-            val of = ImportNotification.started()
-            ImportService.start(app, running)
-            app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
+        val shown = try {
+            if (!inForeground) null else {
+                val of = ImportNotification.started()
+                ImportService.start(app, running)
+                app.io.launch { _indexImport.collect { text -> if (text != null) ImportNotification.progress(app, text, of) } }
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // RS-103: the gate never stays taken (the service may be refused with the app in the background)
+            ImportGate.leave()
+            _indexImport.value = null
+            _message.value = appText(R.string.zf_mvm_import_impossible, e.message ?: appText(R.string.zf_mvm_erreur))
+            return
         }
         importAnyway = false
         _importPaused.value = false
         app.io.launch {
-            val result = try {
-                runCatching {
-                    done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
-                }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+            try {
+                val result = try {
+                    runCatching {
+                        done(block { read -> _indexImport.value = appText(R.string.zf_mvm_import_cours_torrents, read) })
+                    }.getOrElse { failed(it.message ?: appText(R.string.zf_mvm_erreur)) }
+                } finally {
+                    if (shown != null) ImportService.stop(app)
+                }
+                _message.value = result
+                _importPaused.value = false
+                shown?.cancelAndJoin()
+                if (shown != null) ImportNotification.done(app, result)
+                _indexImport.value = null
             } finally {
-                if (shown != null) ImportService.stop(app)
+                ImportGate.leave()
             }
-            _message.value = result
-            _importPaused.value = false
-            shown?.cancelAndJoin()
-            if (shown != null) ImportNotification.done(app, result)
-            _indexImport.value = null
         }
     }
 
@@ -3146,3 +3397,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val INITIAL_DEMAND = 60
     }
 }
+
+/** RS-111: the most the user may keep free after an import of a list (GB, and % of the storage). */
+internal const val IMPORT_MIN_FREE_GB_MAX = 50
+internal const val IMPORT_PERCENT_MAX = 50
+
+/** RS-104: the highest daily cap of the enrichment. */
+internal const val ENRICH_PER_DAY_MAX = 1_000_000
+
+/** RS-109: the largest index size offered (torrents). */
+internal const val INDEX_MAX_TORRENTS_MAX = 50_000_000
+
+/** RS-103: the longest pace of the updates of the lists (days). */
+internal const val LIST_UPDATE_DAYS_MAX = 365

@@ -96,4 +96,16 @@ class IndexTextTest {
         assertEquals(3_333_333, IndexRanking.capacity(50_000_000_000)) // 50 Go free: several millions
         assertEquals(5_000_000, IndexRanking.capacity(Long.MAX_VALUE))
     }
+
+    @Test fun rs109TheChosenSizeGoesBeyondFiveMillionsWithinTheFreeSpace() {
+        val gb = 1L shl 30
+        // 100 GB free, 6 GB kept for imports: room for about 62 millions more at 1 500 bytes each
+        assertEquals(20_000_000, IndexRanking.chosenCapacity(20_000_000, 1_000_000, 100 * gb, 6 * gb))
+        // 10 GB free, 6 GB kept: the space holds it to what is there plus 2,8 millions
+        assertEquals(1_000_000 + (4 * gb / 1_500).toInt(), IndexRanking.chosenCapacity(20_000_000, 1_000_000, 10 * gb, 6 * gb))
+        // below the margin: what is there stays, nothing more
+        assertEquals(1_000_000, IndexRanking.chosenCapacity(20_000_000, 1_000_000, 5 * gb, 6 * gb))
+        assertEquals("jamais sous le plancher", 200_000, IndexRanking.chosenCapacity(20_000_000, 0, 0, 6 * gb))
+        assertEquals(Int.MAX_VALUE, IndexRanking.chosenCapacity(Int.MAX_VALUE, Int.MAX_VALUE, Long.MAX_VALUE, 0))
+    }
 }

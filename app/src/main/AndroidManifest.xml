@@ -194,6 +194,12 @@
                 android:value="Import of a large torrent list chosen by the user into the local search index, which can take hours." />
         </service>
 
+        <!-- RS-103: lists of torrents imported again when they changed, on Wi-Fi and charging. -->
+        <service
+            android:name=".ListUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Built-in I2P router (i2pd), in its own process: ending the process stops the router. -->
         <service
             android:name=".I2pService"

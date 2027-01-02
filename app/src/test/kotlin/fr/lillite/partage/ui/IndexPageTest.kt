@@ -43,4 +43,75 @@ class IndexPageTest {
             used.forEach { assertTrue("$folder : $it", xml.contains("name=\"$it\"")) }
         }
     }
+
+    @Test fun rs111EveryTextOfTheListsIsTranslated() {
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/ImportedListsSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/ImportedListsSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue(used.size > 15)
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$folder : $it", xml.contains("name=\"$it\"")) }
+        }
+    }
+
+    @Test fun rs100EveryTextOfThePublicListsIsTranslated() {
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/PublicListsSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/PublicListsSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue(used.size > 8)
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$folder : $it", xml.contains("name=\"$it\"")) }
+        }
+    }
+
+    @Test fun rs101TheArchiveHarvestIsOnByDefaultOnTheFiveCollectionsAndTranslated() {
+        val d = fr.lillite.partage.UserSettings()
+        assertEquals(true, d.archiveHarvest)
+        assertEquals(listOf("feature_films", "opensource_movies", "etree", "librivoxaudio", "softwarelibrary"), d.archiveCollections)
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/ArchiveHarvestSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/ArchiveHarvestSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+            assertTrue(xml.contains("name=\"ia_moisson_finie\""))
+        }
+    }
+
+    @Test fun rs102TheInstanceGivesItsNewTorrentsDailyByDefaultItsScreenTranslatedWithAVerifiedGuide() {
+        assertEquals(true, fr.lillite.partage.UserSettings().instanceDaily)
+        val source = listOf(File("src/main/kotlin/fr/lillite/partage/ui/InstanceSection.kt"), File("app/src/main/kotlin/fr/lillite/partage/ui/InstanceSection.kt")).first { it.isFile }.readText()
+        val used = Regex("""R\.string\.(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue(used.contains("instance_ou_bitmagnet") && used.contains("instance_ou_magneticow"))
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            used.forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+        }
+        // every kind has its official guide (rule: each key screen links to the right page)
+        assertEquals(fr.lillite.partage.core.index.InstanceHarvest.Kind.entries.toSet(), INSTANCE_HELP.keys)
+        INSTANCE_HELP.values.forEach { assertTrue(it, it.startsWith("https://github.com/")) }
+    }
+
+    @Test fun rs104TheEnrichmentAsksTwentyThousandADayByDefaultAndItsScreenIsTranslated() {
+        assertEquals(20_000, fr.lillite.partage.UserSettings().enrichPerDay)
+        assertTrue(ENRICH_CAPS.contains(20_000) && ENRICH_CAPS.contains(0))
+        listOf("values", "values-en").forEach { folder ->
+            val res = listOf(File("src/main/res/$folder"), File("app/src/main/res/$folder")).first { it.isDirectory }
+            val xml = res.listFiles { f -> f.name.startsWith("strings") }!!.joinToString("") { it.readText() }
+            listOf("enrich_titre", "enrich_aide", "enrich_jamais", "enrich_par_jour", "enrich_etat").forEach { assertTrue("$it absent de $folder", xml.contains("name=\"$it\"")) }
+        }
+    }
+
+    @Test fun rs109TheIndexSizeStaysAutomaticByDefault() {
+        assertEquals(0, fr.lillite.partage.UserSettings().indexMaxTorrents)
+    }
+
+    @Test fun rs111TheRoomSetByDefaultIsTheOneOfTheImport() {
+        val s = fr.lillite.partage.UserSettings()
+        assertEquals(fr.lillite.partage.core.index.ImportSpace.MIN_FREE, s.importMinFreeGb.toLong() shl 30)
+        assertEquals(fr.lillite.partage.core.index.ImportSpace.PERCENT, s.importFreePercent)
+    }
 }

@@ -2004,7 +2004,10 @@ class TorrentEngine(
     /** RS-79: a « name only » torrent taken out of the index (private or banned): the feeds forget it too. */
     @Volatile var onDhtRemoved: ((String) -> Unit)? = null
 
-    val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl")) }
+    val dhtIndex: DhtIndex by lazy { DhtIndex(File(dataDir, "dht-index.jsonl"), sizeChoice = { indexSize }) }
+
+    /** RS-109: the size of the index the user chose (null: automatic), read by the index at each look. */
+    @Volatile var indexSize: DhtIndex.SizeChoice? = null
 
     data class CrawlStatus(
         val running: Boolean = false, val nodes: Int = 0, val sampled: Long = 0, val fetched: Long = 0, val indexed: Int = 0,
@@ -2840,11 +2843,65 @@ class TorrentEngine(
         return n
     }
 
+    /**
+     * RS-104: the torrents the enrichment of imported lists may ask each day (0: off), set by the
+     * app from its setting; read at each round.
+     */
+    @Volatile var enrichPerDay: Int = 0
+
+    private val enrichBudget by lazy { fr.lillite.partage.core.index.EnrichBudget(File(dataDir, ENRICH_STATE)) }
+
+    private val enrichment by lazy {
+        Enrichment(
+            dhtIndex, enrichBudget, trackers = ::searchTrackers,
+            // nothing at all beside a proxy or a chosen interface (the DHT search of a name and the
+            // UDP scrape would leave from the phone's own address); never with the VPN down
+            route = { countRouteAllowed(settings) && vpnState() != VpnGuard.State.DOWN && settings.dht },
+            namesOn = { settings.dhtIndexer },
+            queueName = ::queueImportedName, isPrivate = { isPrivate(it) },
+        )
+    }
+
+    /** RS-104: what the enrichment did (today and since its start) and what still waits. */
+    fun enrichStatus(): EnrichStatus {
+        val s = enrichBudget.read()
+        val (waiting, asked) = dhtIndex.enrichmentCounts()
+        return EnrichStatus(s.asked, enrichPerDay, waiting, asked, s.askedTotal, s.names, s.sourced)
+    }
+
+    /** RS-104: one round, on Wi-Fi only, while the session and the DHT run. */
+    internal fun enrichRound(): Enrichment.Round? {
+        if (enrichPerDay <= 0 || !session.isRunning || !settings.dht) return null
+        if (runCatching { onMetered() }.getOrDefault(true) || vpnState() == VpnGuard.State.DOWN) return null
+        return enrichment.round(enrichPerDay)
+    }
+
+    /** RS-104: an imported torrent known by its name only, into the metadata queue while it has room (never the crawler's tenth). */
+    internal fun queueImportedName(h: String): Enrichment.Queued = when {
+        !settings.dhtIndexer || dhtIndex.known(h) -> Enrichment.Queued.NO
+
+        metaQueue.bump(h, ENRICH_SCORE) -> Enrichment.Queued.YES
+
+        !queueHasRoom() -> Enrichment.Queued.FULL
+
+        triedHashes.testAndAdd(h) -> Enrichment.Queued.NO
+
+        !metaQueue.offer(h, ENRICH_SCORE) -> Enrichment.Queued.FULL
+
+        else -> Enrichment.Queued.YES.also { funnel.queued.incrementAndGet() }
+    }
+
     private fun startScraper() {
         scope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(RESCRAPE_EVERY_MS)
                 if (session.isRunning) runCatching { rescrapeRound() }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(ENRICH_EVERY_MS)
+                runCatching { enrichRound() }.onFailure { Journal.debug(TAG) { "Enrichissement : ${it.javaClass.simpleName}" } }
             }
         }
         scope.launch(Dispatchers.IO) {
@@ -6049,14 +6106,67 @@ class TorrentEngine(
         val run = DataSetRun(scratch, watched)
         val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, watched, origin, onProgress, pause)
         try {
-            var added = pass.part(run.rows(input))
-            run.requireSomethingRead(added)
-            for (f in run.bases) added += pass.base(f) ?: break
-            lastImport = pass.report(added, run.tally.privates, run.tally.unreadable, run.unknown)
-            return added
+            return recorded(origin) {
+                var added = pass.part(run.rows(input))
+                run.requireSomethingRead(added)
+                for (f in run.bases) added += pass.base(f) ?: break
+                lastImport = pass.report(added, run.tally.privates, run.tally.unreadable, run.unknown)
+                added
+            }
         } finally {
             run.bases.forEach { it.delete() }
         }
+    }
+
+    /**
+     * RS-113: the torrents another client keeps in [folder] (qBittorrent, Transmission, µTorrent,
+     * Deluge, libtorrent) added to the catalogue under the list [origin], as any imported list:
+     * shown, searchable, removed in one go; private ones counted and kept out. Nothing is downloaded.
+     */
+    fun catalogClientFolder(
+        folder: fr.lillite.partage.bittorrent.importer.ImportFolder,
+        origin: String,
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** Names the folder: chosen again after a cut (no room, a stop), the import resumes at its file. */
+        resumeKey: String? = null,
+        pause: ImportPause = ImportPause.NEVER,
+    ): Int {
+        val tally = fr.lillite.partage.core.index.DataSetFormats.Tally()
+        val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space, origin, onProgress, pause)
+        return recorded(origin) {
+            val added = pass.part(fr.lillite.partage.bittorrent.importer.ClientCatalog.rows(folder, System.currentTimeMillis(), tally))
+            lastImport = pass.report(added, tally.privates, tally.unreadable, 0)
+            added
+        }
+    }
+
+    /** RS-111: where the imports of lists are told, newest first (on the phone only). */
+    private val importHistory by lazy { fr.lillite.partage.core.index.ImportHistory(File(dataDir, IMPORT_HISTORY)) }
+
+    /** RS-111: the imports of lists, newest first, with what each did or why it failed. */
+    fun importHistory(): List<fr.lillite.partage.core.index.ImportHistory.Entry> = importHistory.read()
+
+    /**
+     * RS-111: a failed import of the list [origin], told in the history by the caller, which also
+     * sees the failures before the engine reads anything (no room to copy, network refused…).
+     */
+    fun recordImportFailure(origin: String, at: Long, error: String) =
+        importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(at, origin, error = error))
+
+    /** RS-111: an import of the list [origin] (none for the app's own backup) that ends, told in the history ([recordImportFailure] for one that fails). */
+    private inline fun recorded(origin: String?, block: () -> Int): Int {
+        val at = System.currentTimeMillis()
+        val added = block()
+        val r = lastImport
+        if (origin != null && r != null) {
+            importHistory.add(
+                fr.lillite.partage.core.index.ImportHistory.Entry(
+                    at, origin, r.added, r.privates, r.v2Only, r.unreadable, r.unknownFiles, r.stoppedForSpace, r.resumedAt,
+                ),
+            )
+        }
+        return added
     }
 
     /**
@@ -6073,18 +6183,26 @@ class TorrentEngine(
         pause: ImportPause = ImportPause.NEVER,
     ): Int {
         val pass = ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), resumeKey, space?.takeIf { origin != null }, origin, onProgress, pause)
-        val added = pass.base(base) ?: 0
-        lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
-        return added
+        return recorded(origin) {
+            val added = pass.base(base) ?: 0
+            lastImport = pass.report(added, privates = 0, unreadable = 0, unknownFiles = 0)
+            added
+        }
     }
 
     /** RS-99: rows of the list [origin] an earlier cut of the file [key] wrote already (0 for none). */
     fun importResumeAt(key: String?, origin: String?): Long =
         ImportPass(dhtIndex, File(dataDir, IMPORT_RESUME), key, null, origin, {}).skip
 
-    /** RS-99: 1 GB or 5 % of the storage where the index lives, whichever is bigger, left free by an import. */
-    fun defaultImportSpace(): fr.lillite.partage.core.index.ImportSpace =
-        fr.lillite.partage.core.index.ImportSpace({ dataDir.usableSpace }, { dataDir.totalSpace })
+    /**
+     * RS-99: [minFree] or [percent] % of the storage where the index lives, whichever is bigger,
+     * left free by an import (1 GB and 5 % by default; the user sets both, RS-111).
+     */
+    fun defaultImportSpace(
+        minFree: Long = fr.lillite.partage.core.index.ImportSpace.MIN_FREE,
+        percent: Int = fr.lillite.partage.core.index.ImportSpace.PERCENT,
+    ): fr.lillite.partage.core.index.ImportSpace =
+        fr.lillite.partage.core.index.ImportSpace({ dataDir.usableSpace }, { dataDir.totalSpace }, minFree, percent)
 
 
     /** RS-94: the report of the last import of a data set; null before the first. */
@@ -6095,21 +6213,134 @@ class TorrentEngine(
      * RS-30: downloads the torrents-csv data set (only when the user asks) and imports it as it
      * arrives: nothing is stored but the index itself. Through the app's proxy; blocking.
      */
-    fun importTorrentsCsv(scratch: File, onProgress: (Int) -> Unit = {}, pause: ImportPause = ImportPause.NEVER): Int {
-        if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : torrents-csv pèse plusieurs centaines de Mo, à télécharger en Wi-Fi")
+    fun importTorrentsCsv(
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        pause: ImportPause = ImportPause.NEVER,
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+    ): Int = importListUrl(TORRENTS_CSV_URL, TORRENTS_CSV_ORIGIN, scratch, onProgress, pause, space)
+
+    /**
+     * RS-30, RS-100: downloads the list at [url] (only when the user asks, on Wi-Fi, through the
+     * app's proxy) and imports it as it arrives under the name [origin]: nothing is stored but
+     * the index itself. Blocking.
+     */
+    fun importListUrl(
+        url: String,
+        origin: String,
+        scratch: File,
+        onProgress: (Int) -> Unit = {},
+        pause: ImportPause = ImportPause.NEVER,
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        /** RS-103: an update asks the server « only if it changed »: an unchanged list is not read again (0, [DataSetReport.unchanged]). */
+        onlyIfChanged: Boolean = false,
+    ): Int {
+        if (runCatching { onMetered() }.getOrDefault(true)) error("En données mobiles : $origin pèse souvent plusieurs centaines de Mo, à télécharger en Wi-Fi")
         val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
-        val c = NetGuard.open(java.net.URI(TORRENTS_CSV_URL).toURL(), proxy)
+        val now = System.currentTimeMillis()
+        val got = try {
+            ListDownload(listUpdates) { NetGuard.open(it, proxy) }.fetch(url, origin, onlyIfChanged, now) { body, key ->
+                // this import's own report (never another import's that ended meanwhile)
+                val added = importDataSet(body, scratch, onProgress, origin = origin, resumeKey = key, pause = pause, space = space)
+                added to lastImport
+            }
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // RS-103: looked at, even when it failed: an update never downloads it again before its time
+            looked(url, now)
+            throw e
+        }
+        if (got.unchanged) {
+            lastImport = DataSetReport(0, 0, 0, 0, 0, unchanged = true)
+            importHistory.add(fr.lillite.partage.core.index.ImportHistory.Entry(now, origin, unchanged = true))
+            return 0
+        }
+        val (added, report) = got.value ?: (0 to null)
+        // RS-103: the edition kept only once read to its end; one stopped short is only marked looked at
+        if (report != null && !report.stoppedForSpace) got.edition?.let { listUpdates.put(url, it) } else looked(url, now)
+        return added
+    }
+
+    /** RS-103: the list at [url] was looked at [now], its edition kept as it was. */
+    private fun looked(url: String, now: Long) =
+        listUpdates.put(url, (listUpdates.get(url) ?: fr.lillite.partage.core.index.ListUpdates.Mark()).copy(checked = now))
+
+    /** RS-103: what is known of each list read by its address (ETag, date, last look). */
+    val listUpdates by lazy { fr.lillite.partage.core.index.ListUpdates(File(dataDir, LIST_UPDATES)) }
+
+    /** RS-101: where each Internet Archive collection's harvest stands. */
+    private val archiveState by lazy { fr.lillite.partage.core.index.ArchiveState(File(dataDir, ARCHIVE_STATE)) }
+
+    /**
+     * RS-101: harvests the Internet Archive [collections] (on Wi-Fi only, looked at before each
+     * call; one call a second at most; through the side proxy when one is set, never around it):
+     * each page enters the index under the list « Internet Archive », with its pastilles and the
+     * item's exact .torrent, within the room an import leaves ([space], looked at before each page).
+     * [pause] waits while the user's battery rule holds and ends it as a cancel once stopped; the
+     * harvest goes on at its page next time. A collection that fails is told and the next one goes
+     * on; the first failure is thrown at the end. Returns the torrents added; told in the history.
+     */
+    fun harvestArchive(
+        collections: List<String>,
+        pause: ImportPause = ImportPause.NEVER,
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        get: ((String) -> String)? = null,
+        metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
+    ): Int {
+        if (metered()) error(ArchivePass.WIFI)
+        val read: (String) -> String = get ?: run {
+            val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : moisson impossible")
+            val reader: (String) -> String = { url -> ArchiveFetch.read(url) { NetGuard.open(it, proxy) } }
+            reader
+        }
+        return ArchivePass(dhtIndex, archiveState, importHistory).run(collections, read, pause, onProgress, space, metered)
+    }
+
+    /** RS-102: where the import of the user's own instance stands. */
+    private val instanceState by lazy { fr.lillite.partage.core.index.InstanceState(File(dataDir, INSTANCE_STATE)) }
+
+    /**
+     * RS-102: imports the user's own instance (bitmagnet, magneticow), whole the first time, then
+     * only what is new: page by page under its own list, on Wi-Fi only; directly on the user's own
+     * network, else through the side proxy (never around it). [password] is never written here.
+     */
+    @Suppress("LongParameterList")
+    fun harvestInstance(
+        instance: fr.lillite.partage.core.index.InstanceHarvest.Instance,
+        password: String,
+        pause: ImportPause = ImportPause.NEVER,
+        onProgress: (Int) -> Unit = {},
+        space: fr.lillite.partage.core.index.ImportSpace? = defaultImportSpace(),
+        call: ((String, String?) -> String)? = null,
+        metered: () -> Boolean = { runCatching { onMetered() }.getOrDefault(true) },
+    ): Int {
+        val send: (String, String?) -> String = call ?: run {
+            val proxy = InstanceFetch.route(instance, password) { settings.sideProxy() }
+            val reader: (String, String?) -> String = { url, body -> InstanceFetch.read(url, body, instance.user, password) { NetGuard.open(it, proxy) } }
+            reader
+        }
+        return InstanceFetch.pass(dhtIndex, importHistory, instanceState, instance, send, pause, onProgress, space, metered)
+    }
+
+    /** RS-102: the list [origin] removed, or its instance forgotten: its import starts again from the beginning. */
+    fun forgetInstance(origin: String) = instanceState.forgetOrigin(origin)
+
+    /** RS-101: the list « Internet Archive » removed: its harvest starts again from the beginning. */
+    fun forgetArchiveHarvest() = archiveState.clear()
+
+    /** RS-108: the .torrent file at [url] (a list sent by BitTorrent), at most 10 MB, through the app's proxy. Blocking. */
+    fun fetchTorrentFile(url: String): ByteArray {
+        val proxy = settings.sideProxy() ?: error("Le proxy demande un identifiant : téléchargement impossible")
+        val c = NetGuard.open(java.net.URI(url).toURL(), proxy)
         c.connectTimeout = 30_000
         c.readTimeout = 60_000
-        c.setRequestProperty("Accept-Encoding", "gzip")
         try {
-            if (c.responseCode != HttpURLConnection.HTTP_OK) error("torrents-csv a répondu ${c.responseCode}")
-            val body = if (c.contentEncoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(c.inputStream) else c.inputStream
-            // RS-99: the same edition downloaded again after a cut resumes at its line
-            val key = fr.lillite.partage.core.index.ImportResume.keyOf(
-                TORRENTS_CSV_URL, c.contentLengthLong, c.lastModified, c.getHeaderField("ETag").orEmpty().toByteArray(),
-            )
-            return body.use { importDataSet(it, scratch, onProgress, origin = TORRENTS_CSV_ORIGIN, resumeKey = key, pause = pause) }
+            if (c.responseCode != HttpURLConnection.HTTP_OK) error("$url a répondu ${c.responseCode}")
+            val bytes = c.inputStream.use { it.readUpTo(TORRENT_FILE_MAX + 1) }
+            if (bytes.size > TORRENT_FILE_MAX) error("Fichier .torrent de plus de 10 Mo")
+            return bytes
         } finally {
             c.disconnect()
         }
@@ -9280,6 +9511,41 @@ const val TORRENTS_CSV_ORIGIN = "torrents-csv"
 
 /** RS-99: where an import cut short starts again (in the engine's data folder). */
 internal const val IMPORT_RESUME = "import-reprise.txt"
+
+/** RS-111: the history of the imports of lists (in the engine's data folder). */
+internal const val IMPORT_HISTORY = "import-historique.jsonl"
+
+/** RS-103: what is known of the lists read by their address (in the engine's data folder). */
+internal const val LIST_UPDATES = "listes-editions.json"
+
+/** RS-101: where each Internet Archive collection's harvest stands (in the engine's data folder). */
+internal const val ARCHIVE_STATE = "internet-archive-moisson.json"
+
+/** RS-102: where the import of the user's own instance stands (in the engine's data folder). */
+internal const val INSTANCE_STATE = "instance-import.json"
+
+/** RS-104: the daily cap of the enrichment and what it brought. */
+internal const val ENRICH_STATE = "enrichissement.json"
+
+/** RS-104: a round every 5 minutes (20 000 a day: 27 rounds of 740). */
+private const val ENRICH_EVERY_MS = 5 * 60_000L
+
+/** RS-104: an imported name waits with the torrents sampled once (0), behind the popular ones of the full scrape. */
+private const val ENRICH_SCORE = 0
+
+/** RS-104: what the enrichment of imported torrents did. */
+data class EnrichStatus(
+    val askedToday: Int,
+    val perDay: Int,
+    val waiting: Int,
+    val askedRecently: Int,
+    val askedTotal: Long,
+    val names: Long,
+    val sourced: Long,
+)
+
+/** RS-108: the biggest .torrent file of a list fetched by its address. */
+private const val TORRENT_FILE_MAX = 10 shl 20
 
 /** RS-30: the torrents-csv data set (semicolon-separated, one torrent per line with at least one seeder). */
 internal const val TORRENTS_CSV_URL = "https://codeberg.org/heretic/torrents-csv-data/raw/branch/main/torrents.csv"

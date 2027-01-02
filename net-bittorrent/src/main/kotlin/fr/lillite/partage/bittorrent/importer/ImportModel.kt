@@ -2,8 +2,11 @@ package fr.lillite.partage.bittorrent.importer
 
 import fr.lillite.partage.bittorrent.FilePriority
 
-/** LF-1 to LF-3: the clients whose torrent list can be taken over. */
-enum class ImportClient { QBITTORRENT, TRANSMISSION, UTORRENT }
+/**
+ * LF-1 to LF-3: the clients whose torrent list can be taken over. RS-113: LIBTORRENT is the resume
+ * data of another client built on libtorrent (Deluge's « state » folder, or « .resume » files).
+ */
+enum class ImportClient { QBITTORRENT, TRANSMISSION, UTORRENT, LIBTORRENT }
 
 /**
  * A folder of another client, read without knowing where it comes from: a folder picked with the

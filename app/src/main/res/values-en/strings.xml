@@ -895,7 +895,7 @@
     <string name="distants_etat_ERROR">error</string>
     <string name="distants_etat_UNKNOWN">unknown state</string>
     <string name="lf_import_titre">Import and export the list</string>
-    <string name="lf_import_resume">Take over the torrents of qBittorrent, Transmission or µTorrent, or export yours.</string>
+    <string name="lf_import_resume">Take over the torrents of qBittorrent, Transmission, µTorrent or Deluge, or export yours.</string>
     <string name="lf_import_intro">Copy the other client\'s folder to the phone, then pick it here. Torrents keep their category, tags, limits and state. A torrent already in the list is never replaced.</string>
     <string name="lf_client_qbt">qBittorrent</string>
     <string name="lf_client_transmission">Transmission</string>

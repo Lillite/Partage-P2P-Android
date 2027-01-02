@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RS-111: « Imported lists » part of the Index page. -->
+<resources>
+    <string name="listes_titre">Imported lists</string>
+    <string name="listes_aucune">No list imported yet. The « Import a file » button below adds one.</string>
+    <string name="listes_retirer">Remove</string>
+    <string name="listes_retirer_titre">Remove the list « %1$s »?</string>
+    <string name="listes_retirer_texte">Its torrents leave the index, except those another list or the DHT gave too. Your downloads do not change.</string>
+    <string name="listes_annuler">Cancel</string>
+    <string name="listes_retrait_cours">Removing the list « %1$s »…</string>
+    <string name="listes_place_titre">Room an import leaves free</string>
+    <string name="listes_place_go">At least %1$d GB free</string>
+    <string name="listes_place_pourcent">Or at least %1$d %% of the storage</string>
+    <string name="listes_place_aide">The bigger of the two wins. An import stops cleanly before going lower, and resumes later at its line.</string>
+    <string name="listes_historique">Import history</string>
+    <string name="listes_historique_vide">No list imported yet.</string>
+    <string name="listes_historique_place">stopped for lack of room</string>
+    <string name="listes_historique_repris">resumed at line %1$s</string>
+    <string name="listes_historique_erreur">Failed: %1$s</string>
+    <plurals name="listes_ligne">
+        <item quantity="one">%1$s torrent · %2$s with a badge · last import on %3$s</item>
+        <item quantity="other">%1$s torrents · %2$s with a badge · last import on %3$s</item>
+    </plurals>
+    <plurals name="listes_retire">
+        <item quantity="one">List « %1$s » removed: %2$d torrent taken out of the index.</item>
+        <item quantity="other">List « %1$s » removed: %2$d torrents taken out of the index.</item>
+    </plurals>
+    <plurals name="listes_historique_ajoutes">
+        <item quantity="one">%1$s torrent added</item>
+        <item quantity="other">%1$s torrents added</item>
+    </plurals>
+    <string name="listes_publiques_titre">Public lists in one tap</string>
+    <string name="listes_publiques_aide">Harvests of the DHT and legal catalogues. A list read live is imported on Wi-Fi; a list sent by BitTorrent goes to your downloads, then is imported with the file picker button once downloaded.</string>
+    <string name="listes_publiques_fermes">Backups of closed sites</string>
+    <string name="listes_publiques_fermes_aide">Unofficial copies of the catalogue of closed or grey-zone sites. Their addresses change often; suspect torrents carry a badge, as everywhere.</string>
+    <string name="listes_publiques_importer">Import</string>
+    <string name="listes_publiques_telecharger">Download</string>
+    <string name="listes_publiques_torrents">about %1$s torrents</string>
+    <string name="listes_publiques_taille">%1$s to download</string>
+    <string name="listes_publiques_date">(%1$s)</string>
+    <string name="listes_publiques_place">about %1$s in the index</string>
+    <string name="listes_publiques_par_bittorrent">the list « %1$s » (to import once downloaded)</string>
+    <string name="listes_publiques_langue" translatable="false">en</string>
+    <string name="listes_historique_inchangee">list unchanged since the last import: nothing read again</string>
+    <string name="listes_maj_titre">Updates of the lists</string>
+    <string name="listes_maj_jamais">Never</string>
+    <string name="listes_maj_aide">The public lists read live that you imported are read again at this pace, on Wi-Fi and charging only. A list that has not changed is not read again: nothing is written.</string>
+    <string name="listes_maj_en_cours">Another import of a list is under way: try again in a moment.</string>
+    <plurals name="listes_maj_jours">
+        <item quantity="one">Every %1$d day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <string name="index_taille_choix">Index size</string>
+    <string name="index_taille_auto">Automatic (5 million at most)</string>
+    <string name="index_taille_millions">%1$d million</string>
+    <string name="index_taille_cout">About %1$s on disk (estimate of 1,500 bytes per torrent). With today\'s free space, the index can keep %2$s torrents. A search slows down as it grows: about 0.2 s at 1 million, 0.5 s at 5 million, 2.8 s at 20 million, measured on a computer, slower on a phone.</string>
+    <string name="index_taille_aide">Beyond 5 million, the index grows while free space allows, never taking the room an import has to leave.</string>
+    <string name="index_taille_reduire_titre">Shrink the index?</string>
+    <string name="index_taille_reduire_ok">Shrink</string>
+    <plurals name="index_taille_reduire">
+        <item quantity="one">The torrent seen longest ago will be removed from the index. Those of imported lists stay.</item>
+        <item quantity="other">The %1$s torrents seen longest ago will be removed from the index. Those of imported lists stay.</item>
+    </plurals>
+    <string name="ia_titre">Internet Archive</string>
+    <string name="ia_aide">Over a million Internet Archive items have a torrent, always downloadable thanks to the archive\'s servers. The app reads them by collection, one call a second at most, on Wi-Fi only, and goes on where it stopped.</string>
+    <string name="ia_chaque_jour">Harvest every day (Wi-Fi and charging)</string>
+    <string name="ia_autre_collection">Other collection (identifier)</string>
+    <string name="ia_ajouter">Add</string>
+    <string name="ia_maintenant">Harvest now</string>
+    <string name="ia_moisson_cours">Internet Archive harvest under way…</string>
+    <string name="ia_collection_invalide">« %1$s » is not a collection identifier (letters, digits, dot, dash, underscore)</string>
+    <plurals name="ia_moisson_finie">
+        <item quantity="one">Harvest done: %1$d torrent added</item>
+        <item quantity="other">Harvest done: %1$d torrents added</item>
+    </plurals>
+    <string name="ia_arreter">Stop the harvest</string>
+    <string name="ia_moisson_arretee">Harvest stopped: it will go on at its page next time</string>
+    <!-- RS-102 -->
+    <string name="instance_titre">Your bitmagnet or magneticow instance</string>
+    <string name="instance_aide">If you run bitmagnet or magnetico at home, the app imports all its torrents the first time, then only the new ones. At home it reaches it directly; elsewhere, always through your proxy. On Wi-Fi only.</string>
+    <string name="instance_bitmagnet">bitmagnet</string>
+    <string name="instance_magneticow">magneticow</string>
+    <string name="instance_ou_bitmagnet">The address is the one you open in your browser to see bitmagnet, by default port 3333 of the machine (for example http://192.168.1.20:3333). bitmagnet has no password: leave both fields empty, unless you put it behind a proxy that asks for one.</string>
+    <string name="instance_ou_magneticow">The address is the one of magneticow, by default port 8080 of the machine (for example http://192.168.1.20:8080). The user name and password are those of the credentials file given to magneticow when it starts.</string>
+    <string name="instance_guide">Open the official guide</string>
+    <string name="instance_adresse">Address (http:// or https://)</string>
+    <string name="instance_utilisateur">User name (optional)</string>
+    <string name="instance_mot_de_passe">Password (optional)</string>
+    <string name="instance_mot_de_passe_garde">Password (kept, leave empty not to change it)</string>
+    <string name="instance_enregistrer">Save</string>
+    <string name="instance_oublier">Forget the instance</string>
+    <string name="instance_chaque_jour">Add its new torrents every day (Wi-Fi and charging)</string>
+    <string name="instance_importer">Import now</string>
+    <string name="instance_import_cours">Importing %1$s…</string>
+    <string name="instance_adresse_invalide">Invalid address: it must start with http:// or https://, with no user name in it.</string>
+    <string name="instance_enregistree">Instance saved, its password is encrypted on the phone.</string>
+    <string name="instance_mot_de_passe_en_clair">A password is never sent in clear outside your home: use an https:// address, or your machine\'s address on your network.</string>
+    <string name="instance_enregistree_sans">Instance saved, without a password.</string>
+    <string name="instance_arreter">Stop the import</string>
+    <string name="instance_import_arrete">Import of the instance stopped, it will resume at its page.</string>
+    <plurals name="instance_import_fini">
+        <item quantity="one">Import of the instance done: %1$d torrent added.</item>
+        <item quantity="other">Import of the instance done: %1$d torrents added.</item>
+    </plurals>
+    <!-- RS-104 -->
+    <string name="enrich_titre">Enrich the imported torrents</string>
+    <string name="enrich_aide">Every day, on Wi-Fi, the app asks for the metadata of the imported torrents known by their name only, then for their sources from public trackers, those with the most sources in their list first, then the most recent. Each torrent asked shows the phone\'s IP address as interested in it, to the trackers and peers asked: hence the cap. With a proxy or a chosen interface, nothing is asked (the DHT search of a torrent and the scrape would leave from the phone\'s address, beside it); with a VPN, everything goes through it, and nothing leaves while it is down. A tracker that refuses is never asked again. A private torrent is never asked.</string>
+    <string name="enrich_jamais">Never</string>
+    <string name="enrich_par_jour">%1$s a day</string>
+    <string name="enrich_etat">Today: %1$s asked out of %2$s, %3$s waiting. Since the start: %4$s metadata asked, %5$s torrents with sources found.</string>
+    <!-- RS-113: catalogue from another client's folder, and Deluge or libtorrent -->
+    <string name="lf_client_libtorrent">Deluge or libtorrent</string>
+    <string name="lf_ou_libtorrent" formatted="false">Deluge\'s “state” folder, holding “torrents.fastresume” and the .torrent files: on Linux ~/.config/deluge/state, on Windows %APPDATA%\\deluge\\state. A folder of “.resume” files from another libtorrent client works too. The pieces received, the folder and the state are taken over; not Deluge\'s labels nor its queue order.</string>
+    <string name="lf_catalogue_aide">Or only add these torrents to the search catalogue, as the imported list “%1$s”: nothing is downloaded, and private torrents stay out. Chosen again after a stop, the same folder resumes where it stopped.</string>
+    <plurals name="lf_catalogue_ajouter">
+        <item quantity="one">Add to the catalogue (up to %1$d file)</item>
+        <item quantity="other">Add to the catalogue (up to %1$d files)</item>
+    </plurals>
+</resources>

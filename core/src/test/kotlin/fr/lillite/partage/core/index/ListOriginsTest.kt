@@ -97,7 +97,7 @@ class ListOriginsTest {
         store.close()
         // the index as an earlier version left it: no column « listed »
         val raw = androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(File(dir, "i.db").path)
-        listOf("torrents_unlisted", "torrents_listed", "torrents_dead_free", "torrents_empty_free").forEach { raw.prepare("DROP INDEX IF EXISTS $it").use { st -> st.step() } }
+        listOf("torrents_unlisted", "torrents_listed", "torrents_dead_free", "torrents_empty_free", "torrents_enrich").forEach { raw.prepare("DROP INDEX IF EXISTS $it").use { st -> st.step() } }
         raw.prepare("ALTER TABLE torrents DROP COLUMN listed").use { it.step() }
         raw.close()
         store = SqliteTorrentStore.open(File(dir, "i.db"))!!
@@ -149,6 +149,14 @@ class ListOriginsTest {
         } finally {
             copy.close()
         }
+    }
+
+    @Test fun rs111EachListCountsItsPastilles() {
+        store.mergeAll(sequenceOf(listed(1, "????"), listed(2, "Film.2024.1080p.WEBRip.x264.exe"), listed(3, "Un film propre")), "A")
+        store.mergeAll(sequenceOf(listed(3, "Un film propre"), listed(4, "Autre film")), "B")
+        assertEquals(mapOf("A" to (3 to 2), "B" to (2 to 0)), store.origins().associate { it.name to (it.torrents to it.suspect) })
+        store.removeOrigin("A")
+        assertEquals(listOf(ListOrigin("B", 2, store.origins().single().first, store.origins().single().last, 0)), store.origins())
     }
 
     @Test fun rs96NamesTellTheirPastilles() {

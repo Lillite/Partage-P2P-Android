@@ -1,0 +1,4 @@
+## 2026-12-31
+# Torrents importés enrichis
+- Chaque jour en Wi-Fi, l'appli demande la fiche et les sources des torrents importés, les plus suivis d'abord, sous un plafond réglable (20 000 par jour par défaut).
+- Chaque torrent demandé montre ton adresse IP aux trackers et aux pairs interrogés : page Index, « Enrichir les torrents importés », pour baisser le plafond ou choisir « Jamais ». Rien ne part avec un proxy, ni VPN coupé.

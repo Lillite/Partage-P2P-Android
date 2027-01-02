@@ -33,6 +33,84 @@ class DhtIndexListsTest {
         dir.deleteRecursively()
     }
 
+    @Test fun rs112TheUnifiedSearchTellsTheListsAndThePastilles() {
+        index.importAll(sequenceOf(listed(1, "Un film 2024 1080p"), listed(2, "Un.film.2024.1080p.WEBRip.x264.exe")), origin = "liste-a.csv")
+        index.importAll(sequenceOf(listed(1, "Un film 2024 1080p")), origin = "liste-b.csv")
+        val hits = ArrayList<fr.lillite.partage.core.SearchHit>()
+        kotlinx.coroutines.runBlocking { DhtIndexSource(index).pager(fr.lillite.partage.core.SearchQuery("film")).next { hits += it } }
+        val first = hits.single { it.id?.key?.endsWith(h(1)) == true }
+        assertTrue(first.check.notes.toString(), first.check.notes.any { "liste-a.csv, liste-b.csv" in it })
+        val suspect = hits.single { it.id?.key?.endsWith(h(2)) == true }
+        assertTrue("pastille montrée, rien écarté", fr.lillite.partage.core.HitMark.SUSPECT in suspect.check.marks)
+        assertTrue(suspect.check.notes.any { "liste-a.csv" in it })
+        assertEquals(mapOf(h(1) to listOf("liste-a.csv", "liste-b.csv")), index.listsOf(listOf(h(1).uppercase(), "f".repeat(40))))
+        // more hashes than one query takes
+        assertEquals(setOf(h(1), h(2)), index.listsOf((1..1_200).map { h(it) }).keys)
+    }
+
+    @Test fun rs109TheCapacityFollowsTheSizeChosenWithinItsRoom() {
+        val gb = 1L shl 30
+        var choice: DhtIndex.SizeChoice? = null
+        val big = DhtIndex(File(dir, "b.jsonl"), disk = SqliteTorrentStore.open(File(dir, "b.db")), freeBytes = { 200 * gb }, totalBytes = { 500 * gb }, sizeChoice = { choice })
+        assertEquals("automatique : 5 millions au plus", fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+        choice = DhtIndex.SizeChoice(20_000_000)
+        assertEquals(20_000_000, big.capacity)
+        // a margin of 1 GB or 5 % of 500 GB (25 GB): 175 GB of room
+        choice = DhtIndex.SizeChoice(200_000_000)
+        assertEquals(((200 - 25) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        choice = DhtIndex.SizeChoice(200_000_000, fr.lillite.partage.core.index.ImportSpace({ 0 }, { 500 * gb }, minFree = 100 * gb, percent = 0))
+        assertEquals("la marge choisie par l'utilisateur compte", ((200 - 100) * gb / fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT).toInt(), big.capacity)
+        choice = null
+        assertEquals(fr.lillite.partage.core.index.IndexRanking.AUTO_CEILING, big.capacity)
+    }
+
+    @Test fun rs109WithASizeChosenTheIndexStopsGrowingAtTheImportMarginAndRemovesNothing() {
+        val margin = 1L shl 30
+        var free = margin + 300 * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+        val choice = DhtIndex.SizeChoice(20_000_000, fr.lillite.partage.core.index.ImportSpace({ free }, { 0 }, minFree = margin, percent = 0))
+        val idx = DhtIndex(File(dir, "g.jsonl"), maxEntries = 10, disk = SqliteTorrentStore.open(File(dir, "g.db")), freeBytes = { free }, sizeChoice = { choice })
+        fun entry(i: Int) = DhtEntry("%040x".format(i), "Torrent numero $i", 1_000, 1, listOf("f$i.mkv"), System.currentTimeMillis())
+        repeat(300) { idx.add(entry(it)) }
+        // the disk fills: under the margin now
+        free = margin - 1
+        idx.keepWithinCapacity()
+        val before = idx.size
+        assertEquals(300, before)
+        repeat(1_000) { idx.add(entry(10_000 + it)) }
+        assertEquals("rien de nouveau sous la marge, rien retiré", before, idx.size)
+        // room again: it grows again at its next look
+        free = margin + 10_000 * fr.lillite.partage.core.index.ImportSpace.BYTES_PER_TORRENT
+        repeat(1_000) { idx.add(entry(20_000 + it)) }
+        assertTrue("reprend : ${idx.size}", idx.size > before)
+    }
+
+    @Test fun rs109ASmallerSizeTellsHowManyWouldGoBeforeAnyIsRemoved() {
+        var choice: DhtIndex.SizeChoice? = DhtIndex.SizeChoice(20_000_000)
+        var free = 1L shl 40
+        val idx = DhtIndex(File(dir, "w.jsonl"), maxEntries = 100, disk = SqliteTorrentStore.open(File(dir, "w.db")), freeBytes = { free }, totalBytes = { 0 }, sizeChoice = { choice })
+        repeat(500) { idx.add(DhtEntry("%040x".format(it), "Torrent numero $it", 1_000, 1, listOf("f.mkv"), System.currentTimeMillis())) }
+        free = 0
+        assertEquals(0, idx.wouldRemove(DhtIndex.SizeChoice(20_000_000)))
+        // automatic with no free space: the floor of 100, 10 % below it
+        assertEquals(500 - 90, idx.wouldRemove(null))
+        assertEquals("rien n'est retiré avant le choix", 500, idx.size)
+        choice = null
+        idx.keepWithinCapacity()
+        assertEquals(90, idx.size)
+    }
+
+    @Test fun rs112EachVersionTellsItsOwnLists() {
+        index.importAll(sequenceOf(listed(1, "Une serie S01 1080p")), origin = "liste-a.csv")
+        index.importAll(sequenceOf(listed(2, "Une serie S01 720p")), origin = "liste-b.csv")
+        val head = DhtEntry(h(1), "Une serie S01 1080p", 1, 0, versions = listOf(DhtEntry(h(2), "Une serie S01 720p", 1, 0), DhtEntry(h(3), "Une serie S01 480p", 1, 0)))
+        val lists = index.listsOf(listOf(h(1), h(2), h(3)))
+        val hits = head.toHits("Index DHT local") { lists[it].orEmpty() }
+        assertEquals(3, hits.size)
+        assertEquals(listOf("Venu de la liste importée : liste-a.csv"), hits[0].check.notes.filter { "liste" in it })
+        assertEquals(listOf("Venu de la liste importée : liste-b.csv"), hits[1].check.notes.filter { "liste" in it })
+        assertEquals("vue seulement dans la DHT : aucune liste", emptyList<String>(), hits[2].check.notes.filter { "liste" in it })
+    }
+
     @Test fun rs96AnUnreadableNameFromAListIsKeptWithItsPastilleButTheDhtRefusesIt() {
         assertEquals(1, index.importAll(sequenceOf(listed(1, "\u0001\u0002????\u0003")), origin = "liste.csv"))
         val kept = index.get(h(1))?.toIndexed() ?: error("introuvable")

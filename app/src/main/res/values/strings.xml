@@ -902,7 +902,7 @@
     <string name="distants_etat_ERROR">erreur</string>
     <string name="distants_etat_UNKNOWN">état inconnu</string>
     <string name="lf_import_titre">Importer et exporter la liste</string>
-    <string name="lf_import_resume">Reprendre les torrents de qBittorrent, Transmission ou µTorrent, ou exporter les vôtres.</string>
+    <string name="lf_import_resume">Reprendre les torrents de qBittorrent, Transmission, µTorrent ou Deluge, ou exporter les vôtres.</string>
     <string name="lf_import_intro">Copiez sur le téléphone le dossier de l\'autre client, puis choisissez-le ici. Les torrents gardent leur catégorie, leurs étiquettes, leurs limites et leur état. Un torrent déjà dans la liste n\'est jamais remplacé.</string>
     <string name="lf_client_qbt">qBittorrent</string>
     <string name="lf_client_transmission">Transmission</string>

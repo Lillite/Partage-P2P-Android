@@ -37,11 +37,18 @@ internal object TorrentFileRows {
         val name = info?.let { (Bencoding.text(it["name.utf-8"]) ?: Bencoding.text(it["name"]))?.trim() }.orEmpty()
         return when {
             info == null || raw == null || name.isEmpty() -> null.also { tally.unreadable++ }
-            (info["private"] as? Long) == 1L -> null.also { tally.privates++ }
+            isPrivate(info, top.values) -> null.also { tally.privates++ }
             info.containsKey("pieces") -> build(info, raw, name, top.values["creation date"] as? Long, now)
             else -> v2Only(info, raw, name, top.values["creation date"] as? Long, now, tally)
         }
     }
+
+    /** RS-104: a private tracker's torrent without the flag is private too (never asked to the DHT or public trackers). */
+    private fun isPrivate(info: Map<*, *>, top: Map<*, *>) = fr.lillite.partage.core.PrivateTrackers.isPrivate((info["private"] as? Long) == 1L, announces(top))
+
+    /** Every tracker a .torrent names (announce and announce-list). */
+    private fun announces(top: Map<*, *>): List<String> =
+        listOfNotNull(Bencoding.text(top["announce"])) + (top["announce-list"] as? List<*>).orEmpty().flatMap { tier -> (tier as? List<*>).orEmpty().mapNotNull { Bencoding.text(it) } }
 
     /** RS-114: a v2 torrent alone kept under its v2 hash (SHA-256 of the info dictionary); null if it is none. */
     private fun v2Only(info: Map<*, *>, raw: ByteArray, name: String, creation: Long?, now: Long, tally: Tally): IndexedTorrent? {

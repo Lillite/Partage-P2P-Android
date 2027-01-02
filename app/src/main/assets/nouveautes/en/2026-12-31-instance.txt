@@ -1,0 +1,4 @@
+## 2026-12-31
+# Your bitmagnet or magneticow instance
+- The app imports all the torrents of your instance the first time, then only the new ones, every day on Wi-Fi and charging.
+- The password is encrypted on the phone and never sent in clear outside your home.

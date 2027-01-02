@@ -21,7 +21,13 @@ class DataSetFormatsTest {
     private fun h(n: Int) = "%040x".format(n)
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 
-    private fun torrentFile(name: String, private: Boolean = false, files: List<Pair<String, Long>>? = null, v2Only: Boolean = false): Pair<ByteArray, String> {
+    private fun torrentFile(
+        name: String,
+        private: Boolean = false,
+        files: List<Pair<String, Long>>? = null,
+        v2Only: Boolean = false,
+        announce: String = "udp://t.example:1337",
+    ): Pair<ByteArray, String> {
         val info = linkedMapOf<String, Any>("name" to Bencoding.utf8(name), "piece length" to 16384L)
         if (!v2Only) info["pieces"] = ByteArray(20)
         if (v2Only) {
@@ -35,7 +41,7 @@ class DataSetFormatsTest {
         }
         if (private) info["private"] = 1L
         val infoBytes = Bencoding.encode(info)
-        val top = Bencoding.encode(mapOf("announce" to Bencoding.utf8("udp://t.example:1337"), "creation date" to 1_700_000_000L, "info" to Bencoding.Raw(infoBytes)))
+        val top = Bencoding.encode(mapOf("announce" to Bencoding.utf8(announce), "creation date" to 1_700_000_000L, "info" to Bencoding.Raw(infoBytes)))
         return top to hex(MessageDigest.getInstance("SHA-1").digest(infoBytes))
     }
 
@@ -98,6 +104,15 @@ class DataSetFormatsTest {
         assertEquals(1, tally.privates)
         assertEquals(1, tally.v2Only)
         assertEquals(2, tally.unreadable)
+    }
+
+    @Test fun rs104APrivateTrackersTorrentWithoutTheFlagStaysOutToo() {
+        val tally = DataSetFormats.Tally()
+        // a personal key in the announce: a private tracker's torrent, never asked to the DHT or the public trackers
+        val keyed = torrentFile("Sans drapeau", announce = "https://tracker.example/announce?passkey=0123456789abcdef0123456789abcdef").first
+        assertTrue(DataSetFormats.torrent(keyed.inputStream(), tally = tally).toList().isEmpty())
+        assertEquals(1, tally.privates)
+        assertEquals(1, DataSetFormats.torrent(torrentFile("Public").first.inputStream(), tally = DataSetFormats.Tally()).toList().size)
     }
 
     @Test fun rs94JsonLinesAndArraysOfBitmagnetAndApibay() {

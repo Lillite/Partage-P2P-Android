@@ -85,6 +85,8 @@ internal class ImportPass(
         v2 += stats.v2Added
         full = stats.stoppedForSpace
         val cause = stats.writeFailure ?: failure
+        // RS-103: a stop asked is a cancel, not a failure (its resume line is saved above)
+        if (cause is java.util.concurrent.CancellationException) throw cause
         cause?.let { throw IllegalStateException("Import interrompu après $before lignes : ${it.message ?: it.javaClass.simpleName}", it) }
         return n
     }
@@ -95,7 +97,14 @@ internal class ImportPass(
      */
     fun base(f: File): Int? {
         if (full) return null
-        return if (IndexImport.isOurs(f)) IndexImport.ours(f) { part(it, keepDates = true) } else IndexImport.magnetico(f) { part(it) }
+        return when {
+            IndexImport.isOurs(f) -> IndexImport.ours(f) { part(it, keepDates = true) }
+
+            // RS-108: the backup of a closed site's catalogue
+            fr.lillite.partage.core.index.RarbgBase.isRarbg(f) -> fr.lillite.partage.core.index.RarbgBase.torrents(f) { part(it) }
+
+            else -> IndexImport.magnetico(f) { part(it) }
+        }
     }
 
     /** What the import met, told to the user; read to its end, nothing is left to resume. */
@@ -117,6 +126,8 @@ data class DataSetReport(
     val unknownFiles: Int,
     val stoppedForSpace: Boolean = false,
     val resumedAt: Long = 0,
+    /** RS-103: the list had not changed since it was last imported whole: nothing was read. */
+    val unchanged: Boolean = false,
 )
 
 /**
@@ -130,14 +141,19 @@ class ImportPause(
     private val onResumed: () -> Unit = {},
     private val pollMs: Long = POLL_MS,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    /** RS-103: the import is to end now (Android stops the update job): thrown as a cancel, its resume line kept. */
+    private val stopped: () -> Boolean = { false },
 ) {
     fun waitWhileBlocked() {
+        if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
         var waited = false
         while (true) {
             val why = runCatching(blocked).getOrNull() ?: break
             if (!waited) runCatching { onPaused(why) }
             waited = true
             sleep(pollMs)
+            // the « Arrêter » button and Android's stop are heard during a battery pause too
+            if (stopped()) throw java.util.concurrent.CancellationException("import arrêté")
         }
         if (waited) runCatching(onResumed)
     }

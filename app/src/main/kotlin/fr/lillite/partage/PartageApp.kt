@@ -52,6 +52,9 @@ class PartageApp : Application() {
 
     /** The user's seedboxes, one store for the whole app (sending, and the search of RS-19). */
     val seedboxes: SeedboxStore by lazy { SeedboxStore.shared(this) }
+
+    /** RS-102: the user's own instance whose torrents are imported. */
+    val instances: InstanceStore by lazy { InstanceStore(this) }
     lateinit var crashes: CrashReports
     lateinit var updater: fr.lillite.partage.update.Updater
         private set
@@ -100,11 +103,24 @@ class PartageApp : Application() {
         android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem
     }.getOrDefault(0L)
 
-    /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b). */
+    /** The BitTorrent watchers: graphs and notifications (lot 1a), folders and « everything done » (lot 3a), automation (lot 3b), updates of the lists (RS-103). */
     private fun startBtWatchers() {
         btMonitor = BtMonitor(this, engines) { link.value }.also { it.start() }
         btOrganizer = BtOrganizer(this, engines).also { it.start() }
         btAutomation = BtAutomationWatch(this, engines).also { it.start() }
+        // RS-103: the lists imported once are looked at again at the pace set
+        runCatching { ListUpdateJob.schedule(this, prefs.settings.value.listUpdateDays, ListUpdateJob.harvests(this)) }
+        // RS-109: the size of the index the user chose, with the room imports leave
+        prefs.settings.map { Triple(it.indexMaxTorrents, it.importMinFreeGb, it.importFreePercent) }.distinctUntilChanged().onEach { (max, gb, pct) ->
+            val t = engines.torrent
+            val wanted = max.coerceIn(0, INDEX_MAX_TORRENTS_MAX)
+            // published at once (the index is not opened for it: it reads this at its next look)
+            t.indexSize = if (wanted == 0) null else fr.lillite.partage.bittorrent.DhtIndex.SizeChoice(
+                wanted, t.defaultImportSpace(gb.coerceIn(1, IMPORT_MIN_FREE_GB_MAX).toLong() shl 30, pct.coerceIn(0, IMPORT_PERCENT_MAX)),
+            )
+        }.launchIn(io)
+        // RS-104: the enrichment's daily cap, read by the engine at each round
+        prefs.settings.map { it.enrichPerDay }.distinctUntilChanged().onEach { engines.torrent.enrichPerDay = it.coerceIn(0, ENRICH_PER_DAY_MAX) }.launchIn(io)
     }
 
     /** PN-10: the time since the phone started, which no change of date moves, and which start it is. */

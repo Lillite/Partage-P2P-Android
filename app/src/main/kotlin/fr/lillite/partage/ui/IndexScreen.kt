@@ -103,6 +103,8 @@ fun IndexScreen(vm: MainViewModel) {
         Value(stringResource(R.string.index_moteur), crawl.store.ifEmpty { "—" })
         Value(stringResource(R.string.index_taille), Format.size(crawl.storeBytes))
         Line(R.string.index_capacite, crawl.capacity)
+        IndexSizeChoice(vm)
+        EnrichChoice(vm)
         HorizontalDivider()
         Heading(R.string.index_titre_exploration)
         Value(stringResource(R.string.index_etat), stringResource(if (crawl.running) R.string.index_en_cours else R.string.index_arretee))
@@ -132,6 +134,8 @@ fun IndexScreen(vm: MainViewModel) {
         }
         if (newest.isEmpty()) Text(stringResource(R.string.index_vide), style = MaterialTheme.typography.bodySmall)
         newest.forEach { e -> Entry(e) { vm.searchIndexed(e.name) } }
+        HorizontalDivider()
+        ImportedListsSection(vm, running)
         HorizontalDivider()
         Heading(R.string.index_titre_export)
         Text(stringResource(R.string.index_export_aide), style = MaterialTheme.typography.bodySmall)

@@ -1,0 +1,5 @@
+## 2026-12-31
+# Listes de torrents importées : mises à jour
+- Les listes publiques que tu as importées se remettent à jour d'elles-mêmes, tous les 30 jours par défaut, en Wi-Fi et en charge seulement
+- Une liste qui n'a pas changé n'est pas relue : rien n'est téléchargé ni écrit
+- Le rythme se choisit dans la page Index : tous les 7, 30 ou 90 jours, ou jamais

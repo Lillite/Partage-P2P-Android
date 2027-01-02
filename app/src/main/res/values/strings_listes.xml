@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RS-111 : écran « Listes importées » de la page Index. -->
+<resources>
+    <string name="listes_titre">Listes importées</string>
+    <string name="listes_aucune">Aucune liste importée pour l\'instant. Le bouton « Importer un fichier » ci-dessous en ajoute une.</string>
+    <string name="listes_retirer">Retirer</string>
+    <string name="listes_retirer_titre">Retirer la liste « %1$s » ?</string>
+    <string name="listes_retirer_texte">Ses torrents sont retirés de l\'index, sauf ceux qu\'une autre liste ou la DHT a aussi donnés. Tes téléchargements ne changent pas.</string>
+    <string name="listes_annuler">Annuler</string>
+    <string name="listes_retrait_cours">Retrait de la liste « %1$s »…</string>
+    <string name="listes_place_titre">Place laissée libre par un import</string>
+    <string name="listes_place_go">Au moins %1$d Go libres</string>
+    <string name="listes_place_pourcent">Ou au moins %1$d %% du stockage</string>
+    <string name="listes_place_aide">La plus grande des deux valeurs l\'emporte. Un import s\'arrête proprement avant d\'aller plus bas, et reprend plus tard à sa ligne.</string>
+    <string name="listes_historique">Historique des imports</string>
+    <string name="listes_historique_vide">Aucun import de liste pour l\'instant.</string>
+    <string name="listes_historique_place">arrêté faute de place</string>
+    <string name="listes_historique_repris">repris à la ligne %1$s</string>
+    <string name="listes_historique_erreur">Échec : %1$s</string>
+    <plurals name="listes_ligne">
+        <item quantity="one">%1$s torrent · %2$s avec pastille · dernier import le %3$s</item>
+        <item quantity="many">%1$s torrents · %2$s avec pastille · dernier import le %3$s</item>
+        <item quantity="other">%1$s torrents · %2$s avec pastille · dernier import le %3$s</item>
+    </plurals>
+    <plurals name="listes_retire">
+        <item quantity="one">Liste « %1$s » retirée : %2$d torrent enlevé de l\'index.</item>
+        <item quantity="many">Liste « %1$s » retirée : %2$d torrents enlevés de l\'index.</item>
+        <item quantity="other">Liste « %1$s » retirée : %2$d torrents enlevés de l\'index.</item>
+    </plurals>
+    <plurals name="listes_historique_ajoutes">
+        <item quantity="one">%1$s torrent ajouté</item>
+        <item quantity="many">%1$s torrents ajoutés</item>
+        <item quantity="other">%1$s torrents ajoutés</item>
+    </plurals>
+    <string name="listes_publiques_titre">Listes publiques en un bouton</string>
+    <string name="listes_publiques_aide">Moissons de la DHT et catalogues légaux. Une liste lue en direct s\'importe en Wi-Fi ; une liste envoyée par BitTorrent part dans tes téléchargements, puis s\'importe avec le bouton de choix de fichier, une fois téléchargée.</string>
+    <string name="listes_publiques_fermes">Sauvegardes de sites fermés</string>
+    <string name="listes_publiques_fermes_aide">Copies non officielles du catalogue de sites fermés ou en zone grise. Leurs adresses changent souvent ; les torrents suspects y portent une pastille, comme partout.</string>
+    <string name="listes_publiques_importer">Importer</string>
+    <string name="listes_publiques_telecharger">Télécharger</string>
+    <string name="listes_publiques_torrents">environ %1$s torrents</string>
+    <string name="listes_publiques_taille">%1$s à télécharger</string>
+    <string name="listes_publiques_date">(%1$s)</string>
+    <string name="listes_publiques_place">environ %1$s dans l\'index</string>
+    <string name="listes_publiques_par_bittorrent">la liste « %1$s » (à importer une fois téléchargée)</string>
+    <string name="listes_publiques_langue" translatable="false">fr</string>
+    <string name="listes_historique_inchangee">liste inchangée depuis le dernier import : rien relu</string>
+    <string name="listes_maj_titre">Mise à jour des listes</string>
+    <string name="listes_maj_jamais">Jamais</string>
+    <string name="listes_maj_aide">Les listes publiques lues en direct que tu as importées sont relues à ce rythme, en Wi-Fi et en charge seulement. Une liste qui n\'a pas changé n\'est pas relue : rien n\'est écrit.</string>
+    <string name="listes_maj_en_cours">Un autre import de liste est en cours : réessaie dans un moment.</string>
+    <plurals name="listes_maj_jours">
+        <item quantity="one">Tous les %1$d jours</item>
+        <item quantity="many">Tous les %1$d jours</item>
+        <item quantity="other">Tous les %1$d jours</item>
+    </plurals>
+    <string name="index_taille_choix">Taille de l\'index</string>
+    <string name="index_taille_auto">Automatique (5 millions au plus)</string>
+    <string name="index_taille_millions">%1$d millions</string>
+    <string name="index_taille_cout">Environ %1$s sur le disque (estimation de 1 500 octets par torrent). Avec la place libre d\'aujourd\'hui, l\'index peut garder %2$s torrents. Une recherche ralentit avec la taille : environ 0,2 s à 1 million, 0,5 s à 5 millions, 2,8 s à 20 millions, mesuré sur ordinateur, plus lent sur téléphone.</string>
+    <string name="index_taille_aide">Au-delà de 5 millions, l\'index grandit tant que la place libre le permet, sans jamais prendre la place qu\'un import doit laisser.</string>
+    <string name="index_taille_reduire_titre">Réduire l\'index ?</string>
+    <string name="index_taille_reduire_ok">Réduire</string>
+    <plurals name="index_taille_reduire">
+        <item quantity="one">Le torrent vu il y a le plus longtemps sera retiré de l\'index. Ceux des listes importées restent.</item>
+        <item quantity="other">Les %1$s torrents vus il y a le plus longtemps seront retirés de l\'index. Ceux des listes importées restent.</item>
+    </plurals>
+    <string name="ia_titre">Internet Archive</string>
+    <string name="ia_aide">Plus d\'un million d\'éléments d\'Internet Archive ont un torrent, toujours téléchargeable grâce aux serveurs de l\'archive. L\'appli les lit par collection, un appel par seconde au plus, en Wi-Fi seulement, et reprend là où elle s\'était arrêtée.</string>
+    <string name="ia_chaque_jour">Moissonner chaque jour (Wi-Fi et en charge)</string>
+    <string name="ia_autre_collection">Autre collection (identifiant)</string>
+    <string name="ia_ajouter">Ajouter</string>
+    <string name="ia_maintenant">Moissonner maintenant</string>
+    <string name="ia_moisson_cours">Moisson d\'Internet Archive en cours…</string>
+    <string name="ia_collection_invalide">« %1$s » n\'est pas un identifiant de collection (lettres, chiffres, point, tiret, souligné)</string>
+    <plurals name="ia_moisson_finie">
+        <item quantity="one">Moisson finie : %1$d torrent ajouté</item>
+        <item quantity="other">Moisson finie : %1$d torrents ajoutés</item>
+    </plurals>
+    <string name="ia_arreter">Arrêter la moisson</string>
+    <string name="ia_moisson_arretee">Moisson arrêtée : elle reprendra à sa page la prochaine fois</string>
+    <!-- RS-102 -->
+    <string name="instance_titre">Ton instance bitmagnet ou magneticow</string>
+    <string name="instance_aide">Si tu fais tourner bitmagnet ou magnetico chez toi, l\'appli importe tous ses torrents la première fois, puis seulement les nouveaux. Chez toi, elle le joint directement ; ailleurs, toujours par ton proxy. En Wi-Fi seulement.</string>
+    <string name="instance_bitmagnet">bitmagnet</string>
+    <string name="instance_magneticow">magneticow</string>
+    <string name="instance_ou_bitmagnet">L\'adresse est celle que tu ouvres dans ton navigateur pour voir bitmagnet, par défaut le port 3333 de la machine (par exemple http://192.168.1.20:3333). bitmagnet n\'a pas de mot de passe : laisse les deux champs vides, sauf si tu l\'as placé derrière un proxy qui en demande un.</string>
+    <string name="instance_ou_magneticow">L\'adresse est celle de magneticow, par défaut le port 8080 de la machine (par exemple http://192.168.1.20:8080). L\'identifiant et le mot de passe sont ceux du fichier d\'identifiants donné à magneticow à son lancement.</string>
+    <string name="instance_guide">Ouvrir le guide officiel</string>
+    <string name="instance_adresse">Adresse (http:// ou https://)</string>
+    <string name="instance_utilisateur">Identifiant (facultatif)</string>
+    <string name="instance_mot_de_passe">Mot de passe (facultatif)</string>
+    <string name="instance_mot_de_passe_garde">Mot de passe (gardé, laisse vide pour ne pas le changer)</string>
+    <string name="instance_enregistrer">Enregistrer</string>
+    <string name="instance_oublier">Oublier l\'instance</string>
+    <string name="instance_chaque_jour">Ajouter ses nouveaux torrents chaque jour (Wi-Fi et en charge)</string>
+    <string name="instance_importer">Importer maintenant</string>
+    <string name="instance_import_cours">Import de %1$s…</string>
+    <string name="instance_adresse_invalide">Adresse invalide : elle doit commencer par http:// ou https://, sans identifiant dedans.</string>
+    <string name="instance_enregistree">Instance enregistrée, son mot de passe est chiffré sur le téléphone.</string>
+    <string name="instance_mot_de_passe_en_clair">Mot de passe jamais envoyé en clair hors de chez toi : utilise une adresse https://, ou celle de ta machine sur ton réseau.</string>
+    <string name="instance_enregistree_sans">Instance enregistrée, sans mot de passe.</string>
+    <string name="instance_arreter">Arrêter l\'import</string>
+    <string name="instance_import_arrete">Import de l\'instance arrêté, il reprendra à sa page.</string>
+    <plurals name="instance_import_fini">
+        <item quantity="one">Import de l\'instance fini : %1$d torrent ajouté.</item>
+        <item quantity="other">Import de l\'instance fini : %1$d torrents ajoutés.</item>
+    </plurals>
+    <!-- RS-104 -->
+    <string name="enrich_titre">Enrichir les torrents importés</string>
+    <string name="enrich_aide">Chaque jour, en Wi-Fi, l\'appli demande la fiche des torrents importés connus par leur nom seul, puis leurs sources aux trackers publics, d\'abord ceux qui ont le plus de sources dans leur liste, puis les plus récents. Chaque torrent demandé montre l\'adresse IP du téléphone comme intéressée par lui, aux trackers et aux pairs interrogés : d\'où le plafond. Avec un proxy ou une interface choisie, rien n\'est demandé (la recherche d\'un torrent dans la DHT et le scrape partiraient de l\'adresse du téléphone, à côté) ; avec un VPN, tout passe par lui, et rien ne part s\'il est coupé. Un tracker qui refuse n\'est plus jamais interrogé. Un torrent privé n\'est jamais demandé.</string>
+    <string name="enrich_jamais">Jamais</string>
+    <string name="enrich_par_jour">%1$s par jour</string>
+    <string name="enrich_etat">Aujourd\'hui : %1$s demandés sur %2$s, %3$s en attente. Depuis le début : %4$s fiches demandées, %5$s torrents avec des sources trouvées.</string>
+    <!-- RS-113 : catalogue depuis le dossier d'un autre client, et Deluge ou libtorrent -->
+    <string name="lf_client_libtorrent">Deluge ou libtorrent</string>
+    <string name="lf_ou_libtorrent" formatted="false">Dossier « state » de Deluge, qui contient « torrents.fastresume » et les fichiers .torrent : sous Linux ~/.config/deluge/state, sous Windows %APPDATA%\\deluge\\state. Un dossier de fichiers « .resume » d\'un autre client libtorrent marche aussi. Sont repris les morceaux reçus, le dossier et l\'état ; pas les étiquettes ni l\'ordre de la file de Deluge.</string>
+    <string name="lf_catalogue_aide">Ou ajoutez seulement ces torrents au catalogue de recherche, comme la liste importée « %1$s » : rien n\'est téléchargé, et les torrents privés restent à l\'écart. Choisi de nouveau après un arrêt, le même dossier reprend là où il s\'était arrêté.</string>
+    <plurals name="lf_catalogue_ajouter">
+        <item quantity="one">Ajouter au catalogue (jusqu\'à %1$d fichier)</item>
+        <item quantity="many">Ajouter au catalogue (jusqu\'à %1$d fichiers)</item>
+        <item quantity="other">Ajouter au catalogue (jusqu\'à %1$d fichiers)</item>
+    </plurals>
+</resources>

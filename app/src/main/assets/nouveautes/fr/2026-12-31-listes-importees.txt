@@ -1,0 +1,9 @@
+## 2026-12-31
+# Listes de torrents importées : nouvel écran
+- La page Index montre maintenant chaque liste importée, avec son nombre de torrents, ceux qui portent une pastille et la date du dernier import
+- Une liste se retire en un geste, après confirmation ; les torrents qu'une autre liste ou la DHT a aussi donnés restent
+- L'historique des imports dit ce que chacun a ajouté, s'il s'est arrêté faute de place, s'il a repris, et pourquoi il a échoué
+- La place qu'un import laisse libre se règle : en Go et en pourcentage du stockage
+- Nouvelle partie « Listes publiques en un bouton » : torrents-csv, Academic Torrents et la sauvegarde magnetico, avec leur taille, leur date et la place qu'elles prendront
+- Les sauvegardes de sites fermés (RARBG, The Pirate Bay) ont leur propre section ; la base RARBG se lit maintenant directement
+- Dans la recherche, le détail d'un résultat dit de quelles listes importées il vient

@@ -52,10 +52,78 @@ object UdpScrape {
             s.soTimeout = timeoutMs
             val conn = connect(s, to, tries)
             if (conn != null) {
-                for (chunk in wanted.chunked(MAX_HASHES)) out.putAll(scrapeChunk(s, to, conn, chunk, tries) ?: break)
+                for (chunk in wanted.chunked(MAX_HASHES)) out.putAll(scrapeChunk(s, to, conn, chunk, tries)?.filterValues(::hasSource) ?: break)
             }
         }
         return out
+    }
+
+    /**
+     * RS-104: what a tracker answered for [hashes], all zeros included (it knows no source of
+     * them), whether it refused (an error answer: never asked again by a polite caller) and whether
+     * it answered at all. [go] is asked before each packet (the route may change meanwhile), and
+     * [gapMs] is left between two scrape packets.
+     */
+    data class Outcome(val counts: Map<String, Counts>, val refused: Boolean, val answered: Boolean)
+
+    @Suppress("LongParameterList")
+    fun scrapeAll(
+        tracker: String,
+        hashes: List<String>,
+        timeoutMs: Int = 3_000,
+        tries: Int = 2,
+        gapMs: Long = 0,
+        go: () -> Boolean = { true },
+        resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
+        allow: (InetAddress) -> Boolean = { !TrackerProbe.isReserved(it) },
+    ): Outcome {
+        fr.lillite.partage.core.net.NetGuard.check()
+        val wanted = hashes.map { it.lowercase() }.filter { HEX40.matches(it) }.distinct()
+        val to = if (wanted.isEmpty() || !go()) null else target(tracker, resolve, allow)
+        if (to == null) return Outcome(emptyMap(), refused = false, answered = false)
+        val out = HashMap<String, Counts>()
+        var refused = false
+        var answered = false
+        DatagramSocket().use { s ->
+            s.soTimeout = timeoutMs
+            val conn = connectAnswer(s, to, tries)
+            refused = conn.refused
+            answered = conn.answered
+            if (conn.id != null) {
+                for ((i, chunk) in wanted.chunked(MAX_HASHES).withIndex()) {
+                    if (i > 0 && gapMs > 0) Thread.sleep(gapMs)
+                    // the route closed, a refusal or a silence: no packet more
+                    val r = if (go()) chunkAnswer(s, to, conn.id, chunk, tries) else null
+                    if (r?.refused == true) refused = true
+                    out.putAll(r?.counts ?: break)
+                }
+            }
+        }
+        return Outcome(out, refused, answered)
+    }
+
+    private fun hasSource(c: Counts) = c.seeders > 0 || c.leechers > 0
+
+    private class Connected(val id: Long?, val refused: Boolean, val answered: Boolean)
+
+    private class Chunk(val counts: Map<String, Counts>?, val refused: Boolean)
+
+    private fun connectAnswer(s: DatagramSocket, to: InetSocketAddress, tries: Int): Connected {
+        val tx = random.nextInt()
+        val msg = ByteBuffer.allocate(16).putLong(PROTOCOL_ID).putInt(CONNECT).putInt(tx).array()
+        val r = exchange(s, to, msg, tries) { it.size >= 8 && ByteBuffer.wrap(it, 4, 4).int == tx } ?: return Connected(null, refused = false, answered = false)
+        val action = ByteBuffer.wrap(r).int
+        if (action == ERROR) return Connected(null, refused = true, answered = true)
+        return Connected(if (action == CONNECT && r.size >= 16) ByteBuffer.wrap(r, 8, 8).long else null, refused = false, answered = true)
+    }
+
+    private fun chunkAnswer(s: DatagramSocket, to: InetSocketAddress, conn: Long, chunk: List<String>, tries: Int): Chunk {
+        val tx = random.nextInt()
+        val msg = ByteBuffer.allocate(16 + 20 * chunk.size).putLong(conn).putInt(SCRAPE).putInt(tx)
+        chunk.forEach { msg.put(unhex(it)) }
+        val r = exchange(s, to, msg.array(), tries) { it.size >= 8 && ByteBuffer.wrap(it, 4, 4).int == tx } ?: return Chunk(null, refused = false)
+        if (ByteBuffer.wrap(r).int == ERROR) return Chunk(null, refused = true)
+        return Chunk(entries(r, chunk), refused = false)
     }
 
     /** The public address of a `udp://` tracker, or null (another scheme, unknown name, local address only). */
@@ -82,17 +150,21 @@ object UdpScrape {
         val msg = ByteBuffer.allocate(16 + 20 * chunk.size).putLong(conn).putInt(SCRAPE).putInt(tx)
         chunk.forEach { msg.put(unhex(it)) }
         val r = exchange(s, to, msg.array(), tries) { it.size >= 8 && ByteBuffer.wrap(it, 4, 4).int == tx } ?: return null
+        // an unknown torrent is all zeros, a finished one without peers has no source: the caller decides
+        return entries(r, chunk)
+    }
+
+    /** One 12-byte entry per hash, in the order asked; a short answer gives the first ones only; null if not a scrape answer. */
+    private fun entries(r: ByteArray, chunk: List<String>): Map<String, Counts>? {
         val b = ByteBuffer.wrap(r)
         val action = b.int
         b.int
-        if (action == ERROR || action != SCRAPE) return null
+        if (action != SCRAPE) return null
         val out = HashMap<String, Counts>()
-        // one 12-byte entry per hash, in the order asked; a short answer gives the first ones only
         for (h in chunk) {
             if (b.remaining() < 12) break
             val c = Counts(seeders = b.int, completed = b.int, leechers = b.int)
-            // an unknown torrent is all zeros, a finished one without peers has no source: nothing learned
-            if (c.seeders > 0 || c.leechers > 0) out[h] = Counts(c.seeders.coerceAtLeast(0), c.completed.coerceAtLeast(0), c.leechers.coerceAtLeast(0))
+            out[h] = Counts(c.seeders.coerceAtLeast(0), c.completed.coerceAtLeast(0), c.leechers.coerceAtLeast(0))
         }
         return out
     }
