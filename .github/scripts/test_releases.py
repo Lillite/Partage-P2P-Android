@@ -262,7 +262,7 @@ class NotesAnciennes(unittest.TestCase):
         self.assertIn("Première version publiée", R.rendu(contexte_exemple(precedente=None)))
 
     def test_RL12_RL13_nouveautes_francais_et_anglais_pour_chaque_version(self):
-        self.assertEqual(len(self.TEXTES), 27)
+        self.assertEqual(len(self.TEXTES), 26)
         for f in self.TEXTES:
             titre, texte = R.lire_texte_version(f.stem, f.parent)
             self.assertTrue(titre, f.name)
@@ -313,7 +313,7 @@ class NotesAnciennes(unittest.TestCase):
         sommaire = (RACINE / "docs" / "versions" / "README.md").read_text(encoding="utf-8")
         for f in self.TEXTES:
             self.assertIn(f"]({f.name})", sommaire)
-        attendues = ["v1.0.0", "v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
+        attendues = ["v0.1.0", "v0.2.0", "v0.3.0", "v0.3.1", "v0.3.2", "v0.3.3"] + \
             [R.etiquette_triable(f"v1.0.0-alpha1-build.{n}") for n in
              (39, 43, 51, 64, 94, 105, 127, 132, 162, 175, 190, 225, 296, 324, 360, 388, 396, 399, 434, 452)]
         self.assertEqual(sorted(f.stem for f in self.TEXTES), sorted(attendues))
@@ -484,13 +484,17 @@ class Automatisation(unittest.TestCase):
 class Discretion(unittest.TestCase):
     def test_RL31_les_sites_publics_ne_sont_pas_masques(self):
         noms = R.noms_sensibles()
-        for public in ("TorLock", "DonTorrent", "MejorTorrent"):
+        for public in ("DonTorrent", "DivxTotal", "TorLock", "MejorTorrent"):
             self.assertNotIn(public, noms)
         # Un tracker privé écrit dans un de ces fichiers échapperait au masque : chaque site y est public.
         for nom in sorted(R.FICHIERS_PUBLICS):
             code = (R.DOSSIER_TRACKERS / nom).read_text(encoding="utf-8")
             self.assertNotRegex(code, r'type\b[^\n]*=\s*"(?:semi-)?private"', nom)
-            self.assertNotRegex(code, r"\b(?:object|class)\s+(?!PublicSite\b)\w+[^\n]*:\s*(?:NativeTracker|Gazelle|Avistaz)\w*", nom)
+            # PublicSite fixe le type « public » (final) : tout site de ces fichiers doit en venir.
+            sites = re.findall(r"^(?:\w+ )*(?:object|class) (\w+)(?:\((?:[^()]|\([^()]*\))*\))?\s*(?::\s*(\w+))?", code, re.M)
+            self.assertTrue(sites, nom)
+            for site, base in sites:
+                self.assertEqual("NativeTracker" if site == "PublicSite" else "PublicSite", base, f"{nom} : {site}")
 
     def test_RL31_aucun_tracker_prive_nomme_aucune_adresse(self):
         noms = R.noms_sensibles()
