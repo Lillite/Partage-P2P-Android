@@ -175,7 +175,7 @@ class TriblerHost(
         } else {
             null
         }
-        val n = TriblerNode(key(), port, gate, answerOthers = { settings().triblerAnswer }, version = version, storeCapacity = want.storeSize, maxPeers = want.maxPeers, tunnels = tunnels)
+        val n = TriblerNode(key(), port, gate, answerOthers = { settings().triblerAnswer }, version = version, storeCapacity = want.storeSize, maxPeers = want.maxPeers, tunnels = tunnels, storeFile = File(dir, STORE_FILE))
         runCatching { n.start() }
             .onSuccess {
                 node = n
@@ -259,6 +259,9 @@ class TriblerHost(
     companion object {
         const val KEY_FILE = "tribler-cle.bin"
         const val PORT_FILE = "tribler-port.txt"
+
+        /** BD-4: the torrents Tribler told us, kept between two runs (compressed, about 3 Mio for 20 000). */
+        const val STORE_FILE = "tribler-torrents.bin"
         private const val REDRAW_AFTER = 3
     }
 }

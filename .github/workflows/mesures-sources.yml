@@ -32,6 +32,10 @@ on:
     - cron: '41 3 * * 4'
   workflow_dispatch:
     inputs:
+      pairs_tribler:
+        description: 'Banc reseaux : pairs Tribler gardés (BD-5, 5 à 100 ; vide = réglage par défaut)'
+        required: false
+        default: ''
       minutes:
         description: 'Minutes par variante (1 à 30 ; les tours sont réduits pour tenir dans la limite du job)'
         required: false
@@ -110,6 +114,7 @@ jobs:
           MESURES_MINUTES: ${{ github.event.inputs.minutes || '15' }}
           MESURES_TOURS: ${{ github.event.inputs.tours || '2' }}
           MESURES_I2P_TUNNELS: ${{ github.event.inputs.tunnels_i2p || '' }}
+          MESURES_TRIBLER_PEERS: ${{ github.event.inputs.pairs_tribler || '' }}
           # Une PR mesure le lot en cours ; la passe hebdomadaire mesure tout.
           # RS-43 (banc rs43) : seulement à la main ou sur une PR claude/rs-43*, jamais dans « tout ».
           MESURES_BANC: ${{ github.event.inputs.banc || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'claude/rs-lot4b') && 'lot4b' || startsWith(github.head_ref, 'claude/rs-28') && 'rs28' || startsWith(github.head_ref, 'claude/rs-43') && 'rs43' || endsWith(github.head_ref, '-reseaux') && 'reseaux' || 'lot14')) || 'tout' }}

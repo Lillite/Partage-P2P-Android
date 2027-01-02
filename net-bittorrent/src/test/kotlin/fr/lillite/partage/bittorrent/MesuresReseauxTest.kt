@@ -297,8 +297,11 @@ class MesuresReseauxTest {
             val tunnels = System.getenv("MESURES_I2P_TUNNELS")?.toIntOrNull()?.coerceIn(1, 16)
             // the ten fixed torrents all run at once: with five active at most, half of them would wait and count for zero
             val active = maxOf(BtSettings().activeDownloads, fixed.size)
+            // BD-5: the number of Tribler peers can be set for a run (MESURES_TRIBLER_PEERS, 5 to 100)
+            val triblerPeers = System.getenv("MESURES_TRIBLER_PEERS")?.toIntOrNull()?.coerceIn(5, 100)
             val base = BtSettings().copy(listenPort = TestPorts.free(), upnp = false, natpmp = false, i2pBuiltIn = true, activeDownloads = active)
-            val settings = tunnels?.let { base.copy(i2pInboundQuantity = it, i2pOutboundQuantity = it) } ?: base
+            val withTunnels = tunnels?.let { base.copy(i2pInboundQuantity = it, i2pOutboundQuantity = it) } ?: base
+            val settings = triblerPeers?.let { withTunnels.copy(triblerMaxPeers = it) } ?: withTunnels
             Run(root, settings).use { r ->
                 i2pStart = r.i2pStart
                 val ids = r.start(fixed).toMutableMap()

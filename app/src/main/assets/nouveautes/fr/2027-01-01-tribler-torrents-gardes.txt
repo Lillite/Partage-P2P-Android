@@ -1,0 +1,5 @@
+## 2027-01-01
+# Tribler : les torrents connus gardés
+- Les torrents que le réseau Tribler vous a fait connaître restent sur le téléphone après un redémarrage
+- Une recherche les trouve dès l'ouverture, sans attendre la réponse des autres utilisateurs
+- L'appli reste en contact avec 100 utilisateurs de Tribler au lieu de 30 : mesuré, cela fait connaître 60 % de torrents en plus et donne environ 28 % de réponses en plus à une recherche

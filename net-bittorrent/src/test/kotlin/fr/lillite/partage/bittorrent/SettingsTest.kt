@@ -105,7 +105,7 @@ class CatalogTest {
     @org.junit.Test fun everyFieldIsInTheScreens() {
         val fields = BtSettings.serializer().descriptor.let { d -> (0 until d.elementsCount).map { d.getElementName(it) } }.toSet()
         // activeRev: RS-92 migration counter (withMeasuredActive); connectRev: OPT-13 (withFasterConnects); not settings the user changes
-        val internal = setOf("profile", "rawOverrides", "shareRatioLimit", "seedingOutgoingConnections", "activeRev", "connectRev")
+        val internal = setOf("profile", "rawOverrides", "shareRatioLimit", "seedingOutgoingConnections", "activeRev", "connectRev", "triblerPeersRev")
         // groups that have their own pages (Réglages › Outils), tested there
         val ownPages = setOf("organize", "automation")
         val covered = BtSettingsCatalog.items.map { it.key }.toSet() + setOf("seedingOutgoingConnections") + ownPages
