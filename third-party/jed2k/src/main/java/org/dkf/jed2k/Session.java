@@ -507,14 +507,23 @@ public class Session extends Thread {
          */
         long tickIntervalMs = Time.currentTime() - lastTick;
         if (tickIntervalMs >= 1000) {
+            commandsNow = false;
             lastTick = Time.currentTime();
             secondTick(Time.currentTime(), tickIntervalMs);
         } else {
-            // VT-E27: sources just given are contacted now, and a place just freed is used now
+            // VT-E27 (PR 494): sources just given are contacted now, and a place just freed is used now.
+            // CX-66 (PR 495): after a network change, the calls go out on the next turn.
+            // Essai de fusion : les deux règles gardées.
             runCommands();
-            if (contactsWaiting && Time.currentTime() - lastContacts >= CONTACTS_EVERY) connectNewPeers();
+            if (commandsNow || (contactsWaiting && Time.currentTime() - lastContacts >= CONTACTS_EVERY)) {
+                commandsNow = false;
+                connectNewPeers();
+            }
         }
     }
+
+    /** CX-66: the next turn of the loop runs the commands and the calls, without waiting for its second. */
+    private volatile boolean commandsNow = false;
 
     private void runCommands() {
         Runnable r = commands.poll();
@@ -918,6 +927,15 @@ public class Session extends Thread {
      * servers closed and the number of client connections closed. Runs on the session thread.
      */
     public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.function.BiConsumer<List<String>, Integer> done) {
+        closeStaleConnections(live, live, 0, done);
+    }
+
+    /**
+     * As above, the clients judged by [clientsLive]; then (CX-66) the sources lost within the last
+     * [windowMs] are called again at once (0: none). The calls still waiting for an answer left from
+     * the old network: closed too, or they would hold their places for 30 s.
+     */
+    public void closeStaleConnections(final java.util.Set<InetAddress> live, final java.util.Set<InetAddress> clientsLive, final long windowMs, final java.util.function.BiConsumer<List<String>, Integer> done) {
         post(new Runnable() {
             @Override
             public void run() {
@@ -928,7 +946,7 @@ public class Session extends Thread {
                 }
                 List<PeerConnection> staleClients = new ArrayList<PeerConnection>();
                 for (PeerConnection c : new ArrayList<PeerConnection>(connections)) {
-                    if (!c.isDisconnecting() && isStale(c, live)) staleClients.add(c);
+                    if (!c.isDisconnecting() && (isStale(c, clientsLive) || (windowMs > 0 && c.isConnecting()))) staleClients.add(c);
                 }
                 List<String> servers = new ArrayList<String>();
                 for (ServerConnection sc : staleServers) servers.add(sc.getIdentifier());
@@ -936,8 +954,22 @@ public class Session extends Thread {
                 if (done != null) done.accept(servers, staleClients.size());
                 for (ServerConnection sc : staleServers) sc.close(ErrorCode.NO_ERROR);
                 for (PeerConnection c : staleClients) c.close(ErrorCode.NO_ERROR);
+                if (windowMs <= 0) return;
+                for (Transfer t : transfers.values()) t.networkChanged(Time.currentTime(), windowMs);
             }
         });
+        if (windowMs <= 0) return;
+        commandsNow = true;
+        Selector s = selector;
+        if (s != null) s.wakeup();
+    }
+
+    /** CX-66: false while the phone has no network: nobody is called then, and no source is to blame. */
+    public volatile java.util.function.BooleanSupplier online = null;
+
+    boolean hasNetwork() {
+        java.util.function.BooleanSupplier o = online;
+        return o == null || o.getAsBoolean();
     }
 
     /** Partage P2P (VP-4): no connection any more, in or out, until this session ends. */
