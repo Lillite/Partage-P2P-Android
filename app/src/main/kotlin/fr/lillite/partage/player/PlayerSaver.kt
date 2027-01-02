@@ -19,6 +19,9 @@ object PlayerSaver {
     /** Written on the main thread; Compose state, so the player screen follows a subtitle change. */
     var items: Map<String, PlayItem> by androidx.compose.runtime.mutableStateOf(emptyMap())
 
+    /** The place « Reprendre à … » offered, until the user answers: a few seconds of the start never take its place. Main thread. */
+    internal var asked: ResumeOffer? = null
+
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "lecteur-reprise").apply { isDaemon = true } }
 
     /** What [p] shows now, as an entry of the book; null when nothing plays. Main thread. */
@@ -38,10 +41,18 @@ object PlayerSaver {
 
     /** Keeps [e], unless « Reprendre la lecture » is off. */
     fun save(context: Context, e: ResumeBook.Entry) {
+        if (!keeps(asked, e)) return
         val app = context.applicationContext
         if ((app as? fr.lillite.partage.PartageApp)?.prefs?.settings?.value?.player?.resume == false) return
         writer.execute { ResumeStore.of(app).put(e) }
     }
+
+    /** False for a position of the first minutes that would take the place of the one offered without an answer. */
+    internal fun keeps(asked: ResumeOffer?, e: ResumeBook.Entry): Boolean =
+        asked == null || asked.key != e.key || e.positionMs >= minOf(asked.positionMs, WATCHED_MS)
+
+    /** Watched that long from the start, the file is really seen again. */
+    private const val WATCHED_MS = 120_000L
 
     /** Reads the positions' file ahead, off the main thread, so the player finds it loaded. */
     fun preload(context: Context) {

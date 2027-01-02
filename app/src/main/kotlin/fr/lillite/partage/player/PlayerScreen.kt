@@ -126,7 +126,7 @@ internal fun PlayerScreen(
     onRotation: (Boolean) -> Unit,
     onPip: () -> Unit,
     resume: ResumeOffer? = null,
-    onResume: (Boolean) -> Unit = {},
+    onResume: (Boolean?) -> Unit = {},
     openTv: Boolean = false,
     onTvOpened: () -> Unit = {},
 ) {
@@ -207,7 +207,7 @@ internal fun PlayerScreen(
 internal data class ResumeOffer(val key: String, val positionMs: Long)
 
 @Composable
-private fun ResumeChip(r: ResumeOffer, onResume: (Boolean) -> Unit) {
+private fun ResumeChip(r: ResumeOffer, onResume: (Boolean?) -> Unit) {
     Box(Modifier.fillMaxSize().padding(bottom = 140.dp), contentAlignment = Alignment.BottomCenter) {
         Row(Modifier.background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ onResume(true) }, Modifier.testTag("lecteur-reprendre-a")) {
@@ -218,7 +218,7 @@ private fun ResumeChip(r: ResumeOffer, onResume: (Boolean) -> Unit) {
     }
     LaunchedEffect(r) {
         delay(RESUME_OFFER_MS)
-        onResume(false)
+        onResume(null)
     }
 }
 

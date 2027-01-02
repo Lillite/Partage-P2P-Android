@@ -1,0 +1,6 @@
+## 2027-01-02
+# Règles, démarrages programmés et reprise plus fiables
+- Une règle ou un profil qui change les réglages agit tout de suite, sans attendre le prochain lancement
+- Un démarrage programmé attend que son réseau soit lancé au lieu d'être oublié
+- Lecteur : sans réponse à « Reprendre à », les deux premières minutes ne remplacent plus la place où vous en étiez
+- Avertissements à distance : ni « ajouté » au lancement, ni « terminé » une seconde fois après une vérification

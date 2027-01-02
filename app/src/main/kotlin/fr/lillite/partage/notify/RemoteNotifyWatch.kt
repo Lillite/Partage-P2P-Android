@@ -26,16 +26,24 @@ internal object RemoteNotifyWatch {
 
     suspend fun transfers(app: PartageApp) {
         var w = TransferWatch()
+        var looks = 0
+        var running = 0
         while (true) {
             BackgroundErrors.guarded(TAG, "téléchargements finis ou en erreur") {
-                if (RemoteNotify.channels().isEmpty()) {
-                    // turned off: what happens meanwhile is not told in a burst when it is turned on again
+                if (RemoteNotify.channels().isEmpty() || !app.engines.started) {
+                    // turned off: what happens meanwhile is not told in a burst when it is turned on again;
+                    // networks stopped: their lists are empty, and come back whole
                     w = TransferWatch()
+                    looks = 0
                 } else {
+                    // one network alone started again: its list fills up again too
+                    val up = app.engines.engines.count { it.status.value.running }
+                    if (up > running) looks = 0
+                    running = up
                     val now = app.engines.transfers.value.map {
-                        TransferWatch.Seen(it.network.name + it.id, it.name, it.state == TransferState.SEEDING || it.state == TransferState.FINISHED, it.state == TransferState.ERROR)
+                        TransferWatch.Seen(it.network.name + it.id, it.name, it.state == TransferState.SEEDING || it.state == TransferState.FINISHED, it.state == TransferState.ERROR, it.state in UNSURE)
                     }
-                    w.update(now).forEach(RemoteNotify::post)
+                    w.update(now, learning = looks++ < LEARNING).forEach(RemoteNotify::post)
                 }
             }
             delay(TRANSFERS_MS)
@@ -131,9 +139,14 @@ internal object RemoteNotifyWatch {
         }
     }
 
+    private val UNSURE = setOf(TransferState.CHECKING, TransferState.QUEUED, TransferState.PAUSED, TransferState.ERROR)
     private const val TAG = RemoteNotify.TAG
     private const val BOT_RETRY_MS = 60_000L
     private const val TRANSFERS_MS = 15_000L
+
+
+    /** Looks (a minute) during which the lists fill up after a start. */
+    private const val LEARNING = 4
     private const val SLOW_MS = 300_000L
     private const val MIB = 1024L * 1024
     private const val TOLD_FILE = "notify-update-told.txt"

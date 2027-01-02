@@ -1,0 +1,6 @@
+## 2027-01-02
+# Rules, scheduled starts and resume more reliable
+- A rule or a profile that changes the settings acts at once, without waiting for the next launch
+- A scheduled start waits for its network to run instead of being forgotten
+- Player: without an answer to « Resume at », the first two minutes no longer replace the place where you were
+- Remote alerts: no « added » at launch, and no second « finished » after a check
