@@ -120,6 +120,11 @@ class RssVerificationTest {
         assertEquals("https://site.example/", pageToOpen("https://site.example/rss/12.abcdefghijklmnopqrstuvwxyz012345"))
         assertEquals("https://site.example/", pageToOpen("https://nom:secret@site.example/"))
         assertEquals("https://site.example/login.php", pageToOpen("https://site.example/login.php"))
+        // what a web page accepts and a strict reader refuses
+        assertEquals("https://site.example/", pageToOpen("https://nom:se|cret@site.example/"))
+        assertEquals("https://mon_site.example:8443/", pageToOpen("https://mon_site.example:8443/rss?passkey=abcdef0123456789&q={a|b}"))
+        assertEquals("about:blank", pageToOpen("pas une adresse"))
+        assertEquals("site.example", siteOf("https://site.example/?q=a|b"))
     }
 
     @Test fun aUsualErrorAsksForNoCheck() {

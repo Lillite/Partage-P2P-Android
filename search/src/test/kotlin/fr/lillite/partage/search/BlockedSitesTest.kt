@@ -56,6 +56,42 @@ class BlockedSitesTest {
         assertFalse("never asked of a DNS server", asked(says("127.0.0.1"), "203.0.113.7", "site.i2p"))
     }
 
+    /** DG-72: a site that is merely down is not « blocked » because the phone has no IPv6 or got one address out of two. */
+    @Test fun theSamePlaceSeenDifferentlyIsNotABlock() {
+        fun asked(vararg phone: String): Boolean = MockWebServer().use { doh ->
+            doh.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest) = MockResponse.Builder()
+                    .body(if (request.url.queryParameter("type") == "A") dohAnswer("203.0.113.7") else dohAnswer("2001:db8::7", 28)).build()
+            }
+            doh.start()
+            FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { phone.map(InetAddress::getByName) }).otherWay("site.example")
+        }
+        assertFalse("IPv4 only", asked("203.0.113.7"))
+        assertFalse("IPv6 only", asked("2001:db8::7"))
+        assertFalse("one address in common", asked("203.0.113.8", "203.0.113.7"))
+        assertTrue("another server", asked("192.0.2.9"))
+    }
+
+    /** DG-72: a page left open for long still goes to the site, not to the operator's server. */
+    @Test fun theRightAddressLastsAsLongAsThePage() {
+        var now = 0L
+        val operator = Dns { listOf(InetAddress.getByName("192.0.2.9")) }
+        val doh = MockWebServer()
+        doh.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest) =
+                MockResponse.Builder().body(if (request.url.queryParameter("type") == "A") dohAnswer("203.0.113.7") else """{"Status":0}""").build()
+        }
+        doh.start()
+        val dns = FallbackDns(listOf(doh.url("/dns-query").toString()), operator, { now })
+        assertTrue(dns.otherWay("site.example"))
+        now += 3_600_000
+        assertEquals("the phone's answer is back", "192.0.2.9", dns.lookup("site.example").single().hostAddress)
+        assertEquals("203.0.113.7", dns.encrypted("site.example").single().hostAddress)
+        doh.close()
+        now += 3_600_000
+        assertEquals("encrypted DNS out of reach: the last answer", "203.0.113.7", dns.encrypted("site.example").single().hostAddress)
+    }
+
     @Test fun sinkholeAnswerIsNotTrusted() {
         MockWebServer().use { doh ->
             doh.enqueue(MockResponse.Builder().body(dohAnswer("198.51.100.4")).build())

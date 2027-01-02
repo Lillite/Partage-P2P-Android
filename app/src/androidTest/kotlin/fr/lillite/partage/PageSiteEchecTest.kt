@@ -6,13 +6,19 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.webkit.WebView
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.core.view.children
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,10 +41,12 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -169,11 +177,76 @@ class PageSiteEchecTest {
             return
         }
         attendre("certificat refusé") { visible(R.string.page_site_certificat) }
+        assertTrue("le blocage n'est plus dit", visible(R.string.page_site_bloque))
         assertTrue("le site n'a pas été atteint par le relais", liens.get() > 0)
         assertEquals(1, relais.size)
         assertEquals(setOf(SITE), relais.single().sites)
         // given back once it was no help, and nothing left open
         attendre("relais retiré") { runCatching { Socket(HOTE, relais.single().port).close() }.isFailure }
+    }
+
+    /** DG-72 : une page fermée pendant que son relais se crée n'en laisse aucun ouvert. */
+    @Test
+    fun pageFermeePendantLaCreationDuRelais() {
+        assumeTrue("moteur web sans relais", saitPasserParUnRelais())
+        reseauQuiBloque()
+        val commence = CountDownLatch(1)
+        val suite = CountDownLatch(1)
+        fermer += suite::countDown
+        SitePage.newTunnel = { sites ->
+            commence.countDown()
+            suite.await()
+            PageTunnel(sites).also { relais += it }
+        }
+        ouvrir("https://$SITE/")
+        attendre("relais demandé") { commence.count == 0L }
+        compose.runOnUiThread { vm.closeVerification() }
+        compose.waitForIdle()
+        suite.countDown()
+        attendre("relais créé") { relais.size == 1 }
+        attendre("relais fermé") { runCatching { Socket(HOTE, relais.single().port).close() }.isFailure }
+    }
+
+    /** DG-73 : la page d'erreur du moteur, qui montre l'adresse d'une redirection, reste cachée pendant un nouvel essai. */
+    @Test
+    fun pageDErreurCacheePendantUnNouvelEssai() {
+        assumeTrue("fenêtres lisibles depuis Android 10", Build.VERSION.SDK_INT >= 29)
+        val ferme = MockWebServer().let { s ->
+            s.start(ici, 0)
+            s.port.also { s.close() }
+        }
+        val depart = MockWebServer()
+        depart.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse.Builder().code(302).setHeader("Location", "http://$HOTE:$ferme/rss?passkey=abcdef0123456789abcdef").build()
+        }
+        depart.start(ici, 0)
+        fermer += depart::close
+        ouvrir("http://$HOTE:${depart.port}/")
+        attendre("échec dit") { visible(R.string.page_site_refusee) }
+        assertEquals(listOf(View.INVISIBLE), pagesWeb().map { it.visibility })
+        // a site that takes the request and says nothing: the new try lasts
+        val demandes = Collections.synchronizedList(ArrayList<String>())
+        val muet = ServerSocket(ferme, 10, ici)
+        fermer += muet::close
+        thread(isDaemon = true) {
+            while (!muet.isClosed) {
+                val lien = runCatching { muet.accept() }.getOrNull() ?: continue
+                thread(isDaemon = true) { runCatching { lien.getInputStream().bufferedReader().let { l -> demandes += l.readLine() } } }
+            }
+        }
+        toucher(R.string.page_site_reessayer)
+        attendre("nouvel essai en cours") { demandes.isNotEmpty() && !visible(R.string.page_site_refusee) }
+        assertEquals("GET / HTTP/1.1", demandes.first())
+        assertEquals("page d'erreur visible", listOf(View.INVISIBLE), pagesWeb().map { it.visibility })
+    }
+
+    /** The web pages of every window of the app. */
+    private fun pagesWeb(): List<WebView> {
+        fun dans(v: View): List<WebView> = if (v is WebView) listOf(v) else (v as? ViewGroup)?.children.orEmpty().flatMap(::dans).toList()
+        var vues = emptyList<WebView>()
+        instrumentation.runOnMainSync { vues = WindowInspector.getGlobalWindowViews().flatMap(::dans) }
+        return vues
     }
 
     /** DG-72 : un proxy réglé sur le téléphone n'est jamais contourné. */

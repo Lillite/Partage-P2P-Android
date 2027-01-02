@@ -54,12 +54,10 @@ class FallbackDns(
         if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
         if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
         cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
-        for (ep in endpoints) {
-            val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
-            if (found.first.isEmpty()) continue
-            Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${ep.toHttpUrl().host})")
-            cache[hostname] = found.first to clock() + found.second.coerceIn(60, 3_600) * 1_000L
-            return found.first
+        ask(hostname)?.let { found ->
+            Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${found.by})")
+            cache[hostname] = found.addresses to clock() + found.ttl
+            return found.addresses
         }
         // DG-61: a blocked site's answer is this phone itself (::1, 0.0.0.0): going there would only talk
         // to the app's own ports. Only a name of the local network may lead here.
@@ -77,18 +75,46 @@ class FallbackDns(
      */
     fun distrust(hostname: String): Boolean {
         if (neverAsked(hostname) || isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
-        val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty().map { it.hostAddress }.toSet()
-        for (ep in endpoints) {
-            val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
-            if (found.first.isEmpty()) continue
-            if (found.first.map { it.hostAddress }.toSet() == phone) return false // same answer: the site itself is at fault
-            Journal.i("DNS", "$hostname : le réseau mène à un autre serveur (blocage probable) : adresse obtenue en DNS chiffré (${ep.toHttpUrl().host})")
-            val ttl = found.second.coerceIn(60, 3_600) * 1_000L
-            cache[hostname] = found.first to clock() + ttl
-            distrusted[hostname] = clock() + ttl
-            return true
-        }
-        return false
+        val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty()
+        val found = ask(hostname) ?: return false
+        if (!elsewhere(phone, found.addresses)) return false // same answer: the site itself is at fault
+        Journal.i("DNS", "$hostname : le réseau mène à un autre serveur (blocage probable) : adresse obtenue en DNS chiffré (${found.by})")
+        cache[hostname] = found.addresses to clock() + found.ttl
+        distrusted[hostname] = clock() + found.ttl
+        return true
+    }
+
+    private class Found(val addresses: List<InetAddress>, val ttl: Long, val by: String)
+
+    /** The first encrypted DNS server that knows [hostname], and for how long its answer is kept (ms). */
+    private fun ask(hostname: String): Found? = endpoints.firstNotNullOfOrNull { ep ->
+        runCatching { resolve(ep, hostname) }.getOrNull()?.takeIf { it.first.isNotEmpty() }
+            ?.let { (a, ttl) -> Found(a, ttl.coerceIn(60, 3_600) * 1_000L, ep.toHttpUrl().host) }
+    }
+
+    /**
+     * Whether the phone was led to another place than [known]. Only addresses of the same kind are
+     * compared: a phone without IPv6 is not told of a site's IPv6 addresses, and one shared address is enough.
+     */
+    private fun elsewhere(phone: List<InetAddress>, known: List<InetAddress>): Boolean {
+        if (phone.isEmpty()) return true
+        fun kind(a: InetAddress) = a.address.size
+        val comparable = known.filter { k -> phone.any { kind(it) == kind(k) } }
+        val seen = phone.map { it.hostAddress }.toSet()
+        return comparable.isNotEmpty() && comparable.none { it.hostAddress in seen }
+    }
+
+    /**
+     * DG-72: the address of [hostname] by encrypted DNS alone, for a site whose phone answer is known to
+     * be wrong: the page may stay open for longer than an answer is kept. An old answer is better than none.
+     */
+    fun encrypted(hostname: String): List<InetAddress> {
+        if (neverAsked(hostname)) return refused(hostname)
+        val kept = cache[hostname]
+        if (kept != null && clock() < kept.second) return kept.first
+        val found = ask(hostname) ?: return kept?.first ?: throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
+        cache[hostname] = found.addresses to clock() + found.ttl
+        return found.addresses
     }
 
     /**

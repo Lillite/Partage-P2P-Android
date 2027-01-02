@@ -12,6 +12,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.File
@@ -183,9 +184,15 @@ object SiteAccess {
 }
 
 /** DG-73: what may be opened in a web page for [url]: itself, or its site's front page when it may hold a key. */
-fun pageToOpen(url: String): String =
-    if (RssAutomation.looksPrivate(url) || runCatching { java.net.URI(url).rawUserInfo }.getOrNull() != null) frontPage(url) ?: "about:blank" else url
+fun pageToOpen(url: String): String {
+    val u = url.toHttpUrlOrNull() ?: return "about:blank"
+    val named = u.username.isNotEmpty() || u.password.isNotEmpty()
+    return if (named || RssAutomation.looksPrivate(url)) frontPage(url) ?: "about:blank" else url
+}
 
 /** FX-28: the front page of the site of [url], without the rest of the address nor a name and password in it. */
-fun frontPage(url: String): String? = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }
-    ?.let { "${it.scheme}://${it.host}${if (it.port > 0) ":${it.port}" else ""}/" }
+fun frontPage(url: String): String? =
+    url.toHttpUrlOrNull()?.newBuilder()?.username("")?.password("")?.encodedPath("/")?.query(null)?.fragment(null)?.build()?.toString()
+
+/** The site of a web address, read as leniently as the web page does; null when it is not one. */
+fun siteOf(url: String?): String? = url?.toHttpUrlOrNull()?.host

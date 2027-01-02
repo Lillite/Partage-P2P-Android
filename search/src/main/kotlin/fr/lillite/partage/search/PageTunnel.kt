@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 /**
  * DG-72: the way to a site whose name the phone's network answers wrongly, for the app's web page.
  * The page's engine only knows the phone's resolver; the searches also ask encrypted DNS
- * ([FallbackDns]). This relay, on the phone itself and only while such a page is open, gives the page
+ * ([FallbackDns.encrypted]). This relay, on the phone itself and only while such a page is open, gives the page
  * the same addresses. It only carries the bytes (CONNECT): the encryption stays between the page and
  * the site, whose certificate the page checks as always.
  *
@@ -29,8 +29,8 @@ import kotlin.concurrent.thread
  */
 class PageTunnel(
     sites: Set<String>,
-    private val dns: Dns = Http.dns,
-    private val sitePort: Int = HTTPS,
+    private val dns: Dns = Dns(Http.dns::encrypted),
+    val sitePort: Int = HTTPS,
     private val allowed: (InetAddress) -> Boolean = ::onTheInternet,
 ) : Closeable {
     val sites: Set<String> = sites.mapTo(HashSet()) { it.lowercase() }
@@ -43,7 +43,10 @@ class PageTunnel(
 
     init {
         thread(isDaemon = true, name = "page-relais") {
-            while (!server.isClosed) runCatching { server.accept() }.getOrNull()?.let(::welcome)
+            while (!server.isClosed) {
+                // (too many files open, for instance: a short rest instead of a busy loop)
+                runCatching { server.accept() }.getOrNull()?.let(::welcome) ?: if (!server.isClosed) Thread.sleep(REST_MS) else Unit
+            }
         }
     }
 
@@ -141,6 +144,7 @@ class PageTunnel(
         const val MAX_HEAD = 8 * 1024
         const val HEADER_MS = 15_000
         const val CONNECT_MS = 8_000
+        const val REST_MS = 100L
         private val CONNECT = Regex("""^CONNECT (\[[0-9A-Fa-f:.]+]|[^\s:/]+):(\d{1,5}) HTTP/1\.[01]\r\n""")
 
         /** A public address: not this phone, a private network, an operator's inner network (CGNAT) nor a group of machines. */

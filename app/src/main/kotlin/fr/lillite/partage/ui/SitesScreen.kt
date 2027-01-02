@@ -72,7 +72,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
     val look = remember { WebPageLook() }
     val page = remember { SitePage(url) }
     DisposableEffect(page) { onDispose(page::close) }
-    LaunchedEffect(page.failures) { page.findOtherWay() }
+    LaunchedEffect(page) { page.watch() }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val dark = appIsDark()
         Surface(Modifier.fillMaxSize()) {
@@ -90,7 +90,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                 // the site's address on a line of its own: always readable before typing a password
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        runCatching { java.net.URI(current).host }.getOrNull() ?: current, Modifier.weight(1f),
+                        fr.lillite.partage.search.siteOf(current).orEmpty(), Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
@@ -106,8 +106,13 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                 }
                 // VP-5: this page goes to the Internet by itself: closed while everything is held, opened again after
                 val held by produceState(fr.lillite.partage.core.net.NetGuard.why()) {
-                    while (true) { value = fr.lillite.partage.core.net.NetGuard.why(); kotlinx.coroutines.delay(500) }
+                    while (true) {
+                        value = fr.lillite.partage.core.net.NetGuard.why()
+                        page.followPhoneProxy()
+                        kotlinx.coroutines.delay(500)
+                    }
                 }
+                if (held == null && page.searching) Text(appText(R.string.page_site_recherche), Modifier.padding(16.dp))
                 held?.let { Text(it, Modifier.padding(16.dp)) } ?: page.shownFailure?.let { SitePageFailure(it, page::retry) }
                 if (held == null) AndroidView(
                     modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -130,8 +135,11 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
                         view.webViewClient = object : WebViewClient() {
                             // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val ignored = !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+                                if (!ignored) page.going(request)
+                                return ignored
+                            }
 
                             // LD-41: this page goes straight to the Internet: nothing on I2P (scripts and images included),
                             // which would be asked of a DNS server and reached without the router.
@@ -153,8 +161,10 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                                 look.started(u)
                                 u?.let { current = it }
                             }
+                            override fun onPageCommitVisible(view: WebView, u: String?) = page.drawn()
                             override fun onPageFinished(view: WebView, u: String?) {
                                 look.finished(u)
+                                page.finished()
                                 u?.let { current = it }
                             }
                         }
@@ -166,7 +176,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                     },
                     update = { v ->
                         look.apply(pages, dark)
-                        v.visibility = if (page.failure == null) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                        v.visibility = if (!page.hidden) android.view.View.VISIBLE else android.view.View.INVISIBLE
                     },
                     onRelease = { v ->
                         look.released()

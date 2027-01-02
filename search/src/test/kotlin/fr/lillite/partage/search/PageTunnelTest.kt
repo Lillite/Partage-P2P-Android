@@ -57,6 +57,12 @@ class PageTunnelTest {
         return out.toString().substringBefore("\r\n")
     }
 
+    /** Closed by the other side: no answer in time is not an end. */
+    private fun Socket.ended(): Boolean {
+        soTimeout = 10_000
+        return runCatching { getInputStream().read() }.fold({ it == -1 }, { it !is java.net.SocketTimeoutException })
+    }
+
     private fun answer(t: PageTunnel, request: String): String = Socket("127.0.0.1", t.port).use { s ->
         s.send(request)
         s.status()
@@ -103,8 +109,7 @@ class PageTunnelTest {
             s.send(connect())
             assertTrue(s.status().startsWith("HTTP/1.1 200"))
             NetGuard.cut()
-            s.soTimeout = 10_000
-            assertEquals("the page's side is closed too", -1, runCatching { s.getInputStream().read() }.getOrDefault(-1))
+            assertTrue("the page's side is closed too", s.ended())
         }
         NetGuard.blocked = { "VPN coupé" }
         assertTrue(answer(t, connect()).contains("503"))
@@ -117,7 +122,7 @@ class PageTunnelTest {
         s.send(connect())
         assertTrue(s.status().startsWith("HTTP/1.1 200"))
         t.close()
-        assertEquals(-1, runCatching { s.getInputStream().read() }.getOrDefault(-1))
+        assertTrue(s.ended())
         assertTrue(runCatching { Socket("127.0.0.1", t.port).close() }.isFailure)
     }
 
