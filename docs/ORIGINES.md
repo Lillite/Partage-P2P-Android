@@ -45,7 +45,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |
-| [BD](#bd) | Tableau de bord des réseaux, BD-8 et BD-13 (accepté le 31 déc. 2026) |
+| [BD](#bd) | Tableau de bord des réseaux, BD-8, BD-13 et BD-21 (accepté le 31 déc. 2026) |
 | [BEP](#bep) | Protocoles et BEP recensés dans l'inventaire BitTorrent (numérotation BEP-n créée ici) (9 déc. 2026) |
 | [BT](#bt) | Cahier BitTorrent d'origine, 37 exigences numérotées par sections de BT-01 à BT-56, et 12 exigences non fonctionnelles BT-NF (validé le 8 déc. 2026) |
 | [BU](#bu) | Inventaire du client BitTorrent « ultime », BU-1 à BU-176 (validé le 9 déc. 2026) |
