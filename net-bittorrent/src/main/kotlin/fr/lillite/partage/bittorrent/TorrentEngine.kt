@@ -36,6 +36,7 @@ import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.core.net.NetGuard
 import fr.lillite.partage.core.net.OutsideState
 import fr.lillite.partage.core.net.OutsideWays
+import fr.lillite.partage.core.net.SecondPath
 import fr.lillite.partage.core.readUpTo
 import fr.lillite.partage.core.trackers.FamilyChoice
 import fr.lillite.partage.core.trackers.NetworkContext
@@ -649,6 +650,61 @@ class TorrentEngine(
         Journal.i(TAG, "Port annoncé : ${if (o.announced > 0) "${o.announced}, public" else "$sessionPort, celui d'écoute"} ; $n torrents réannoncés")
     }
 
+    /** VT-T15: the second network in use; every settings pack carries it. Never given to the anonymous sessions. */
+    @Volatile var secondPath: SecondPath? = null
+        private set
+
+    /** VT-T15: null stops it, and closes at once what went through it. False when the engine cannot take it. */
+    fun useSecondPath(path: SecondPath?): Boolean = synchronized(sessionLock) {
+        if (path == secondPath) return true
+        secondPath = path
+        if (session.isRunning && !silent) session.applySettings(SecondPathSetting.put(SettingsPack(), path))
+        return SecondPathSetting.known
+    }
+
+    /** VT-T15: what went through the second network since the session started. */
+    val secondPathCounts: SecondPathCounts get() = SecondPathCounts.of(insights.counters.value)
+
+    /** VT-T15: BitTorrent has its own way out (proxy, chosen interface, anonymous mode), or no outgoing TCP. */
+    val hasOwnRoute: Boolean
+        get() = settings.let { it.proxyType != ProxyType.NONE || it.networkInterface.isNotBlank() || it.anonymousMode || !it.tcpOutgoing }
+
+    /** VT-T15: a torrent the engine lets through the second network is downloading, or waits for people: it has work. */
+    fun secondPathHasWork(): Boolean = session.isRunning && !silent && _torrents.value.any {
+        it.secondPathAllowed && (it.state == TransferState.DOWNLOADING || it.state == TransferState.STALLED)
+    }
+
+    /** The same rules as torrent::second_path_allowed() of patch 0025, the state of the download left out. */
+    private fun secondPathAllowed(h: TorrentHandle, s: TorrentStatus, id: String): Boolean {
+        val f = s.flags()
+        fun has(flag: torrent_flags_t) = f.and_(flag).non_zero()
+        return s.hasMetadata() && !privateFlagOrTracker(h) && !anonymous.isAnonymous(id) && !has(TorrentFlags.I2P_TORRENT) &&
+            !(has(TorrentFlags.DISABLE_DHT) && has(TorrentFlags.DISABLE_PEX))
+    }
+
+    /**
+     * VT-T15: the second network is left at once, without waiting for whatever holds [sessionLock] (a
+     * restart can hold it for seconds); then once more in turn, over what was being applied meanwhile.
+     */
+    fun dropSecondPath() {
+        if (secondPath != null) {
+            secondPath = null
+            runCatching { if (session.isRunning) session.applySettings(SecondPathSetting.put(SettingsPack(), null)) }
+        }
+        scope.launch(Dispatchers.IO) {
+            synchronized(sessionLock) { if (secondPath == null && session.isRunning) session.applySettings(SecondPathSetting.put(SettingsPack(), null)) }
+        }
+    }
+
+    /** VT-T15: what the second network carried up to the very end, read before the counters go. */
+    private fun lastSecondPathBytes() {
+        if (secondPath == null && secondPathCounts.used == 0L) return
+        val before = insights.counters.value
+        runCatching { session.postSessionStats() }
+        val end = System.currentTimeMillis() + 500
+        while (insights.counters.value === before && System.currentTimeMillis() < end) Thread.sleep(10)
+    }
+
     private fun announceAgain(): Int {
         var n = 0
         forEachHandle { h ->
@@ -776,7 +832,7 @@ class TorrentEngine(
         Journal.i(TAG, "Session muette : plus rien ne part jusqu'à l'arrêt")
     }
 
-    private fun silenced(p: SettingsPack): SettingsPack = p
+    private fun silenced(p: SettingsPack): SettingsPack = SecondPathSetting.put(p, null)
         .setInteger(settings_pack.int_types.stop_tracker_timeout.swigValue(), 0)
         .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), false)
         .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
@@ -818,6 +874,7 @@ class TorrentEngine(
         // an answer later than that is not written: looking its torrent up would touch a closing session
         synchronized(resumeLock) { resumeClosed = true }
         val missing = awaitingResume.size
+        lastSecondPathBytes()
         saveStats()
         if (!silent) saveSessionState() // saved by silence() while the DHT still had its nodes
         runCatching { peerSpeeds.save() }
@@ -926,6 +983,7 @@ class TorrentEngine(
         val p = settingsPackNow()
         if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
+        SecondPathSetting.put(p, secondPath)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
         return p
     }
@@ -5032,6 +5090,12 @@ class TorrentEngine(
         }
     }
 
+    /** LC-8: a download seen running in this run; finishing again later re-arms its end action. */
+    private fun seeDownloading(id: String, m: TorrentMeta) {
+        sawIncomplete.add(id)
+        if (m.endDone) meta.update(id) { it.copy(endDone = false) }
+    }
+
     private fun row(h: TorrentHandle, boost: Boolean, detailed: MutableList<BtTorrent>): TransferInfo {
         // QUERY_SAVE_PATH: without it libtorrent leaves save_path empty (the « Dossier » of a torrent, the library)
         val s = h.status(TorrentHandle.QUERY_SAVE_PATH)
@@ -5042,10 +5106,7 @@ class TorrentEngine(
         seePause(id, s, m)
         val state = stateOf(s, id)
         if (s.isFinished && m.completedAt == 0L && s.totalWanted() > 0) meta.update(id) { it.copy(completedAt = System.currentTimeMillis()) }
-        // LC-8: a download seen running in this run; finishing again later re-arms its end action
-        val downloading = !s.isFinished && state in WANTING
-        if (downloading) { sawIncomplete.add(id)
-            if (m.endDone) meta.update(id) { it.copy(endDone = false) } }
+        if (!s.isFinished && state in WANTING) seeDownloading(id, m)
         detailed += BtTorrent(
             id = id,
             name = nameOf(h, id),
@@ -5078,6 +5139,7 @@ class TorrentEngine(
             error = note,
             v1Hash = runCatching { h.swig().info_hashes().let { if (it.has_v1()) it.getV1().to_hex() else null } }.getOrNull(),
             anonymousHops = anonymous.hopsOf(id),
+            secondPathAllowed = secondPathAllowed(h, s, id),
         )
         return TransferInfo(
             id = id,

@@ -150,6 +150,20 @@ class TrafficHistoryTest {
         val back = TrafficHistory().apply { load(h.lines()) }
         assertEquals(h.all(), back.all())
     }
+
+    /** VT-T15: what went by the mobile network beside the Wi-Fi counts as mobile, never more than the whole. */
+    @Test fun theMobileDataBesideTheWifiCountsAsMobile() {
+        val h = TrafficHistory()
+        val d = LocalDate.of(2026, 12, 31)
+        fun sample(down: Long, up: Long, beside: TrafficHistory.Total) = h.sample(TrafficHistory.Net.BITTORRENT, down, up, TrafficHistory.Link.WIFI, d, beside)
+        sample(1_000, 10, TrafficHistory.Total())
+        sample(11_000, 110, TrafficHistory.Total(4_000, 30))
+        assertEquals(TrafficHistory.Total(6_000, 70), h.total(d, d, link = TrafficHistory.Link.WIFI))
+        assertEquals(TrafficHistory.Total(4_000, 30), h.total(d, d, link = TrafficHistory.Link.MOBILE))
+        sample(12_000, 110, TrafficHistory.Total(1_050, 40))
+        assertFalse("rien d'écrit : à redonner", h.sample(TrafficHistory.Net.BITTORRENT, 12_000, 110, TrafficHistory.Link.WIFI, d, TrafficHistory.Total(5, 0)))
+        assertEquals("en-têtes en plus", TrafficHistory.Total(11_000, 100), h.total(d, d))
+    }
 }
 
 class HandoverTest {

@@ -47,7 +47,11 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
     /** LD-16: bytes used on mobile data this period. */
     val quota: StateFlow<QuotaCount> = _quota
 
+    /** LD-16, VT-T15: nothing more goes through the mobile data this month. */
+    private val quotaFull get() = engines.btSettings().automation.quota.level(_quota.value.used) == MobileQuota.Level.REACHED
+
     fun start() {
+        engines.mobileQuotaFull = { quotaFull }
         val t = engines.torrent
         t.knownCountries = { engines.ed2k.geoIp.codes() }
         t.countryRanges = { codes -> engines.ed2k.geoIp.ranges(codes).mapNotNull { IpFilterParser.parseLine(it) } }
@@ -59,6 +63,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
 
     private suspend fun loop() {
         var lastBytes = -1L
+        var lastBeside = 0L
         var n = 0
         while (true) {
             runCatching {
@@ -68,12 +73,16 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
                 val bytes = engines.torrent.stats.value.let { it.sessionDownload + it.sessionUpload }
                 if (mobile && lastBytes in 0..bytes) count(bytes - lastBytes)
                 lastBytes = bytes
+                // VT-T15: the mobile data beside the Wi-Fi counts too; as the usual network, it is in [bytes] already
+                val beside = engines.wifiAndMobile.carried.let { it.down + it.up }
+                if (!mobile) count(beside - lastBeside, beside = true)
+                lastBeside = beside
                 // LD-16: a new period starts the count again even when nothing flows (paused at the quota)
                 count(0)
                 val a = engines.btSettings().automation
                 val now = NetworkLimits.Now(
                     wifi = link == Link.WIFI, mobile = mobile, roaming = engines.roaming,
-                    charging = charging(), inCall = inCall(a.network), quotaPaused = mobile && a.quota.level(_quota.value.used) == MobileQuota.Level.REACHED,
+                    charging = charging(), inCall = inCall(a.network), quotaPaused = mobile && quotaFull,
                 )
                 engines.torrent.setPhoneState(now)
                 engines.torrent.setInterfaces(interfaces())
@@ -85,7 +94,7 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
     }
 
     /** LD-16: adds bytes used on mobile data; warns once at the chosen share, and when reached. */
-    private fun count(bytes: Long) {
+    private fun count(bytes: Long, beside: Boolean = false) {
         val q = engines.btSettings().automation.quota
         if (q.bytes <= 0 || bytes < 0) return
         val before = _quota.value
@@ -102,7 +111,8 @@ class BtAutomationWatch(private val context: Context, private val engines: Engin
             notify(ID_QUOTA, appText(R.string.uy_btautomationwatch_donnees_mobiles_quota, c.used * 100 / q.bytes), text)
         }
         if (level == MobileQuota.Level.REACHED && before.used < q.bytes) {
-            notify(ID_QUOTA, appText(R.string.uy_btautomationwatch_quota_donnees_mobiles), appText(R.string.uy_btautomationwatch_bittorrent_pause_donnees, q.periodStart(LocalDate.now()).plusMonths(1)))
+            val text = if (beside) R.string.mm_notif_quota else R.string.uy_btautomationwatch_bittorrent_pause_donnees
+            notify(ID_QUOTA, appText(R.string.uy_btautomationwatch_quota_donnees_mobiles), appText(text, q.periodStart(LocalDate.now()).plusMonths(1)))
         }
         _quota.value = c
         runCatching { quotaFile.writeTextAtomically(json.encodeToString(QuotaCount.serializer(), c)) }

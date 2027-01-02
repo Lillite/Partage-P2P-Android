@@ -1,0 +1,6 @@
+## 2026-12-31
+# BitTorrent : Wi-Fi et données mobiles ensemble
+- Réglages › Wi-Fi et données mobiles ensemble : BitTorrent peut télécharger par le Wi-Fi et par la 4G ou la 5G à la fois ; éteint d'origine, car le forfait mobile est utilisé
+- Limite de données par jour et par mois ; une fois atteinte, le téléchargement continue en Wi-Fi seul et une notification le dit
+- Coupé avec un VPN, à l'étranger, si le téléphone chauffe ou si la batterie est faible ; jamais pour un torrent privé
+- « Mesurer le gain » compare une minute en Wi-Fi seul et une minute avec les deux réseaux

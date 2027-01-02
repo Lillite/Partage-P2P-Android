@@ -45,6 +45,8 @@ data class BtTorrent(
     val v1Hash: String? = null,
     /** LH-14, LH-17: relays of the Tribler tunnels this torrent goes through; 0 = in the clear. */
     val anonymousHops: Int = 0,
+    /** VT-T15: the engine lets it take the second network: public, in the clear, not over I2P. */
+    val secondPathAllowed: Boolean = false,
 ) {
     /** LE-18: the hash a qBittorrent client knows this torrent by: v1, else the v2 hash cut to 40 characters, like qBittorrent. */
     val qbtHash: String get() = v1Hash ?: id.take(40)

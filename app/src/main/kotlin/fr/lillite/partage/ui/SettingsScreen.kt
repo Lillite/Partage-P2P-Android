@@ -175,6 +175,9 @@ internal fun SettingsPage(vm: MainViewModel, bt: BtSettings, p: String, go: (Str
         "netprofiles" -> NetworkProfilesScreen(vm)
         "rules" -> AutoRulesScreen(vm)
         "traffic" -> TrafficScreen(vm)
+
+        "wifi-et-mobile" -> WifiAndMobileScreen(vm)
+
         "commands" -> ExternalCommandScreen(vm)
         "remote" -> RemoteDevicesScreen(vm)
 
@@ -267,6 +270,7 @@ internal fun pageTitle(p: String) = when (p) {
     "netprofiles" -> "Profils et règles réseau"
     "rules" -> "Règles automatiques"
     "traffic" -> "Trafic des deux réseaux"
+    "wifi-et-mobile" -> "Wi-Fi et données mobiles ensemble"
     "commands" -> "Commande externe"
     "remote" -> "Piloter un autre Partage P2P"
     "webui" -> "Interface web"
@@ -297,8 +301,7 @@ internal fun pageTitle(p: String) = when (p) {
     "plan" -> "Plan de l'appli"
     "origins" -> "Origines, projets et licences"
     "seedbox" -> "Seedbox"
-    in BT_TOOL_TITLES -> BT_TOOL_TITLES.getValue(p)
-    in BT_CHAT_TITLES -> BT_CHAT_TITLES.getValue(p)
+    in BT_TOOL_TITLES, in BT_CHAT_TITLES -> BT_TOOL_TITLES[p] ?: BT_CHAT_TITLES.getValue(p)
     REMOTES_PAGE -> "Clients distants"
     BT_IMPORT_PAGE -> "Importer et exporter la liste"
     BT_EDIT_PAGE -> "Modifier un .torrent"
@@ -336,6 +339,7 @@ private val PAGE_TITLE_RES: Map<String, Int> = mapOf(
     "netprofiles" to R.string.zf_reg_profils_regles_reseau,
     "rules" to R.string.zf_reg_regles_automatiques,
     "traffic" to R.string.zf_reg_trafic_deux_reseaux,
+    "wifi-et-mobile" to R.string.mm_titre,
     "commands" to R.string.zf_reg_commande_externe,
     "remote" to R.string.zf_reg_piloter_autre_partage,
     "webui" to R.string.zf_reg_interface_web,
@@ -462,6 +466,7 @@ private fun Home(vm: MainViewModel, bt: BtSettings, query: String, onQuery: (Str
             Text(appText(R.string.zf_reg_outils), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Entry(appText(R.string.zf_reg_protection), appText(R.string.zf_reg_verrou_empreinte_code)) { open("protection") }
             Entry(appText(R.string.zf_reg_trafic_deux_reseaux), appText(R.string.zf_reg_recu_envoye_jour)) { open("traffic") }
+            Entry(appText(R.string.mm_titre), appText(R.string.mm_resume)) { open("wifi-et-mobile") }
             Entry(appText(R.string.zf_reg_change), appText(R.string.zf_reg_reglages_sont_plus)) { open("changes") }
             Entry(appText(R.string.zf_reg_sauvegarde_complete), appText(R.string.zf_reg_tout_fichier_chiffre)) { open("fullbackup") }
             Entry(appText(R.string.zf_reg_nouveau_telephone_synchronisation), appText(R.string.zf_reg_tout_passer_nouveau)) { open("passage") }

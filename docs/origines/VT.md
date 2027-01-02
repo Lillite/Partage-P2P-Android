@@ -1,6 +1,6 @@
 # Famille VT de docs/ORIGINES.md
 
-Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT-M5 et vitesse eMule VT-E1 à VT-E6, VT-E20 à VT-E22 (accepté le 31 déc. 2026).
+Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT-M5, vitesse eMule VT-E1 à VT-E6, VT-E20 à VT-E22, et Wi-Fi et données mobiles ensemble VT-T15 (accepté le 31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -18,3 +18,4 @@ Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT
 | VT-E20 |Fins de tour : restes compressés du tour d'avant ignorés, délai avant nouveau contact gardé quand la source est venue à nous, pas de redemande TCP juste après la réponse UDP (suite d'ED-82) | Nouveau (conçu pour Partage P2P) | — | — | — | eD2k | jed2k (PeerConnection, QueuedSources, Transfer) | — | Réimplémentation | Fait (VitesseEmuleTest : les trois essais e20…) |
 | VT-E21 |Fin de fichier : les blocs d'une source muette depuis 8 s sont demandés à une autre, même lente ; une source sans rien à envoyer est gardée 30 s | Nouveau (conçu pour Partage P2P) | — | — | — | eD2k | jed2k (PeerConnection, DownloadingPiece) | — | Réimplémentation | Fait (VitesseEmuleTest : e21ASilentSourceDoesNotHoldTheEndOfTheFile) |
 | VT-E22 |Un bloc coupé en route garde ce qui est arrivé : seule la suite est demandée, même à une autre source | eMule (écriture des plages reçues) | WriteToBuffer, FlushBuffer (PartFile.cpp) | — | — | eD2k | jed2k (PeerConnection, PieceManager) | — | Réimplémentation | Fait (VitesseEmuleTest : e22ABlockCutShortIsFinishedNotStartedAgain) |
+| VT-T15 |Wi-Fi et données mobiles ensemble : BitTorrent télécharge par les deux réseaux, avec limites de données par jour et par mois, coupure sous VPN et mesure du gain | Nouveau (conçu pour Partage P2P) | — | libtorrent (correctif 0025) | Android (requestNetwork, android_setsocknetwork) | BEP 3 | core (net/SecondPath*, MobileBudget, PathGain), net-bittorrent, app (networks/WifiAndMobile) | — | Réimplémentation | En cours : essai sur téléphone à faire (SecondPathTest, SecondPathPilotTest, SecondReseauTest, WifiAndMobileTextTest, WifiEtMobileEcranTest) |
