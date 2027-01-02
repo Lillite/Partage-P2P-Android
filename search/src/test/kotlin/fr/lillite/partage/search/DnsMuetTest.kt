@@ -51,14 +51,20 @@ class DnsMuetTest {
     /** Un DNS du système qui se tait jusqu'à la fin du test (ou [apres] ms, puis répond [ip]). */
     private fun muet(apres: Long = Long.MAX_VALUE, ip: String = "198.51.100.1", appels: AtomicInteger = AtomicInteger()) = Dns {
         appels.incrementAndGet()
-        if (libere.await(apres, TimeUnit.MILLISECONDS)) throw UnknownHostException(it)
+        if (libere.await(apres, TimeUnit.MILLISECONDS)) {
+            throw UnknownHostException(it)
+        }
         listOf(InetAddress.getByName(ip))
     }
 
     private fun dns(serveur: MockWebServer, systeme: Dns) =
         FallbackDns(listOf(serveur.url("/dns-query").toString()), systeme, grace = grace)
 
-    private fun chrono(f: () -> Unit): Long { val t = System.nanoTime(); f(); return (System.nanoTime() - t) / 1_000_000 }
+    private fun chrono(f: () -> Unit): Long {
+        val t = System.nanoTime()
+        f()
+        return (System.nanoTime() - t) / 1_000_000
+    }
 
     @Test fun unDnsMuetNEstPlusAttenduJusquAuBout() = doh().use { s ->
         var a: List<String> = emptyList()
@@ -123,7 +129,8 @@ class DnsMuetTest {
         // Téléphone lent, téléphone qui échoue tout de suite (le chemin qui fuyait sur main), téléphone
         // qui répond une adresse de blocage : aucun de ces noms ne part, ni par lookup ni par distrust.
         for (telephone in listOf(muet(apres = grace + 200), Dns { throw UnknownHostException(it) },
-            Dns { listOf(InetAddress.getByName("127.0.0.1")) })) {
+            Dns { listOf(InetAddress.getByName("127.0.0.1")) },
+        )) {
             val d = dns(s, telephone)
             for (nom in locaux) {
                 runCatching { d.lookup(nom) }
@@ -145,7 +152,10 @@ class DnsMuetTest {
     @Test fun laCoupurePendantUneCourseArreteLaQuestion() = doh(retard = 20_000).use { s ->
         val d = dns(s, Dns { throw UnknownHostException(it) })
         val fin = CountDownLatch(1)
-        Thread { runCatching { d.lookup("site.example") }; fin.countDown() }.start()
+        Thread {
+            runCatching { d.lookup("site.example") }
+            fin.countDown()
+        }.start()
         while (s.requestCount == 0) Thread.sleep(20)
         d.cut()
         assertTrue("la recherche de nom se termine après la coupure", fin.await(5, TimeUnit.SECONDS))
