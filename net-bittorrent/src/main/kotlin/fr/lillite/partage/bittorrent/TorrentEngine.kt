@@ -6193,14 +6193,23 @@ class TorrentEngine(
         if (!metered) i2pCatalogueRound(i2pScrapeBusy) {
             // stops between two trackers when the phone moves to mobile data, or I2P or the setting goes off
             c.scrapeRound(I2pCatalogue.TRACKERS + publicTrackers.catalog.usable.map { it.url }.filter { ".i2p" in it }) {
-                settings.i2pCatalogue && samBridge() != null && !runCatching { onMetered() }.getOrDefault(true)
+                // the router down or the network held: the trackers left wait, and none loses its day
+                settings.i2pCatalogue && samBridge() != null && !runCatching { onMetered() }.getOrDefault(true) &&
+                    runCatching { i2pDhtHost.state() }.getOrDefault(0) == 1 && fr.lillite.partage.core.net.NetGuard.why() == null
             }
         }
-        i2pCatalogueRound(i2pReadBusy) {
+        // a round that read nothing waits longer before the next one (I2pCatalogue.roundDone)
+        if (c.readsDue()) i2pCatalogueRound(i2pReadBusy) {
             coroutineScope {
-                c.next(I2P_CATALOGUE_READS).map { h ->
-                    async { c.result(h, runCatching { fetchMetadata(I2pCatalogue.magnet(h), I2P_CATALOGUE_READ_S, i2pOnly = true) }.getOrNull()) }
-                }.awaitAll()
+                val hashes = c.next(I2P_CATALOGUE_READS)
+                val read = hashes.map { h ->
+                    async {
+                        val p = runCatching { fetchMetadata(c.readMagnet(h), I2P_CATALOGUE_READ_S, i2pOnly = true) }.getOrNull()
+                        c.result(h, p)
+                        p != null
+                    }
+                }.awaitAll().count { it }
+                c.roundDone(hashes.size, read)
             }
         }
     }

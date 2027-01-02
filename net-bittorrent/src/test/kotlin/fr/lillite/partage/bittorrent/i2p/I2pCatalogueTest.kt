@@ -23,8 +23,10 @@ class I2pCatalogueTest {
 
     private fun dir(): File = Files.createTempDirectory("i2pcat").toFile()
 
+    private var clock = 1_000_000_000_000L
+
     private fun catalogue(d: File = dir(), open: (String) -> FullScrape.Reply = { error("pas de réseau") }) =
-        I2pCatalogue(d, open, DhtIndex(File(d, "i2p-index.jsonl"), disk = null))
+        I2pCatalogue(d, open, DhtIndex(File(d, "i2p-index.jsonl"), disk = null), now = { clock })
 
     private fun preview(name: String, private: Boolean = false, files: List<String> = listOf("$name.mkv")) = TorrentPreview(
         id = "x", v1Hash = null, v2Hash = null, name = name, totalSize = 1_000_000, pieceLength = 16_384, pieces = 62,
@@ -186,5 +188,71 @@ class I2pCatalogueTest {
         assertTrue(c.offer(h(4), 1))
         assertEquals(listOf(h(4)), c.next(5))
         assertEquals(1, c.status().added)
+    }
+
+    /** RS-26: hashes found on I2P are never counted by the public trackers or the DHT, from the real address. */
+    @Test fun theCatalogueIsNeverCountedInTheClear() {
+        val src = I2pCatalogueSource(catalogue())
+        assertFalse(src.countable)
+        assertFalse(fr.lillite.partage.core.SourceCounting.worthCounting(listOf(src)))
+    }
+
+    /** The hashes tried are kept across a restart, and forgotten after 30 days. */
+    @Test fun triedHashesSurviveARestart() {
+        val d = dir()
+        val c = catalogue(d)
+        c.offer(h(1), 2)
+        assertEquals(listOf(h(1)), c.next(5))
+        val again = catalogue(d)
+        again.offer(h(1), 9) // heard before the list is read: dropped when it is
+        assertEquals(emptyList<String>(), again.next(5))
+        clock += (I2pCatalogue.TRIED_DAYS + 1) * 86_400_000L
+        val later = catalogue(d)
+        assertTrue(later.offer(h(1), 2))
+        assertEquals(listOf(h(1)), later.next(5))
+    }
+
+    /** The tracker whose full scrape listed a hash is asked first when its file list is read. */
+    @Test fun aReadAsksTheTrackerThatListedTheHashFirst() {
+        val c = catalogue()
+        val tracker = "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrs.b32.i2p/a"
+        assertEquals(tracker, I2pCatalogue.announceOf(I2pCatalogue.scrapeUrl(tracker)!!))
+        assertTrue(c.offer(h(2), 3, tracker))
+        assertEquals(listOf(h(2)), c.next(5))
+        val m = c.readMagnet(h(2))
+        val trs = Regex("&tr=([^&]+)").findAll(m).map { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }.toList()
+        assertEquals(tracker, trs.first())
+        assertTrue(trs.containsAll(I2pCatalogue.MAGNET_TRACKERS))
+        // a clearnet address never goes in: the read stays on I2P
+        assertFalse(I2pCatalogue.magnet(h(3), first = listOf("http://tracker.example.org/announce")).contains("example.org"))
+    }
+
+    /** A read round that finds nothing waits longer each time, up to 15 minutes; one that finds something resets it. */
+    @Test fun emptyReadRoundsAreSpacedOut() {
+        val c = catalogue()
+        assertTrue(c.readsDue())
+        c.roundDone(asked = 4, read = 0)
+        assertFalse(c.readsDue())
+        clock += I2pCatalogue.BACKOFF_BASE_MS
+        assertTrue(c.readsDue())
+        repeat(10) { c.roundDone(4, 0) }
+        clock += I2pCatalogue.BACKOFF_MAX_MS - 1
+        assertFalse(c.readsDue())
+        clock += 1
+        assertTrue(c.readsDue())
+        c.roundDone(4, 1)
+        assertTrue(c.readsDue())
+        c.roundDone(0, 0)
+        assertFalse(c.readsDue())
+        clock += I2pCatalogue.EMPTY_QUEUE_WAIT_MS
+        assertTrue(c.readsDue())
+    }
+
+    /** A full scrape answer past its deadline stops being read. */
+    @Test fun aSlowAnswerStopsAtItsDeadline() {
+        val r = I2pCatalogue.withDeadline(FullScrape.Reply(200, ByteArrayInputStream("d5:filesdee".toByteArray())), clock + 10, { clock })
+        assertEquals('d'.code, r.body!!.read())
+        clock += 11
+        assertTrue(runCatching { r.body!!.read() }.exceptionOrNull() is java.net.SocketTimeoutException)
     }
 }
