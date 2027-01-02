@@ -1,0 +1,4 @@
+## 2027-01-02
+# Remote clients: a refused password is no longer tried again
+- After a refusal (qBittorrent or Transmission), the app waits until you correct the password or tap Try again
+- An unreachable client is asked less and less often, instead of every 2 seconds

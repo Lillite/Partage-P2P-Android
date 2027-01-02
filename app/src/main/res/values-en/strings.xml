@@ -883,6 +883,7 @@
     <string name="distants_notif_canal">Remote clients</string>
     <string name="distants_notif_fini">Finished on %1$s</string>
     <string name="distants_erreur">Error: %1$s</string>
+    <string name="distants_refuse">The app no longer tries by itself, so that the client does not block your address. Correct the user name or the password in Seedbox, or tap Try again.</string>
     <string name="distants_reessayer">Try again</string>
     <string name="distants_etat_DOWNLOADING">downloading</string>
     <string name="distants_etat_SEEDING">seeding</string>
