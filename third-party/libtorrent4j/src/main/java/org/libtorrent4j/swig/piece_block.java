@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class piece_block {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  piece_block swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected piece_block(long cPtr, boolean cMemoryOwn) {

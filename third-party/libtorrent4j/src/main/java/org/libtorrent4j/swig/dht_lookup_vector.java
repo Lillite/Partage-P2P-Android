@@ -152,7 +152,7 @@ public class dht_lookup_vector extends java.util.AbstractList<dht_lookup> implem
   }
 
   private dht_lookup doGet(int index) {
-    return new dht_lookup(libtorrent_jni.dht_lookup_vector_doGet(swigCPtr, this, index), false);
+    return new dht_lookup(libtorrent_jni.dht_lookup_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private dht_lookup doSet(int index, dht_lookup val) {

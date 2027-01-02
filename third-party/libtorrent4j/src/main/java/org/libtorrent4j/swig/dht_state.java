@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class dht_state {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  dht_state swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected dht_state(long cPtr, boolean cMemoryOwn) {
@@ -54,7 +60,7 @@ public class dht_state {
 
   public address_sha1_hash_pair_vector getNids() {
     long cPtr = libtorrent_jni.dht_state_nids_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address_sha1_hash_pair_vector(cPtr, false);
+    return (cPtr == 0) ? null : new address_sha1_hash_pair_vector(cPtr, false).swigKeep(this);
   }
 
   public void setNodes(udp_endpoint_vector value) {
@@ -63,7 +69,7 @@ public class dht_state {
 
   public udp_endpoint_vector getNodes() {
     long cPtr = libtorrent_jni.dht_state_nodes_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new udp_endpoint_vector(cPtr, false);
+    return (cPtr == 0) ? null : new udp_endpoint_vector(cPtr, false).swigKeep(this);
   }
 
   public void setNodes6(udp_endpoint_vector value) {
@@ -72,7 +78,7 @@ public class dht_state {
 
   public udp_endpoint_vector getNodes6() {
     long cPtr = libtorrent_jni.dht_state_nodes6_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new udp_endpoint_vector(cPtr, false);
+    return (cPtr == 0) ? null : new udp_endpoint_vector(cPtr, false).swigKeep(this);
   }
 
   public void clear() {

@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class renamed_files {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  renamed_files swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected renamed_files(long cPtr, boolean cMemoryOwn) {

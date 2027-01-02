@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class announce_entry {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  announce_entry swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected announce_entry(long cPtr, boolean cMemoryOwn) {
@@ -78,7 +84,7 @@ public class announce_entry {
 
   public announce_endpoint_vector getEndpoints() {
     long cPtr = libtorrent_jni.announce_entry_endpoints_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new announce_endpoint_vector(cPtr, false);
+    return (cPtr == 0) ? null : new announce_endpoint_vector(cPtr, false).swigKeep(this);
   }
 
   public void setTier(short value) {

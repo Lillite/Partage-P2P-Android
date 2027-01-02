@@ -152,7 +152,7 @@ public class partial_piece_info_vector extends java.util.AbstractList<partial_pi
   }
 
   private partial_piece_info doGet(int index) {
-    return new partial_piece_info(libtorrent_jni.partial_piece_info_vector_doGet(swigCPtr, this, index), false);
+    return new partial_piece_info(libtorrent_jni.partial_piece_info_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private partial_piece_info doSet(int index, partial_piece_info val) {

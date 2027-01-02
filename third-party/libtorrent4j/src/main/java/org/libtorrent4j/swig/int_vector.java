@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class int_vector extends java.util.AbstractList<Integer> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  int_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected int_vector(long cPtr, boolean cMemoryOwn) {

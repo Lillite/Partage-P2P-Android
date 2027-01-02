@@ -146,7 +146,8 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   arrête son fil avant de fermer les connexions de ses clients (deux fils fermaient la même) ; testé
   par le même script.
 - `../third-party/libtorrent4j` : liaisons Java (MIT, issues de aldenml/libtorrent4j) et
-  fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh` ;
+  fichiers SWIG. Après une montée de libtorrent, régénérer avec `swig/run-swig.sh`
+  (qui lance aussi `swig/garder-parent.py` : un objet lu dans un autre garde cet autre en mémoire) ;
   le job « Liaisons » de la CI échoue si elles ne correspondent plus.
 - `build-decodeurs.sh <cible>` (lot 6c, LG-18) : décodeurs logiciels du lecteur pour les trois
   cibles Android. FFmpeg (libavcodec, libavutil, libswresample, liste exacte des décodeurs dans

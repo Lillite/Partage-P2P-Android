@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class create_file_entry {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  create_file_entry swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected create_file_entry(long cPtr, boolean cMemoryOwn) {
@@ -86,7 +92,7 @@ public class create_file_entry {
 
   public file_flags_t getFlags() {
     long cPtr = libtorrent_jni.create_file_entry_flags_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new file_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new file_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setMtime(long value) {

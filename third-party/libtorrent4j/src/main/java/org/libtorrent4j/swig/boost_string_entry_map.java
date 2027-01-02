@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class boost_string_entry_map {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  boost_string_entry_map swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected boost_string_entry_map(long cPtr, boolean cMemoryOwn) {
@@ -69,7 +75,7 @@ public class boost_string_entry_map {
   }
 
   public entry get(String k) {
-    return new entry(libtorrent_jni.boost_string_entry_map_get(swigCPtr, this, k), false);
+    return new entry(libtorrent_jni.boost_string_entry_map_get(swigCPtr, this, k), false).swigKeep(this);
   }
 
   public string_vector keys() {

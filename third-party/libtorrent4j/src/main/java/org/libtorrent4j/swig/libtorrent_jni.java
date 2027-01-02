@@ -1491,6 +1491,9 @@ public class libtorrent_jni {
   public final static native int pex_flags_t_to_int(long jarg1, pex_flags_t jarg1_);
   public final static native long pex_flags_t_from_int(int jarg1);
   public final static native void delete_pex_flags_t(long jarg1);
+  public final static native long torrent_file_share_get(long jarg1, torrent_file_share jarg1_);
+  public final static native long new_torrent_file_share();
+  public final static native void delete_torrent_file_share(long jarg1);
   public final static native void block_info_num_peers_set(long jarg1, block_info jarg1_, int jarg2);
   public final static native int block_info_num_peers_get(long jarg1, block_info jarg1_);
   public final static native void block_info_set_peer(long jarg1, block_info jarg1_, long jarg2, tcp_endpoint jarg2_);
@@ -1636,7 +1639,7 @@ public class libtorrent_jni {
   public final static native boolean torrent_handle_in_session(long jarg1, torrent_handle jarg1_);
   public final static native void torrent_handle_add_piece_bytes__SWIG_0(long jarg1, torrent_handle jarg1_, int jarg2, long jarg3, byte_vector jarg3_, long jarg4, add_piece_flags_t jarg4_);
   public final static native void torrent_handle_add_piece_bytes__SWIG_1(long jarg1, torrent_handle jarg1_, int jarg2, long jarg3, byte_vector jarg3_);
-  public final static native long torrent_handle_torrent_file_ptr(long jarg1, torrent_handle jarg1_);
+  public final static native long torrent_handle_torrent_file_shared(long jarg1, torrent_handle jarg1_);
   public final static native long torrent_handle_get_url_seeds(long jarg1, torrent_handle jarg1_);
   public final static native void torrent_handle_set_ssl_certificate_buffer_ex(long jarg1, torrent_handle jarg1_, long jarg2, byte_vector jarg2_, long jarg3, byte_vector jarg3_, long jarg4, byte_vector jarg4_);
   public final static native int torrent_handle_queue_position_ex(long jarg1, torrent_handle jarg1_);
@@ -1874,7 +1877,7 @@ public class libtorrent_jni {
   public final static native long torrent_status_flags_get(long jarg1, torrent_status jarg1_);
   public final static native void torrent_status_renamed_files_set(long jarg1, torrent_status jarg1_, long jarg2, renamed_files jarg2_);
   public final static native long torrent_status_renamed_files_get(long jarg1, torrent_status jarg1_);
-  public final static native long torrent_status_torrent_file_ptr(long jarg1, torrent_status jarg1_);
+  public final static native long torrent_status_torrent_file_shared(long jarg1, torrent_status jarg1_);
   public final static native long torrent_status_get_next_announce(long jarg1, torrent_status jarg1_);
   public final static native long torrent_status_get_last_upload(long jarg1, torrent_status jarg1_);
   public final static native long torrent_status_get_last_download(long jarg1, torrent_status jarg1_);

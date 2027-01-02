@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class web_seed_entry {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  web_seed_entry swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected web_seed_entry(long cPtr, boolean cMemoryOwn) {
@@ -94,7 +100,7 @@ public class web_seed_entry {
 
   public string_string_pair_vector getExtra_headers() {
     long cPtr = libtorrent_jni.web_seed_entry_extra_headers_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new string_string_pair_vector(cPtr, false);
+    return (cPtr == 0) ? null : new string_string_pair_vector(cPtr, false).swigKeep(this);
   }
 
 }

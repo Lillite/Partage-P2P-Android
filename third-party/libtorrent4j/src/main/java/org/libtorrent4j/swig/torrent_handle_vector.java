@@ -152,7 +152,7 @@ public class torrent_handle_vector extends java.util.AbstractList<torrent_handle
   }
 
   private torrent_handle doGet(int index) {
-    return new torrent_handle(libtorrent_jni.torrent_handle_vector_doGet(swigCPtr, this, index), false);
+    return new torrent_handle(libtorrent_jni.torrent_handle_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private torrent_handle doSet(int index, torrent_handle val) {

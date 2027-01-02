@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class torrent_status {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  torrent_status swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected torrent_status(long cPtr, boolean cMemoryOwn) {
@@ -66,7 +72,7 @@ public class torrent_status {
 
   public torrent_handle getHandle() {
     long cPtr = libtorrent_jni.torrent_status_handle_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_handle(cPtr, false);
+    return (cPtr == 0) ? null : new torrent_handle(cPtr, false).swigKeep(this);
   }
 
   public void setErrc(error_code value) {
@@ -75,7 +81,7 @@ public class torrent_status {
 
   public error_code getErrc() {
     long cPtr = libtorrent_jni.torrent_status_errc_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new error_code(cPtr, false);
+    return (cPtr == 0) ? null : new error_code(cPtr, false).swigKeep(this);
   }
 
   public void setError_file(int value) {
@@ -488,7 +494,7 @@ public class torrent_status {
 
   public resume_data_flags_t getNeed_save_resume_data() {
     long cPtr = libtorrent_jni.torrent_status_need_save_resume_data_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new resume_data_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new resume_data_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setIs_seeding(boolean value) {
@@ -561,7 +567,7 @@ public class torrent_status {
 
   public info_hash_t getInfo_hashes() {
     long cPtr = libtorrent_jni.torrent_status_info_hashes_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new info_hash_t(cPtr, false);
+    return (cPtr == 0) ? null : new info_hash_t(cPtr, false).swigKeep(this);
   }
 
   public void setFlags(torrent_flags_t value) {
@@ -570,7 +576,7 @@ public class torrent_status {
 
   public torrent_flags_t getFlags() {
     long cPtr = libtorrent_jni.torrent_status_flags_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new torrent_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setRenamed_files(renamed_files value) {
@@ -579,12 +585,11 @@ public class torrent_status {
 
   public renamed_files getRenamed_files() {
     long cPtr = libtorrent_jni.torrent_status_renamed_files_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new renamed_files(cPtr, false);
+    return (cPtr == 0) ? null : new renamed_files(cPtr, false).swigKeep(this);
   }
 
-  public torrent_info torrent_file_ptr() {
-    long cPtr = libtorrent_jni.torrent_status_torrent_file_ptr(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_info(cPtr, false);
+  public torrent_file_share torrent_file_shared() {
+    return new torrent_file_share(libtorrent_jni.torrent_status_torrent_file_shared(swigCPtr, this), true);
   }
 
   public long get_next_announce() {

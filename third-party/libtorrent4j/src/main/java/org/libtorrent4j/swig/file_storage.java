@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class file_storage {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  file_storage swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected file_storage(long cPtr, boolean cMemoryOwn) {

@@ -71,7 +71,7 @@
     <string name="ux_emuleirc_liste_demandee_serveur">Liste demandée au serveur…</string>
     <string name="ux_transfersscreen_aucun_transfert_lancez">Aucun transfert. Lancez une recherche ou ajoutez un lien.</string>
     <string name="ux_transfersscreen_retirer_transfert">Retirer ce transfert ?</string>
-    <string name="ux_transfersscreen_supprimer_aussi_fichiers">Supprimer aussi les fichiers téléchargés (définitif)</string>
+    <string name="ux_transfersscreen_supprimer_aussi_fichiers">Supprimer aussi tous ses fichiers, même ceux que vous aviez déjà (définitif)</string>
     <string name="ux_transfersscreen_reprendre">Reprendre</string>
     <string name="ux_transfersscreen_pause">Pause</string>
     <string name="ux_transfersscreen_pairs">↓ %1$s · ↑ %2$s · %3$s pairs</string>

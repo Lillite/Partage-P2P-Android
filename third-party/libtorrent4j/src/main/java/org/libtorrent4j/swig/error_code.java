@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class error_code {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  error_code swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected error_code(long cPtr, boolean cMemoryOwn) {

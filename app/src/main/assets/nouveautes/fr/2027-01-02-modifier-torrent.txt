@@ -1,0 +1,3 @@
+## 2027-01-02
+# Modifier un fichier .torrent
+- Chaque fichier ouvert montre ses propres champs, même après un autre fichier ou une rotation de l'écran

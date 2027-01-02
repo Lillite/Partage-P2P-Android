@@ -267,7 +267,7 @@ public final class TorrentHandle
         if (!h.is_valid()) {
             return null;
         }
-        torrent_info ti = h.torrent_file_ptr();
+        torrent_info ti = h.torrent_file_shared().get();
         return ti != null ? new TorrentInfo(ti) : null;
     }
 
