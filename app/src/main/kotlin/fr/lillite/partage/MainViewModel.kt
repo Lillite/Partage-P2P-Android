@@ -64,6 +64,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setServerPriority(id: String, p: fr.lillite.partage.ed2k.ServerPriority) { background { engines.ed2kServers.setPriority(id, p); engines.ed2kServers.save() } }
     fun setServerStatic(id: String, on: Boolean) { background { engines.ed2kServers.setStatic(id, on); engines.ed2kServers.save() } }
     fun setServerForced(id: String, on: Boolean) { background { engines.ed2kServers.setForced(id, on); engines.ed2kServers.save() } }
+    /** SV-30: the user's choice for the login to a server. */
+    fun setServerLink(id: String, choice: fr.lillite.partage.ed2k.ServerLinkChoice, accepted: Boolean = false) { background { engines.ed2kServers.choose(id, choice, accepted); engines.ed2kServers.save() } }
+    /** SV-40: every safe server on « Always », or every choice back to automatic. */
+    fun setAllServerLinks(always: Boolean) { background { engines.ed2kServers.setLinkOfAll(always); engines.ed2kServers.save() } }
+    /** SV-37: tries again a server left alone after it refused us. */
+    fun retryServer(id: String) { background { engines.ed2k.retryServer(id) } }
     /** SV-16: asks a server (a less safe one too) for its status now. */
     fun askServerStatus(id: String) { background { engines.ed2k.askServerStatus(id) } }
     /** SV-1: every server's level (safe, being checked, less safe), computed off the main thread by the caller. */

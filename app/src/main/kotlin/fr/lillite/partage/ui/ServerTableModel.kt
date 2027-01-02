@@ -3,6 +3,7 @@ package fr.lillite.partage.ui
 import fr.lillite.partage.core.Format
 import fr.lillite.partage.ed2k.SafetyVerdict
 import fr.lillite.partage.ed2k.ServerEntry
+import fr.lillite.partage.ed2k.ServerLinkChoice
 import fr.lillite.partage.ed2k.ServerList
 import fr.lillite.partage.ed2k.ServerSafety
 
@@ -27,6 +28,7 @@ enum class ServerColumn(val title: String, val width: Int, val numeric: Boolean 
     ORIGIN("Origine", 200),
     FAILS("Échecs", 76, true),
     LAST_SEEN("Dernière réponse", 150, true),
+    LINK("Connexion", 110),
     USE("Utilisation", 110),
 }
 
@@ -36,13 +38,16 @@ enum class TrustFilter(val label: String, val level: ServerSafety?) {
 }
 
 /** One line of the table: the server, its level and how it is used now ("principal", "secondaire"…). */
-data class ServerRow(val entry: ServerEntry, val safety: SafetyVerdict, val use: String? = null)
+data class ServerRow(val entry: ServerEntry, val safety: SafetyVerdict, val use: String? = null, val resting: Boolean = false)
 
 /** SV-22: what the totals line shows. */
 data class ServerTotals(val servers: Int, val users: Long, val files: Long, val safe: Int, val checking: Int, val risky: Int)
 
 /** SV-19 to SV-24: the server table, without Compose (tested on the JVM). */
 object ServerTableModel {
+    /** SV-30: the servers the user always wants first, those they never want last. */
+    private val LINK_ORDER = listOf(ServerLinkChoice.ALWAYS, ServerLinkChoice.AUTO, ServerLinkChoice.NEVER)
+
     /** Files per user, or null when unknown. */
     fun filesPerUser(e: ServerEntry): Long? = if (e.users > 0 && e.files > 0) e.files / e.users else null
 
@@ -73,7 +78,8 @@ object ServerTableModel {
             ServerColumn.ORIGIN -> e.origin.label
             ServerColumn.FAILS -> e.fails.toString()
             ServerColumn.LAST_SEEN -> if (checked) date(e.lastSeen) else "jamais"
-            ServerColumn.USE -> r.use ?: if (e.forced) "forcé" else "—"
+            ServerColumn.LINK -> e.link.label
+            ServerColumn.USE -> r.use ?: if (r.resting) "au repos" else if (e.forced) "forcé" else "—"
         }
     }
 
@@ -104,7 +110,8 @@ object ServerTableModel {
             ServerColumn.ORIGIN -> compareBy { it.entry.origin.label }
             ServerColumn.FAILS -> compareBy { it.entry.fails }
             ServerColumn.LAST_SEEN -> compareBy { if (it.entry.lastSeen > 0) -it.entry.lastSeen else Long.MAX_VALUE }
-            ServerColumn.USE -> compareBy { if (it.use != null) 0 else if (it.entry.forced) 1 else 2 }
+            ServerColumn.LINK -> compareBy { LINK_ORDER.indexOf(it.entry.link) }
+            ServerColumn.USE -> compareBy { if (it.use != null) 0 else if (it.entry.forced) 1 else if (it.resting) 3 else 2 }
         }
         return c0.then(byName)
     }

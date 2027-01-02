@@ -496,6 +496,22 @@
     <string name="em_emuleserverstab_favori">Wi-Fi favorite</string>
     <string name="em_emuleserverstab_favori_mobile">mobile favorite</string>
     <string name="em_emuleserverstab_utilise_malgre_quarantaine">used despite quarantine</string>
+    <string name="em_emuleserverstab_choix_connexion">Connection: %1$s</string>
+    <string name="em_emuleserverstab_connexion_choix">Connection to this server</string>
+    <string name="em_emuleserverstab_connexion_choix_aide">Automatic: the app decides, within the number in the settings. Always: connected on top of that number, on mobile data too. Never: the app no longer contacts this server.</string>
+    <string name="em_emuleserverstab_reessayer">Try again</string>
+    <string name="em_emuleserverstab_tous_toujours">Stay connected to all</string>
+    <string name="em_emuleserverstab_tous_toujours_aide">All safe servers are set to “Always”. Connections are made one by one, one every 15 seconds. Servers set to “Never” and less safe ones do not change.\n\nA server may dislike this and refuse the connection. The app then stops insisting and shows which one. You may gain few sources: the app already asks every server.</string>
+    <string name="em_emuleserverstab_tous_automatique">Set all back to automatic</string>
+    <string name="em_emuleserverstab_tous_automatique_aide">All your “Always” and “Never” choices are cleared: the app decides again, and may contact the servers you had set to “Never”.</string>
+    <string name="em_emuleserverstab_confirmer_automatique">Set back</string>
+    <string name="em_emuleserverstab_confirmer_tous">Stay connected</string>
+    <string name="em_emuleserverstab_au_repos">Servers left alone: %1$d</string>
+    <string name="em_emuleserverstab_au_repos_aide">These servers do not answer or refuse the connection. The app waits longer and longer before trying again, so as not to get banned.</string>
+    <string name="em_emuleserverstab_repos_raison">Left alone: this server %1$s.</string>
+    <string name="em_emuleserverstab_repos_dit">" Its message: “%1$s”."</string>
+    <string name="em_emuleserverstab_repos_arret">The app no longer tries by itself.</string>
+    <string name="em_emuleserverstab_repos_prochain">Next try after: %1$s.</string>
     <string name="em_emuleserverstab_non_utilise">Not used: %1$s</string>
     <string name="em_emuleserverstab_moins">Less safe: %1$s</string>
     <string name="em_emuleserverstab_prudence">"Caution: "</string>
@@ -677,6 +693,7 @@
     <string name="em_emuleserverstable_cellule_cd">%1$s: %2$s</string>
     <string name="em_emuleserverstable_bouton_connecter">Connect at my own risk</string>
     <string name="em_emuleserverstable_bouton_forcer">Use it automatically anyway</string>
+    <string name="em_emuleserverstable_bouton_toujours">Always stay connected</string>
     <string name="em_emuleserverstable_titre">Less safe server: %1$s</string>
     <string name="em_emuleserverstable_pourquoi">Why: %1$s</string>
     <string name="em_emuleserverstable_source">Source: %1$s</string>
@@ -685,6 +702,7 @@
     <string name="em_emuleserverstable_comme_autres">It will be used like the other servers (connections, global search, sources) until you stop it.</string>
     <string name="em_emuleserverstable_partages_proteges">Your shared files will not be published to it (Settings › eMule › Servers).</string>
     <string name="em_emuleserverstable_partages_publies">Warning: publishing your shared files to less safe servers is on in the settings.</string>
+    <string name="em_emuleserverstable_partages_choisi">The list of your shared files will be sent to it, as to the other servers you choose.</string>
     <string name="em_emuleserverstable_a_tes_risques">You connect to it at your own risk.</string>
     <string name="em_emuleserverstable_compris">I understand the risks</string>
     <string name="em_emuleserverstable_annuler">Cancel</string>
@@ -707,6 +725,7 @@
     <string name="em_emuleserverstable_col_origin">Origin</string>
     <string name="em_emuleserverstable_col_fails">Failures</string>
     <string name="em_emuleserverstable_col_last_seen">Last answer</string>
+    <string name="em_emuleserverstable_col_link">Connection</string>
     <string name="em_emuleserverstable_col_use">Use</string>
     <string name="em_emuleserverstable_mot_oui">yes</string>
     <string name="em_emuleserverstable_mot_non">no</string>
@@ -716,6 +735,7 @@
     <string name="em_emuleserverstable_mot_principal">primary</string>
     <string name="em_emuleserverstable_mot_secondaire">secondary</string>
     <string name="em_emuleserverstable_mot_connexion">connecting…</string>
+    <string name="em_emuleserverstable_mot_repos">left alone</string>
     <string name="em_emuleserverstable_totaux">%1$s servers · %2$s users · %3$s files · %4$s safe · %5$s being checked · %6$s less safe</string>
     <string name="em_libelle_valeur">%1$s: %2$s</string>
     <string name="em_libelle_valeur_pourcent">%1$s: %2$s (%3$s%%)</string>

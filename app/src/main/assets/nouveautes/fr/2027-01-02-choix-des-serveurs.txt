@@ -1,0 +1,6 @@
+## 2027-01-02
+# eMule : choisir ses serveurs, jusqu'à tous
+- Chaque serveur peut être mis sur « Toujours connecté » ou « Jamais », sans limite de nombre, et ce choix est gardé
+- Le nombre de serveurs en plus du principal va maintenant jusqu'à 30, ou « Tous »
+- Les connexions se font une par une ; un serveur qui refuse est laissé au repos, avec sa raison affichée
+- La liste des partages n'est plus renvoyée à tous les serveurs à chaque nouvelle connexion

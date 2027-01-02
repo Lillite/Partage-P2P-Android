@@ -267,8 +267,11 @@ private val emuleItems = listOf(
     NetItem("emule.mobile", Family.EMULE, "eMule en données mobiles", "eMule continue en 4G/5G.", listOf("onMobile"), emule({ it.onMobile }, { e, v -> e.copy(onMobile = v) }), anyParent = listOf("ed2k", "kad")),
     NetItem("emule.secondary", Family.EMULE, "Serveurs secondaires", "Connexions à d'autres serveurs en plus du principal, pour plus de sources.", listOf("secondaryWifi", "secondaryMobile"),
         Control.Info(
-            { "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" }, { it.emule.secondaryWifi > 0 || it.emule.secondaryMobile > 0 },
-            { NetworkCatalogTexts.format("info.secondary", it.emule.secondaryWifi, it.emule.secondaryMobile) ?: "${it.emule.secondaryWifi} en Wi-Fi · ${it.emule.secondaryMobile} en données mobiles" },
+            { secondaryServers(it.emule, "tous").let { (w, m) -> "$w en Wi-Fi · $m en données mobiles" } }, { it.emule.secondaryWifi > 0 || it.emule.secondaryMobile > 0 },
+            {
+                val (wifi, mobile) = secondaryServers(it.emule, "all")
+                NetworkCatalogTexts.format("info.secondary", wifi, mobile) ?: secondaryServers(it.emule, "tous").let { (w, m) -> "$w en Wi-Fi · $m en données mobiles" }
+            },
         ), listOf("ed2k"), check = Check.ED2K_SECONDARY,),
     NetItem("emule.udp", Family.EMULE, "Sources UDP", "Demande des sources aux autres serveurs par UDP.", listOf("udpSources"), emule({ it.udpSources }, { e, v -> e.copy(udpSources = v) }), listOf("ed2k")),
     NetItem("emule.ports", Family.EMULE, "Ouverture des ports", "Ouvre les ports eMule sur la box (UPnP, NAT-PMP, PCP) : ID haute et Kad ouvert.", listOf("portMapping"),

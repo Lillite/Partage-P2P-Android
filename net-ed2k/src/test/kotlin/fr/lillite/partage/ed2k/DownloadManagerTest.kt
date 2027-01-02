@@ -40,7 +40,7 @@ class DownloadManagerTest {
         if (::root.isInitialized) root.deleteTree()
     }
 
-    private fun engine(name: String, address: String, shareDir: File? = null, downloads: DownloadConfig = DownloadConfig()): Ed2kEngine {
+    private fun engine(name: String, address: String, shareDir: File? = null, downloads: DownloadConfig = DownloadConfig(), downLimit: Long = 0): Ed2kEngine {
         val dir = File(root, name).apply { mkdirs() }
         val e = Ed2kEngine(
             dataDir = File(dir, "data"),
@@ -50,6 +50,7 @@ class DownloadManagerTest {
             options = Ed2kOptions(tcpPort = freeTcp(address), kadPort = freeUdp(address), kad = false, portMapping = false),
             bindAddress = { InetAddress.getByName(address) },
             downloadConfig = { downloads },
+            rateConfig = { RateConfig(downLimit = downLimit) },
         )
         engines += e
         return e
@@ -78,8 +79,11 @@ class DownloadManagerTest {
         val notes = files.getValue("notes.txt").known
         val bPort = b.state.value.ports.tcp
 
-        val a = engine("a", A, downloads = DownloadConfig(maxActive = 1))
+        // held to 2 MiB/s: since VT-E27 the first file came whole within a second, before the queue could be seen
+        val limit = 2L * 1024 * 1024
+        val a = engine("a", A, downloads = DownloadConfig(maxActive = 1), downLimit = limit)
         a.start()
+        waitFor("limite appliquée", 10_000) { a.rateStatus.value.downLimit == limit }
         val films = a.saveCategory(Ed2kCategory(0, "Films", folder = "Films", extensions = listOf("mkv")))
         assertEquals(films.id, a.autoCategory("Un film.MKV"))
 

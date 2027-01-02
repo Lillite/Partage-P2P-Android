@@ -64,6 +64,12 @@ class FakeEd2kServer(
     /** Number of files in the last OP_OFFERFILES. */
     @Volatile var offered = -1
 
+    /** OP_OFFERFILES received, by any login. */
+    val offers = java.util.concurrent.atomic.AtomicInteger()
+
+    /** SV-37: this server closes each login, after this message when it is not empty. */
+    @Volatile var refusal: String? = null
+
     /** CX-41: from now on nothing is answered (a link dead somewhere on the way). */
     @Volatile var silent = false
 
@@ -126,6 +132,14 @@ class FakeEd2kServer(
         send(out, 0x42) { put(hash).put(list.size.toByte()); for ((ip, port) in list) put(ip).putShort(port.toShort()) }
     }
 
+    /** SV-37: closes [c] after the message, when this server refuses. */
+    private fun refuse(c: Socket, out: OutputStream): Boolean {
+        val why = refusal ?: return false
+        if (why.isNotEmpty()) send(out, 0x38) { val m = why.toByteArray(); putShort(m.size.toShort()).put(m) }
+        c.close()
+        return true
+    }
+
     private fun serve(c: Socket) = runCatching {
         val input = DataInputStream(c.getInputStream())
         val out = c.getOutputStream()
@@ -148,6 +162,7 @@ class FakeEd2kServer(
                     logins.incrementAndGet()
                     val port = ByteBuffer.wrap(data, 21, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
                     loginPorts += port
+                    if (refuse(c, out)) return@runCatching
                     val low = lowIdFor(c.inetAddress)
                     val id = low ?: 0x0A0A0A0A
                     logged[id] = Login(out, c.inetAddress, port)
@@ -162,7 +177,10 @@ class FakeEd2kServer(
                 0x21 -> { moreRequests.incrementAndGet(); sendSearchPage(out, ++searchPage) } // OP_QUERY_MORE_RESULT
 
                 // OP_OFFERFILES (an empty one may also be aMule's keep-alive, after one ping interval)
-                0x15 -> offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                0x15 -> {
+                    offered = ByteBuffer.wrap(data, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                    offers.incrementAndGet()
+                }
 
                 0x19 -> { // OP_GETSOURCES
                     plainSourcesTo(out, data.copyOfRange(1, 17))
@@ -215,6 +233,9 @@ class FakeEd2kServer(
             }
         }, "faux-serveur-0x61").apply { isDaemon = true }.start()
     }
+
+    /** A server message (OP_SERVERMESSAGE) to everyone logged in. */
+    fun say(text: String) = logged.values.forEach { l -> synchronized(l.out) { send(l.out, 0x38) { val m = text.toByteArray(); putShort(m.size.toShort()).put(m) } } }
 
     fun dropClients() { clients.forEach { runCatching { it.close() } }; clients.clear() }
 
