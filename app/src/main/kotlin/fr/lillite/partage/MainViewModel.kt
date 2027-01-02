@@ -1053,6 +1053,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Asks the main screen to show the search tab (a saved-search notification was touched). */
     private val _goSearch = MutableStateFlow(0)
     val goSearch: StateFlow<Int> = _goSearch.asStateFlow()
+
     /** Shown once: a rotation does not ask for it again. */
     fun goSearchShown() { _goSearch.value = 0 }
 
@@ -2550,6 +2551,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** OA-93: the places left by links; « Retour » goes back through them. */
     val nav = fr.lillite.partage.nav.Navigator(settings.value.startTab.takeIf { it in Tabs.ALL } ?: Tabs.HOME)
     private val _arrival = MutableStateFlow<fr.lillite.partage.nav.Arrival?>(null)
+
     /** A tab just shown by a link, as it was left. */
     val arrival: StateFlow<fr.lillite.partage.nav.Arrival?> = _arrival.asStateFlow()
     fun arrivalSeen(seen: fr.lillite.partage.nav.Arrival) { _arrival.compareAndSet(seen, null) }
@@ -2701,8 +2703,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installUpdate(f: java.io.File) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.updater.install(f) } }
 
     private val _settingsPage = MutableStateFlow<fr.lillite.partage.nav.PageAsk?>(null)
+
     /** A settings page (empty: the list, with its query typed in its search field) asked by a link. */
     val settingsPage: StateFlow<fr.lillite.partage.nav.PageAsk?> = _settingsPage.asStateFlow()
+
     /**
      * Opens Réglages on [page], a route of the page register (OA-5, OA-90): its own id or an old
      * alias. A route nobody knows opens the settings list instead of an empty page, and is logged.
@@ -2752,6 +2756,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _networkPage = MutableStateFlow<NetworkPage?>(null)
     val networkPage: StateFlow<NetworkPage?> = _networkPage.asStateFlow()
     private var networkSerial = 0L
+
     /** The tab shown now: a page opened from another tab goes back to it (OA-90). */
     val tabNow: String get() = nav.tab
     fun openNetworkPage(tab: String, sub: String, route: String? = null, query: String = "") {
@@ -2761,8 +2766,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _goTab.value = tab
     }
     private val _goBack = MutableStateFlow<String?>(null)
+
     /** A tab to go back to (OA-90, OA-93), without recording the page left as the one to come back to. */
     val goBack: StateFlow<String?> = _goBack.asStateFlow()
+
     /** Back to a [place] of the history (`Navigator`); nothing when a page of the bar was chosen since. */
     fun goBackTo(place: String) { if (nav.backTo(place)) _goBack.value = nav.tab }
     fun goBackShown() { _goBack.value = null }

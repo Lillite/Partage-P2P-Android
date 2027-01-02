@@ -307,7 +307,10 @@ private fun LibraryList(vm: MainViewModel, openPage: (String) -> Unit) {
                             "espace" to appText(R.string.fichiers_ecran_place_occupee),
                             "corbeille" to appText(R.string.fichiers_ecran_corbeille),
                         ).forEach { (key, title) ->
-                            DropdownMenuItem({ Text(title) }, { openPage(key); tools = false })
+                            DropdownMenuItem({ Text(title) }, {
+                                openPage(key)
+                                tools = false
+                            })
                         }
                     }
                 }
