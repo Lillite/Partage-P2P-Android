@@ -33,7 +33,7 @@ class SiteTextsTest {
 
     @Test fun rs203TheWholeDescriptionIsTranslatedOrKeptAsItIs() {
         assertEquals(
-            "Exemple est un tracker privé chinois : films, séries, général.",
+            "Exemple est un tracker privé chinois de torrents : films, séries, général.",
             SiteTexts.description("Exemple is a CHINESE Private Torrent Tracker for MOVIES / TV / GENERAL"),
         )
         assertEquals(
@@ -53,6 +53,19 @@ class SiteTextsTest {
         assertEquals(listOf("films", "séries", "général"), SiteTexts.contents(d, french = true))
         assertEquals(listOf("movies", "tv", "general"), SiteTexts.contents(d, french = false))
         assertEquals(emptyList<String>(), SiteTexts.contents("Something else", french = true))
+    }
+
+    /** The replacements of the patterns only use « $1 »… : a « $ » or « \\ » of their own would break Regex.replace. */
+    @Test fun thePatternsOfTheTableAreSafeToReplaceWith() {
+        val text = javaClass.getResourceAsStream("textes-sites-fr.json")!!.use { String(it.readBytes(), Charsets.UTF_8) }
+        val table = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+        for (key in listOf("motifsLibelles", "motifsTextes")) {
+            for (pair in table[key] as kotlinx.serialization.json.JsonArray) {
+                val to = ((pair as kotlinx.serialization.json.JsonArray)[1] as kotlinx.serialization.json.JsonPrimitive).content
+                assertTrue(to, '\\' !in to && Regex("\\$(?!\\d)").find(to) == null)
+                Regex(pair[0].let { (it as kotlinx.serialization.json.JsonPrimitive).content })
+            }
+        }
     }
 
     /** RS-206: the definitions shipped in the app, every name and choice of their settings known. */

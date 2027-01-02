@@ -63,7 +63,7 @@ jobs:
           if [ -s "$RUNNER_TEMP/morts.txt" ]; then echo "MORTS=1" >> "$GITHUB_ENV"; fi
       - name: Français des textes des sites
         # ne fait qu'informer : jamais un échec du robot
-        run: python3 -I .github/scripts/textes_sites.py | tee -a "$GITHUB_STEP_SUMMARY" || true
+        run: .github/scripts/sans-commandes.sh python3 -I .github/scripts/textes_sites.py | tee -a "$GITHUB_STEP_SUMMARY" || true
       - name: Publier sur la branche donnees-sites
         if: env.ABERRANT != '1'
         run: |

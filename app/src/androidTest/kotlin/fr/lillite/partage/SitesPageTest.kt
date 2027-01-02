@@ -64,7 +64,7 @@ class SitesPageTest {
         val d = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
             Column(Modifier.width(320.dp)) {
-                sites.forEach { s -> SiteRow(s, on = true, connected = false, copy = false, settings = {}, open = {}, turn = {}) }
+                sites.forEach { s -> SiteRow(s, null, on = true, connected = false, copy = false, settings = {}, open = {}, turn = {}) }
             }
         }
     }
@@ -94,6 +94,26 @@ class SitesPageTest {
         capturer("sites-lignes-police-200-clair")
         lignes("dark")
         capturer("sites-lignes-police-200-sombre")
+    }
+
+    @Test
+    fun rs200LeTitreNEstJamaisEcraseParLesActions() {
+        montrer("light") {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
+                Column(Modifier.width(320.dp)) {
+                    SitesPage("Sites de recherche", close = {}, action = {
+                        androidx.compose.material3.TextButton({}) { Text("Mettre à jour") }
+                        androidx.compose.material3.TextButton({}) { Text("Fermer") }
+                    }) { Text("contenu") }
+                }
+            }
+        }
+        val titre = compose.onAllNodes(hasTestTag("page-sites-titre"), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInWindow
+        val page = compose.onAllNodes(hasTestTag("page-sites"), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInWindow
+        // the title has a line of its own, nearly the page's whole width
+        assertTrue("titre écrasé ($titre / $page)", titre.width >= page.width * 0.8f)
+        capturer("sites-barre-police-200-clair")
     }
 
     @Test

@@ -171,9 +171,19 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
     val noLanguage = appText(R.string.ui_sitesscreen_langue_aucune)
     val groups = remember(sites, noLanguage) { fr.lillite.partage.search.cardigann.SiteLanguages.groups(sites, noLanguage) }
     val inGroup = groups.firstOrNull { it.code == language }?.ids?.toSet()
+    // RS-203/204: the texts as shown (French, language names), made off the main thread once per list (PF-C15)
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val texts by produceState(emptyMap<String, SiteShown>(), sites, locale) {
+        value = withContext(Dispatchers.IO) { siteTexts(sites, locale) }
+    }
     val shown = sites.filter { s ->
+        val t = texts[s.id]
         (inGroup == null || s.id in inGroup) && (!onlyOn || s.id in enabled) && (!onlyAccounts || s.needsAccount) &&
-            (filter.isBlank() || s.name.contains(filter, true) || s.description.contains(filter, true) || s.language.contains(filter, true))
+            (
+                filter.isBlank() || s.name.contains(filter, true) || s.description.contains(filter, true) || s.language.contains(filter, true) ||
+                    // what the page shows is found too: the French description, the language's name, the contents
+                    (t != null && (t.description.contains(filter, true) || t.language.contains(filter, true) || t.contents.contains(filter, true)))
+                )
     }
     // RS-200: a full page, not a small window: every name, note and button has the width it needs
     SitesPage(appText(R.string.ui_sitesscreen_sites_recherche), close, action = {
@@ -221,7 +231,7 @@ fun SitesDialog(vm: MainViewModel, accountsFirst: Boolean = false, close: () -> 
             }
             items(shown, key = { it.id }) { s ->
                 SiteRow(
-                    s, s.id in enabled, connected(s), catalog.copySigns(s.id, state).isNotEmpty(),
+                    s, texts[s.id], s.id in enabled, connected(s), catalog.copySigns(s.id, state).isNotEmpty(),
                     settings = { vm.openSiteSettings(s.id) }, open = { vm.openVerification(it) }, turn = { vm.setSiteEnabled(s.id, it) },
                 )
             }
@@ -249,25 +259,41 @@ internal fun SitesPage(title: String, close: () -> Unit, action: @Composable () 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().testTag("page-sites")) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // the back arrow and the actions on a line that wraps, the title on its own line below:
+                // a large text or a narrow screen never squeezes the title between buttons
+                FlowRow(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.Center) {
                     IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.fichiers_ecran_retour)) }
-                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     action()
                 }
+                Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("page-sites-titre"), style = MaterialTheme.typography.titleLarge)
                 content()
             }
         }
     }
 }
 
+/** RS-203/204: a site's texts as the page shows them; null until they are ready, the definition's own meanwhile. */
+internal data class SiteShown(val description: String, val language: String, val contents: String)
+
+/** Made off the main thread: reads the table of French texts once, and runs their rules once per site. */
+internal fun siteTexts(sites: List<fr.lillite.partage.search.cardigann.CardigannCatalog.Site>, locale: java.util.Locale): Map<String, SiteShown> {
+    val texts = fr.lillite.partage.search.cardigann.SiteTexts
+    texts.warm()
+    return sites.associate { s ->
+        val language = s.language.takeIf { it.isNotBlank() }?.let { java.util.Locale.forLanguageTag(it).getDisplayName(locale).ifBlank { it } }.orEmpty()
+        s.id to SiteShown(texts.shown(s.description, of = texts::description), language, texts.contents(s.description).joinToString(", "))
+    }
+}
+
 /**
- * RS-201: one site: its name on the whole width (never cut inside a word) with its switch at the
+ * RS-201: one site: its name on the whole width, never cut by its buttons, with its switch at the
  * right; below, its whole description, what the definition says of it, and its buttons on a line
  * that wraps. Nothing shown before is left out.
  */
 @Composable
 internal fun SiteRow(
     s: fr.lillite.partage.search.cardigann.CardigannCatalog.Site,
+    texts: SiteShown?,
     on: Boolean,
     connected: Boolean,
     copy: Boolean,
@@ -275,7 +301,6 @@ internal fun SiteRow(
     open: (String) -> Unit,
     turn: (Boolean) -> Unit,
 ) {
-    val texts = fr.lillite.partage.search.cardigann.SiteTexts
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("site-" + s.id)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -285,9 +310,9 @@ internal fun SiteRow(
             Switch(on, turn, Modifier.named(s.name).testTag("site-interrupteur"))
         }
         // RS-203: the whole description, in French when all of it is known, else as the site wrote it
-        if (s.description.isNotBlank()) Text(texts.shown(s.description, of = texts::description), style = MaterialTheme.typography.bodySmall)
+        if (s.description.isNotBlank()) Text(texts?.description ?: s.description, style = MaterialTheme.typography.bodySmall)
         // RS-204: what the definition says, added below
-        Text(siteSummary(s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(siteSummary(s, texts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // RS-164: the weekly probe saw the signs of a fake copy (turned off by default, never taken out)
         if (copy) Text(
             appText(R.string.ui_sitesscreen_copie_douteuse),
@@ -306,16 +331,13 @@ internal fun SiteRow(
 
 /** RS-204: « Site public · chinois (Chine) · films, séries, général », from the definition alone. */
 @Composable
-private fun siteSummary(s: fr.lillite.partage.search.cardigann.CardigannCatalog.Site): String {
+private fun siteSummary(s: fr.lillite.partage.search.cardigann.CardigannCatalog.Site, texts: SiteShown?): String {
     val kind = when (s.type) {
         "public" -> appText(R.string.ui_sitesscreen_resume_public)
         "semi-private" -> appText(R.string.ui_sitesscreen_resume_semi_prive)
         else -> appText(R.string.ui_sitesscreen_resume_prive)
     }
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val language = s.language.takeIf { it.isNotBlank() }?.let { java.util.Locale.forLanguageTag(it).getDisplayName(locale).takeIf { n -> n.isNotBlank() } ?: it }
-    val contents = fr.lillite.partage.search.cardigann.SiteTexts.contents(s.description).joinToString(", ")
-    return listOfNotNull(kind, language, contents.takeIf { it.isNotEmpty() }).joinToString(" · ")
+    return listOf(kind, texts?.language ?: s.language, texts?.contents.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 /**
@@ -334,7 +356,11 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
     val fetched by catalog.fetched.collectAsState()
     val unavailable by catalog.unavailable.collectAsState()
     val read by produceState<Pair<String, fr.lillite.partage.search.SiteInfo?>?>(null, id, state, fetched) {
-        value = id to withContext(Dispatchers.IO) { catalog.info(id) }
+        value = id to withContext(Dispatchers.IO) {
+            // the French texts read here too, never on the main thread (PF-C15)
+            fr.lillite.partage.search.cardigann.SiteTexts.warm()
+            catalog.info(id)
+        }
     }
     val loaded = read?.takeIf { it.first == id }
     val def = loaded?.second
@@ -345,7 +371,6 @@ fun SiteSettingsDialog(vm: MainViewModel, id: String, close: () -> Unit) {
 }
 
 @Composable
-@Suppress("LongParameterList")
 private fun SiteSettingsBody(
     vm: MainViewModel,
     id: String,
@@ -370,7 +395,7 @@ private fun SiteSettingsBody(
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("reglages-site").verticalScroll(rememberScrollState())) {
         Text(
             buildString {
-                append(if (def.type == "public") appText(R.string.ui_sitesscreen_site_public) else appText(R.string.ui_sitesscreen_site_compte_recherches, def.type))
+                append(if (def.type == "public") appText(R.string.ui_sitesscreen_site_public) else appText(R.string.ui_sitesscreen_site_compte_recherches, texts.shown(def.type, of = texts::kind)))
                 if (def.needsSession) append(appText(R.string.ui_sitesscreen_connecte_toi_site))
                 if (required.isNotEmpty()) append(appText(R.string.ui_sitesscreen_cles_trouvent_ton))
             },

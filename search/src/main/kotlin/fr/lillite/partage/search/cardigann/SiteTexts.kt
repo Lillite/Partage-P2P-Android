@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
  * description) shown in French when the app is in French. Only what is shown changes: the keys, the
  * values kept and the values sent to the site stay the definition's own. A text not known here is
  * shown as the definition gives it, never cut nor guessed. The table is written anew (nothing
- * copied from Jackett); the English texts only serve to recognise a text, and none is a private site's own.
+ * copied from Jackett); the English texts only serve to recognise a text, and none names a private site.
  */
 object SiteTexts {
     @Serializable
@@ -36,11 +36,21 @@ object SiteTexts {
 
     /** "X is a [LANGUAGE] Public|Private|Semi-Private [torrent] [site|tracker|index] [for A / B / C][. more]". */
     private val DESCRIPTION = Regex(
-        "^(.+?) is an? (?:([A-Za-z][A-Za-z -]*?) )?(Public|Private|Semi-Private)(?: torrent)?(?: (site|tracker|index|indexer))?" +
+        "^(.+?) is an? (?:([A-Za-z][A-Za-z -]*?) )?(Public|Private|Semi-Private)(?: (torrent))?(?: (site|tracker|index|indexer))?" +
             "(?: (?:for|dedicated to) ([^.]+?))?(\\..*)?$",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val SLASH = Regex("\\s*/\\s*")
+
+    /** Reads the table ahead, off the main thread (PF-C15): the screens then never read a file. */
+    fun warm() {
+        table
+        labelPatterns
+        textPatterns
+    }
+
+    /** The French of a kind of site (public, semi-private, private), or null. */
+    fun kind(en: String): String? = table.types[en.lowercase()]
 
     /** Whether the app shows French (its base language). */
     val french: Boolean get() = Texts.language == Texts.BASE
@@ -68,17 +78,19 @@ object SiteTexts {
 
     /** The parts of the usual form, each in French, or null as soon as one is not known. */
     private fun fromPattern(g: MatchResult): String? {
-        // 1 name, 2 language, 3 kind, 4 site or tracker, 5 contents, 6 what follows
+        // 1 name, 2 language, 3 kind, 4 « torrent », 5 site or tracker, 6 contents, 7 what follows
         val v = g.groupValues
-        val noun = table.noms[v[4].lowercase()]
+        val noun = table.noms[v[5].lowercase()]
+        // « torrent » is kept: nothing the description says is left out
         val adjective = table.types[v[3].lowercase()]
         val lang = if (v[2].isBlank()) "" else table.langues[v[2].trim().uppercase()]?.let { " $it" }
-        val parts = if (v[5].isBlank()) "" else frenchContents(v[5])?.joinToString(", ", prefix = " : ")
-        val rest = v[6].trim().removePrefix(".").trim()
+        val torrent = if (v[4].isBlank()) "" else " de torrents"
+        val parts = if (v[6].isBlank()) "" else frenchContents(v[6])?.joinToString(", ", prefix = " : ")
+        val rest = v[7].trim().removePrefix(".").trim()
         val more = if (rest.isEmpty()) "" else (table.suites[rest] ?: table.suites["$rest."])?.let { " $it" }
         val pieces = listOf(noun, adjective, lang, parts, more)
         if (pieces.any { it == null }) return null
-        return "${v[1]} est un $noun $adjective$lang$parts.$more"
+        return "${v[1]} est un $noun $adjective$lang$torrent$parts.$more"
     }
 
     private fun frenchContents(contents: String): List<String>? =
@@ -87,7 +99,7 @@ object SiteTexts {
     /** What the description says the site holds (MOVIES / TV…), in the app's language; empty when it says nothing readable. */
     fun contents(description: String, french: Boolean = this.french): List<String> {
         val g = DESCRIPTION.matchEntire(description.trim()) ?: return emptyList()
-        val contents = g.groupValues[5]
+        val contents = g.groupValues[6]
         if (contents.isBlank()) return emptyList()
         return if (french) frenchContents(contents).orEmpty() else contents.split(SLASH).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
     }

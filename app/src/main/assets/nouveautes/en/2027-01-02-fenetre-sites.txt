@@ -1,5 +1,5 @@
 ## 2027-01-02
 # Search sites easier to read
-- The list of search sites opens full screen. Each site's name takes the whole width, its switch stays on the right and its buttons go below: no name squeezed or cut any more.
+- The list of search sites opens full screen. Each site's name takes the whole width, its switch stays on the right and its buttons go below: no name squeezed or cut by the buttons any more.
 - Each site's whole description is shown, and a line adds whether it is public or needs an account, its language and what it offers.
 - In French, the settings of the sites (sort, order, filters, list choices, common notes) are translated. The values sent to the site do not change.

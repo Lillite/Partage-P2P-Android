@@ -1,5 +1,5 @@
 ## 2027-01-02
 # Sites de recherche plus lisibles et en français
-- La liste des sites de recherche s'ouvre en plein écran. Le nom de chaque site prend toute la largeur, son interrupteur reste à droite et ses boutons passent dessous : plus aucun nom écrasé ni coupé.
-- La description complète de chaque site est affichée en entier, en français quand c'est possible, et une ligne dit en plus s'il est public ou à compte, sa langue et ce qu'il propose.
+- La liste des sites de recherche s'ouvre en plein écran. Le nom de chaque site prend toute la largeur, son interrupteur reste à droite et ses boutons passent dessous : plus aucun nom écrasé ni coupé par les boutons.
+- La description de chaque site est affichée en entier, en français quand c'est possible, et une ligne dit en plus s'il est public ou à compte, sa langue et ce qu'il propose.
 - Les réglages des sites (tri, ordre, filtres, choix des listes, notes courantes) sont en français. Les valeurs envoyées au site ne changent pas.

@@ -19,7 +19,7 @@ ARCHIVE = "https://codeload.github.com/Prowlarr/Indexers/tar.gz/refs/heads/maste
 VERSION = 12
 TABLE = "search/src/main/resources/fr/lillite/partage/search/cardigann/textes-sites-fr.json"
 DESCRIPTION = re.compile(
-    r"^(.+?) is an? (?:([A-Za-z][A-Za-z -]*?) )?(Public|Private|Semi-Private)(?: torrent)?(?: (site|tracker|index|indexer))?"
+    r"^(.+?) is an? (?:([A-Za-z][A-Za-z -]*?) )?(Public|Private|Semi-Private)(?: (torrent))?(?: (site|tracker|index|indexer))?"
     r"(?: (?:for|dedicated to) ([^.]+?))?(\..*)?$",
     re.I | re.S,
 )
@@ -51,7 +51,7 @@ class Textes:
         g = DESCRIPTION.fullmatch(d)
         if not g:
             return False
-        _, langue, genre, nom, contenus, suite = g.groups()
+        _, langue, genre, _torrent, nom, contenus, suite = g.groups()
         if (nom or "").lower() not in self.t.get("noms", {}) or genre.lower() not in self.t.get("types", {}):
             return False
         if langue and langue.strip().upper() not in self.t.get("langues", {}):
@@ -105,7 +105,8 @@ def rapport(parts, manquants):
     for k, (ok, tout) in parts.items():
         lignes.append(f"| {noms[k]} | {ok} sur {tout} | {round(100 * ok / tout, 1) if tout else 100} % |")
     lignes += ["", f"Textes des sites publics sans français : {len(manquants)}", ""]
-    lignes += [f"- `{m[:200]}`" for m in manquants[:100]]
+    # une seule ligne par texte, sans accent grave : rien d'un texte venu du dehors ne devient une commande
+    lignes += ["- `" + " ".join(m.split())[:200].replace("`", "'") + "`" for m in manquants[:100]]
     return "\n".join(lignes)
 
 
@@ -137,7 +138,7 @@ def main():
     try:
         with urllib.request.urlopen(urllib.request.Request(ARCHIVE, headers={"User-Agent": "PartageP2P-sonde/1.0"}), timeout=120) as r:
             definitions = lire_archive(r.read())
-    except OSError as e:
+    except Exception as e:  # noqa: BLE001 -- ne fait qu'informer, une ligne claire suffit
         print(f"Définitions de Prowlarr illisibles : {e}")
         return 0
     print(rapport(*compter(definitions, textes)))

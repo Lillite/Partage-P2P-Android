@@ -1,5 +1,5 @@
 {
- "_": "RS-203 à RS-207 (cahier RS lot 20f) : français des textes des définitions de sites, à l affichage seulement. Écrit à neuf ; les textes anglais servent seulement à reconnaître un libellé. Aucun texte propre à un site privé.",
+ "_": "RS-203 à RS-207 (cahier RS lot 20f) : français des textes des définitions de sites, à l affichage seulement. Écrit à neuf ; les textes anglais servent seulement à reconnaître un libellé. Aucun nom de site privé.",
  "libelles": {
   "2FA code": "Code de double authentification",
   "API Key": "Clé d'API",
@@ -96,7 +96,7 @@
   "Subtitles": "Sous-titres",
   "Thank You Comment": "Commentaire de remerciement",
   "Top100": "Top 100",
-  "Use Freeleech Tokens automatically": "Utiliser les jetons freeleech tout seul",
+  "Use Freeleech Tokens automatically": "Utiliser les jetons freeleech automatiquement",
   "Use SeedBox Download Link": "Utiliser le lien de téléchargement pour seedbox",
   "Use a Freeleech token when available": "Utiliser un jeton freeleech quand il y en a un",
   "Use filename as the title for single file releases": "Prendre le nom du fichier comme titre quand la sortie n'a qu'un fichier",
@@ -106,7 +106,7 @@
  },
  "motifsLibelles": [
   [
-   "^Sort requested from (.+)$",
+   "^Sort requested from (?!site\\b)(\\S+)$",
    "Tri demandé à $1"
   ]
  ],
@@ -193,7 +193,7 @@
   "What's your favorite movie?": "Quel est ton film préféré ?",
   "What's your most anticipated movie?": "Quel film attends-tu le plus ?",
   "When did your start using PT?": "Quand as-tu commencé les trackers privés ?",
-  "Who's your favorite actor/actress?": "Qui est ton acteur ou ton actrice préféré ?",
+  "Who's your favorite actor/actress?": "Qui est ton acteur ou ton actrice préféré(e) ?",
   "Who's your favorite porn star?": "Qui est ta star du porno préférée ?",
   "XXX": "XXX",
   "Zip Files": "Fichiers zip",
@@ -316,7 +316,7 @@
   "As the iTorrents .torrent download link on this site is known to fail from time to time, we suggest using the magnet link as a fallback. The BTCache and Torrage services are not supported because they require additional user interaction (a captcha for BTCache and a download button on Torrage.)": "Le lien .torrent iTorrents de ce site échoue parfois : le lien magnet est conseillé en secours. BTCache et Torrage ne sont pas pris en charge, car ils demandent une action de plus (un captcha pour BTCache, un bouton de téléchargement pour Torrage).",
   "LimeTorrents only returns category <b>Other</b> in its <i>Keywordless</i> search results page.</br>To pass your apps' indexer TEST you will need to include the 8000(Other) category.": "LimeTorrents ne donne que la catégorie <b>Other</b> dans ses résultats <i>sans mot</i>.</br>Pour réussir le test d'un logiciel qui l'utilise, il faut inclure la catégorie 8000 (Other).",
   "NewStudio allows only certain IP addressess. If your connection times out it is likely due to your IP address not being accepted.": "NewStudio n'accepte que certaines adresses IP. Si la connexion n'aboutit pas, ton adresse IP n'est sans doute pas acceptée.",
-  "TPB indexer uses <b>top100_recent</b> for its <i>TEST</i> and <i>keyword-less</i> searches. However TPB will often only include Movies and TV in its top100_recent list which makes setting up Lidarr for Audio or other similar *Arr apps problematic. By changing the top100 selector you will make the indexer use a more focused top100 for the category group your *Arr app uses.": "TPB utilise <b>top100_recent</b> pour son <i>test</i> et ses recherches <i>sans mot</i>. Mais cette liste ne contient souvent que des films et des séries, ce qui gêne Lidarr pour l'audio et les logiciels *Arr du même genre. En changeant ce top 100, le site utilise un top 100 plus ciblé sur la catégorie de ton logiciel *Arr.",
+  "TPB indexer uses <b>top100_recent</b> for its <i>TEST</i> and <i>keyword-less</i> searches. However TPB will often only include Movies and TV in its top100_recent list which makes setting up Lidarr for Audio or other similar *Arr apps problematic. By changing the top100 selector you will make the indexer use a more focused top100 for the category group your *Arr app uses.": "TPB utilise <b>top100_recent</b> pour son <i>test</i> et ses recherches <i>sans mot</i>. Mais cette liste ne contient souvent que des films et des séries, ce qui gêne Lidarr pour l'audio et les logiciels *Arr du même genre. Si tu changes ce choix de top 100, la recherche utilise un top 100 plus ciblé sur la catégorie de ton logiciel *Arr.",
   "API key is optional. You can find or generate a new API Key by accessing your <a href=\"https://nekobt.to/\" target=\"_blank\">nekoBT</a> account settings page if needed.": "La clé d'API est facultative. Au besoin, tu la trouves ou en crées une dans la page des réglages de ton compte <a href=\"https://nekobt.to/\" target=\"_blank\">nekoBT</a>.",
   "To be used with Sonarr and Radarr custom formats, and any other downstream automations/filtering. See <a href=\"https://wiki.nekobt.to/info/metadata/#auto-titles\" target=\"_blank\">wiki</a> for more information.": "À utiliser avec les formats personnalisés de Sonarr et Radarr, et tout autre tri ou automatisme en aval. Plus d'informations sur le <a href=\"https://wiki.nekobt.to/info/metadata/#auto-titles\" target=\"_blank\">wiki</a>.",
   "<a href=\"https://github.com/sergiotapia/magnetissimo\" target=\"_blank\">https://github.com/sergiotapia/magnetissimo</a>": "<a href=\"https://github.com/sergiotapia/magnetissimo\" target=\"_blank\">https://github.com/sergiotapia/magnetissimo</a>"
