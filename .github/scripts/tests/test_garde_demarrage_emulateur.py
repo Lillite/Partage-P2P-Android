@@ -1,5 +1,7 @@
 """Garde du démarrage de l'émulateur (#352)."""
+import contextlib
 import importlib.util
+import io
 import os
 import pathlib
 import signal
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 ICI = pathlib.Path(__file__).resolve().parent
 SCRIPT = ICI.parent / "garde-demarrage-emulateur.py"
@@ -46,9 +49,10 @@ class Selection(unittest.TestCase):
 
 
 class Boucle(unittest.TestCase):
-    def faire(self, listes, demarres, duree=100, emulateur=True, escalade=1000):
+    def faire(self, listes, demarres, duree=100, emulateur=True, escalade=1000, etat="offline"):
         t = [0.0]
         tues, notes = [], []
+        self.reparations = []
 
         def lister():
             return (listes.pop(0) if listes else []) + ([QEMU] if emulateur else [])
@@ -61,8 +65,35 @@ class Boucle(unittest.TestCase):
 
         n = G.veiller(duree=duree, pause=10, escalade=escalade, lister=lister, tuer=lambda p, s: tues.append((p, s)),
                       est_demarre=est_demarre, horloge=lambda: t[0], dormir=dormir,
-                      diag=lambda: "diag", noter=notes.append)
+                      diag=lambda: "diag", noter=notes.append, lire_etat=lambda: etat,
+                      reparer_lien=lambda rang: self.reparations.append(rang) or f"rang {rang}")
         return n, tues, notes
+
+    def test_lien_adb_fige_alors_que_device_est_repare_puis_demarrage(self):
+        # 31 déc. : « device », mais chaque adb shell reste sans réponse.
+        n, tues, notes = self.faire([[(10, 75, ATTENTE)], []], [False, True], etat="device")
+        self.assertEqual(self.reparations, [0])
+        self.assertTrue(any("réparation du lien 1/1" in x for x in notes))
+        self.assertIn("Démarrage fini après 1", notes[-1])
+
+    def test_une_seule_reparation_puis_escalade_inchangee(self):
+        listes = [[(10 + i, 75, ATTENTE)] for i in range(20)]
+        n, tues, notes = self.faire(listes, [], duree=200, escalade=50, etat="device")
+        self.assertEqual(self.reparations, [0])
+        self.assertIn((900, signal.SIGKILL), tues)
+        self.assertTrue(any("émulateur arrêté" in x for x in notes))
+
+    def test_offline_pas_de_reparation(self):
+        self.faire([[(10, 120, ATTENTE)], []], [False, True], etat="offline")
+        self.assertEqual(self.reparations, [])
+
+    def test_etat_illisible_pas_de_reparation(self):
+        self.faire([[(10, 120, ATTENTE)], []], [False, True], etat="(TimeoutExpired)")
+        self.assertEqual(self.reparations, [])
+
+    def test_sans_appel_bloque_pas_de_reparation(self):
+        self.faire([[(11, 1, ATTENTE)], []], [False, True], etat="device")
+        self.assertEqual(self.reparations, [])
 
     def test_appel_bloque_arrete_puis_demarrage(self):
         n, tues, notes = self.faire([[(10, 120, ATTENTE)], []], [False, True])
@@ -108,7 +139,7 @@ class VraiProcessus(unittest.TestCase):
             notes = []
             n = G.veiller(duree=30, pause=0.2, seuil=1, lister=lister, tuer=lambda pid, sig: os.kill(pid, sig) if pid == p.pid else None,
                           est_demarre=lambda: p.poll() is not None,
-                          diag=lambda: "diag", noter=notes.append)
+                          diag=lambda: "diag", noter=notes.append, lire_etat=lambda: "offline")
             self.assertEqual(n, 1)
             self.assertEqual(p.wait(timeout=5), -signal.SIGKILL)
             self.assertIn(f"pid {p.pid}", notes[0])
@@ -160,3 +191,54 @@ class LigneDeCommande(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LienAdb(unittest.TestCase):
+    def test_etat_lit_la_derniere_ligne_de_la_sortie_standard(self):
+        class P:
+            stdout = "* daemon not running; starting now at tcp:5037\ndevice\n"
+        vus = []
+        self.assertEqual(G.etat(lancer=lambda args, **k: vus.append(args) or P()), "device")
+        self.assertEqual(vus[0][1:], ["-s", "emulator-5554", "get-state"])
+
+    def test_etat_qui_ne_repond_pas(self):
+        def lent(args, **k):
+            raise subprocess.TimeoutExpired(args, 10)
+        self.assertEqual(G.etat(lancer=lent), "(TimeoutExpired)")
+
+    def test_la_reparation_arrete_le_serveur_adb(self):
+        vus = []
+        G.reparer(0, faire=lambda args, delai: vus.append(args) or "ok")
+        self.assertEqual(vus[0][1:], ["kill-server"])
+
+    def test_l_attente_des_scripts_de_test_n_est_pas_visee(self):
+        # attendre-android.sh appelle « adb shell getprop sys.boot_completed » sans -s.
+        script = (1, 120, "/sdk/platform-tools/adb shell getprop sys.boot_completed")
+        self.assertEqual(G.bloques([script], 60, moi=0), [])
+
+    def test_rapport_blocage_repare_en_avertissement(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"RUNNER_TEMP": d}):
+            G.ecrire("13:10:23 UTC : appel bloqué depuis 75 s arrêté (pid 10) : adb\nréparation du lien 1/1")
+            G.ecrire("Démarrage fini après 1 appel(s) bloqué(s) arrêté(s).")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                G.rapport()
+        self.assertIn("::warning::L'émulateur a démarré", out.getvalue())
+        self.assertNotIn("::error::", out.getvalue())
+
+    def test_rapport_blocage_non_repare_en_erreur(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"RUNNER_TEMP": d}):
+            G.ecrire("13:10:23 UTC : appel bloqué depuis 75 s arrêté (pid 10) : adb")
+            G.ecrire("Toujours pas démarré 900 s après le premier blocage : émulateur arrêté")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                G.rapport()
+        self.assertIn("::error::", out.getvalue())
+
+
+class Branchement(unittest.TestCase):
+    def test_le_rapport_tourne_a_chaque_job(self):
+        import pathlib
+        racine = pathlib.Path(__file__).resolve().parents[3]
+        for f in sorted((racine / ".github/workflows").glob("*.yml")):
+            texte = f.read_text(encoding="utf-8")
+            if "garde-demarrage-emulateur.py rapport" in texte:
+                self.assertNotIn("(#352)\n        if: failure()", texte, f.name)

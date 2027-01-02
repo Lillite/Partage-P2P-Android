@@ -18,6 +18,16 @@ et l'étape échoue en quelques minutes. Rien n'est masqué : un démarrage rat�
 en plus la trace de ce que la garde a vu. Elle s'arrête d'elle-même dès que le démarrage est fini,
 ou au bout de DUREE secondes.
 
+Second cas, vu le 31 déc. 2026 (job 163998470463, Android 9) : l'émulateur annonce « Boot completed »
+en 33 s et adb le voit « device », mais chaque « adb shell » reste sans réponse (les appels de
+l'action, et même ceux de l'émulateur lui-même). Arrêter les appels ne suffisait pas : le lien adb
+restait figé jusqu'à l'arrêt de l'émulateur. Quand un appel bloqué est arrêté alors que l'état est
+« device », la garde répare donc le lien une seule fois : elle arrête le serveur adb, et l'appel
+suivant de l'action en relance un neuf (comme mise-a-jour-emulateur.sh). « adb reconnect » n'est pas
+utilisé : pour un émulateur, il retire le lien sans le refaire. Si l'émulateur n'a vraiment pas
+démarré, l'escalade reste la même. Le rapport tourne à chaque job (if: always()) : un blocage réparé
+y reste visible en avertissement, un blocage non réparé en erreur.
+
   garde-demarrage-emulateur.py demarrer   lance la garde en arrière-plan (rend la main aussitôt)
   garde-demarrage-emulateur.py rapport    affiche ce qu'elle a vu (étape « if: failure() »)
 """
@@ -33,7 +43,8 @@ ESCALADE = 900      # 15 min après le premier blocage sans démarrage : l'émul
 DUREE = 1800        # la garde ne vit jamais plus de 30 min
 PAUSE = 10
 SERIE = "emulator-5554"
-MOTIF = ("adb", "getprop", "sys.boot_completed")
+MOTIF = ("adb", "-s", SERIE, "getprop", "sys.boot_completed")   # l'appel de l'action, pas attendre-android.sh
+REPARATIONS = 1     # un seul nouveau serveur adb par démarrage
 
 
 def journal_chemin():
@@ -100,6 +111,21 @@ def demarre():
     return sortie.strip() == "1"
 
 
+def etat(lancer=subprocess.run):
+    """État vu par adb (sortie standard seule, dernière ligne : « device », « offline »…)."""
+    try:
+        p = lancer([adb(), "-s", SERIE, "get-state"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"({type(e).__name__})"
+    lignes = p.stdout.strip().splitlines()
+    return lignes[-1].strip() if lignes else ""
+
+
+def reparer(rang, faire=commande):
+    """Répare un lien adb figé : nouveau serveur adb (l'action le relance à son appel suivant)."""
+    return "adb kill-server : " + faire([adb(), "kill-server"], 20)
+
+
 def emulateurs(liste):
     """Pid des processus de l'émulateur (qemu-system-…)."""
     return [pid for pid, _, ligne in liste if ligne and os.path.basename(ligne.split()[0]).startswith("qemu-system")]
@@ -118,23 +144,31 @@ def diagnostic():
 
 
 def veiller(duree=DUREE, pause=PAUSE, seuil=SEUIL, escalade=ESCALADE, lister=processus, tuer=os.kill,
-            est_demarre=demarre, horloge=time.monotonic, dormir=time.sleep, diag=diagnostic, noter=ecrire):
+            est_demarre=demarre, horloge=time.monotonic, dormir=time.sleep, diag=diagnostic, noter=ecrire,
+            lire_etat=etat, reparer_lien=reparer, reparations_max=REPARATIONS):
     """Boucle de la garde. Rend le nombre d'appels arrêtés."""
     debut, arretes, premier, arrete_emulateur = horloge(), 0, None, False
+    reparations = 0
     while horloge() - debut < duree:
         liste = list(lister())
         if not emulateurs(liste):   # émulateur pas encore lancé : aucun appel à adb
             dormir(pause)
             continue
+        arretes_ici = 0
         for pid, age, ligne in bloques(liste, seuil):
             try:
                 tuer(pid, signal.SIGKILL)
             except OSError:
                 continue
             arretes += 1
+            arretes_ici += 1
             premier = horloge() if premier is None else premier
             noter(f"{time.strftime('%H:%M:%S', time.gmtime())} UTC : appel bloqué depuis {int(age)} s "
                   f"arrêté (pid {pid}) : {ligne}\n{diag()}")
+        if arretes_ici and not arrete_emulateur and reparations < reparations_max and lire_etat() == "device":
+            noter(f"L'émulateur est « device » mais adb shell ne répond plus : réparation du lien "
+                  f"{reparations + 1}/{reparations_max}. {reparer_lien(reparations)}")
+            reparations += 1
         if premier is not None and not arrete_emulateur and horloge() - premier >= escalade:
             for pid in emulateurs(liste):
                 try:
@@ -165,7 +199,10 @@ def rapport():
         return 0
     with open(chemin, encoding="utf-8") as f:
         texte = f.read()
-    if "arrêté (pid" in texte or "émulateur arrêté" in texte:
+    if "arrêté (pid" in texte and "Démarrage fini après" in texte and "émulateur arrêté" not in texte:
+        print("::warning::L'émulateur a démarré, mais la garde du démarrage a dû arrêter une attente "
+              "bloquée d'adb (#352). Détail ci-dessous.")
+    elif "arrêté (pid" in texte or "émulateur arrêté" in texte:
         print("::error::L'émulateur n'a pas démarré normalement : la garde du démarrage a dû arrêter une "
               "attente bloquée d'adb (#352). Détail ci-dessous.")
     else:
