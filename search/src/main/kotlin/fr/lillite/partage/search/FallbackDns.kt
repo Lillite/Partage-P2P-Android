@@ -22,12 +22,18 @@ import java.util.concurrent.TimeUnit
  * The phone's resolver first; when it fails or answers with a sinkhole (0.0.0.0, 127.x, ::1:
  * what operators answer for sites blocked by DNS), the name is asked again over DNS over
  * HTTPS from public resolvers reached by IP. Answers are cached for their TTL (1 min at least).
+ *
+ * DG-80: a network whose DNS does not answer at all is not waited for until the system gives up
+ * (5 s twice by default, 10 s): after [grace] without an answer, encrypted DNS is asked too, and the
+ * first usable answer wins. A late answer of the phone is still taken. For a minute after such a
+ * silence the two are asked together, so that not every name waits [grace]; [networkChanged] forgets it.
  */
 class FallbackDns(
     private val endpoints: List<String> = DEFAULT_ENDPOINTS,
     private val system: Dns = Dns.SYSTEM,
     private val clock: () -> Long = System::currentTimeMillis,
     client: OkHttpClient? = null,
+    grace: Long = SilentDnsRace.GRACE_MS,
 ) : Dns {
     private val http: OkHttpClient = client ?: newClient()
     private val cache = ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
@@ -46,24 +52,53 @@ class FallbackDns(
         return fr.lillite.partage.core.LocalHosts.isI2pHost(h) || h == "invalid" || h.endsWith(".invalid")
     }
 
+    /** An address, a name of the local network or one no DNS server may hear of: encrypted DNS has nothing to say. */
+    private fun noOtherWay(hostname: String) =
+        neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname) ||
+            // DG-80: no DNS name holds « : » or « % » (an IPv6 address, with its interface: « fe80::1%wlan0 »)
+            ':' in hostname || '%' in hostname
+
+    /** DG-80: the phone's resolver raced against encrypted DNS when it is silent. */
+    private val race = SilentDnsRace(grace, clock)
+
+    /** DG-80: another network, another DNS: its silence is not assumed. */
+    fun networkChanged() = race.forget()
+
+    /** The phone's answer: its addresses, or null when it knows no address (as before DG-80). */
+    private fun phone(hostname: String): List<InetAddress>? = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
+
     override fun lookup(hostname: String): List<InetAddress> {
         // LD-41: an I2P name (and the placeholder of a missing I2P router) is never asked of a DNS server
         if (neverAsked(hostname)) return refused(hostname)
         if ((distrusted[hostname] ?: 0L) > clock()) cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
-        val first = try { system.lookup(hostname) } catch (e: UnknownHostException) { null }
-        if (!first.isNullOrEmpty() && first.none(::sinkhole)) return first
-        if (isIpLiteral(hostname)) return first ?: throw UnknownHostException(hostname)
-        cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
-        for (ep in endpoints) {
-            val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
-            if (found.first.isEmpty()) continue
-            Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${ep.toHttpUrl().host})")
-            cache[hostname] = found.first to clock() + found.second.coerceIn(60, 3_600) * 1_000L
-            return found.first
+        // a name of the local network (this phone included) is at home there: no DNS server on the Internet is asked
+        if (noOtherWay(hostname)) return phone(hostname)?.takeIf { it.isNotEmpty() } ?: throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
+        val raced = race.run(
+            hostname,
+            phone = { phone(hostname) },
+            kept = { cache[hostname]?.let { (a, until) -> if (clock() < until) Found(a, until - clock(), "mémoire", kept = true) else null } },
+            ask = { ask(hostname) },
+        )
+        val first = raced.first
+        if (SilentDnsRace.usable(first)) return first!!
+        raced.found?.let { found ->
+            if (!found.kept) {
+                Journal.i("DNS", "$hostname : adresse obtenue en DNS chiffré pendant le silence du réseau (${found.by})")
+                cache[hostname] = found.addresses to clock() + found.ttl
+            }
+            return found.addresses
+        }
+        if (!raced.asked) {
+            cache[hostname]?.let { (a, until) -> if (clock() < until) return a }
+            ask(hostname)?.let { found ->
+                Journal.i("DNS", "$hostname bloqué par le résolveur du réseau : adresse obtenue en DNS chiffré (${found.by})")
+                cache[hostname] = found.addresses to clock() + found.ttl
+                return found.addresses
+            }
         }
         // DG-61: a blocked site's answer is this phone itself (::1, 0.0.0.0): going there would only talk
         // to the app's own ports. Only a name of the local network may lead here.
-        val here = first.orEmpty().filter { !sinkhole(it) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname) }
+        val here = first.orEmpty().filterNot(::sinkhole)
         if (here.isNotEmpty()) return here
         throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
     }
@@ -76,7 +111,8 @@ class FallbackDns(
      * address changes, and only a server that proves it is the site is accepted.
      */
     fun distrust(hostname: String): Boolean {
-        if (neverAsked(hostname) || isIpLiteral(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
+        // DG-80: a name of the local network (a box, a NAS with its own certificate) never goes to encrypted DNS either
+        if (noOtherWay(hostname) || (distrusted[hostname] ?: 0L) > clock()) return false
         val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty().map { it.hostAddress }.toSet()
         for (ep in endpoints) {
             val found = runCatching { resolve(ep, hostname) }.getOrNull() ?: continue
@@ -89,6 +125,15 @@ class FallbackDns(
             return true
         }
         return false
+    }
+
+    /** [kept]: read from the memory of encrypted DNS answers, not asked now. */
+    internal class Found(val addresses: List<InetAddress>, val ttl: Long, val by: String, val kept: Boolean = false)
+
+    /** The first encrypted DNS server that knows [hostname], and for how long its answer is kept (ms). */
+    private fun ask(hostname: String): Found? = endpoints.firstNotNullOfOrNull { ep ->
+        runCatching { resolve(ep, hostname) }.getOrNull()?.takeIf { it.first.isNotEmpty() }
+            ?.let { (a, ttl) -> Found(a, ttl.coerceIn(60, 3_600) * 1_000L, ep.toHttpUrl().host) }
     }
 
     /** JSON DNS (Cloudflare, Google and Quad9 all serve it): A then AAAA. */
