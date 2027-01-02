@@ -82,37 +82,13 @@ def ouvrir(n):
     return True
 
 
-def main():
-    p.shell("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
-    p.shell("for i in $(ime list -s); do ime disable $i; done")
-    for n in ("un", "deux"):
-        local = os.path.join(p.sortie, f"fichier-{n}.torrent")
-        with open(local, "wb") as f:
-            f.write(torrent(n))
-        subprocess.run(["adb", "push", local, f"{DOSSIER}/fichier-{n}.torrent"], stdin=subprocess.DEVNULL, check=True)
-    p.shell(f"content call --uri content://media --method scan_volume --arg external_primary; ls {DOSSIER}")
-    p.degager()
-    trouve, vus = p.chercher(PAGE, "BitTorrent › Outils")
-    if not trouve:
-        return p.echec(PAGE, "introuvable par « Rechercher partout »", vus)
-    time.sleep(2)
-    p.degager()
-    if not ouvrir("un"):
-        return None
-    if not any("traceur-un" in t for t in p.textes(p.ecran())):
-        return p.echec(PAGE, "le premier fichier ne s'affiche pas", p.ecran())
-    for sens in (1, 0):
-        p.shell(f"settings put system user_rotation {sens}")
+def tourner(*sens):
+    for x in sens:
+        p.shell(f"settings put system user_rotation {x}")
         time.sleep(3)
-    if not ouvrir("deux"):
-        return None
-    vus = p.textes(p.ecran())
-    p.capture("second-fichier")
-    print("Affiché :", " | ".join(vus)[:400], flush=True)
-    if not any("essai-deux" in t for t in vus):
-        return p.echec(PAGE, "le second fichier ne s'affiche pas")
-    if any("traceur-un" in t or "note-un" in t for t in vus):
-        p.echec(PAGE, "affichage inattendu (A)")
+
+
+def demander_enregistrement():
     bouton = trouver("Enregistrer sous…", essais=2)
     for _ in range(4):
         if bouton is not None:
@@ -121,26 +97,108 @@ def main():
         bouton = trouver("Enregistrer sous…", essais=1)
     if bouton is None:
         return p.echec(PAGE, "bouton d'enregistrement introuvable", p.ecran())
-    avant = set(p.shell(f"ls {DOSSIER}").split("\n"))
     p.toucher(bouton)
-    valider = trouver("Enregistrer", "ENREGISTRER", "Save", "SAVE")
-    if valider is None:
+    return True
+
+
+def valider():
+    """Le contenu du fichier enregistré, retiré ensuite ; None s'il manque."""
+    avant = set(p.shell(f"ls {DOSSIER}").split("\n"))
+    bouton = trouver("Enregistrer", "ENREGISTRER", "Save", "SAVE")
+    if bouton is None:
         return p.echec(PAGE, "sélecteur d'enregistrement illisible", p.ecran())
-    toucher_systeme(valider)
+    toucher_systeme(bouton)
     time.sleep(5)
-    nouveaux = [f for f in set(p.shell(f"ls {DOSSIER}").split("\n")) - avant if f.strip()]
+    nouveaux = [f.strip() for f in set(p.shell(f"ls {DOSSIER}").split("\n")) - avant if f.strip()]
     print("Enregistré :", nouveaux, flush=True)
     if len(nouveaux) != 1:
         return p.echec(PAGE, "fichier enregistré introuvable", p.ecran())
-    octets = p.adb("exec-out", f"cat '{DOSSIER}/{nouveaux[0].strip()}'")
-    if b"traceur-deux" not in octets or b"note-deux" not in octets or b"auteur-deux" not in octets:
-        p.echec(PAGE, "fichier enregistré inattendu (B)")
-    if b"traceur-un" in octets or b"note-un" in octets or b"auteur-un" in octets:
-        p.echec(PAGE, "fichier enregistré inattendu (C)")
-    return p.vivante(PAGE)
+    return f"{DOSSIER}/{nouveaux[0]}"
+
+
+def lire(chemin):
+    return p.adb("exec-out", f"cat '{chemin}'")
+
+
+def haut():
+    p.shell("input swipe 360 500 360 1300 300; input swipe 360 500 360 1300 300")
+    time.sleep(1)
+
+
+def deux_fichiers(cas, rotation):
+    """Un fichier ouvert, puis un autre : celui-ci est affiché, et enregistré, avec ses propres champs."""
+    if not ouvrir("un"):
+        return
+    if not any("traceur-un" in t for t in p.textes(p.ecran())):
+        p.echec(PAGE, f"le premier fichier ne s'affiche pas ({cas})", p.ecran())
+        return
+    if rotation:
+        tourner(1, 0)
+    if not ouvrir("deux"):
+        return
+    vus = p.textes(p.ecran())
+    p.capture(f"second-fichier-{cas}")
+    if not any("essai-deux" in t for t in vus):
+        p.echec(PAGE, f"le second fichier ne s'affiche pas ({cas})", p.ecran())
+        return
+    if any("traceur-un" in t or "note-un" in t for t in vus):
+        p.echec(PAGE, f"affichage inattendu (A, {cas})")
+    chemin = demander_enregistrement() and valider()
+    if not chemin:
+        return
+    octets = lire(chemin)
+    if any(m not in octets for m in (b"traceur-deux", b"note-deux", b"auteur-deux")):
+        p.echec(PAGE, f"fichier enregistré inattendu (B, {cas})")
+    if any(m in octets for m in (b"traceur-un", b"note-un", b"auteur-un")):
+        p.echec(PAGE, f"fichier enregistré inattendu (C, {cas})")
+    p.shell(f"rm -f '{chemin}'")
+    haut()
+
+
+def rotation_pendant_enregistrement():
+    """L'écran tourne pendant « Enregistrer sous » : un autre fichier ouvert ensuite n'est pas écrit à cette place."""
+    if not ouvrir("un") or not demander_enregistrement():
+        return
+    time.sleep(2)
+    tourner(1, 0)
+    chemin = valider()
+    if not chemin:
+        return
+    haut()
+    if not ouvrir("deux"):
+        return
+    time.sleep(3)
+    octets = lire(chemin)
+    print(f"Après une rotation pendant l'enregistrement : {len(octets)} octets", flush=True)
+    if b"-deux" in octets:
+        p.echec(PAGE, "fichier enregistré inattendu (D)")
+    if not octets:
+        print("::warning::Fichier enregistré vide après une rotation pendant « Enregistrer sous »", flush=True)
+
+
+def main():
+    p.shell("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
+    p.shell("for i in $(ime list -s); do ime disable $i; done")
+    for n in ("un", "deux"):
+        local = os.path.join(p.sortie, f"fichier-{n}.torrent")
+        with open(local, "wb") as f:
+            f.write(torrent(n))
+        subprocess.run(["adb", "push", local, f"{DOSSIER}/fichier-{n}.torrent"], stdin=subprocess.DEVNULL, check=True)
+    p.shell("content call --uri content://media --method scan_volume --arg external_primary")
+    p.degager()
+    trouve, vus = p.chercher(PAGE, "BitTorrent › Outils")
+    if not trouve:
+        p.echec(PAGE, "introuvable par « Rechercher partout »", vus)
+        return
+    time.sleep(2)
+    p.degager()
+    deux_fichiers("de suite", rotation=False)
+    deux_fichiers("écran tourné", rotation=True)
+    rotation_pendant_enregistrement()
+    p.vivante(PAGE)
 
 
 main()
 if not p.echecs:
-    print("ok : fichier enregistré conforme")
+    print("ok : fichiers enregistrés conformes")
 sys.exit(1 if p.echecs else 0)
