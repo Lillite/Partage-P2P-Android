@@ -50,6 +50,7 @@ import fr.lillite.partage.bittorrent.importer.TransmissionImport
 import fr.lillite.partage.bittorrent.importer.UTorrentImport
 import fr.lillite.partage.bittorrent.importer.ZipImportFolder
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.files.openToReplace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -225,7 +226,7 @@ fun BtImportScreen(vm: MainViewModel) {
     }
     val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        m.export(vm) { ctx.contentResolver.openOutputStream(uri, "wt") }
+        m.export(vm) { ctx.contentResolver.openToReplace(uri) }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("bt-import"), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,0 +1,115 @@
+# Essais de la version candidate avant sa publication (cahier « Vérification finale », VE-1, VE-19 à VE-23,
+# VE-26, VE-32 et la répétition de l'essai de 24 heures). L'APK est celui de la pré-version : rien n'est
+# compilé, donc jamais lancé par une PR : il ne dirait rien de son code. Chaque Android de 9 à 17, puis une marche de plusieurs heures, tous les réseaux allumés.
+name: Essais de la candidate
+on:
+  workflow_dispatch:
+    inputs:
+      etiquette:
+        description: "Étiquette de la pré-version à essayer"
+        required: true
+      marche:
+        description: "Cinq heures d'affilée, au lieu des essais courts"
+        type: boolean
+permissions:
+  contents: read
+env:
+  ETIQUETTE: ${{ inputs.etiquette }}
+  ANCIENNE: v1.0.0-alpha1-build.02691  # la version de test d'où part la mise à jour intégrée
+jobs:
+  candidate:
+    name: ${{ matrix.quoi }}${{ matrix.voie && format(' {0}', matrix.voie) }}, API ${{ matrix.api }}
+    runs-on: ${{ matrix.api == 37 && 'ubuntu-26.04' || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ matrix.quoi == 'marche' && 355 || 120 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # « marche » : cinq heures, seulement à la demande. Sinon, tous les autres essais.
+        include: >-
+          ${{ fromJSON(inputs.marche && '[{"quoi":"marche","api":37}]' || '[
+            {"quoi":"essais","api":28},
+            {"quoi":"essais","api":29},
+            {"quoi":"essais","api":30},
+            {"quoi":"essais","api":31},
+            {"quoi":"essais","api":32},
+            {"quoi":"essais","api":33},
+            {"quoi":"essais","api":34},
+            {"quoi":"essais","api":35},
+            {"quoi":"essais","api":36},
+            {"quoi":"essais","api":37},
+            {"quoi":"services","api":30},
+            {"quoi":"services","api":37},
+            {"quoi":"pages","api":37,"voie":"francais"},
+            {"quoi":"pages","api":35,"voie":"anglais"},
+            {"quoi":"pages","api":36,"voie":"grand"},
+            {"quoi":"maj","api":30},
+            {"quoi":"maj","api":37},
+            {"quoi":"carte","api":30},
+            {"quoi":"carte","api":36},
+            {"quoi":"quotidien","api":30},
+            {"quoi":"quotidien","api":37},
+            {"quoi":"plein","api":30,"voie":"Copies"},
+            {"quoi":"plein","api":30,"voie":"Emule"},
+            {"quoi":"plein","api":37,"voie":"Copies"},
+            {"quoi":"plein","api":37,"voie":"Emule"}
+          ]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: APK publié et partageur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
+          sha256sum "$RUNNER_TEMP/candidate.apk"
+          gh release download "$ANCIENNE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ANCIENNE-x86_64.apk" --output "$RUNNER_TEMP/ancien.apk"
+          sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent
+      - name: Partageur WebTorrent et film d'essai
+        if: matrix.quoi == 'quotidien'
+        run: |
+          npm ci --no-audit --no-fund --prefix .github/scripts/candidate-webrtc
+          command -v ffmpeg || sudo apt-get install -qy ffmpeg
+      - name: Image d'émulateur
+        id: image
+        env:
+          NIVEAU: ${{ matrix.api }}
+        run: .github/scripts/image-emulateur.sh "$NIVEAU" default
+      - name: Accélération matérielle (KVM) pour l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Garde du démarrage de l'émulateur (#352)
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py demarrer
+      - name: Essais
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APK: ${{ runner.temp }}/candidate.apk
+          ANCIEN: ${{ runner.temp }}/ancien.apk
+          QUOI: ${{ matrix.quoi }}
+          VOIE: ${{ matrix.voie }}
+          API: ${{ matrix.api }}
+          MINUTES: '300'
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: default
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: .github/scripts/candidate-emulateur.sh "$QUOI"
+      - name: Ce qu'a vu la garde du démarrage (#352)
+        if: failure()
+        run: python3 -I .github/scripts/garde-demarrage-emulateur.py rapport
+      - name: Écrans, relevés et journal
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.quoi }}${{ matrix.voie }}-api${{ matrix.api }}
+          path: |
+            candidate/
+            !candidate/partage/
+          retention-days: 14
+          if-no-files-found: ignore

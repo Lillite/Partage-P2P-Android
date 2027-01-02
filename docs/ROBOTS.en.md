@@ -144,6 +144,7 @@ The table is sorted by file name, in the same order as the French one (checked b
 |---|---|---|---|
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
 | Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, APKs signed with the fixed key in a separate job, component list (SBOM) in another; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
+| Release candidate trials | `candidate.yml` | by hand | VE-1, VE-19 to VE-23, VE-26, VE-32 and VE-33: the published APK of the release candidate, nothing rebuilt, on an emulator: first installation, refused permissions, network cut 20 times, app killed 20 times, full storage, monkey, stops and restarts, backup and restore, every page, built-in update, SD card removed, WebTorrent, quick settings tiles and a 25-minute film; then a 5-hour run with every network and the I2P router on, memory read every 5 minutes |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
 | CodeQL | `codeql.yml` | push to `main`, PR to `main`, every Monday | security analysis (Java/Kotlin, actions) |

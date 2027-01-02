@@ -1,0 +1,100 @@
+diff --git a/src/copy_file.cpp b/src/copy_file.cpp
+--- a/src/copy_file.cpp
++++ b/src/copy_file.cpp
+@@ -550,6 +550,11 @@
+ 
+ } // anonymous namespace
+ 
++namespace {
++void copy_contents(aux::file_descriptor const& infd, aux::file_descriptor const& outfd
++	, struct stat const& in_stat, bool input_is_sparse, copy_file_buffer& buf, storage_error& se);
++}
++
+ void copy_file(
+ 	std::string const& inf, std::string const& newf, storage_error& se, copy_file_buffer& buf)
+ {
+@@ -594,6 +599,25 @@
+ 		return;
+ 	}
+ 
++	copy_contents(infd, outfd, in_stat, input_is_sparse, buf, se);
++	if (se) return;
++
++	// Partage P2P (DG-71): a full or failing storage may only be reported once
++	// the cache is written out. The caller deletes the original next: it must
++	// know. A file system with no fsync() at all has nothing to report.
++	int ret;
++	do { ret = ::fsync(outfd.fd()); } while (ret != 0 && errno == EINTR);
++	if (ret != 0 && errno != EINVAL && errno != ENOSYS && errno != ENOTSUP)
++	{
++		se.operation = operation_t::file_write;
++		se.ec.assign(errno, system_category());
++	}
++}
++
++namespace {
++void copy_contents(aux::file_descriptor const& infd, aux::file_descriptor const& outfd
++	, struct stat const& in_stat, bool const input_is_sparse, copy_file_buffer& buf, storage_error& se)
++{
+ #if TORRENT_HAS_COPYFILE
+ 	if (!input_is_sparse)
+ 	{
+@@ -672,6 +696,7 @@
+ 
+ 	copy_range(infd.fd(), outfd.fd(), 0, in_stat.st_size, m, buf, se);
+ }
++} // anonymous namespace
+ 
+ #endif // TORRENT_WINDOWS
+ 
+diff --git a/test/test_copy_file.cpp b/test/test_copy_file.cpp
+--- a/test/test_copy_file.cpp
++++ b/test/test_copy_file.cpp
+@@ -16,6 +16,7 @@
+ #include "test.hpp"
+ #include "test_utils.hpp"
+ 
++#include <cerrno>
+ #include <fstream>
+ #include <initializer_list>
+ #include <iterator>
+@@ -97,6 +98,39 @@
+ }
+ #endif
+ }
++
++#ifndef TORRENT_WINDOWS
++// Partage P2P (DG-71): stands for the one of the system, a storage found full
++// only when the cache is written out
++namespace { int fsync_error = 0; int fsync_calls = 0; }
++extern "C" int fsync(int)
++{
++	++fsync_calls;
++	errno = fsync_error;
++	return fsync_error == 0 ? 0 : -1;
++}
++
++TORRENT_TEST(storage_full_when_flushed)
++{
++	write_file("full-1", 200000);
++	lt::aux::copy_file_buffer buf;
++	lt::storage_error ec;
++	fsync_calls = 0;
++	lt::aux::copy_file("full-1", "full-1.copy", ec, buf);
++	TEST_CHECK(!ec);
++	TEST_EQUAL(fsync_calls, 1);
++
++	fsync_error = ENOSPC;
++	lt::aux::copy_file("full-1", "full-2.copy", ec, buf);
++	TEST_CHECK(ec.ec == boost::system::errc::no_space_on_device);
++
++	// a file system without fsync(): nothing to report
++	fsync_error = EINVAL;
++	lt::aux::copy_file("full-1", "full-3.copy", ec, buf);
++	TEST_CHECK(!ec);
++	fsync_error = 0;
++}
++#endif
+ 
+ TORRENT_TEST(basic)
+ {

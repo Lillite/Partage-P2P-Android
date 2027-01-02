@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <poll.h>
 #include <boost/asio.hpp>
 #include "Daemon.h"
 
@@ -104,7 +105,23 @@ int main (int argc, char * argv[])
 		if (i % 20 == 19) std::this_thread::sleep_for (5ms);
 	}
 	if (!exists ()) Fail ("la session SAM n'existe pas", 5);
-	// le routeur s'arrête pendant que le pont reçoit encore
+	// le routeur s'arrête pendant que le pont reçoit encore, et pendant que les clients du pont ferment
+	// leurs connexions (correctif i2pd 0004) : c'est ce que fait l'appli quand elle arrête BitTorrent
+	std::vector<tcp::socket> clients;
+	auto client = [&](const std::string& line) -> tcp::socket&
+	{
+		clients.emplace_back (io);
+		if (!open (clients.back ())) Fail ("le pont SAM ne répond pas", 4);
+		say (clients.back (), line);
+		return clients.back ();
+	};
+	for (int i = 0; i < 4; i++)
+		client ("SESSION CREATE STYLE=STREAM ID=client" + std::to_string (i) + " DESTINATION=TRANSIENT SIGNATURE_TYPE=7");
+	std::this_thread::sleep_for (1s);
+	// chacune attend une connexion : le pont lit donc leur fermeture
+	for (int i = 0; i < 160; i++)
+		if (answer (client ("STREAM ACCEPT ID=client" + std::to_string (i % 4))).find ("RESULT=OK") == std::string::npos)
+			Fail ("le pont SAM refuse une attente de connexion", 6);
 	std::atomic<bool> stop { false };
 	std::thread more ([&]
 	{
@@ -113,7 +130,20 @@ int main (int argc, char * argv[])
 		while (!stop) out.send_to (boost::asio::buffer (d), bridge, 0, e);
 	});
 	std::this_thread::sleep_for (200ms);
+	// dès que le pont ferme la première connexion, les clients ferment toutes les leurs
+	std::thread leave ([&]
+	{
+		std::vector<pollfd> fds;
+		for (auto& c: clients) fds.push_back ({ c.native_handle (), POLLRDHUP, 0 });
+		::poll (fds.data (), fds.size (), 60000);
+		for (auto& c: clients)
+		{
+			boost::system::error_code e;
+			c.close (e);
+		}
+	});
 	daemon.stop ();
+	leave.join ();
 	stop = true;
 	more.join ();
 	std::printf ("datagrammes : %d\n", sent);

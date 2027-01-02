@@ -1,0 +1,3 @@
+## 2027-01-02
+# eMule files: checked after a full storage
+- An eMule file with a failed write is read again in full before it is announced as finished; what is missing is downloaded again.

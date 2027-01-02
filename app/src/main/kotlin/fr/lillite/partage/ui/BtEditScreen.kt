@@ -24,7 +24,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,7 @@ import fr.lillite.partage.bittorrent.CreateRules
 import fr.lillite.partage.bittorrent.TorrentCreator
 import fr.lillite.partage.core.TorrentEditor
 import fr.lillite.partage.core.TorrentFiles
+import fr.lillite.partage.files.openToReplace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,11 +110,7 @@ fun TorrentEditDialog(vm: MainViewModel, id: String, onClose: () -> Unit) {
 
 @Composable
 private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String?) {
-// read once, off the main thread (a .torrent can weigh 10 MB)
-    val parsed by androidx.compose.runtime.produceState<Result<Pair<TorrentEditor.Fields, String>>?>(null, original) {
-        value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name } }
-    }
-    val p = parsed
+    val p = rememberParsed(original)
     when {
         p == null -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
 
@@ -121,23 +120,66 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
             color = MaterialTheme.colorScheme.error,
         )
 
-        else -> p.getOrThrow().let { (fields, name) -> EditorFields(vm, original, id, fields, name) }
+        else -> p.getOrThrow().let { (fields, name) ->
+            // the answer of « save under » too is for this torrent only
+            key(original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
+        }
     }
 }
+
+/** The fields and the name of [original], null until read: once, off the main thread (a .torrent can weigh 10 MB). */
+@Composable
+internal fun rememberParsed(original: ByteArray): Result<Pair<TorrentEditor.Fields, String>>? =
+    // the key: another file starts from nothing, never from the fields of the one before
+    key(original.contentHashCode()) {
+        androidx.compose.runtime.produceState<Result<Pair<TorrentEditor.Fields, String>>?>(null) {
+            value = withContext(Dispatchers.Default) { runCatching { TorrentEditor.read(original) to TorrentFiles.inspect(original).name } }
+        }.value
+    }
+
+/** What is typed in the form, field by field. */
+internal class EditedFields(
+    val trackers: MutableState<String>,
+    val seeds: MutableState<String>,
+    val nodes: MutableState<String>,
+    val comment: MutableState<String>,
+    val creator: MutableState<String>,
+    val keepDate: MutableState<Boolean>,
+    val private: MutableState<Boolean>,
+    val source: MutableState<String>,
+)
+
+/** The fields of the torrent [original], filled from [first] and kept when the screen turns. */
+@Composable
+internal fun rememberEditedFields(original: ByteArray, first: TorrentEditor.Fields): EditedFields =
+    // the key, not an input of rememberSaveable: an input is not looked at when a saved value comes back
+    key(original.contentHashCode()) {
+        EditedFields(
+            trackers = rememberSaveable { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) },
+            seeds = rememberSaveable { mutableStateOf(first.webSeeds.joinToString("\n")) },
+            nodes = rememberSaveable { mutableStateOf(first.nodes.joinToString("\n")) },
+            comment = rememberSaveable { mutableStateOf(first.comment) },
+            creator = rememberSaveable { mutableStateOf(first.createdBy) },
+            keepDate = rememberSaveable { mutableStateOf(first.creationDate != null) },
+            private = rememberSaveable { mutableStateOf(first.isPrivate) },
+            source = rememberSaveable { mutableStateOf(first.source) },
+        )
+    }
 
 @Composable
 private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, first: TorrentEditor.Fields, name: String) {
     val ctx = LocalContext.current
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    var trackers by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) }
-    var seeds by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.webSeeds.joinToString("\n")) }
-    var nodes by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.nodes.joinToString("\n")) }
-    var comment by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.comment) }
-    var creator by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.createdBy) }
-    var keepDate by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.creationDate != null) }
-    var private by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.isPrivate) }
-    var source by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.source) }
+    val edited = rememberEditedFields(original, first)
+    var trackers by edited.trackers
+    var seeds by edited.seeds
+    var nodes by edited.nodes
+    var comment by edited.comment
+    var creator by edited.creator
+    var keepDate by edited.keepDate
+    var private by edited.private
+    var source by edited.source
     var done by remember { mutableStateOf<String?>(null) }
     val tiers = TorrentCreator.tiers(trackers)
     val fields = TorrentEditor.Fields(
@@ -151,7 +193,7 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
+                runCatching { ctx.contentResolver.openToReplace(uri)!!.use { it.write(TorrentEditor.apply(original, fields).bytes) } }
             }.onSuccess { done = res.getString(R.string.lf_editer_enregistre) }.onFailure { done = res.getString(R.string.lf_erreur, it.message ?: "") }
         }
     }

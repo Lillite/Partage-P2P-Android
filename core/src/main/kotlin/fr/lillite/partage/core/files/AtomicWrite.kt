@@ -32,7 +32,8 @@ fun File.writeAtomically(sync: Boolean = true, verify: (File) -> Unit = {}, writ
             FileOutputStream(tmp).use { out ->
                 write(out)
                 out.flush()
-                if (sync) runCatching { out.fd.sync() }
+                // a full storage may only say so here: the old file then stays (DG-71)
+                if (sync) out.fd.sync()
             }
             verify(tmp)
             if (!tmp.takesPlaceOf(target)) throw java.io.IOException(Texts.get("files.renameFailed", tmp, target))

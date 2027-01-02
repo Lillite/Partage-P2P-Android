@@ -1,0 +1,5 @@
+## 2027-01-01
+# My files
+- The page shows all your finished downloads, those in the phone's Download folder too, and never your other files
+- Deleting a single file of a torrent pauses that torrent instead of stopping it on an error; "Undo" puts everything back
+- "Erase my traces" only moves to the trash what the app downloaded
