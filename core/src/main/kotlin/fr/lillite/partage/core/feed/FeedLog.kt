@@ -264,13 +264,15 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
             (expr == null || expr.matches(searchableOf(i)))
 
     private fun load() {
+        var filtered = false
         if (file.exists()) runCatching {
             file.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     if (line.isBlank()) return@forEach
                     logLines++
-                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()
-                        ?.takeUnless { fr.lillite.partage.core.Classifier.isBanned(it.title) }?.let { items[it.key] = lean(it) }
+                    val i = runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()
+                    // the protection filter: left out, and the file written again without it below
+                    if (i != null && fr.lillite.partage.core.Classifier.isBanned(i.title)) filtered = true else i?.let { items[it.key] = lean(it) }
                 }
             }
         }
@@ -278,7 +280,7 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
         items.keys.forEach { known += it }
         runCatching { if (knownFile.exists()) knownFile.forEachLine { if (it.isNotBlank()) known += it } }
         if (!file.exists()) return
-        if (logLines > items.size * 2 + COMPACT_SLACK) compact()
+        if (filtered || logLines > items.size * 2 + COMPACT_SLACK) compact()
     }
 
     private fun write(changed: List<FeedItem>) {

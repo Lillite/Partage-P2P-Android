@@ -945,6 +945,8 @@ internal class FeedDb private constructor(
                     lines.all { line ->
                         if (line.isBlank()) return@all true
                         val i = runCatching { LOG_JSON.decodeFromString(FeedItem.serializer(), line) }.getOrNull() ?: return@all true
+                        // left out by the protection filter on purpose (Converter.item)
+                        if (fr.lillite.partage.core.Classifier.isBanned(i.title)) return@all true
                         s.reset()
                         s.bindText(1, i.key)
                         s.step()

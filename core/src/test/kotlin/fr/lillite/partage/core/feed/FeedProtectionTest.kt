@@ -32,8 +32,17 @@ class FeedProtectionTest {
         // written as the log of an earlier version, which let every name in
         FeedLog(file).add(listOf(item(refused), item("Big.Buck.Bunny")))
         val store = FeedStore(file)
+        // the first conversion to the base still goes through
+        assertTrue(store.onDisk)
         assertNull(store.get(refused))
         assertEquals(1, store.size)
+    }
+
+    @Test fun aLogKeptInMemoryIsWrittenAgainWithoutThem() {
+        val file = dir.newFile("flux.jsonl")
+        FeedLog(file).add(listOf(item(refused), item("Big.Buck.Bunny")))
+        assertEquals(1, FeedLog(file).size)
+        assertTrue(file.readLines().none { it.contains(refused) })
     }
 
     /** A base written before the filter: [FeedDb.add] itself does not filter, as the Flux did then. */
