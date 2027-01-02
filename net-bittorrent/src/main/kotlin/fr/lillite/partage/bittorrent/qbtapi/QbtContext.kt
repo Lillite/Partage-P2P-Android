@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent.qbtapi
 
 import fr.lillite.partage.bittorrent.BtSettings
 import fr.lillite.partage.bittorrent.BtTorrent
+import fr.lillite.partage.bittorrent.FilePriority
 import fr.lillite.partage.bittorrent.TorrentEngine
 import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.bittorrent.web.HttpRequest
@@ -21,6 +22,15 @@ interface QbtHooks {
 
     /** A setting changed through the API: the app saves it, so that it outlives a restart (LE-16). */
     fun settingsChanged(s: BtSettings) = Unit
+
+    /**
+     * The settings as the user saved them; null when the app keeps none here. The engine's own may be
+     * narrowed for the moment (mobile data, poor link, processor, port of the VPN): never saved.
+     */
+    val userSettings: BtSettings? get() = null
+
+    /** [change] laid over the saved settings, then applied as the moment asks. Only with [userSettings]. */
+    fun changeUserSettings(change: (BtSettings) -> BtSettings) = Unit
 
     /** LE-23: the app's RSS, or null when the app has none to offer here. */
     val rss: QbtRss? get() = null
@@ -74,8 +84,12 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
         if (category == t.category && tags == t.tags) t else t.copy(category = category, tags = tags)
     }
 
-    /** Every settings change of the API goes here: applied to the engine, then saved by the app. */
+    /** The settings to show and to change: the saved ones, not those of the moment ([QbtHooks.userSettings]). */
+    val settings: BtSettings get() = hooks.userSettings ?: engine.settings
+
+    /** Every settings change of the API and of the page goes here: applied to the engine and saved by the app. */
     fun changeSettings(change: (BtSettings) -> BtSettings) = synchronized(this) {
+        if (hooks.userSettings != null) return@synchronized hooks.changeUserSettings(change)
         val next = change(engine.settings)
         engine.apply(next)
         hooks.settingsChanged(next)
@@ -144,6 +158,10 @@ class QbtContext(val engine: TorrentEngine, val hooks: QbtHooks, stateDir: File,
         const val EXTRA_MS = 2_000L
     }
 }
+
+/** New priorities by file index. The engine counts the padding files too, which the lists leave out. */
+internal fun QbtContext.setFilePriorities(id: String, wanted: Map<Int, FilePriority>) =
+    engine.setFilePriorities(id, engine.filePriorities(id).mapIndexed { i, p -> wanted[i] ?: p })
 
 /** LE-23: the app's RSS as the qBittorrent routes need it. */
 interface QbtRss : QbtRssRules {

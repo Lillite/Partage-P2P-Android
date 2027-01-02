@@ -68,6 +68,14 @@ async function signIn(page) {
           await page.click('#dt-' + k);
           await page.waitForTimeout(300);
         }
+        // a tracker being typed stays there while the page follows the phone (every 2 s)
+        await page.click('#dt-trackers');
+        await page.fill('#new-trackers', 'udp://tracker.example.org:1337/announce');
+        await page.locator('#new-trackers').blur();
+        await page.waitForTimeout(3000);
+        if (await page.inputValue('#new-trackers') !== 'udp://tracker.example.org:1337/announce') fault('détail', 'tracker saisi effacé');
+        await page.click('#dt-general');
+        await page.waitForTimeout(300);
         await axe(page, 'détail');
         await page.screenshot({ path: path.join(out, 'page-web-detail-light.png') });
         await page.keyboard.press('Escape');
@@ -105,9 +113,17 @@ async function signIn(page) {
         await page.waitForFunction(() => document.querySelector('#tab-settings').textContent.trim() === 'Settings');
         await page.selectOption('#lang', 'fr');
         await page.waitForFunction(() => document.querySelector('#tab-settings').textContent.trim() === 'Réglages');
+        // the theme and the language chosen are kept by the next visit and by the sign-in page
+        await page.selectOption('#theme', 'dark');
+        await page.selectOption('#lang', 'en');
+        await page.reload();
+        await page.waitForFunction(() => document.querySelector('#tab-settings')?.textContent.trim() === 'Settings');
+        if (await page.inputValue('#theme') !== 'dark') fault('thème', 'choix perdu à la visite suivante');
         // LE-34: signing out ends the session
         await page.click('#logout');
         await page.waitForSelector('#password');
+        const signIn = await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.lang].join(' '));
+        if (signIn !== 'dark en') fault('connexion', 'thème et langue : ' + signIn);
         const after = await page.evaluate(async () => (await fetch('/api/v2/sync/maindata')).status);
         if (after !== 403) fault('déconnexion', 'sync/maindata répond ' + after + ' au lieu de 403');
       }
