@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class bool_vector extends java.util.AbstractList<Boolean> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  bool_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected bool_vector(long cPtr, boolean cMemoryOwn) {

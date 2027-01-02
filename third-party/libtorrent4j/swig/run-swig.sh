@@ -74,3 +74,6 @@ fixCode
     libtorrent.i
 
 refixCode
+
+# An object read inside another one keeps it reachable (Java would free it under C++).
+python3 garder-parent.py ${JAVA_SRC_OUTPUT}

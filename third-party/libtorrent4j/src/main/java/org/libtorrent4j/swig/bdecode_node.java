@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class bdecode_node {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  bdecode_node swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected bdecode_node(long cPtr, boolean cMemoryOwn) {
@@ -69,7 +75,7 @@ public class bdecode_node {
   }
 
   public bdecode_node list_at(int i) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_list_at(swigCPtr, this, i), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_list_at(swigCPtr, this, i), true).swigKeep(this);
   }
 
   public long list_int_value_at(int i, long default_val) {
@@ -85,7 +91,7 @@ public class bdecode_node {
   }
 
   public bdecode_node_bdecode_node_pair dict_at_node(int i) {
-    return new bdecode_node_bdecode_node_pair(libtorrent_jni.bdecode_node_dict_at_node(swigCPtr, this, i), true);
+    return new bdecode_node_bdecode_node_pair(libtorrent_jni.bdecode_node_dict_at_node(swigCPtr, this, i), true).swigKeep(this);
   }
 
   public int dict_size() {
@@ -117,23 +123,23 @@ public class bdecode_node {
   }
 
   public bdecode_node dict_find_ex(String key) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_ex(swigCPtr, this, key), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_ex(swigCPtr, this, key), true).swigKeep(this);
   }
 
   public bdecode_node dict_find_dict_ex(String key) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_dict_ex(swigCPtr, this, key), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_dict_ex(swigCPtr, this, key), true).swigKeep(this);
   }
 
   public bdecode_node dict_find_list_ex(String key) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_list_ex(swigCPtr, this, key), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_list_ex(swigCPtr, this, key), true).swigKeep(this);
   }
 
   public bdecode_node dict_find_string_ex(String key) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_string_ex(swigCPtr, this, key), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_string_ex(swigCPtr, this, key), true).swigKeep(this);
   }
 
   public bdecode_node dict_find_int_ex(String key) {
-    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_int_ex(swigCPtr, this, key), true);
+    return new bdecode_node(libtorrent_jni.bdecode_node_dict_find_int_ex(swigCPtr, this, key), true).swigKeep(this);
   }
 
   public String dict_find_string_value_ex(String key, String default_value) {
@@ -161,6 +167,7 @@ public class bdecode_node {
   }
 
   public static int bdecode(byte_vector buffer, bdecode_node ret, error_code ec) {
+    ret.swigKeep(buffer);
     return libtorrent_jni.bdecode_node_bdecode__SWIG_0(byte_vector.getCPtr(buffer), buffer, bdecode_node.getCPtr(ret), ret, error_code.getCPtr(ec), ec);
   }
 

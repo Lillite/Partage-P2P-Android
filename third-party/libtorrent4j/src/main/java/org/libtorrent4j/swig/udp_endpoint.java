@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class udp_endpoint {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  udp_endpoint swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected udp_endpoint(long cPtr, boolean cMemoryOwn) {

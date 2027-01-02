@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class dht_routing_bucket {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  dht_routing_bucket swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected dht_routing_bucket(long cPtr, boolean cMemoryOwn) {

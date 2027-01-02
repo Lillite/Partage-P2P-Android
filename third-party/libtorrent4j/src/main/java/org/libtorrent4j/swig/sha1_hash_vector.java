@@ -152,7 +152,7 @@ public class sha1_hash_vector extends java.util.AbstractList<sha1_hash> implemen
   }
 
   private sha1_hash doGet(int index) {
-    return new sha1_hash(libtorrent_jni.sha1_hash_vector_doGet(swigCPtr, this, index), false);
+    return new sha1_hash(libtorrent_jni.sha1_hash_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private sha1_hash doSet(int index, sha1_hash val) {

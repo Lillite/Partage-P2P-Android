@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class byte_vector extends java.util.AbstractList<Byte> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  byte_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected byte_vector(long cPtr, boolean cMemoryOwn) {

@@ -29,7 +29,12 @@ long_film() { # VE-30 : 25 minutes de lecture, écran éteint, image dans l'imag
   adb shell input keyevent HOME < /dev/null; sleep 2
   adb shell am start -W -n "$pkg/.MainActivity" --es onglet files < /dev/null | grep -E "Status"; sleep 5
   for t in "Plus tard" Compris "C'est noté"; do toucher "$t" 1; done
-  [[ "$(textes)" == *film.mkv* ]] || echec "« Mes fichiers » ne montre pas le film terminé"
+  [[ "$(textes)" == *film.mkv* ]] || {
+    echec "« Mes fichiers » ne montre pas le film terminé"
+    # ce que l'appli a noté du torrent, et la date du fichier : pour savoir ce qui l'a écarté
+    adb shell "find /data/data/$pkg/files -name meta.json -exec cat {} +" < /dev/null | tr -d '\r' | cut -c1-3000; echo
+    adb shell "find /sdcard/Download -name film.mkv -exec stat -c '%y %s %n' {} +; date" < /dev/null
+  }
   adb shell am start -W -n "$pkg/.MainActivity" --es onglet torrents < /dev/null | grep -E "Status"; sleep 4
   toucher_motif '^film\.mkv$' 8 || { echec "Film introuvable dans les torrents"; return; }
   toucher Fichiers || { echec "Liste des fichiers du torrent introuvable"; return; }

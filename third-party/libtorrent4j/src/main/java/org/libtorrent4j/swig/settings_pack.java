@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class settings_pack extends settings_interface {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  settings_pack swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
 
   protected settings_pack(long cPtr, boolean cMemoryOwn) {
     super(libtorrent_jni.settings_pack_SWIGUpcast(cPtr), cMemoryOwn);

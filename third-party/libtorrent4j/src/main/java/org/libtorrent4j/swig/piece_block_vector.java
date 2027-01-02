@@ -152,7 +152,7 @@ public class piece_block_vector extends java.util.AbstractList<piece_block> impl
   }
 
   private piece_block doGet(int index) {
-    return new piece_block(libtorrent_jni.piece_block_vector_doGet(swigCPtr, this, index), false);
+    return new piece_block(libtorrent_jni.piece_block_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private piece_block doSet(int index, piece_block val) {

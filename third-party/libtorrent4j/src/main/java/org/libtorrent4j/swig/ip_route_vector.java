@@ -152,7 +152,7 @@ public class ip_route_vector extends java.util.AbstractList<ip_route> implements
   }
 
   private ip_route doGet(int index) {
-    return new ip_route(libtorrent_jni.ip_route_vector_doGet(swigCPtr, this, index), false);
+    return new ip_route(libtorrent_jni.ip_route_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private ip_route doSet(int index, ip_route val) {

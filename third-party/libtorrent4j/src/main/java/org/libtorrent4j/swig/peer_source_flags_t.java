@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class peer_source_flags_t {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  peer_source_flags_t swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected peer_source_flags_t(long cPtr, boolean cMemoryOwn) {

@@ -714,6 +714,13 @@ Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dan
   heures) repartait à 1, sous le numéro gardé par ceux qui le suivent : nœuds et abonnés
   refusaient la nouvelle version (BEP 44, « jamais en arrière »). Vérifié par
   `MutableEngineTest.aPublishedTorrentIsReadFollowedAndReplaced`.
+- DG-81 : un objet lu dans un autre (partie « info » d'un .torrent décodé et ses octets, liste de
+  fichiers, ligne d'un vecteur) garde une référence vers lui. Sans cela, Java pouvait libérer l'objet
+  d'origine pendant que libtorrent lisait encore sa partie, et l'appli s'arrêtait. Ajouté aux
+  classes générées par `swig/garder-parent.py`, lancé par `run-swig.sh`. De même,
+  `torrent_handle::torrent_file_shared` (et celui de `torrent_status`) remplace `torrent_file_ptr` :
+  Java tient sa propre part de la description d'un torrent, lisible même si le torrent est retiré
+  à cet instant. Non concernées : les alertes (leur mémoire appartient à la session). Vérifié par `NativeParentsKeptTest`.
 
 ## Ajouter un correctif
 

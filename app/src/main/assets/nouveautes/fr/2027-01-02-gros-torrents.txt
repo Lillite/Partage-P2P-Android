@@ -1,0 +1,3 @@
+## 2027-01-02
+# Plus stable avec les gros torrents
+- L'appli pouvait s'arrêter d'un coup en lisant la description d'un torrent de beaucoup de fichiers : corrigé

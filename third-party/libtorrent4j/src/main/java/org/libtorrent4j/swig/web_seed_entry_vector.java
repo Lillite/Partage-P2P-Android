@@ -152,7 +152,7 @@ public class web_seed_entry_vector extends java.util.AbstractList<web_seed_entry
   }
 
   private web_seed_entry doGet(int index) {
-    return new web_seed_entry(libtorrent_jni.web_seed_entry_vector_doGet(swigCPtr, this, index), false);
+    return new web_seed_entry(libtorrent_jni.web_seed_entry_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private web_seed_entry doSet(int index, web_seed_entry val) {

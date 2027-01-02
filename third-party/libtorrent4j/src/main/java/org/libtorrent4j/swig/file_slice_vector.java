@@ -152,7 +152,7 @@ public class file_slice_vector extends java.util.AbstractList<file_slice> implem
   }
 
   private file_slice doGet(int index) {
-    return new file_slice(libtorrent_jni.file_slice_vector_doGet(swigCPtr, this, index), false);
+    return new file_slice(libtorrent_jni.file_slice_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private file_slice doSet(int index, file_slice val) {
