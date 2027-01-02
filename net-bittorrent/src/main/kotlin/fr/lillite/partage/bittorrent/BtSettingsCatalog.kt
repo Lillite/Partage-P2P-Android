@@ -351,7 +351,7 @@ object BtSettingsCatalog {
             { it.triblerAnswer }, { b, v -> b.copy(triblerAnswer = v) },
         )
         num("triblerStoreSize", S.DISCOVERY, "Torrents Tribler gardés", "Gardés sur le téléphone, même après un redémarrage, et retrouvés à la recherche suivante.", "", 1_000, 50_000, { it.triblerStoreSize }, { b, v -> b.copy(triblerStoreSize = v) })
-        num("triblerMaxPeers", S.DISCOVERY, "Pairs Tribler", "Utilisateurs de Tribler gardés en contact (100 conseillé : plus de torrents connus et de réponses, mesuré) ; chaque recherche part vers 20 d'entre eux.", "", 5, 100, { it.triblerMaxPeers }, { b, v -> b.copy(triblerMaxPeers = v) })
+        num("triblerMaxPeers", S.DISCOVERY, "Pairs Tribler", "Utilisateurs de Tribler gardés en contact (100 conseillé, mesuré). Chaque recherche part vers 20 d'entre eux.", "", 5, 100, { it.triblerMaxPeers }, { b, v -> b.copy(triblerMaxPeers = v) })
         num("triblerPort", S.DISCOVERY, "Port UDP de Tribler", "0 : tiré une fois au hasard, puis gardé.", "", 0, 65_535, { it.triblerPort }, { b, v -> b.copy(triblerPort = v) })
         bool("triblerTunnels", S.DISCOVERY, "Tunnels anonymes de Tribler",
             "Pour les torrents marqués anonymes : ils passent par des relais du réseau Tribler, qui cachent votre adresse. " +

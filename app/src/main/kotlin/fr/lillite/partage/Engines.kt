@@ -14,6 +14,7 @@ import fr.lillite.partage.bittorrent.vuze.i2p.VuzeI2pChat
 import fr.lillite.partage.bittorrent.vuzeDhtBinds
 import fr.lillite.partage.bittorrent.vuzeDhtStopReason
 import fr.lillite.partage.bittorrent.withMeasuredActive
+import fr.lillite.partage.bittorrent.withMeasuredTribler
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.Journal

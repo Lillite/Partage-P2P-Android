@@ -636,10 +636,6 @@ data class BtSettings(
         )
     }
 
-    /** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
-    fun withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) this
-    else copy(triblerMaxPeers = if (triblerMaxPeers == TRIBLER_PEERS_BEFORE) TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
-
     /**
      * [connectBurstPerSecond] as used: a pace lowered by hand is meant to spare the box, so the start
      * is not faster than it as long as the start's own value was left alone.
@@ -1116,4 +1112,11 @@ object RawSettings {
             }
         }
     }
+}
+
+/** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
+fun BtSettings.withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) {
+    this
+} else {
+    copy(triblerMaxPeers = if (triblerMaxPeers == BtSettings.TRIBLER_PEERS_BEFORE) BtSettings.TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
 }
