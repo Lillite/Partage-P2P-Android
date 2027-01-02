@@ -282,7 +282,8 @@ jobs:
   tests-parties:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: moteur
-    name: Tests ${{ matrix.module }} ${{ matrix.partie }}/${{ matrix.total }}
+    # Nom fixe (PR 241) : GitHub ajoute lui-même les valeurs de la matrice, « Tests en parties (net-ed2k, 1, 3) ».
+    name: Tests en parties
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -355,7 +356,7 @@ jobs:
 
   # Toutes les parts réussies, et chaque classe de test des deux modules lancée exactement une fois.
   tests-parties-complet:
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: (!cancelled()) && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     needs: tests-parties
     name: Tests en parties, complets
     runs-on: ubuntu-24.04
