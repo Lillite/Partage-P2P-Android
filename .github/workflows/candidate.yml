@@ -11,11 +11,15 @@ on:
       seul:
         description: "Un seul essai, sur Android 11 et 17 (reception, edition…) ; vide : tous"
         default: ""
+      execution:
+        description: "APK optimisé d'une exécution de « Compilation et tests » (numéro), au lieu de celui de la pré-version"
+        default: ""
       marche:
         description: "Cinq heures d'affilée, au lieu des essais courts"
         type: boolean
 permissions:
   contents: read
+  actions: read  # APK d'une exécution (« execution »)
 env:
   ETIQUETTE: ${{ inputs.etiquette }}
   ANCIENNE: v1.0.0-alpha1-build.02691  # la version de test d'où part la mise à jour intégrée
@@ -67,8 +71,14 @@ jobs:
       - name: APK publié et partageur
         env:
           GH_TOKEN: ${{ github.token }}
+          EXECUTION: ${{ inputs.execution }}
         run: |
-          gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
+          if [ -n "$EXECUTION" ]; then
+            gh run download "$EXECUTION" --repo "$GITHUB_REPOSITORY" --name apk-optimise --dir "$RUNNER_TEMP/apk"
+            mv "$RUNNER_TEMP/apk/app-x86_64-release.apk" "$RUNNER_TEMP/candidate.apk"
+          else
+            gh release download "$ETIQUETTE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ETIQUETTE-x86_64.apk" --output "$RUNNER_TEMP/candidate.apk"
+          fi
           sha256sum "$RUNNER_TEMP/candidate.apk"
           gh release download "$ANCIENNE" --repo "$GITHUB_REPOSITORY" --pattern "PartageP2P-$ANCIENNE-x86_64.apk" --output "$RUNNER_TEMP/ancien.apk"
           sudo apt-get update -q && sudo apt-get install -qy python3-libtorrent

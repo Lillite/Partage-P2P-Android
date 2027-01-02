@@ -56,7 +56,7 @@ verdict() { # étape ; 1 tant que le fichier n'est pas annoncé terminé
   adb shell "sync; echo 3 > /proc/sys/vm/drop_caches" < /dev/null
   identique "$recu" && echo "ok : annoncé terminé, identique à l'original ($1)" || echec "FICHIER ABÎMÉ ANNONCÉ TERMINÉ ($1)"
 }
-ratees() { { adb logcat -d; adb exec-out "cat /data/data/$pkg/files/journal/* 2>/dev/null" < /dev/null; } | grep -a "Erreur d'écriture pour" | sort -u | wc -l; }
+ratees() { { adb logcat -d; adb exec-out "cat /data/data/$pkg/files/journal/* 2>/dev/null" < /dev/null; } | grep -aE "Erreur d'écriture pour|pas encore écrit sur le stockage" | sort -u | wc -l; }
 
 etat_emule() { adb shell "stat -c %Y.%s /data/data/$pkg/files/ed2k/resume/$md4.atp 2>/dev/null" < /dev/null | tr -d '\r'; }
 rendre_source() { # appli arrêtée : aMule comme source gardée ; ni serveur ni Kad ne connaissent ce fichier
@@ -72,9 +72,9 @@ reception() {
   preparer || return
   adb shell am force-stop "$pkg" < /dev/null; regler partMetMinutes 5 1; regler minFreeMb 2048 0; ouvrir
   demander "$recu" || return
-  local tour but avant etat vues=0
+  local tour but etat
   for tour in 1 2 3 4; do
-    but=$(($(octets) + 25000)); avant=$(ratees); etat=$(etat_emule)
+    but=$(($(octets) + 25000)); etat=$(etat_emule)
     # 25 Mo de plus, et l'état du téléchargement enregistré par l'appli (chaque minute). Long après un arrêt : aMule garde
     # une minute la place de l'ancienne connexion, puis renvoie ce qui n'était pas encore dans l'état.
     for _ in $(seq 300); do [ "$(octets)" -ge $but ] && [ "$(etat_emule)" != "$etat" ] && break; sleep 3; done
@@ -85,7 +85,6 @@ reception() {
     # tours impairs : l'appli a le temps d'enregistrer son état, stockage plein ; tours pairs : tuée aussitôt
     if [ $((tour % 2)) = 1 ]; then sleep 80; else sleep 5; fi
     vivante "stockage plein, tour $tour"; echo "État : $(etat_emule)"
-    [ "$(ratees)" -gt "$avant" ] && { vues=$((vues + 1)); echo "ok : écriture ratée vue"; }
     verdict "stockage plein, tour $tour" && echec "Terminé avant la fin du transfert"
     # tour 3 : la place revient sans que l'appli s'arrête
     # (arrêt forcé ensuite : Android relançait l'appli aussitôt, avant que sa source lui soit rendue)
@@ -93,7 +92,9 @@ reception() {
     adb shell "rm -f /data/local/tmp/plein*" < /dev/null
     [ $tour = 3 ] || { rendre_source; ouvrir; }
   done
-  [ $vues -gt 0 ] || echec "Aucune écriture n'a échoué : l'essai ne prouve rien"
+  # comptées à la fin : stockage plein, l'appli ne peut pas l'écrire dans son journal avant d'être relancée
+  echo "Écritures ratées dans les journaux : $(ratees)"
+  [ "$(ratees)" -gt 0 ] || echec "Aucune écriture n'a échoué : l'essai ne prouve rien"
   for _ in $(seq 240); do verdict "à la fin" && break; sleep 5; done
   fini || { echec "Le téléchargement eMule ne reprend pas ($(octets) Ko)"; adb shell "cat /data/data/$pkg/files/ed2k/downloads/$md4.properties" < /dev/null; adb logcat -d | grep -a "Ed2k\|eMule" | tail -40; }
   vivante "reprise eMule"
