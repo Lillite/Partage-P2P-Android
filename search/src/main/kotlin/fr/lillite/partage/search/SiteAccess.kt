@@ -143,6 +143,9 @@ object SiteAccess {
         }
     }
 
+    /** DG-79: on a request made with the open page's own cookies and identity, newer than those of the pass. */
+    object AsThePage
+
     /**
      * Sends the browser identity of the pass (Cloudflare ties its cookie to it), and turns a check
      * page into [NeedsVerification] instead of « HTTP 403 ».
@@ -150,7 +153,7 @@ object SiteAccess {
     val interceptor = Interceptor { chain ->
         val req = chain.request()
         val p = pass(req.url.host)
-        val out = if (p != null) req.newBuilder().header("User-Agent", p.userAgent).build() else req
+        val out = if (p != null && req.tag(AsThePage::class.java) == null) req.newBuilder().header("User-Agent", p.userAgent).build() else req
         val res = chain.proceed(out)
         val check = challenge(res)
         if (check != null) {

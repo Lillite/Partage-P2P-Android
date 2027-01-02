@@ -60,9 +60,9 @@ import kotlinx.coroutines.withContext
  * The app's own page for a site that wants a human first: Cloudflare's check, a captcha, or a
  * sign-in. The user does it here; "J'ai fini" keeps the site's cookies and this page's browser
  * identity, which the searches then reuse. Nothing is filled in or clicked for the user.
- * [toSearch]: the page is there to search on the site itself (RS-218): no access to keep, only a page to close.
+ * [toSearch]: the page is there to search on the site itself (DG-79): no access to keep, only a page to close.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit, toSearch: Boolean = false) {
     var progress by remember { mutableIntStateOf(0) }
@@ -139,8 +139,9 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                             // touched (DG-77): it opens the app's own add screen, which asks before anything is downloaded.
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val ignored = !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+                                if (request.hasGesture()) page.touched()
                                 if (!ignored) page.going(request)
-                                else if (request.hasGesture()) vm.openPageMagnet(request.url.toString(), fr.lillite.partage.search.siteOf(view.url).orEmpty())
+                                else if (request.hasGesture() && page.wanted()) vm.openPageMagnet(request.url.toString(), fr.lillite.partage.search.siteOf(view.url).orEmpty())
                                 return ignored
                             }
 
@@ -174,9 +175,13 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                         view.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                         }
-                        // DG-78: a .torrent file goes to the app's add screen; any other download stays ignored
+                        view.setOnTouchListener { _, e ->
+                            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) page.touched()
+                            false // only seen on its way: the page gets every touch
+                        }
+                        // DG-79: a .torrent file goes to the app's add screen; any other download stays ignored
                         view.setDownloadListener { link, _, disposition, type, _ ->
-                            if (fr.lillite.partage.search.SearchDownloads.isTorrent(link, disposition, type) && page.offers(link)) {
+                            if (fr.lillite.partage.search.SearchDownloads.isTorrent(link, disposition, type) && page.wanted()) {
                                 vm.openPageTorrent(link, CookieManager.getInstance().getCookie(link), agent[0], fr.lillite.partage.search.siteOf(view.url).orEmpty())
                             }
                         }

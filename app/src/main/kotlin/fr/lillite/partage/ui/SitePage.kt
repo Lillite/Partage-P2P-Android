@@ -3,6 +3,7 @@ package fr.lillite.partage.ui
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.http.SslError
+import android.os.SystemClock
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -91,8 +92,8 @@ internal class SitePage(url: String) {
     var hidden by mutableStateOf(false)
         private set
 
-    /** The last page asked was by the page itself (a script), not by a touch. */
-    @Volatile private var byItself = false
+    /** When the user last touched the page or one of its links, until something was offered for it (0: nothing touched). */
+    @Volatile private var touchedAt = 0L
 
     /** Asked again, and not on its way yet: what the engine draws meanwhile is still the old page. */
     private var awaited = false
@@ -123,9 +124,9 @@ internal class SitePage(url: String) {
 
     /** From shouldInterceptRequest, on any thread: a new page is on its way. */
     fun requested(request: WebResourceRequest) {
+        if (request.hasGesture()) touched()
         if (!request.isForMainFrame) return
         going(request)
-        byItself = !request.hasGesture()
         view?.post {
             if (view != null) {
                 failure = null
@@ -134,8 +135,15 @@ internal class SitePage(url: String) {
         }
     }
 
-    /** DG-78: a download from [url] is for the user when they touched its link, or when it comes from the site whose page they read. */
-    fun offers(url: String): Boolean = siteOf(url)?.let { !byItself || it == siteOf(view?.url) } ?: false
+    /** The user's finger, or a link opened by TalkBack or a keyboard. */
+    fun touched() { touchedAt = SystemClock.elapsedRealtime() }
+
+    /** DG-79: one link, magnet or file, per touch, and soon after it: a page that offers some by itself is not listened to. */
+    fun wanted(): Boolean {
+        val at = touchedAt
+        touchedAt = 0L
+        return at != 0L && SystemClock.elapsedRealtime() - at < TOUCH_MS
+    }
 
     /** A link or a redirection leads the page itself elsewhere. */
     fun going(request: WebResourceRequest) {
@@ -144,7 +152,6 @@ internal class SitePage(url: String) {
 
     /** A page took the place of the one before: it is drawn, or loaded in full. */
     fun drawn() {
-        byItself = false
         if (failure != null || awaited || !hidden) return
         hidden = false
         view?.settings?.offscreenPreRaster = false
@@ -274,6 +281,7 @@ internal class SitePage(url: String) {
 
     internal companion object {
         private const val HTTPS = 443
+        private const val TOUCH_MS = 10_000L
         private const val ON_ITS_WAY_MS = 2_000L
 
         /** Replaced by the tests: what encrypted DNS knows, and the relay to some sites. */

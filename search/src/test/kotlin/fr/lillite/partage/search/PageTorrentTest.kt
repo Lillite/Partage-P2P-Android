@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** DG-78: a .torrent touched in the app's web page. */
+/** DG-79: a .torrent touched in the app's web page. */
 class PageTorrentTest {
     @Test fun onlyATorrentIsTaken() {
         assertTrue(SearchDownloads.isTorrent("https://site.example/torrents/a.torrent", null, "application/octet-stream"))
@@ -28,7 +28,8 @@ class PageTorrentTest {
                 site.enqueue(MockResponse.Builder().code(302).setHeader("Location", elsewhere).build())
                 other.enqueue(MockResponse.Builder().body("d4:infodee").build())
                 val from = site.url("/a.torrent").newBuilder().host("localhost").build().toString()
-                val r = SearchDownloads.fromPage(from, "session=abc", "Page/1.0")
+                SiteAccess.save("localhost", "session=vieux", "Ancien/0.9")
+                val r = try { SearchDownloads.fromPage(from, "session=abc", "Page/1.0") } finally { SiteAccess.forget("localhost") }
                 assertEquals("d4:infodee", String((r as SearchDownloads.Result.Torrent).bytes))
                 repeat(2) {
                     val asked = site.takeRequest()

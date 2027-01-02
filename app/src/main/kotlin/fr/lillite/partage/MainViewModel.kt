@@ -808,12 +808,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** DG-77: a link touched in the page of [site]: only a magnet whose add screen asks first; those that would start at once are left alone. */
     fun openPageMagnet(link: String, site: String) {
+        // never in place of what the user is about to confirm
+        if (_addRequest.value != null) return
         val magnet = fr.lillite.partage.core.Links.parse(link) is fr.lillite.partage.core.ParsedLink.Magnet
         if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) openAddLink(link, originDetail = site)
     }
 
-    /** DG-78: a .torrent touched in the page of [site], read with that page's own access; the add screen then asks as always. */
+    /** DG-79: a .torrent touched in the page of [site], read with that page's own access; the add screen then asks as always. */
     fun openPageTorrent(link: String, cookies: String?, userAgent: String, site: String) {
+        if (_addRequest.value != null) return
         _message.value = appText(R.string.zf_mvm_lecture_page_site)
         viewModelScope.launch {
             runCatching { fr.lillite.partage.search.SearchDownloads.fromPage(link, cookies, userAgent) }
@@ -821,7 +824,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _message.value = null
                     when (r) {
                         is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openPageMagnet(r.uri, site)
-                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> if (_addRequest.value == null) openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
                     }
                 }
                 .onFailure { e -> _message.value = appText(R.string.zf_mvm_echec2) + (e.message ?: appText(R.string.zf_mvm_lien_illisible)) }

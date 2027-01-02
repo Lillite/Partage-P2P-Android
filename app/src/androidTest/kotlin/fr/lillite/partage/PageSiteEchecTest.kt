@@ -272,7 +272,7 @@ class PageSiteEchecTest {
         }
     }
 
-    /** DG-78 : un fichier .torrent touché est lu avec les cookies de la page, puis proposé dans l'ajout de l'appli. */
+    /** DG-79 : un fichier .torrent touché est lu avec les cookies de la page, puis proposé dans l'ajout de l'appli. */
     @Test
     fun torrentToucheDansLaPage() {
         val temoins = Collections.synchronizedList(ArrayList<String?>())
@@ -284,7 +284,7 @@ class PageSiteEchecTest {
                 MockResponse.Builder().setHeader("Content-Type", "application/x-bittorrent")
                     .body("d4:infod6:lengthi1e4:name11:Essai.datee12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee").build()
             } else {
-                if (request.url.encodedPath == "/") demandes.incrementAndGet()
+                if (request.url.encodedPath == "/essaye") demandes.incrementAndGet()
                 MockResponse.Builder().setHeader("Content-Type", "text/html").setHeader("Set-Cookie", "essai=page; Path=/").body(PAGE_TORRENT).build()
             }
         }
@@ -292,7 +292,10 @@ class PageSiteEchecTest {
         fermer += s::close
         fermer += { vm.cancelAdd() }
         ouvrir("http://$HOTE:${s.port}/")
-        attendre("page demandée") { demandes.get() > 0 }
+        // the page tells when it has tried by itself: its file goes nowhere
+        attendre("fichier lancé par la page") { demandes.get() > 0 }
+        compose.waitForIdle()
+        assertEquals(null, vm.addRequest.value)
         toucherLaPage()
         attendre("ajout ouvert") { vm.addRequest.value?.preview != null }
         assertEquals("Essai.datee", vm.addRequest.value?.label)
@@ -414,7 +417,8 @@ class PageSiteEchecTest {
         const val BANDE = 60
         const val MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Essai%20"
         const val PAGE_TORRENT = "<!doctype html><html><head><meta name=viewport content='width=device-width, initial-scale=1'></head><body style='margin:0'>" +
-            "<a href='/essai.torrent' style='display:block;height:100vh;background:#00a'>Torrent</a></body></html>"
+            "<a href='/essai.torrent' style='display:block;height:100vh;background:#00a'>Torrent</a>" +
+            "<script>location.href='/seul.torrent';setTimeout(function(){new Image().src='/essaye'},1500)</script></body></html>"
         const val PAGE_MAGNET = "<!doctype html><html><head><meta name=viewport content='width=device-width, initial-scale=1'></head><body style='margin:0'>" +
             "<a href='${MAGNET}touch%C3%A9' style='display:block;height:100vh;background:#0a0'>Magnet</a>" +
             "<script>location.href='${MAGNET}seul';setTimeout(function(){new Image().src='/essaye'},1500)</script></body></html>"
