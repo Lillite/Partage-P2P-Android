@@ -50,7 +50,8 @@ import kotlinx.coroutines.withContext
  * to the site is looked for once (the searches' encrypted DNS), then the app says what went wrong in
  * its own words, never with the page's whole address. All on the main thread but [requested].
  */
-internal class SitePage(private val url: String) {
+@Suppress("TooManyFunctions") // one per event of the page
+internal class SitePage(url: String) {
     enum class Cause { NOT_FOUND, REFUSED, TIMEOUT, CERTIFICATE, OTHER }
 
     /** [front]: the site's front page, for the user's own browser; [blocked]: encrypted DNS knows another way to the site than the phone's network. */
@@ -126,28 +127,27 @@ internal class SitePage(private val url: String) {
         val f = failure ?: return
         if (!looked.add(f.site)) return
         val other = withContext(Dispatchers.IO) { runCatching { dns.otherWay(f.site) }.getOrDefault(false) }
-        if (failure != f) {
-            searching = false
-            return
-        }
-        failure = f.copy(blocked = other)
-        val encrypted = target.startsWith("https://") && target.toUri().port.let { it == sitePort || (it == -1 && sitePort == HTTPS) }
-        if (!other || !encrypted || !SiteProxy.available || phoneHasProxy()) {
-            searching = false
-            return
-        }
-        Journal.i("Page web", "Le réseau bloque ce site par son nom : page redemandée par l'adresse du DNS chiffré")
-        val way = withContext(Dispatchers.IO) { runCatching { newTunnel(tunnel?.sites.orEmpty() + f.site) }.getOrNull() }
+        if (failure == f) failure = f.copy(blocked = other)
+        val way = if (failure?.site == f.site && other && mayRelay()) withContext(Dispatchers.IO) { runCatching { newTunnel(tunnel?.sites.orEmpty() + f.site) }.getOrNull() } else null
         if (way == null || view == null) {
             way?.close()
             searching = false
             return
         }
+        Journal.i("Page web", "Le réseau bloque ce site par son nom : page redemandée par l'adresse du DNS chiffré")
         tunnel = way
         SiteProxy.use(way) {
             searching = false
             load()
         }
+    }
+
+    /** An encrypted page on the usual port, an engine that can, and no proxy set on the phone: going round it would show the phone's own address. */
+    private fun mayRelay(): Boolean {
+        val port = target.toUri().port
+        val usual = port == sitePort || (port == -1 && sitePort == HTTPS)
+        val proxied = view?.context?.getSystemService(ConnectivityManager::class.java)?.defaultProxy != null
+        return usual && target.startsWith("https://") && SiteProxy.available && !proxied
     }
 
     /** « Réessayer »: everything from the start, the other way included. */
@@ -164,6 +164,7 @@ internal class SitePage(private val url: String) {
 
     fun released() { view = null }
 
+    /** The page is closed: see [released] for its view alone. */
     fun close() {
         view = null
         leaveRelay()
@@ -173,12 +174,6 @@ internal class SitePage(private val url: String) {
         tunnel?.let(SiteProxy::leave)
         tunnel = null
     }
-
-    /** A proxy set on the phone stays in charge: going round it would show the phone's own address. */
-    private fun phoneHasProxy(): Boolean =
-        view?.context?.getSystemService(ConnectivityManager::class.java)?.defaultProxy != null
-
-    private fun hostOf(u: String?): String? = runCatching { java.net.URI(u).host }.getOrNull()
 
     internal companion object {
         private const val HTTPS = 443
@@ -193,6 +188,8 @@ internal class SitePage(private val url: String) {
         private val CODE = Regex("(?:net::)?ERR_[A-Z0-9_]+|SSL \\d+")
     }
 }
+
+private fun hostOf(u: String?): String? = runCatching { java.net.URI(u).host }.getOrNull()
 
 /** DG-72: the relay the app's web pages go through. The engine has one setting for all its pages: one owner at a time. */
 private object SiteProxy {

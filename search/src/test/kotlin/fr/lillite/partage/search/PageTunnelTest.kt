@@ -43,6 +43,8 @@ class PageTunnelTest {
 
     private fun tunnel() = PageTunnel(setOf("Site.example"), here, site.localPort) { true }
 
+    private val end = "\r\n\r\n"
+
     private fun Socket.send(text: String) = getOutputStream().run {
         write(text.toByteArray())
         flush()
@@ -51,7 +53,7 @@ class PageTunnelTest {
     private fun Socket.status(): String {
         soTimeout = 10_000
         val out = StringBuilder()
-        while (!out.endsWith("\r\n\r\n")) out.append(getInputStream().read().also { if (it < 0) return out.toString() }.toChar())
+        while (!out.endsWith(end)) out.append(getInputStream().read().also { if (it < 0) return out.toString() }.toChar())
         return out.toString().substringBefore("\r\n")
     }
 
@@ -60,7 +62,7 @@ class PageTunnelTest {
         s.status()
     }
 
-    private fun connect(host: String = "site.example", port: Int = site.localPort) = "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\n\r\n"
+    private fun connect(host: String = "site.example", port: Int = site.localPort) = "CONNECT $host:$port HTTP/1.1$end"
 
     @Test fun theBytesGoThroughAsTheyAreBothWays() = tunnel().use { t ->
         Socket("127.0.0.1", t.port).use { s ->
@@ -89,11 +91,11 @@ class PageTunnelTest {
     @Test fun anAddressOfThePhoneOrOfAPrivateNetworkIsRefused() {
         PageTunnel(setOf("site.example"), here, site.localPort).use { t -> assertTrue(answer(t, connect()).contains("502")) }
         assertEquals(0, reached.get())
-        for (a in listOf("127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "100.64.0.1", "100.127.255.1", "224.0.0.1", "255.255.255.255",
-            "::1", "::", "fe80::1", "fd00::1", "ff02::1", "::ffff:192.168.1.1", "::192.168.1.1", "2002:c0a8:0101::1", "64:ff9b::192.168.1.1", "64:ff9b::100.64.0.1"))
-            assertFalse(a, PageTunnel.onTheInternet(InetAddress.getByName(a)))
-        for (a in listOf("93.184.216.34", "100.63.0.1", "100.128.0.1", "2606:4700::1111", "64:ff9b::93.184.216.34"))
-            assertTrue(a, PageTunnel.onTheInternet(InetAddress.getByName(a)))
+        val inside = "127.0.0.1 0.0.0.0 10.1.2.3 172.16.0.1 192.168.1.1 169.254.1.1 100.64.0.1 100.127.255.1 224.0.0.1 255.255.255.255 " +
+            "::1 :: fe80::1 fd00::1 ff02::1 ::ffff:192.168.1.1 ::192.168.1.1 2002:c0a8:0101::1 64:ff9b::192.168.1.1 64:ff9b::100.64.0.1"
+        val outside = "93.184.216.34 100.63.0.1 100.128.0.1 2606:4700::1111 64:ff9b::93.184.216.34"
+        inside.split(' ').forEach { assertFalse(it, PageTunnel.onTheInternet(InetAddress.getByName(it))) }
+        outside.split(' ').forEach { assertTrue(it, PageTunnel.onTheInternet(InetAddress.getByName(it))) }
     }
 
     @Test fun theVpnRuleHoldsItAndCutsWhatIsUnderWay() = tunnel().use { t ->
@@ -122,7 +124,7 @@ class PageTunnelTest {
     @Test fun onlyAConnectRequestIsRead() {
         assertEquals("a.example" to 443, PageTunnel.asked("CONNECT a.example:443 HTTP/1.1\r\n\r\n"))
         assertEquals("2606:4700::1" to 443, PageTunnel.asked("CONNECT [2606:4700::1]:443 HTTP/1.1\r\n\r\n"))
-        for (bad in listOf("CONNECT a.example HTTP/1.1\r\n\r\n", "CONNECT a.example:0 HTTP/1.1\r\n\r\n", "CONNECT a.example:70000 HTTP/1.1\r\n\r\n", "POST / HTTP/1.1\r\n\r\n", ""))
-            assertNull(bad, PageTunnel.asked(bad))
+        listOf("CONNECT a.example HTTP/1.1", "CONNECT a.example:0 HTTP/1.1", "CONNECT a.example:70000 HTTP/1.1", "POST / HTTP/1.1", "")
+            .forEach { assertNull(it, PageTunnel.asked("$it\r\n\r\n")) }
     }
 }

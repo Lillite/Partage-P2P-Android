@@ -43,19 +43,17 @@ class PageTunnel(
 
     init {
         thread(isDaemon = true, name = "page-relais") {
-            while (!server.isClosed) {
-                val page = runCatching { server.accept() }.getOrNull() ?: continue
-                if (!room.tryAcquire()) {
-                    page.close()
-                    continue
-                }
-                thread(isDaemon = true, name = "page-relais-lien") {
-                    try {
-                        runCatching { kept(page) { serve(page) } }
-                    } finally {
-                        room.release()
-                    }
-                }
+            while (!server.isClosed) runCatching { server.accept() }.getOrNull()?.let(::welcome)
+        }
+    }
+
+    private fun welcome(page: Socket) {
+        if (!room.tryAcquire()) return page.close()
+        thread(isDaemon = true, name = "page-relais-lien") {
+            try {
+                runCatching { kept(page) { serve(page) } }
+            } finally {
+                room.release()
             }
         }
     }
@@ -76,18 +74,26 @@ class PageTunnel(
 
     private fun serve(page: Socket) {
         page.soTimeout = HEADER_MS
-        val (host, port) = asked(head(page.getInputStream()) ?: return) ?: return answer(page, "405 Method Not Allowed")
-        if (host.lowercase() !in sites || port != sitePort || LocalHosts.isI2pHost(host)) return answer(page, "403 Forbidden")
-        if (NetGuard.why() != null) return answer(page, "503 Service Unavailable")
-        val addresses = runCatching { dns.lookup(host) }.getOrDefault(emptyList()).filter(allowed)
-        if (addresses.isEmpty()) return answer(page, "502 Bad Gateway")
-        for (a in addresses.take(MAX_ADDRESSES)) {
+        val wanted = asked(head(page.getInputStream()) ?: return)
+        val refusal = when {
+            wanted == null -> "405 Method Not Allowed"
+            wanted.first.lowercase() !in sites || wanted.second != sitePort || LocalHosts.isI2pHost(wanted.first) -> "403 Forbidden"
+            NetGuard.why() != null -> "503 Service Unavailable"
+            reach(page, wanted.first) -> null
+            else -> "502 Bad Gateway"
+        }
+        refusal?.let { answer(page, it) }
+    }
+
+    /** Carries [page] to the first address of [host] that answers; false when none did. */
+    private fun reach(page: Socket, host: String): Boolean =
+        runCatching { dns.lookup(host) }.getOrDefault(emptyList()).filter(allowed).take(MAX_ADDRESSES).any { a ->
             val site = Socket()
             var reached = false
             runCatching {
                 kept(site) {
                     NetGuard.through(site) {
-                        site.connect(InetSocketAddress(a, port), CONNECT_MS)
+                        site.connect(InetSocketAddress(a, sitePort), CONNECT_MS)
                         reached = true
                         answer(page, "200 Connection Established")
                         page.soTimeout = 0
@@ -95,10 +101,8 @@ class PageTunnel(
                     }
                 }
             }
-            if (reached) return
+            reached
         }
-        answer(page, "502 Bad Gateway")
-    }
 
     private fun answer(page: Socket, status: String) = page.getOutputStream().run {
         write("HTTP/1.1 $status\r\n\r\n".toByteArray())
@@ -137,7 +141,7 @@ class PageTunnel(
         const val MAX_HEAD = 8 * 1024
         const val HEADER_MS = 15_000
         const val CONNECT_MS = 8_000
-        private val CONNECT = Regex("^CONNECT (\\[[0-9A-Fa-f:.]+]|[^\\s:/]+):(\\d{1,5}) HTTP/1\\.[01]\r\n")
+        private val CONNECT = Regex("""^CONNECT (\[[0-9A-Fa-f:.]+]|[^\s:/]+):(\d{1,5}) HTTP/1\.[01]\r\n""")
 
         /** A public address: not this phone, a private network, an operator's inner network (CGNAT) nor a group of machines. */
         fun onTheInternet(a: InetAddress): Boolean {

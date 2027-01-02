@@ -147,7 +147,7 @@ class PageSiteEchecTest {
                 val lien = runCatching { serveur.accept() as SSLSocket }.getOrNull() ?: continue
                 liens.incrementAndGet()
                 thread(isDaemon = true) {
-                    runCatching { lien.use { it.startHandshake(); it.getInputStream().read() } }
+                    runCatching { lien.use { it.inputStream.read() } } // the handshake comes with it
                 }
             }
         }

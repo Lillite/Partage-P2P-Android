@@ -142,6 +142,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                                 else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                             }
                             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: android.webkit.WebResourceResponse) { look.failed(request) }
+
                             // DG-74: the engine's own error page shows the whole address: the app's message takes its place
                             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) = page.failed(request, error)
                             override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
