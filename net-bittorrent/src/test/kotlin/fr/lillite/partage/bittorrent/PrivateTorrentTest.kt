@@ -135,7 +135,8 @@ class PrivateTorrentTest {
         waitFor("torrent ajouté") { engine.detail(id) != null }
         assertTrue(engine.mergeFiles().none { it.torrent == id })
         val hash = "0123456789abcdef0123456789abcdef0c0ffee1"
-        engine.history.recordAdd(engine.history[id]!!.copy(id = hash, v1Hash = hash), null)
+        // another torrent: a v2 hash left from the first one (it is hybrid) would name that one again
+        engine.history.recordAdd(engine.history[id]!!.copy(id = hash, v1Hash = hash, v2Hash = null), null)
         engine.addFromHistory(hash)
         waitFor("repris de l'historique") { engine.detail(hash) != null }
         assertTrue(engine.hasPrivateFlags(hash))
