@@ -42,9 +42,11 @@ r=$(sudo ip netns exec rd-appli getent ahostsv4 controle.exemple | awk 'NR==1{pr
 [ "$r" = 127.0.0.1 ] || { echo "::error::le DNS menteur ne ment pas (« $r ») : laboratoire invalide"; exit 1; }
 echo normal > "$mode"
 
-# Dépendances déjà en cache (étape précédente du robot) : rien n'est téléchargé d'ici.
+# Dépendances déjà en cache (étape précédente du robot) : rien n'est téléchargé d'ici. --rerun :
+# la variable du laboratoire n'est pas une entrée de Gradle, un résultat ancien (tests ignorés) ne
+# doit jamais resservir.
 sudo --preserve-env=JAVA_HOME,GRADLE_USER_HOME ip netns exec rd-appli \
   sudo -u "$USER" --preserve-env=JAVA_HOME,GRADLE_USER_HOME env PARTAGE_LABO_MODE="$mode" \
-  ./gradlew --offline --no-daemon "$tache" --tests "$motif"
+  ./gradlew --offline --no-daemon "$tache" --rerun --tests "$motif"
 
 python3 -I "$ici/../verifier-tests-joues.py" "$resultats" "$motif"
