@@ -4,3 +4,4 @@
 - Si une page ne s'ouvre pas, l'appli dit pourquoi, avec « Réessayer » et « Ouvrir dans mon navigateur »
 - Une adresse qui contient une clé personnelle n'est plus jamais ouverte ni affichée
 - Le haut de la page n'est plus caché sous le bandeau
+- Un lien magnet touché dans la page d'un site ouvre l'ajout de torrent de l'appli

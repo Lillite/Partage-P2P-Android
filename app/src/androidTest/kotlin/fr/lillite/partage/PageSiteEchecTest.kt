@@ -8,8 +8,11 @@ import android.graphics.Color
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -259,6 +262,29 @@ class PageSiteEchecTest {
         verifierLeHautDeLaPage()
     }
 
+    /** DG-77 : un magnet touché ouvre l'ajout de l'appli ; celui que la page lance seule est ignoré. */
+    @Test
+    fun magnetToucheDansLaPage() {
+        val demandes = Collections.synchronizedList(ArrayList<String>())
+        val s = site(demandes = demandes, page = PAGE_MAGNET)
+        fermer += { vm.cancelAdd() }
+        ouvrir("http://$HOTE:${s.port}/")
+        // the page tells when it has tried by itself
+        attendre("lien lancé par la page") { demandes.any { it.endsWith("/essaye") } }
+        compose.waitForIdle()
+        assertEquals(null, vm.addRequest.value)
+        val e = ecran()
+        val debut = SystemClock.uptimeMillis()
+        for ((action, apres) in listOf(MotionEvent.ACTION_DOWN to 0L, MotionEvent.ACTION_UP to 60L)) {
+            val doigt = MotionEvent.obtain(debut, debut + apres, action, e.width / 2f, e.height * 0.7f, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            instrumentation.uiAutomation.injectInputEvent(doigt, true)
+            doigt.recycle()
+        }
+        attendre("ajout ouvert") { vm.addRequest.value != null }
+        assertEquals("Essai touché", vm.addRequest.value?.label)
+        assertEquals(HOTE, vm.addRequest.value?.originDetail)
+    }
+
     /** The web pages of every window of the app. */
     private fun pagesWeb(): List<WebView> {
         fun dans(v: View): List<WebView> = if (v is WebView) listOf(v) else (v as? ViewGroup)?.children.orEmpty().flatMap(::dans).toList()
@@ -346,6 +372,10 @@ class PageSiteEchecTest {
         const val SITE = "site-essai.example"
         const val CLE = "essai-page-site"
         const val BANDE = 60
+        const val MAGNET = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Essai%20"
+        const val PAGE_MAGNET = "<!doctype html><html><head><meta name=viewport content='width=device-width, initial-scale=1'></head><body style='margin:0'>" +
+            "<a href='${MAGNET}touch%C3%A9' style='display:block;height:100vh;background:#0a0'>Magnet</a>" +
+            "<script>location.href='${MAGNET}seul';setTimeout(function(){new Image().src='/essaye'},1500)</script></body></html>"
         const val PAGE = "<!doctype html><html><head><meta name=viewport content='width=device-width, initial-scale=1'><style>body{margin:0;background:#fff}" +
             "#haut{height:60px;background:#f00}</style></head><body><div id=haut></div><p>Page du site</p></body></html>"
     }
