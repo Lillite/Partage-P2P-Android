@@ -15,6 +15,7 @@ import fr.lillite.partage.search.SearchDownloads
 import fr.lillite.partage.search.SiteAccess
 import fr.lillite.partage.search.SiteInfo
 import fr.lillite.partage.search.SitePolicy
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -54,6 +55,8 @@ abstract class NativeTracker : SiteInfo {
     open val delayMs: Long = 0
     /** False for sites that only give one page of results. */
     open val pageable: Boolean = true
+    /** False for a site without a list of its latest uploads: never offered as a feed. */
+    open val news: Boolean = true
     /** True when only the user can download, on the site's page: never offered to the automatic rules. */
     open val byHand: Boolean = false
     override fun defaultConfig(): Map<String, Any?> = settings.associate { (it["name"] as String) to it["default"] }
@@ -210,11 +213,16 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
         if (tracker.needsSession && SiteAccess.pass(NativeTracker.host(site)) == null)
             throw NeedsVerification(site + tracker.loginPath, Texts.get("search.tracker.error.demande_un_compte_ouvrez_le_site_et_con_84bf", tracker.name))
         if (query.plainText.isBlank() && !recent) return emptyList()
-        val key = "${tracker.id}\u0000${query.plainText}\u0000${query.category}\u0000$page\u0000${config.hashCode()}"
+        val key = "${tracker.id}\u0000${query.plainText}\u0000${query.category}\u0000${query.season}x${query.episode}\u0000$page\u0000${config.hashCode()}"
         SitePolicy.cached(key)?.let { return it }
-        val hits = tracker.search(ctx, query, page)
-        SitePolicy.remember(key, hits)
-        return hits
+        // the live feed and an RSS check may ask the same thing together: the second one takes the first one's answer
+        return answering.getOrPut(tracker.id) { kotlinx.coroutines.sync.Mutex() }.withLock {
+            SitePolicy.cached(key) ?: tracker.search(ctx, query, page).also { SitePolicy.remember(key, it) }
+        }
+    }
+
+    private companion object {
+        val answering = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     }
 
     override fun downloadHeaders(url: String): Map<String, String> = tracker.downloadHeaders(ctx, url)

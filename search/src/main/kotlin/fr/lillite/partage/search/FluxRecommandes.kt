@@ -2,6 +2,7 @@ package fr.lillite.partage.search
 
 import fr.lillite.partage.core.i18n.Texts
 import fr.lillite.partage.search.cardigann.CardigannCatalog
+import fr.lillite.partage.search.trackers.NativeTrackers
 
 /**
  * Cahier DG-18 / DG-19 : des flux prêts à l'emploi pour que le Flux ne soit jamais vide.
@@ -70,7 +71,7 @@ object FluxRecommandes {
      */
     fun catalog(sites: List<Site>, enabled: Set<String>, internetArchive: Boolean): List<Entry> {
         val list = sites.asSequence()
-            .filter { it.id in enabled && !it.needsAccount && it.id !in CardigannCatalog.BLOCKED && it.id != ARCHIVE }
+            .filter { it.id in enabled && !it.needsAccount && it.id !in CardigannCatalog.BLOCKED && it.id != ARCHIVE && NativeTrackers.get(it.id)?.news != false }
             .distinctBy { it.id }
             .map { Entry(it.id, it.name, THEMES[it.id] ?: Theme.GENERAL) }
             .toMutableList()

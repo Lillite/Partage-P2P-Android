@@ -1,0 +1,5 @@
+## 2027-01-02
+# TorLock et BT4G dans la recherche
+- TorLock et BT4G sont cherchés par l'accès que ces sites offrent eux-mêmes aux applications, sans vérification à passer. Les nouveautés de TorLock peuvent alimenter le Flux.
+- Les nouveautés d'etree (concerts) et de Mac Torrents restent lisibles quand leurs pages demandent une vérification.
+- MejorTorrent, Comando et EXT, qui refusent les applications, s'ajoutent à la liste des sites (à cocher) : l'appli ouvre leur page de recherche avec vos mots, sans jamais les interroger elle-même.

@@ -1,0 +1,5 @@
+## 2027-01-02
+# TorLock and BT4G in the search
+- TorLock and BT4G are searched through the access these sites offer to apps themselves, with no check to pass. TorLock's latest uploads can feed the Feed.
+- The latest uploads of etree (concerts) and Mac Torrents can still be read when their pages ask for a check.
+- MejorTorrent, Comando and EXT, which refuse apps, join the list of sites (to be ticked): the app opens their search page with your words, and never asks them anything itself.

@@ -67,6 +67,13 @@ class SearchReachTest {
         assertEquals(Reach.BLOCKED, line(r, "K").reach)
     }
 
+    /** RS-218: a site whose results the user reads on its own page neither fails nor is blocked. */
+    @Test fun rs218ASiteOnlyTheUserOpensIsNotCounted() {
+        val r = SearchReach(null)
+        r.record(snap(mapOf("P" to SourceState.Failed("page", verifyUrl = "https://site.example/?q=x", pageOnly = true))))
+        assertTrue(r.lines.value.none { it.name == "P" })
+    }
+
     @Test fun rs37NoAddressIsKept() {
         val r = SearchReach(null)
         r.record(snap(mapOf("P" to SourceState.Failed("HTTP 403 de https://tracker.example/api?passkey=abc, aussi 10.0.0.2:8080 et site.i2p"))))

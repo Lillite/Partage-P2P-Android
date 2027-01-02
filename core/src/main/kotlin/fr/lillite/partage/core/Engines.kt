@@ -79,8 +79,9 @@ object LiveSearch {
 /**
  * A site wants a person in front of it (Cloudflare check, captcha, login): the app opens [url] in
  * its own page, the user passes the check once, and the cookies are reused by the searches.
+ * [pageOnly] (RS-218): the app never reads this site; [url] is its page of results, for the user.
  */
-class NeedsVerification(val url: String, message: String) : java.io.IOException(message)
+class NeedsVerification(val url: String, message: String, val pageOnly: Boolean = false) : java.io.IOException(message)
 
 /** The source needs something only the user has (an API key, a passkey…) in the settings of [site]. */
 class NeedsSettings(val site: String, message: String) : java.io.IOException(message)

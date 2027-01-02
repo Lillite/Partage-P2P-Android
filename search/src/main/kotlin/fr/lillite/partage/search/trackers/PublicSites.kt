@@ -1,5 +1,6 @@
 package fr.lillite.partage.search.trackers
 
+import fr.lillite.partage.core.NeedsVerification
 import fr.lillite.partage.core.SearchHit
 import fr.lillite.partage.core.SearchPager
 import fr.lillite.partage.core.SearchQuery
@@ -59,19 +60,23 @@ abstract class PublicSite : NativeTracker() {
     /**
      * [read] on each of [items], a page of the site each: one that is out of reach or unreadable does
      * not hide the others. Says why when none could be read, unless there is [already] something to show.
-     * Returns the items that failed.
+     * A site that refuses or asks to slow down is not asked for the next ones. Returns the items not read.
      */
     protected suspend fun <T> eachPage(items: List<T>, already: Boolean = false, read: suspend (T) -> Unit): List<T> {
         var failure: Exception? = null
         val failed = ArrayList<T>()
-        for (item in items) {
+        for ((n, item) in items.withIndex()) {
             try {
                 read(item)
             } catch (e: java.io.IOException) {
-                failure = e
+                failure = failure ?: e
+                if (e is NeedsVerification || REFUSED.containsMatchIn(e.message.orEmpty())) {
+                    failed += items.drop(n)
+                    break
+                }
                 failed += item
             } catch (e: IllegalArgumentException) { // broken JSON included
-                failure = e
+                failure = failure ?: e
                 failed += item
             }
         }
@@ -98,6 +103,7 @@ abstract class PublicSite : NativeTracker() {
         /** Pages of works read per page of results (two seconds apart: the first results in under ten seconds). */
         const val OPENED = 3
 
+        private val REFUSED = Regex("^HTTP (?:401|403|429|503)")
         private val MARKS = Regex("\\p{M}+")
         private val OTHER = Regex("[^\\p{L}\\p{N}]+")
         private fun plain(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "").replace(OTHER, " ").trim()
