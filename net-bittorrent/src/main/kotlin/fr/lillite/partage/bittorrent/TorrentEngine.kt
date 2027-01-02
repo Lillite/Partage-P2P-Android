@@ -3997,7 +3997,7 @@ class TorrentEngine(
         val users = (0 until fs.numFiles()).filterTo(HashSet()) { i ->
             val f = File(names.path(i, save)).absoluteFile
             val at = f.lastModified()
-            !fs.padFileAt(i) && at in 1L until checked && left[f.path]?.let { entry?.stillLeft(it, at) } != true
+            !fs.padFileAt(i) && at < checked && (at > 0 || f.exists()) && left[f.path]?.let { entry?.stillLeft(it, at) } != true
         }
         // read after the check: what came meanwhile counts as found, and the amount received decides instead
         val empty = users.isEmpty() && h.status().totalDone() == 0L
@@ -4020,13 +4020,16 @@ class TorrentEngine(
             (0 until fs.numFiles()).none { !fs.padFileAt(it) && File(names.path(it, save)).lastModified() in 1L until m.addedAt - FILE_CLOCK_MS }
     } ?: false
 
-    /** Whether the torrents that use the file at [path] brought it themselves ([allReceivedHere]); false when none does. */
-    fun receivedHere(path: String): Boolean = synchronized(sessionLock) {
-        if (!session.isRunning) return false
-        val names = setOf(path, runCatching { File(path).canonicalPath }.getOrDefault(path))
+    /**
+     * Whether the torrents that use one of [paths] brought their files themselves ([allReceivedHere]); null when it
+     * cannot be told now: no torrent of the session uses them, or BitTorrent is stopped.
+     */
+    fun receivedHere(paths: Collection<String>): Boolean? = synchronized(sessionLock) {
+        if (!session.isRunning) return null
+        val names = paths.flatMapTo(HashSet()) { listOf(it, runCatching { File(it).canonicalPath }.getOrDefault(it)) }
         val users = ArrayList<String>()
-        forEachHandle { h -> if (pathsOf(h).any { it in names }) users += idOf(h) }
-        users.isNotEmpty() && users.all(::allReceivedHere)
+        forEachHandle(anonymousToo = true) { h -> if (pathsOf(h).any { it in names }) users += idOf(h) }
+        if (users.isEmpty()) null else users.all(::allReceivedHere)
     }
 
     /** The files of [id] are not those it had: looked at again after the check that follows. */

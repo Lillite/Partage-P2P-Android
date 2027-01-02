@@ -22,7 +22,7 @@ class HeldArchivesTest {
     private fun letGo(paths: Set<String>): Boolean = reachable.also { if (it) gone += paths }
     private var used: Map<String, Boolean>? = mapOf(archive.absolutePath to false)
     private var settings = FilesSettings(deleteArchive = true)
-    private var mine = true
+    private var mine: Boolean? = true
 
     @After fun clean() { dir.deleteTree() }
 
@@ -55,6 +55,42 @@ class HeldArchivesTest {
             held().sweep()
             assertTrue("$choice", archive.exists())
         }
+    }
+
+    /** PN-36 : le torrent est parti pendant l'extraction ; la réponse d'avant compte, et sans réponse l'archive reste. */
+    @Test fun aTorrentGoneDuringTheUnpackingIsNotADoubt() {
+        used = emptyMap()
+        settings = settings.copy(archivePrivate = ArchiveAfter.WITH_TORRENT)
+        mine = null
+        for (before in listOf(false, null)) {
+            held().unpacked(listOf(archive), private = true, brought = before)
+            held().sweep()
+            assertTrue("$before", archive.exists())
+        }
+        held().unpacked(listOf(archive), private = true, brought = true)
+        assertFalse(archive.exists())
+    }
+
+    /** PN-36 : BitTorrent arrêté, on attend de savoir ; une archive notée par une ancienne version est vérifiée aussi. */
+    @Test fun whoseAnArchiveIsIsAskedAgainUntilKnown() {
+        mine = null
+        held().unpacked(listOf(archive))
+        held().sweep()
+        mine = true
+        held().sweep()
+        used = emptyMap()
+        mine = null
+        held().sweep()
+        assertFalse("apportée par son torrent, parti depuis", archive.exists())
+
+        archive.writeText("zip")
+        used = mapOf(archive.absolutePath to true)
+        list.writeText("""[{"path":"${archive.absolutePath}","size":${archive.length()},"date":${archive.lastModified()},"private":true}]""")
+        mine = false
+        held().sweep()
+        used = emptyMap()
+        held().sweep()
+        assertTrue("à l'utilisateur", archive.exists())
     }
 
     @Test fun anArchiveNoTorrentUsesGoesAtOnce() {

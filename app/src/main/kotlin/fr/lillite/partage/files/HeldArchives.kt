@@ -25,18 +25,20 @@ class HeldArchives(
     /** Has the torrents stop using these paths, for a file deleted at once; false when they cannot now. */
     private val letGo: (Set<String>) -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,
-    /** Whether its torrent brought this file; one the user had before the add is never taken from them. */
-    private val received: (File) -> Boolean = { true },
+    /** Whether their torrent brought these files (one the user had before the add is never taken from them); null when it cannot be told now. */
+    private val received: (List<File>) -> Boolean? = { true },
     /** False when the file could not be moved to the trash. */
     private val trash: (File) -> Boolean,
 ) {
     /**
      * [lostAt]: when it was first not there, 0 while it is. [private]: its torrent, null while not known.
      * [waiting]: it waits for its torrent to leave; false when it only could not be dealt with at once.
+     * [brought]: its torrent brought it ([received]), null while not known.
      */
     @Serializable
     private data class Held(
         val path: String, val size: Long, val date: Long, val lostAt: Long = 0, val private: Boolean? = null, val waiting: Boolean = true,
+        val brought: Boolean? = null,
     ) {
         fun isAt(f: File) = f.isFile && f.length() == size && f.lastModified() == date
     }
@@ -44,30 +46,45 @@ class HeldArchives(
     private val json = Json { ignoreUnknownKeys = true }
     private var held: List<Held> = runCatching { json.decodeKeepingTheRest(ListSerializer(Held.serializer()), file.readText()) }.getOrNull().orEmpty()
 
-    /** An archive was just unpacked: all its [volumes]. [private]: the torrent it came from, when known. */
-    @Synchronized fun unpacked(volumes: List<File>, private: Boolean? = null) {
+    /**
+     * An archive was just unpacked: all its [volumes]. [private]: the torrent it came from, when known. [brought]: what
+     * [received] said before the unpacking, which may last longer than its torrent.
+     */
+    @Synchronized fun unpacked(volumes: List<File>, private: Boolean? = null, brought: Boolean? = null) {
         val others = held.filter { h -> volumes.none { it.absolutePath == h.path } }
         val used = inUse()
-        val owner = used?.let { u -> volumes.firstNotNullOfOrNull { u.owner(it) } }
-        val after = choice(owner ?: private)
-        when {
-            used != null && (after == ArchiveAfter.KEEP || users(volumes, owner)) -> keep(others)
+        keep(others + if (used == null) undecided(volumes, private, brought ?: received(volumes)) else waiting(volumes, private, brought, used))
+    }
 
-            // whose it is will be known later: nothing is decided before
-            used == null -> keep(others + volumes.map { stamp(it, private, waiting = false) })
+    /** Whose it is will be known later: nothing is decided before, unless it is already known to be the user's ([mine] false). */
+    private fun undecided(volumes: List<File>, private: Boolean?, mine: Boolean?): List<Held> =
+        if (mine == false) emptyList() else volumes.map { stamp(it, private, waiting = false, brought = mine) }
+
+    /** Those of [volumes] that wait here, the others being the user's to keep or gone to the trash. */
+    private fun waiting(volumes: List<File>, private: Boolean?, brought: Boolean?, used: Map<String, Boolean>): List<Held> {
+        val owner = volumes.firstNotNullOfOrNull { used.owner(it) }
+        val after = choice(owner ?: private)
+        val mine = brought ?: broughtBy(volumes, owner ?: private)
+        return when {
+            after == ArchiveAfter.KEEP -> emptyList()
+
+            // its torrent is gone: whose it was will never be known
+            mine == null && owner == null -> emptyList()
+
+            mine != true -> undecided(volumes, owner, mine)
 
             after == ArchiveAfter.WITH_TORRENT && owner != null -> {
                 Journal.i(TAG, "Archive gardée tant que son torrent est dans la liste : ${Journal.hidden(volumes.first().name)}")
-                keep(others + volumes.map { stamp(it, owner, waiting = true) })
+                volumes.map { stamp(it, owner, waiting = true, brought = true) }
             }
 
             // tried again later when it could not go
-            else -> keep(others + volumes.filterNot { drop(it, used) }.map { stamp(it, owner ?: private, waiting = false) })
+            else -> volumes.filterNot { drop(it, used) }.map { stamp(it, owner ?: private, waiting = false, brought = true) }
         }
     }
 
-    /** Whether a torrent ([owner] known) uses these files without having brought them: they are the user's. */
-    private fun users(files: List<File>, owner: Boolean?): Boolean = owner != null && !files.all(received)
+    /** Whether these files may go: brought by their torrent, or of no torrent at all ([private] null); null when it cannot be told. */
+    private fun broughtBy(files: List<File>, private: Boolean?): Boolean? = if (private == null) true else received(files)
 
     /** The archives whose torrent left the list go to the trash. */
     @Synchronized fun sweep() {
@@ -84,23 +101,28 @@ class HeldArchives(
         val f = File(h.path)
         val owner = used.owner(f)
         val after = choice(owner ?: h.private)
-        val stays = after == ArchiveAfter.KEEP || (!h.waiting && users(listOf(f), owner))
-        if (stays) return null
+        val mine = h.brought ?: broughtBy(listOf(f), owner ?: h.private)
+        if (after == ArchiveAfter.KEEP || mine == false) return null
+        val stillShared = f.isFile && owner != null && (after == ArchiveAfter.WITH_TORRENT || h.waiting)
         return when {
-            // still shared (its date changes when the torrent repairs it)
-            f.isFile && owner != null && (after == ArchiveAfter.WITH_TORRENT || h.waiting) -> stamp(f, owner, waiting = true)
+            // its date changes when the torrent repairs it
+            stillShared -> stamp(f, owner, waiting = true, brought = mine)
 
-            h.isAt(f) -> if (drop(f, used)) null else h
+            !h.isAt(f) -> elsewhere(h, used)
 
-            else -> movedTo(h, used) ?: h.copy(lostAt = if (h.lostAt == 0L) now() else h.lostAt).takeIf { now() - it.lostAt < FORGET_MS }
+            // not known yet; or never, its torrent being gone: then it stays
+            mine == null -> h.takeIf { owner != null }
+
+            else -> if (drop(f, used)) null else h
         }
     }
 
-    /** Its torrent was moved or renamed: the same file, elsewhere among those of the torrents. */
-    private fun movedTo(h: Held, used: Map<String, Boolean>): Held? = used.entries.asSequence()
+    /** Its torrent was moved or renamed: the same file, elsewhere among those of the torrents; else looked for a while ([FORGET_MS]). */
+    private fun elsewhere(h: Held, used: Map<String, Boolean>): Held? = used.entries.asSequence()
         .map { (path, private) -> File(path) to private }
         .firstOrNull { (f, _) -> f.length() == h.size && (f.name == File(h.path).name || f.lastModified() == h.date) }
-        ?.let { (f, private) -> stamp(f, private, h.waiting) }
+        ?.let { (f, private) -> stamp(f, private, h.waiting, h.brought) }
+        ?: h.copy(lostAt = if (h.lostAt == 0L) now() else h.lostAt).takeIf { now() - it.lostAt < FORGET_MS }
 
     /** To the trash, once the torrents that use [f] have let it go. */
     private fun drop(f: File, used: Map<String, Boolean>): Boolean {
@@ -108,7 +130,8 @@ class HeldArchives(
         return (paths.isEmpty() || letGo(paths)) && trash(f)
     }
 
-    private fun stamp(f: File, private: Boolean?, waiting: Boolean) = Held(f.absolutePath, f.length(), f.lastModified(), private = private, waiting = waiting)
+    private fun stamp(f: File, private: Boolean?, waiting: Boolean, brought: Boolean?) =
+        Held(f.absolutePath, f.length(), f.lastModified(), private = private, waiting = waiting, brought = brought)
 
     private fun keep(list: List<Held>) {
         if (list == held) return
@@ -117,9 +140,6 @@ class HeldArchives(
             .onFailure { Journal.w(TAG, "Archives en attente non enregistrées", it) }
     }
 
-    /** Whether the torrent that uses [f] is private; null when none does. */
-    private fun Map<String, Boolean>.owner(f: File): Boolean? = this[f.absolutePath] ?: runCatching { f.canonicalPath }.getOrNull()?.let { this[it] }
-
     private companion object {
         const val TAG = "Fichiers"
 
@@ -127,3 +147,6 @@ class HeldArchives(
         const val FORGET_MS = 7 * 24 * 3_600_000L
     }
 }
+
+/** Whether the torrent that uses [f] is private; null when none does. */
+private fun Map<String, Boolean>.owner(f: File): Boolean? = this[f.absolutePath] ?: runCatching { f.canonicalPath }.getOrNull()?.let { this[it] }
