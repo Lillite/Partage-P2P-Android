@@ -1,0 +1,6 @@
+## 2027-01-02
+# La place du Flux
+- Les réglages du Flux montrent la part de chaque source, en plus de la place prise sur le téléphone.
+- Un nouveau réglage garde au plus un nombre d'éléments par source (sans limite par défaut, comme avant) : les plus anciens partent en premier, les favoris et « à voir plus tard » restent toujours, sans compter dans la part.
+- Quand le téléphone a moins de place que la marge laissée aux imports, le Flux ne reçoit plus rien de neuf, et ses réglages le disent.
+- Un nom de contenu pédocriminel n'entre jamais dans le Flux, quelle que soit la source.

@@ -31,6 +31,7 @@ Index of the repository's documentation. It is written first for advanced develo
 | [specs/](specs/README.en.md) | Public byte-by-byte specifications of the Partage P2P protocol extensions (examples checked in CI). |
 | [SECURITE.en.md](SECURITE.en.md) | Security and privacy: private torrents and trackers, secrets, reports, network, updates, explained alerts. |
 | [PROBLEMES-OUVERTS.en.md](PROBLEMES-OUVERTS.en.md) | Known hard problems, with leads. |
+| [sources-publiques.en.md](sources-publiques.en.md) | Public search sites of every country: where they come from, which are on, the Monday probe, fake copies, politeness. |
 | [serveurs-emule.md](serveurs-emule.md) | Census of public eD2k servers and Kad bootstrap sources (data tables with a short French introduction). |
 | [../native/README.md](../native/README.md) | Native engines (libtorrent, Boost, OpenSSL, i2pd), build and in-house patches. |
 | [../extension-rar/README.md](../extension-rar/README.md) | Separate RAR extension (UnRAR), licences. |

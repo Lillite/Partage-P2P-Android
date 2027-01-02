@@ -35,6 +35,7 @@ REGLAGES), qui ont un guide de lecture en anglais, et les deux documents déjà 
 | [specs/](specs/README.md) | Spécifications publiques, octet par octet, des extensions de protocole de Partage P2P (exemples vérifiés en CI). |
 | [SECURITE.md](SECURITE.md) | Sécurité et vie privée : torrents et trackers privés, secrets, rapports, réseau, mises à jour, alertes expliquées. |
 | [PROBLEMES-OUVERTS.md](PROBLEMES-OUVERTS.md) | Problèmes connus et difficiles, avec des pistes. |
+| [sources-publiques.md](sources-publiques.md) | Sites publics de recherche de tous les pays : d'où ils viennent, lesquels sont allumés, sonde du lundi, fausses copies, politesse. |
 | [serveurs-emule.md](serveurs-emule.md) | Recensement des serveurs eD2k publics et des sources d'amorçage Kad. |
 | [../native/README.md](../native/README.md) | Moteurs natifs (libtorrent, Boost, OpenSSL, i2pd), compilation et correctifs maison. |
 | [../extension-rar/README.md](../extension-rar/README.md) | Extension RAR séparée (UnRAR), licences. |
