@@ -785,6 +785,7 @@ class TorrentEngine(
     override fun stop(): Unit = synchronized(sessionLock) {
         if (!session.isRunning) return
         Journal.i(TAG, "Arrêt demandé")
+        stunChoice.forget() // BD-7: the next start may be on another network; the user's server first
         outside?.stop()
         _dhtHundredNodes.value = DhtBootstrap.HundredNodes()
         dhtStorageLimits = null
@@ -844,6 +845,8 @@ class TorrentEngine(
         val filterChanged = newSettings.ipFilterEnabled != settings.ipFilterEnabled
         val lanChanged = newSettings.limitLanPeers != settings.limitLanPeers
         val webTorrentChanged = webTorrentInputs(newSettings) != webTorrentInputs(settings)
+        // BD-7: another STUN server or list: the user's is used again until the next check
+        if (stunInputs(newSettings) != stunInputs(settings) || !stunCheckAllowed(newSettings)) stunChoice.forget()
         val a0 = settings.automation
         settings = newSettings
         applyAutomationChange(a0, newSettings.automation)
@@ -927,7 +930,50 @@ class TorrentEngine(
         if (outside != null) p.setInteger(settings_pack.int_types.announce_port.swigValue(), outside.announced)
         if (silent) return silenced(p)
         vpnListening = vpnListen()?.also { p.setString(settings_pack.string_types.listen_interfaces.swigValue(), it) }
+        // BD-7: a fallback STUN server while the user's does not answer
+        stunChoice.chosen?.let { p.setString(settings_pack.string_types.webtorrent_stun_server.swigValue(), it) }
         return p
+    }
+
+    /** BD-7: the STUN server WebRTC uses beside the user's, when theirs is silent. */
+    internal val stunChoice = fr.lillite.partage.core.net.StunChoice()
+
+    /** BD-7: a torrent that may use WebRTC now: not paused, with a WebTorrent tracker (under [sessionLock]). */
+    private fun webRtcInUse(): Boolean = session.isRunning && !session.isPaused &&
+        TorrentHandle.all(session.swig()).any { h ->
+            h.isValid && runCatching {
+                !h.status().flags().and_(TorrentFlags.PAUSED).non_zero() && h.trackers().any { isWebTorrentTracker(it.url()) }
+            }.getOrDefault(false)
+        }
+
+    /** BD-7: whether a STUN check may run now. */
+    private fun stunCheckNow(s: BtSettings): Boolean {
+        // never while the network is cut on purpose (VPN lost, data not allowed) nor in silent mode
+        val open = session.isRunning && !silent && fr.lillite.partage.core.net.NetGuard.why() == null
+        // only while something may use WebRTC: an active torrent with a WebTorrent tracker, session not paused
+        return open && stunCheckAllowed(s) && stunChoice.due() && synchronized(sessionLock) { webRtcInUse() }
+    }
+
+    /** BD-7: the user's STUN server checked now and then; the first fallback that answers while it is silent. */
+    private fun stunDue() {
+        val s = settings
+        if (!stunCheckNow(s)) return
+        val started = stunChoice.generation
+        val picked = fr.lillite.partage.core.net.StunFallback.pick(s.webtorrentStunServer, s.webtorrentStunFallbacks) {
+            fr.lillite.partage.core.net.StunFallback.answers(it)
+        }
+        synchronized(sessionLock) {
+            // the STUN settings changed during the check: its result is for the old ones (the network
+            // changing meanwhile is caught by the generation)
+            if (stunInputs(settings) != stunInputs(s) || !session.isRunning) return
+            if (!stunChoice.settle(s.webtorrentStunServer, picked, started)) {
+                if (picked == null && started == stunChoice.generation) Journal.w(TAG, "STUN : aucun serveur ne répond (${s.webtorrentStunServer} et ${s.webtorrentStunFallbacks.size} de repli) ; rien de changé")
+                return
+            }
+            session.applySettings(effectivePack())
+            val now = stunChoice.chosen
+            Journal.i(TAG, if (now != null) "STUN : ${s.webtorrentStunServer} ne répond pas, repli sur $now" else "STUN : ${s.webtorrentStunServer} répond de nouveau")
+        }
     }
 
     private fun settingsPackNow(): org.libtorrent4j.SettingsPack {
@@ -992,6 +1038,7 @@ class TorrentEngine(
         val hadOutside = outside?.networkChanged() == true
         val hadLimit = autoUploadApplied != 0 || hadOutside
         autoUpload.reset(); autoUploadApplied = 0; pingNodes = emptyList()
+        stunChoice.reset() // BD-7: the new network may reach the user's STUN server again, or not
         forgetBox()
         if (hadLimit) session.applySettings(effectivePack())
         // CX-5: the ports are mapped again on the new box (UPnP, NAT-PMP), asked for explicitly
@@ -6740,6 +6787,7 @@ class TorrentEngine(
         var folderJob: kotlinx.coroutines.Job? = null
         var crossJob: kotlinx.coroutines.Job? = null
         var rootsJob: kotlinx.coroutines.Job? = null
+        var stunJob: kotlinx.coroutines.Job? = null
         while (true) {
             if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) {
                 runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
@@ -6753,6 +6801,7 @@ class TorrentEngine(
             if (session.isRunning) runCatching { reviewsDue() }
             if (session.isRunning) rootsJob = aside(rootsJob) { runCatching { rootsDue() } }
             if (session.isRunning && settings.torrentDirectory) runCatching { directoryDue() }
+            if (session.isRunning) stunJob = aside(stunJob) { stunDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
