@@ -1752,7 +1752,14 @@ class Ed2kEngine(
     private fun movedInHistory(id: String, from: File, to: File) = synchronized(historyLock) {
         if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
         _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
-        store.rewriteHistory(_history.value.reversed())
+        historyLate = !store.rewriteHistory(_history.value.reversed())
+    }
+
+    /** The last change of the history could not be written: done with the next save. */
+    @Volatile private var historyLate = false
+
+    private fun saveLateHistory() {
+        if (historyLate) synchronized(historyLock) { historyLate = !store.rewriteHistory(_history.value.reversed()) }
     }
 
     /** Renames a download (applied to the file once complete) or a finished file. */
@@ -1761,16 +1768,27 @@ class Ed2kEngine(
         val m = metas[id] ?: return
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
+            if (f.name == safe) return // its own name: not « (1) » of itself
             val to = uniqueFile(safe, f.parentFile ?: downloadDir)
-            if (f.renameTo(to)) {
-                store.marks.keep(listOf(to.name to m.size))
-                updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
-                movedInHistory(id, f, to)
-            }
+            if (putAt(m, f, to) { it.copy(name = to.name, path = to.absolutePath) }) store.marks.keep(listOf(to.name to m.size))
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(name = safe) }
         }
+    }
+
+    /**
+     * A finished file gets its new name or folder only if that can be written too: on a storage full to the last
+     * byte, it would be lost to the list at the next start. Then it goes back where it was.
+     */
+    private fun putAt(m: DownloadMeta, from: File, to: File, change: (DownloadMeta) -> DownloadMeta): Boolean {
+        if (!from.renameTo(to)) return false
+        val kept = synchronized(metaLock) {
+            val next = change(metas[m.id] ?: m)
+            (store.save(next) || !to.renameTo(from)).also { if (it) metas[m.id] = next }
+        }
+        if (kept) movedInHistory(m.id, from, to) else Journal.w(TAG, "Nom ou dossier de ${Journal.hidden(from.name)} non enregistré : fichier laissé à sa place")
+        return kept
     }
 
     /** Mass rename: same rule for every chosen download, in the given order. */
@@ -1786,12 +1804,13 @@ class Ed2kEngine(
         if (m.finishedAt > 0 && m.path != null) {
             val f = File(m.path)
             val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
+            if (f.parentFile?.canonicalFile == dir.canonicalFile) { // already there
+                updateMeta(id) { it.copy(folder = clean) }
+                return
+            }
             dir.mkdirs()
             val to = uniqueFile(f.name, dir)
-            if (f.renameTo(to)) {
-                updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
-                movedInHistory(id, f, to)
-            }
+            putAt(m, f, to) { it.copy(folder = clean, path = to.absolutePath) }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(folder = clean) }
@@ -2063,8 +2082,81 @@ class Ed2kEngine(
         dir.mkdirs()
         // Killed after the move, before the end was recorded: the file is already in its place.
         val inPlace = m.movingTo == src.absolutePath || src.canonicalFile == File(dir.canonicalFile, m.name)
-        if (!flushFile(src)) return null // not all on the storage: tried again, its resume data kept
+        if (!flushFile(src)) { // not all on the storage: tried again, its resume data kept
+            doubt(m.id)
+            return null
+        }
+        if (isDoubtful(m.id) && !proveWhole(m.id, src, partial, size)) return null
         return if (inPlace) src else moveNoted(m, src, uniqueFile(m.name, dir))
+    }
+
+    /**
+     * Downloads with a flush that failed: what the system had not written yet may be gone, and it says so only
+     * once, the next flush succeeds. Their file is written again and read back before it is called complete. Noted beside the
+     * resume data: the app may be killed in between.
+     */
+    private val doubtful: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun doubtFile(id: String) = File(resumeDir, "$id.$DOUBT")
+
+    private fun doubt(id: String) {
+        if (doubtful.add(id)) runCatching { doubtFile(id).createNewFile() }
+    }
+
+    private fun isDoubtful(id: String) = id in doubtful || doubtFile(id).isFile
+
+    /** True when [src] is whole on the storage. The parts that are not are received again. */
+    private fun proveWhole(id: String, src: File, partial: File, size: Long): Boolean {
+        if (src.length() < size) {
+            val h = handle(id) ?: return false
+            h.with { t -> forgetMissing(t, src, size) }
+            h.resume()
+            return false
+        }
+        val read = runCatching {
+            java.nio.channels.FileChannel.open(src.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE).use { ch ->
+                writeAgain(ch, size)
+                syncFile(ch)
+                Ed2kHasher.hash(ch, size)
+            }
+        }.onFailure { Journal.w(TAG, "Vérification de ${Journal.hidden(src.name)} remise à plus tard", it) }.getOrNull() ?: return false
+        val whole = read.md4Hex.equals(id, true)
+        if (!whole) {
+            // moved by a previous try: it goes on where it was received
+            if (src != partial && !src.renameTo(partial)) return false
+            val h = handle(id) ?: return false
+            h.with { t -> forgetWrong(t, read) }
+            h.resume()
+        }
+        doubtful -= id
+        doubtFile(id).delete()
+        return whole
+    }
+
+    /** The same bytes again: only what is written again is flushed again. */
+    private fun writeAgain(ch: java.nio.channels.FileChannel, size: Long) {
+        val buf = ByteBuffer.allocate(1 shl 20)
+        var at = 0L
+        while (at < minOf(size, ch.size())) {
+            buf.clear()
+            val n = ch.read(buf, at)
+            if (n <= 0) break
+            buf.flip()
+            var to = at
+            while (buf.hasRemaining()) to += ch.write(buf, to)
+            at += n
+        }
+    }
+
+    private fun forgetWrong(t: org.dkf.jed2k.Transfer, read: FileHashes) {
+        val right = t.partHashes()
+        val parts = t.partStates().size
+        val wrong = (0 until parts).filter { i ->
+            val got = read.parts.getOrNull(i)
+            got == null || right.getOrNull(i)?.getValue()?.contentEquals(got) != true
+        }.ifEmpty { (0 until parts).toList() }
+        Journal.w(TAG, "Fichier pas entier sur le stockage : ${wrong.size} partie(s) à recevoir de nouveau")
+        wrong.forEach(t::forgetPiece)
     }
 
     /** Writes the end of a download: history, then its record. False: not written (tried again later), or removed meanwhile. */
@@ -2761,8 +2853,25 @@ class Ed2kEngine(
             }
         }
         cachedHash = null
+        reloadRestored(files.keys)
         Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
         return n
+    }
+
+    /** What is kept in memory is read again: its next save would take the place of what was restored. */
+    private fun reloadRestored(names: Set<String>) {
+        if ("amis.txt" in names) community.reloadFriends()
+        if ("stats.txt" in names) stats.reload()
+        if ("fakes.txt" in names) fakes.reload()
+        if ("notes-clients.tsv" in names) metClients.reloadNotes()
+        if ("notes-en-cours.tsv" in names) shared.reloadPendingNotes()
+        if ("aich-trusted.tsv" in names) aich.reload()
+        if ("server.met" in names) serverList.load()
+        if ("categories.properties" in names) _categories.value = store.categories()
+        if ("history.tsv" in names) synchronized(historyLock) {
+            historyLate = false
+            _history.value = store.history().sortedByDescending { it.finished }
+        }
     }
 
     /** PN-22: writes everything now, eMule going on; waits for the downloads' answers at most [waitMs]. True when all came. */
@@ -2787,6 +2896,7 @@ class Ed2kEngine(
         credits.save()
         bans.save()
         stats.save()
+        saveLateHistory()
     }
 
     /**
@@ -4033,11 +4143,14 @@ class Ed2kEngine(
         if (id in removedIds) return
         // The parts are on the disk before the resume data says so: after a power cut nothing is
         // declared received that is not there.
-        if (flushFile(File(atp.filepath.asString()))) writeParams(id, atp)
+        if (flushFile(File(atp.filepath.asString()))) writeParams(id, atp) else doubt(id)
     }
 
+    /** Replaced in the tests. */
+    @Volatile internal var syncFile: (java.nio.channels.FileChannel) -> Unit = { it.force(true) }
+
     private fun flushFile(f: File): Boolean = !f.isFile ||
-        runCatching { f.inputStream().use { it.fd.sync() } }.onFailure { Journal.w(TAG, "${Journal.hidden(f.name)} pas encore écrit sur le stockage", it) }.isSuccess
+        runCatching { f.inputStream().use { syncFile(it.channel) } }.onFailure { Journal.w(TAG, "${Journal.hidden(f.name)} pas encore écrit sur le stockage", it) }.isSuccess
 
     private fun writeParams(id: String, atp: AddTransferParams) {
         synchronized(resumeLock) { if (id !in removedIds) swapParams(id, atp) }
@@ -4063,7 +4176,8 @@ class Ed2kEngine(
         synchronized(resumeLock) {
             removedIds.add(id)
             unreachable.remove(id)
-            listOf("atp", "bak", "tmp").forEach { File(resumeDir, "$id.$it").delete() }
+            doubtful.remove(id)
+            listOf("atp", "bak", "tmp", DOUBT).forEach { File(resumeDir, "$id.$it").delete() }
         }
     }
 
@@ -4246,6 +4360,7 @@ class Ed2kEngine(
     }
 
     companion object {
+        private const val DOUBT = "doute"
         private const val MOVE_KEPT_FREE = 16L * 1024 * 1024
 
         /** TM-11: a port lost for this long is given up, and the server told. */

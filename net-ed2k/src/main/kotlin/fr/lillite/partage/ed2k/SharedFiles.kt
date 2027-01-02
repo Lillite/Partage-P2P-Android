@@ -234,13 +234,21 @@ class SharedFiles(
 
     private val notesFile = File(dataDir, "notes-en-cours.tsv")
     /** Notes of files not shared yet (md4 -> rating, comment), saved as "md4 TAB rating TAB comment". */
-    private val pendingNotes: MutableMap<String, Pair<Int, String>> = HashMap<String, Pair<Int, String>>().also { m ->
+    private val pendingNotes: MutableMap<String, Pair<Int, String>> = HashMap<String, Pair<Int, String>>().also(::readNotes)
+
+    private fun readNotes(m: MutableMap<String, Pair<Int, String>>) {
         runCatching {
             if (notesFile.isFile) notesFile.readLines().forEach { line ->
                 val p = line.split('\t', limit = 3)
                 if (p.size == 3 && p[0].length == 32) m[p[0]] = (p[1].toIntOrNull() ?: 0).coerceIn(0, 5) to p[2].take(MAX_COMMENT)
             }
         }
+    }
+
+    /** A backup was put back. */
+    fun reloadPendingNotes() = synchronized(pendingNotes) {
+        pendingNotes.clear()
+        readNotes(pendingNotes)
     }
 
     private fun savePendingNotes() {

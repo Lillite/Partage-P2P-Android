@@ -3309,9 +3309,27 @@ class TorrentEngine(
 
     /** Before every move to [folder]: never over files already there (PN-34). */
     private fun mayMoveTo(h: TorrentHandle, id: String, folder: String): Boolean {
-        if (!collides(h, folder)) return true
+        if (!collides(h, folder)) return fitsIn(h, id, folder)
         torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.exists", folder), error = true)
         _moveRefused.tryEmit(MoveRefused(h.name, folder))
+        return false
+    }
+
+    /** Replaced in the tests. */
+    @Volatile internal var sameStorage: (File, File) -> Boolean? = StorageReach::sameStorage
+
+    /** To another storage the files are copied: not begun when they cannot fit, it would fill that storage for nothing. */
+    private fun fitsIn(h: TorrentHandle, id: String, folder: String): Boolean {
+        if (sameStorage(File(h.savePath()), File(folder)) != false) return true
+        val fs = h.torrentFile()?.files() ?: return true
+        val names = namesOf(h, fs)
+        val done = h.fileProgress()
+        // a file put elsewhere on its own (LC-15) does not move with the others
+        val bytes = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && !File(names.path(it)).isAbsolute }.sumOf { done.getOrElse(it) { 0L } }
+        val free = freeSpace(folder)
+        if (bytes <= free) return true
+        torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.noRoom", folder, fr.lillite.partage.core.Format.size(bytes), fr.lillite.partage.core.Format.size(free)), error = true)
+        _moveRefused.tryEmit(MoveRefused(h.name, folder, bytes - free))
         return false
     }
 

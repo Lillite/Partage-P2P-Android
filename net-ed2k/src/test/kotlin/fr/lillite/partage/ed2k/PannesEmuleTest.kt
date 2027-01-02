@@ -371,6 +371,98 @@ class PannesEmuleTest {
         assertEquals(1, dl.walkTopDown().count { it.isFile })
     }
 
+    /** The system tells a lost write once: the next flush succeeds, the file is not whole for all that. */
+    @Test fun aFileWithALostWriteIsNeverDeclaredComplete() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val failed = java.util.concurrent.atomic.AtomicInteger()
+        val part = File(dl, "perdu.bin")
+        e.syncFile = { ch ->
+            if (failed.getAndIncrement() == 0) {
+                // what the system had not written yet, in the second part, is gone
+                java.io.RandomAccessFile(part, "rw").use {
+                    it.seek(PART + 1_000)
+                    it.write(ByteArray(4_096))
+                }
+                throw java.io.IOException("No space left on device")
+            }
+            ch.force(true)
+        }
+        val id = import(e, part.name, bytes, 2)
+        waitFor("seconde partie à recevoir de nouveau", detail = { e.downloads.value }) { failed.get() > 1 && e.dl(id)?.let { it.finishedAt == 0L && it.done < bytes.size } == true }
+        assertEquals("la première partie reste", PART, e.dl(id)!!.done)
+        assertEquals(emptyList<HistoryEntry>(), e.history.value)
+    }
+
+    /** The same with nothing lost: it ends as usual. */
+    @Test fun aFileWholeAfterAFailedFlushEnds() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        e.syncFile = { if (calls.getAndIncrement() == 0) throw java.io.IOException("No space left on device") else it.force(true) }
+        val id = import(e, "entier.bin", bytes, 2)
+        waitFor("fin", detail = { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(dl, "entier.bin").readBytes())
+        assertEquals(emptyList<String>(), File(data, "resume").list().orEmpty().filter { id in it })
+    }
+
+    /** What the app keeps in memory does not take the place of what was put back. */
+    @Test fun aRestoredBackupIsNotUndoneByTheNextSave() {
+        val (fake, noted) = "%032x".format(31) to "%032x".format(32)
+        val before = engine(File(root, "autre"))
+        before.community.addFriend("Ancien", "192.0.2.1", 4662)
+        before.fakes.add(fake, 5, "faux.bin")
+        before.metClients.setNote(noted, "gentil")
+        before.stats.fileFinished()
+        before.saveCategory(Ed2kCategory(0, "Gardée"))
+        val backup = before.backupFiles()
+        val e = engine()
+        e.community.addFriend("Nouveau", "192.0.2.2", 4662)
+        repeat(3) { e.stats.fileFinished() }
+        e.restoreFiles(backup)
+        assertEquals(1L, e.stats.snapshot().total.finished)
+        e.stats.save()
+        e.community.addFriend("Ajouté", "192.0.2.3", 4662)
+        e.fakes.add("%032x".format(33), 6, "autre.bin")
+        e.metClients.setNote("%032x".format(34), "autre")
+        e.saveCategory(Ed2kCategory(0, "Neuve"))
+        val again = engine()
+        assertEquals(1L, again.stats.snapshot().total.finished)
+        assertEquals(setOf("Ancien", "Ajouté"), again.community.friends.value.map { it.name }.toSet())
+        assertTrue(again.fakes.contains(fake))
+        assertEquals("gentil", again.metClients.notes.value[noted])
+        again.start()
+        assertEquals(listOf("Gardée", "Neuve"), again.categories.value.filter { it.id != 0 }.map { it.name })
+    }
+
+    /** Its own name or its own folder asked again: nothing moves; on a storage full to the last byte, nothing is lost. */
+    @Test fun aFinishedFileKeepsItsNameWhenNothingChangesOrCanBeWritten() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        val id = import(e, "nom.bin", bytes, 2)
+        waitFor("fin") { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        e.rename(id, "nom.bin")
+        e.setFolder(id, null)
+        assertEquals(listOf("nom.bin"), dl.list()!!.toList())
+        val notes = File(data, "downloads")
+        val kept = File(data, "downloads-gardés")
+        assertTrue(notes.renameTo(kept))
+        notes.writeText("") // not one more file can be written there
+        e.rename(id, "autre.bin")
+        e.setFolder(id, "Rangé")
+        assertTrue(notes.delete() && kept.renameTo(notes))
+        assertEquals(File(dl, "nom.bin").absolutePath, e.finishedFile(id)?.absolutePath)
+        e.stop()
+        val again = engine()
+        again.start()
+        assertEquals(File(dl, "nom.bin").absolutePath, again.finishedFile(id)?.absolutePath)
+    }
+
     /** An older backup put back: the files for some people only of both sides stay so, at once and after a restart. */
     @Test fun aBackupNeverOpensAPrivateFile() {
         val (old, recent) = "%032x".format(21) to "%032x".format(22)

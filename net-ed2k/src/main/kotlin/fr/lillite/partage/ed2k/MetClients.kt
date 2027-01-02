@@ -124,6 +124,9 @@ class MetClients(dataDir: File, private val now: () -> Long = System::currentTim
     /** Called each second by the engine: shows what [publish] held back. */
     fun tick() { if (dirty) publish(force = true) }
 
+    /** A backup was put back. */
+    fun reloadNotes() { _notes.value = loadNotes() }
+
     private fun loadNotes(): Map<String, String> = runCatching {
         if (!notesFile.exists()) emptyMap() else notesFile.readLines().mapNotNull { l ->
             val i = l.indexOf('\t')

@@ -35,7 +35,7 @@ data class StatsSnapshot(
  * kept in stats.txt.
  */
 class Ed2kStats(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
-    private val start = now()
+    private var start = now()
     private var session = StatTotals(sessions = 1)
     private var before = StatTotals()
     private var last = 0L
@@ -125,6 +125,22 @@ class Ed2kStats(private val file: File, private val now: () -> Long = System::cu
         peakDown = maxOf(before.peakDown, session.peakDown),
         peakUp = maxOf(before.peakUp, session.peakUp),
     )
+
+    /** A backup was put back: its counters, not those of before. */
+    @Synchronized fun reload() {
+        start = now()
+        session = StatTotals(sessions = 1)
+        before = StatTotals()
+        last = 0L
+        listOf(hour, day, month).forEach {
+            it.flush()
+            it.points.clear()
+        }
+        capacity = LineCapacity(0, 0)
+        lineAt = 0L
+        winN = 0
+        load()
+    }
 
     private fun load() {
         if (!file.isFile) return

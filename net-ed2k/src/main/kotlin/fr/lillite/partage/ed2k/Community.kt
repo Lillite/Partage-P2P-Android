@@ -348,6 +348,9 @@ class Community(
 
     // ---- friends ----
 
+    /** A backup was put back: its friends, not those of before. */
+    @Synchronized fun reloadFriends() { _friends.value = loadFriends() }
+
     private fun loadFriends(): List<Friend> = runCatching {
         if (!friendsFile.isFile) return emptyList()
         fr.lillite.partage.core.security.PrivateStore.readLines(friendsFile).mapNotNull { line ->
