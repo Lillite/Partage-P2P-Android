@@ -1,0 +1,8 @@
+# Profils netem du laboratoire « réseaux difficiles » (cahier RD, RD-7 à RD-9).
+# nom  options de tc netem (valeurs fixes, appliquées aux deux liens de l'appli)
+normal
+3g         delay 150ms 20ms rate 1mbit loss 1%
+satellite  delay 350ms rate 5mbit
+pertes     delay 20ms loss 10%
+gigue      delay 120ms 100ms distribution normal
+montant    delay 20ms rate 64kbit
