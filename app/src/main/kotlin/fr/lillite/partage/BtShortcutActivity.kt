@@ -53,7 +53,10 @@ class BtShortcutActivity : Activity() {
                     // resuming a stopped app starts it; its torrents start as usual
                     !pause && !e.started -> if (TransferService.start(this)) appText(R.string.sv_bt_demarrage) else appText(R.string.zf_mvm_impossible_demarrer_reseaux) + appText(R.string.zf_mvm_erreur)
 
-                    else -> { app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }; if (pause) appText(R.string.sv_bt_en_pause) else appText(R.string.sv_bt_repris) }
+                    else -> {
+                        app.io.launch { runCatching { if (pause) e.torrent.pauseAll() else e.torrent.resumeAll() } }
+                        if (pause) appText(R.string.sv_bt_en_pause) else appText(R.string.sv_bt_repris)
+                    }
                 }
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }

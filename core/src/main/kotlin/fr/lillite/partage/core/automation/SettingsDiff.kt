@@ -71,10 +71,19 @@ object SettingsDiff {
     /** A short text for a value, for the screens (secrets hidden). */
     fun show(path: String, v: JsonElement?): String = when {
         v == null || v is JsonNull -> "—"
+
         isSecret(path) -> "••••"
+
         holdsSecret(v) -> Texts.get("settings.secretMasked")
+
         v is JsonPrimitive && v.isString -> v.content.ifEmpty { Texts.get("settings.empty") }.take(120)
-        v is JsonPrimitive -> when (v.content) { "true" -> Texts.get("settings.yes"); "false" -> Texts.get("settings.no"); else -> v.content }
+
+        v is JsonPrimitive -> when (v.content) {
+            "true" -> Texts.get("settings.yes")
+            "false" -> Texts.get("settings.no")
+            else -> v.content
+        }
+
         else -> v.toString().take(120)
     }
 }
