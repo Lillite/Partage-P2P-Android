@@ -1213,6 +1213,8 @@ class Ed2kEngine(
         val started = System.currentTimeMillis()
         val notes = kadAsk { l -> k.searchNotes(hash, size, l) }
             .distinctBy { it.kid.toString() }.mapNotNull { e -> KadNote.of(e) }
+            // the name an author gave can differ from the result's: the protection filter holds for both
+            .filterNot { fr.lillite.partage.core.Classifier.isBanned(it.fileName) || fr.lillite.partage.core.Classifier.isBanned(it.comment) }
         recordKadSearch(KadSearchInfo("Notes", shared.files.value.firstOrNull { it.known.md4Hex == md4Hex }?.known?.name ?: md4Hex, notes.size, started, false))
         notes
     }

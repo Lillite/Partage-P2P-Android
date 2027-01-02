@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
 /**
@@ -38,7 +39,24 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * its read and favourite states stay. Returns the releases never received before, for the
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
-    fun add(incoming: List<FeedItem>): List<FeedItem> = backend.add(incoming)
+    fun add(incoming: List<FeedItem>): List<FeedItem> =
+        // a name of the protection filter never enters the Flux, whatever the source (no setting)
+        backend.add(incoming.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) })
+
+    /**
+     * Takes out, once, the items with a name of the protection filter received before the Flux
+     * checked them (it is kept forever); a file beside the Flux says it was done. Only the base on
+     * disk needs it: the log is filtered as it is read, and so is what a base takes in from a log.
+     * The file is written once every such item is really gone. Returns the items gone.
+     */
+    fun sweepBanned(): Int {
+        val done = File(file.path + ".filtre-v1")
+        if (!onDisk || done.exists()) return 0
+        val banned = walk(null).filter { fr.lillite.partage.core.Classifier.isBanned(it.title) }.map { it.key }.toList()
+        banned.forEach { backend.remove(it) }
+        if (banned.all { backend.get(it) == null }) runCatching { done.writeTextAtomically("1\n") }
+        return banned.size
+    }
 
     /** Changes the state of some items (read, favourite, later, hidden). */
     fun change(keys: Collection<String>, f: (FeedItem) -> FeedItem) = backend.change(keys, f)
