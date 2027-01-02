@@ -168,7 +168,7 @@ class MesuresReseauxTest {
                     val code = c.responseCode
                     val body = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readNBytes(4 shl 20) } ?: ByteArray(0)
                     val text = String(body, Charsets.ISO_8859_1)
-                    val links = Regex("(?i)btih:[0-9a-z]{32,40}|\\.torrent\"|download\\.php\\?id=").findAll(text).count()
+                    val links = Regex("""(?i)btih:[0-9a-z]{32,40}|\.torrent"|download\.php\?id=""").findAll(text).count()
                     "| $url | $code | ${body.size} | $links | ${(System.currentTimeMillis() - t0) / 1000} s |"
                 }.getOrElse { "| $url | ${it.javaClass.simpleName} | — | — | ${(System.currentTimeMillis() - t0) / 1000} s |" }
             }
@@ -189,13 +189,8 @@ class MesuresReseauxTest {
                         emptyList()
                     }
             }
-            for (network in listOf(VuzeWire.NETWORK_V4, NETWORK_BIGLYBT)) java.net.DatagramSocket(0).use { sock ->
-                val n = VuzeNode(sock, network)
-                for ((host, a) in seeds) for (version in listOf(VuzeWire.VERSION, VERSION_BIGLYBT)) {
-                    val r = runCatching { n.ask(a, VuzeAsk.Ping, 10_000, version).get(15, java.util.concurrent.TimeUnit.SECONDS) }
-                    lines += "| $host ${a.address.hostAddress} | réseau $network | v$version | ${r.getOrNull()?.let { "réponse" } ?: "aucune réponse"} |"
-                }
-                n.close()
+            for (network in listOf(VuzeWire.NETWORK_V4, NETWORK_BIGLYBT)) {
+                lines += pingSeeds(network, seeds)
             }
             val peers = e.torrents.value.mapNotNull { t -> e.detail(t.id) }.flatMap { it.peers }
                 .filter { p -> VUZE_CLIENTS.any { p.client.contains(it, ignoreCase = true) } }
@@ -208,6 +203,19 @@ class MesuresReseauxTest {
                 n.close()
             }
             return lines
+        }
+
+        /** Plan Vuze: each seed pinged on [network], at our version and BiglyBT's. */
+        private fun pingSeeds(network: Int, seeds: List<Pair<String, InetSocketAddress>>): List<String> = java.net.DatagramSocket(0).use { sock ->
+            val n = VuzeNode(sock, network)
+            val out = seeds.flatMap { (host, a) ->
+                listOf(VuzeWire.VERSION, VERSION_BIGLYBT).map { version ->
+                    val r = runCatching { n.ask(a, VuzeAsk.Ping, 10_000, version).get(15, java.util.concurrent.TimeUnit.SECONDS) }
+                    "| $host ${a.address.hostAddress} | réseau $network | v$version | ${r.getOrNull()?.let { "réponse" } ?: "aucune réponse"} |"
+                }
+            }
+            n.close()
+            out
         }
 
         private fun endpoint(address: String): InetSocketAddress? {
@@ -246,7 +254,7 @@ class MesuresReseauxTest {
             "http://tracker2.postman.i2p/?search=linux",
         )
 
-        /** Common words, to count what a search of the I2P catalogue finds at the end of a run. */
+        // common words, to count what a search of the I2P catalogue finds at the end of a run (the list follows)
 
         /** BiglyBT's own DHT (DHT.NW_BIGLYBT_MAIN) and its protocol (PROTOCOL_VERSION_BIGLYBT). */
         const val NETWORK_BIGLYBT = 4
@@ -339,11 +347,8 @@ class MesuresReseauxTest {
         for (m in listOf(1.0, 5.0, 10.0, 20.0, minutes.toDouble()).distinct().filter { it <= minutes }) {
             val x = samples.firstOrNull { it.minute >= m - 0.01 } ?: samples.lastOrNull() ?: continue
             val c = x.catalogue
-            if (c == null) {
-                appendLine("| ${"%.1f".format(x.minute)} | — | — | — | — | — | — | — | — | ${x.i2pDht} |")
-                continue
-            }
-            appendLine("| ${"%.1f".format(x.minute)} | ${c.trackers} | ${c.trackerTorrents} | ${c.scraped} | ${c.heard} | ${c.asked} | ${c.got} | ${c.added} | ${c.indexed} | ${x.i2pDht} |")
+            val cells = if (c == null) "— | — | — | — | — | — | — | —" else "${c.trackers} | ${c.trackerTorrents} | ${c.scraped} | ${c.heard} | ${c.asked} | ${c.got} | ${c.added} | ${c.indexed}"
+            appendLine("| ${"%.1f".format(x.minute)} | $cells | ${x.i2pDht} |")
         }
         appendLine()
         appendLine("Réponses du catalogue : " + hits.entries.joinToString(" · ") { "« ${it.key} » ${it.value}" })

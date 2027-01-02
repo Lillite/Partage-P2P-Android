@@ -6218,11 +6218,11 @@ class TorrentEngine(
         if (!busy.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
             try {
-                work()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Journal.e(TAG, "Catalogue I2P", e)
+                // a stop cancels the round: that is passed on, any other failure only logged
+                runCatching { work() }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException || e is Error) throw e
+                    Journal.e(TAG, "Catalogue I2P", e)
+                }
             } finally {
                 busy.set(false)
             }
