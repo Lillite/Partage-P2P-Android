@@ -50,6 +50,21 @@ class VeilleProgression(unittest.TestCase):
         self.assertEqual(temoin.read_text().strip(), "vivant")
         self.assertIn("relevé avant l'arrêt", p.stdout)
 
+    def test_le_releve_connait_le_motif_de_l_arret(self):
+        # #401 : etape-bloquee.py ne relance une installation perdue qu'après un arrêt sans progrès.
+        temoin = self.dossier / "motif"
+        releve = f"bash -c 'echo $VEILLE_MOTIF > {temoin}'"
+        p = self.lancer_avec_releve("sleep 30", releve)
+        self.assertEqual(p.returncode, 124, p.stdout)
+        self.assertEqual(temoin.read_text().strip(), "sans-progres")
+        cmd = f"while true; do sleep 0.3; echo 'I TestRunner: started: t(fr.C)' >> {self.journal}; done"
+        p = subprocess.run(
+            [sys.executable, str(SCRIPT), "--journal", str(self.journal), "--sortie", str(self.sortie),
+             "--sans-progres", "2", "--total", "3", "--intervalle", "0.2", "--delai-kill", "2",
+             "--avant-arret", releve, "--", "bash", "-c", cmd], capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 124, p.stdout)
+        self.assertEqual(temoin.read_text().strip(), "duree")
+
     def test_un_releve_trop_long_est_coupe_sans_changer_le_code(self):
         debut = time.monotonic()
         p = self.lancer_avec_releve("sleep 30", "sleep 20", releve_max=1)
