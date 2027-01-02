@@ -47,7 +47,11 @@ jobs:
             {"quoi":"carte","api":30},
             {"quoi":"carte","api":36},
             {"quoi":"quotidien","api":30},
-            {"quoi":"quotidien","api":37}
+            {"quoi":"quotidien","api":37},
+            {"quoi":"plein","api":30,"voie":"Copies"},
+            {"quoi":"plein","api":30,"voie":"Emule"},
+            {"quoi":"plein","api":37,"voie":"Copies"},
+            {"quoi":"plein","api":37,"voie":"Emule"}
           ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

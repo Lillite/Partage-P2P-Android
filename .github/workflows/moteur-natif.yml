@@ -65,7 +65,7 @@ jobs:
         run: native/tests/tests-libtorrent.sh
       # Correctif i2pd 0003 (docs/CORRECTIFS.md) : datagrammes SAM envoyés sur le fil de leur
       # destination, et arrêts du routeur pendant les envois, sous ThreadSanitizer.
-      - name: Datagrammes et arrêts du routeur I2P (correctif i2pd 0003)
+      - name: Datagrammes et arrêts du routeur I2P (correctifs i2pd 0003 et 0004)
         if: matrix.cible == 'linux-x86_64' && steps.cache.outputs.cache-hit != 'true'
         timeout-minutes: 30
         run: |

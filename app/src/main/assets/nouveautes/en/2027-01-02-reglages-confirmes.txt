@@ -1,0 +1,4 @@
+## 2027-01-02
+# Safer changes to the BitTorrent settings
+- “Reset everything” asks for confirmation and keeps the proxy, the interface, anonymous mode, the VPN, I2P and the filters
+- A number typed in the automation or organization pages is saved once you finish typing

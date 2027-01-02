@@ -73,14 +73,14 @@ maj() {
   adb shell "fallocate -l $((libre - 60000))K /data/local/tmp/plein" < /dev/null
   echo "Espace libre : $(adb shell df -k /data < /dev/null | tail -1 | awk '{print $4}') Ko"
   adb emu network speed full >/dev/null
-  relancer_maj || echec "Impossible de réessayer la mise à jour"
-  sleep 5; attendre_texte "Réessayer|impossible|Échec|pas assez|ENOSPC" 180 || echec "Stockage insuffisant : aucun message"
+  proposee || echec "Impossible de réessayer la mise à jour"
+  sleep 5; attendre_texte "Réessayer|impossible|Échec|pas assez|ENOSPC|open failed|write failed" 180 || echec "Stockage insuffisant : aucun message"
   echo "Stockage plein, l'appli dit : $(textes | cut -c1-500)"
   adb shell rm -f /data/local/tmp/plein < /dev/null
   [ "$(installee "$pkg")" = "$avant" ] || echec "La version installée a changé avec un stockage plein"
   vivante "mise à jour sans assez de place"
 
-  relancer_maj || echec "Impossible de réessayer après avoir libéré la place"
+  proposee || echec "Impossible de réessayer après avoir libéré la place"
   attendre_texte "téléchargée et vérifiée" 180 || echec "La candidate ne se télécharge pas après les deux pannes"
   descendre_et_toucher Installer || accepter 5 || echec "Bouton Installer introuvable"
   for _ in $(seq 30); do [ "$(installee "$pkg")" = "$nouvelle" ] && break; accepter 1; sleep 3; done

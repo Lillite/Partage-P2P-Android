@@ -1,0 +1,3 @@
+## 2027-01-02
+# Fichiers eMule : contrôle après un stockage plein
+- Un fichier eMule dont une écriture a échoué est relu en entier avant d'être annoncé terminé ; ce qui manque est téléchargé de nouveau.
