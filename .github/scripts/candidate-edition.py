@@ -155,13 +155,14 @@ def deux_fichiers(cas, rotation):
     haut()
 
 
-def rotation_pendant_enregistrement():
+def rotation_pendant_enregistrement(cas, avant, apres):
     """L'écran tourne pendant « Enregistrer sous » : un autre fichier ouvert ensuite n'est pas écrit à cette place."""
     if not ouvrir("un") or not demander_enregistrement():
         return
     time.sleep(2)
-    tourner(1, 0)
+    tourner(*avant)
     chemin = valider()
+    tourner(*apres)
     if not chemin:
         return
     haut()
@@ -169,11 +170,15 @@ def rotation_pendant_enregistrement():
         return
     time.sleep(3)
     octets = lire(chemin)
-    print(f"Après une rotation pendant l'enregistrement : {len(octets)} octets", flush=True)
+    print(f"Rotation pendant l'enregistrement ({cas}) : {len(octets)} octets", flush=True)
     if b"-deux" in octets:
-        p.echec(PAGE, "fichier enregistré inattendu (D)")
-    if not octets:
-        print("::warning::Fichier enregistré vide après une rotation pendant « Enregistrer sous »", flush=True)
+        p.echec(PAGE, f"fichier enregistré inattendu (D, {cas})")
+    if not octets and apres:  # page refaite au retour : connu, corrigé en 1.0.1
+        print("::warning::Fichier enregistré vide : écran encore tourné au retour de « Enregistrer sous »", flush=True)
+    elif b"traceur-un" not in octets:
+        p.echec(PAGE, f"fichier enregistré vide ou illisible ({cas})")
+    p.shell(f"rm -f '{chemin}'")
+    haut()
 
 
 def main():
@@ -194,7 +199,8 @@ def main():
     p.degager()
     deux_fichiers("de suite", rotation=False)
     deux_fichiers("écran tourné", rotation=True)
-    rotation_pendant_enregistrement()
+    rotation_pendant_enregistrement("écran remis droit avant", (1, 0), ())
+    rotation_pendant_enregistrement("écran encore tourné", (1,), (0,))
     p.vivante(PAGE)
 
 
