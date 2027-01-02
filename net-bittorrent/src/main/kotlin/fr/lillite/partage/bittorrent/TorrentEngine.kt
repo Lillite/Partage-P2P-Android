@@ -3206,7 +3206,8 @@ class TorrentEngine(
             // LC-2: files of the same names already there: nothing is moved, nothing of theirs can be deleted
             if (!startMove(h, id, final)) {
                 endAfterMove.remove(id)
-                meta.update(id) { it.copy(finalPath = "") }
+                // no room now: asked again at the next start, as for a move that failed
+                if (!lacksRoom.remove(id)) meta.update(id) { it.copy(finalPath = "") }
                 endOf(id, first, noDelete = true)
                 return
             }
@@ -3315,11 +3316,15 @@ class TorrentEngine(
         return false
     }
 
+    /** Torrents whose last move was refused for lack of room. */
+    private val lacksRoom = ConcurrentHashMap.newKeySet<String>()
+
     /** Replaced in the tests. */
     @Volatile internal var sameStorage: (File, File) -> Boolean? = StorageReach::sameStorage
 
     /** To another storage the files are copied: not begun when they cannot fit, it would fill that storage for nothing. */
     private fun fitsIn(h: TorrentHandle, id: String, folder: String): Boolean {
+        lacksRoom -= id
         if (sameStorage(File(h.savePath()), File(folder)) != false) return true
         val fs = h.torrentFile()?.files() ?: return true
         val names = namesOf(h, fs)
@@ -3328,6 +3333,7 @@ class TorrentEngine(
         val bytes = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && !File(names.path(it)).isAbsolute }.sumOf { done.getOrElse(it) { 0L } }
         val free = freeSpace(folder)
         if (bytes <= free) return true
+        lacksRoom += id
         torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.noRoom", folder, fr.lillite.partage.core.Format.size(bytes), fr.lillite.partage.core.Format.size(free)), error = true)
         _moveRefused.tryEmit(MoveRefused(h.name, folder, bytes - free))
         return false

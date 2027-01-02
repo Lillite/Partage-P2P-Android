@@ -39,6 +39,13 @@ class Bans(
     private val byAddress = ConcurrentHashMap<String, Ban>()
     private val file get() = File(dir, "bans.tsv")
 
+    /** A backup was put back: its list, not the one of before. */
+    @Synchronized fun reload() {
+        byKey.clear()
+        byAddress.clear()
+        load()
+    }
+
     fun load() {
         runCatching {
             if (!file.isFile) return

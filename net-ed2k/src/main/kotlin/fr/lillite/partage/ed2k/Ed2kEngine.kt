@@ -1403,6 +1403,7 @@ class Ed2kEngine(
         s.serverNatT = null
         s.serverIpv6 = null
         bans.save()
+        saveLateHistory()
         uploads.sessionRef = null
         shared.stop()
         credits.save()
@@ -2052,6 +2053,7 @@ class Ed2kEngine(
         val dest = placeFinished(m, cat, partial, h.size)
         if (dest == null) {
             finishLater(id)
+            if (isDoubtful(id)) proveAside(s, id, completeFile(m, partial, h.size), partial, h.size)
             return
         }
         afterMove?.invoke(dest)
@@ -2073,10 +2075,13 @@ class Ed2kEngine(
         scope.launch(Dispatchers.IO) { shared.rescan() }
     }
 
-    /** Puts the complete file in its folder (category or chosen); null when it cannot be noted first. */
+    /** Where the complete file is: moved by a previous try whose record could not be written, or as it was received. */
+    private fun completeFile(m: DownloadMeta, partial: File, size: Long): File =
+        m.movingTo?.let(::File)?.takeIf { !partial.isFile && it.isFile && it.length() == size } ?: partial
+
+    /** Puts the complete file in its folder (category or chosen); null when it is doubtful or cannot be noted first. */
     private fun placeFinished(m: DownloadMeta, cat: Ed2kCategory?, partial: File, size: Long): File? {
-        // moved by a previous try whose record could not be written
-        val src = m.movingTo?.let(::File)?.takeIf { !partial.isFile && it.isFile && it.length() == size } ?: partial
+        val src = completeFile(m, partial, size)
         val folder = m.folder ?: cat?.folder.orEmpty()
         val dir = if (folder.isEmpty()) downloadDir else File(downloadDir, DownloadStore.safeFolder(folder))
         dir.mkdirs()
@@ -2086,7 +2091,7 @@ class Ed2kEngine(
             doubt(m.id)
             return null
         }
-        if (isDoubtful(m.id) && !proveWhole(m.id, src, partial, size)) return null
+        if (isDoubtful(m.id)) return null
         return if (inPlace) src else moveNoted(m, src, uniqueFile(m.name, dir))
     }
 
@@ -2099,53 +2104,79 @@ class Ed2kEngine(
 
     private fun doubtFile(id: String) = File(resumeDir, "$id.$DOUBT")
 
-    private fun doubt(id: String) {
-        if (doubtful.add(id)) runCatching { doubtFile(id).createNewFile() }
+    /** False when it cannot be noted now, on a full storage: asked again at the next save. */
+    private fun doubt(id: String): Boolean {
+        doubtful += id
+        return doubtFile(id).isFile || runCatching { doubtFile(id).createNewFile() }.getOrDefault(false)
     }
 
     private fun isDoubtful(id: String) = id in doubtful || doubtFile(id).isFile
 
-    /** True when [src] is whole on the storage. The parts that are not are received again. */
-    private fun proveWhole(id: String, src: File, partial: File, size: Long): Boolean {
+    /** Downloads being proven, and those whose proof could not be made: tried again less and less often. */
+    private val proving: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val proofTries = ConcurrentHashMap<String, WriteError>()
+
+    /** Reading gigabytes again takes minutes: done aside, the network goes on. The end is asked for again once it is whole. */
+    private fun proveAside(s: Session, id: String, src: File, partial: File, size: Long) {
+        if ((proofTries[id]?.retryAt ?: 0) > System.currentTimeMillis() || !proving.add(id)) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (proveWhole(s, id, src, partial, size) && finishing.containsKey(id)) finishing[id] = 0
+            } finally {
+                proving -= id
+            }
+        }
+    }
+
+    /**
+     * True when [src] is whole on the storage, and no longer doubtful. The parts that are not are received again; the
+     * doubt stays until the whole file is proven: the resume data written before may still count them.
+     */
+    private fun proveWhole(s: Session, id: String, src: File, partial: File, size: Long): Boolean {
         if (src.length() < size) {
             receiveAgain(id) { t -> forgetMissing(t, src, size) }
             return false
         }
-        val read = writtenAndRead(src, size) ?: return false
-        val whole = read.md4Hex.equals(id, true)
-        if (!whole) {
-            // moved by a previous try: it goes on where it was received
-            val back = src == partial || src.renameTo(partial)
-            if (!back || !receiveAgain(id) { t -> forgetWrong(t, read) }) return false
+        val read = writtenAndRead(s, src, size)
+        if (read == null) {
+            val count = (proofTries[id]?.count ?: -1) + 1
+            proofTries[id] = WriteError(count, System.currentTimeMillis() + WRITE_RETRY_MS[count.coerceAtMost(WRITE_RETRY_MS.size - 1)])
+            return false
         }
-        doubtful -= id
-        doubtFile(id).delete()
-        return whole
+        proofTries.remove(id)
+        if (read.md4Hex.equals(id, true)) {
+            doubtful -= id
+            doubtFile(id).delete()
+            return true
+        }
+        // moved by a previous try: it goes on where it was received
+        if (src == partial || src.renameTo(partial)) receiveAgain(id) { t -> forgetWrong(t, read) }
+        return false
     }
 
     /** What the storage really holds of [src], written again and flushed; null when it cannot be known now. */
-    private fun writtenAndRead(src: File, size: Long) = runCatching {
+    private fun writtenAndRead(s: Session, src: File, size: Long) = runCatching {
         java.nio.channels.FileChannel.open(src.toPath(), java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE).use { ch ->
-            writeAgain(ch, size)
+            writeAgain(s, ch, size)
             syncFile(ch)
             Ed2kHasher.hash(ch, size)
         }
     }.onFailure { Journal.w(TAG, "Vérification de ${Journal.hidden(src.name)} remise à plus tard", it) }.getOrNull()
 
-    /** Goes on with a download once [forget] took out its bad parts; false when it is no longer there. */
-    private fun receiveAgain(id: String, forget: (org.dkf.jed2k.Transfer) -> Unit): Boolean {
-        val h = handle(id) ?: return false
+    /** Goes on with a download once [forget] took out its bad parts. */
+    private fun receiveAgain(id: String, forget: (org.dkf.jed2k.Transfer) -> Unit) {
+        val h = handle(id) ?: return
         h.with { t -> forget(t) }
         h.resume()
-        return true
     }
 
     /** The same bytes again: only what is written again is flushed again. */
-    private fun writeAgain(ch: java.nio.channels.FileChannel, size: Long) {
+    private fun writeAgain(s: Session, ch: java.nio.channels.FileChannel, size: Long) {
         val buf = ByteBuffer.allocate(1 shl 20)
         var at = 0L
         while (at < minOf(size, ch.size())) {
             buf.clear()
+            check(session === s) { "eMule arrêté" } // the next start may receive into this file
             val n = ch.read(buf, at)
             if (n <= 0) break
             buf.flip()
@@ -2847,20 +2878,25 @@ class Ed2kEngine(
     fun restoreFiles(files: Map<String, ByteArray>): Int {
         check(session == null) { "Arrête eMule avant la restauration" }
         var n = 0
-        files.forEach { (name, bytes) ->
-            when {
-                name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
-                // the marks set since that backup stay: a file for some people only never becomes open to all
-                name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
+        val written = HashSet<String>()
+        try {
+            files.forEach { (name, bytes) ->
+                when {
+                    name == "identite.txt" -> { importIdentity(String(bytes)); n++ }
+                    // the marks set since that backup stay: a file for some people only never becomes open to all
+                    name == PrivateFiles.NAME -> { community.privateFiles.merge(String(bytes)); n++ }
 
-                name in backupNames -> {
-                    File(dataDir, name).writeBytesAtomically(bytes)
-                    n++
+                    name in backupNames -> {
+                        File(dataDir, name).writeBytesAtomically(bytes)
+                        written += name
+                        n++
+                    }
                 }
             }
+        } finally { // one that fails does not leave the others to be written over
+            cachedHash = null
+            reloadRestored(written)
         }
-        cachedHash = null
-        reloadRestored(files.keys)
         Journal.i(TAG, "Sauvegarde restaurée : $n fichier(s)")
         return n
     }
@@ -2869,6 +2905,8 @@ class Ed2kEngine(
     private fun reloadRestored(names: Set<String>) {
         if ("amis.txt" in names) community.reloadFriends()
         if ("stats.txt" in names) stats.reload()
+        if ("bans.tsv" in names) bans.reload()
+        if ("clients.met" in names) credits.load()
         if ("fakes.txt" in names) fakes.reload()
         if ("notes-clients.tsv" in names) metClients.reloadNotes()
         if ("notes-en-cours.tsv" in names) shared.reloadPendingNotes()
@@ -4150,7 +4188,8 @@ class Ed2kEngine(
         if (id in removedIds) return
         // The parts are on the disk before the resume data says so: after a power cut nothing is
         // declared received that is not there.
-        if (flushFile(File(atp.filepath.asString()))) writeParams(id, atp) else doubt(id)
+        // Nor is anything more counted on a doubtful file while the doubt itself cannot be noted.
+        if (!flushFile(File(atp.filepath.asString()))) doubt(id) else if (id !in doubtful || doubt(id)) writeParams(id, atp)
     }
 
     /** Replaced in the tests. */
@@ -4184,6 +4223,7 @@ class Ed2kEngine(
             removedIds.add(id)
             unreachable.remove(id)
             doubtful.remove(id)
+            proofTries.remove(id)
             listOf("atp", "bak", "tmp", DOUBT).forEach { File(resumeDir, "$id.$it").delete() }
         }
     }
@@ -4308,6 +4348,7 @@ class Ed2kEngine(
     private fun movedFile(id: String, atp: AddTransferParams, partial: File): File? {
         val size = atp.size.toLong()
         val moved = metas[id]?.movingTo?.let(::File)?.takeIf { it.isFile && it.length() == size && inOurFolders(it) } ?: return null
+        if (moved.canonicalFile == partial.canonicalFile) return null // taken back there by a previous start: as its own saved state says
         if (partial.isFile) {
             // copied to another storage, the original not deleted yet
             if (partial.length() != size) return null

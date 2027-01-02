@@ -394,6 +394,41 @@ class PannesEmuleTest {
         waitFor("seconde partie à recevoir de nouveau", detail = { e.downloads.value }) { failed.get() > 1 && e.dl(id)?.let { it.finishedAt == 0L && it.done < bytes.size } == true }
         assertEquals("la première partie reste", PART, e.dl(id)!!.done)
         assertEquals(emptyList<HistoryEntry>(), e.history.value)
+        // killed before the resume data without that part is written: the older ones still count it
+        val killed = File(root, "tue")
+        data.copyRecursively(killed)
+        assertTrue("le doute reste noté", File(killed, "resume/$id.doute").isFile)
+    }
+
+    /** Nor after a restart, from resume data that count all the parts. */
+    @Test fun aDoubtOutlivesTheApp() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.syncFile = { throw java.io.IOException("No space left on device") }
+        val id = import(e, "doute.bin", bytes, 2)
+        waitFor("doute noté") { File(data, "resume/$id.doute").isFile }
+        e.stop()
+        java.io.RandomAccessFile(File(dl, "doute.bin"), "rw").use {
+            it.seek(PART + 1_000)
+            it.write(ByteArray(4_096))
+        }
+        val again = engine()
+        again.finishRetryMs = 500
+        again.start()
+        waitFor("seconde partie à recevoir de nouveau", detail = { again.downloads.value }) { again.dl(id)?.let { it.finishedAt == 0L && it.done == PART } == true }
+        assertEquals(emptyList<HistoryEntry>(), again.history.value)
+    }
+
+    /** One file of the backup that cannot be put back does not leave the others to be written over. */
+    @Test fun aBackupPutBackInPartIsKeptToo() {
+        val before = engine(File(root, "autre"))
+        before.community.addFriend("Ancien", "192.0.2.1", 4662)
+        val backup = linkedMapOf("amis.txt" to before.backupFiles().getValue("amis.txt"), "identite.txt" to "rien".toByteArray())
+        val e = engine()
+        e.community.addFriend("Nouveau", "192.0.2.2", 4662)
+        assertTrue(runCatching { e.restoreFiles(backup) }.isFailure)
+        assertEquals(listOf("Ancien"), e.community.friends.value.map { it.name })
     }
 
     /** The same with nothing lost: it ends as usual. */
