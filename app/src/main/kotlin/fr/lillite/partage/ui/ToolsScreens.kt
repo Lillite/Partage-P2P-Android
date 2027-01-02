@@ -100,8 +100,8 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val mem = remember { vm.createMemory() }
     var source by rememberSaveable(launch?.serial) { mutableStateOf(launch?.source) }
     var browsing by remember { mutableStateOf(false) }
-    var trackers by rememberSaveable { mutableStateOf(mem.trackers) }
-    var webSeeds by rememberSaveable { mutableStateOf(mem.webSeeds) }
+    var trackers by rememberTypedAddress(mem.trackers)
+    var webSeeds by rememberTypedAddress(mem.webSeeds)
     var comment by rememberSaveable { mutableStateOf("") }
     var private by rememberSaveable { mutableStateOf(mem.isPrivate) }
     var version by rememberSaveable { mutableStateOf(TorrentVersion.entries.firstOrNull { it.name == mem.version } ?: TorrentVersion.HYBRID) }
@@ -461,8 +461,8 @@ private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 fun IpFilterScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
-    var url by rememberSaveable { mutableStateOf(bt.ipFilterUrl) }
-    var paste by rememberSaveable { mutableStateOf("") }
+    var url by rememberTypedAddress(bt.ipFilterUrl)
+    var paste by rememberTypedAddress()
     var size by remember { mutableIntStateOf(0) }
     var bans by remember { mutableStateOf(emptyList<String>()) }
     WhileVisible {

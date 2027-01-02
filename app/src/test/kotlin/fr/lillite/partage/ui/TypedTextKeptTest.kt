@@ -27,19 +27,20 @@ class TypedTextKeptTest {
 
     /** An address may hold a key: kept in memory only, whatever the field is called. */
     @Test fun anAddressIsKeptInMemoryOnly() {
-        mapOf("AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry")).forEach { (file, names) ->
+        mapOf(
+            "AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry"),
+            "ToolsScreens.kt" to listOf("trackers", "webSeeds", "url", "paste"), "FeedScreen.kt" to listOf("url"), "SearchScreen.kt" to listOf("link"),
+        ).forEach { (file, names) ->
             val text = File(ui, file).readText()
             names.forEach { assertTrue("$file : $it", "var $it by rememberTypedAddress(" in text) }
         }
     }
 
-    @Test fun whatIsTypedStaysUntilThePageGoes() {
+    @Test fun whatIsTypedStaysWithItsField() {
         val kept = TypedTexts()
-        kept.of("a").value = "https://192.0.2.1/cle/announce"
-        assertEquals("https://192.0.2.1/cle/announce", kept.of("a").value)
-        assertEquals("", kept.of("b").value)
-        kept.forget()
-        assertEquals("", kept.of("a").value)
+        kept.of("a", "").value = "https://192.0.2.1/cle/announce"
+        assertEquals("https://192.0.2.1/cle/announce", kept.of("a", "").value)
+        assertEquals("départ", kept.of("b", "départ").value)
     }
 
     @Test fun aSecretIsNeverInTheSavedState() {

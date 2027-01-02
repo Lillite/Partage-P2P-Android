@@ -1030,7 +1030,7 @@ private fun mutableProblem(problem: String): String = when (problem) {
  */
 @Composable
 private fun AddFeedDialog(model: FeedModel, folders: List<String>, message: (String) -> Unit, close: () -> Unit) {
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by rememberTypedAddress()
     var name by rememberSaveable { mutableStateOf("") }
     var account by rememberSaveable { mutableStateOf(false) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }

@@ -1,34 +1,27 @@
 package fr.lillite.partage.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.ViewModel
-import fr.lillite.partage.security.findActivity
+import java.util.UUID
 
 /** Texts being typed that may hold a key: in memory only, unlike rememberSaveable, whose state the system writes outside the app. */
 internal class TypedTexts : ViewModel() {
     private val texts = HashMap<String, MutableState<String>>()
 
-    fun of(key: String): MutableState<String> = texts.getOrPut(key) { mutableStateOf("") }
-
-    fun forget() = texts.clear()
+    fun of(token: String, initial: String): MutableState<String> = texts.getOrPut(token) { mutableStateOf(initial) }
 }
 
-/** An address being typed (a tracker's may hold a passkey): kept when the screen turns or scrolls. [key]: one per field. Its page calls [ForgetTypedAddresses]. */
+/**
+ * An address being typed (a tracker's may hold a passkey): kept as long as rememberSaveable would, the screen turned
+ * or the list scrolled, but only a token without meaning is in the saved state.
+ */
 @Composable
-internal fun rememberTypedAddress(key: String): MutableState<String> {
+internal fun rememberTypedAddress(initial: String = ""): MutableState<String> {
     val kept: TypedTexts = androidx.lifecycle.viewmodel.compose.viewModel()
-    return remember(key) { kept.of(key) }
-}
-
-/** At the top of a page with such fields: what was typed goes when the page is left, not when the screen turns. */
-@Composable
-internal fun ForgetTypedAddresses() {
-    val kept: TypedTexts = androidx.lifecycle.viewmodel.compose.viewModel()
-    val ctx = LocalContext.current
-    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) kept.forget() } }
+    val token = rememberSaveable { UUID.randomUUID().toString() }
+    return remember(token) { kept.of(token, initial) }
 }

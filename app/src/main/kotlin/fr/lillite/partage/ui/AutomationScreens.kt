@@ -778,12 +778,11 @@ fun ExternalCommandScreen(vm: MainViewModel) {
 
 @Composable
 fun RemoteDevicesScreen(vm: MainViewModel) {
-    ForgetTypedAddresses()
     val s by vm.settings.collectAsState()
     val pending by Handovers.pendingRemote.collectAsState()
     var open by remember { mutableStateOf<RemoteDevice?>(null) }
     var addName by rememberSaveable { mutableStateOf("") }
-    var addUrl by rememberTypedAddress("feed")
+    var addUrl by rememberTypedAddress()
     open?.let { d -> RemoteWebView(d) { open = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->
