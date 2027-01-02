@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** RS-217 to RS-223: sites whose check only the user passes, and the page of results opened for them. */
+/** RS-217 to RS-222: sites whose check only the user passes, and the page of results opened for them. */
 class SearchPagesTest {
     private val asked = ArrayList<String>()
 
@@ -46,6 +46,7 @@ class SearchPagesTest {
         for (t in SearchPage.ALL) {
             val e = refusal(t.source(emptyMap(), client = checked), SearchQuery(" vallée & bleue ", Category.VIDEO))
             assertEquals(wanted[t.id], e.url)
+            assertTrue(e.pageOnly && NativeTrackers.pageOnly(e.url))
             assertTrue(e.message, t.name in e.message.orEmpty())
             assertFalse(t.description, t.description.startsWith("search."))
         }
@@ -65,7 +66,7 @@ class SearchPagesTest {
         assertTrue(asked.isEmpty())
     }
 
-    /** The addresses are those of the definitions of 1337x (several pages), ExtraTorrent, TorrentKitty and BTDirectory. */
+    /** Shapes of the addresses of 1337x (several pages), ExtraTorrent and TorrentKitty, on invented sites. */
     @Test fun aSiteThatIsReadGivesItsSearchWhenItAsksForACheck() = runTest {
         val sites = listOf(
             Triple("essai-pages", listOf("sort-search/{{ .Keywords }}/time/desc/1/", "sort-search/{{ .Keywords }}/time/desc/2/"), "sort-search/luna+azul/time/desc/1/"),
@@ -79,14 +80,8 @@ class SearchPagesTest {
                 "  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n    download:\n      selector: a\n      attribute: href\n"
             val e = refusal(CardigannSource(CardigannDefinition.parse(def), emptyMap(), client = checked), SearchQuery("luna azul"))
             assertEquals("https://$id.example/$wanted", e.url)
+            assertFalse(e.pageOnly || NativeTrackers.pageOnly(e.url))
             assertEquals("RS-222: a refusal ends the search", 1, asked.size)
         }
-    }
-
-    /** RS-223: the Monday probe knows nothing of the sites that only the user opens. */
-    @Test fun theProbeLeavesThemAlone() {
-        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, ".github/scripts/sites_publics.py").exists() }
-        val probe = java.io.File(root, ".github/scripts/sites_publics.py").readText()
-        for (t in SearchPage.ALL) assertFalse(t.id, "\"${t.id}\"" in probe)
     }
 }

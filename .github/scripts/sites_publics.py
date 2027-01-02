@@ -62,6 +62,11 @@ SITES_APPLI = [
 ]
 
 
+# RS-223 : sites que seul l'utilisateur ouvre (SearchPages.kt) : jamais sondés, même si la liste de Prowlarr les ajoute.
+JAMAIS_SONDES = ("mejortorrent", "comando", "ext")
+ADRESSES_JAMAIS_SONDEES = re.compile(r"^https?://([a-z0-9-]+\.)*(mejortorrent|comando|ext)\.[a-z]+(/|$)", re.I)
+
+
 def lire(url, delai=DELAI):
     """(code, texte, adresse finale, millisecondes) ; code 0 quand rien n'a répondu."""
     debut = time.monotonic()
@@ -140,6 +145,8 @@ def sites_publics(index):
         if (d.get("type") or "").lower() != "public":
             continue
         liens = d.get("links") or []
+        if (d.get("id") or d.get("file")) in JAMAIS_SONDES or any(ADRESSES_JAMAIS_SONDEES.match(u) for u in liens):
+            continue
         if not liens:
             continue
         texte = " ".join([d.get("name") or "", d.get("description") or ""])

@@ -408,6 +408,7 @@
     <string name="ui_searchsitesdialog_resultats">%1$s results</string>
     <string name="ui_searchsitesdialog_plus">" (and more)"</string>
     <string name="ui_searchsitesdialog_verifier">check needed ›</string>
+    <string name="recherche_ouvrir_page_site">open the search ›</string>
     <string name="ui_searchsitesdialog_cle_entrer">key needed ›</string>
     <string name="ui_searchsitesdialog_echec">failed ›</string>
     <string name="ui_searchsitesdialog_delai_depasse">timed out</string>

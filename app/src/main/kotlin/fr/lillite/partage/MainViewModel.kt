@@ -1247,6 +1247,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
         _verify.value = null
+        // RS-218: the app never reads this site
+        if (fr.lillite.partage.search.trackers.NativeTrackers.pageOnly(url)) return
         val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)

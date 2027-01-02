@@ -29,11 +29,11 @@ enum class Outcome(val letter: Char) {
     companion object {
         fun of(letter: Char): Outcome? = entries.firstOrNull { it.letter == letter }
 
-        /** The outcome of a source in a finished search; null while it still runs. */
+        /** The outcome of a source in a finished search; null while it still runs, and for a site only the user opens (RS-218). */
         fun of(state: SourceState): Outcome? = when (state) {
             is SourceState.Done -> if (state.hits > 0) ANSWERED else EMPTY
             SourceState.TimedOut -> MUTE
-            is SourceState.Failed -> if (state.verifyUrl != null || state.settingsFor != null) BLOCKED else FAILED
+            is SourceState.Failed -> if (state.pageOnly) null else if (state.verifyUrl != null || state.settingsFor != null) BLOCKED else FAILED
             SourceState.Running, is SourceState.Fetching -> null
         }
     }

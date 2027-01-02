@@ -23,4 +23,9 @@ object NativeTrackers {
 
     /** RS-166: [url] is a page of a site whose downloads only the user can do, in the browser. */
     fun byHand(url: String): Boolean = NativeTracker.host(url) in byHandHosts
+
+    private val pageHosts = SearchPage.ALL.flatMap { it.links }.map { NativeTracker.host(it).removePrefix("www.") }.toSet()
+
+    /** RS-218: [url] is on a site the app never reads: nothing to keep of a visit, nothing to search again. */
+    fun pageOnly(url: String): Boolean = NativeTracker.host(url).removePrefix("www.") in pageHosts
 }

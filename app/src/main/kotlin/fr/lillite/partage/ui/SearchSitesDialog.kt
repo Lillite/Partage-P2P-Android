@@ -70,6 +70,7 @@ private fun stateText(st: SourceState?): String? = when (st) {
     is SourceState.Fetching -> if (st.titles > 1) appText(R.string.ui_searchsitesdialog_resultats_titre, st.hits, st.title, st.titles) else appText(R.string.ui_searchsitesdialog_resultats_suite, st.hits)
     is SourceState.Done -> appText(R.string.ui_searchsitesdialog_resultats, st.hits) + when { st.more -> appText(R.string.ui_searchsitesdialog_plus); st.note != null -> " (${st.note})"; else -> "" }
     is SourceState.Failed -> when {
+        st.pageOnly -> appText(R.string.recherche_ouvrir_page_site)
         st.verifyUrl != null -> appText(R.string.ui_searchsitesdialog_verifier)
         st.settingsFor != null -> appText(R.string.ui_searchsitesdialog_cle_entrer)
         else -> appText(R.string.ui_searchsitesdialog_echec)
@@ -91,8 +92,8 @@ fun SearchSitesButton(vm: MainViewModel, sources: Map<String, SourceState>?, ope
         val ids = vm.siteCatalog.sites(readMissing = false).map { it.id }.toSet()
         vm.engines.publicSources().count { it.name !in settings.disabledSources } + vm.siteCatalog.enabledIds(catalogState).count { it in ids }
     }
-    val failed = sources?.values?.count { it is SourceState.Failed || it == SourceState.TimedOut } ?: 0
-    val toCheck = sources?.values?.count { it is SourceState.Failed && (it.verifyUrl != null || it.settingsFor != null) } ?: 0
+    val failed = sources?.values?.count { (it is SourceState.Failed && !it.pageOnly) || it == SourceState.TimedOut } ?: 0
+    val toCheck = sources?.values?.count { it is SourceState.Failed && !it.pageOnly && (it.verifyUrl != null || it.settingsFor != null) } ?: 0
     val running = sources?.values?.count { it == SourceState.Running || it is SourceState.Fetching } ?: 0
     OutlinedButton({ setOpen(true) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         Text(
