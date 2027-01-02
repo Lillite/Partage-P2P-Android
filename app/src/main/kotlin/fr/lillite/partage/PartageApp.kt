@@ -187,6 +187,7 @@ class PartageApp : Application() {
             fr.lillite.partage.automation.HandoverArrival.cleanLeftovers(this@PartageApp)
             fr.lillite.partage.automation.Handovers.cleanLeftovers(this@PartageApp)
             fr.lillite.partage.automation.Backups.cleanScratch(this@PartageApp)
+            fr.lillite.partage.ui.UsbKeys.noteKeys(this@PartageApp)
         }
         // PF-F1: posters and covers kept on disk as long as their site allows (public pictures only).
         fr.lillite.partage.search.PublicImages.install(java.io.File(cacheDir, "images-publiques"))

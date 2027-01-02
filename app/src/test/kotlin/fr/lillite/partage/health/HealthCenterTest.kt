@@ -187,6 +187,15 @@ class HealthCenterTest {
         assertEquals(Light.GREEN, line(fine.copy(backupOn = true), "backup").light)
     }
 
+    /** PN-25, PN-28: a passage to end, a base to repair: said while it lasts, each with its page. */
+    @Test fun aCutPassageAndADamagedBaseAreSaid() {
+        assertTrue(HealthCenter.lines(good).none { it.id == "passage" || it.id == "repair" })
+        val bad = good.copy(passage = 5, toRepair = listOf("dht-index.db"))
+        assertEquals(HealthCenter.Light.ORANGE to "passage", line(bad, "passage").let { it.light to it.route })
+        assertTrue("dht-index.db" in line(bad, "repair").text)
+        listOf("passage", "fullbackup").forEach { assertTrue(it, fr.lillite.partage.nav.PageRegistry.resolve(it) != null) }
+    }
+
     /** PN-6, PN-8, PN-14: a damaged file or a folder out of reach is in the table, and only then. */
     @Test fun damagedFilesAndFoldersOutOfReachAreSaid() {
         assertTrue(HealthCenter.lines(good).none { it.id == "damaged" || it.id == "folders" })

@@ -28,7 +28,32 @@ data class BackupState(
     val waiting: Boolean = false,
     /** [ScheduledBackup.Direct.complete]. */
     val complete: String? = null,
-)
+    /** PN-27: the last backup written then read back whole, by hand or scheduled. */
+    val checked: BackupListing? = null,
+    /** PN-24: scheduled backups are proposed again from then on (0: not proposed yet). */
+    val proposeAt: Long = 0,
+    /** The user does not want them proposed any more. */
+    val proposeNever: Boolean = false,
+) {
+    /**
+     * PN-24: whether to propose the scheduled backups now: a few days after the app came ([installedAt]), again
+     * later when the user put it off, never while they are [on], once refused, or soon after a backup by hand.
+     */
+    fun proposes(on: Boolean, installedAt: Long, now: Long): Boolean {
+        // a date to come: the clock was wrong then
+        val byHand = checked != null && now - checked.at in -DAY_MS until BY_HAND_MS
+        if (on || proposeNever || byHand) return false
+        // a date further than any put off: the clock was wrong then
+        return now - installedAt >= FIRST_MS && (now >= proposeAt || proposeAt - now > AGAIN_MS)
+    }
+
+    companion object {
+        private const val DAY_MS = 86_400_000L
+        const val FIRST_MS = 3 * DAY_MS
+        const val AGAIN_MS = 14 * DAY_MS
+        const val BY_HAND_MS = 30 * DAY_MS
+    }
+}
 
 class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,6 +81,13 @@ class BackupStateFile(private val file: File) : ScheduledBackup.Direct {
         change { it.copy(error = reason, failingSince = since, told = it.told || tell) }
         return tell
     }
+
+    fun checked(seen: BackupListing) = change { it.copy(checked = seen) }
+
+    /** PN-24: the user answered the proposal: later, or never again. */
+    fun proposeLater(now: Long) = change { it.copy(proposeAt = now + BackupState.AGAIN_MS) }
+
+    fun proposeNever() = change { it.copy(proposeNever = true) }
 
     fun succeeded() = change { it.copy(error = null, failingSince = 0, told = false) }
 

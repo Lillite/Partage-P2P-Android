@@ -18,7 +18,7 @@ Android 9 or newer is required. Later updates happen inside the app (Settings â€
 The welcome wizard is a few screens long, and everything can be changed later in Settings:
 
 1. **Networks**: BitTorrent, eMule (servers) and Kad, all set to the maximum; untick those you do not want.
-2. **Where files go**: the phone's Download folder by default, and Download/eMule for eMule, both visible from a computer over USB; you can have finished eMule files copied to another folder (SD cardâ€¦).
+2. **Where files go**: the phone's Download folder by default, and Download/eMule for eMule, both visible from a computer over USB; you can choose another folder, including on an SD card or a USB drive (from Android 11; before that, only the app's own folder on the card), or have finished eMule files copied elsewhere. A card in FAT32 holds no file over 4 GiB: the app warns you when it downloads there, and exFAT has no such limit.
 3. **Permissions**, none required: notifications (progress, finished downloads, messages), local network (opening the router port through UPnP), all files (sharing or saving anywhere), unrestricted battery (transfers with the screen off).
 4. **Port test**: checks from the Internet that the router really opened the port. If it is closed, everything still works, with fewer sources.
 5. **eMule**: its automatic profile and its live connection (only when eMule is on).

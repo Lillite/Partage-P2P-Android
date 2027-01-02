@@ -1,0 +1,6 @@
+## 2027-01-01
+# Memory cards and USB drives: any folder, no surprise
+- A card or drive plugged in while choosing a folder shows up by itself, with its name instead of its path
+- The app warns before starting when a file is too large for a card in FAT32
+- A USB drive that Android opens only after the app restarts says so, with a button to do it
+- Moving a torrent never replaces a file of the same name any more; a move cut short can be done again

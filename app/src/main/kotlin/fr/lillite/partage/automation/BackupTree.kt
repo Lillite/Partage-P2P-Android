@@ -33,6 +33,8 @@ internal class BackupTree(context: Context, private val tree: Uri) : BackupFolde
         return ProvenCopy.write(resolver, doc, content) // older backups go once this one is good
     }
 
+    override fun read(name: String): java.io.InputStream = written[name]?.let(resolver::openInputStream) ?: throw java.io.FileNotFoundException(name)
+
     override fun rename(from: String, to: String): Boolean {
         val doc = written[from] ?: return false
         val now = runCatching { DocumentsContract.renameDocument(resolver, doc, to) ?: doc }.getOrNull() ?: return false

@@ -3024,7 +3024,7 @@ class TorrentEngine(
             if (isNew && r.duplicate) meta.restore(hash, previous)
             if (!r.duplicate) {
                 moving -= r.id
-                roomFor(atp, opts)
+                roomFor(atp, opts, finalPath)
                 copyTorrentTo(settings.organize.copyTorrentOnAdd.takeUnless { opts.trial }.orEmpty(), r.id, torrentBytes)
             }
             noteAdd(r.id, atp, opts, entry, torrentBytes)
@@ -3083,7 +3083,7 @@ class TorrentEngine(
             val ti = h.torrentFile() ?: return
             // the .torrent itself is kept from the resume data, written right after this alert
             history.recordMetadata(id, ti.name(), ti.totalSize(), ti.numFiles(), isPrivate(h), null)
-            runCatching { tellIfNoRoom(ti, h.savePath(), h.filePriorities().map { FilePriority.of(it.swig().toInt()) }) }
+            runCatching { tellIfNoRoom(ti, h.savePath(), h.filePriorities().map { FilePriority.of(it.swig().toInt()) }, meta[id].finalPath) }
             if (isPrivate(h)) history.markPrivate(id)
         }.onFailure { Journal.w(TAG, "Historique : liste des fichiers non notée : ${it.message}") }
     }
@@ -3294,7 +3294,7 @@ class TorrentEngine(
         // the file priorities reset the piece priorities: first and last pieces again (LB-4)
         applyFirstLast(h)
         clearHeld(heldIds(h, id))
-        runCatching { h.torrentFile()?.let { tellIfNoRoom(it, h.savePath(), next) } }
+        runCatching { h.torrentFile()?.let { tellIfNoRoom(it, h.savePath(), next, meta[id].finalPath) } }
         // the resume data written at the metadata still had the hold's zero priorities
         h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
         // all its wanted pieces may already be there (files on disk): libtorrent then stays
@@ -3645,12 +3645,25 @@ class TorrentEngine(
         used.keys
     }.onFailure { Journal.w(TAG, "Fichiers des autres torrents illisibles : copies partielles gardées", it) }.getOrNull()
 
-    /** Before every move to [folder]: never over files already there (PN-34). */
+    /** Before every move to [folder]: never over files already there (PN-34), never a file its storage cannot hold (BU-78). */
     private fun mayMoveTo(h: TorrentHandle, id: String, folder: String): Boolean {
-        if (!collides(h, folder)) return true
-        torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.exists", folder), error = true)
-        _moveRefused.tryEmit(MoveRefused(h.name, folder))
-        return false
+        if (collides(h, folder)) {
+            torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.exists", folder), error = true)
+            _moveRefused.tryEmit(MoveRefused(h.name, folder))
+            return false
+        }
+        val fs = h.torrentFile()?.files() ?: return true
+        val chosen = h.filePriorities().map { FilePriority.of(it.swig().toInt()) }
+        // a file already sent elsewhere by itself does not move
+        val names = namesOf(h, fs)
+        return !refusedAsTooLarge(id, fs, wantedOf(fs, chosen).filter { !File(names.path(it)).isAbsolute }, folder)
+    }
+
+    private fun refusedAsTooLarge(id: String, fs: org.libtorrent4j.FileStorage, files: List<Int>, folder: String): Boolean {
+        val e = tooLargeFor(fs, files, folder) ?: return false
+        torrentLog.add(id, fr.lillite.partage.core.i18n.Texts.get("bt.move.tooLarge", folder, e.file), error = true)
+        _moveRefused.tryEmit(MoveRefused(e.file, folder, e))
+        return true
     }
 
     /** LC-2: the move failed (storage full, no right): the files stay, the end goes on from there. */
@@ -3760,7 +3773,7 @@ class TorrentEngine(
         if (index !in 0 until fs.numFiles()) return@withHandle false
         val to = File(folder, File(namesOf(h, fs).path(index)).name)
         // a rename would take the place of a file already there
-        if (to.exists() || File(PartSuffix.remove(to.path)).exists()) return@withHandle false
+        if (to.exists() || File(PartSuffix.remove(to.path)).exists() || refusedAsTooLarge(id, fs, listOf(index), folder)) return@withHandle false
         File(folder).mkdirs()
         h.renameFile(index, to.absolutePath)
         torrentLog.add(id, "Fichier ${index + 1} déplacé vers $folder")
@@ -4511,8 +4524,13 @@ class TorrentEngine(
 
     fun setFilePriorities(id: String, priorities: List<FilePriority>) {
         withHandle(id) {
+            val before = it.filePriorities().map { p -> FilePriority.of(p.swig().toInt()) }
             it.prioritizeFiles(priorities.map { p -> org.libtorrent4j.Priority.fromSwig(p.value) }.toTypedArray())
             applyFirstLast(it)
+            // BU-78: a file chosen only now may be too large for where it goes
+            val fs = it.torrentFile()?.files() ?: return@withHandle
+            val added = wantedOf(fs, priorities).filter { i -> before.getOrNull(i) == FilePriority.SKIP }
+            listOf(it.savePath(), meta[id].finalPath).filter(String::isNotBlank).firstNotNullOfOrNull { f -> tooLargeFor(fs, added, f) }?.let(_tooLarge::tryEmit)
         }
     }
 
@@ -5974,15 +5992,35 @@ class TorrentEngine(
     /** Torrents larger than the room left, told when they are added (or their file list comes). */
     val noRoom: SharedFlow<NoRoom> = _noRoom.asSharedFlow()
 
-    private fun roomFor(atp: add_torrent_params, opts: AddOptions) {
+    private val _tooLarge = MutableSharedFlow<TooLarge>(extraBufferCapacity = 16)
+
+    /** BU-78: the largest file the storage chosen cannot hold, told at the same moments. */
+    val tooLarge: SharedFlow<TooLarge> = _tooLarge.asSharedFlow()
+
+    /** The largest file a folder holds, null without a limit (replaced by the tests). */
+    @Volatile internal var largestFile: (File) -> Long? = fr.lillite.partage.core.files.FileLimit::of
+
+    private fun roomFor(atp: add_torrent_params, opts: AddOptions, finalPath: String) {
         if (opts.inPlace || opts.skipHashCheck || opts.trial) return
-        atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities) } }
+        atp.ti_ptr()?.let { runCatching { tellIfNoRoom(TorrentInfo(it), atp.save_path, opts.filePriorities, finalPath) } }
     }
 
-    /** [chosen]: the file priorities given at the add, null = all of them. */
-    private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?) {
+    /** The files to download; [chosen]: their priorities, null = all of them. */
+    private fun wantedOf(fs: org.libtorrent4j.FileStorage, chosen: List<FilePriority>?) =
+        (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
+
+    /** The largest of [files], when the storage of [folder] cannot hold it. */
+    private fun tooLargeFor(fs: org.libtorrent4j.FileStorage, files: List<Int>, folder: String): TooLarge? {
+        val largest = files.maxByOrNull { fs.fileSize(it) } ?: return null
+        val limit = largestFile(File(folder)) ?: return null
+        return TooLarge(fs.fileName(largest), fs.fileSize(largest), limit).takeIf { it.bytes > limit }
+    }
+
+    /** [chosen]: the file priorities given at the add, null = all of them; [finalPath]: where the files go once complete, if elsewhere. */
+    private fun tellIfNoRoom(ti: TorrentInfo, savePath: String, chosen: List<FilePriority>?, finalPath: String) {
         val fs = ti.files()
-        val wanted = (0 until fs.numFiles()).filter { !fs.padFileAt(it) && chosen?.getOrNull(it) != FilePriority.SKIP }
+        val wanted = wantedOf(fs, chosen)
+        listOf(savePath, finalPath).filter { it.isNotBlank() }.firstNotNullOfOrNull { tooLargeFor(fs, wanted, it) }?.let(_tooLarge::tryEmit)
         val size = wanted.sumOf { fs.fileSize(it) }
         if (!wouldOverfill(size, savePath)) return
         // what is already there (added again) takes no more room
@@ -7197,6 +7235,9 @@ class TorrentEngine(
 
     /** Files of the torrents in progress, from their resume data: the engine is stopped (moving to another phone). */
     fun savedUnfinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.unfinished(resumeDir)
+
+    /** PN-26: files of the complete torrents still shared (not stopped by the user), from their resume data. */
+    fun savedFinishedFiles(): List<MovedTorrents.Unfinished> = MovedTorrents.finished(resumeDir) { !meta[it].paused }
 
     /** What [meta] knows of a stop goes before the resume data: a kill, or a full storage, may have kept the last of it from being written. */
     private fun runAsBefore(id: String, atp: add_torrent_params) {

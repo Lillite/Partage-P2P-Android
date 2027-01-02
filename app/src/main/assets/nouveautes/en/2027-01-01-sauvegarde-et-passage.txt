@@ -1,0 +1,7 @@
+## 2027-01-01
+# Backup and phone change: nothing is lost on the way
+- Moving to a new phone goes on where it was cut, even in the middle of a file, even with a new code
+- The finished files still shared can go to the new phone too
+- Each backup is read back whole once written, with its date and what it holds shown
+- The automatic backup is proposed on the home page: set it up, later, or never again
+- The app's databases are checked once a week, while charging with the screen off

@@ -399,6 +399,17 @@ private fun FreeSpaceLine(savePath: String, preview: TorrentPreview, priorities:
         }
     }
     val wanted = preview.files.indices.filter { priorities.getOrNull(it) != FilePriority.SKIP && !preview.files[it].padding }.sumOf { preview.files[it].size }
+    val limit by androidx.compose.runtime.produceState<Long?>(null, savePath) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.lillite.partage.core.files.FileLimit.of(java.io.File(savePath)) }
+    }
+    val largest = preview.files.filterIndexed { i, f -> priorities.getOrNull(i) != FilePriority.SKIP && !f.padding }.maxByOrNull { it.size }
+    limit?.takeIf { largest != null && largest.size > it }?.let { max ->
+        Text(
+            appText(R.string.carte_fichier_trop_grand_texte, largest!!.path.substringAfterLast('/'), Format.size(largest.size), Format.size(max)),
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
+    }
     if (free < 0) return
     val short = wanted > free
     Text(

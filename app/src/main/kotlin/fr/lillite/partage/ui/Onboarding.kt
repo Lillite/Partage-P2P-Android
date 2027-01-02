@@ -90,7 +90,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                     Step.PERMISSIONS -> PermissionsStep(vm)
                     Step.PORT -> PortStep(vm)
                     Step.EMULE -> EmuleStep(vm)
-                    Step.DONE -> DoneStep()
+                    Step.DONE -> DoneStep(vm)
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -243,8 +243,14 @@ private fun PortStep(vm: MainViewModel) {
 }
 
 @Composable
-private fun DoneStep() {
+private fun DoneStep(vm: MainViewModel) {
     StepTitle(appText(R.string.ui_onboarding_pret))
     StepText(appText(R.string.ui_onboarding_cherche_fichier_onglet))
     StepText(appText(R.string.ui_onboarding_doute_mot_basse))
+    // PN-24: said here, proposed again on the Accueil after a few days
+    StepText(appText(R.string.sauvegarde_proposee_texte))
+    TextButton({
+        vm.finishOnboarding()
+        vm.openSettings("fullbackup")
+    }) { Text(appText(R.string.sauvegarde_proposee_oui)) }
 }

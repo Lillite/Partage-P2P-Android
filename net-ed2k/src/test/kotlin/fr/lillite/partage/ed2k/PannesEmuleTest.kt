@@ -153,6 +153,23 @@ class PannesEmuleTest {
         scope.cancel()
     }
 
+    /** BU-78: a card in FAT32 holds no file over 4 GiB. */
+    @Test fun aFileTheCardCannotHoldIsTold() {
+        val e = engine()
+        e.largestFile = { fr.lillite.partage.core.files.FileLimit.FAT32 }
+        val told = java.util.concurrent.CopyOnWriteArrayList<Ed2kEvent.TooLarge>()
+        val scope = CoroutineScope(Dispatchers.Default)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { e.events.collect { if (it is Ed2kEvent.TooLarge) told += it } }
+        e.start()
+        runBlocking {
+            e.add(link("juste.bin", 3, 4_000L shl 20))
+            e.add(link("grand.bin", 4, 5_000L shl 20))
+        }
+        waitFor("avertissement") { told.isNotEmpty() }
+        assertEquals(listOf("grand.bin"), told.map { it.name })
+        scope.cancel()
+    }
+
     @Test fun aWriteErrorIsForgottenAndTheDownloadGoesOnOnceTheStorageWorksAgain() {
         assumeTrue("adresses 10.77.0.2-3 absentes : test ignoré", listOf(A, B).all { a -> runCatching { ServerSocket().use { it.bind(InetSocketAddress(a, 0)) } }.isSuccess })
         assumeTrue("/dev/full absent : test ignoré", File("/dev/full").exists())
@@ -532,6 +549,22 @@ class PannesEmuleTest {
         assertEquals(placed.path, moved.savedUnfinishedFiles().single().path)
         assertEquals("à moi", File(here, "x.bin").readText())
         assertArrayEquals(byteArrayOf(1, 2), MovedDownloads.attach(byteArrayOf(1, 2), emptyMap()) { it })
+    }
+
+    /** PN-26: a finished download that came with its file knows where it is on the new phone. */
+    @Test fun aFinishedDownloadKnowsItsNewPlace() {
+        val there = File(root, "ancien/é film.mkv")
+        val here = File(root, "ici/é film (1).mkv")
+        val store = DownloadStore(data)
+        store.save(DownloadMeta("a".repeat(32), "é film.mkv", finishedAt = 5, size = 3, path = there.path))
+        val f = File(data, "downloads/${"a".repeat(32)}.properties")
+        assertTrue(MovedDownloads.isMemory("downloads/" + f.name))
+        val before = f.readBytes()
+        assertArrayEquals("its file did not come", before, MovedDownloads.attachFinished(before, emptyMap()))
+        f.writeBytes(MovedDownloads.attachFinished(before, mapOf(there.path to here)))
+        val now = store.load("a".repeat(32))!!
+        assertEquals(here.path, now.path)
+        assertEquals("é film.mkv" to 5L, now.name to now.finishedAt)
     }
 
     /** PN-16: an old backup put back over a download finished since would download it all again. */

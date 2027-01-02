@@ -5,6 +5,7 @@ import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.i18n.Texts
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
@@ -375,9 +376,33 @@ class PannesBitTorrentTest {
         assertEquals("grand", told.await()?.name)
     }
 
-    /** A move never takes the place of a file already there (PN-34). */
+    /** BU-78: a card in FAT32, for the download folder or for the final one; files left out do not count. */
+    @Test fun aFileTheCardCannotHoldIsTold(): Unit = runBlocking {
+        val card = File(root, "carte")
+        val s = opts().let { it.copy(organize = it.organize.copy(incompleteFolder = File(root, "encours").path)) }
+        start(s = s) { it.largestFile = { f -> 1_000L.takeIf { _ -> f == card } } }
+        val told = java.util.concurrent.CopyOnWriteArrayList<TooLarge>()
+        val listening = launch(kotlinx.coroutines.Dispatchers.Default, kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine!!.tooLarge.collect { told += it } }
+        fun only(i: Int) = List(3) { if (it == i) FilePriority.NORMAL else FilePriority.SKIP }
+        engine!!.addTorrentBytes(missing("telephone"))
+        engine!!.addTorrentBytes(missing("rien"), AddOptions(savePath = card.path, filePriorities = only(-1)))
+        // the order of the files in the torrent is the one of the folder, which differs from a machine to another
+        val large = missing("grand")
+        val files = org.libtorrent4j.TorrentInfo(large).files()
+        val id = add(large, AddOptions(savePath = card.path, filePriorities = only(1)))
+        assertTrue(waitFor { told.isNotEmpty() })
+        assertEquals(listOf(TooLarge(files.fileName(1), 300_000, 1_000)), told.toList())
+        // chosen later
+        engine!!.setFilePriorities(id, only(2))
+        assertTrue(waitFor { told.size == 2 })
+        assertEquals(files.fileName(2), told.last().file)
+        listening.cancel()
+    }
+
+    /** A move never takes the place of a file already there (PN-34), nor starts towards a card that cannot hold it (BU-78). */
     @Test fun aMoveNeverReplacesAFileOfTheUser(): Unit = runBlocking {
-        start()
+        val card = File(root, "carte")
+        start { it.largestFile = { f -> 1_000L.takeIf { _ -> f == card } } }
         val id = add(torrent(dl))
         assertTrue(waitFor(30_000) { (row(id)?.progress ?: 0f) >= 1f })
         // the order of the files in the torrent is the one of the folder, which differs from a machine to another
@@ -388,10 +413,12 @@ class PannesBitTorrentTest {
         engine!!.move(id, taken.path)
         assertEquals(taken.path, refused.await()?.folder)
         assertFalse(engine!!.moveFile(id, middle, mine.parent!!))
+        engine!!.move(id, card.path)
         Thread.sleep(1_000)
         assertEquals("à moi", mine.readText())
         assertEquals(dl.path, row(id)?.savePath)
         assertEquals(300_000L, File(dl, "pack/b.bin").length())
+        assertFalse(card.exists())
         // the copies of a move cut short are its own; an older file, or one without its original, is not
         val cut = File(root, "coupe")
         File(cut, "pack").mkdirs()
@@ -630,6 +657,29 @@ class PannesBitTorrentTest {
         assertEquals(setOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), MovedTorrents.names(moved).toSet())
         assertEquals(MovedTorrents.names(state), MovedTorrents.names(moved))
         assertTrue("unreadable: as it was", MovedTorrents.attach(byteArrayOf(1, 2), emptyMap()) { f, _ -> f }.contentEquals(byteArrayOf(1, 2)))
+    }
+
+    /** PN-26: the files of a complete torrent sent too, the sharing goes on at once on the new phone. */
+    @Test fun aCompleteTorrentIsSharedAgainFromTheNewPhone() {
+        val bytes = torrent(dl)
+        start()
+        val id = add(bytes)
+        assertTrue(waitFor { row(id)?.wantedDone == 900_000L })
+        engine!!.stop()
+        val sent = engine!!.savedFinishedFiles()
+        assertEquals(setOf("pack/a.bin", "pack/b.bin", "pack/c.bin"), sent.map { it.path }.toSet())
+        val state = resumeOf(id).readBytes()
+        engine!!.close()
+        val here = File(root, "ici").apply { mkdirs() }
+        val placed = sent.associate { u -> u.file.path to u.file.copyTo(File(here, u.path)) }
+        File(dl, "pack").deleteTree()
+        data.deleteTree()
+        resumeOf(id).apply { parentFile?.mkdirs() }.writeBytes(MovedTorrents.attach(state, placed) { f, _ -> f })
+        start(here)
+        assertTrue("shared", waitFor { row(id)?.let { it.wantedDone == 900_000L && it.state == TransferState.SEEDING } ?: false })
+        // stopped by the user: no longer shared, not sent
+        engine!!.pause(id)
+        assertTrue(waitFor { engine!!.savedFinishedFiles().isEmpty() })
     }
 
     /** PN-2: neither « a.bin » nor « a (1).bin » of the torrent begun, « a.bin » here: each still has its own name. */

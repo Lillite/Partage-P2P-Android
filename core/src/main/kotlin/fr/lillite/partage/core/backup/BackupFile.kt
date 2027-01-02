@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.backup
 
+import fr.lillite.partage.core.i18n.Texts
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
@@ -40,6 +41,32 @@ object BackupFile {
         fun body(): InputStream = file.inputStream().buffered().also { DataInputStream(it).readFully(ByteArray(header.size)) }
         if (!body().use(gcm::verify)) throw BackupArchive.WrongPassword()
         return body().use { BackupArchive.unzip(gcm.decrypt(it), big, spool) }
+    }
+
+    /**
+     * PN-27: reads a backup just written from its first byte to its last, and tells what it holds. What is not
+     * exactly a backup made with [password] fails: a byte changed or missing included.
+     */
+    fun inspect(input: InputStream, password: CharArray): BackupListing {
+        var size = 0L
+        val counted = object : java.io.FilterInputStream(input) {
+            override fun read(): Int = super.read().also { if (it >= 0) size++ }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) size += it }
+        }
+        val header = ByteArray(BackupArchive.HEADER_BYTES - GcmStream.TAG_BYTES)
+        try {
+            DataInputStream(counted).readFully(header)
+            val plain = opener(header, password).decrypt(counted)
+            val (names, at) = BackupArchive.names(plain)
+            // the tag is checked at the very end: nothing read before counts without it
+            val rest = ByteArray(1 shl 16)
+            while (plain.read(rest) >= 0) Unit
+            return BackupListing.of(names, at, size)
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // whatever a changed byte makes of it
+            throw java.io.IOException(Texts.get("backup.unreadable"), e)
+        }
     }
 
     private fun opener(header: ByteArray, password: CharArray): GcmStream {

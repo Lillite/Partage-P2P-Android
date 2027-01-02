@@ -1,9 +1,11 @@
 package fr.lillite.partage.ed2k
 
 import org.dkf.jed2k.AddTransferParams
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Properties
 
 /** The saved state of a download that came from another phone, attached to where its file is on this one (PN-2). */
 object MovedDownloads {
@@ -22,4 +24,15 @@ object MovedDownloads {
         p.filepath.assignString(to.path)
         ByteBuffer.allocate(p.bytesCount()).order(ByteOrder.LITTLE_ENDIAN).also { p.put(it) }.array()
     }.getOrDefault(state)
+
+    /** Whether [name] (relative to the engine's folder) is what eMule remembers of a download, finished or not. */
+    fun isMemory(name: String) = name.startsWith("downloads/") && name.endsWith(".properties")
+
+    /** PN-26: [memory], of a finished download, with its file where [placed] says. As it was when that file did not come. */
+    fun attachFinished(memory: ByteArray, placed: Map<String, File>): ByteArray = runCatching {
+        val p = Properties().apply { load(memory.inputStream()) }
+        val to = placed[p.getProperty("path").orEmpty()] ?: return memory
+        p["path"] = to.path
+        ByteArrayOutputStream().also { p.store(it, null) }.toByteArray()
+    }.getOrDefault(memory)
 }

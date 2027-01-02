@@ -79,6 +79,32 @@ class PannesBasesTest {
         assertTrue(dir.listFiles().orEmpty().none { "illisible" in it.name || "abimee" in it.name || "reparer" in it.name })
     }
 
+    /** PN-28 : le contrôle régulier voit le dégât avant l'utilisateur, pendant que la base sert ; l'ouverture suivante répare. */
+    @Test fun theRegularCheckFindsADamageNobodyHasMetYet() {
+        val good = File(tmp.newFolder(), "i.db")
+        val store = SqliteTorrentStore.open(good)!!.apply { putAll((1..4_000).asSequence().map(::torrent)) }
+        assertEquals("pendant qu'elle sert", BaseCheck.Result.GOOD, BaseCheck.check(good))
+        assertTrue(store.put(torrent(5_000)))
+        assertEquals(emptyList<String>(), BaseCheck.noted(listOf(good)))
+        assertEquals(BaseCheck.Result.STOPPED, BaseCheck.check(good) { true })
+        store.close()
+        assertEquals(BaseCheck.Result.GOOD, BaseCheck.check(good))
+
+        for (at in listOf(0.0, 0.3, 0.6)) {
+            val bad = File(tmp.newFolder(), "i.db").also { good.copyTo(it) }
+            damage(bad, at, PAGE)
+            assertEquals("$at", BaseCheck.Result.DAMAGED, BaseCheck.check(bad))
+            assertEquals(listOf("i.db"), BaseCheck.noted(listOf(bad)))
+            SqliteTorrentStore.open(bad)!!.close()
+            assertEquals("réparée à l'ouverture", emptyList<String>(), BaseCheck.noted(listOf(bad)))
+        }
+        val none = File(tmp.newFolder(), "absente.db")
+        assertEquals(BaseCheck.Result.UNKNOWN, BaseCheck.check(none))
+        assertFalse(none.exists())
+        val flux = File(flux(300), "flux.db")
+        assertEquals(BaseCheck.Result.GOOD, BaseCheck.check(flux))
+    }
+
     @Test fun aDamagedIndexIsRebuiltWithWhatStillReads() {
         val dir = tmp.newFolder()
         SqliteTorrentStore.open(File(dir, "i.db"))!!.apply { putAll((1..4_000).asSequence().map(::torrent)) }.close()
