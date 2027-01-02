@@ -495,8 +495,9 @@
     dialog(x.name || hash, el('div', {}, tabs, el('div', { id: 'detail-body', role: 'tabpanel', 'aria-live': 'off' })), actions, () => { S.detail = null; });
     renderDetail();
   }
-  async function renderDetail() {
-    if (!S.detail) return;
+  /** [auto] : refaite toute seule pour suivre le téléphone, jamais par-dessus une saisie. */
+  async function renderDetail(auto) {
+    if (!S.detail || (auto === true && typing())) return;
     const { hash, tab } = S.detail;
     const body = $('#detail-body');
     if (!body) return;
@@ -518,6 +519,8 @@
         body.replaceChildren(el('dl', { class: 'props' }, rows.map(([k, v]) => [el('dt', { text: t(k) }), el('dd', { text: v })])));
       } else if (tab === 'trackers') {
         const list = await api('/api/v2/torrents/trackers', { hash }, { method: 'GET' });
+        // commencée pendant l'attente de la réponse
+        if (auto === true && typing()) return;
         body.replaceChildren(table(['trUrl', 'trStatus', 'trTier', 'trPeers', 'trSeeds', 'trLeeches', 'trMessage'],
           list.map(x => [x.url, t('tracker_' + x.status), x.tier, x.num_peers, x.num_seeds, x.num_leeches, x.msg])),
         S.session.write ? addTrackers(hash) : null);
@@ -661,7 +664,7 @@
       S.failures = 0;
       if (S.tab === 'torrents') renderTorrents();
       if (S.tab === 'emule') renderEmule();
-      if (S.detail && ['general', 'peers', 'speed', 'trackers'].includes(S.detail.tab) && !typing()) renderDetail();
+      if (S.detail && ['general', 'peers', 'speed', 'trackers'].includes(S.detail.tab)) renderDetail(true);
     } catch (e) {
       S.failures++;
       if (S.failures === 3) toast(t('connectionLost'), true);

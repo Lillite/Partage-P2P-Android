@@ -136,7 +136,7 @@ object QbtTorrentsWrite {
         val ids = r.param("id").orEmpty().split('|').map { it.trim().toIntOrNull() ?: bad(400, "id invalide") }.toSet()
         val files = ctx.engine.detail(t.id)?.files ?: bad(409, "Métadonnées pas encore reçues")
         if (ids.any { id -> files.none { it.index == id } }) bad(409, "Fichier introuvable")
-        ctx.setFilePriorities(t.id, ids.associateWith { pr })
+        ctx.engine.setFilePriorities(t.id, ids.associateWith { pr })
     }
 
     private fun trackers(ctx: QbtContext): List<Route> {
