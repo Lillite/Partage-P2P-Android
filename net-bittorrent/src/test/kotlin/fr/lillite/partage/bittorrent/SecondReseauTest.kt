@@ -2,6 +2,7 @@ package fr.lillite.partage.bittorrent
 
 import com.sun.net.httpserver.HttpServer
 import fr.lillite.partage.core.Links
+import fr.lillite.partage.core.files.deleteTree
 import fr.lillite.partage.core.net.SecondPath
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -30,7 +31,7 @@ class SecondReseauTest {
 
     @After fun close() {
         toClose.asReversed().forEach { runCatching { it.close() } }
-        root.deleteRecursively()
+        root.deleteTree()
     }
 
     private val quiet = BtSettings(
@@ -217,7 +218,7 @@ class SecondReseauTest {
             assertTrue(e.hasOwnRoute)
             assertEquals(setOf(HOME), all.flatMap { it.from }.toSet())
             e.stop()
-            root.resolve("appelant").deleteRecursively()
+            root.resolve("appelant").deleteTree()
             toClose.asReversed().forEach { runCatching { it.close() } }
             toClose.clear()
         }
