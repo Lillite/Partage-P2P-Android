@@ -53,6 +53,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
+| i2pd 0004-sam-stop-after-its-thread | +3 / −2 | `SAM.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
 | bencode without rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | security: a DHT packet can no longer stop the app (nesting, truncated input, huge length or number); `cargo test -p bencode` |
 
@@ -591,6 +592,22 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   only the real network bench exercises. The queue to the destination's thread has no maximum size. A
   very short window remains, there before the patch: a session closed right as it receives a datagram.
 - **Upstream.** Not proposed (both backports come from it).
+
+### 0004-sam-stop-after-its-thread
+
+- **Problem.** The built-in I2P router could crash during its own stop (`SIGSEGV` in
+  `SAMSocket::Terminate`), seen once on Android 11. `SAMBridge::Stop` closed the clients' connections
+  from the thread that stops the router while the bridge's thread still read the same ones: when a
+  client left at that moment, both threads closed the same connection.
+- **Fix.** The bridge's thread is stopped and joined first; the connections are closed afterwards.
+- **Check.** `native/tests/fils-i2pd.sh`: 160 clients wait for a connection, and all leave as soon as
+  the router closes the first one. Without the patch, 3 passes out of 8 crash at the same place as on
+  the test phone; with it, none in 20 passes.
+- **Known limits.** Destinations stop after the bridge: one of them can still write to a connection
+  right as it closes. Never seen, and already possible before. ThreadSanitizer also reports an older
+  simultaneous access, with no crash seen, when a client waiting for a connection leaves while the
+  router runs: the test does not count it.
+- **Upstream.** Not proposed (same order in i2pd's main branch on 2 January 2027).
 
 ## ipv8-rust-tunnels
 

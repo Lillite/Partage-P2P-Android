@@ -2,7 +2,8 @@
 # Datagrammes SAM du routeur I2P intégré (correctif i2pd 0003, docs/CORRECTIFS.md) : compile i2pd
 # (sources déjà corrigées par native/build-native.sh) et fils-i2pd.cpp avec ThreadSanitizer, puis
 # lance le programme plusieurs fois. Échoue si un envoi de datagramme se fait hors du fil de sa
-# destination, ou si l'arrêt du routeur échoue pendant que des datagrammes arrivent encore. Aucun réseau.
+# destination, ou si l'arrêt du routeur échoue pendant que des datagrammes arrivent encore ou que les
+# clients du pont SAM ferment leurs connexions (correctif i2pd 0004). Aucun réseau.
 # Usage : native/tests/fils-i2pd.sh [passages]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -43,6 +44,13 @@ for n in $(seq "$passages"); do
   if grep -qE 'i2p::datagram::Datagram(Session|Destination)::|SAMSession::SendDatagram' "$T/rapport"; then
     echo "Passage $n : datagrammes envoyés hors du fil de leur destination" >&2
     grep -m1 -B5 -A40 -E 'i2p::datagram::Datagram(Session|Destination)::|SAMSession::SendDatagram' "$T/rapport" >&2
+    exit 1
+  fi
+  # les deux dans le même signalement : Terminate seul touche aussi des courses connues d'i2pd, sans arrêt
+  awk -v RS='==================' '/SAMSocket::Terminate/ && /SAMBridge::Stop/' "$T/rapport" > "$T/arret"
+  if [ -s "$T/arret" ]; then
+    echo "Passage $n : connexion du pont SAM fermée par deux fils à la fois" >&2
+    head -60 "$T/arret" >&2
     exit 1
   fi
 done
