@@ -255,6 +255,11 @@ data class BtSettings(
     val webtorrentTimeoutSeconds: Int = 120,
     /** STUN server (host:port) WebRTC uses to cross NATs. */
     val webtorrentStunServer: String = "stun.l.google.com:19302",
+    /**
+     * BD-7: STUN servers used, in this order, while [webtorrentStunServer] does not answer (checked
+     * every 30 min and after each change of network); empty = never fall back.
+     */
+    val webtorrentStunFallbacks: List<String> = fr.lillite.partage.core.net.StunFallback.DEFAULT,
     val maxWebSeedConnections: Int = 3,
     /**
      * RS-47: libtorrent settings left unused before, now adjustable; their defaults stay libtorrent's

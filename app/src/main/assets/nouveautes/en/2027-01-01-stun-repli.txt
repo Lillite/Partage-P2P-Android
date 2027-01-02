@@ -1,0 +1,5 @@
+## 2027-01-01
+# WebTorrent: fallback STUN servers
+- If the STUN server stops answering, the app switches on its own to a fallback server: connections with browsers keep working behind a router
+- Your server takes its place back as soon as it answers again
+- The list of fallback servers can be set in the BitTorrent settings, Peer discovery

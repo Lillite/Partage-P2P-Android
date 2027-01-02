@@ -32,6 +32,7 @@ class EverySettingActsTest {
         "tribler" to "TriblerHost.apply : nœud IPv8 et recherche Content Discovery (net-tribler), hors libtorrent",
         "triblerAnswer" to "TriblerHost : ContentDiscovery.answerOthers",
         "triblerStoreSize" to "TriblerHost : TriblerStore(capacity), nœud refait au changement",
+        "webtorrentStunFallbacks" to "TorrentEngine.stunDue : StunFallback choisit le serveur STUN (BD-7), puis effectivePack le pose",
         "triblerMaxPeers" to "TriblerHost : TriblerNode(maxPeers), nœud refait au changement",
         "triblerPort" to "TriblerHost.port : port UDP du nœud IPv8",
         "triblerTunnels" to "TriblerHost : TriblerNode(tunnels), moteur ipv8-rust-tunnels",

@@ -19,7 +19,7 @@ class EcoutesDurablesTest {
     }
 
     // une question, une réponse, avec un délai
-    private val questions = setOf("Ssdp.kt", "TrackerProbe.kt", "UdpScrape.kt", "BtSecurity.kt", "NatKind.kt", "AniDb.kt")
+    private val questions = setOf("Ssdp.kt", "TrackerProbe.kt", "UdpScrape.kt", "BtSecurity.kt", "NatKind.kt", "AniDb.kt", "StunFallback.kt")
 
     @Test
     fun chaqueReceptionDePaquetsReprendApresUnePanne() {
