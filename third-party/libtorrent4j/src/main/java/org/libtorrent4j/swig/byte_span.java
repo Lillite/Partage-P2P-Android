@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class byte_span {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  byte_span swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected byte_span(long cPtr, boolean cMemoryOwn) {
@@ -65,19 +71,19 @@ public class byte_span {
   }
 
   public byte_span first(long n) {
-    return new byte_span(libtorrent_jni.byte_span_first(swigCPtr, this, n), true);
+    return new byte_span(libtorrent_jni.byte_span_first(swigCPtr, this, n), true).swigKeep(this);
   }
 
   public byte_span last(long n) {
-    return new byte_span(libtorrent_jni.byte_span_last(swigCPtr, this, n), true);
+    return new byte_span(libtorrent_jni.byte_span_last(swigCPtr, this, n), true).swigKeep(this);
   }
 
   public byte_span subspan(long offset) {
-    return new byte_span(libtorrent_jni.byte_span_subspan__SWIG_0(swigCPtr, this, offset), true);
+    return new byte_span(libtorrent_jni.byte_span_subspan__SWIG_0(swigCPtr, this, offset), true).swigKeep(this);
   }
 
   public byte_span subspan(long offset, long count) {
-    return new byte_span(libtorrent_jni.byte_span_subspan__SWIG_1(swigCPtr, this, offset, count), true);
+    return new byte_span(libtorrent_jni.byte_span_subspan__SWIG_1(swigCPtr, this, offset, count), true).swigKeep(this);
   }
 
   public byte at(long idx) {

@@ -75,7 +75,7 @@
  "createTrackers": "Trackers",
  "createWebSeeds": "Web seeds (one per line)",
  "delete": "Delete",
- "deleteFiles": "Also delete the downloaded files",
+ "deleteFiles": "Also delete all the files, even those already there before",
  "deleteText": "The transfer is removed from the list.",
  "deleteTitle": "Delete {0} torrent(s)",
  "deleted": "Deleted",

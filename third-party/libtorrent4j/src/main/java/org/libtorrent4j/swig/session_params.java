@@ -66,7 +66,7 @@ public class session_params {
 
   public settings_pack getSettings() {
     long cPtr = libtorrent_jni.session_params_settings_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new settings_pack(cPtr, false);
+    return (cPtr == 0) ? null : new settings_pack(cPtr, false).swigKeep(this);
   }
 
   public void setFlags(session_flags_t value) {
@@ -75,7 +75,7 @@ public class session_params {
 
   public session_flags_t getFlags() {
     long cPtr = libtorrent_jni.session_params_flags_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new session_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new session_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setDht_state(dht_state value) {
@@ -84,7 +84,7 @@ public class session_params {
 
   public dht_state getDht_state() {
     long cPtr = libtorrent_jni.session_params_dht_state_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new dht_state(cPtr, false);
+    return (cPtr == 0) ? null : new dht_state(cPtr, false).swigKeep(this);
   }
 
   public void setExt_state(string_string_map value) {
@@ -93,7 +93,7 @@ public class session_params {
 
   public string_string_map getExt_state() {
     long cPtr = libtorrent_jni.session_params_ext_state_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new string_string_map(cPtr, false);
+    return (cPtr == 0) ? null : new string_string_map(cPtr, false).swigKeep(this);
   }
 
   public void setIp_filter(ip_filter value) {
@@ -102,7 +102,7 @@ public class session_params {
 
   public ip_filter getIp_filter() {
     long cPtr = libtorrent_jni.session_params_ip_filter_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new ip_filter(cPtr, false);
+    return (cPtr == 0) ? null : new ip_filter(cPtr, false).swigKeep(this);
   }
 
   public static session_params read_session_params(bdecode_node e, save_state_flags_t flags) {

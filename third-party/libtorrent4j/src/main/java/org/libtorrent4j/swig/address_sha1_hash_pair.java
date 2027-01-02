@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class address_sha1_hash_pair {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  address_sha1_hash_pair swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected address_sha1_hash_pair(long cPtr, boolean cMemoryOwn) {
@@ -66,7 +72,7 @@ public class address_sha1_hash_pair {
 
   public address getFirst() {
     long cPtr = libtorrent_jni.address_sha1_hash_pair_first_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new address(cPtr, false);
+    return (cPtr == 0) ? null : new address(cPtr, false).swigKeep(this);
   }
 
   public void setSecond(sha1_hash value) {
@@ -75,7 +81,7 @@ public class address_sha1_hash_pair {
 
   public sha1_hash getSecond() {
     long cPtr = libtorrent_jni.address_sha1_hash_pair_second_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha1_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha1_hash(cPtr, false).swigKeep(this);
   }
 
 }

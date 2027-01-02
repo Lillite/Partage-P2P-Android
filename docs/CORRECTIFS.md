@@ -770,6 +770,13 @@ Certaines fonctions natives ne touchent pas libtorrent : elles sont écrites dan
   ce qui n'est pas défini sur un tampon vide (fichier de reprise vide) : les contrôles de bornes
   de libstdc++ arrêtaient la JVM. Ils passent `buffer.data()`, sans rien changer d'autre (pour `add_piece_bytes`, l'appelant doit toujours donner une pièce entière, ce que l'appli vérifie). Vérifié
   par `TamponsVidesTest` (sous le robot `asan.yml`, qui l'aurait arrêté avant).
+- DG-81 : un objet lu dans un autre (partie « info » d'un .torrent décodé et ses octets, liste de
+  fichiers, ligne d'un vecteur) garde une référence vers lui. Sans cela, Java pouvait libérer l'objet
+  d'origine pendant que libtorrent lisait encore sa partie, et l'appli s'arrêtait. Ajouté aux
+  classes générées par `swig/garder-parent.py`, lancé par `run-swig.sh`. De même,
+  `torrent_handle::torrent_file_shared` (et celui de `torrent_status`) remplace `torrent_file_ptr` :
+  Java tient sa propre part de la description d'un torrent, lisible même si le torrent est retiré
+  à cet instant. Non concernées : les alertes (leur mémoire appartient à la session). Vérifié par `NativeParentsKeptTest`.
 
 ## Ajouter un correctif
 

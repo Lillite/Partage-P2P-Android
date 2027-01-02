@@ -73,9 +73,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXECUTION: ${{ inputs.execution }}
           SEUL: ${{ inputs.seul }}
+          MARCHE: ${{ inputs.marche }}
         run: |
           if [ -n "$EXECUTION" ]; then
             # mise au point d'un essai avant une fusion ; ne dit rien de l'APK publié
+            [ "$MARCHE" != true ] || { echo "::error::la marche de cinq heures ne se fait que sur l'APK publié"; exit 1; }
             [[ "$SEUL" =~ ^(reception|edition)$ ]] || { echo "::error::« execution » ne sert qu'avec « reception » ou « edition »"; exit 1; }
             echo "::warning::APK de l'exécution $EXECUTION, pas celui de $ETIQUETTE"
             gh run download "$EXECUTION" --repo "$GITHUB_REPOSITORY" --name apk-optimise --dir "$RUNNER_TEMP/apk"

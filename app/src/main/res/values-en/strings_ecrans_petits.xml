@@ -71,7 +71,7 @@
     <string name="ux_emuleirc_liste_demandee_serveur">List requested from the server…</string>
     <string name="ux_transfersscreen_aucun_transfert_lancez">No transfers. Start a search or add a link.</string>
     <string name="ux_transfersscreen_retirer_transfert">Remove this transfer?</string>
-    <string name="ux_transfersscreen_supprimer_aussi_fichiers">Also delete the downloaded files (permanent)</string>
+    <string name="ux_transfersscreen_supprimer_aussi_fichiers">Also delete all its files, even those you already had (permanent)</string>
     <string name="ux_transfersscreen_reprendre">Resume</string>
     <string name="ux_transfersscreen_pause">Pause</string>
     <string name="ux_transfersscreen_pairs">↓ %1$s · ↑ %2$s · %3$s peers</string>

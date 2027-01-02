@@ -74,7 +74,7 @@ def ouvrir(n):
             dossier = trouver("Téléchargements", "Downloads", "Download")
             if dossier is not None:
                 toucher_systeme(dossier)
-        fichier = trouver(nom, essais=4)
+        fichier = trouver(nom)
     if fichier is None:
         p.shell("input swipe 360 1200 360 500 400")
         fichier = trouver(nom, essais=3)
@@ -130,6 +130,7 @@ def retirer(chemin):
 
 def balayer():
     p.shell("content call --uri content://media --method scan_volume --arg external_primary")
+    time.sleep(3)
 
 
 def haut():
@@ -181,6 +182,8 @@ def rotation_pendant_enregistrement(cas, avant, apres):
     if not ouvrir("deux"):
         return
     time.sleep(3)
+    if not any("traceur-deux" in t for t in p.textes(p.ecran())):
+        p.echec(PAGE, "le second fichier ne s'affiche pas après l'enregistrement", p.ecran())
     octets = lire(chemin)
     print(f"Rotation pendant l'enregistrement ({cas}) : {len(octets)} octets", flush=True)
     if b"-deux" in octets:

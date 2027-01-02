@@ -152,7 +152,7 @@ public class int_byte_pair_vector extends java.util.AbstractList<int_byte_pair> 
   }
 
   private int_byte_pair doGet(int index) {
-    return new int_byte_pair(libtorrent_jni.int_byte_pair_vector_doGet(swigCPtr, this, index), false);
+    return new int_byte_pair(libtorrent_jni.int_byte_pair_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private int_byte_pair doSet(int index, int_byte_pair val) {

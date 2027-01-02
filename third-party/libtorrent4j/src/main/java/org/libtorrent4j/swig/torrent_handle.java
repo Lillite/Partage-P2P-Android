@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class torrent_handle {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  torrent_handle swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected torrent_handle(long cPtr, boolean cMemoryOwn) {
@@ -432,9 +438,8 @@ public class torrent_handle {
     libtorrent_jni.torrent_handle_add_piece_bytes__SWIG_1(swigCPtr, this, piece, byte_vector.getCPtr(data), data);
   }
 
-  public torrent_info torrent_file_ptr() {
-    long cPtr = libtorrent_jni.torrent_handle_torrent_file_ptr(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_info(cPtr, false);
+  public torrent_file_share torrent_file_shared() {
+    return new torrent_file_share(libtorrent_jni.torrent_handle_torrent_file_shared(swigCPtr, this), true);
   }
 
   public string_vector get_url_seeds() {

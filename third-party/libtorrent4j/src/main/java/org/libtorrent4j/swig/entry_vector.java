@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class entry_vector extends java.util.AbstractList<entry> implements java.util.RandomAccess {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  entry_vector swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected entry_vector(long cPtr, boolean cMemoryOwn) {
@@ -152,7 +158,7 @@ public class entry_vector extends java.util.AbstractList<entry> implements java.
   }
 
   private entry doGet(int index) {
-    return new entry(libtorrent_jni.entry_vector_doGet(swigCPtr, this, index), false);
+    return new entry(libtorrent_jni.entry_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private entry doSet(int index, entry val) {

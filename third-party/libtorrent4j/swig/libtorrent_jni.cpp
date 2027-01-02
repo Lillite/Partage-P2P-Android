@@ -3935,11 +3935,22 @@ SWIGINTERN int libtorrent_flags_bitfield_flag_Sl_std_uint8_t_Sc_libtorrent_pex_f
 SWIGINTERN libtorrent::flags::bitfield_flag< std::uint8_t,libtorrent::pex_flags_tag > libtorrent_flags_bitfield_flag_Sl_std_uint8_t_Sc_libtorrent_pex_flags_tag_Sg__from_int(int val){
             return lt::flags::bitfield_flag<std::uint8_t, libtorrent::pex_flags_tag>(static_cast<std::uint8_t>(val));
         }
+
+namespace libtorrent {
+
+// A share of a torrent's description, kept until Java lets it go.
+struct torrent_file_share {
+    std::shared_ptr<libtorrent::torrent_info const> held;
+    libtorrent::torrent_info const* get() const { return held.get(); }
+};
+
+}
+
 SWIGINTERN void libtorrent_torrent_handle_add_piece_bytes__SWIG_0(libtorrent::torrent_handle *self,int piece,std::vector< int8_t > const &data,libtorrent::add_piece_flags_t flags={}){
         self->add_piece(piece_index_t(piece), (char const*)data.data(), flags);
     }
-SWIGINTERN libtorrent::torrent_info const *libtorrent_torrent_handle_torrent_file_ptr(libtorrent::torrent_handle *self){
-        return self->torrent_file().get();
+SWIGINTERN libtorrent::torrent_file_share libtorrent_torrent_handle_torrent_file_shared(libtorrent::torrent_handle *self){
+        return {self->torrent_file()};
     }
 SWIGINTERN std::vector< std::string > libtorrent_torrent_handle_get_url_seeds(libtorrent::torrent_handle const *self){
         std::set<std::string> s = self->url_seeds();
@@ -4190,8 +4201,8 @@ SWIGINTERN int libtorrent_flags_bitfield_flag_Sl_std_uint32_t_Sc_libtorrent_stat
 SWIGINTERN libtorrent::flags::bitfield_flag< std::uint32_t,libtorrent::status_flags_tag > libtorrent_flags_bitfield_flag_Sl_std_uint32_t_Sc_libtorrent_status_flags_tag_Sg__from_int(int val){
             return lt::flags::bitfield_flag<std::uint32_t, libtorrent::status_flags_tag>(static_cast<std::uint32_t>(val));
         }
-SWIGINTERN libtorrent::torrent_info const *libtorrent_torrent_status_torrent_file_ptr(libtorrent::torrent_status *self){
-        return self->torrent_file.lock().get();
+SWIGINTERN libtorrent::torrent_file_share libtorrent_torrent_status_torrent_file_shared(libtorrent::torrent_status *self){
+        return {self->torrent_file.lock()};
     }
 SWIGINTERN int64_t libtorrent_torrent_status_get_next_announce(libtorrent::torrent_status *self){
         return libtorrent::total_milliseconds(self->next_announce);
@@ -41360,6 +41371,73 @@ SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_delete_1pex_1
 }
 
 
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1file_1share_1get(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
+  jlong jresult = 0 ;
+  libtorrent::torrent_file_share *arg1 = 0 ;
+  libtorrent::torrent_info *result = 0 ;
+  
+  (void)jenv;
+  (void)jcls;
+  (void)jarg1_;
+  arg1 = *(libtorrent::torrent_file_share **)&jarg1; 
+  {
+    try {
+      result = (libtorrent::torrent_info *)((libtorrent::torrent_file_share const *)arg1)->get();
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return 0;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return 0;
+    }
+  }
+  *(libtorrent::torrent_info **)&jresult = result; 
+  return jresult;
+}
+
+
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_new_1torrent_1file_1share(JNIEnv *jenv, jclass jcls) {
+  jlong jresult = 0 ;
+  libtorrent::torrent_file_share *result = 0 ;
+  
+  (void)jenv;
+  (void)jcls;
+  {
+    try {
+      result = (libtorrent::torrent_file_share *)new libtorrent::torrent_file_share();
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return 0;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return 0;
+    }
+  }
+  *(libtorrent::torrent_file_share **)&jresult = result; 
+  return jresult;
+}
+
+
+SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_delete_1torrent_1file_1share(JNIEnv *jenv, jclass jcls, jlong jarg1) {
+  libtorrent::torrent_file_share *arg1 = 0 ;
+  
+  (void)jenv;
+  (void)jcls;
+  arg1 = *(libtorrent::torrent_file_share **)&jarg1; 
+  {
+    try {
+      delete arg1;
+    } catch (std::exception& e) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+      return ;
+    } catch (...) {
+      SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, "Unknown exception type");
+      return ;
+    }
+  }
+}
+
+
 SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_block_1info_1num_1peers_1set(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_, jint jarg2) {
   libtorrent::block_info *arg1 = 0 ;
   std::uint16_t arg2 ;
@@ -44720,10 +44798,10 @@ SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1hand
 }
 
 
-SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1handle_1torrent_1file_1ptr(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1handle_1torrent_1file_1shared(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
   jlong jresult = 0 ;
   libtorrent::torrent_handle *arg1 = 0 ;
-  libtorrent::torrent_info *result = 0 ;
+  libtorrent::torrent_file_share result;
   
   (void)jenv;
   (void)jcls;
@@ -44731,7 +44809,7 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1han
   arg1 = *(libtorrent::torrent_handle **)&jarg1; 
   {
     try {
-      result = (libtorrent::torrent_info *)libtorrent_torrent_handle_torrent_file_ptr(arg1);
+      result = libtorrent_torrent_handle_torrent_file_shared(arg1);
     } catch (std::exception& e) {
       SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
       return 0;
@@ -44740,7 +44818,7 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1han
       return 0;
     }
   }
-  *(libtorrent::torrent_info **)&jresult = result; 
+  *(libtorrent::torrent_file_share **)&jresult = new libtorrent::torrent_file_share(result); 
   return jresult;
 }
 
@@ -49472,10 +49550,10 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1sta
 }
 
 
-SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1status_1torrent_1file_1ptr(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
+SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1status_1torrent_1file_1shared(JNIEnv *jenv, jclass jcls, jlong jarg1, jobject jarg1_) {
   jlong jresult = 0 ;
   libtorrent::torrent_status *arg1 = 0 ;
-  libtorrent::torrent_info *result = 0 ;
+  libtorrent::torrent_file_share result;
   
   (void)jenv;
   (void)jcls;
@@ -49483,7 +49561,7 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1sta
   arg1 = *(libtorrent::torrent_status **)&jarg1; 
   {
     try {
-      result = (libtorrent::torrent_info *)libtorrent_torrent_status_torrent_file_ptr(arg1);
+      result = libtorrent_torrent_status_torrent_file_shared(arg1);
     } catch (std::exception& e) {
       SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
       return 0;
@@ -49492,7 +49570,7 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1sta
       return 0;
     }
   }
-  *(libtorrent::torrent_info **)&jresult = result; 
+  *(libtorrent::torrent_file_share **)&jresult = new libtorrent::torrent_file_share(result); 
   return jresult;
 }
 

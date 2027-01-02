@@ -70,7 +70,7 @@ public class add_torrent_params {
 
   public string_vector getTrackers() {
     long cPtr = libtorrent_jni.add_torrent_params_trackers_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new string_vector(cPtr, false);
+    return (cPtr == 0) ? null : new string_vector(cPtr, false).swigKeep(this);
   }
 
   public void setTracker_tiers(int_vector value) {
@@ -79,7 +79,7 @@ public class add_torrent_params {
 
   public int_vector getTracker_tiers() {
     long cPtr = libtorrent_jni.add_torrent_params_tracker_tiers_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new int_vector(cPtr, false);
+    return (cPtr == 0) ? null : new int_vector(cPtr, false).swigKeep(this);
   }
 
   public void setDht_nodes(string_int_pair_vector value) {
@@ -88,7 +88,7 @@ public class add_torrent_params {
 
   public string_int_pair_vector getDht_nodes() {
     long cPtr = libtorrent_jni.add_torrent_params_dht_nodes_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new string_int_pair_vector(cPtr, false);
+    return (cPtr == 0) ? null : new string_int_pair_vector(cPtr, false).swigKeep(this);
   }
 
   public void setName(String value) {
@@ -129,7 +129,7 @@ public class add_torrent_params {
 
   public client_data_t getUserdata() {
     long cPtr = libtorrent_jni.add_torrent_params_userdata_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new client_data_t(cPtr, false);
+    return (cPtr == 0) ? null : new client_data_t(cPtr, false).swigKeep(this);
   }
 
   public void setTrackerid(String value) {
@@ -146,7 +146,7 @@ public class add_torrent_params {
 
   public torrent_flags_t getFlags() {
     long cPtr = libtorrent_jni.add_torrent_params_flags_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new torrent_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setInfo_hashes(info_hash_t value) {
@@ -155,7 +155,7 @@ public class add_torrent_params {
 
   public info_hash_t getInfo_hashes() {
     long cPtr = libtorrent_jni.add_torrent_params_info_hashes_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new info_hash_t(cPtr, false);
+    return (cPtr == 0) ? null : new info_hash_t(cPtr, false).swigKeep(this);
   }
 
   public void setMax_uploads(int value) {
@@ -284,7 +284,7 @@ public class add_torrent_params {
 
   public string_vector getUrl_seeds() {
     long cPtr = libtorrent_jni.add_torrent_params_url_seeds_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new string_vector(cPtr, false);
+    return (cPtr == 0) ? null : new string_vector(cPtr, false).swigKeep(this);
   }
 
   public void setPeers(tcp_endpoint_vector value) {
@@ -293,7 +293,7 @@ public class add_torrent_params {
 
   public tcp_endpoint_vector getPeers() {
     long cPtr = libtorrent_jni.add_torrent_params_peers_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new tcp_endpoint_vector(cPtr, false);
+    return (cPtr == 0) ? null : new tcp_endpoint_vector(cPtr, false).swigKeep(this);
   }
 
   public void setBanned_peers(tcp_endpoint_vector value) {
@@ -302,7 +302,7 @@ public class add_torrent_params {
 
   public tcp_endpoint_vector getBanned_peers() {
     long cPtr = libtorrent_jni.add_torrent_params_banned_peers_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new tcp_endpoint_vector(cPtr, false);
+    return (cPtr == 0) ? null : new tcp_endpoint_vector(cPtr, false).swigKeep(this);
   }
 
   public void setLast_download(long value) {
@@ -355,7 +355,7 @@ public class add_torrent_params {
 
   public torrent_info ti_ptr() {
     long cPtr = libtorrent_jni.add_torrent_params_ti_ptr(swigCPtr, this);
-    return (cPtr == 0) ? null : new torrent_info(cPtr, false);
+    return (cPtr == 0) ? null : new torrent_info(cPtr, false).swigKeep(this);
   }
 
   public void set_ti(torrent_info ti) {

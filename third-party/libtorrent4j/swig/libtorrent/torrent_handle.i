@@ -29,6 +29,19 @@ struct torrent_status;
 
 }
 
+%ignore libtorrent::torrent_file_share::held;
+%inline %{
+namespace libtorrent {
+
+// A share of a torrent's description, kept until Java lets it go.
+struct torrent_file_share {
+    std::shared_ptr<libtorrent::torrent_info const> held;
+    libtorrent::torrent_info const* get() const { return held.get(); }
+};
+
+}
+%}
+
 %include "libtorrent/torrent_handle.hpp"
 
 namespace libtorrent {
@@ -60,8 +73,9 @@ struct status_flags_tag;
         $self->add_piece(piece_index_t(piece), (char const*)data.data(), flags);
     }
 
-    libtorrent::torrent_info const* torrent_file_ptr() {
-        return $self->torrent_file().get();
+    // The session frees a torrent's description when the torrent goes: Java holds its own share of it.
+    libtorrent::torrent_file_share torrent_file_shared() {
+        return {$self->torrent_file()};
     }
 
     std::vector<std::string> get_url_seeds() const {

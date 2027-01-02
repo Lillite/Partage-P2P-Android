@@ -22,11 +22,12 @@ class HeldArchivesTest {
     private fun letGo(paths: Set<String>): Boolean = reachable.also { if (it) gone += paths }
     private var used: Map<String, Boolean>? = mapOf(archive.absolutePath to false)
     private var settings = FilesSettings(deleteArchive = true)
+    private var mine = true
 
     @After fun clean() { dir.deleteTree() }
 
     /** Un nouvel objet à chaque appel : comme après un redémarrage. */
-    private fun held(trash: (File) -> Boolean = File::delete) = HeldArchives(list, { used }, { settings.archiveAfter(it) }, { letGo(it) }, { now }, trash)
+    private fun held(trash: (File) -> Boolean = File::delete) = HeldArchives(list, { used }, { settings.archiveAfter(it) }, { letGo(it) }, { now }, { mine }, trash)
 
     @Test fun anArchiveOfATorrentWaitsUntilTheTorrentLeavesTheList() {
         held().unpacked(listOf(archive))
@@ -36,6 +37,24 @@ class HeldArchivesTest {
         held().sweep()
         assertFalse(archive.exists())
         assertEquals("[]", list.readText())
+    }
+
+    /** PN-36 : celle que l'utilisateur avait avant d'ajouter le torrent reste, quel que soit le réglage. */
+    @Test fun anArchiveTheUserHadBeforeStays() {
+        mine = false
+        for (choice in listOf(ArchiveAfter.WITH_TORRENT, ArchiveAfter.DELETE)) {
+            settings = settings.copy(archivePublic = choice)
+            used = mapOf(archive.absolutePath to false)
+            held().unpacked(listOf(archive))
+            // torrents illisibles à cet instant : décidé au passage suivant
+            used = null
+            held().unpacked(listOf(archive))
+            used = mapOf(archive.absolutePath to false)
+            held().sweep()
+            used = emptyMap()
+            held().sweep()
+            assertTrue("$choice", archive.exists())
+        }
     }
 
     @Test fun anArchiveNoTorrentUsesGoesAtOnce() {

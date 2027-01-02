@@ -10,6 +10,12 @@ package org.libtorrent4j.swig;
 
 public class peer_info {
   private transient long swigCPtr;
+  private transient Object swigParent; // garder-parent.py
+
+  peer_info swigKeep(Object parent) {
+    swigParent = parent;
+    return this;
+  }
   protected transient boolean swigCMemOwn;
 
   protected peer_info(long cPtr, boolean cMemoryOwn) {
@@ -78,7 +84,7 @@ public class peer_info {
 
   public peer_flags_t getFlags() {
     long cPtr = libtorrent_jni.peer_info_flags_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new peer_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new peer_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setSource(peer_source_flags_t value) {
@@ -87,7 +93,7 @@ public class peer_info {
 
   public peer_source_flags_t getSource() {
     long cPtr = libtorrent_jni.peer_info_source_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new peer_source_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new peer_source_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setUp_speed(int value) {
@@ -128,7 +134,7 @@ public class peer_info {
 
   public sha1_hash getPid() {
     long cPtr = libtorrent_jni.peer_info_pid_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new sha1_hash(cPtr, false);
+    return (cPtr == 0) ? null : new sha1_hash(cPtr, false).swigKeep(this);
   }
 
   public void setQueue_bytes(int value) {
@@ -289,7 +295,7 @@ public class peer_info {
 
   public connection_type_t getConnection_type() {
     long cPtr = libtorrent_jni.peer_info_connection_type_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new connection_type_t(cPtr, false);
+    return (cPtr == 0) ? null : new connection_type_t(cPtr, false).swigKeep(this);
   }
 
   public void setPending_disk_bytes(int value) {
@@ -386,7 +392,7 @@ public class peer_info {
 
   public bandwidth_state_flags_t getRead_state() {
     long cPtr = libtorrent_jni.peer_info_read_state_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new bandwidth_state_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new bandwidth_state_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void setWrite_state(bandwidth_state_flags_t value) {
@@ -395,7 +401,7 @@ public class peer_info {
 
   public bandwidth_state_flags_t getWrite_state() {
     long cPtr = libtorrent_jni.peer_info_write_state_get(swigCPtr, this);
-    return (cPtr == 0) ? null : new bandwidth_state_flags_t(cPtr, false);
+    return (cPtr == 0) ? null : new bandwidth_state_flags_t(cPtr, false).swigKeep(this);
   }
 
   public void set_endpoints(tcp_endpoint local, tcp_endpoint remote) {

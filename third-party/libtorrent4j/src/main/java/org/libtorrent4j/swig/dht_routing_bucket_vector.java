@@ -152,7 +152,7 @@ public class dht_routing_bucket_vector extends java.util.AbstractList<dht_routin
   }
 
   private dht_routing_bucket doGet(int index) {
-    return new dht_routing_bucket(libtorrent_jni.dht_routing_bucket_vector_doGet(swigCPtr, this, index), false);
+    return new dht_routing_bucket(libtorrent_jni.dht_routing_bucket_vector_doGet(swigCPtr, this, index), false).swigKeep(this);
   }
 
   private dht_routing_bucket doSet(int index, dht_routing_bucket val) {

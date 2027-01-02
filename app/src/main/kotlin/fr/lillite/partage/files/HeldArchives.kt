@@ -25,6 +25,8 @@ class HeldArchives(
     /** Has the torrents stop using these paths, for a file deleted at once; false when they cannot now. */
     private val letGo: (Set<String>) -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Whether its torrent brought this file; one the user had before the add is never taken from them. */
+    private val received: (File) -> Boolean = { true },
     /** False when the file could not be moved to the trash. */
     private val trash: (File) -> Boolean,
 ) {
@@ -49,7 +51,7 @@ class HeldArchives(
         val owner = used?.let { u -> volumes.firstNotNullOfOrNull { u.owner(it) } }
         val after = choice(owner ?: private)
         when {
-            after == ArchiveAfter.KEEP && used != null -> keep(others)
+            used != null && (after == ArchiveAfter.KEEP || users(volumes, owner)) -> keep(others)
 
             // whose it is will be known later: nothing is decided before
             used == null -> keep(others + volumes.map { stamp(it, private, waiting = false) })
@@ -63,6 +65,9 @@ class HeldArchives(
             else -> keep(others + volumes.filterNot { drop(it, used) }.map { stamp(it, owner ?: private, waiting = false) })
         }
     }
+
+    /** Whether a torrent ([owner] known) uses these files without having brought them: they are the user's. */
+    private fun users(files: List<File>, owner: Boolean?): Boolean = owner != null && !files.all(received)
 
     /** The archives whose torrent left the list go to the trash. */
     @Synchronized fun sweep() {
@@ -79,7 +84,8 @@ class HeldArchives(
         val f = File(h.path)
         val owner = used.owner(f)
         val after = choice(owner ?: h.private)
-        if (after == ArchiveAfter.KEEP) return null
+        val stays = after == ArchiveAfter.KEEP || (!h.waiting && users(listOf(f), owner))
+        if (stays) return null
         return when {
             // still shared (its date changes when the torrent repairs it)
             f.isFile && owner != null && (after == ArchiveAfter.WITH_TORRENT || h.waiting) -> stamp(f, owner, waiting = true)

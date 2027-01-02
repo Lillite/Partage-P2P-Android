@@ -749,6 +749,14 @@ Some native functions do not touch libtorrent: they are written in
   which is undefined on an empty buffer (empty resume file): libstdc++'s bounds checks stopped the
   JVM. They pass `buffer.data()`, nothing else changes (for `add_piece_bytes`, the caller must still give a whole piece, which the app checks). Checked by `TamponsVidesTest` (under the
   `asan.yml` robot, which would have stopped it before).
+- DG-81: an object read inside another one (the "info" part of a decoded .torrent and its bytes, the
+  files of a torrent, a line of a vector) keeps a reference to it. Without this, Java could free the original object
+  while libtorrent was still reading its part, and the app stopped. Added to the generated classes
+  by `swig/garder-parent.py`, called by `run-swig.sh`. In the same way,
+  `torrent_handle::torrent_file_shared` (and the one of `torrent_status`) replaces
+  `torrent_file_ptr`: Java holds its own share of a torrent's description, readable even if the
+  torrent is removed at that moment. Not covered: the alerts (their memory belongs to the
+  session). Checked by `NativeParentsKeptTest`.
 
 ## Adding a patch
 
