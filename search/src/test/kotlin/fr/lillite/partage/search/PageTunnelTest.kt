@@ -123,10 +123,10 @@ class PageTunnelTest {
         assertTrue(s.status().startsWith("HTTP/1.1 200"))
         t.close()
         assertTrue(s.ended())
-        // refused; or, when Java was still about to accept, closed at once without a word
-        val late = runCatching { Socket("127.0.0.1", t.port).use { it.ended() } }
-        assertTrue(late.getOrDefault(true))
-        assertEquals(1, reached.get())
+        // the system may still take one last link, the one accept() was waiting for: closed without a word, and no site reached
+        val before = reached.get()
+        runCatching { Socket("127.0.0.1", t.port) }.onSuccess { last -> last.use { assertTrue(it.ended()) } }
+        assertEquals(before, reached.get())
     }
 
     @Test fun onlyAConnectRequestIsRead() {
