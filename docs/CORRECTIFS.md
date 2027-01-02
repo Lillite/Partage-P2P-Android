@@ -55,7 +55,7 @@ Le contrôle `verifier-origines.py` exige une section ici pour chaque fichier de
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
 | i2pd 0004-sam-stop-after-its-thread | +3 / −2 | `SAM.cpp` | plantage natif : `native/tests/fils-i2pd.sh` (ThreadSanitizer, CI du moteur Linux) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | sécurité et poids : 49 caisses en moins, dont humantime (abandonnée) ; 9 tests du moteur |
-| ipv8-rust-tunnels 0003-communaute-arretee-liberee | +26 / −17 | `engine.rs`, `hiddenservices.rs`, `tasks.rs`, `tunnels.rs` | mémoire : une communauté arrêtée est rendue ; `cargo test -p partage-tunnels` (`a_stopped_community_is_freed`) |
+| ipv8-rust-tunnels 0003-communaute-arretee-liberee | +26 / −17 | `engine.rs`, `hiddenservices.rs`, `tasks.rs`, `tunnels.rs`, `tests/common.rs` | mémoire : une communauté arrêtée est rendue ; `cargo test -p partage-tunnels` (`a_stopped_community_is_freed`) |
 | bencode sans rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | sécurité : un paquet DHT ne peut plus arrêter l'appli (imbrication, entrée tronquée, longueur ou nombre énorme) ; `cargo test -p bencode` |
 
 Les tests cités sont dans `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (et

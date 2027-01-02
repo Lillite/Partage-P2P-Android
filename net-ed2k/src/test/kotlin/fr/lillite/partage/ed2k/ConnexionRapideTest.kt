@@ -160,6 +160,9 @@ class ConnexionRapideTest {
         repeat(2) {
             e.start()
             waitFor(what = "connexion au serveur") { e.state.value.server != null && e.serverNatT.tracked > 0 }
+            // this server says nothing of IPv6: an answer of it, as a real one gives
+            e.serverIpv6.ident(Any(), 0, 0, null) { _, _ -> }
+            assertEquals(1, e.serverIpv6.tracked)
             e.stop()
             assertEquals(0, e.serverNatT.tracked)
             assertEquals(0, e.serverIpv6.tracked)

@@ -57,7 +57,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
 | i2pd 0004-sam-stop-after-its-thread | +3 / −2 | `SAM.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
 | ipv8-rust-tunnels 0002-console-subscriber-retire | +0 / −1 | `Cargo.toml` | security and weight: 49 fewer crates, including humantime (unmaintained); 9 engine tests |
-| ipv8-rust-tunnels 0003-communaute-arretee-liberee | +26 / −17 | `engine.rs`, `hiddenservices.rs`, `tasks.rs`, `tunnels.rs` | memory: a stopped community is freed; `cargo test -p partage-tunnels` (`a_stopped_community_is_freed`) |
+| ipv8-rust-tunnels 0003-communaute-arretee-liberee | +26 / −17 | `engine.rs`, `hiddenservices.rs`, `tasks.rs`, `tunnels.rs`, `tests/common.rs` | memory: a stopped community is freed; `cargo test -p partage-tunnels` (`a_stopped_community_is_freed`) |
 | bencode without rustc-serialize (`native/bencode`) | +96 / −1373 | `src/lib.rs`, `src/util.rs`, `src/streaming.rs` | security: a DHT packet can no longer stop the app (nesting, truncated input, huge length or number); `cargo test -p bencode` |
 
 The tests cited are in `net-bittorrent/src/test/kotlin/fr/lillite/partage/bittorrent/` (and
