@@ -97,7 +97,7 @@ index c5f7e80..2cd8819 100644
  	{
  		TORRENT_ASSERT(is_single_thread());
 diff --git a/src/session_impl.cpp b/src/session_impl.cpp
-index 5b93020..0f7c4ba 100644
+index 5b93020..16f7694 100644
 --- a/src/session_impl.cpp
 +++ b/src/session_impl.cpp
 @@ -28,6 +28,7 @@ see LICENSE file.
@@ -108,7 +108,7 @@ index 5b93020..0f7c4ba 100644
  #include <ctime>
  #include <algorithm>
  #include <cctype>
-@@ -5835,6 +5836,48 @@ retry:
+@@ -5835,6 +5836,49 @@ retry:
  			i->update_auto_sequential();
  	}
  
@@ -138,7 +138,8 @@ index 5b93020..0f7c4ba 100644
 +			std::vector<std::shared_ptr<peer_connection>> const all(m_connections.begin(), m_connections.end());
 +			for (auto const& c : all)
 +			{
-+				if (c->is_disconnecting() || aux::is_i2p(c->get_socket())) continue;
++				// what goes through the second network (0025) does not leave from these addresses
++				if (c->is_disconnecting() || c->on_second_path() || aux::is_i2p(c->get_socket())) continue;
 +				address local = c->local_endpoint().address();
 +				if (local.is_v6() && local.to_v6().is_v4_mapped())
 +					local = make_address_v4(v4_mapped, local.to_v6());
