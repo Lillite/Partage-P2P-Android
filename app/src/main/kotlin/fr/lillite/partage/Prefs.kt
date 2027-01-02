@@ -509,6 +509,12 @@ data class UserSettings(
     val ipv6Firewall: Boolean = true,
     /** TM-11: eMule and BitTorrent open their TCP port through the operator when no box can (mobile data, two boxes). */
     val openWithoutBox: Boolean = true,
+    /** VT-T15: BitTorrent downloads through the Wi-Fi and the mobile data at the same time. Off: it uses the mobile plan. */
+    val wifiAndMobile: Boolean = false,
+    /** VT-T15: mobile data [wifiAndMobile] may use in a day, in GB; 0: no limit. */
+    val mobileBesideDayGo: Int = 5,
+    /** VT-T15: mobile data [wifiAndMobile] may use in a month, in GB; 0: no limit. */
+    val mobileBesideMonthGo: Int = 50,
     /** CX-59: « Tester mes ports » runs by itself once per network (2 min after arriving, at most once an hour). */
     val autoPortTest: Boolean = true,
     /** Start the transfer service when the phone boots: transfers go on after a restart. */

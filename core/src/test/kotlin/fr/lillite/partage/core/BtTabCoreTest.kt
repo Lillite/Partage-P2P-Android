@@ -73,6 +73,24 @@ class BtTabCoreTest {
         assertEquals(book.months(), back.months())
     }
 
+    /** VT-T15: the mobile data beside the Wi-Fi is written as mobile data, and never makes the Wi-Fi go back. */
+    @Test
+    fun volumesKeepBothNetworksUsedTogetherApart() {
+        val book = VolumeBook()
+        book.addBoth(0, 1_000, 100, mobile = false, besideDown = 400, besideUp = 120)
+        val day = book.days().single().second
+        assertEquals(VolumeBook.Volume(600, 0, 400, 120), day)
+        book.addBoth(0, 50, 5, mobile = true, besideDown = 0, besideUp = 0)
+        assertEquals(VolumeBook.Volume(600, 0, 450, 125), book.days().single().second)
+        // the mobile bytes of the last reading come a moment late: taken back from the Wi-Fi, once
+        val late = VolumeBook()
+        late.addBoth(0, 500, 0, mobile = false, besideDown = 0, besideUp = 0)
+        late.addBoth(0, 0, 0, mobile = false, besideDown = 200, besideUp = 0)
+        late.addBoth(0, 1_000, 0, mobile = false, besideDown = 0, besideUp = 0)
+        late.addBoth(0, 1_000, 0, mobile = false, besideDown = 0, besideUp = 0)
+        assertEquals(VolumeBook.Volume(2_300, 0, 200, 0), late.days().single().second)
+    }
+
     @Test
     fun la21UnitsAndBitRates() {
         assertEquals("1,5 Ko", Format.size(1536))

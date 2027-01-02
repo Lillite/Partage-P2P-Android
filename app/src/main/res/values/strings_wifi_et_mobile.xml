@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mm_titre">Wi-Fi et données mobiles ensemble</string>
+    <string name="mm_resume">BitTorrent télécharge par les deux à la fois, avec une limite de données</string>
+    <string name="mm_bouton">Télécharger par le Wi-Fi et la 4G/5G à la fois</string>
+    <string name="mm_bouton_aide">Pour BitTorrent seulement. Le forfait mobile est utilisé, jusqu\'aux limites ci-dessous.</string>
+    <string name="mm_debits">Wi-Fi %1$s · données mobiles %2$s</string>
+    <string name="mm_utilise">Données mobiles utilisées ainsi : %1$s aujourd\'hui, %2$s ce mois-ci</string>
+    <string name="mm_limites">Limites de données mobiles</string>
+    <string name="mm_limite_jour">Par jour (Go)</string>
+    <string name="mm_limite_mois">Par mois (Go)</string>
+    <string name="mm_limites_aide">0 : pas de limite. Une fois la limite atteinte, le téléchargement continue en Wi-Fi seul. Le contrôle a lieu toutes les deux secondes : la limite peut être dépassée de quelques secondes de débit.</string>
+    <string name="mm_gain">Mesurer le gain</string>
+    <string name="mm_gain_aide">Pendant un téléchargement : une minute en Wi-Fi seul, puis une minute avec les deux.</string>
+    <string name="mm_gain_arreter">Arrêter la mesure</string>
+    <string name="mm_gain_wifi">Wi-Fi seul… encore %1$d s</string>
+    <string name="mm_gain_deux">Les deux réseaux… encore %1$d s</string>
+    <string name="mm_gain_chiffres">Wi-Fi seul : %1$s. Avec les deux : %2$s, dont %3$s par le mobile.</string>
+    <string name="mm_gain_oui">Gain net : +%1$d %%.</string>
+    <string name="mm_gain_non">Pas de gain net : autant laisser la fonction éteinte.</string>
+    <string name="mm_gain_interrompu">Mesure interrompue. %1$s</string>
+    <string name="mm_gain_peu">Trop peu de débit pour conclure : recommence avec un fichier très partagé.</string>
+    <string name="mm_regles" formatted="false">Jamais utilisé avec un VPN, un proxy, à l\'étranger, ni pour un torrent privé. Arrêté si le téléphone chauffe ou si la batterie passe sous 20 % hors charge. Les personnes jointes par le réseau mobile voient l\'adresse de ce réseau.</string>
+    <string name="mm_etat_actif">En service : les deux réseaux téléchargent</string>
+    <string name="mm_etat_eteint">Éteint</string>
+    <string name="mm_etat_coupure">Coupé : réseaux arrêtés jusqu\'au retour du VPN</string>
+    <string name="mm_etat_vpn">Coupé : un VPN est actif</string>
+    <string name="mm_etat_wifi_seul">Coupé : « Wi-Fi uniquement » est activé</string>
+    <string name="mm_etat_route">Coupé : BitTorrent passe par un proxy, une interface choisie ou le mode anonyme, ou ses connexions TCP sont désactivées</string>
+    <string name="mm_etat_pas_wifi">En attente d\'un Wi-Fi sans limite de données</string>
+    <string name="mm_etat_itinerance">Coupé : le téléphone est à l\'étranger (itinérance)</string>
+    <string name="mm_etat_jour">Limite du jour atteinte : suite en Wi-Fi seul jusqu\'à demain</string>
+    <string name="mm_etat_mois">Limite du mois atteinte : suite en Wi-Fi seul jusqu\'au mois prochain</string>
+    <string name="mm_etat_chaud">Coupé : le téléphone chauffe</string>
+    <string name="mm_etat_batterie" formatted="false">Coupé : batterie sous 20 %, hors charge</string>
+    <string name="mm_etat_repos">Pause de cinq minutes après la chaleur ou la batterie faible</string>
+    <string name="mm_etat_economiseur">Coupé : l\'économiseur de données d\'Android est activé</string>
+    <string name="mm_etat_rien">Prêt : aucun téléchargement public en cours</string>
+    <string name="mm_etat_attente">En attente du réseau mobile : vérifie que les données mobiles sont activées</string>
+    <string name="mm_notif_titre">Limite de données mobiles atteinte</string>
+    <string name="mm_notif_jour">Le téléchargement continue en Wi-Fi seul jusqu\'à demain.</string>
+    <string name="mm_notif_mois">Le téléchargement continue en Wi-Fi seul jusqu\'au mois prochain.</string>
+    <string name="mm_etat_quota">Quota mensuel de données mobiles de BitTorrent atteint : suite en Wi-Fi seul</string>
+    <string name="mm_etat_personne">Personne ne répond par les données mobiles : nouvel essai dans quelques minutes</string>
+    <string name="mm_etat_panne">Coupé : Android n\'a pas répondu, nouvel essai dans une minute</string>
+    <string name="mm_gain_mobile_peu">Trop peu de personnes jointes par le réseau mobile pour conclure : recommence avec un fichier très partagé.</string>
+    <string name="mm_notif_quota">BitTorrent continue en Wi-Fi seul jusqu\'au %1$s.</string>
+</resources>

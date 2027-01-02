@@ -75,6 +75,7 @@ A JVM test (`AppPlanTest`) fails when this file no longer matches the register. 
   - Nouveau téléphone et synchronisation (`passage`)
   - Profils et règles réseau (`netprofiles`)
   - Règles automatiques (`rules`)
+  - Wi-Fi et données mobiles ensemble (`wifi-et-mobile`)
   - Trafic des deux réseaux (`traffic`)
   - Commande externe (`commands`)
   - Interface web (`webui`)

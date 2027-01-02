@@ -103,6 +103,7 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   AdressesAnnonceesTest.
   `0024` (TM-11) : port d'écoute partagé avec nos connexions STUN, port public annoncé en IPv4 aux
   trackers, aux pairs et à la DHT. Test : PortSansBoxBtTest.
+  `0025` (VT-T15) : `second_path`, une part des connexions TCP sortantes par un second réseau. Test : SecondReseauTest.
   `0026` (CX-65) : `network_change`, pairs perdus avec l'ancien réseau rappelés aussitôt. Test : RepriseReseauTest.
   Note : `announce_entry::verified` n'est jamais mis à vrai par libtorrent 2.1 ; « a répondu »
   = un point d'annonce sans échec qui a reçu une réponse. Tests : PublicTrackersEngineTest.

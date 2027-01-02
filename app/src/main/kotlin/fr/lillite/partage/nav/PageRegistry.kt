@@ -110,6 +110,12 @@ object PageRegistry {
         add(route("passage", "Nouveau téléphone et synchronisation", Place(S), keywords = listOf("qr", "transfert", "synchroniser")))
         add(route("netprofiles", "Profils et règles réseau", Place(S), keywords = listOf("wi-fi", "profil", "données mobiles", "vpn")))
         add(route("rules", "Règles automatiques", Place(S), keywords = listOf("si", "alors", "chargeur", "heure")))
+        add(
+            route(
+                "wifi-et-mobile", "Wi-Fi et données mobiles ensemble", Place(S),
+                keywords = listOf("wi-fi", "4g", "5g", "données mobiles", "double réseau", "additionner", "vitesse", "forfait", "deux connexions"),
+            ),
+        )
         add(route("traffic", "Trafic des deux réseaux", Place(S), keywords = listOf("données", "consommation", "mois", "data", "quota", "forfait")))
         add(route("commands", "Commande externe", Place(S), keywords = listOf("tasker", "automate", "intent")))
         add(route("webui", "Interface web", Place(S), keywords = listOf("navigateur", "sonarr", "radarr", "nzb360", "qbittorrent", "api", "https", "clé")))

@@ -1,6 +1,6 @@
 # Famille VT de docs/ORIGINES.md
 
-Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT-M5 et vitesse eMule VT-E1 à VT-E7, VT-E20 à VT-E22, VT-E24 à VT-E27 (accepté le 31 déc. 2026).
+Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT-M5, vitesse eMule VT-E1 à VT-E7, VT-E20 à VT-E22, VT-E24 à VT-E27, et Wi-Fi et données mobiles ensemble VT-T15 (accepté le 31 déc. 2026).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -23,3 +23,4 @@ Cahier « Vitesse de téléchargement au maximum », bancs de mesure VT-M1 à VT
 | VT-E25 | Nom et liste des parties demandés ensemble à une source : un aller-retour de moins ; une source qui n'a plus le fichier n'est redemandée que 29 min après | eMule (SendFileRequest) | SendFileRequest (DownloadClient.cpp) | — | — | eD2k | jed2k (PeerConnection) | — | Réimplémentation | Fait (MonteeRapideTest : e25TheStatusIsAskedWithTheName, e25ASourceWithoutTheFileIsNotAskedAgainSoon) |
 | VT-E26 | Vitesse mesurée depuis le début du trafic, puis sur cinq secondes : l'affichage et les blocs demandés d'avance n'ont plus cinq secondes de retard | Nouveau (conçu pour Partage P2P) | — | — | — | eD2k | jed2k (StatChannel) | — | Réimplémentation | Fait (MonteeRapideTest : e26TheRateDoesNotCountTheSecondsBeforeTheTraffic) |
 | VT-E27 | Une source trouvée est contactée tout de suite, sans attendre le tour d'une seconde ; une place libérée est reprise de même | Nouveau (conçu pour Partage P2P) | — | — | — | eD2k | jed2k (Session, Transfer) | — | Réimplémentation | Fait (MonteeRapideTest : e27ASourceIsContactedAsSoonAsItIsKnown) |
+| VT-T15 |Wi-Fi et données mobiles ensemble : BitTorrent télécharge par les deux réseaux, avec limites de données par jour et par mois, coupure sous VPN et mesure du gain | Nouveau (conçu pour Partage P2P) | — | libtorrent (correctif 0025) | Android (requestNetwork, android_setsocknetwork) | BEP 3 | core (net/SecondPath*, MobileBudget, PathGain), net-bittorrent, app (networks/WifiAndMobile) | — | Réimplémentation | En cours : essai sur téléphone à faire (SecondPathTest, SecondPathPilotTest, SecondReseauTest, WifiAndMobileTextTest, WifiEtMobileEcranTest) |

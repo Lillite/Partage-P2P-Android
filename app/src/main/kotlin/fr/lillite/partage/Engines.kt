@@ -244,6 +244,12 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** RS-51/RS-55: false once Android says the phone is warming up (moderate and above, API 29+). */
     private fun thermalOk(): Boolean = fr.lillite.partage.diag.thermalStatus(context) < android.os.PowerManager.THERMAL_STATUS_MODERATE
 
+    /** VT-T15: BitTorrent through the Wi-Fi and the mobile data together; started with the networks. */
+    val wifiAndMobile = fr.lillite.partage.networks.WifiAndMobile(context, prefs.settings, torrent, ::killSwitchReason, ::thermalOk, { mobileQuotaFull() })
+
+    /** LD-16: said by [BtAutomationWatch], which counts it. */
+    @Volatile var mobileQuotaFull: () -> Boolean = { false }
+
     /** Ports chosen by the VPN assistant (port forwarding), over the user's. */
     @Volatile private var portsOverride: Pair<Int, Int>? = null
 
@@ -937,6 +943,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     }
 
     private fun vpnChanged(why: String) {
+        wifiAndMobile.step() // VT-T15: off the mobile data before anything else
         runCatching { torrent.forgetExternalIps() }
         applyKillSwitch()
         // VP-1 to VP-3: what is listened on and announced follows the VPN at once
@@ -1099,6 +1106,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             if (!vpnWatched) {
                 vpnWatched = true
                 watchVpn()
+                wifiAndMobile.start(scope)
                 watchQuotaAndHeat()
                 startVpnForward()
                 // The weekly IP filter update, checked every 6 hours while the app runs.
@@ -2106,6 +2114,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun applyLink(l: Link) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
+        scope.launch(Dispatchers.IO) { wifiAndMobile.step() } // VT-T15: the Wi-Fi left or came back
         torrent.apply(torrentSettings(l))
         // port mapping follows the link at once (no box on mobile data), without a restart
         ed2k.reconfigure(ed2kOptions())

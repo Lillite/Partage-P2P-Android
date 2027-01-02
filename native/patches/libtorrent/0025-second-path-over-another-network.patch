@@ -1,0 +1,971 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 10c8a05..562d2bd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -423,6 +423,7 @@ set(sources
+ 	session_settings.cpp
+ 	session_stats.cpp
+ 	settings_pack.cpp
++	second_path.cpp
+ 	sha1.cpp
+ 	sha1_hash.cpp
+ 	sha256.cpp
+diff --git a/Jamfile b/Jamfile
+index 004fd7d..1dc2ae7 100644
+--- a/Jamfile
++++ b/Jamfile
+@@ -888,6 +888,7 @@ SOURCES =
+ 	session_impl
+ 	session_call
+ 	settings_pack
++	second_path
+ 	sha1
+ 	sha1_hash
+ 	sha256
+diff --git a/include/libtorrent/aux_/peer_connection.hpp b/include/libtorrent/aux_/peer_connection.hpp
+index d6f5aa5..e6baa09 100644
+--- a/include/libtorrent/aux_/peer_connection.hpp
++++ b/include/libtorrent/aux_/peer_connection.hpp
+@@ -157,6 +157,8 @@ namespace libtorrent::aux {
+ 		tcp::endpoint endp;
+ 		aux::torrent_peer* peerinfo;
+ 		peer_id our_peer_id;
++		// made through settings_pack::second_path
++		bool second_path = false;
+ 	};
+ 
+ 	struct TORRENT_EXTRA_EXPORT peer_connection_hot_members
+@@ -362,6 +364,13 @@ namespace libtorrent::aux {
+ 		std::uint32_t peer_rank() const;
+ 
+ 		void fast_reconnect(bool r);
++
++		// Partage P2P: this connection goes through the second network (see
++		// settings_pack::second_path)
++		bool on_second_path() const { return m_second_path; }
++		// closed because the second path stops, not because of the peer: it may be
++		// called again at once, however often that happens
++		void second_path_closes();
+ 		bool fast_reconnect() const override { return m_fast_reconnect; }
+ 
+ 		// this is called when we receive a new piece
+@@ -1011,6 +1020,14 @@ namespace libtorrent::aux {
+ 		// torrent and session should implement this interface
+ 		aux::stat m_statistics;
+ 
++		// Partage P2P: what m_statistics said when the second path's bytes were
++		// last added to the session's counters
++		std::int64_t m_second_path_recv = 0;
++		std::int64_t m_second_path_sent = 0;
++		void count_second_path_bytes();
++		// this connection no longer counts as one of the second path
++		void leave_second_path();
++
+ 		// the number of outstanding bytes expected
+ 		// to be received by extensions
+ 		int m_extension_outstanding_bytes = 0;
+@@ -1112,6 +1129,11 @@ namespace libtorrent::aux {
+ 		// this peer
+ 		bool m_failed:1;
+ 
++		// see on_second_path()
++		bool m_second_path:1;
++		// counted in num_second_path_connected
++		bool m_second_path_up:1;
++
+ 		// this is set to true if the connection attempt
+ 		// succeeded. i.e. the TCP 3-way handshake
+ 		bool m_connected:1;
+diff --git a/include/libtorrent/aux_/second_path.hpp b/include/libtorrent/aux_/second_path.hpp
+new file mode 100644
+index 0000000..9650673
+--- /dev/null
++++ b/include/libtorrent/aux_/second_path.hpp
+@@ -0,0 +1,67 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#ifndef TORRENT_SECOND_PATH_HPP_INCLUDED
++#define TORRENT_SECOND_PATH_HPP_INCLUDED
++
++#include "libtorrent/config.hpp"
++#include "libtorrent/address.hpp"
++#include "libtorrent/error_code.hpp"
++#include "libtorrent/string_view.hpp"
++#include "libtorrent/aux_/export.hpp"
++
++#include <string>
++#include <vector>
++
++namespace libtorrent::aux {
++
++	// a second network (mobile data beside the Wi-Fi) some of the outgoing TCP
++	// connections are made through. Everything else (uTP, incoming connections,
++	// trackers, DHT, web seeds) keeps to the default network.
++	struct TORRENT_EXTRA_EXPORT second_path
++	{
++		// on Android the handle of the network (Network.getNetworkHandle()),
++		// elsewhere a local address to connect from. Empty: no second path
++		std::string network;
++		bool v4 = false;
++		bool v6 = false;
++		// the share of the session's connections it aims at, in percent
++		int share = 0;
++		// the most connections it holds at once
++		int max_connections = 0;
++		// the addresses this machine has on that network: nobody comes in there
++		std::vector<address> own;
++		// the IPv6 addresses it has on the default network: their /64 is its
++		// local network, whatever public addresses it uses
++		std::vector<address> near;
++
++		bool active() const { return !network.empty() && (v4 || v6) && share > 0 && max_connections > 0; }
++		bool routes(address const& a) const { return (a.is_v4() ? v4 : v6) && !is_near(a); }
++		bool is_near(address const& a) const;
++		bool is_own(address const& a) const;
++
++		// whether one more connection belongs there, with ``taken`` connections
++		// on it already out of ``total`` in the session
++		bool has_room(int taken, int total) const
++		{
++			return taken < max_connections
++				&& std::int64_t(taken) * 100 < std::int64_t(share) * (std::int64_t(total) + 1);
++		}
++
++		// ties a socket that is open and not connected yet to the network
++		void bind(int fd, bool v6_socket, error_code& ec) const;
++
++		// "<network> <4|6|46> <share> <max connections> [<own> [<near>]]", the
++		// last two being addresses separated by commas, or "-". Anything else is
++		// no second path
++		static second_path parse(string_view s);
++	};
++}
++
++#endif
+diff --git a/include/libtorrent/aux_/session_impl.hpp b/include/libtorrent/aux_/session_impl.hpp
+index 52c9d40..4a69c24 100644
+--- a/include/libtorrent/aux_/session_impl.hpp
++++ b/include/libtorrent/aux_/session_impl.hpp
+@@ -19,6 +19,7 @@ see LICENSE file.
+ #include "libtorrent/config.hpp"
+ #include "libtorrent/aux_/session_settings.hpp"
+ #include "libtorrent/aux_/session_interface.hpp"
++#include "libtorrent/aux_/second_path.hpp"
+ #include "libtorrent/aux_/session_udp_sockets.hpp"
+ #include "libtorrent/aux_/socket_type.hpp"
+ #include "libtorrent/aux_/torrent_peer.hpp"
+@@ -821,6 +822,7 @@ namespace aux {
+ 				, address const& remote_address, error_code& ec) const override;
+ 			bool verify_incoming_interface(address const& addr) const;
+ 			bool verify_bound_address(address const& addr, bool utp) override;
++			aux::second_path const& get_second_path() const override { return m_second_path; }
+ 
+ 			bool has_lsd() const override;
+ 
+@@ -865,6 +867,8 @@ namespace aux {
+ 			void update_disk_threads();
+ 			void update_report_web_seed_downloads();
+ 			void update_outgoing_interfaces();
++			void update_second_path();
++			void make_room_for_second_path();
+ 			void update_listen_interfaces();
+ 			void update_privileged_ports();
+ 			void update_auto_sequential();
+@@ -1057,6 +1061,15 @@ namespace aux {
+ 			// socket fails.
+ 			std::vector<std::string> m_outgoing_interfaces;
+ 
++			// parsed from settings_pack::second_path
++			aux::second_path m_second_path;
++			// what the counters said when this network was given
++			std::int64_t m_second_path_attempts = 0;
++			std::int64_t m_second_path_connected = 0;
++			int m_second_path_room_timer = 0;
++			// the torrent asked first for a slot, another one each time
++			std::size_t m_second_path_room_turn = 0;
++
+ 			// since we might be listening on multiple interfaces
+ 			// we might need more than one listen socket
+ 			std::vector<std::shared_ptr<listen_socket_t>> m_listen_sockets;
+diff --git a/include/libtorrent/aux_/session_interface.hpp b/include/libtorrent/aux_/session_interface.hpp
+index 0b6dfc3..d7e434b 100644
+--- a/include/libtorrent/aux_/session_interface.hpp
++++ b/include/libtorrent/aux_/session_interface.hpp
+@@ -103,6 +103,8 @@ namespace libtorrent::aux {
+ 	// TODO: 2 make this interface a lot smaller. It could be split up into
+ 	// several smaller interfaces. Each subsystem could then limit the size
+ 	// of the mock object to test it.
++	struct second_path;
++
+ 	struct TORRENT_EXTRA_EXPORT session_interface
+ #if !defined TORRENT_DISABLE_LOGGING || TORRENT_USE_ASSERTS
+ 		: session_logger
+@@ -180,6 +182,9 @@ namespace libtorrent::aux {
+ 			remote_address, error_code& ec) const = 0;
+ 		virtual bool verify_bound_address(address const& addr, bool utp) = 0;
+ 
++		// Partage P2P: the second network, see settings_pack::second_path
++		virtual struct second_path const& get_second_path() const = 0;
++
+ #ifndef TORRENT_DISABLE_MUTABLE_TORRENTS
+ 		virtual std::vector<std::shared_ptr<torrent>> find_collection(
+ 			std::string const& collection) const = 0;
+diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
+index 69632ae..b05d3ef 100644
+--- a/include/libtorrent/aux_/torrent.hpp
++++ b/include/libtorrent/aux_/torrent.hpp
+@@ -717,11 +717,24 @@ namespace libtorrent::aux {
+ 		bool connect_to_peer(torrent_peer*, bool ignore_limit = false);
+ 		// connects over TCP to a peer that has just failed to answer over uTP
+ 		void retry_over_tcp(tcp::endpoint const& ep);
+-		bool create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket, tcp::endpoint endpoint);
++		bool create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket
++			, tcp::endpoint endpoint, bool second_path = false);
++
++		// Partage P2P: whether this torrent may use the second path at all: a
++		// public one, known to be so, that is being downloaded
++		bool second_path_allowed() const;
++		// whether the next connection to this peer goes through the second path
++		bool takes_second_path(torrent_peer const& p, tcp::endpoint const& target) const;
++		void forget_second_path_failures();
++		// closes up to num of the least useful connections of the default network,
++		// when this torrent has no slot left for the second path and knows as many
++		// peers that would take it. Returns how many it closed
++		int make_room_for_second_path(int num, bool session_full);
+ 		// target is the endpoint to connect to, which may differ from the
+ 		// peer's listen port, e.g. the NAT mapping named by a holepunch
+ 		// rendezvous
+-		bool connect_to_peer(torrent_peer*, tcp::endpoint const& target, bool ignore_limit);
++		bool connect_to_peer(torrent_peer*, tcp::endpoint const& target, bool ignore_limit
++			, bool may_take_second_path = true);
+ 
+ 		int priority() const;
+ #if TORRENT_ABI_VERSION == 1
+diff --git a/include/libtorrent/aux_/torrent_peer.hpp b/include/libtorrent/aux_/torrent_peer.hpp
+index e69c4e1..436a7cb 100644
+--- a/include/libtorrent/aux_/torrent_peer.hpp
++++ b/include/libtorrent/aux_/torrent_peer.hpp
+@@ -202,6 +202,9 @@ namespace libtorrent::aux {
+ 		std::uint32_t web_seed:1;
+ 		// this peer supports protocol version 2
+ 		std::uint32_t protocol_v2:1;
++		// Partage P2P: did not answer through the second path, called through
++		// the default network from now on
++		std::uint32_t second_path_failed:1;
+ #if TORRENT_USE_ASSERTS
+ 		std::uint32_t in_use = true;
+ #endif
+diff --git a/include/libtorrent/peer_info.hpp b/include/libtorrent/peer_info.hpp
+index d575ed0..577aba6 100644
+--- a/include/libtorrent/peer_info.hpp
++++ b/include/libtorrent/peer_info.hpp
+@@ -196,6 +196,10 @@ TORRENT_VERSION_NAMESPACE_4
+ 		// this connection is a WebRTC data channel (a WebTorrent peer)
+ 		static inline constexpr peer_flags_t rtc_socket = 21_bit;
+ 
++		// this connection goes through the second path (see
++		// settings_pack::second_path)
++		static inline constexpr peer_flags_t second_path = 22_bit;
++
+ 		// tells you in which state the peer is in. It is set to
+ 		// any combination of the peer_flags_t flags above.
+ 		peer_flags_t flags;
+diff --git a/include/libtorrent/performance_counters.hpp b/include/libtorrent/performance_counters.hpp
+index b910e04..7dbc016 100644
+--- a/include/libtorrent/performance_counters.hpp
++++ b/include/libtorrent/performance_counters.hpp
+@@ -122,6 +122,15 @@ namespace libtorrent {
+ 			// successful incoming connections (not rejected for any reason)
+ 			incoming_connections,
+ 
++			// Partage P2P: the second path (see settings_pack::second_path):
++			// connections attempted, connections answered, sockets the network
++			// refused, and bytes with the estimated IP overhead
++			second_path_attempts,
++			second_path_connected,
++			second_path_refused,
++			second_path_recv_bytes,
++			second_path_sent_bytes,
++
+ 			// counts events where the network
+ 			// thread wakes up
+ 			on_read_counter,
+@@ -392,6 +401,12 @@ namespace libtorrent {
+ 			num_peers_half_open,
+ 			num_peers_connected,
+ 
++			// Partage P2P: the connections made through the second path, half-open
++			// ones included
++			num_second_path_peers,
++			// those of them that are connected
++			num_second_path_connected,
++
+ 			// the number of peers interested in us (``up_interested``) and peers
+ 			// we are interested in (``down_interested``).
+ 			num_peers_up_interested,
+diff --git a/include/libtorrent/settings_pack.hpp b/include/libtorrent/settings_pack.hpp
+index 3cf3a1c..e05877a 100644
+--- a/include/libtorrent/settings_pack.hpp
++++ b/include/libtorrent/settings_pack.hpp
+@@ -402,6 +402,14 @@ namespace aux {
+ 			// traversal for WebRTC. It must have the format ``hostname:port``.
+ 			webtorrent_stun_server,
+ 
++			// Partage P2P: a second network some of the outgoing TCP connections
++			// are made through, for the public torrents being downloaded:
++			// "<network> <4|6|46> <share in percent> <max connections> [<own
++			// addresses> [<addresses on the default network>]]", see
++			// aux_/second_path.hpp. Empty (the default): none. Removing or changing
++			// the network closes the connections made through it.
++			second_path,
++
+ 			max_string_setting_internal
+ 		};
+ 
+diff --git a/src/bt_peer_connection.cpp b/src/bt_peer_connection.cpp
+index 1ef2eeb..1fbfe2a 100644
+--- a/src/bt_peer_connection.cpp
++++ b/src/bt_peer_connection.cpp
+@@ -483,6 +483,7 @@ namespace {
+ #endif
+ 		if (is_utp(get_socket())) p.flags |= peer_info::utp_socket;
+ 		if (is_ssl(get_socket())) p.flags |= peer_info::ssl_socket;
++		if (on_second_path()) p.flags |= peer_info::second_path;
+ #if TORRENT_USE_RTC
+ 		if (is_rtc(get_socket())) p.flags |= peer_info::rtc_socket;
+ #endif
+@@ -1673,7 +1674,8 @@ namespace {
+ 				// ep is the NAT mapping the introducer sees, which is neither
+ 				// the peer's listen port nor trustworthy enough to store, so
+ 				// connect to it without touching the entry's port
+-				t->connect_to_peer(p, ep, true);
++				// the hole is open towards the address of the default network
++				t->connect_to_peer(p, ep, true, false);
+ 				// mark this connection to be in holepunch mode
+ 				// so that it will retry faster and stick to uTP while it's
+ 				// retrying
+@@ -2490,7 +2492,8 @@ namespace {
+ 				&& !is_i2p(get_socket())
+ #endif
+ 				&& remote().address().is_v4() && !aux::is_local(remote().address());
+-			if (port != 0) handshake["p"] = outside ? announce_port : int(port);
++			// nobody reaches us through the second path
++			if (port != 0 && !on_second_path()) handshake["p"] = outside ? announce_port : int(port);
+ 		}
+ 
+ 		// only send the port in case we bade the connection
+diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
+index 1713d50..a3bb4c5 100644
+--- a/src/peer_connection.cpp
++++ b/src/peer_connection.cpp
+@@ -36,6 +36,7 @@ see LICENSE file.
+ #include "libtorrent/aux_/io_bytes.hpp"
+ #include "libtorrent/extensions.hpp"
+ #include "libtorrent/aux_/session_interface.hpp"
++#include "libtorrent/aux_/second_path.hpp"
+ #include "libtorrent/aux_/peer_list.hpp"
+ #include "libtorrent/aux_/socket_type.hpp"
+ #include "libtorrent/hasher.hpp"
+@@ -119,6 +120,8 @@ namespace {
+ 		, m_received_listen_port(false)
+ 		, m_fast_reconnect(false)
+ 		, m_failed(false)
++		, m_second_path(pack.second_path)
++		, m_second_path_up(false)
+ 		, m_connected(pack.tor.expired())
+ 		, m_request_large_blocks(false)
+ #ifndef TORRENT_DISABLE_SHARE_MODE
+@@ -186,6 +189,12 @@ namespace {
+ 		// peer object can't fail anymore
+ 		if (m_connecting && t) t->inc_num_connecting(m_peer_info);
+ 
++		if (m_second_path)
++		{
++			m_counters.inc_stats_counter(counters::num_second_path_peers);
++			m_counters.inc_stats_counter(counters::second_path_attempts);
++		}
++
+ #if TORRENT_USE_ASSERTS
+ 		m_in_constructor = false;
+ #endif
+@@ -408,8 +417,26 @@ namespace {
+ #endif
+ 		}
+ 
+-		tcp::endpoint const bound_ip = m_ses.bind_outgoing_socket(m_socket
+-			, m_remote.address(), ec);
++		if (m_second_path)
++		{
++			auto const* const s = std::get_if<tcp::socket>(&m_socket.var());
++			if (s) m_ses.get_second_path().bind(const_cast<tcp::socket*>(s)->native_handle()
++				, aux::is_v6(m_remote), ec);
++			if (!s || ec)
++			{
++				// refused (a VPN has just come up, the network has just gone): this
++				// is an ordinary connection
++				ec.clear();
++				m_counters.inc_stats_counter(counters::second_path_refused);
++				if (m_peer_info) m_peer_info->second_path_failed = true;
++				leave_second_path();
++			}
++		}
++
++		tcp::endpoint const bound_ip = m_second_path
++			? m_socket.local_endpoint(ec)
++			: m_ses.bind_outgoing_socket(m_socket, m_remote.address(), ec);
++		if (m_second_path) ec.clear();
+ #ifndef TORRENT_DISABLE_LOGGING
+ 		if (should_log(peer_log_alert::outgoing))
+ 		{
+@@ -868,6 +895,7 @@ namespace {
+ 		if (m_connected)
+ 			m_counters.inc_stats_counter(counters::num_peers_connected, -1);
+ 		m_connected = false;
++		leave_second_path();
+ 		if (!m_download_queue.empty())
+ 			m_counters.inc_stats_counter(counters::num_peers_down_requests, -1);
+ 
+@@ -952,6 +980,34 @@ namespace {
+ 		return ret;
+ 	}
+ 
++	void peer_connection::count_second_path_bytes()
++	{
++		if (!m_second_path) return;
++		std::int64_t const recv = m_statistics.total_download();
++		std::int64_t const sent = m_statistics.total_upload();
++		m_counters.inc_stats_counter(counters::second_path_recv_bytes, recv - m_second_path_recv);
++		m_counters.inc_stats_counter(counters::second_path_sent_bytes, sent - m_second_path_sent);
++		m_second_path_recv = recv;
++		m_second_path_sent = sent;
++	}
++
++	void peer_connection::leave_second_path()
++	{
++		if (!m_second_path) return;
++		count_second_path_bytes();
++		m_counters.inc_stats_counter(counters::num_second_path_peers, -1);
++		if (m_second_path_up) m_counters.inc_stats_counter(counters::num_second_path_connected, -1);
++		m_second_path_up = false;
++		m_second_path = false;
++	}
++
++	void peer_connection::second_path_closes()
++	{
++		if (!m_peer_info) return;
++		m_fast_reconnect = true;
++		m_peer_info->last_connected = 0;
++	}
++
+ 	void peer_connection::fast_reconnect(bool r)
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());
+@@ -1118,6 +1174,10 @@ namespace {
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());
+ 		m_statistics.add_stat(downloaded, uploaded);
++		// the bytes of an earlier connection to this peer: they did not go through
++		// this one, whatever becomes of it
++		m_second_path_recv += downloaded;
++		m_second_path_sent += uploaded;
+ 	}
+ 
+ 	sha1_hash peer_connection::associated_info_hash() const
+@@ -4289,6 +4349,17 @@ namespace {
+ 			return;
+ 		}
+ 
++		// no answer through the second path says little of the peer (it may only
++		// take uTP, or call us back): not a failure, it is called through the
++		// default network when its turn comes
++		if (m_second_path && m_peer_info)
++		{
++			m_peer_info->second_path_failed = true;
++			fast_reconnect(true);
++			disconnect(e, operation_t::connect, normal);
++			return;
++		}
++
+ 		if (m_holepunch_mode)
+ 			fast_reconnect(true);
+ 
+@@ -4377,6 +4448,8 @@ namespace {
+ 		if (m_connected)
+ 			m_counters.inc_stats_counter(counters::num_peers_connected, -1);
+ 		m_connected = false;
++		// before the torrent lets go of this connection
++		leave_second_path();
+ 
+ 		// for incoming connections, we get invalid argument errors
+ 		// when asking for the remote endpoint and the socket already
+@@ -5165,6 +5238,14 @@ namespace {
+ 		m_uploaded_last_second = m_statistics.last_payload_uploaded();
+ 
+ 		m_statistics.second_tick(tick_interval_ms);
++		count_second_path_bytes();
++		// the second path is for downloading: once the torrent is complete, nothing
++		// is sent through it any more
++		if (m_second_path && !t->second_path_allowed())
++		{
++			disconnect(errors::torrent_finished, operation_t::bittorrent);
++			return;
++		}
+ 
+ 		if (m_statistics.upload_payload_rate() > m_upload_rate_peak)
+ 		{
+@@ -6456,6 +6537,12 @@ namespace {
+ 		TORRENT_ASSERT(!m_connected);
+ 		m_connected = true;
+ 		m_counters.inc_stats_counter(counters::num_peers_connected);
++		if (m_second_path)
++		{
++			m_second_path_up = true;
++			m_counters.inc_stats_counter(counters::second_path_connected);
++			m_counters.inc_stats_counter(counters::num_second_path_connected);
++		}
+ 
+ 		// this peer was called without holding a connection slot (see
+ 		// torrent::occupied_slots()), and others took the last ones meanwhile.
+diff --git a/src/second_path.cpp b/src/second_path.cpp
+new file mode 100644
+index 0000000..87bf932
+--- /dev/null
++++ b/src/second_path.cpp
+@@ -0,0 +1,124 @@
++/*
++
++Copyright (c) 2026, Partage P2P
++All rights reserved.
++
++You may use, distribute and modify this code under the terms of the BSD license,
++see LICENSE file.
++*/
++
++#include "libtorrent/aux_/second_path.hpp"
++#include "libtorrent/socket.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <cinttypes>
++#include <cstdlib>
++#include <vector>
++
++#ifdef __ANDROID__
++#include <dlfcn.h>
++#endif
++
++namespace libtorrent::aux {
++
++namespace {
++	bool all_digits(std::string const& s)
++	{
++		return !s.empty() && s.size() <= 20
++			&& std::all_of(s.begin(), s.end(), [](char const c) { return c >= '0' && c <= '9'; });
++	}
++
++	// whatever is not an address is left out
++	std::vector<address> addresses(string_view s)
++	{
++		std::vector<address> ret;
++		while (!s.empty())
++		{
++			auto const e = std::min(s.find(','), s.size());
++			error_code ec;
++			address const a = make_address(std::string(s.substr(0, e)), ec);
++			if (!ec) ret.push_back(a);
++			s.remove_prefix(std::min(e + 1, s.size()));
++		}
++		return ret;
++	}
++}
++
++	second_path second_path::parse(string_view s)
++	{
++		std::vector<std::string> f;
++		while (!s.empty() && f.size() <= 6)
++		{
++			auto const e = std::min(s.find(' '), s.size());
++			f.emplace_back(s.substr(0, e));
++			s.remove_prefix(std::min(e + 1, s.size()));
++		}
++		if (f.size() < 4 || f.size() > 6 || f[0].empty()) return {};
++		if (f[1] != "4" && f[1] != "6" && f[1] != "46") return {};
++		if (!all_digits(f[2]) || !all_digits(f[3]) || f[2].size() > 3 || f[3].size() > 6) return {};
++		second_path ret;
++		ret.network = f[0];
++		ret.v4 = f[1] != "6";
++		ret.v6 = f[1] != "4";
++		ret.share = std::min(std::atoi(f[2].c_str()), 100);
++		ret.max_connections = std::atoi(f[3].c_str());
++		if (f.size() > 4) ret.own = addresses(f[4]);
++		if (f.size() > 5) ret.near = addresses(f[5]);
++		return ret;
++	}
++
++	bool second_path::is_own(address const& a) const
++	{
++		return std::find(own.begin(), own.end(), a) != own.end();
++	}
++
++	bool second_path::is_near(address const& a) const
++	{
++		if (!a.is_v6()) return false;
++		auto const b = a.to_v6().to_bytes();
++		return std::any_of(near.begin(), near.end(), [&b](address const& n) {
++			if (!n.is_v6()) return false;
++			auto const c = n.to_v6().to_bytes();
++			return std::equal(b.begin(), b.begin() + 8, c.begin());
++		});
++	}
++
++	void second_path::bind(int const fd, bool const v6_socket, error_code& ec) const
++	{
++		ec.clear();
++#ifdef __ANDROID__
++		TORRENT_UNUSED(v6_socket);
++		// android/multinetwork.h, in every Android since 6.0. Looked up at run
++		// time, so that the library keeps depending on nothing but libc
++		using set_network_t = int (*)(std::uint64_t, int);
++		static set_network_t const set_network = [] {
++			void* const lib = ::dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
++			return lib ? reinterpret_cast<set_network_t>(::dlsym(lib, "android_setsocknetwork")) : nullptr;
++		}();
++		if (set_network == nullptr || !all_digits(network))
++		{
++			ec.assign(boost::system::errc::not_supported, generic_category());
++			return;
++		}
++		// EPERM when a VPN carries the app's traffic
++		if (set_network(std::strtoull(network.c_str(), nullptr, 10), fd) != 0)
++			ec.assign(errno, system_category());
++#elif defined TORRENT_WINDOWS
++		TORRENT_UNUSED(fd);
++		TORRENT_UNUSED(v6_socket);
++		ec.assign(boost::system::errc::not_supported, generic_category());
++#else
++		address const a = make_address(network, ec);
++		if (ec) return;
++		if (a.is_v6() != v6_socket)
++		{
++			ec.assign(boost::system::errc::address_family_not_supported, generic_category());
++			return;
++		}
++		tcp::endpoint const ep(a, 0);
++		if (::bind(fd, ep.data(), socklen_t(ep.size())) != 0)
++			ec.assign(errno, system_category());
++#endif
++	}
++}
+diff --git a/src/session_impl.cpp b/src/session_impl.cpp
+index ebffc70..5b93020 100644
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -3232,6 +3232,19 @@ retry:
+ 			return;
+ 		}
+ 
++		// Partage P2P: the second path is only for the connections we make
++		if (!m_second_path.own.empty())
++		{
++			tcp::endpoint const local = s.local_endpoint(ec);
++			if (ec || m_second_path.is_own(local.address()))
++			{
++#ifndef TORRENT_DISABLE_LOGGING
++				session_log("<== INCOMING CONNECTION [ rejected, on the second path ]");
++#endif
++				return;
++			}
++		}
++
+ 		// if there are outgoing interfaces specified, verify this
+ 		// peer is correctly bound to one of them
+ 		if (!m_outgoing_interfaces.empty())
+@@ -3957,6 +3970,8 @@ retry:
+ 		// --------------------------------------------------------------
+ 		// disconnect peers when we have too many
+ 		// --------------------------------------------------------------
++		make_room_for_second_path();
++
+ 		--m_disconnect_time_scaler;
+ 		if (m_disconnect_time_scaler <= 0)
+ 		{
+@@ -5479,6 +5494,54 @@ retry:
+ 		return ret_t{std::move(torrent_ptr), params.info_hashes, true};
+ 	}
+ 
++	void session_impl::update_second_path()
++	{
++		auto next = second_path::parse(m_settings.get_str(settings_pack::second_path));
++		// its addresses still hold: nobody comes in there while it rests either
++		if (!next.active()) next.network.clear();
++		bool const moved = next.network != m_second_path.network;
++		m_second_path = std::move(next);
++		if (!moved) return;
++
++		// what was made through the old network does not outlive it. Copied
++		// first: disconnecting changes the list
++		std::vector<std::shared_ptr<peer_connection>> old;
++		for (auto const& c : m_connections)
++			if (c->on_second_path()) old.push_back(c);
++		for (auto const& c : old)
++		{
++			c->second_path_closes();
++			c->disconnect(errors::no_error, operation_t::bittorrent);
++		}
++		m_second_path_attempts = m_stats_counters[counters::second_path_attempts];
++		m_second_path_connected = m_stats_counters[counters::second_path_connected];
++
++		// peers out of reach through the old network may answer through the new
++		if (!m_second_path.network.empty())
++			for (auto const& t : m_torrents) t->forget_second_path_failures();
++	}
++
++	void session_impl::make_room_for_second_path()
++	{
++		if (!m_second_path.active() || --m_second_path_room_timer > 0) return;
++		m_second_path_room_timer = 10;
++		int const taken = int(m_stats_counters[counters::num_second_path_peers]);
++		int const total = num_connections();
++		if (!m_second_path.has_room(taken, total)) return;
++		// nobody answers there: the connections of the default network stay
++		std::int64_t const tried = m_stats_counters[counters::second_path_attempts] - m_second_path_attempts;
++		std::int64_t const answered = m_stats_counters[counters::second_path_connected] - m_second_path_connected;
++		if (tried > 50 && answered * 20 < tried) return;
++		int room = std::max(1, std::min(m_second_path.max_connections
++			, int(std::int64_t(total) * m_second_path.share / 100)) - taken);
++		bool const full = total >= m_settings.get_int(settings_pack::connections_limit);
++		std::size_t const n = std::size_t(std::distance(m_torrents.begin(), m_torrents.end()));
++		if (n == 0) return;
++		std::size_t const first = m_second_path_room_turn++ % n;
++		for (std::size_t i = 0; i < n && room > 0; ++i)
++			room -= (*std::next(m_torrents.begin(), std::ptrdiff_t((first + i) % n)))->make_room_for_second_path(room, full);
++	}
++
+ 	void session_impl::update_outgoing_interfaces()
+ 	{
+ 		std::string const net_interfaces = m_settings.get_str(settings_pack::outgoing_interfaces);
+diff --git a/src/session_stats.cpp b/src/session_stats.cpp
+index 9180533..a864a08 100644
+--- a/src/session_stats.cpp
++++ b/src/session_stats.cpp
+@@ -105,6 +105,14 @@ namespace {
+ 		METRIC(peer, no_peer_connection_attempts),
+ 		METRIC(peer, incoming_connections),
+ 
++		// the second path (see ``second_path`` in settings_pack): connections
++		// attempted, answered, sockets refused by the network, and bytes.
++		METRIC(peer, second_path_attempts),
++		METRIC(peer, second_path_connected),
++		METRIC(peer, second_path_refused),
++		METRIC(peer, second_path_recv_bytes),
++		METRIC(peer, second_path_sent_bytes),
++
+ 		// the number of peer connections for each kind of socket.
+ 		// ``num_peers_half_open`` counts half-open (connecting) peers, no other
+ 		// count includes those peers.
+@@ -125,6 +133,8 @@ namespace {
+ 
+ 		METRIC(peer, num_peers_half_open),
+ 		METRIC(peer, num_peers_connected),
++		METRIC(peer, num_second_path_peers),
++		METRIC(peer, num_second_path_connected),
+ 		METRIC(peer, num_peers_up_interested),
+ 		METRIC(peer, num_peers_down_interested),
+ 		METRIC(peer, num_peers_up_unchoked_all),
+diff --git a/src/settings_pack.cpp b/src/settings_pack.cpp
+index d3e0db4..50c7507 100644
+--- a/src/settings_pack.cpp
++++ b/src/settings_pack.cpp
+@@ -127,7 +127,8 @@ namespace {
+ 		SET(peer_fingerprint, "-LT2130-", nullptr),
+ 		SET(dht_bootstrap_nodes, "dht.libtorrent.org:25401", &session_impl::update_dht_bootstrap_nodes),
+ 		SET(natpmp_gateway, "", nullptr),
+-		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr)
++		SET(webtorrent_stun_server, "stun.l.google.com:19302", nullptr),
++		SET(second_path, "", &session_impl::update_second_path)
+ 	}});
+ 
+ 	CONSTEXPR_SETTINGS
+diff --git a/src/torrent.cpp b/src/torrent.cpp
+index e604ed9..e7be54c 100644
+--- a/src/torrent.cpp
++++ b/src/torrent.cpp
+@@ -8180,7 +8180,8 @@ namespace {
+ 	}
+ 
+ 	bool torrent::connect_to_peer(
+-		torrent_peer* peerinfo, tcp::endpoint const& target, bool const ignore_limit)
++		torrent_peer* peerinfo, tcp::endpoint const& target, bool const ignore_limit
++		, bool const may_take_second_path)
+ 	{
+ 		TORRENT_ASSERT(is_single_thread());
+ 		INVARIANT_CHECK;
+@@ -8235,6 +8236,7 @@ namespace {
+ 		// or a uTP connection. If the utp_socket_manager pointer is not passed in
+ 		// we'll instantiate a TCP connection
+ 		aux::utp_socket_manager* sm = nullptr;
++		bool second = false;
+ 
+ #if TORRENT_USE_I2P
+ 		if (peerinfo->is_i2p_addr)
+@@ -8259,6 +8261,10 @@ namespace {
+ 				sm = m_ses.utp_socket_manager();
+ 			}
+ 
++			// the second path carries TCP only
++			second = may_take_second_path && takes_second_path(*peerinfo, target);
++			if (second) sm = nullptr;
++
+ 			// don't make a TCP connection if it's disabled
+ 			if (sm == nullptr && !settings().get_bool(settings_pack::enable_outgoing_tcp))
+ 			{
+@@ -8331,13 +8337,99 @@ namespace {
+ 		}
+ 		}();
+ 
+-		if (!create_peer_connection(peerinfo, std::move(s), target))
++		if (!create_peer_connection(peerinfo, std::move(s), target, second))
+ 			return false;
+ 
+ 		return peerinfo->connection != nullptr;
+ 	}
+ 
+-	bool torrent::create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket, tcp::endpoint endpoint)
++	// defined with disconnect_peers()
++	static bool compare_disconnect_peer(peer_connection const* lhs, peer_connection const* rhs);
++
++	bool torrent::second_path_allowed() const
++	{
++		// without the metadata, whether the torrent is private is not known yet.
++		// The app marks those private by their tracker with both flags.
++		if (!valid_metadata() || torrent_file().priv()) return false;
++		torrent_flags_t const f = flags();
++		if (bool(f & torrent_flags::disable_dht) && bool(f & torrent_flags::disable_pex)) return false;
++		return !m_abort && !is_ssl_torrent() && !is_i2p() && !is_finished() && !upload_mode();
++	}
++
++	bool torrent::takes_second_path(torrent_peer const& p, tcp::endpoint const& target) const
++	{
++		second_path const& path = m_ses.get_second_path();
++		if (!path.active() || p.second_path_failed || !path.routes(target.address())) return false;
++#if TORRENT_USE_I2P
++		if (p.is_i2p_addr) return false;
++#endif
++#ifdef __ANDROID__
++		if (aux::is_local(target.address())) return false;
++#else
++		// from an address of this machine, others of it are reached too
++		if (aux::is_local(target.address()) && !target.address().is_loopback()) return false;
++#endif
++		// a proxy, a chosen interface or the anonymous mode say where everything goes
++		if (settings().get_int(settings_pack::proxy_type) != settings_pack::none
++			|| settings().get_bool(settings_pack::anonymous_mode)
++			|| !settings().get_str(settings_pack::outgoing_interfaces).empty()
++			|| !settings().get_bool(settings_pack::enable_outgoing_tcp)) return false;
++		return second_path_allowed() && path.has_room(
++			int(m_ses.stats_counters()[counters::num_second_path_peers]), m_ses.num_connections());
++	}
++
++	void torrent::forget_second_path_failures()
++	{
++		if (!m_peer_list) return;
++		for (auto* p : *m_peer_list) p->second_path_failed = false;
++	}
++
++	int torrent::make_room_for_second_path(int num, bool const session_full)
++	{
++		if (!second_path_allowed() || is_paused() || !m_peer_list) return 0;
++		if (!session_full && occupied_slots() < int(m_max_connections)) return 0;
++		num = std::min(num, std::max(num_peers() / 20, 1));
++
++		// a slot is worth freeing only for someone who would take the second path:
++		// those who did not answer there would fill it through the default network
++		int waiting = 0;
++		for (auto const* p : *m_peer_list)
++		{
++			if (waiting >= num) break;
++			if (p->connection || p->banned || p->web_seed || !p->connectable) continue;
++#if TORRENT_USE_RTC
++			if (p->is_rtc_addr) continue;
++#endif
++#if TORRENT_USE_I2P
++			if (p->is_i2p_addr) continue;
++#endif
++			if (takes_second_path(*p, p->ip())) ++waiting;
++		}
++		num = waiting;
++		if (num <= 0) return 0;
++
++		time_point const now = aux::time_now();
++		std::vector<peer_connection*> close;
++		for (auto* p : m_connections)
++		{
++			// one that has just come has had no time to show its worth
++			if (!p->on_second_path() && !p->is_disconnecting() && !p->is_connecting()
++				&& p->type() == connection_type::bittorrent
++				&& now - p->connected_time() > seconds(20))
++				close.push_back(p);
++		}
++		if (int(close.size()) > num)
++		{
++			std::partial_sort(close.begin(), close.begin() + num, close.end(), compare_disconnect_peer);
++			close.resize(std::size_t(num));
++		}
++		for (auto* p : close)
++			p->disconnect(errors::optimistic_disconnect, operation_t::bittorrent);
++		return int(close.size());
++	}
++
++	bool torrent::create_peer_connection(torrent_peer* peerinfo, aux::socket_type socket
++		, tcp::endpoint endpoint, bool const second_path)
+ 	{
+ 		peer_id const our_pid = aux::generate_peer_id(settings());
+ 		peer_connection_args pack{
+@@ -8352,6 +8444,7 @@ namespace {
+ 			, peerinfo
+ 			, our_pid
+ 		};
++		pack.second_path = second_path;
+ 
+ 		auto c = std::make_shared<bt_peer_connection>(pack);
+ 
+@@ -9113,10 +9206,8 @@ namespace {
+ 		update_want_tick();
+ 	}
+ 
+-	namespace {
+-
+ 	// this returns true if lhs is a better disconnect candidate than rhs
+-	bool compare_disconnect_peer(peer_connection const* lhs, peer_connection const* rhs)
++	static bool compare_disconnect_peer(peer_connection const* lhs, peer_connection const* rhs)
+ 	{
+ 		// prefer to disconnect peers that are already disconnecting
+ 		if (lhs->is_disconnecting() != rhs->is_disconnecting())
+@@ -9154,8 +9245,6 @@ namespace {
+ 		return lhs->last_received() < rhs->last_received();
+ 	}
+ 
+-	} // anonymous namespace
+-
+ 	int torrent::disconnect_peers(int const num, error_code const& ec)
+ 	{
+ 		INVARIANT_CHECK;
+diff --git a/src/torrent_peer.cpp b/src/torrent_peer.cpp
+index 6dcd1be..90ee4cb 100644
+--- a/src/torrent_peer.cpp
++++ b/src/torrent_peer.cpp
+@@ -159,6 +159,7 @@ namespace libtorrent::aux {
+ 		, supports_holepunch(false)
+ 		, web_seed(false)
+ 		, protocol_v2(false)
++		, second_path_failed(false)
+ 	{}
+ 
+ 	std::uint32_t torrent_peer::rank(aux::external_ip const& external, int external_port) const
