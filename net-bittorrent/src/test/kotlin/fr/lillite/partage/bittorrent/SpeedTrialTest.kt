@@ -135,6 +135,17 @@ class SpeedTrialTest {
         assertTrue(again.history.entries.value.isEmpty())
     }
 
+    /** Finished, its files are about to go: they are not listed among the downloads, where they could be opened or deleted. */
+    @Test fun itsFilesAreNotListedAmongTheFinishedOnes() {
+        val data = torrent()
+        val me = engine("moi")
+        seedTo(me, data, limit = 0)
+        val id = runBlocking { me.addTorrentBytes(data, AddOptions(savePath = folder.absolutePath, keepPlace = true, trial = true)) }
+        waitFor("terminé") { me.torrents.value.any { it.id == id && it.progress >= 1f } }
+        assertTrue(File(folder, "image.iso").exists())
+        assertEquals(emptyList<File>(), me.finishedFiles())
+    }
+
     /** Stopped while the torrent is being added: it is added all the same, so it has to be removed. */
     @Test fun cancelledDuringTheAddItIsRemovedToo() {
         val data = torrent()

@@ -107,6 +107,9 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
      */
     private val seenIncomplete = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** Torrents whose copies asked by the rules are all proven: only then may an end action delete their files (DG-71). */
+    val copied: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** What was being done to finished files when the app was killed. */
     private val unfinished = UnfinishedWork(File(context.filesDir, "fichiers-a-ranger.txt"))
 
@@ -211,7 +214,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
             // The rules (CF-86): the file of a one-file torrent, the torrent's folder otherwise.
             val top = if (now.size == 1) File(base, now[0].path) else File(base, t.name)
             unfinished.end(BT + id)
-            runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }
+            if (runCatching { engines.automation.downloadDone(t.name, top.absolutePath) }.getOrDefault(false)) copied += id
         }
     }
 
@@ -255,6 +258,7 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
                     val set = done.getStringSet("extraits", emptySet()).orEmpty()
                     done.edit { putStringSet("extraits", (set + r.dir.absolutePath).toList().takeLast(5_000).toSet()) }
                 }
+                extracted.add(r.dir.walkTopDown().filter { it.isFile }.toList())
                 runCatching { android.media.MediaScannerConnection.scanFile(context, r.dir.walkTopDown().filter { it.isFile }.map { it.path }.take(2_000).toList().toTypedArray(), null, null) }
                 heldArchives.unpacked(Extractor.volumes(f), private)
                 r.dir.walkTopDown().filter { it.isFile }.take(500).forEach { check(it) }
@@ -266,7 +270,16 @@ class FilePipeline(private val context: Context, private val engines: Engines, v
     }
 
     /** Folders made by an extraction: never taken for leftovers of a removed torrent. */
-    fun extractedFolders(): Set<String> = done.getStringSet("extraits", emptySet()).orEmpty()
+    val extractedFolders: Set<String> get() = done.getStringSet("extraits", emptySet()).orEmpty()
+
+    /** The traces are erased: what is gone is not noted any more. */
+    fun forgetGone() {
+        extracted.forgetGone()
+        synchronized(done) { done.edit { putStringSet("extraits", extractedFolders.filterTo(HashSet()) { File(it).isDirectory }) } }
+    }
+
+    /** What the app unpacked, for « Mes fichiers ». */
+    internal val extracted = ExtractedFiles(File(context.filesDir, "fichiers-extraits.txt"))
 
     // ---- Safety (CF-52) ----
 

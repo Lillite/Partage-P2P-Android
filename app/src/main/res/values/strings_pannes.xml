@@ -2,6 +2,8 @@
 <resources>
     <string name="panne_pas_de_place">Pas assez de place</string>
     <string name="panne_pas_de_place_texte">« %1$s » fait %2$s et il reste %3$s. Le téléchargement commence, puis attendra que de la place se libère.</string>
+    <string name="panne_copie_sans_place">pas assez de place : %1$s à copier, %2$s libres, dont %3$s à garder</string>
+    <string name="panne_copie_differente">la copie relue est différente du fichier</string>
     <string name="sauvegarde_mdp_perdu">Le mot de passe tapé a été perdu pendant le choix du fichier. Tape-le de nouveau, puis recommence.</string>
     <string name="passage_preparation">Préparation de la sauvegarde…</string>
     <string name="panne_passage_expire">Code fermé : 15 minutes sans signe de l\'autre appareil. Montre un nouveau code pour recommencer.</string>
