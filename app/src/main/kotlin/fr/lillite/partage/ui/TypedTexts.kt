@@ -14,7 +14,7 @@ import androidx.lifecycle.ViewModel
 import fr.lillite.partage.R
 import java.util.UUID
 
-/** Texts being typed that may hold a key: in memory only, unlike rememberSaveable, whose state the system writes outside the app. */
+/** Addresses being typed: in memory only, unlike rememberSaveable, whose state the system writes outside the app. */
 internal class TypedTexts : ViewModel() {
     /** One typed back as it was counts as typed: what it starts from may change meanwhile (trackers applied). */
     private class Typed(private val text: MutableState<String>) : MutableState<String> by text {
@@ -44,7 +44,7 @@ internal class TypedTexts : ViewModel() {
 }
 
 /**
- * An address being typed (a tracker's may hold a passkey): kept as long as rememberSaveable would, the screen turned
+ * An address being typed: kept as long as rememberSaveable would, the screen turned
  * or the list scrolled, but only a token without meaning is in the saved state. The app ended meanwhile, it is
  * [initial] again and [onLost] is told: a page where another address would be used in silence says so.
  */

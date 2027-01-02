@@ -25,7 +25,7 @@ class TypedTextKeptTest {
         }
     }
 
-    /** An address may hold a key: kept in memory only, whatever the field is called. */
+    /** An address typed is kept in memory only, whatever the field is called. */
     @Test fun anAddressIsKeptInMemoryOnly() {
         mapOf(
             "AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry"),
@@ -49,8 +49,8 @@ class TypedTextKeptTest {
 
     @Test fun whatIsTypedStaysWithItsField() {
         val kept = TypedTexts()
-        kept.of("a", "").value = "https://192.0.2.1/cle/announce"
-        assertEquals("https://192.0.2.1/cle/announce", kept.of("a", "").value)
+        kept.of("a", "").value = "https://192.0.2.1/tape/announce"
+        assertEquals("https://192.0.2.1/tape/announce", kept.of("a", "").value)
         assertEquals("départ", kept.of("b", "départ").value)
     }
 
@@ -59,7 +59,7 @@ class TypedTextKeptTest {
         val kept = TypedTexts()
         kept.of("a", "avant")
         assertEquals("rien de tapé", "a", kept.saved("a"))
-        kept.of("a", "avant").value = "https://192.0.2.1/cle/announce"
+        kept.of("a", "avant").value = "https://192.0.2.1/tape/announce"
         val saved = kept.saved("a")
         assertTrue("l'adresse n'est pas dans l'état enregistré", "192" !in saved)
         assertTrue("écran tourné", !kept.lost(saved))
