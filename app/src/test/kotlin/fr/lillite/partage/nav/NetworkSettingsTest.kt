@@ -113,7 +113,7 @@ class NetworkSettingsTest {
         // openSettings sends them there, with the query and the tab to go back to
         val vm = src("MainViewModel.kt").substringAfter("fun openSettings(page: String?, query: String = \"\") {")
         assertTrue(vm.substringBefore("val known").contains("openNetworkPage(np.tab, np.sub, if (np.root) null else page, query)"))
-        assertTrue(src("ui/NetworkPages.kt").contains("if (stack.size == 1) origin?.let { vm.goBackTo(it) }"))
+        assertTrue(src("ui/NetworkPages.kt").contains("BackHandler(enabled = pages.stack.canBack(trail)) { pages.back() }"))
         // a page that moved is where the register says it is now
         PageRegistry.pages.filter { it.target.host in setOf(Host.BITTORRENT, Host.EMULE) && it.target.path.substringBefore(" › ") in PageRegistry.NETWORK_SUBS }
             .forEach { assertEquals(it.id, it.target, it.now) }
@@ -136,7 +136,7 @@ class NetworkSettingsTest {
         val list = home.substringAfter("return@LazyColumn")
         assertTrue(list.indexOf("open(\"allnetworks\")") in 0 until list.indexOf("open(\"display\")"))
         // a network page found by the search of Réglages opens in its tab
-        assertTrue(src("ui/SettingsScreen.kt").contains("if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r"))
+        assertTrue(src("ui/SettingsScreen.kt").contains("if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else go(r)"))
     }
 
     @Test fun oa24EveryNetworkLineOfTousLesReseauxHasAReglagesButton() {
@@ -151,14 +151,12 @@ class NetworkSettingsTest {
 
     @Test fun oa90BackFromANetworkSubTabOpenedElsewhereReturnsThereWithoutPingPong() {
         val host = src("ui/NetworkPages.kt")
-        // the sub-tab itself (Tous les réseaux › Réglages) keeps its origin too
-        assertTrue(host.contains("origin = r.from\n"))
-        assertTrue(host.contains("BackHandler(enabled = stack.isEmpty() && origin != null)"))
-        // a page asked from the same sub-tab is added on top: the way back stays (CX-43)
-        assertTrue(host.contains("if (r.from == null && stack.isNotEmpty())"))
+        // the sub-tab itself (Tous les réseaux › Réglages) keeps its origin too, and a page asked from the
+        // same sub-tab is added on top: the way back stays (CX-43); behaviour in BackHistoryTest
+        assertTrue(host.contains("pages.asked(r.route.orEmpty(), r.from, r.keep, r.query)"))
         // going back does not record the page left as the one to come back to (MainActivity « before »)
-        assertTrue(host.contains("vm.goBackTo(it)") && !host.contains("vm.goTo(it)"))
-        assertTrue(src("MainActivity.kt").contains("LaunchedEffect(goBack)"))
+        assertTrue(src("ui/PageStackHost.kt").contains("vm.goBackTo(it)") && !host.contains("vm.goTo(it)"))
+        assertTrue(src("MainActivity.kt").contains("LaunchedEffect(backAsked)"))
     }
 
     @Test fun oa62Oa30TheToolsOfEmuleAndTheWordsOfTheRemovedEntriesAreStillFound() {

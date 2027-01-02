@@ -1,0 +1,4 @@
+## 2027-01-02
+# Back returns to the previous page
+- The back gesture and the arrow at the top always return to the page you were just looking at, even when it is in another tab.
+- That page comes back where you left it, not at its top.

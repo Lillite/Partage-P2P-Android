@@ -1,0 +1,4 @@
+## 2027-01-02
+# Retour ramène à la page d'avant
+- Le geste retour et la flèche en haut ramènent toujours à la page que vous regardiez juste avant, même si elle est dans un autre onglet.
+- Cette page revient au même endroit, sans remonter en haut.

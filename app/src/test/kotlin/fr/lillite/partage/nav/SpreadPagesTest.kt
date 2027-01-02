@@ -150,7 +150,7 @@ class SpreadPagesTest {
     }
 
     @Test fun oa26MesFichiersHasTheSettingsAndToolsOfTheFiles() {
-        val library = src("ui/FilesScreens.kt").substringAfter("fun LibraryScreen(").substringBefore("\n}\n")
+        val library = src("ui/FilesScreens.kt").substringAfter("fun LibraryScreen(").substringBefore("internal fun FailedCopyLine(")
         assertTrue(library.contains("Modifier.testTag(\"fichiers-outils\")"))
         listOf(""""fichiers" to "Fichiers terminés"""", """"empreintes" to "Empreintes d'un fichier"""", """"espace" to "Place occupée"""", """"corbeille" to "Corbeille"""").forEach {
             assertTrue(it, library.contains(it))

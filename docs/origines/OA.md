@@ -1,6 +1,6 @@
 # Famille OA de docs/ORIGINES.md
 
-Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026, demande du mainteneur).
+Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 déc. 2026, demande du mainteneur), puis OA-93 (retour à la page d'avant).
 
 | ID | Fonction | Source citée | eMule | BitTorrent | Outils | Protocoles | Code | Mélange | Licence | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -59,3 +59,4 @@ Cahier « Organisation de l'appli », OA-1 à OA-92 (accepté d'avance le 15 dé
 | OA-90 |Anciennes routes résolues par le registre ; route inconnue = liste des réglages, notée au journal | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lot 1 (PageRegistry.resolve, MainViewModel.openSettings) |
 | OA-91 |Identifiants des pages, raccourcis, notifications et liens gardés | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (nav/PageRegistry.kt) | — | Réimplémentation | Fait, lots 1 à 7 (PageRegistryTest.oa91, OaRulesTest.oa91) |
 | OA-92 |Sauvegardes d'avant la réorganisation restaurées sans perte | Demande du mainteneur (15 déc. 2026) | — | — | — | — | app (automation/Backups.kt, automation/Handovers.kt) | — | Réimplémentation | Fait, lot 2 (TabsTest, NavigationTest) |
+| OA-93 |Retour (geste et flèche) toujours à la page d'avant, au même endroit de cette page : un seul historique des liens, des pages empilées dans chaque lieu | Signalement du mainteneur (2 janv. 2027) | — | — | — | — | app (nav/Navigator.kt, nav/PageStack.kt, ui/PageStackHost.kt) | — | Réimplémentation | Fait (BackHistoryTest parcourt tout le registre, RetourPagePrecedenteTest sur émulateur) |
