@@ -46,7 +46,7 @@ object Lz4Frame {
             val size = le32()
             if (size == 0) break
             val n = size and 0x7FFFFFFF
-            if (n < 0 || p + n > input.size) throw WireException("bloc LZ4 coupé")
+            if (n > input.size - p) throw WireException("bloc LZ4 coupé")
             if (size and STORED != 0) out.write(input, p, n) else decodeBlock(input, p, n, out)
             p += n
             if (blockSum) p += 4

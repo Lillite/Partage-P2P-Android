@@ -36,6 +36,12 @@ class FullScrapeTest {
         assertNull(FullScrape.scrapeUrl("http://user@t.example/announce"))
     }
 
+    @Test fun aValueNestedLikeNoTrackerDoesIsRefused() {
+        fun read(depth: Int) = runCatching { FullScrape.parse(("d1:x" + "l".repeat(depth) + "e".repeat(depth) + "e").byteInputStream(), 1L shl 20) { } }
+        assertEquals("sans « files », ce n'est pas un relevé, mais il se lit", false, read(10).getOrThrow())
+        assertTrue(read(100_000).exceptionOrNull() is java.io.IOException)
+    }
+
     @Test fun rs57AFullScrapeIsReadTorrentByTorrentAndTheBestAreKept() {
         val body = scrape(Triple(1, 5, 1), Triple(2, 0, 9), Triple(3, 50, 2), Triple(4, 7, 0))
         val got = ArrayList<FullScrape.Torrent>()

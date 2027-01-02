@@ -347,7 +347,7 @@ object TorrentCreator {
         r.trackers.forEachIndexed { tier, urls -> urls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addTracker(it, tier) } }
         r.webSeeds.map { it.trim() }.filter { it.startsWith("http://") || it.startsWith("https://") }.forEach { b.addUrlSeed(it) }
         r.dhtNodes.mapNotNull(CreateRules::parseNode).forEach { (h, p) -> b.addNode(org.libtorrent4j.Pair(h, p)) }
-        r.similar.map { it.trim() }.filter { it.length == 40 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
+        r.similar.map { it.trim() }.filter { it.length == 40 && it.all { c -> c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F' } }
             .forEach { b.addSimilarTorrent(Sha1Hash.parseHex(it)) }
         r.collections.map { it.trim() }.filter { it.isNotEmpty() }.forEach { b.addCollection(it) }
         val filter = CreateRules.Filter(r.source.absolutePath, r.excluded, r.included, r.skipHidden, r.excludePatterns)

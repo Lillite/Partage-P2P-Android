@@ -4,6 +4,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import fr.lillite.partage.core.Classifier
+import fr.lillite.partage.core.TextScan
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
@@ -156,7 +157,7 @@ object IndexImport {
     fun hashOf(raw: String): String? {
         val s = raw.trim().removePrefix("\\x").removePrefix("urn:btih:")
         return when {
-            s.length == 40 && s.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } -> s.lowercase()
+            s.length == 40 && s.all(TextScan::isHex) -> s.lowercase()
             s.length == 32 -> base32(s.uppercase())
             else -> null
         }?.takeIf { it != "0".repeat(40) }

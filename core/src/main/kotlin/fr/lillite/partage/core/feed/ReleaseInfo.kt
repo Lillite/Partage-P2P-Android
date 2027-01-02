@@ -73,7 +73,16 @@ data class ReleaseInfo(
         private val EPISODE = Regex("(?i)\\bS(\\d{1,2})[ ._-]?E(\\d{1,3})\\b|\\b(\\d{1,2})x(\\d{2,3})\\b")
         private val SEASON = Regex("(?i)\\bS(\\d{1,2})\\b(?![ ._-]?E\\d)")
         private val YEAR = Regex("\\b(19[2-9]\\d|20\\d{2})\\b")
-        private val GROUP = Regex("-([A-Za-z0-9][A-Za-z0-9_.]{1,30})(?:\\.(?:mkv|mp4|avi|torrent|nzb))?\\s*(?:\\[[^\\]]*\\])?\\s*$")
+        private const val GROUP_NAME = """-([A-Za-z0-9][A-Za-z0-9_.]{1,30})(?:\.(?:mkv|mp4|avi|torrent|nzb))?\s*+"""
+        private val GROUP = Regex("$GROUP_NAME$")
+        private val GROUP_THEN_TAG = Regex(GROUP_NAME + """\[[^\]]*\]$""")
+
+        /** The group ends the title, or stands right before a last « [tag] ». */
+        private fun groupOf(title: String): String? {
+            val t = title.trim()
+            val found = if (t.endsWith(']')) GROUP_THEN_TAG.find(t, t.lastIndexOf(']', t.length - 2) + 1) else GROUP.find(t)
+            return found?.groupValues?.get(1)?.removeSuffix(".")?.takeIf { g -> !g.all { it.isDigit() } }
+        }
 
         fun parse(title: String): ReleaseInfo {
             // the scene uses dots and underscores as spaces
@@ -95,7 +104,7 @@ data class ReleaseInfo(
                 codec = CODEC.firstOrNull { it.second.containsMatchIn(t) }?.first,
                 hdr = hdr,
                 languages = LANGUAGES.filter { it.second.containsMatchIn(t) }.map { it.first },
-                group = GROUP.find(title.trim())?.groupValues?.get(1)?.removeSuffix(".")?.takeIf { g -> !g.all { it.isDigit() } },
+                group = groupOf(title),
                 year = YEAR.findAll(t).map { it.value.toInt() }.lastOrNull(),
                 season = season,
                 episode = episode,

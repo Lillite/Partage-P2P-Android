@@ -56,6 +56,31 @@ jobs:
           - TriblerFuzzTest.metadataAndHealth
           - TriblerFuzzTest.discoveryMessages
           - TriblerFuzzTest.contentDiscovery
+          - EmuleFuzzTest.serverDatagrams
+          - EmuleFuzzTest.sharedFiles
+          - EmuleFuzzTest.natTraversal
+          - EmuleFuzzTest.utpPackets
+          - EmuleFuzzTest.obfuscation
+          - EmuleFuzzTest.recoveryData
+          - EmuleFuzzTest.notesAndCaptchas
+          - EmuleFuzzTest.ircLines
+          - EmuleFuzzTest.serverLists
+          - EmuleFuzzTest.collectionsAndFilters
+          - BitTorrentFuzzTest.vuzePackets
+          - BitTorrentFuzzTest.vuzeRooms
+          - BitTorrentFuzzTest.i2pDht
+          - BitTorrentFuzzTest.reviewsAndLists
+          - BitTorrentFuzzTest.trackerScrapes
+          - ListsFuzzTest.torrentFiles
+          - ListsFuzzTest.trackerLists
+          - ListsFuzzTest.addressLists
+          - ListsFuzzTest.feedLists
+          - ListsFuzzTest.subtitles
+          - ListsFuzzTest.homeDevices
+          - SearchFuzzTest.jsonAnswers
+          - SearchFuzzTest.feedsAndIndexers
+          - SearchFuzzTest.webPages
+          - SearchFuzzTest.titles
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
