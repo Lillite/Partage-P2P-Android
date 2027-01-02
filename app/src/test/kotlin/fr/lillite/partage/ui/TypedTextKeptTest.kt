@@ -30,6 +30,7 @@ class TypedTextKeptTest {
         mapOf(
             "AutomationScreens.kt" to listOf("addUrl"), "BtAutomationScreen.kt" to listOf("from", "to"), "OrganizeParts.kt" to listOf("entry"),
             "ToolsScreens.kt" to listOf("trackers", "webSeeds", "url", "paste"), "FeedScreen.kt" to listOf("url"), "SearchScreen.kt" to listOf("link"),
+            "BtEditScreen.kt" to listOf("trackers", "seeds"),
         ).forEach { (file, names) ->
             val text = File(ui, file).readText()
             names.forEach { assertTrue("$file : $it", "var $it by rememberTypedAddress(" in text) }
@@ -41,6 +42,15 @@ class TypedTextKeptTest {
         kept.of("a", "").value = "https://192.0.2.1/cle/announce"
         assertEquals("https://192.0.2.1/cle/announce", kept.of("a", "").value)
         assertEquals("départ", kept.of("b", "départ").value)
+    }
+
+    /** The app ended meanwhile: the address of before comes back, the page is told so. */
+    @Test fun aLostAddressIsTold() {
+        val kept = TypedTexts()
+        assertTrue(kept.lost("a", restored = true))
+        assertTrue(!kept.lost("a", restored = false))
+        kept.of("a", "")
+        assertTrue(!kept.lost("a", restored = true))
     }
 
     @Test fun aSecretIsNeverInTheSavedState() {

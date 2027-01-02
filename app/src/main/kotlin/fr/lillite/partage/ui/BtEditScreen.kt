@@ -131,8 +131,8 @@ private fun EditorFields(vm: MainViewModel, original: ByteArray, id: String?, fi
     val ctx = LocalContext.current
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
-    var trackers by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.tiers.joinToString("\n\n") { it.joinToString("\n") }) }
-    var seeds by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.webSeeds.joinToString("\n")) }
+    var trackers by rememberTypedAddress(first.tiers.joinToString("\n\n") { it.joinToString("\n") }, original.contentHashCode())
+    var seeds by rememberTypedAddress(first.webSeeds.joinToString("\n"), original.contentHashCode())
     var nodes by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.nodes.joinToString("\n")) }
     var comment by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.comment) }
     var creator by rememberSaveable(original.contentHashCode()) { mutableStateOf(first.createdBy) }

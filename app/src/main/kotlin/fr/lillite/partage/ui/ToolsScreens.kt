@@ -100,8 +100,10 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val mem = remember { vm.createMemory() }
     var source by rememberSaveable(launch?.serial) { mutableStateOf(launch?.source) }
     var browsing by remember { mutableStateOf(false) }
-    var trackers by rememberTypedAddress(mem.trackers)
-    var webSeeds by rememberTypedAddress(mem.webSeeds)
+    // the app ended by the system meanwhile: the addresses typed are to be checked before anything is created
+    var addressesLost by rememberSaveable { mutableStateOf(false) }
+    var trackers by rememberTypedAddress(mem.trackers) { addressesLost = true }
+    var webSeeds by rememberTypedAddress(mem.webSeeds) { addressesLost = true }
     var comment by rememberSaveable { mutableStateOf("") }
     var private by rememberSaveable { mutableStateOf(mem.isPrivate) }
     var version by rememberSaveable { mutableStateOf(TorrentVersion.entries.firstOrNull { it.name == mem.version } ?: TorrentVersion.HYBRID) }
@@ -162,7 +164,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val kept = remember(files, excluded) { files.orEmpty().filter { it.first !in excluded } }
     val totalSize = remember(kept) { kept.sumOf { it.second } }
     // Nothing may be created before the folder is read and a share's selection applied (no whole folder by mistake).
-    val ready = source != null && listing != null && keepApplied && LeftOutModel.LOST !in excluded && listing?.readable == true && kept.isNotEmpty()
+    val ready = !addressesLost && source != null && listing != null && keepApplied && LeftOutModel.LOST !in excluded && listing?.readable == true && kept.isNotEmpty()
     val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -257,6 +259,10 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                     (if (pieceSize == 0) appText(R.string.outils_ecran_automatique_entre_parentheses) else "") + appText(R.string.outils_ecran_environ_pieces, CreateRules.pieceCount(totalSize, pieceSize)),
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        if (addressesLost) {
+            Text(appText(R.string.sv_adresses_a_verifier), color = MaterialTheme.colorScheme.error)
+            TextButton({ addressesLost = false }) { Text(appText(R.string.sv_adresses_verifiees)) }
         }
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text(appText(R.string.outils_ecran_trackers_ligne_ligne)) })
         Invalid(appText(R.string.outils_ecran_trackers_non_reconnus), CreateRules.invalidTrackers(trackers))
