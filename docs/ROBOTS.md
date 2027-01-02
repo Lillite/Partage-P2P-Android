@@ -348,6 +348,22 @@ Le contrôle de confidentialité refuse aussi les noms de personnes listés dans
 `PARTAGE_NOMS_PRIVES` (secret facultatif du dépôt en CI) ; ces noms ne sont jamais écrits dans le
 dépôt, pas même sous forme d'empreinte, car un nom haché se retrouve par dictionnaire.
 
+### Lire un diagnostic complet de l'appli
+
+`lire-journal.py` lit un diagnostic créé par l'appli (`.txt` ou `.txt.gz`, même d'un gigaoctet) et
+classe ce qu'il y trouve : plantages et arrêts, mémoire, lenteurs, coupures, opérations jamais finies,
+batterie et stockage, erreurs, répétitions. Il travaille sur l'ordinateur, sans rien envoyer.
+
+```bash
+python3 -I .github/scripts/lire-journal.py diagnostic.txt.gz --resume resume.json > rapport.md
+python3 -I .github/scripts/lire-journal.py nouveau.txt.gz --avant resume.json     # nouveau, en hausse, disparu
+python3 -I .github/scripts/lire-journal.py diagnostic.txt.gz --depuis-build 2699  # avant et après un build
+```
+
+Noms, sites et adresses sont masqués au mieux. Le rapport et le résumé décrivent quand même l'usage
+d'une personne : ils ne vont jamais dans le dépôt, une PR ou un ticket. Les tests n'utilisent que des
+journaux inventés. Le script ne voit pas ce que l'appli n'écrit pas : une cause, un affichage faux.
+
 ### Empreintes des bibliothèques
 
 `gradle/verification-metadata.xml` porte l'empreinte SHA-256 de chaque bibliothèque et de chaque plugin
