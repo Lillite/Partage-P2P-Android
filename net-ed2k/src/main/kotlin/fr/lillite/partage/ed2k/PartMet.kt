@@ -120,6 +120,13 @@ class PartMet(
         return list.take(pieces).map { Hash.fromBytes(it) }
     }
 
+    /** The part hashes are those of this file (empty last part of eMule included): else no part could ever be right. */
+    private fun hashesAreItsOwn(): Boolean = when (parts.size) {
+        0 -> true
+        1 -> parts[0].contentEquals(hash)
+        else -> Hash.fromHashSet(parts.map { Hash.fromBytes(it) }) == Hash.fromBytes(hash)
+    }
+
     private fun missing(from: Long, to: Long, dataLength: Long): Boolean =
         to > dataLength || gaps.any { it.first < to && it.last + 1 > from }
 
@@ -131,6 +138,7 @@ class PartMet(
         val pieces = ((size + Constants.PIECE_SIZE - 1) / Constants.PIECE_SIZE).toInt()
         val hashes = hashSet()
         require(hashes.size == pieces) { Texts.get("ed2k.partMet.empreintesPartiesIncompletes") }
+        require(hashesAreItsOwn()) { Texts.get("ed2k.partMet.empreintesPartiesFausses") }
         val trd = TransferResumeData()
         trd.hashes.assignFrom(hashes)
         trd.pieces.resize(pieces)
