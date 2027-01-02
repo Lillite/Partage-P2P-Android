@@ -573,4 +573,7 @@
     <string name="emr_mo_quatre_a">Mo, 4 à 256</string>
     <string name="emr_unite_jours">" j"</string>
     <string name="emr_debit_kio">%1$s Ko/s</string>
+    <string name="emr_reverifier_partages">Revérifier les fichiers partagés</string>
+    <string name="emr_reverifier_partages_aide">Chaque fichier est relu à cet intervalle, un à la fois et seulement sur chargeur. Un fichier abîmé est retiré du partage.</string>
+    <string name="emr_reverifier_partages_jamais">Jamais : un fichier abîmé continue d\'être proposé</string>
 </resources>

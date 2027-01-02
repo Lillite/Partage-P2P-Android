@@ -112,6 +112,8 @@ data class DownloadMeta(
     val warnings: List<String> = emptyList(),
     /** Where the complete file is being moved, until its end is recorded (null: not at its end). */
     val movingTo: String? = null,
+    /** ED-97: last time every part was here or at a source (ms, 0: never). */
+    val lastSeenComplete: Long = 0,
 )
 
 /** A finished download (history), kept after the file was moved or deleted. */
@@ -165,6 +167,10 @@ data class Ed2kDownload(
     val dropNoNeeded: Int = -1,
     /** Sources removed for good from this file. */
     val forbiddenCount: Int = 0,
+    /** ED-97: every part is here or at a source that answered within the hour. */
+    val wholeNow: Boolean = false,
+    /** ED-97: last time it was so (ms, 0: never), kept from one run to the next. */
+    val lastSeenComplete: Long = 0,
 ) {
     val progress: Float get() = if (size <= 0) 0f else (done.toFloat() / size).coerceIn(0f, 1f)
 }
@@ -198,6 +204,8 @@ internal class DownloadStore(private val dir: File) {
     private val catFile = File(dir, "categories.properties")
     private val historyFile = File(dir, "history.tsv")
 
+    private fun Properties.long(key: String): Long = getProperty(key)?.toLongOrNull() ?: 0
+
     fun load(id: String): DownloadMeta? {
         val f = File(metaDir, "$id.properties")
         if (!f.isFile) return null
@@ -215,15 +223,16 @@ internal class DownloadStore(private val dir: File) {
                 added = p.getProperty("added")?.toLongOrNull() ?: System.currentTimeMillis(),
                 folder = p.getProperty("folder")?.takeIf { it.isNotEmpty() },
                 a4af = p.getProperty("a4af") == "true",
-                lastStarted = p.getProperty("lastStarted")?.toLongOrNull() ?: 0,
-                finishedAt = p.getProperty("finishedAt")?.toLongOrNull() ?: 0,
-                size = p.getProperty("size")?.toLongOrNull() ?: 0,
+                lastStarted = p.long("lastStarted"),
+                finishedAt = p.long("finishedAt"),
+                size = p.long("size"),
                 path = p.getProperty("path")?.takeIf { it.isNotEmpty() },
                 maxSources = p.getProperty("maxSources")?.toIntOrNull() ?: 0,
                 dropNoNeeded = p.getProperty("dropNoNeeded")?.toIntOrNull() ?: -1,
                 forbidden = p.getProperty("forbidden").orEmpty().split(',').filter { it.contains(':') },
                 warnings = p.getProperty("warnings").orEmpty().split(',').filter { it.isNotBlank() },
                 movingTo = p.getProperty("movingTo")?.takeIf { it.isNotEmpty() },
+                lastSeenComplete = p.long("lastSeenComplete"),
             )
         }.getOrNull()
     }
@@ -252,6 +261,7 @@ internal class DownloadStore(private val dir: File) {
             p["forbidden"] = m.forbidden.joinToString(",")
             p["warnings"] = m.warnings.joinToString(",")
             m.movingTo?.let { p["movingTo"] = it }
+            if (m.lastSeenComplete > 0) p["lastSeenComplete"] = m.lastSeenComplete.toString()
             File(metaDir, "${m.id}.properties").writeAtomically(sync) { p.store(it, null) }
         }.onFailure { Journal.w("eMule", "Enregistrement du téléchargement ${m.id} impossible", it) }.isSuccess
 

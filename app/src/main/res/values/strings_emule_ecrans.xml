@@ -721,4 +721,22 @@
     <string name="em_libelle_valeur_pourcent">%1$s : %2$s (%3$s %%)</string>
     <string name="em_citation">« %1$s »</string>
     <string name="em_vu">vu %1$s</string>
+    <string name="em_client_ami">★ Ami · %1$s</string>
+    <string name="em_source_parties_recues">" · parties reçues : %1$s"</string>
+    <string name="em_source_parties_demandees">" · parties demandées : %1$s"</string>
+    <string name="em_complet_titre">Fichier complet</string>
+    <string name="em_complet_maintenant">complet avec vos sources en ce moment</string>
+    <string name="em_complet_vu">vu complet %1$s</string>
+    <string name="em_complet_jamais">jamais vu complet</string>
+    <string name="em_partages_verification">Vérification de %1$s</string>
+    <string name="em_partages_tout_verifier">Tout vérifier</string>
+    <string name="em_partages_verifier">Vérifier ce fichier maintenant</string>
+    <string name="em_partages_arreter">Arrêter la vérification</string>
+    <string name="em_partages_reverifier">Vérifier de nouveau</string>
+    <string name="em_partages_tel_quel">Partager tel quel</string>
+    <string name="em_partages_verifie_le">Contenu vérifié le %1$s</string>
+    <string name="em_partages_abimes">Fichiers abîmés, retirés du partage : %1$s</string>
+    <string name="em_partages_abimes_appuie">Appuyez pour voir lesquels et choisir</string>
+    <string name="em_partages_abimes_aide">Leur contenu a changé depuis leur partage, alors que leur taille et leur date sont les mêmes : une carte mémoire usée, souvent. Rien n\'est supprimé. Si vous avez modifié le fichier vous-même, partagez-le tel quel : il devient un nouveau fichier pour les autres.</string>
+    <string name="em_partages_abime_parties">Parties abîmées : %1$s sur %2$s · %3$s</string>
 </resources>

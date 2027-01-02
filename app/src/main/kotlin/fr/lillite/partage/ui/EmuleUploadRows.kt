@@ -17,15 +17,15 @@ import fr.lillite.partage.ed2k.WaitingInfo
 import fr.lillite.partage.i18n.appText
 
 /** The clients being served; several may carry the same nickname (PN-32). */
-internal fun LazyListScope.uploadRows(uploads: List<UploadInfo>, flag: (String?) -> String) {
-    itemsByKey(uploads, key = { "u" + it.client }) { u ->
+internal fun LazyListScope.uploadRows(uploads: List<UploadInfo>, friends: Set<String> = emptySet(), flag: (String?) -> String) {
+    itemsByKey(uploads, key = { "u" + it.user }) { u ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text(u.file, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                appText(R.string.em_emulesharingtabs_credits, flag(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
+            ClientLine(
+                u.software, friend = u.user in friends,
+                text = appText(R.string.em_emulesharingtabs_credits, flag(u.country), u.client, u.software, Format.rate(u.rate), Format.size(u.sent), duration((System.currentTimeMillis() - u.since) / 1000), "%.1f".format(u.credit)) +
                     (u.remainingSec?.let { appText(R.string.em_emulesharingtabs_fin_session, duration(it)) } ?: "") +
                     (u.reason?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         HorizontalDivider()
@@ -33,14 +33,14 @@ internal fun LazyListScope.uploadRows(uploads: List<UploadInfo>, flag: (String?)
 }
 
 /** Our waiting queue, same rule. */
-internal fun LazyListScope.waitingRows(queue: List<WaitingInfo>, flag: (String?) -> String) {
-    itemsByKey(queue, key = { "q" + it.client }) { w ->
+internal fun LazyListScope.waitingRows(queue: List<WaitingInfo>, friends: Set<String> = emptySet(), flag: (String?) -> String) {
+    itemsByKey(queue, key = { "q" + it.user }) { w ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             Text("${w.rank}. ${w.file}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                appText(R.string.em_emulesharingtabs_attend_depuis_score, flag(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
+            ClientLine(
+                w.software, friend = w.user in friends,
+                text = appText(R.string.em_emulesharingtabs_attend_depuis_score, flag(w.country), w.client, w.software, duration(w.waitingSec), Format.count(w.score)) +
                     (if (w.lowId) appText(R.string.em_emulesharingtabs_basse) else "") + (w.note?.let { " · $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         HorizontalDivider()

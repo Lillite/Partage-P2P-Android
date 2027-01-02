@@ -183,6 +183,7 @@ internal object EmuleScreenTitles {
         "eMule en données mobiles" to R.string.emr_emule_donnees_mobiles,
         "Échange de sources" to R.string.emr_echange_sources,
         "Échange de sources avec un client" to R.string.emr_echange_sources_client,
+        "Revérifier les fichiers partagés" to R.string.emr_reverifier_partages,
     )
 
     /** The French title of the line shown as [title]; [title] itself when it already is one, or has no key. */

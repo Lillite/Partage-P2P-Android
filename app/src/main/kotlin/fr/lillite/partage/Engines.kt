@@ -372,6 +372,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         },
         shareExclude = ::shareExclude,
         hashAllowed = { !prefs.settings.value.emule.hashOnlyCharging || charging() },
+        shareRecheckDays = { prefs.settings.value.emule.recheckSharedDays.takeIf { it > 0 && charging() } ?: 0 },
         uploadConfig = ::uploadConfig,
         maxOffered = { prefs.settings.value.emule.maxOffered },
         security = ::securityConfig,

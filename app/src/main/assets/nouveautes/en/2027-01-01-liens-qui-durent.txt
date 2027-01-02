@@ -1,0 +1,6 @@
+## 2027-01-01
+# Links that last and eMule clients better known
+- A torrent that updates itself stays readable even while its publisher is away: your phone puts its link back in the network every hour. Can be turned off.
+- eMule: each source shows the parts asked from it or coming from it.
+- eMule: the waiting queue shows your friends in colour and everyone's software, and says why a newcomer's score is zero.
+- eMule: two people with the same nickname are no longer mixed up in the uploads.

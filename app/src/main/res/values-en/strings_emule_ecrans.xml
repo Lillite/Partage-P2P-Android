@@ -721,4 +721,22 @@
     <string name="em_libelle_valeur_pourcent">%1$s: %2$s (%3$s%%)</string>
     <string name="em_citation">“%1$s”</string>
     <string name="em_vu">seen %1$s</string>
+    <string name="em_client_ami">★ Friend · %1$s</string>
+    <string name="em_source_parties_recues">" · parts received: %1$s"</string>
+    <string name="em_source_parties_demandees">" · parts asked for: %1$s"</string>
+    <string name="em_complet_titre">Complete file</string>
+    <string name="em_complet_maintenant">complete with your sources right now</string>
+    <string name="em_complet_vu">seen complete %1$s</string>
+    <string name="em_complet_jamais">never seen complete</string>
+    <string name="em_partages_verification">Checking %1$s</string>
+    <string name="em_partages_tout_verifier">Check all</string>
+    <string name="em_partages_verifier">Check this file now</string>
+    <string name="em_partages_arreter">Stop checking</string>
+    <string name="em_partages_reverifier">Check again</string>
+    <string name="em_partages_tel_quel">Share as it is</string>
+    <string name="em_partages_verifie_le">Content checked on %1$s</string>
+    <string name="em_partages_abimes">Damaged files, no longer shared: %1$s</string>
+    <string name="em_partages_abimes_appuie">Tap to see which ones and choose</string>
+    <string name="em_partages_abimes_aide">Their content has changed since they were shared, although their size and date are the same: often a worn memory card. Nothing is deleted. If you changed the file yourself, share it as it is: it becomes a new file for the others.</string>
+    <string name="em_partages_abime_parties">Damaged parts: %1$s of %2$s · %3$s</string>
 </resources>

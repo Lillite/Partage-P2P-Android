@@ -573,6 +573,10 @@
     <string name="lf_mutable_qr">Code QR</string>
     <string name="lf_mutable_relire">Relire maintenant</string>
     <string name="lf_mutable_remplacer">Remplacer l\'ancien</string>
+    <plurals name="lf_mutable_entretenu">
+        <item quantity="one">Lien entretenu il y a %1$s : gardé par %2$d nœud de la DHT.</item>
+        <item quantity="other">Lien entretenu il y a %1$s : gardé par %2$d nœuds de la DHT.</item>
+    </plurals>
     <string name="lf_mutable_rien_lu">Rien de valide lu dans la DHT à la dernière lecture.</string>
     <string name="lf_mutable_suivi_ok">Lien suivi : son torrent est ajouté.</string>
     <string name="lf_mutable_suivis">Liens suivis</string>

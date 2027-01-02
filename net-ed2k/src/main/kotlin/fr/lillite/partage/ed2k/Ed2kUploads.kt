@@ -86,6 +86,8 @@ data class UploadInfo(
     val remainingSec: Long? = null,
     /** Why the slot was given, when it was not the plain queue order. */
     val reason: String? = null,
+    /** ED-99: who it is (user hash in hex when known): several clients share a nickname, never this. */
+    val user: String = "",
 )
 
 /** One client waiting in our queue. */
@@ -94,7 +96,13 @@ data class WaitingInfo(
     val country: String? = null, val connected: Boolean = false,
     /** What changes the score, e.g. why it is zero (identity not verified, release bonus…). */
     val note: String? = null,
+    /** ED-99: see [UploadInfo.user]. */
+    val user: String = "",
 )
+
+/** [note], after the reason of a zero [score]: only the wait makes one, the other factors never do. */
+internal fun withScore(score: Long, note: String?): String? =
+    listOfNotNull(Texts.get("ed2k.ed2kUploads.scoreNul").takeIf { score == 0L }, note).joinToString(" · ").ifEmpty { null }
 
 data class UploadState(
     val uploads: List<UploadInfo> = emptyList(),
@@ -532,6 +540,12 @@ class Ed2kUploads(
         val w = queue[u]
         if (w == null) {
             if (queue.size >= config.maxQueue) return // eMule: no answer when the queue is full
+            // ED-96: nor for one client too many behind the same address (eMule's rule)
+            val ip = c.socketAddress()?.let { Endpoint.fromInet(it).ip } ?: 0
+            if (!friendSlot(u) && othersAt(ip, u) >= AddressShare.MAX_CLIENTS) {
+                Journal.debug(TAG) { "File refusée à ${Journal.hidden(c.remoteName())} : ${AddressShare.MAX_CLIENTS} clients attendent déjà à cette adresse" }
+                return
+            }
             queue[u] = Waiting(u, f.hex, t, t, Endpoint().assign(c.remotePoint()), c, c.remoteName() ?: "?", software(c)).also { udpOf(it, c) }
             if (c.remote().supportsObfuscation()) crypt.add(u) else crypt.remove(u)
         } else {
@@ -815,6 +829,22 @@ class Ed2kUploads(
 
     private var lastSpread = 0L
 
+    /** ED-96: the address several clients may share, null when it stands for no one in particular. */
+    @Volatile internal var addressOf: (Int) -> Int? = { ip -> ip.takeIf(AddressShare::counts) }
+
+    /** ED-96: clients other than [user], friends with a slot of their own aside, that wait or receive at the address [ip]. */
+    private fun othersAt(ip: Int, user: String): Int {
+        val a = addressOf(ip) ?: return 0
+        return queue.values.count { it.ip == a && it.user != user && !friendSlot(it.user) } +
+            slots.values.count { it.ip == a && it.user != user && !friendSlot(it.user) }
+    }
+
+    /** ED-96: the clients at this address already hold their share of the slots. */
+    private fun addressServed(w: Waiting): Boolean {
+        val held = slots.values.count { it.ip == w.ip && !friendSlot(it.user) }
+        return held > 0 && !friendSlot(w.user) && AddressShare.served(held, wantedSlots()) && addressOf(w.ip) != null
+    }
+
     /** Fair Play: this file already holds half the slots (and more than one). */
     private fun crowded(hex: String): Boolean {
         if (!config.fairPlay) return false
@@ -825,12 +855,17 @@ class Ed2kUploads(
     /** Full copies of a file sent (the least-sent block), for the PowerShare copy limit. */
     fun copiesSent(hex: String): Int = spread[hex]?.minOrNull() ?: 0
 
-    private fun noteOf(w: Waiting): String? = when {
+    /** ED-99: why the score is zero, then what else changes the turn of this client. */
+    private fun noteOf(w: Waiting, score: Long): String? =
+        withScore(score, turnNote(w))
+
+    private fun turnNote(w: Waiting): String? = when {
         config.credits && !creditGate(w.user) -> Texts.get("ed2k.ed2kUploads.identiteNonVerifiee")
-        w.file in config.releaseFiles -> "bonus de sortie (×2)"
+        w.file in config.releaseFiles -> Texts.get("ed2k.ed2kUploads.bonusSortie")
         config.payBackFirst && owed(w.user) -> Texts.get("ed2k.ed2kUploads.luiDoitDonnees")
         powerShared(w.file) -> "PowerShare"
         w.retryAt > now() -> Texts.get("ed2k.ed2kUploads.injoignableNouvelEssai")
+        addressServed(w) -> Texts.get("ed2k.ed2kUploads.adresseDejaServie")
         else -> null
     }
 
@@ -845,7 +880,9 @@ class Ed2kUploads(
         val all = queue.values.filter { it.retryAt <= now && it.settleUntil <= now }
         if (all.isEmpty()) return null
         // Fair Play: a file holding half the slots waits, unless nothing else is asked for
-        val ready = all.filter { !crowded(it.file) }.ifEmpty { all }
+        // ED-96: so does an address holding its share of them, unless nobody else waits
+        val fair = all.filter { !addressServed(it) }.ifEmpty { all }
+        val ready = fair.filter { !crowded(it.file) }.ifEmpty { fair }
         // PowerShare first, within its slot limit (ED-48)
         if (config.powerShare.isNotEmpty()) {
             val used = slots.values.count { powerShared(it.file.hex) }
@@ -1070,10 +1107,10 @@ class Ed2kUploads(
             uploads = slots.values.map {
                 val left = (SESSION_BYTES - it.sent).coerceAtLeast(0)
                 UploadInfo(it.name, it.software, it.file.name, it.rate, it.sent, it.granted, creditOf(it.user), countryOf(it.point),
-                    remainingSec = if (it.rate > 0) left / it.rate else null, reason = it.reason)
+                    remainingSec = if (it.rate > 0) left / it.rate else null, reason = it.reason, user = it.user)
             },
             queue = waiting.take(MAX_SHOWN).mapIndexed { i, (w, sc) ->
-                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true, noteOf(w))
+                WaitingInfo(w.name, w.software, names(w.file), (now - w.since) / 1000, sc, i + 1, !Ed2kState.isHighId(w.point.ip), countryOf(w.point), w.conn?.let { !it.isClosed() } == true, noteOf(w, sc), w.user)
             },
             slots = wantedSlots(),
             rate = rate,

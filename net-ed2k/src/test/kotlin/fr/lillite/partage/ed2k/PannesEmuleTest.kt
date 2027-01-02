@@ -100,6 +100,16 @@ class PannesEmuleTest {
         return b.array().copyOf(b.position())
     }
 
+    /** ED-97: the date eMule noted comes along. */
+    @Test fun theLastSeenCompleteDateOfAPartMetIsRead() {
+        val met = partMet(ByteArray(16), emptyList(), "a.bin", 1000, null)
+        assertEquals(0L, PartMet.parse(met).lastSeenComplete)
+        val at = 4 + 1 + 16 + 2 // the tag count follows the date, the hash and the part count
+        val tag = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN).put(0x83.toByte()).put(5).putInt(1_790_000_000).array()
+        val dated = (met + tag).also { it[at] = (it[at] + 1).toByte() }
+        assertEquals(1_790_000_000L, PartMet.parse(dated).lastSeenComplete)
+    }
+
     private fun content(size: Int, seed: Long = 1) = ByteArray(size).also { java.util.Random(seed).nextBytes(it) }
 
     // ---- storage full ----

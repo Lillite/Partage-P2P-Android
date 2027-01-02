@@ -1953,6 +1953,16 @@ public class PeerConnection extends Connection {
         return failed;
     }
 
+    /** ED-99: the parts this client is asked for now, in the order of the file (under the session lock). */
+    int[] askedParts() {
+        java.util.TreeSet<Integer> parts = new java.util.TreeSet<Integer>();
+        for (PendingBlock pb: downloadQueue) parts.add(pb.block.pieceIndex);
+        int[] res = new int[parts.size()];
+        int i = 0;
+        for (int p: parts) res[i++] = p;
+        return res;
+    }
+
     public boolean isRequesting(PieceBlock b) {
         for(PendingBlock pb: downloadQueue) {
             if (pb.block.compareTo(b) == 0) return true;

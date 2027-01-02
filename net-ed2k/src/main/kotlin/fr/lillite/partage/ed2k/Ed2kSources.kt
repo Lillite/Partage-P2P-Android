@@ -93,6 +93,8 @@ data class SourceInfo(
     val lastSeen: Long,
     /** It answered since eMule started (BD-13). */
     val reached: Boolean = false,
+    /** ED-99: the parts it is asked for now, counted from 0. */
+    val askedParts: List<Int> = emptyList(),
 )
 
 /**

@@ -345,6 +345,8 @@ data class BtSettings(
     // ---- LF-10 : torrents mutables (BEP 46)
     /** Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). */
     val mutableCheckMinutes: Int = 30,
+    /** LF-27: the signed item of each link followed is put again in the DHT every hour, so that it outlives an absent publisher. */
+    val mutableKeepAlive: Boolean = true,
     // ---- fin LF-10
 
     // ---- LF-15 : fusion d'essaims (BiglyBT)

@@ -573,4 +573,7 @@
     <string name="emr_mo_quatre_a">MB, 4 to 256</string>
     <string name="emr_unite_jours">" d"</string>
     <string name="emr_debit_kio">%1$s KB/s</string>
+    <string name="emr_reverifier_partages">Check shared files again</string>
+    <string name="emr_reverifier_partages_aide">Each file is read again at this interval, one at a time and only while charging. A damaged file is no longer shared.</string>
+    <string name="emr_reverifier_partages_jamais">Never: a damaged file is still offered</string>
 </resources>
