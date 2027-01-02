@@ -605,10 +605,7 @@ class TorrentEngine(
                 else -> {
                     val h = (alert as? org.libtorrent4j.alerts.TorrentAlert<*>)?.handle()
                     if (h != null && h.isValid) {
-                        if (alert.type() == AlertType.METADATA_RECEIVED) {
-                            if (!isTemporary(h)) metadataAt[idOf(h)] = timeOf(alert)
-                            onMetadata(h)
-                        }
+                        if (alert.type() == AlertType.METADATA_RECEIVED) onMetadata(h, timeOf(alert))
                         if (!isTemporary(h) && alert.type() != AlertType.TORRENT_REMOVED) h.saveResumeData(TorrentHandle.SAVE_INFO_DICT)
                     }
                 }
@@ -3016,8 +3013,9 @@ class TorrentEngine(
         Journal.w(TAG, "$what : ${e.message}")
     }
 
-    /** A magnet's info dictionary arrived. */
-    private fun onMetadata(h: TorrentHandle) {
+    /** A magnet's info dictionary arrived, [at] this time. */
+    private fun onMetadata(h: TorrentHandle, at: Long) {
+        if (!isTemporary(h)) metadataAt[idOf(h)] = at
         // the copy read for its file list, just replaced by the real one: what was chosen for that one stays for it
         if (!h.inSession()) return
         // LC-4 first and on its own: a magnet held for its exclusions must never stay held

@@ -102,7 +102,9 @@ class NativeParentsKeptTest {
         session.start()
         try {
             session.download(TorrentInfo(torrent(REMOVED)), dir)
-            val h = session.swig().get_torrents().let { assertEquals(1, it.size); TorrentHandle(it[0]) }
+            val added = session.swig().get_torrents()
+            assertEquals(1, added.size)
+            val h = TorrentHandle(added[0])
             val share = h.swig().torrent_file_shared()
             val (files, held) = FileStorage(share.get().layout()) to WeakReference(share)
             session.swig().remove_torrent(h.swig())
