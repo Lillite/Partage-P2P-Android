@@ -62,7 +62,7 @@ SITES_APPLI = [
 ]
 
 
-# RS-223 : sites que seul l'utilisateur ouvre (SearchPages.kt) : jamais sondés, même si la liste de Prowlarr les ajoute.
+# RS-223 : sites que seul l'utilisateur ouvre (SearchPage.kt) : jamais sondés, même si la liste de Prowlarr les ajoute.
 JAMAIS_SONDES = ("mejortorrent", "comando", "ext")
 ADRESSES_JAMAIS_SONDEES = re.compile(r"^https?://([a-z0-9-]+\.)*(mejortorrent|comando|ext)\.[a-z]+(/|$)", re.I)
 

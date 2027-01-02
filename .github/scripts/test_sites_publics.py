@@ -73,7 +73,7 @@ class Sonde(unittest.TestCase):
         self.assertEqual(len(sp.SITES_APPLI), code.count(" : PublicSite() {"))
 
     def test_rs223_les_sites_ouverts_par_l_utilisateur_ne_sont_jamais_sondes(self):
-        pages = pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers/SearchPages.kt"
+        pages = pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers/SearchPage.kt"
         ids = re.findall(r'SearchPage\("([a-z]+)", "[^"]+", "[^"]+", "([^"]+)"', pages.read_text(encoding="utf-8"))
         self.assertEqual(sorted(sp.JAMAIS_SONDES), sorted(i for i, _ in ids))
         for i, lien in ids:

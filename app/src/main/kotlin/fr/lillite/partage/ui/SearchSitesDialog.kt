@@ -63,18 +63,21 @@ private enum class SitesTab(@androidx.annotation.StringRes private val labelRes:
     val label: String get() = appText(labelRes)
 }
 
+/** What a source without an answer wants: a tap on its page, a check, a key; else « échec ». */
+private fun failedText(st: SourceState.Failed): String = when {
+    st.pageOnly -> appText(R.string.recherche_ouvrir_page_site)
+    st.verifyUrl != null -> appText(R.string.ui_searchsitesdialog_verifier)
+    st.settingsFor != null -> appText(R.string.ui_searchsitesdialog_cle_entrer)
+    else -> appText(R.string.ui_searchsitesdialog_echec)
+}
+
 /** What the search's state of a source says, in a few words; null while nothing is known. */
 private fun stateText(st: SourceState?): String? = when (st) {
     null -> null
     SourceState.Running -> appText(R.string.ui_searchsitesdialog_recherche)
     is SourceState.Fetching -> if (st.titles > 1) appText(R.string.ui_searchsitesdialog_resultats_titre, st.hits, st.title, st.titles) else appText(R.string.ui_searchsitesdialog_resultats_suite, st.hits)
     is SourceState.Done -> appText(R.string.ui_searchsitesdialog_resultats, st.hits) + when { st.more -> appText(R.string.ui_searchsitesdialog_plus); st.note != null -> " (${st.note})"; else -> "" }
-    is SourceState.Failed -> when {
-        st.pageOnly -> appText(R.string.recherche_ouvrir_page_site)
-        st.verifyUrl != null -> appText(R.string.ui_searchsitesdialog_verifier)
-        st.settingsFor != null -> appText(R.string.ui_searchsitesdialog_cle_entrer)
-        else -> appText(R.string.ui_searchsitesdialog_echec)
-    }
+    is SourceState.Failed -> failedText(st)
     SourceState.TimedOut -> appText(R.string.ui_searchsitesdialog_delai_depasse)
 }
 

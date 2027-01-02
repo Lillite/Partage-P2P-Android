@@ -75,9 +75,25 @@ class SearchPagesTest {
         )
         for ((id, paths, wanted) in sites) {
             asked.clear()
-            val def = "id: $id\nname: $id\ntype: public\nlanguage: en-US\nencoding: UTF-8\nlinks:\n  - https://$id.example/\nsearch:\n  paths:\n" +
-                paths.joinToString("") { "    - path: \"$it\"\n" } +
-                "  rows:\n    selector: tr\n  fields:\n    title:\n      selector: a\n    download:\n      selector: a\n      attribute: href\n"
+            val def = """
+                id: $id
+                name: $id
+                type: public
+                language: en-US
+                encoding: UTF-8
+                links:
+                  - https://$id.example/
+                search:
+                  paths: [${paths.joinToString { "{path: '$it'}" }}]
+                  rows:
+                    selector: tr
+                  fields:
+                    title:
+                      selector: a
+                    download:
+                      selector: a
+                      attribute: href
+            """.trimIndent()
             val e = refusal(CardigannSource(CardigannDefinition.parse(def), emptyMap(), client = checked), SearchQuery("luna azul"))
             assertEquals("https://$id.example/$wanted", e.url)
             assertFalse(e.pageOnly || NativeTrackers.pageOnly(e.url))
