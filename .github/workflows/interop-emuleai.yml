@@ -44,7 +44,11 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Image eMuleAI
-        run: docker pull emuleai/emuleai:1.6.0
+        # épinglée par son empreinte ; l'étiquette redonnée est celle que le test lance
+        run: |
+          image=emuleai/emuleai:1.6.0
+          docker pull "$image@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa"
+          docker tag "$image@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa" "$image"
       - name: Téléchargement depuis un eMuleAI derrière un pare-feu (rendez-vous et uTP)
         env:
           EMULEAI_INTEROP: '1'

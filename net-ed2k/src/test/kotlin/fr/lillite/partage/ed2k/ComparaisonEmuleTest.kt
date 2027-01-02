@@ -2,7 +2,7 @@ package fr.lillite.partage.ed2k
 
 import fr.lillite.partage.core.MeasureLog
 import fr.lillite.partage.core.files.deleteTree
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -11,7 +11,7 @@ import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /**
- * VT-M5: eMule for Windows (eMuleAI, under Wine, from the project's own Docker image), with its usual
+ * VT-M5: eMule under Wine (eMuleAI, from that project's own Docker image), with its usual
  * settings, against the very sources of [BancVitesseEmuleTest]. Only with BANCS_COMPARAISON=1 and
  * EMULEAI_IMAGE (performances.yml, on Mondays). Nothing is refused here: the gaps are published.
  *
@@ -25,19 +25,22 @@ class ComparaisonEmuleTest {
         assumeTrue("Comparaison : BANCS_COMPARAISON=1 et EMULEAI_IMAGE", System.getenv("BANCS_COMPARAISON") == "1" && image.isNotEmpty())
         clean()
         // eMule throws away the private addresses of a link: this public one only exists on this machine, without a way out
-        docker("network", "create", "-o", "com.docker.network.bridge.enable_ip_masquerade=false", "--subnet", "$NET.0/24", "--gateway", HOST, NAME)
+        docker("network", "create", "--internal", "--subnet", "$NET.0/24", "--gateway", HOST, NAME)
+        val missed = mutableListOf<String>()
         try {
             for ((name, c) in CasEmule.ALL) {
                 // eMule has no such buffers
                 if (name == "petits_tampons") continue
-                val r = once(c)
-                println("COMPARAISON eMule $name : $r")
-                assertTrue("$name : rien reçu", r.useful > 0)
-                MeasureLog.note((if (r.whole) "vt_em_${name}_moyenne_mio_s" else "vt_em_${name}_incomplet_mio_s") to r.mean)
+                // seen once: everything sent, the file never finished; a second chance, as for aMule
+                runCatching { once(c).let { if (it.whole) it else once(c) } }.onFailure { missed += "$name : ${it.message}" }.onSuccess { r ->
+                    println("COMPARAISON eMule $name : $r")
+                    if (r.useful == 0) missed += "$name : rien reçu" else MeasureLog.note((if (r.whole) "vt_em_${name}_moyenne_mio_s" else "vt_em_${name}_incomplet_mio_s") to r.mean)
+                }
             }
         } finally {
             clean()
         }
+        assertEquals("cas non mesurés", emptyList<String>(), missed)
     }
 
     /** A new eMule for each case: two of them share the same file, which it would take as already there. */
@@ -80,6 +83,7 @@ class ComparaisonEmuleTest {
             if (done >= all && received()) return ResultatEmule.of(f, sources, whole = true)
             Thread.sleep(250)
         }
+        println("COMPARAISON eMule : fichier jamais fini, « ${docker("exec", NAME, "ls", "-l", "/data/Incoming", "/data/Temp", check = false)} »")
         return ResultatEmule.of(f, sources, whole = false)
     }
 
@@ -114,10 +118,12 @@ class ComparaisonEmuleTest {
             )
             File(root, "config/server.met").writeBytes(ServerMet.write(listOf(ServerEntry("banc", HOST, serverPort))))
             // the program runs under another account in there
-            File(root, "config").walk().filter { !Files.isSymbolicLink(it.toPath()) }.forEach {
-                it.setReadable(true, false)
-                it.setWritable(true, false)
-                if (it.isDirectory) it.setExecutable(true, false)
+            Files.walk(File(root, "config").toPath()).use { all ->
+                all.filter { !Files.isSymbolicLink(it) }.map { it.toFile() }.forEach {
+                    it.setReadable(true, false)
+                    it.setWritable(true, false)
+                    if (it.isDirectory) it.setExecutable(true, false)
+                }
             }
             docker("cp", File(root, "config").path, "$NAME:/data/")
         } finally {
