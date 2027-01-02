@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sv_adresses_a_verifier">Android closed the app while you were typing: check the trackers and web seeds below before you go on.</string>
+    <string name="sv_adresses_a_verifier">Android closed the app while you were typing: check the addresses below before you go on.</string>
     <string name="sv_adresses_verifiees">Checked</string>
 </resources>
