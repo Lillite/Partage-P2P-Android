@@ -1,0 +1,3 @@
+## 2027-01-02
+# Name protection filter everywhere
+- The name protection filter now also applies to RSS feeds, to the sites the Flux reads, to their preview, to another eMule user's list of files, to Kad notes and to the local eMule index. What the Flux had received before is taken out once.

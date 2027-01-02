@@ -46,7 +46,8 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
         val now = System.currentTimeMillis()
         val fresh = hits.mapNotNull { h ->
             val md4 = (h.id as? ContentId.Ed2kHash)?.hex?.lowercase() ?: return@mapNotNull null
-            if (h.title.isBlank() || h.size <= 0) return@mapNotNull null
+            // a name of the protection filter is never kept, so none of its words is ever asked for
+            if (h.title.isBlank() || h.size <= 0 || fr.lillite.partage.core.Classifier.isBanned(h.title)) return@mapNotNull null
             Ed2kIndexEntry(md4, h.title.take(300), h.size, h.sources, h.completeSources, now)
         }.distinctBy { it.md4 }
         if (fresh.isEmpty()) return
@@ -133,7 +134,7 @@ class Ed2kIndex(private val file: File, private val maxEntries: Int = 100_000) {
 
     private fun parse(l: String): Ed2kIndexEntry? {
         val f = l.split('\t', limit = 6)
-        if (f.size < 6 || f[0].length != 32) return null
+        if (f.size < 6 || f[0].length != 32 || fr.lillite.partage.core.Classifier.isBanned(f[5])) return null
         return Ed2kIndexEntry(f[0], f[5], f[1].toLongOrNull() ?: return null, f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 0, f[4].toLongOrNull() ?: 0)
     }
 
