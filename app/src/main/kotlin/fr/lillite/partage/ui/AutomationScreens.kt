@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -321,11 +322,19 @@ fun HandoverScreen(vm: MainViewModel) {
     val pending by Handovers.pendingLink.collectAsState()
     val link by Handovers.code.collectAsState()
     var withTransfers by remember { mutableStateOf(true) }
-    var pasted by remember { mutableStateOf("") }
+    // kept in memory only: this link opens the other phone's backup
+    val pasted by Handovers.typedLink.collectAsState()
     val preparing by Handovers.preparing.collectAsState()
     var confirmMove by remember { mutableStateOf<String?>(null) }
     // the page left, not made again because the phone turned or changed its theme
-    DisposableEffect(Unit) { onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) Handovers.close(vm.engines) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (ctx.findActivity()?.isChangingConfigurations != true) {
+                Handovers.typedLink.value = ""
+                Handovers.close(vm.engines)
+            }
+        }
+    }
     // the screen off, the phone would sleep in the middle of the passage
     val view = androidx.compose.ui.platform.LocalView.current
     val passing = progress?.let { !it.finished && it.error == null } ?: false
@@ -391,8 +400,12 @@ fun HandoverScreen(vm: MainViewModel) {
         }
         HorizontalDivider()
         ATitle(appText(R.string.auto_ecran_coller_lien_recu))
-        OutlinedTextField(pasted, { pasted = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("partagep2p://passage?…") }, singleLine = true)
-        TextButton({ Handovers.pendingLink.value = pasted; pasted = "" }, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
+        OutlinedTextField(pasted, { Handovers.typedLink.value = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("partagep2p://passage?…") }, singleLine = true)
+        val go = {
+            Handovers.pendingLink.value = pasted
+            Handovers.typedLink.value = ""
+        }
+        TextButton(go, Modifier.padding(horizontal = 8.dp), enabled = pasted.startsWith("partagep2p://passage?")) { Text(appText(R.string.auto_ecran_continuer)) }
 
         progress?.let { p ->
             HorizontalDivider()
@@ -655,10 +668,10 @@ fun TrafficScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ATitle(appText(R.string.auto_ecran_bilan_mois))
         ASmall(summary)
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonsLine(Modifier.padding(horizontal = 12.dp), gap = 6) {
             TrafficHistory.Period.entries.forEach { p -> FilterChip(period == p, { period = p }, { Text(p.label) }) }
         }
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ButtonsLine(Modifier.padding(horizontal = 12.dp), gap = 6) {
             FilterChip(net == null, { net = null }, { Text(appText(R.string.auto_ecran_deux)) })
             FilterChip(net == TrafficHistory.Net.BITTORRENT, { net = TrafficHistory.Net.BITTORRENT }, { Text(appText(R.string.auto_ecran_bittorrent)) })
             FilterChip(net == TrafficHistory.Net.ED2K, { net = TrafficHistory.Net.ED2K }, { Text(appText(R.string.auto_ecran_emule)) })
@@ -772,8 +785,8 @@ fun RemoteDevicesScreen(vm: MainViewModel) {
     val s by vm.settings.collectAsState()
     val pending by Handovers.pendingRemote.collectAsState()
     var open by remember { mutableStateOf<RemoteDevice?>(null) }
-    var addName by remember { mutableStateOf("") }
-    var addUrl by remember { mutableStateOf("") }
+    var addName by rememberSaveable { mutableStateOf("") }
+    var addUrl by rememberTypedAddress()
     open?.let { d -> RemoteWebView(d) { open = null }; return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         pending?.let { l ->

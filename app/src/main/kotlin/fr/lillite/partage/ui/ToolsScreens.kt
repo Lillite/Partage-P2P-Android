@@ -100,8 +100,10 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val mem = remember { vm.createMemory() }
     var source by rememberSaveable(launch?.serial) { mutableStateOf(launch?.source) }
     var browsing by remember { mutableStateOf(false) }
-    var trackers by rememberSaveable { mutableStateOf(mem.trackers) }
-    var webSeeds by rememberSaveable { mutableStateOf(mem.webSeeds) }
+    // the app ended by the system meanwhile: the addresses typed are to be checked before anything is created
+    var addressesLost by rememberSaveable { mutableStateOf(false) }
+    var trackers by rememberTypedAddress(mem.trackers) { addressesLost = true }
+    var webSeeds by rememberTypedAddress(mem.webSeeds) { addressesLost = true }
     var comment by rememberSaveable { mutableStateOf("") }
     var private by rememberSaveable { mutableStateOf(mem.isPrivate) }
     var version by rememberSaveable { mutableStateOf(TorrentVersion.entries.firstOrNull { it.name == mem.version } ?: TorrentVersion.HYBRID) }
@@ -162,7 +164,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
     val kept = remember(files, excluded) { files.orEmpty().filter { it.first !in excluded } }
     val totalSize = remember(kept) { kept.sumOf { it.second } }
     // Nothing may be created before the folder is read and a share's selection applied (no whole folder by mistake).
-    val ready = source != null && listing != null && keepApplied && LeftOutModel.LOST !in excluded && listing?.readable == true && kept.isNotEmpty()
+    val ready = !addressesLost && source != null && listing != null && keepApplied && LeftOutModel.LOST !in excluded && listing?.readable == true && kept.isNotEmpty()
     val creationFiles: TorrentFilesModel = viewModel()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -258,6 +260,7 @@ fun CreateTorrentScreen(vm: MainViewModel, launch: fr.lillite.partage.CreateTorr
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        if (addressesLost) AddressesToCheck { addressesLost = false }
         OutlinedTextField(trackers, { trackers = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp), label = { Text(appText(R.string.outils_ecran_trackers_ligne_ligne)) })
         Invalid(appText(R.string.outils_ecran_trackers_non_reconnus), CreateRules.invalidTrackers(trackers))
         OutlinedTextField(webSeeds, { webSeeds = it }, Modifier.fillMaxWidth(), label = { Text(appText(R.string.outils_ecran_web_seeds_ligne)) })
@@ -424,7 +427,13 @@ fun CreateTorrentHost(vm: MainViewModel) {
                     }
                     Text(appText(R.string.outils_ecran_creer_torrent2), style = MaterialTheme.typography.titleLarge)
                 }
-                CreateTorrentScreen(vm, l) { vm.closeCreateTorrent(); vm.goTo(fr.lillite.partage.Tabs.TORRENTS) }
+                // what is typed for a file never comes back under another one shared later
+                androidx.compose.runtime.key(l.source) {
+                    CreateTorrentScreen(vm, l) {
+                        vm.closeCreateTorrent()
+                        vm.goTo(fr.lillite.partage.Tabs.TORRENTS)
+                    }
+                }
             }
         }
     }
@@ -461,8 +470,9 @@ private fun Check(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 fun IpFilterScreen(vm: MainViewModel) {
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
-    var url by rememberSaveable { mutableStateOf(bt.ipFilterUrl) }
-    var paste by rememberSaveable { mutableStateOf("") }
+    var urlLost by rememberSaveable { mutableStateOf(false) }
+    var url by rememberTypedAddress(bt.ipFilterUrl) { urlLost = true }
+    var paste by rememberTypedAddress()
     var size by remember { mutableIntStateOf(0) }
     var bans by remember { mutableStateOf(emptyList<String>()) }
     WhileVisible {
@@ -482,9 +492,14 @@ fun IpFilterScreen(vm: MainViewModel) {
             Switch(bt.ipFilterEnabled, null, RowControl)
         }
         Text(appText(R.string.outils_ecran_formats_acceptes_emule), style = MaterialTheme.typography.bodySmall)
+        if (urlLost) AddressesToCheck { urlLost = false }
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(appText(R.string.outils_ecran_adresse_https_liste)) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ vm.updateBt { it.copy(ipFilterUrl = url.trim()) }; vm.loadIpFilter(url.trim()) }, enabled = url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
+            val load = {
+                vm.updateBt { it.copy(ipFilterUrl = url.trim()) }
+                vm.loadIpFilter(url.trim())
+            }
+            Button(load, enabled = !urlLost && url.startsWith("https://")) { Text(appText(R.string.outils_ecran_telecharger)) }
             OutlinedButton({ vm.setIpFilterText("") }) { Text(appText(R.string.outils_ecran_vider_liste)) }
         }
         HorizontalDivider()
@@ -527,11 +542,7 @@ fun SchedulerScreen(vm: MainViewModel) {
         TimeRow(appText(R.string.outils_ecran_de), sch.fromMinute) { set(sch.copy(fromMinute = it)) }
         TimeRow(appText(R.string.outils_ecran_a), sch.toMinute) { set(sch.copy(toMinute = it)) }
         if (sch.toMinute < sch.fromMinute) Text(appText(R.string.outils_ecran_plage_passe_minuit), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            (1..7).forEach { d ->
-                FilterChip(d in sch.days, { set(sch.copy(days = if (d in sch.days) sch.days - d else sch.days + d)) }, { Text(RateSchedule.dayLabel(d)) })
-            }
-        }
+        DayChips(sch.days) { set(sch.copy(days = it)) }
     }
 }
 

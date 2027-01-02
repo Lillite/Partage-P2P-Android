@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -247,7 +248,7 @@ private fun Https(vm: MainViewModel, say: (String) -> Unit) {
 @Composable
 private fun ApiKeys(vm: MainViewModel, secrets: fr.lillite.partage.webui.WebUiSecrets, state: WebUiSecrets.State, changed: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var label by remember { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
     var shown by remember { mutableStateOf<String?>(null) }
     Text(stringResource(R.string.webui_cles), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall)
     WSmall(stringResource(R.string.webui_cles_aide))

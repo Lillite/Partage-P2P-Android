@@ -276,8 +276,8 @@ fun LibraryScreen(vm: MainViewModel) {
                     if (n > 0) FilterChip(type == t, { type = t }, { Text("${t.label} ($n)") })
                 }
             }
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(appText(R.string.fichiers_ecran_total, Format.size(all.sumOf { it.size })), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Text(appText(R.string.fichiers_ecran_total, Format.size(all.sumOf { it.size })), Modifier.weight(1f).align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
                 var sortMenu by remember { mutableStateOf(false) }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
