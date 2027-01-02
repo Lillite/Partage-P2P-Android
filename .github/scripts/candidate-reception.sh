@@ -99,5 +99,8 @@ reception() {
   fini || { echec "Le téléchargement eMule ne reprend pas ($(octets) Ko)"; adb shell "cat /data/data/$pkg/files/ed2k/downloads/$md4.properties" < /dev/null; adb logcat -d | grep -a "Ed2k\|eMule" | tail -40; }
   vivante "reprise eMule"
   # une fois encore après une relance : rien ne doit avoir changé
-  adb shell am force-stop "$pkg" < /dev/null; sleep 2; ouvrir; sleep 20; verdict "après une relance"
+  adb shell am force-stop "$pkg" < /dev/null; sleep 2; ouvrir; sleep 20
+  verdict "après une relance" || echec "Le fichier terminé ne l'est plus après une relance"
+  echo "Fichier contrôlé puis reçu de nouveau en partie : $(adb exec-out "cat /data/data/$pkg/files/journal/* 2>/dev/null" < /dev/null | grep -ac "pas entier sur le stockage") fois"
+  vivante "après une relance"
 }
