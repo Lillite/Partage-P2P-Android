@@ -2133,7 +2133,8 @@ class Ed2kEngine(
 
     /** The parts of [src] that are not on the storage, its bytes written again first; null when it cannot be known now. */
     private fun wrongIn(s: Session, id: String, src: File, size: Long): List<Int>? = when {
-        isAway(src) -> null // the card is out: nothing is forgotten
+        // the card is out, or the one the file was moved to: nothing is forgotten
+        isAway(src) || (!src.isFile && metas[id]?.movingTo?.let { isAway(File(it)) } == true) -> null
 
         src.length() < size -> {
             val piece = org.dkf.jed2k.Constants.PIECE_SIZE

@@ -235,6 +235,32 @@ class EcritureRateeTest {
         assertArrayEquals(bytes, File(dl, "sortie.bin").readBytes())
     }
 
+    /** Moved to its folder, its end not noted (storage full), then that folder out of reach: the whole file is there, it is waited for. */
+    @Test fun aFileMovedToACardThenTakenOutIsWaitedFor() {
+        val bytes = content(PART.toInt() + 500_000)
+        val e = engine()
+        e.start()
+        e.finishRetryMs = 500
+        val (folder, away) = File(dl, "Range") to File(root, "ailleurs")
+        val (notes, kept) = File(data, "downloads") to File(data, "downloads-gardés")
+        val moved = java.util.concurrent.atomic.AtomicBoolean()
+        e.afterMove = {
+            if (moved.compareAndSet(false, true)) {
+                assertTrue(notes.renameTo(kept))
+                notes.writeText("") // not one more file can be written there
+                assertTrue(folder.renameTo(away))
+            }
+        }
+        val id = import(e, "range.bin", bytes, 2)
+        e.setFolder(id, "Range")
+        waitFor("rangé puis hors d'atteinte") { away.isDirectory }
+        Thread.sleep(6_000) // tried again, still out of reach
+        assertEquals("parties oubliées", listOf<Byte>(2, 2), e.dl(id)!!.parts.toList())
+        assertTrue(notes.delete() && kept.renameTo(notes) && away.renameTo(folder))
+        waitFor("fin une fois la carte revenue", 60_000, { e.downloads.value }) { e.dl(id)?.let { it.finishedAt > 0 } == true }
+        assertArrayEquals(bytes, File(folder, "range.bin").readBytes())
+    }
+
     /** A flush that fails while the file is being proven: what was read then proves nothing, it is checked again. */
     @Test fun aFailureDuringTheProofKeepsTheDoubt() {
         val bytes = content(PART.toInt() + 500_000)
