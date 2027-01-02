@@ -1,5 +1,6 @@
 package fr.lillite.partage.core.feed
 
+import fr.lillite.partage.core.files.writeTextAtomically
 import java.io.File
 
 /**
@@ -53,7 +54,7 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
         if (!onDisk || done.exists()) return 0
         val banned = walk(null).filter { fr.lillite.partage.core.Classifier.isBanned(it.title) }.map { it.key }.toList()
         banned.forEach { backend.remove(it) }
-        if (banned.all { backend.get(it) == null }) runCatching { done.writeText("1\n") }
+        if (banned.all { backend.get(it) == null }) runCatching { done.writeTextAtomically("1\n") }
         return banned.size
     }
 
