@@ -4,8 +4,10 @@ import html, json, os, re, sqlite3, sys
 d, ref, md4, marque = sys.argv[1:]
 mal = []
 def tous(r): return {os.path.relpath(os.path.join(a, f), r): os.path.join(a, f) for a, _, fs in os.walk(r) for f in fs}
-T = tous(d)
-R = tous(ref) if os.path.isdir(ref) else {}
+# un téléchargement de liste en cours quand l'appli est tuée : fichier provisoire, refait au lancement suivant
+PROVISOIRE = re.compile(r"\.download$")
+T = {k: p for k, p in tous(d).items() if not PROVISOIRE.search(k)}
+R = {k: p for k, p in tous(ref).items() if not PROVISOIRE.search(k)} if os.path.isdir(ref) else {}
 n = 0
 for k, p in T.items():
     if not os.path.isfile(p): continue
