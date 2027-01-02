@@ -34,6 +34,7 @@ import fr.lillite.partage.ui.BtAutomationPages
 import fr.lillite.partage.ui.BtAutomationScreen
 import fr.lillite.partage.ui.BtRatesScreen
 import fr.lillite.partage.ui.BtSecurityScreen
+import fr.lillite.partage.ui.KeptPages
 import fr.lillite.partage.ui.SettingsPage
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,7 +118,9 @@ class AutomatisationBtTest {
     fun unNombreEstEnregistreALaFinDeLaSaisie() {
         regler(BtAutomationSettings())
         val visible = mutableStateOf(true)
-        theme(sombre = false) { if (visible.value) vm.settings.collectAsState().value.let { BtAutomationScreen(vm, it.bt ?: vm.btSettings()) } }
+        theme(sombre = false) {
+            KeptPages(if (visible.value) "page" else "ailleurs") { p -> if (p == "page") vm.settings.collectAsState().value.let { BtAutomationScreen(vm, it.bt ?: vm.btSettings()) } }
+        }
         fun regle() = vm.btSettings().automation.autoRemove
         fun jours() = compose.onNode(hasSetTextAction() and hasText(ctx.getString(R.string.bt_btautomationscreen_termines_depuis_jours)))
         val retirer = ctx.getString(R.string.bt_btautomationscreen_retirer_torrents_termines)
@@ -137,6 +140,13 @@ class AutomatisationBtTest {
         assertEquals(30, regle().ageDays)
         visible.value = false
         compose.waitUntil(10_000) { regle().ageDays == 45 }
+        // remis à zéro ailleurs (« Tout rétablir ») : l'ancienne saisie ne revient pas avec la page
+        regler(BtAutomationSettings())
+        visible.value = true
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(retirer))
+        compose.onNodeWithText(retirer).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(AutoRemove(enabled = true), regle())
     }
 
     /** « Tout rétablir » demande d'abord, et garde le proxy et l'interface. */

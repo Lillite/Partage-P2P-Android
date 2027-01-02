@@ -169,9 +169,9 @@ private fun RemovePart(vm: MainViewModel, a: BtAutomationSettings, set: SetAuto)
     Column {
         OrgTitle(appText(R.string.bt_btautomationscreen_suppression_automatique))
         OrgSwitch(appText(R.string.bt_btautomationscreen_retirer_torrents_termines), appText(R.string.bt_btautomationscreen_coupe_defaut_seulement), r.enabled) { v -> upd { x -> x.copy(enabled = v) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_ratio_non), (r.ratio * 100).roundToInt(), 0..100_000) { v -> upd { x -> x.copy(ratio = v / 100f) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_termines_depuis_jours), r.ageDays, 0..3650) { v -> upd { x -> x.copy(ageDays = v) } }
-        OrgNumber(appText(R.string.bt_btautomationscreen_quand_espace_libre), r.minFreeMiB.toInt(), 0..10_000_000) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_ratio_non), (r.ratio * 100).roundToInt(), 0..100_000, deletes = true) { v -> upd { x -> x.copy(ratio = v / 100f) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_termines_depuis_jours), r.ageDays, 0..3650, deletes = true) { v -> upd { x -> x.copy(ageDays = v) } }
+        OrgNumber(appText(R.string.bt_btautomationscreen_quand_espace_libre), r.minFreeMiB.toInt(), 0..10_000_000, deletes = true) { v -> upd { x -> x.copy(minFreeMiB = v.toLong()) } }
         OrgSwitch(appText(R.string.bt_btautomationscreen_supprimer_aussi_fichiers), appText(R.string.bt_btautomationscreen_sans_cela_seul), r.withFiles) { v -> upd { x -> x.copy(withFiles = v) } }
         OrgTextList(appText(R.string.bt_btautomationscreen_categories_jamais_retirees), r.keepCategories.toList(), emptyList(), { it.isNotBlank() }) { v -> upd { x -> x.copy(keepCategories = v.toSet()) } }
         OrgSwitch(
