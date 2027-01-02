@@ -76,4 +76,12 @@ class AppPlanTest {
         // linked both ways
         assertTrue(File(docs, "PLAN.md").readText().contains("(PLAN.en.md)") && File(docs, "PLAN.en.md").readText().contains("(PLAN.md)"))
     }
+
+    /** In the app's language, a page shows its own title, and every place has a translated name. */
+    @Test fun everyPlaceHasAName() {
+        val untranslated = AppPlan.flatten().map { it.second }.filter { it.open?.route == null && it.title !in AppPlan.PLACES }.map { it.title }.distinct()
+        assertEquals(listOf("BitTorrent", "eMule"), untranslated.sorted())
+        val page = AppPlan.flatten().map { it.second }.first { it.open?.route != null }
+        assertEquals("titre de " + page.open!!.route, AppPlan.shownTitle(page, { "titre de $it" }) { "lieu" })
+    }
 }

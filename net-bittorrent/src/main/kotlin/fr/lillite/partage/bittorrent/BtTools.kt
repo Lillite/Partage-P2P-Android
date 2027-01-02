@@ -8,7 +8,6 @@ import org.libtorrent4j.TorrentBuilder
 import org.libtorrent4j.swig.create_flags_t
 import java.io.File
 import java.net.InetAddress
-import java.time.DayOfWeek
 import java.time.LocalDateTime
 
 /**
@@ -36,11 +35,8 @@ data class RateSchedule(
     }
 
     companion object {
-        fun dayLabel(d: Int) = when (DayOfWeek.of(d)) {
-            DayOfWeek.MONDAY -> "lun."; DayOfWeek.TUESDAY -> "mar."; DayOfWeek.WEDNESDAY -> "mer."
-            DayOfWeek.THURSDAY -> "jeu."; DayOfWeek.FRIDAY -> "ven."; DayOfWeek.SATURDAY -> "sam."
-            DayOfWeek.SUNDAY -> "dim."
-        }
+        /** « lun. », or "Mon" in English. */
+        fun dayLabel(d: Int): String = Texts.get("bt.day.$d")
     }
 }
 

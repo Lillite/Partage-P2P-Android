@@ -1041,7 +1041,7 @@ internal val EMULE_FAMILIES = listOf(
 /** OA-63: the page « Connexion avancée » of eMule (lot 6f CX). */
 @Composable
 private fun AdvancedConnectionEntry(vm: MainViewModel) {
-    Clickable(pageTitle("emule-connexion-avancee"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) {
+    Clickable(shownPageTitle("emule-connexion-avancee"), androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.cx_advanced_entry)) {
         vm.openSettings("emule-connexion-avancee")
     }
 }

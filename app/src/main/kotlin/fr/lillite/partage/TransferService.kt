@@ -52,7 +52,7 @@ class TransferService : LifecycleService() {
         val app = application as PartageApp
         channel()
         // Android asks every service started this way to show its notification, even one that stops
-        refused = !showForeground(if (rescue) appText(R.string.prot_secours_titre) else "Démarrage des réseaux…")
+        refused = !showForeground(if (rescue) appText(R.string.prot_secours_titre) else appText(R.string.sv_demarrage_reseaux))
         if (asleep) {
             stopSelf()
             return
@@ -179,7 +179,7 @@ class TransferService : LifecycleService() {
         val battery = battery()
         val blockedBy = when {
             prefs.wifiOnly && app.link.value == Link.MOBILE -> "Wi-Fi uniquement"
-            prefs.chargingOnly && !battery.charging -> "en attente du chargeur"
+            prefs.chargingOnly && !battery.charging -> WAITS_CHARGER
             prefs.lowBatteryPercent > 0 && !battery.charging && battery.percent in 0 until prefs.lowBatteryPercent -> "batterie sous ${prefs.lowBatteryPercent} %"
             else -> null
         }
@@ -187,8 +187,8 @@ class TransferService : LifecycleService() {
         if (blockedBy != holdCause) { app.engines.holdOverridden = false; holdCause = blockedBy }
         val wifiOnlyBlocked = blockedBy != null && !app.engines.holdOverridden
         app.engines.held.value = if (!wifiOnlyBlocked) null else when {
-            blockedBy!!.startsWith("batterie") -> "batterie à ${battery.percent} %, sous le seuil de ${prefs.lowBatteryPercent} % choisi dans les réglages"
-            else -> blockedBy
+            blockedBy!!.startsWith("batterie") -> appText(R.string.sv_batterie_seuil, battery.percent, prefs.lowBatteryPercent)
+            else -> holdShown(blockedBy, prefs.lowBatteryPercent)
         }
         val logged = blockedBy?.let { if (app.engines.holdOverridden) "$it, levé à la main" else it }
         if (logged != lastBlocked) {
@@ -236,10 +236,10 @@ class TransferService : LifecycleService() {
         val down = list.sumOf { it.downRate }
         val up = list.sumOf { it.upRate }
         val plain = when {
-            wifiOnlyBlocked -> "En pause : $blockedBy"
+            wifiOnlyBlocked -> appText(R.string.sv_en_pause_raison, holdShown(blockedBy!!, prefs.lowBatteryPercent))
             app.internet.state.value != null -> appText(R.string.prot_sans_internet)
-            active.isEmpty() -> "Aucun téléchargement en cours"
-            else -> "${active.size} en cours · ↓ ${Format.rate(down)} · ↑ ${Format.rate(up)}"
+            active.isEmpty() -> appText(R.string.sv_aucun_telechargement)
+            else -> appText(R.string.sv_en_cours, active.size, Format.rate(down), Format.rate(up))
         }
         // PF-I8: the processor limit is shown with its step, so a slower transfer is explained
         val text = cpuNote(app)?.let { "$plain · $it" } ?: plain
@@ -266,6 +266,13 @@ class TransferService : LifecycleService() {
         val c = app.engines.cpu.state.value
         if (!c.limited) return null
         return getString(if (c.becauseHot) R.string.cpu_limite_chaud else R.string.cpu_limite_taux, c.step.level, fr.lillite.partage.core.cpu.CpuStep.MAX.level)
+    }
+
+    /** The cause of a hold in the app's language: the one kept, in French, goes to the journal and is compared. */
+    private fun holdShown(cause: String, percent: Int): String = when {
+        cause.startsWith("batterie") -> appText(R.string.sv_batterie_sous, percent)
+        cause == WAITS_CHARGER -> appText(R.string.sv_attend_chargeur)
+        else -> appText(R.string.sv_wifi_seulement)
     }
 
     private var lastBlocked: String? = null
@@ -295,9 +302,9 @@ class TransferService : LifecycleService() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, "Tout arrêter", stop)
+            .addAction(0, appText(R.string.sv_tout_arreter), stop)
         // eMule's alternative rates, one tap away (Réglages › eMule › Débits)
-        if (e.ed2k) b.addAction(0, if (e.emule.altRates) "Débits normaux" else "Débits réduits (${e.emule.altPercent} %)", alt)
+        if (e.ed2k) b.addAction(0, if (e.emule.altRates) appText(R.string.sv_debits_normaux) else appText(R.string.sv_debits_reduits_pourcent, e.emule.altPercent), alt)
         return b.build()
     }
 
@@ -330,6 +337,8 @@ class TransferService : LifecycleService() {
     }
 
     companion object {
+        private const val WAITS_CHARGER = "en attente du chargeur"
+
         /** PF-I5: the service loop's pace, times the « affichage » step's factor for the notifications. */
         private const val NOTIFY_EVERY_MS = 2_000L
 

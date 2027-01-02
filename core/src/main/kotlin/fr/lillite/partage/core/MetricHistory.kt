@@ -11,10 +11,13 @@ import kotlinx.serialization.json.Json
  * time, never a false value.
  */
 class MetricHistory(val names: List<String>) {
-    enum class Period(val label: String, val stepMs: Long, val points: Int) {
-        HOUR("1 h", 10_000L, 360),
-        DAY("24 h", 240_000L, 360),
-        MONTH("30 j", 7_200_000L, 360),
+    enum class Period(private val key: String, val stepMs: Long, val points: Int) {
+        HOUR("history.hour", 10_000L, 360),
+        DAY("history.day", 240_000L, 360),
+        MONTH("history.month", 7_200_000L, 360),
+        ;
+
+        val label: String get() = fr.lillite.partage.core.i18n.Texts.get(key)
     }
 
     /** One point: its start time and one average per name, in [names] order. */

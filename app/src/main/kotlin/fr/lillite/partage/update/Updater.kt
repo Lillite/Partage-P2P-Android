@@ -123,7 +123,7 @@ class Updater(private val app: PartageApp) {
                 Journal.i("Mises à jour", "Nouvelle version ${best.tag} disponible (installée : ${mine.versionName})")
                 State.Available(best, asset, fixes)
             }
-        }.getOrElse { State.Failed(appText(R.string.uy_updater_verification_impossible, it.message)) }
+        }.getOrElse { State.Failed(appText(R.string.uy_updater_verification_impossible, said(it, R.string.uy_updater_erreur_seule))) }
         if (!auto || result is State.Available) _state.value = result
         // Nothing newer for this user (installed, or test versions turned off): no more check on opening for it.
         if (result is State.UpToDate) prefs.edit { remove("annoncee") }
@@ -207,7 +207,7 @@ class Updater(private val app: PartageApp) {
             if (expected == null) Journal.w("Mises à jour", "${r.tag} : empreinte non publiée, installation seulement si l'utilisateur la demande (même clé de signature)")
             else Journal.i("Mises à jour", "${r.tag} téléchargée et vérifiée (empreinte identique, même clé de signature)")
             State.Ready(r, file, checked = expected != null).also { verified = it }
-        }.getOrElse { State.Failed(it.message ?: appText(R.string.uy_updater_telechargement_impossible)) }
+        }.getOrElse { State.Failed(said(it, R.string.uy_updater_telechargement_impossible)) }
         _state.value = result
         result
     }
@@ -241,7 +241,7 @@ class Updater(private val app: PartageApp) {
     fun install(file: File) {
         _state.value = State.Installing
         runCatching { installPackage(file, app.packageName, extension = null) }
-            .onFailure { _state.value = State.Failed(appText(R.string.uy_updater_installation_impossible_detail, it.message)); Journal.w("Mises à jour", "Installation", it) }
+            .onFailure { _state.value = State.Failed(appText(R.string.uy_updater_installation_impossible_detail, said(it, R.string.uy_updater_erreur_seule))) }
     }
 
     private fun installPackage(file: File, packageName: String, extension: Extension?) {
@@ -264,6 +264,12 @@ class Updater(private val app: PartageApp) {
                 s.commit(pi.intentSender)
             }
         }
+    }
+
+    /** The reason for the screen, in the app's language; the exact one goes to the journal. */
+    private fun said(e: Throwable, otherwise: Int): String {
+        Journal.w("Mises à jour", "Arrêtée : ${e.message}", e)
+        return updateWords(e, otherwise)
     }
 
     /** The project's latest releases, newest first. */
@@ -378,7 +384,7 @@ class Updater(private val app: PartageApp) {
             state.value = ExtensionState.Installing
             installPackage(file, which.packageName, which)
             ExtensionState.Installing
-        }.getOrElse { ExtensionState.Failed(it.message ?: appText(R.string.uy_updater_installation_impossible)) }
+        }.getOrElse { ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible)) }
         state.value = result
         result
     }
@@ -391,7 +397,7 @@ class Updater(private val app: PartageApp) {
         runCatching {
             checkExtension(file, which) // again: it waited in the cache
             installPackage(file, which.packageName, which)
-        }.onFailure { state.value = ExtensionState.Failed(it.message ?: appText(R.string.uy_updater_installation_impossible)) }
+        }.onFailure { state.value = ExtensionState.Failed(said(it, R.string.uy_updater_installation_impossible)) }
     }
 
     @Suppress("DEPRECATION")
@@ -472,7 +478,8 @@ class InstallResult : BroadcastReceiver() {
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: appText(R.string.uy_updater_erreur, status)
                 Journal.w("Mises à jour", "Installation refusée : $msg")
-                if (extension) app.updater.extensionResult(false, msg, which) else app.updater.failed(appText(R.string.uy_updater_android_refuse_installation, msg))
+                val shown = installerWords(status, msg)
+                if (extension) app.updater.extensionResult(false, shown, which) else app.updater.failed(appText(R.string.uy_updater_android_refuse_installation, shown))
             }
         }
     }

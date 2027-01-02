@@ -131,7 +131,7 @@ object Handovers {
     @Volatile private var lacking: List<String> = emptyList()
 
     private fun passed(missing: List<String>) =
-        if (missing.isEmpty()) "Tout est passé sur le nouveau téléphone" else appText(R.string.prot_passage_incomplet, Backups.lacks(missing))
+        if (missing.isEmpty()) appText(R.string.sv_passage_fini) else appText(R.string.prot_passage_incomplet, Backups.lacks(missing))
 
     private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, address: java.net.InetAddress): String {
         val transfers = if (withTransfers) transferFiles(engines) else emptyMap()
@@ -153,14 +153,14 @@ object Handovers {
         server = s
         s.onSent = { n, _ ->
             val count = 1 + offered.files.size
-            current.value = Progress("Envoyé : ${n.substringAfterLast('/')} (${s.served} sur $count)", s.served.toLong(), count.toLong())
+            current.value = Progress(appText(R.string.sv_passage_envoye, n.substringAfterLast('/'), s.served, count), s.served.toLong(), count.toLong())
         }
         s.onFinished = {
             // its transfers go on over there: nothing starts again by itself here
             synchronized(networks) {
                 // a new offer may have been opened since
                 if (server === s) {
-                    current.value = Progress(if (mode == "sync") "Synchronisation faite dans les deux sens" else passed(lacking), 1, 1, finished = true)
+                    current.value = Progress(if (mode == "sync") appText(R.string.sv_synchro_faite) else passed(lacking), 1, 1, finished = true)
                     shown.value = null
                     server = null
                     clearSent()
@@ -175,7 +175,7 @@ object Handovers {
                 end(engines)
             }
         }
-        current.value = Progress(if (mode == "sync") "En attente de l'autre appareil…" else "En attente du nouveau téléphone…")
+        current.value = Progress(if (mode == "sync") appText(R.string.sv_attente_appareil) else appText(R.string.sv_attente_telephone))
         Journal.i(TAG, "Offre ouverte ($mode), ${s.ttlMs / 60_000} minutes sans activité au plus")
         return s.offer(address.hostAddress ?: error("adresse inconnue"), mode).link()
     }
@@ -299,7 +299,7 @@ object Syncs {
             apply(engines, prefs, BackupArchive.unzip(bytes).also { require(it.isNotEmpty()) { Texts.get("handover.damaged") } })
         }.onFailure {
             Journal.w("Synchronisation", "Données reçues illisibles", it)
-            Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName)
+            Handovers.current.value = Handovers.Progress(appText(R.string.sv_interrompu), error = it.message ?: it.javaClass.simpleName)
         }.getOrThrow()
     }
 

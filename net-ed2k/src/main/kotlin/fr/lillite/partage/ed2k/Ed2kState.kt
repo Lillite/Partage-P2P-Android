@@ -64,11 +64,11 @@ data class Ed2kState(
         }
 
     fun serverLine(): String = server?.let { s ->
-        "${s.server.name} · ${if (s.highId) "ID haute" else "ID basse"} · ${s.users} utilisateurs" +
+        Texts.get("ed2k.ed2kState.connecte", s.server.name, Texts.get(if (s.highId) "ed2k.ed2kState.idHaute" else "ed2k.ed2kState.idBasse"), s.users) +
             if (secondary.isEmpty()) "" else Texts.get("ed2k.ed2kState.serveur", secondary.size)
     } ?: connecting?.let { Texts.get("ed2k.ed2kState.connexion", it.name) } ?: Texts.get("ed2k.ed2kState.aucunServeur")
 
-    fun kadLine(): String = kad?.let { "Kad : ${it.contacts} contacts · " + if (it.firewalled) "pare-feu" else Texts.get("ed2k.ed2kState.ouvert") } ?: Texts.get("ed2k.ed2kState.kadDesactive")
+    fun kadLine(): String = kad?.let { Texts.get("ed2k.ed2kState.kad", it.contacts, Texts.get(if (it.firewalled) "ed2k.ed2kState.pareFeu" else "ed2k.ed2kState.ouvert")) } ?: Texts.get("ed2k.ed2kState.kadDesactive")
 
     companion object {
         /** eD2k rule: IDs below 2^24 are low IDs (the client cannot be reached directly). */

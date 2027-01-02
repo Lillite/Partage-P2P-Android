@@ -1,0 +1,4 @@
+## 2027-01-02
+# Textes : anglais complété, mises à jour expliquées
+- En anglais, la notification, les tuiles, le widget, le plan de l'appli, la place occupée, l'état de Kad, les ports et les jours du planificateur ne sont plus en français.
+- Une mise à jour qui échoue dit pourquoi en clair : pas de connexion, plus de place, fichier effacé, installation annulée ou refusée par le téléphone.

@@ -747,7 +747,7 @@ private fun HitRow(
             // PF-C16: given by the list when it has it (read once there), read here otherwise
             val badgeOn = i2pBadge ?: btBadgeShown((androidx.compose.ui.platform.LocalContext.current.applicationContext as fr.lillite.partage.PartageApp).prefs.settings.collectAsState().value)
             if (badgeOn) remember(hit.key) { btResultBadge(hit) }?.let { Badge(it.label, MaterialTheme.colorScheme.tertiary) }
-            if (fresh) Badge("nouveau", MaterialTheme.colorScheme.primary)
+            if (fresh) Badge(appText(R.string.sv_nouveau), MaterialTheme.colorScheme.primary)
             marks.forEach { Badge(it.label, markColor(it)) }
             // RS-16: same exact size and a close name on the other network, without proof
             hit.maybeAlso?.let { Badge(stringResource(R.string.recherche_peut_etre_aussi, swarmLabel(it.network)), MaterialTheme.colorScheme.secondary) }

@@ -127,7 +127,7 @@ object EmuleHealth {
     private fun isolated(s: Ed2kState) = s.server == null && (s.kad?.contacts ?: 0) == 0
 
     private fun isolatedSummary(i: HealthInput) =
-        if (i.sinceStartMs in 0 until CONNECTING_MS) HealthSummary(HealthLevel.INFO, "eMule se connecte…") else HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emuleTrouveAucun"))
+        if (i.sinceStartMs in 0 until CONNECTING_MS) HealthSummary(HealthLevel.INFO, Texts.get("ed2k.emuleHealth.connexion")) else HealthSummary(HealthLevel.FIX, Texts.get("ed2k.emuleHealth.emuleTrouveAucun"))
 
     private val IPV4 = Regex("""\b(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}\b""")
     private val IPV6 = Regex("""\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}\b""")

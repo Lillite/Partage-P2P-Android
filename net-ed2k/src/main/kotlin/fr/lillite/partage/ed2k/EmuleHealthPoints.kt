@@ -67,7 +67,7 @@ internal object ConnectionPoints {
         return when {
             k == null -> HealthPoint("kad", HealthLevel.INFO, Texts.get("ed2k.emuleHealthPoints.kadDemarre"), EmuleHealth.KAD)
 
-            k.contacts == 0 && early -> HealthPoint("kad", HealthLevel.INFO, "Kad se remplit", "Kad cherche ses premiers contacts. ${EmuleHealth.KAD}", s.kadLine())
+            k.contacts == 0 && early -> HealthPoint("kad", HealthLevel.INFO, Texts.get("ed2k.emuleHealthPoints.remplit"), "Kad cherche ses premiers contacts. ${EmuleHealth.KAD}", s.kadLine())
 
             k.contacts == 0 -> HealthPoint("kad", HealthLevel.FIX, Texts.get("ed2k.emuleHealthPoints.kadAucunContact"), Texts.get("ed2k.emuleHealthPoints.kadJointPersonne", EmuleHealth.KAD), s.kadLine(), HealthAction.RELOAD_KAD)
 
@@ -76,7 +76,7 @@ internal object ConnectionPoints {
                 Texts.get("ed2k.emuleHealthPoints.contactsAutresPassent", k.contacts, EmuleHealth.KAD), s.kadLine(), portFix(i, s),
             )
 
-            else -> HealthPoint("kad", HealthLevel.GOOD, "Kad marche", Texts.get("ed2k.emuleHealthPoints.contactsAutresPeuvent", k.contacts), s.kadLine())
+            else -> HealthPoint("kad", HealthLevel.GOOD, Texts.get("ed2k.emuleHealthPoints.marche"), Texts.get("ed2k.emuleHealthPoints.contactsAutresPeuvent", k.contacts), s.kadLine())
         }
     }
 
