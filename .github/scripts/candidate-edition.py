@@ -41,6 +41,19 @@ def trouver(*mots, essais=8, debut=False):
     return None
 
 
+def toucher_systeme(n):
+    """La fenêtre de fichiers d'Android 11 ignore `input tap` : toucher alors l'écran de l'émulateur lui-même."""
+    avant = p.textes(p.ecran())
+    p.toucher(n)
+    time.sleep(1)
+    if p.textes(p.ecran()) == avant:
+        x, y = p.milieu(n)
+        for appui in (1, 0):
+            p.adb("emu", "event", "mouse", str(x), str(y), "0", str(appui))
+            time.sleep(0.1)
+        time.sleep(2)
+
+
 def ouvrir(n):
     bouton = trouver("Ouvrir un fichier .torrent")
     if bouton is None:
@@ -51,14 +64,14 @@ def ouvrir(n):
     if fichier is None:  # le sélecteur s'ouvre parfois ailleurs que dans Téléchargements
         racines = trouver("Afficher les racines", "Show roots")
         if racines is not None:
-            p.toucher(racines)
+            toucher_systeme(racines)
             dossier = trouver("Téléchargements", "Downloads", "Download")
             if dossier is not None:
-                p.toucher(dossier)
+                toucher_systeme(dossier)
         fichier = trouver(nom)
     if fichier is None:
         return p.echec(PAGE, f"{nom} introuvable dans le sélecteur", p.ecran())
-    p.toucher(fichier)
+    toucher_systeme(fichier)
     time.sleep(3)
     return True
 
@@ -107,7 +120,7 @@ def main():
     valider = trouver("Enregistrer", "ENREGISTRER", "Save", "SAVE")
     if valider is None:
         return p.echec(PAGE, "sélecteur d'enregistrement illisible", p.ecran())
-    p.toucher(valider)
+    toucher_systeme(valider)
     time.sleep(5)
     nouveaux = [f for f in set(p.shell(f"ls {DOSSIER}").split("\n")) - avant if f.strip()]
     print("Enregistré :", nouveaux, flush=True)
