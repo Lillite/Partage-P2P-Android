@@ -1,0 +1,3 @@
+## 2027-01-02
+# I2P: safer stop of the built-in router
+- The built-in I2P router could crash while stopping, with no effect on the rest of the app: it is fixed
