@@ -128,7 +128,7 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   (`timeout 600`, fin de sa sortie affichée).
 - `tunnels/` : moteur des tunnels anonymes de Tribler (LH-13), ipv8-rust-tunnels (GPL-3) au commit de
   `versions.properties` avec les correctifs `patches/ipv8-rust-tunnels/` (0001 : sans Python ;
-  0002 : sans console-subscriber), notre `bencode/` (0.1.16 sans rustc-serialize, avec une limite
+  0002 : sans console-subscriber ; 0003 : communauté arrêtée rendue à la mémoire), notre `bencode/` (0.1.16 sans rustc-serialize, avec une limite
   d'imbrication, voir docs/CORRECTIFS.md) et sa façade JNI, compilés par `build-tunnels.sh` en `libpartagetunnels.so`
   (appelé à la fin de `build-native.sh`, même NDK). Rust : version exacte de
   `tunnels/rust-toolchain.toml`, toutes les caisses figées par `tunnels/Cargo.lock`. Côté Kotlin :

@@ -282,6 +282,10 @@ class ServerNatT(
         synchronized(servers) { servers.remove(sc) }
     }
 
+    /** eMule stopped: no server connection is left. */
+    internal fun stopped() = synchronized(servers) { foreign.clear(); servers.clear() }
+    internal val tracked: Int get() = synchronized(servers) { servers.size }
+
     override fun onTick(sc: ServerConnection, now: Long) = tick(sc, now)
 
     internal fun tick(key: Any, now: Long) {
