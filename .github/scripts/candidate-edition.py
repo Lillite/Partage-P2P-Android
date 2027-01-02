@@ -6,6 +6,7 @@ Usage : candidate-edition.py <dossier de sortie>
 """
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import time
@@ -47,7 +48,12 @@ def toucher_systeme(n):
     p.toucher(n)
     time.sleep(1)
     if p.textes(p.ecran()) == avant:
+        tailles = [tuple(map(int, t)) for t in re.findall(r"(\d+)x(\d+)", p.shell("wm size"))]
+        (pl, ph), (larg, haut) = tailles[0], tailles[-1]  # « wm size » peut changer l'écran d'origine
+        e = min(pl / larg, ph / haut)
         x, y = p.milieu(n)
+        x, y = round((pl - larg * e) / 2 + x * e), round((ph - haut * e) / 2 + y * e)
+        print("Toucher matériel en", x, y, tailles, flush=True)
         for appui in (1, 0):
             p.adb("emu", "event", "mouse", str(x), str(y), "0", str(appui))
             time.sleep(0.1)
