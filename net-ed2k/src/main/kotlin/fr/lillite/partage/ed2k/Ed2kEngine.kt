@@ -258,6 +258,9 @@ class Ed2kEngine(
     /** Free bytes where a folder is (replaced by tests). */
     @Volatile internal var freeSpaceOf: (File) -> Long = { it.usableSpace }
 
+    /** The largest file a folder holds, null without a limit (replaced by the tests). */
+    @Volatile internal var largestFile: (File) -> Long? = fr.lillite.partage.core.files.FileLimit::of
+
     /** Test hook: runs right after a finished file reached its folder, where a kill used to hurt. */
     @Volatile internal var afterMove: ((File) -> Unit)? = null
 
@@ -1510,8 +1513,9 @@ class Ed2kEngine(
         f.hash.hex
     }
 
-    /** A file just added that the free space cannot hold: said at once, not when the storage is full. */
+    /** A file just added that the free space, or the kind of storage, cannot hold: said at once, not when a write fails. */
     private fun tellIfNoRoom(name: String, size: Long, cfg: DownloadConfig) {
+        largestFile(downloadDir)?.let { if (size > it) _events.tryEmit(Ed2kEvent.TooLarge(name, size, it)) }
         val room = freeSpaceOf(downloadDir)
         if (!downloadDir.isDirectory || size <= room - cfg.minFreeBytes) return
         Journal.w(TAG, "Pas assez de place pour ${Journal.hidden(name)} : ${size / 1_048_576} Mo, ${room / 1_048_576} Mo libres")
@@ -4084,6 +4088,10 @@ class Ed2kEngine(
         .map { it.name.removeSuffix(".atp") }.filter { (metas[it]?.finishedAt ?: 0L) == 0L }
         .mapNotNull { id -> runCatching { File(savedParams(File(resumeDir, "$id.atp"), id).filepath.asString()) }.getOrNull() }
         .filterTo(LinkedHashSet()) { it.isFile }
+
+    /** PN-26: files of the finished downloads that are still where eMule put them, and shared there. */
+    fun savedFinishedFiles(): Set<File> = store.all().filter { it.finishedAt > 0 }.mapNotNull { it.path?.let(::File) }
+        .filterTo(LinkedHashSet()) { it.isFile && inOurFolders(it) }
 
     private fun inOurFolders(f: File) = downloadFolders().any { f.canonicalPath.startsWith(it.canonicalPath + File.separator) }
 

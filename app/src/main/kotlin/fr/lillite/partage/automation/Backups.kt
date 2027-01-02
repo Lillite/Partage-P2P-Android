@@ -12,7 +12,9 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
 import fr.lillite.partage.core.backup.BackupContent
 import fr.lillite.partage.core.backup.BackupFile
+import fr.lillite.partage.core.backup.BackupListing
 import fr.lillite.partage.core.backup.BackupRotation
+import fr.lillite.partage.core.backup.ReadBack
 import fr.lillite.partage.core.backup.ScheduledBackup
 import fr.lillite.partage.core.backup.StagedRestore
 import fr.lillite.partage.core.feed.FeedStore
@@ -288,8 +290,17 @@ object Backups {
     /** What a backup holds, for the screen before restoring. */
     fun summary(content: BackupContent): String {
         val n = content.names.count { it.startsWith("fichiers/") || it.startsWith("prives/") || it.startsWith("scelles/") }
-        return "Réglages, eMule, torrents, amis, conversations et clés : $n fichier(s)"
+        val made = if (content.at > 0) date(content.at) + ". " else ""
+        return made + "Réglages, eMule, torrents, amis, conversations et clés : $n fichier(s). " + holds(BackupListing.of(content.names, content.at, 0))
     }
+
+    /** PN-27: the last backup read back, for the page. */
+    fun checked(context: Context, seen: BackupListing): String =
+        appText(R.string.sauvegarde_relue, date(seen.at), android.text.format.Formatter.formatFileSize(context, seen.bytes), holds(seen))
+
+    private fun holds(seen: BackupListing) = appText(R.string.sauvegarde_contenu, seen.torrents, seen.downloads, seen.parts)
+
+    private fun date(at: Long): String = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(at))
 
     /**
      * Starts the app again after a restore (CF-63, CF-65): every engine and store reads its
@@ -322,6 +333,8 @@ object Backups {
             try {
                 ready.outputStream().buffered(1 shl 16).use { BackupFile.write(content, password, it) }
                 context.contentResolver.openToReplace(uri)!!.use { out -> ready.inputStream().use { it.copyTo(out) } }
+                // PN-27: said written only once read back where the user put it
+                BackupNotices.file(context).checked(ReadBack.of { context.contentResolver.openInputStream(uri)!!.use { BackupFile.inspect(it, password) } })
             } finally {
                 ready.delete()
             }
@@ -399,9 +412,11 @@ object Backups {
             val password = schedulePassword(context) ?: error(appText(R.string.panne_sauvegarde_mdp))
             val name = BackupRotation.name(java.time.LocalDateTime.now())
             val missing = collect(context, engines, prefs).use { content ->
-                ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context)).run(name, s.backupKeep, complete = content.missing.isEmpty()) { out ->
-                    out.buffered(1 shl 16).let { BackupFile.write(content, password, it) }
-                }
+                val seen = ScheduledBackup(BackupTree(context, s.backupFolder.toUri()), BackupNotices.file(context))
+                    .run(name, s.backupKeep, complete = content.missing.isEmpty(), check = { BackupFile.inspect(it, password) }) { out ->
+                        out.buffered(1 shl 16).let { BackupFile.write(content, password, it) }
+                    }
+                BackupNotices.file(context).checked(seen)
                 content.missing
             }
             prefs.update { it.copy(lastBackupAt = System.currentTimeMillis()) }

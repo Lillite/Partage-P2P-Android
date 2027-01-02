@@ -95,6 +95,11 @@ class PannesSauvegardeTest {
         val files = HashMap<String, ByteArray>()
         var killAt = Int.MAX_VALUE
 
+        /** What the storage gives back of what it took. */
+        var back: (ByteArray) -> ByteArray = { it }
+
+        override fun read(name: String) = back(files.getValue(name)).inputStream()
+
         class Killed : Error()
 
         override fun list(): Map<String, Long?> = files.mapValues { it.value.size.toLong() }
@@ -129,7 +134,79 @@ class PannesSauvegardeTest {
     private fun name(day: Int) = BackupRotation.name(java.time.LocalDateTime.of(2026, 12, day, 3, 0))
 
     private fun run(folder: Folder, state: BackupStateFile, day: Int, keep: Int = 2) =
-        ScheduledBackup(folder, state).run(name(day), keep) { it.write(ByteArray(1_000)) }
+        ScheduledBackup(folder, state).run(name(day), keep, check = {}) { it.write(ByteArray(1_000)) }
+
+    /** PN-27: a byte changed or lost by the storage is seen at once; the good backups before stay. */
+    @Test fun aBackupThatDoesNotReadBackNeverCounts() {
+        val pw = "motdepasse".toCharArray()
+        val content = BackupContent(
+            mapOf("reglages.json" to "{}".toByteArray(), "fichiers/bittorrent/resume/a.resume" to Random(1).nextBytes(200_000), "fichiers/ed2k/downloads/b.properties" to ByteArray(9)),
+        )
+        for (canRename in listOf(true, false)) {
+            val folder = Folder(canRename)
+            val state = BackupStateFile(File(tmp.root, "relue-$canRename.json"))
+            var reads = 0
+            fun check(input: java.io.InputStream): BackupListing {
+                reads++
+                return BackupFile.inspect(input, pw)
+            }
+
+            fun run(day: Int) = ScheduledBackup(folder, state, sleep = {}).run(name(day), 1, check = ::check) { BackupFile.write(content, pw, it, rounds) }
+            val seen = run(1)
+            assertEquals(listOf(3, 1, 1), listOf(seen.parts, seen.torrents, seen.downloads))
+            assertEquals(folder.files.getValue(name(1)).size.toLong(), seen.bytes)
+            assertTrue(kotlin.math.abs(System.currentTimeMillis() - seen.at) < 60_000)
+            val spoils = listOf<(ByteArray) -> ByteArray>(
+                { b -> b.copyOf().also { it[b.size / 2] = (it[b.size / 2] + 1).toByte() } },
+                { b -> b.copyOf().also { it[b.size - 1] = (it[b.size - 1] + 1).toByte() } },
+                { b -> b.copyOf(b.size - 20_000) },
+                { b -> b.copyOf(10) },
+                { ByteArray(0) },
+                { b -> ByteArray(b.size) },
+            )
+            spoils.forEach { spoil ->
+                folder.back = spoil
+                assertThrows(IOException::class.java) { run(2) }
+                assertEquals("the good one only", setOf(name(1)), folder.files.keys)
+                assertEquals(null, state.get())
+            }
+            // an online folder that gives it back a moment later
+            reads = 0
+            folder.back = { b -> if (reads < 2) ByteArray(0) else b }
+            run(3)
+            assertEquals(setOf(name(3)), folder.files.keys)
+        }
+    }
+
+    /** PN-24: proposed after a few days, put off or refused for good, kept over a start of the app. */
+    @Test fun theScheduledBackupIsProposedButNeverInsists() {
+        val day = 86_400_000L
+        val came = 1_000 * day
+        val f = File(tmp.root, "proposee.json")
+        fun proposed(days: Int, on: Boolean = false) = BackupStateFile(f).state.value.proposes(on, came, came + days * day)
+        assertEquals(listOf(false, false, true, true), listOf(0, 2, 3, 400).map { proposed(it) })
+        assertFalse("already on", proposed(10, on = true))
+        BackupStateFile(f).proposeLater(came + 10 * day)
+        assertEquals(listOf(false, false, true), listOf(10, 23, 24).map { proposed(it) })
+        assertTrue("the clock was wrong when it was put off", BackupStateFile(f).state.value.copy(proposeAt = came + 9_000 * day).proposes(false, came, came + 30 * day))
+        BackupStateFile(f).checked(BackupListing(came + 30 * day, 1, 1, 0, 0))
+        assertEquals("made by hand lately", listOf(false, true), listOf(40, 60).map { proposed(it) })
+        assertTrue("its date was wrong", BackupStateFile(f).state.value.copy(checked = BackupListing(came + 900 * day, 1, 1, 0, 0)).proposes(false, came, came + 60 * day))
+        BackupStateFile(f).proposeNever()
+        assertFalse(proposed(5_000))
+    }
+
+    /** PN-27: the date comes from the backup itself, whenever its file was copied. */
+    @Test fun aBackupSaysWhenItWasMade() {
+        val f = File(tmp.root, "datee").apply { outputStream().use { BackupFile.write(BackupContent(mapOf("a" to ByteArray(3))), "motdepasse".toCharArray(), it, rounds) } }
+        f.setLastModified(1_000_000)
+        val read = BackupFile.read(f, "motdepasse".toCharArray(), { false }, { error("") })
+        assertTrue(kotlin.math.abs(System.currentTimeMillis() - read.at) < 60_000)
+        // what was checked stays known after a start
+        val kept = File(tmp.root, "etat-relu.json")
+        BackupStateFile(kept).checked(BackupListing.of(read.names, read.at, 5))
+        assertEquals(read.at, BackupStateFile(kept).state.value.checked!!.at)
+    }
 
     @Test fun aBackupCutByTheEndOfTheAppNeverPushesAGoodOneOut() {
         for (canRename in listOf(true, false)) {
@@ -168,7 +245,7 @@ class PannesSauvegardeTest {
     @Test fun theLastCompleteBackupStays() {
         val file = File(tmp.root, "complete.json")
         val folder = Folder(true)
-        fun run(day: Int, complete: Boolean) = ScheduledBackup(folder, BackupStateFile(file)).run(name(day), 2, complete) { it.write(ByteArray(1_000)) }
+        fun run(day: Int, complete: Boolean) = ScheduledBackup(folder, BackupStateFile(file)).run(name(day), 2, complete, {}) { it.write(ByteArray(1_000)) }
         run(1, true)
         (2..5).forEach { run(it, false) }
         assertEquals(setOf(name(1), name(4), name(5)), folder.files.keys)

@@ -4,6 +4,7 @@ import android.content.Context
 import fr.lillite.partage.Engines
 import fr.lillite.partage.Prefs
 import fr.lillite.partage.R
+import fr.lillite.partage.bittorrent.MovedTorrents
 import fr.lillite.partage.core.BackgroundErrors
 import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.backup.BackupArchive
@@ -28,6 +29,7 @@ import java.io.File
  * Moving to a new phone (CF-65) and syncing two devices (CF-90), app side. The old phone (or
  * the device shown the QR code) offers; the other one reads the QR code and fetches.
  */
+@Suppress("TooManyFunctions") // one offer, from its code to its end
 object Handovers {
     private const val TAG = "Passage"
 
@@ -83,20 +85,32 @@ object Handovers {
 
     // ---- The old phone ----
 
-    /** Files of the transfers in progress, by name in the offer → file on this phone. The networks are stopped: read from what they saved. */
-    private fun transferFiles(engines: Engines): Map<String, File> {
+    /** What goes with the settings. */
+    enum class Files { NONE, UNFINISHED, ALL }
+
+    /** PN-26: what the finished files still shared weigh, for the user to choose. */
+    fun finishedBytes(engines: Engines): Long = finished(engines).run { first.sumOf { it.file.length() } + second.sumOf { it.length() } }
+
+    private fun finished(engines: Engines) =
+        runCatching { engines.torrent.savedFinishedFiles() }.onFailure { Journal.w(TAG, "Torrents terminés illisibles", it) }.getOrDefault(emptyList()) to
+            runCatching { engines.ed2k.savedFinishedFiles() }.onFailure { Journal.w(TAG, "Téléchargements eMule terminés illisibles", it) }.getOrDefault(emptySet())
+
+    /** Files of the transfers in progress, and with [all] of the finished ones, by name in the offer → file on this phone. The networks are stopped: read from what they saved. */
+    private fun transferFiles(engines: Engines, all: Boolean): Map<String, File> {
         val names = OfferNames()
+        val (torrents, downloads) = if (all) finished(engines) else emptyList<MovedTorrents.Unfinished>() to emptySet()
         val bt = engines.btFolder()
         runCatching { engines.torrent.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Torrents en cours illisibles", it) }
-            .getOrDefault(emptyList()).groupBy { it.torrent }.values.forEach { files -> names.add("bt", bt, files.map { it.file to it.path }) }
+            .getOrDefault(emptyList()).plus(torrents).groupBy { it.torrent }.values.forEach { files -> names.add("bt", bt, files.map { it.file to it.path }) }
         val em = engines.emuleFolder()
         runCatching { engines.ed2k.savedUnfinishedFiles() }.onFailure { Journal.w(TAG, "Téléchargements eMule en cours illisibles", it) }
-            .getOrDefault(emptySet()).forEach { names.add("ed2k", em, listOf(it to it.name)) }
+            .getOrDefault(emptySet()).plus(downloads).forEach { names.add("ed2k", em, listOf(it to it.name)) }
         return names.all
     }
 
     /** Offers this phone's data (mode « move ») or the shared lists (mode « sync »). Returns the QR code's link, null when it was closed meanwhile. */
-    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, at: java.net.InetAddress? = localAddress(context)): String? {
+    fun offer(context: Context, engines: Engines, prefs: Prefs, mode: String, files: Files, fixed: java.net.InetAddress? = null): String? {
+        val at = fixed ?: localAddress(context)
         val before = closings.get()
         return synchronized(networks) {
             preparing.value = true
@@ -104,28 +118,53 @@ object Handovers {
             server = null
             shown.value = null
             // Moving with the transfers: they stop here first, so their files no longer change while they are sent.
-            val stops = mode == "move" && withTransfers && at != null
+            val sent = if (mode == "move" && at != null) files else Files.NONE
+            val stops = sent != Files.NONE
             if (stops) runCatching { engines.holdForPassage() }
             var link: String? = null
             try {
-                link = open(context, engines, prefs, mode, stops, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
+                link = open(context, engines, prefs, mode, sent, at ?: error("Connecte le téléphone au Wi-Fi de la maison"))
                 if (closings.get() != before) link = null
             } finally {
-                if (link == null) {
-                    server?.close()
-                    server = null
-                    clearSent()
-                    current.value = null
-                }
+                if (link == null) abandon()
                 if (link == null || !stops) startAgain(engines)
                 preparing.value = false
             }
             shown.value = link
             // closed at this very moment: its code is of no use
             if (closings.get() != before) shown.value = null
+            if (fixed == null) server?.let { follow(context, it, mode, at) }
             link
         }
     }
+
+    /** The offer could not be opened, or is of no use any more. */
+    private fun abandon() {
+        server?.close()
+        server = null
+        clearSent()
+        current.value = null
+    }
+
+    /** PN-25: the Wi-Fi came back, maybe with another address: the offer goes on there, with a code to read again if it changed. */
+    private fun follow(context: Context, s: Handover.Server, mode: String, first: java.net.InetAddress?) {
+        scope.launch {
+            var at = first
+            var lost = false
+            while (!s.closed) {
+                kotlinx.coroutines.delay(FOLLOW_MS)
+                val now = localAddress(context)
+                lost = lost || now != at
+                if (now == null || !lost || !s.move(now)) continue
+                lost = false
+                Journal.i(TAG, if (now == at) "Wi-Fi revenu : l'offre continue" else "Wi-Fi revenu avec une autre adresse : nouveau code affiché")
+                at = now
+                if (server === s && shown.value != null) shown.value = s.offer(now.hostAddress.orEmpty(), mode).link()
+            }
+        }
+    }
+
+    private const val FOLLOW_MS = 3_000L
 
     /** What the backup sent could not take. */
     @Volatile private var lacking: List<String> = emptyList()
@@ -133,8 +172,8 @@ object Handovers {
     private fun passed(missing: List<String>) =
         if (missing.isEmpty()) "Tout est passé sur le nouveau téléphone" else appText(R.string.prot_passage_incomplet, Backups.lacks(missing))
 
-    private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, withTransfers: Boolean, address: java.net.InetAddress): String {
-        val transfers = if (withTransfers) transferFiles(engines) else emptyMap()
+    private fun open(context: Context, engines: Engines, prefs: Prefs, mode: String, files: Files, address: java.net.InetAddress): String {
+        val transfers = if (files == Files.NONE) emptyMap() else transferFiles(engines, files == Files.ALL)
         sent = sentFolder(context)
         clearSent()
         lacking = emptyList()
@@ -199,7 +238,7 @@ object Handovers {
 
         fun items(apart: Boolean): List<Handover.Item> {
             this.apart = apart
-            return listOf(Handover.Item(BACKUP, backup.size.toLong())) + files.map { (n, f) -> Handover.Item(n, f.length()) }
+            return listOf(Handover.Item(BACKUP, backup.size.toLong())) + files.map { (n, f) -> Handover.Item(n, f.length(), f.lastModified()) }
         }
 
         fun open(name: String): java.io.InputStream? = if (name == BACKUP) backup.inputStream() else files[name]?.inputStream()

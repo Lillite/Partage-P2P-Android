@@ -57,6 +57,7 @@ import fr.lillite.partage.RemoteDevice
 import fr.lillite.partage.automation.BackupNotices
 import fr.lillite.partage.automation.Backups
 import fr.lillite.partage.automation.ExternalCommands
+import fr.lillite.partage.automation.HandoverArrival
 import fr.lillite.partage.automation.Handovers
 import fr.lillite.partage.automation.Restores
 import fr.lillite.partage.bittorrent.BtSettingsCatalog
@@ -205,6 +206,7 @@ fun FullBackupScreen(vm: MainViewModel) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         note?.let { ASmall(it) }
+        state.checked?.let { ASmall(Backups.checked(ctx, it)) }
         if (state.waiting) {
             ASmall(appText(R.string.panne_restauration_partielle) + "\n" + appText(R.string.panne_restauration_attend))
             TextButton({ scope.launch(Dispatchers.IO) { Backups.restart(ctx) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.ui_allnetworksscreen_redemarrer)) }
@@ -220,6 +222,10 @@ fun FullBackupScreen(vm: MainViewModel) {
             Row(Modifier.fillMaxWidth().selectable(s.backupEveryDays == d) { vm.update { it.copy(backupEveryDays = d) } }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(s.backupEveryDays == d, null); Text(label, Modifier.padding(start = 8.dp))
             }
+        }
+        // PN-24: on, but nothing can be written yet
+        if (s.backupEveryDays > 0 && (s.backupFolder.isBlank() || !hasSchedPass)) {
+            ASmall(appText(if (!s.backupFolder.isBlank()) R.string.sauvegarde_manque_mdp else if (hasSchedPass) R.string.sauvegarde_manque_dossier else R.string.sauvegarde_manque_tout))
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(appText(R.string.auto_ecran_dossier) + if (s.backupFolder.isBlank()) appText(R.string.auto_ecran_aucun) else Uri.decode(s.backupFolder.substringAfterLast('/')), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -321,6 +327,10 @@ fun HandoverScreen(vm: MainViewModel) {
     val pending by Handovers.pendingLink.collectAsState()
     val link by Handovers.code.collectAsState()
     var withTransfers by remember { mutableStateOf(true) }
+    var withFinished by remember { mutableStateOf(false) }
+    val finished by androidx.compose.runtime.produceState(0L) { value = withContext(Dispatchers.IO) { Handovers.finishedBytes(vm.engines) } }
+    val waiting by HandoverArrival.waiting.collectAsState()
+    val receiving by HandoverArrival.running.collectAsState()
     var pasted by remember { mutableStateOf("") }
     val preparing by Handovers.preparing.collectAsState()
     var confirmMove by remember { mutableStateOf<String?>(null) }
@@ -335,15 +345,16 @@ fun HandoverScreen(vm: MainViewModel) {
     }
 
     fun offer(mode: String) {
+        val files = if (!withTransfers) Handovers.Files.NONE else if (withFinished) Handovers.Files.ALL else Handovers.Files.UNFINISHED
         scope.launch(Dispatchers.IO) {
             // said with the progress: the page may be made again meanwhile
-            runCatching { Handovers.offer(ctx.applicationContext, vm.engines, vm.settingsStore, mode, withTransfers) }
+            runCatching { Handovers.offer(ctx.applicationContext, vm.engines, vm.settingsStore, mode, files) }
                 .onFailure { Handovers.current.value = Handovers.Progress("Interrompu", error = it.message ?: it.javaClass.simpleName) }
         }
     }
     fun receive(l: String) {
         Handovers.pendingLink.value = null
-        fr.lillite.partage.automation.HandoverArrival.receive(ctx.applicationContext, vm.engines, vm.settingsStore, l)
+        HandoverArrival.receive(ctx.applicationContext, vm.engines, vm.settingsStore, l)
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -368,12 +379,25 @@ fun HandoverScreen(vm: MainViewModel) {
             }
             HorizontalDivider()
         }
+        if (waiting > 0 && receiving == HandoverArrival.Running.NO) {
+            ATitle(appText(R.string.reprise_titre))
+            ASmall(appText(R.string.reprise_attend, android.text.format.Formatter.formatFileSize(ctx, waiting)))
+            TextButton({ scope.launch(Dispatchers.IO) { HandoverArrival.forget(ctx.applicationContext) } }, Modifier.padding(horizontal = 8.dp)) { Text(appText(R.string.reprise_effacer)) }
+            HorizontalDivider()
+        }
         ATitle(appText(R.string.auto_ecran_passer_nouveau_telephone))
         ASmall(
             appText(R.string.auto_ecran_ancien_telephone_montrer),
         )
+        ASmall(appText(R.string.reprise_explication))
         Row(Modifier.fillMaxWidth().selectable(withTransfers) { withTransfers = !withTransfers }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(withTransfers, null); Text(appText(R.string.auto_ecran_transferts_cours_morceaux), Modifier.padding(start = 8.dp))
+        }
+        if (finished > 0) {
+            Row(Modifier.fillMaxWidth().selectable(withFinished && withTransfers, enabled = withTransfers) { withFinished = !withFinished }.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(withFinished && withTransfers, null, enabled = withTransfers)
+                Text(appText(R.string.reprise_termines, android.text.format.Formatter.formatFileSize(ctx, finished)), Modifier.padding(start = 8.dp))
+            }
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
             TextButton({ offer("move") }, enabled = !preparing) { Text(appText(R.string.auto_ecran_montrer_code_ancien)) }
@@ -399,6 +423,11 @@ fun HandoverScreen(vm: MainViewModel) {
             Text(p.text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             if (p.total > 0) LinearProgressIndicator({ (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             p.error?.let { ASmall(appText(R.string.auto_ecran_erreur2, it)) }
+        }
+        if (receiving != HandoverArrival.Running.NO) {
+            TextButton(HandoverArrival::stop, Modifier.padding(horizontal = 8.dp)) {
+                Text(appText(if (receiving == HandoverArrival.Running.KEEPS) R.string.reprise_arreter else R.string.reprise_arreter_tout))
+            }
         }
     }
     confirmMove?.let { l ->

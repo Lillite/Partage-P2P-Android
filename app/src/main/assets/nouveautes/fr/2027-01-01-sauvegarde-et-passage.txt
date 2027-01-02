@@ -1,0 +1,7 @@
+## 2027-01-01
+# Sauvegarde et changement de téléphone : rien ne se perd en route
+- Le changement de téléphone reprend là où il s'est coupé, même au milieu d'un fichier, même avec un nouveau code
+- Les fichiers terminés encore partagés peuvent partir aussi vers le nouveau téléphone
+- Chaque sauvegarde est relue en entier après son écriture, avec sa date et son contenu affichés
+- La sauvegarde automatique est proposée à l'accueil : régler, plus tard, ou ne plus proposer
+- Les bases de l'appli sont contrôlées une fois par semaine, en charge et écran éteint
