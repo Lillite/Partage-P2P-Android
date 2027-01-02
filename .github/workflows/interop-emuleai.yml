@@ -46,9 +46,8 @@ jobs:
       - name: Image eMuleAI
         # épinglée par son empreinte ; l'étiquette redonnée est celle que le test lance
         run: |
-          image=emuleai/emuleai:1.6.0
-          docker pull "$image@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa"
-          docker tag "$image@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa" "$image"
+          docker pull emuleai/emuleai:1.6.0@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa
+          docker tag emuleai/emuleai@sha256:2e545a0c831b1a22ff58ccea7ae27ea0974c29ad09b380a60b3d5ef269dd65aa emuleai/emuleai:1.6.0
       - name: Téléchargement depuis un eMuleAI derrière un pare-feu (rendez-vous et uTP)
         env:
           EMULEAI_INTEROP: '1'
