@@ -24,7 +24,8 @@ class ClientServers(
     @Synchronized fun seen(server: InetSocketAddress): Boolean {
         val host = if (list.rules.addFromClients) hostOf(server) else null
         val id = host?.let { "$it:${server.port}" }
-        if (host == null || id == null || id in seen || !roomThisHour()) return false
+        if (host == null || id == null) return false
+        if (id in seen || !roomThisHour()) return false
         // over the hourly limit the address is not marked seen (above): a later hour may take it
         seen.add(id)
         if (seen.size > MAX_SEEN) seen.remove(seen.first())

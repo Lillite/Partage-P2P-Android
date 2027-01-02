@@ -305,8 +305,14 @@ class I2pCatalogue(
             val body = r.body ?: return r
             return FullScrape.Reply(r.code, object : java.io.FilterInputStream(body) {
                 private fun check() { if (now() > deadline) throw java.net.SocketTimeoutException("réponse trop longue") }
-                override fun read(): Int { check(); return super.read() }
-                override fun read(b: ByteArray, off: Int, len: Int): Int { check(); return super.read(b, off, len) }
+                override fun read(): Int {
+                    check()
+                    return super.read()
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    check()
+                    return super.read(b, off, len)
+                }
             })
         }
 

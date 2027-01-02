@@ -53,7 +53,10 @@ internal class ServerUdpSearches(
         val answerer = { e: ServerEntry -> (udpSearchAnswerers[e.id] ?: 0L) >= since }
         Thread({
             Ed2kServers.globalSends(targets, { udp() != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep, answerer)
-        }, "ed2k-global-search").apply { isDaemon = true; start() }
+        }, "ed2k-global-search").apply {
+            isDaemon = true
+            start()
+        }
         return AutoCloseable {
             open.set(false)
             searchListeners -= listener
@@ -77,7 +80,10 @@ internal class ServerUdpSearches(
                 requests[e.id]?.let { u.search(e, it) }
                 Thread.sleep(Ed2kServers.GLOBAL_SEND_GAP_MS)
             }
-        }, "ed2k-harvest-round").apply { isDaemon = true; start() }
+        }, "ed2k-harvest-round").apply {
+            isDaemon = true
+            start()
+        }
         return AutoCloseable {
             open.set(false)
             searchListeners -= listener

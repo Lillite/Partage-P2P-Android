@@ -83,10 +83,6 @@ enum class BtProfile(private val labelKey: String) {
     }
 }
 
-/** BD-5: Tribler peers saved at the old default (30) take the measured one, once; a value set by hand stays. */
-fun BtSettings.withMeasuredTribler(): BtSettings = if (triblerPeersRev >= 1) this
-else copy(triblerMaxPeers = if (triblerMaxPeers == BtSettings.TRIBLER_PEERS_BEFORE) BtSettings.TRIBLER_PEERS else triblerMaxPeers, triblerPeersRev = 1)
-
 /**
  * Every engine setting the app exposes. Rates are in bytes per second, 0 = unlimited.
  * Converted to a libtorrent settings pack by [toSettingsPack]; [rawOverrides] lets an
