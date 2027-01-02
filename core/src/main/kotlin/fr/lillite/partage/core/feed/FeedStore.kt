@@ -38,7 +38,22 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * its read and favourite states stay. Returns the releases never received before, for the
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
-    fun add(incoming: List<FeedItem>): List<FeedItem> = backend.add(incoming)
+    fun add(incoming: List<FeedItem>): List<FeedItem> =
+        // a name of the protection filter never enters the Flux, whatever the source (no setting)
+        backend.add(incoming.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned })
+
+    /**
+     * Takes out, once, the items with a name of the protection filter received before the Flux
+     * checked them (it is kept forever); a file beside the Flux says it was done. Returns the items gone.
+     */
+    fun sweepBanned(): Int {
+        val done = File(file.path + ".filtre-v1")
+        if (done.exists()) return 0
+        val banned = walk(null).filter { fr.lillite.partage.core.Classifier.classify(it.title).banned }.map { it.key }.toList()
+        banned.forEach { backend.remove(it) }
+        runCatching { done.writeText("1\n") }
+        return banned.size
+    }
 
     /** Changes the state of some items (read, favourite, later, hidden). */
     fun change(keys: Collection<String>, f: (FeedItem) -> FeedItem) = backend.change(keys, f)

@@ -1,0 +1,3 @@
+## 2027-01-02
+# Protection filter everywhere
+- The protection filter of names now also applies to RSS feeds, to the sites the Flux reads, to their preview and to another eMule user's list of files. What was received before is taken out once.

@@ -1463,7 +1463,8 @@ class Community(
             if (runCatching { e.get(b) }.isFailure) break
             read++
             val name = runCatching { e.fileName }.getOrNull()
-            if (!name.isNullOrEmpty()) {
+            // a name of the protection filter is never shown, even in a list the user asked for
+            if (!name.isNullOrEmpty() && !fr.lillite.partage.core.Classifier.classify(name).banned) {
                 out += RemoteFile(fr.lillite.partage.core.Links.safeName(name), runCatching { e.fileSize }.getOrDefault(0L), e.hash.getValue().joinToString("") { "%02x".format(it) })
             }
         }

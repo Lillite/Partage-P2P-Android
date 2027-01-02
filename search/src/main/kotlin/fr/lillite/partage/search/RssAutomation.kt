@@ -383,7 +383,9 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
-                .getOrNull() ?: continue
+                .getOrNull()
+                // a name of the protection filter is never kept, shown, matched by a rule nor handed on
+                ?.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned } ?: continue
             readCount++; itemCount += list.size
             // DG-30: nothing in common with the last reading: items may have been missed in between
             if (!private) noteGap(feed, items[feed.url], list)
@@ -511,7 +513,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         } catch (e: java.io.IOException) {
             throw java.io.IOException(fr.lillite.partage.core.Journal.redact(e.message.orEmpty().replace(clean, "(adresse)")), e)
         }
-        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).take(10), private, RssParser.ttlMinutes(xml))
+        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned }.take(10), private, RssParser.ttlMinutes(xml))
     }
 
     /**
