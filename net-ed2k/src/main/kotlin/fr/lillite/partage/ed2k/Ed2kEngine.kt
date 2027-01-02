@@ -901,13 +901,16 @@ class Ed2kEngine(
 
         /** Alone (saved searches): every page the server has, as eMule's « Plus » until the end. */
         override fun search(query: SearchQuery): Flow<SearchHit> = flow {
-            val p = pager(query)
+            val p = pages(query, askAgain = false)
             var pages = 0
             while (pages++ < 100 && p.next { emit(it) }) Unit
         }
 
+        override fun pager(query: SearchQuery) = pages(query, askAgain = true)
+
+        /** [askAgain]: a server that stays silent is an error, asked the same page later; otherwise the end of its pages. */
         @Suppress("LongMethod") // one page: the primary server and the others, together
-        override fun pager(query: SearchQuery): fr.lillite.partage.core.SearchPager {
+        private fun pages(query: SearchQuery, askAgain: Boolean): fr.lillite.partage.core.SearchPager {
             if (hashTarget(query.text) != null) return fr.lillite.partage.core.SearchPager { false }
             val owner = Any()
             var pages = 0
@@ -950,14 +953,15 @@ class Ed2kEngine(
                             // back to where we were (the server answers in the same order).
                             var alert = ask(true)
                             repeat(pages - 1) { if (alert?.isHasMoreResults == true) alert = ask(false) }
-                            if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to false
+                            silent = alert == null
+                            if (alert?.isHasMoreResults != true) return@withLock emptyList<SearchHit>() to (silent && askAgain)
                         }
                         serverSearchOwner = owner to server
                         serverSearchAt = System.currentTimeMillis()
                         val alert = ask(pages == 0)
                         if (alert == null) {
                             silent = true
-                            return@withLock emptyList<SearchHit>() to true
+                            return@withLock emptyList<SearchHit>() to askAgain
                         }
                         pages++
                         alert.results.filter { it.source == SearchEntry.SOURCE_SERVER }.map { hit(it, NetworkId.ED2K, name).copy(via = listOfNotNull(primaryId)) } to alert.isHasMoreResults
@@ -982,7 +986,7 @@ class Ed2kEngine(
                             if (seen.add(h.link)) { fresh++; searchGains.secondaryServers.incrementAndGet(); emit(h) } else if (told.add(h.link + "|" + id)) emit(h)
                         }
                     }
-                    if (silent && fresh == 0) error("Le serveur eD2k ne répond pas")
+                    if (silent && askAgain && fresh == 0) error("Le serveur eD2k ne répond pas")
                     (more || othersMore) && fresh > 0
                 }
             }
@@ -1078,7 +1082,7 @@ class Ed2kEngine(
                 val k = kad ?: error("Kad est désactivé")
                 harvest.pace.userSearched()
                 // at the back until it is answered: a failure asks the same keyword again, after the others
-                val asked = left.removeFirst()
+                val asked = left.removeFirstOrNull() ?: return@SearchPager false
                 left.addLast(asked)
                 val (plan, from) = asked
                 val page = withContext(Dispatchers.IO) {

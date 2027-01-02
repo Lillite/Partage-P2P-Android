@@ -349,11 +349,20 @@ class FurtherSearchTest {
 
     /** RS-184: a site with an account that failed is asked again once, whatever the pushes. */
     @Test fun anAccountSiteIsRetriedOnce() = runBlocking {
-        val site = Site("compte", LiveSearch.CAREFUL_MS) { _, _ -> error("HTTP 503") }
+        val site = Site("compte", LiveSearch.CAREFUL_MS, furtherGapMillis = 300) { _, _ -> error("HTTP 503") }
         assertTrue(site.withAccount)
         val o = open(site)
         o.ends()
-        repeat(3) { o.push() }
+        // stopped during the pause: the retry is still to come
+        o.further.ask()
+        o.until { it.further?.running == true }
+        delay(50)
+        o.further.stop()
+        o.until { it.further?.running == false }
+        assertEquals(1, site.asked.size)
+        assertTrue(o.push().further!!.noAnswer)
+        // nothing sent any more: the connection is not to blame
+        assertFalse(o.push().further!!.noAnswer)
         assertEquals(2, site.asked.size)
         o.close()
     }

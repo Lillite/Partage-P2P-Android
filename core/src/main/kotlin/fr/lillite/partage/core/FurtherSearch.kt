@@ -302,8 +302,8 @@ internal class FurtherRounds(
             done = further.asked.value
             state = FurtherState(
                 done, running = false, found = found, asked = askedNow.size, failed = failed, stopped = stopped, memoryFull = merger.closed,
-                nothingLeft = quiet && failed < tracks.size && tracks.all { it.failed || it.stuck || it.dry },
-                noAnswer = quiet && failed == tracks.size,
+                nothingLeft = quiet && (failed < tracks.size || askedNow.isEmpty()) && tracks.all { it.failed || it.stuck || it.dry },
+                noAnswer = quiet && askedNow.isNotEmpty() && tracks.all { it.failed },
                 atLimit = merger.full && merger.maxHits >= UnifiedSearch.MAX_HITS_EVER,
                 pagesLeft = tracks.any { it.pending.isNotEmpty() },
             )
@@ -375,8 +375,9 @@ internal class FurtherRounds(
     /** RS-184: the first page again, with twice the time. */
     private suspend fun retry(t: SourceTrack): Boolean {
         if (t.source.withAccount && t.retried) return false
-        t.retried = true
         pace(t)
+        // after the pause: a stop meanwhile does not use up the only retry
+        t.retried = true
         starts(t, SourceState.Running)
         val q = t.forSource(query)
         val pager = (t.source as? PagedSearchSource)?.pager(q) ?: once(t.source, q)
@@ -464,7 +465,7 @@ internal class FurtherRounds(
      */
     @Suppress("CyclomaticComplexMethod", "ReturnCount") // each rule that spares a source stands alone
     private suspend fun deeper(t: SourceTrack, already: Int): String? {
-        if (t.dry || !askable(t)) return null
+        if (t.dry || late(t) || !askable(t)) return null
         val own = t.source as? FurtherSource
         if (own != null && !t.wider) {
             t.wider = true
