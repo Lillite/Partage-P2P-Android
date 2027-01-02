@@ -57,17 +57,24 @@ class MagnetPageSource(
                     async { runCatching { Http.get(client, url(query.text, next + i), Http.BROWSER_UA) } }
                 }.map { it.await() }
             }
-            next += batch
             // The first page of the batch decides: if it failed, say why instead of showing "0 results".
-            bodies.first().getOrThrow()
+            // RS-185: the page that failed is the next one asked, none is skipped
+            val first = bodies.first()
+            if (next > firstPage && ended(first)) return@SearchPager false
+            first.getOrThrow()
+            val read = bodies.takeWhile { it.isSuccess }
+            next += read.size
             var fresh = 0
-            for (b in bodies) {
-                val body = b.getOrNull() ?: continue
+            for (b in read) {
+                val body = b.getOrThrow()
                 for (h in parse(body)) if (seen.add((h.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex ?: h.link)) { fresh++; emit(h) }
             }
-            paged && fresh > 0 && bodies.all { it.isSuccess } && next - firstPage < MAX_PAGES
+            paged && fresh > 0 && bodies.none { ended(it) } && next - firstPage < MAX_PAGES
         }
     }
+
+    /** Some sites answer « not found » past their last page. */
+    private fun ended(body: Result<String>) = body.exceptionOrNull()?.message?.startsWith("HTTP 404") == true
 
     fun parse(html: String): List<SearchHit> {
         val doc = Jsoup.parse(html)

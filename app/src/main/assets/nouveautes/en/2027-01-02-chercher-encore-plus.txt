@@ -1,0 +1,6 @@
+## 2027-01-02
+# Search further
+- When a search stops, a “Search further” button appears above and below the list. It reads the pages the sites were keeping for later, asks the sources that failed once more, then sends narrower requests to reach what the sites did not show.
+- At the end, the app says how many new results it found, how many sources do not answer, and says so plainly when nothing is left. The “Stop” button keeps everything found.
+- The limit of 15,000 results goes up at each press, up to 100,000, as long as the phone's memory allows.
+- Sites with an account get no added search: only the pages already planned are read, at their own pace. A site with an account that had not answered is asked again once only.

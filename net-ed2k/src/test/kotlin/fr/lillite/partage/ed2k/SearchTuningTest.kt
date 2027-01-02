@@ -136,4 +136,16 @@ class SearchTuningTest {
         Ed2kServers.globalSends(targets, { true }, { e -> sent += e.id }, emptySet(), HashSet(), resend = false, sleep = { })
         assertEquals(targets.map { it.id }, sent)
     }
+
+    /** RS-189: « Chercher encore plus » looks up every word and spelling, then the files published under an added word. */
+    @Test fun furtherPlansGoToOtherNodes() {
+        val q = SearchQuery("concert été")
+        assertEquals(listOf("concert", "été", "ete"), Ed2kEngine.furtherPlans(q, null) { null }.map { it.keyword })
+        val added = Ed2kEngine.furtherPlans(q, "Paris") { null }
+        // the added word is the one looked up, the nodes still filter on the words typed
+        assertEquals(listOf("paris"), added.map { it.keyword })
+        assertTrue(added.single().expression != null)
+        // too short to be a Kad keyword: no request at all
+        assertTrue(Ed2kEngine.furtherPlans(q, "ab") { null }.isEmpty())
+    }
 }

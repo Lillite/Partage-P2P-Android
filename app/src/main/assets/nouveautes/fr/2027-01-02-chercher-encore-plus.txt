@@ -1,0 +1,6 @@
+## 2027-01-02
+# Chercher encore plus
+- Quand une recherche s'arrête, un bouton « Chercher encore plus » apparaît en haut et en bas de la liste. Il lit les pages que les sites gardaient en attente, réinterroge les sources en panne, puis pose des questions plus précises pour atteindre ce que les sites ne montraient pas.
+- À la fin, l'appli dit combien de résultats nouveaux elle a trouvés, combien de sources ne répondent pas, et le dit clairement quand il n'y a plus rien. Le bouton « Arrêter » garde tout ce qui est trouvé.
+- La limite de 15 000 résultats se relève à chaque appui, jusqu'à 100 000, tant que la mémoire du téléphone le permet.
+- Les sites à compte ne reçoivent aucune recherche ajoutée : seules les pages déjà prévues sont lues, à leur rythme. Un site à compte qui n'avait pas répondu est réinterrogé une seule fois.

@@ -63,6 +63,20 @@ class SearchPagingTest {
         assertEquals(5 + 5 + 1, srv.moreRequests.get())
     }
 
+    /** RS-185: a server that stays silent is said so, and the same page is asked again, none is skipped. */
+    @Test fun aSilentServerIsAskedTheSamePageAgain() = runBlocking {
+        val (e, servers) = twoServers(allServers = false)
+        val got = ArrayList<SearchHit>()
+        val pager = (e.serverSearch as PagedSearchSource).pager(SearchQuery("film"))
+        assertTrue(pager.next { got += it })
+        servers.forEach { it.mute = true }
+        assertTrue("le silence se dit", runCatching { pager.next { got += it } }.isFailure)
+        servers.forEach { it.mute = false }
+        assertFalse(pager.next { got += it })
+        assertEquals(50, got.map { it.link }.toSet().size)
+        assertEquals(50, got.size)
+    }
+
     private fun twoServers(allServers: Boolean, sameFiles: Boolean = false): Pair<Ed2kEngine, List<FakeEd2kServer>> {
         val a = FakeEd2kServer("A", searchPages = 2, searchPageSize = 25)
         val b = FakeEd2kServer("B", searchPages = 2, searchPageSize = 25, fileBase = if (sameFiles) 0 else 1_000)

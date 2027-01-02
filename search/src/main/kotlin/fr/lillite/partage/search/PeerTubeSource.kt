@@ -42,7 +42,7 @@ class PeerTubeSource(
     private val site = baseUrl.toHttpUrl().host
     private val sepia = baseUrl.trimEnd('/') == SEPIA
 
-    override fun pager(query: SearchQuery): SearchPager = NumberedPager(MAX_PAGES) { page -> fetch(query, page) }
+    override fun pager(query: SearchQuery): SearchPager = NumberedPager(MAX_PAGES, extendable = true) { page -> fetch(query, page) }
 
     private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
         // Videos only: PeerTube also carries audio (podcasts, music) published as videos.

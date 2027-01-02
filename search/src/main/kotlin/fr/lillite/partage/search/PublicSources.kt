@@ -286,7 +286,7 @@ class RssSearchSource(
 
     override fun pager(query: SearchQuery): SearchPager {
         val paged = urlTemplate.contains("{p}")
-        return NumberedPager(maxPages = if (paged) 500 else 1) { page -> parse(Http.get(client, url(query.text, page + 1))) }
+        return NumberedPager(maxPages = if (paged) 500 else 1, extendable = paged && countable) { page -> parse(Http.get(client, url(query.text, page + 1))) }
     }
 
     fun parse(xml: String): List<SearchHit> = RssParser.parse(xml).mapNotNull { i ->
