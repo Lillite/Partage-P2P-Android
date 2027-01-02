@@ -22,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,39 +40,26 @@ import fr.lillite.partage.i18n.appText
  */
 @Composable
 internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: @Composable (query: String, open: (String) -> Unit) -> Unit) {
-    // the pages open here, the last one shown; kept as one string (saveable as is)
-    var stackText by rememberSaveable(tab, sub) { mutableStateOf("") }
-    var query by rememberSaveable(tab, sub) { mutableStateOf("") }
-    var origin by rememberSaveable(tab, sub) { mutableStateOf<String?>(null) }
-    val stack = stackText.split('\n').filter { it.isNotEmpty() }
-    fun open(p: String) { stackText = (stack + p).joinToString("\n") }
-    fun back() {
-        stackText = stack.dropLast(1).joinToString("\n")
-        // the last page asked from another tab: back there, as the old Réglages page did
-        if (stack.size == 1) origin?.let { vm.goBackTo(it) }
-        if (stack.size <= 1) origin = null
-    }
+    val pages = rememberOpenPages(vm, tab)
     val asked by vm.networkPage.collectAsState()
     LaunchedEffect(asked) {
         asked?.takeIf { it.tab == tab && it.sub == sub }?.let { r ->
-            if (r.from == null && stack.isNotEmpty()) {
-                // asked from a page of this same sub-tab (CX-43 « Tous les réglages »…): one more page, the way back kept
-                r.route?.takeIf { it != stack.last() }?.let { open(it) }
-            } else {
-                stackText = r.route.orEmpty()
-                origin = r.from
-            }
-            query = r.query
+            pages.asked(r.route.orEmpty(), r.from, r.keep, r.query)
             vm.networkPageShown(r.serial)
         }
     }
-    BackHandler(enabled = stack.isNotEmpty()) { back() }
-    // OA-90: the sub-tab itself opened from another tab (Tous les réseaux › Réglages…) goes back there too
-    BackHandler(enabled = stack.isEmpty() && origin != null) {
-        origin?.let { vm.goBackTo(it) }
-        origin = null
-    }
-    val page = stack.lastOrNull()
+    // OA-90, OA-93: the page under, or the place this one was opened from (also for the sub-tab itself)
+    val trail by vm.nav.trail.collectAsState()
+    BackHandler(enabled = pages.stack.canBack(trail)) { pages.back() }
+    KeptStack(pages.stack) { shown -> NetworkPageBody(vm, tab, sub, pages, shown.ifEmpty { null }, root) }
+}
+
+/** What a sub-tab shows: its first page ([page] null), or a settings page under its header. */
+@Composable
+private fun NetworkPageBody(
+    vm: MainViewModel, tab: String, sub: String, pages: OpenPages, page: String?, root: @Composable (query: String, open: (String) -> Unit) -> Unit,
+) {
+    val arrow = rememberBackPress()
     Column(Modifier.fillMaxSize()) {
         if (page == null) {
             // OA-36: at the top of a network's Réglages, « Rechercher partout » limited to that network
@@ -88,9 +74,9 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
             }
             // OA-31: the root of eMule's Réglages is its settings page (« emule »), BitTorrent's its catalogue (« bt »)
             androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides FIND_ROOTS["$tab/$sub"]) {
-                root(query) {
+                root(pages.stack.query) {
                     vm.findReturnUsed()
-                    open(it)
+                    pages.open(it)
                 }
             }
         } else {
@@ -100,22 +86,17 @@ internal fun NetworkPageHost(vm: MainViewModel, tab: String, sub: String, root: 
                 vm.pageShown(page)
             }
             Row(Modifier.fillMaxWidth().padding(4.dp).testTag("page-$sub-$tab"), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({
-                    vm.findReturnUsed()
-                    back()
-                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
+                IconButton(arrow) { Icon(Icons.AutoMirrored.Filled.ArrowBack, androidx.compose.ui.res.stringResource(fr.lillite.partage.R.string.oa_retour)) }
                 Text(settingsTitle(page), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 // OA-70: the star pins the page at the top of Réglages, of this network's Réglages and of the search
                 PinStar(vm, page)
             }
             val prefs by vm.settings.collectAsState()
             val bt = prefs.bt ?: vm.btSettings()
-            KeptPages(page, forget = { true }) { _ ->
-                androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides page) {
-                    SettingsPage(vm, bt, page) { next ->
-                        vm.findReturnUsed()
-                        if (next == null) back() else open(next)
-                    }
+            androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides page) {
+                SettingsPage(vm, bt, page) { next ->
+                    vm.findReturnUsed()
+                    if (next == null) pages.back() else pages.open(next)
                 }
             }
         }

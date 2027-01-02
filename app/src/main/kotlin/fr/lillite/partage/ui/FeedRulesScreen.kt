@@ -74,14 +74,27 @@ internal fun FeedRulesTab(vm: MainViewModel, model: FeedModel, manageRss: () -> 
     val rules by model.rules.collectAsState()
     var page by remember { mutableStateOf<String?>(null) }
     val draft by model.ruleDraft.collectAsState()
-    draft?.let { r ->
-        Column(Modifier.fillMaxSize()) { FullPage(if (r.id == 0L) appText(R.string.flux_rss_nouvelle_regle) else appText(R.string.flux_regles_regle, r.name), { model.editRule(null) }) { RuleEditor(vm, model, r) } }
-        return
+    val shown = if (draft != null) "regle" else page.orEmpty()
+    // OA-93: the list comes back where it was left
+    KeptPages(shown, forget = { it.isNotEmpty() }) { now ->
+        when (now) {
+            "regle" -> draft?.let { r ->
+                Column(Modifier.fillMaxSize()) {
+                    FullPage(if (r.id == 0L) appText(R.string.flux_rss_nouvelle_regle) else appText(R.string.flux_regles_regle, r.name), { model.editRule(null) }) { RuleEditor(vm, model, r) }
+                }
+            }
+
+            "journal" -> Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_journal_decisions), { page = null }) { DecisionLog(model) } }
+
+            "profils" -> Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_profils_qualite), { page = null }) { Profiles(model) } }
+
+            else -> RulesList(model, rules, manageRss) { page = it }
+        }
     }
-    when (page) {
-        "journal" -> { Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_journal_decisions), { page = null }) { DecisionLog(model) } }; return }
-        "profils" -> { Column(Modifier.fillMaxSize()) { FullPage(appText(R.string.flux_regles_profils_qualite), { page = null }) { Profiles(model) } }; return }
-    }
+}
+
+@Composable
+private fun RulesList(model: FeedModel, rules: fr.lillite.partage.core.feed.RuleSettings, manageRss: () -> Unit, openPage: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -91,8 +104,8 @@ internal fun FeedRulesTab(vm: MainViewModel, model: FeedModel, manageRss: () -> 
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ model.editRule(FluxRule(0, "")) }) { Icon(Icons.Default.Add, null); Text(appText(R.string.flux_regles_nouvelle_regle)) }
-                    OutlinedButton({ page = "profils" }) { Text(appText(R.string.flux_regles_profils_qualite)) }
-                    OutlinedButton({ page = "journal" }) { Text(appText(R.string.flux_regles_journal_decisions)) }
+                    OutlinedButton({ openPage("profils") }) { Text(appText(R.string.flux_regles_profils_qualite)) }
+                    OutlinedButton({ openPage("journal") }) { Text(appText(R.string.flux_regles_journal_decisions)) }
                     OutlinedButton(manageRss) { Text(appText(R.string.flux_regles_regles_flux_rss)) }
                 }
                 if (rules.rules.isEmpty()) Text(appText(R.string.flux_regles_aucune_regle_flux), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

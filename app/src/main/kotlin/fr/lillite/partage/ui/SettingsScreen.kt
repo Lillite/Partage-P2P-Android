@@ -71,23 +71,18 @@ private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnkno
 /** Settings: profile, search, one screen per section, raw libtorrent editor, export and import. */
 @Composable
 fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // OA-93: the pages open, one over the other; « Retour » shows the one under, or the place it was opened from
+    val pages = rememberOpenPages(vm, fr.lillite.partage.Tabs.SETTINGS)
+    val page = pages.stack.shown.ifEmpty { null }
     var query by rememberSaveable { mutableStateOf("") }
-    // CX-43: « Connexion avancée » and the settings page it was opened from (or opens) go back to each other
-    var from by rememberSaveable { mutableStateOf<String?>(null) }
     val prefs by vm.settings.collectAsState()
     val bt = prefs.bt ?: vm.btSettings()
-    val linked = AdvancedNetwork.entries.map { it.route }.toSet()
+    val trail by vm.nav.trail.collectAsState()
+    val arrow = rememberBackPress()
     fun go(p: String?) {
-        val between = page != null && p != null
-        from = if (between && (p in linked || page in linked)) page else null
-        page = p
+        if (p == null) pages.back() else pages.open(p)
     }
-    fun back() {
-        page = from
-        from = null
-    }
-    BackHandler(enabled = page != null) { back() }
+    BackHandler(enabled = pages.stack.canBack(trail)) { pages.back() }
     androidx.compose.runtime.LaunchedEffect(page) {
         page?.let {
             fr.lillite.partage.core.Journal.action("réglages : $it")
@@ -97,24 +92,25 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
     }
     val asked by vm.settingsPage.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
-        asked?.let { (p, q) -> go(p); query = q; vm.settingsPageShown() }
+        asked?.let { a ->
+            pages.asked(a.page, a.from, a.keep)
+            if (a.page.isEmpty() && a.query != null) query = a.query
+            vm.settingsPageShown()
+        }
     }
 
     Column(modifier.fillMaxSize()) {
         if (page != null) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({
-                    vm.findReturnUsed()
-                    back()
-                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.zf_reg_retour)) }
+                IconButton(arrow) { Icon(Icons.AutoMirrored.Filled.ArrowBack, appText(R.string.zf_reg_retour)) }
                 // LD-39: the new pages take their title from the strings (French and English)
                 Text(settingsTitle(page!!), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 // OA-70: the star pins the page at the top of Réglages and of the search
                 PinStar(vm, page!!)
             }
         }
-        // the settings list comes back where it was left; a sub-page opens at its top (KeptPages)
-        KeptPages(page ?: "", forget = { it.isNotEmpty() }) { _ ->
+        // the settings list and the pages under come back where they were left; a page opens at its top
+        KeptStack(pages.stack) { _ ->
         // OA-31: the lines of this page only take a target of « Rechercher partout » for it; a page
         // opened by the user (not by a result) forgets the way back to the search
         androidx.compose.runtime.CompositionLocalProvider(LocalFindPage provides (page ?: "")) {
@@ -122,7 +118,7 @@ fun SettingsScreen(vm: MainViewModel, modifier: Modifier) {
             // OA-19, OA-20: a page of a network found from here opens in its tab (one place)
             null -> Home(vm, bt, query, { query = it }) { r ->
                 vm.findReturnUsed()
-                if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else page = r
+                if (fr.lillite.partage.nav.PageRegistry.networkPlace(r) != null) vm.openSettings(r) else go(r)
             }
             else -> SettingsPage(vm, bt, p) { vm.findReturnUsed(); go(it) }
         }

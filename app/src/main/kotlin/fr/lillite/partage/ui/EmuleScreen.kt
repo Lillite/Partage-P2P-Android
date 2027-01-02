@@ -109,6 +109,7 @@ fun EmuleScreen(vm: MainViewModel, modifier: Modifier) {
         LaunchedEffect(asked) {
             asked?.takeIf { it.tab == fr.lillite.partage.Tabs.EMULE }?.let { r -> if (r.sub in tabs) shownName = r.sub }
         }
+        SubTabHistory(vm, fr.lillite.partage.Tabs.EMULE, tabs[tab]) { name -> if (name in tabs) shownName = name }
         PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
             tabs.forEachIndexed { i, name -> Tab(tab == i, { shownName = name }, text = { Text(emuleTabLabel(name)) }) }
         }

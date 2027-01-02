@@ -97,9 +97,9 @@ class SpreadPagesTest {
     @Test fun oa23oa90RechercheAndFluxOpenWhatTheOldRoutesAsk() {
         val search = src("ui/SearchScreen.kt")
         listOf(
-            "asked?.takeIf { it.tab == fr.lillite.partage.Tabs.SEARCH }", "\"wishes\" -> showWishes = true",
-            "SettingsPages.PRIVATE_TRACKERS -> showAccounts = true", "sourcesFirst = true\n                showOptions = true", "vm.networkPageShown(r.serial)",
-            "askedFrom?.let { vm.goBackTo(it) }", "SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }",
+            "rememberAskedWindows(vm, fr.lillite.partage.Tabs.SEARCH, windowShown)", """showWishes = page == "wishes"""",
+            "showAccounts = page == SettingsPages.PRIVATE_TRACKERS", """showOptions = page == "search-sources"""", "sourcesFirst = showOptions",
+            "SearchOptionsDialog(vm, sourcesFirst) { showOptions = false; sourcesFirst = false; askedDone() }",
         ).forEach { assertTrue(it, search.contains(it)) }
         // the wish list: its page here, and its button among the other lists, in the chip row that scrolls
         assertTrue(search.contains("{ showWishes = false; askedDone() }) { WishlistScreen(vm) }"))
@@ -115,7 +115,7 @@ class SpreadPagesTest {
         // the qBittorrent extensions: their page here, opened from the window of the sites (and from its old route);
         // closed, it goes back to that window, or to the tab the old route was asked from
         listOf(
-            "SettingsPages.QBT_PLUGINS -> showQbt = true", "QbtPluginsScreen(", "qbtFromSites = true", "showSearchSites = true", "askedDone()",
+            "showQbt = page == SettingsPages.QBT_PLUGINS", "QbtPluginsScreen(", "qbtFromSites = true", "showSearchSites = true", "askedDone()",
             "SearchSitesButton(vm, s.sources, showSearchSites, { showSearchSites = it }, openQbt)", "SearchSitesButton(vm, null, showSearchSites, { showSearchSites = it }, openQbt)",
         ).forEach { assertTrue(it, search.contains(it)) }
         val sites = src("ui/SearchSitesDialog.kt").substringAfter("fun SearchSitesDialog(")
@@ -123,7 +123,7 @@ class SpreadPagesTest {
         // one place: not in the other window of the sites (Réglages de la recherche › Sites de recherche)
         assertFalse(src("ui/SitesScreen.kt").contains("qbt_titre"))
         val feed = src("ui/FeedScreen.kt")
-        listOf("asked?.takeIf { it.tab == fr.lillite.partage.Tabs.FEED }", "manage = true", "vm.networkPageShown(r.serial)", "askedFrom?.let { vm.goBackTo(it) }").forEach {
+        listOf("rememberAskedWindows(vm, fr.lillite.partage.Tabs.FEED, \"rss\".takeIf { manage }) { manage = it != null }", "askedDone()").forEach {
             assertTrue(it, feed.contains(it))
         }
     }
@@ -150,7 +150,7 @@ class SpreadPagesTest {
     }
 
     @Test fun oa26MesFichiersHasTheSettingsAndToolsOfTheFiles() {
-        val library = src("ui/FilesScreens.kt").substringAfter("fun LibraryScreen(").substringBefore("\n}\n")
+        val library = src("ui/FilesScreens.kt").substringAfter("fun LibraryScreen(").substringBefore("internal fun FailedCopyLine(")
         assertTrue(library.contains("Modifier.testTag(\"fichiers-outils\")"))
         listOf(""""fichiers" to "Fichiers terminés"""", """"empreintes" to "Empreintes d'un fichier"""", """"espace" to "Place occupée"""", """"corbeille" to "Corbeille"""").forEach {
             assertTrue(it, library.contains(it))

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,10 +63,19 @@ internal fun ReviewsScreen(vm: MainViewModel) {
     val shape = torrents.map { Triple(it.id, it.v1Hash, it.isPrivate) }
     val shareable by produceState<Set<String>?>(null, shape) { value = withContext(Dispatchers.IO) { bt.dhtShareableIds() } }
     val list = shareable?.let { known -> torrents.filter { it.id in known }.sortedBy { it.name.lowercase() } }
-    LazyColumn(Modifier.fillMaxWidth().testTag("avis"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // OA-93: the gesture closes the torrent chosen as its button does; the list comes back where it was left
+    val t = torrents.firstOrNull { it.id == chosen }
+    androidx.activity.compose.BackHandler(enabled = t != null) { chosen = null }
+    val listState = rememberLazyListState()
+    val panelState = key(chosen) { rememberLazyListState() }
+    if (t == null && list == null) {
+        // not the list before it is known: a shorter one would forget where it was left
+        Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp).testTag("avis"), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    LazyColumn(Modifier.fillMaxWidth().testTag("avis"), state = if (t != null) panelState else listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(stringResource(R.string.lf_avis_intro), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
         // the torrent chosen stays open while the list is asked again (its text typed is kept)
-        val t = torrents.firstOrNull { it.id == chosen }
         if (t != null) {
             item { ReviewPanel(vm, t, mine.any { it.torrentId == t.id }) { chosen = null } }
         } else if (list != null) {

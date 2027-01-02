@@ -49,6 +49,26 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit) {
+    // OA-93: the cards come back where they were left; a page asked from elsewhere goes back there
+    val pages = rememberOpenPages(vm, Tabs.HOME)
+    val asked by vm.homePage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        asked?.let {
+            pages.asked(it.page, it.from, it.keep)
+            vm.homePageShown()
+        }
+    }
+    KeptStack(pages.stack) { page ->
+        when (page) {
+            "" -> HomeCards(vm, modifier, openTab) { pages.open(it) }
+            "transferts" -> Column(modifier.fillMaxSize()) { FullPage(appText(R.string.ui_homescreen_tous_transferts), pages::back) { AllTransfersScreen(vm) } }
+            else -> Column(modifier.fillMaxSize()) { FullPage(appText(R.string.ui_homescreen_mes_fichiers), pages::back) { LibraryScreen(vm) } }
+        }
+    }
+}
+
+@Composable
+private fun HomeCards(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit, openPage: (String) -> Unit) {
     val transfers by vm.transfers.collectAsState()
     val ed2k by vm.ed2kState.collectAsState()
     val bt by vm.torrentStatus.collectAsState()
@@ -56,9 +76,6 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
     val chats by vm.conversations.collectAsState()
     val cpu by vm.engines.cpu.state.collectAsState()
     var searching by rememberSaveable { mutableStateOf(false) }
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
-    val asked by vm.homePage.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(asked) { asked?.let { page = it; vm.homePageShown() } }
     val space by produceState(0L to 0L) {
         // DG-24: Android's storage questions can take seconds (frozen screen seen in a report): off the main thread
         while (true) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.freeSpace() to vm.totalSpace() }; delay(10_000) }
@@ -67,15 +84,6 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
         while (true) { value = runCatching { vm.vpnUp() }.getOrDefault(false); delay(5_000) }
     }
 
-    page?.let { p ->
-        Column(modifier.fillMaxSize()) {
-            when (p) {
-                "transferts" -> FullPage(appText(R.string.ui_homescreen_tous_transferts), { page = null }) { AllTransfersScreen(vm) }
-                else -> FullPage(appText(R.string.ui_homescreen_mes_fichiers), { page = null }) { LibraryScreen(vm) }
-            }
-        }
-        return
-    }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AfterFailureCards(vm)
         // OA-16: two search doors on the Accueil; the Recherche page is no longer in the bar by default
@@ -124,11 +132,11 @@ fun HomeScreen(vm: MainViewModel, modifier: Modifier, openTab: (String) -> Unit)
             }
         }
 
-        HomeCard(appText(R.string.ui_homescreen_tous_transferts), { page = "transferts" }) {
+        HomeCard(appText(R.string.ui_homescreen_tous_transferts), { openPage("transferts") }) {
             Text(appText(R.string.ui_homescreen_bittorrent_emule_seule), style = MaterialTheme.typography.bodySmall)
         }
 
-        HomeCard(appText(R.string.ui_homescreen_mes_fichiers), { page = "fichiers" }) {
+        HomeCard(appText(R.string.ui_homescreen_mes_fichiers), { openPage("fichiers") }) {
             Text(appText(R.string.ui_homescreen_tes_fichiers_termines), style = MaterialTheme.typography.bodySmall)
         }
 
