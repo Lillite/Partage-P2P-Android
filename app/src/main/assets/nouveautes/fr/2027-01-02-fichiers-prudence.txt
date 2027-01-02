@@ -1,6 +1,5 @@
 ## 2027-01-02
 # Fichiers : plus de prudence quand le stockage est plein
-- Un fichier eMule n'est annoncé terminé que si son contenu est bien écrit : en cas de doute, il est relu et la partie manquante est redemandée.
 - Déplacer un torrent vers un autre stockage vérifie d'abord la place disponible, et le dit clairement s'il en manque.
 - Renommer ou déplacer un fichier eMule avec un stockage plein garde l'ancien nom au lieu de laisser un fichier vide.
 - Une sauvegarde restaurée garde bien ses amis et ses statistiques eMule.
