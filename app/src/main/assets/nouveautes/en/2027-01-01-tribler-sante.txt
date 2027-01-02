@@ -1,0 +1,4 @@
+## 2027-01-01
+# Tribler in the Health centre
+- The Health centre says whether Tribler runs, how many peers it found, or why it is stopped
+- The rates of the anonymous torrents (received and sent) are shown beside the tunnels, in BitTorrent's Advanced connection

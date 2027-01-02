@@ -10,6 +10,7 @@ import fr.lillite.partage.ed2k.HealthSummary
 import fr.lillite.partage.health.HealthCenter.Input
 import fr.lillite.partage.health.HealthCenter.Light
 import fr.lillite.partage.health.HealthCenter.Line
+import fr.lillite.partage.i18n.appPlural
 import fr.lillite.partage.i18n.appText
 import fr.lillite.partage.networks.ItemState
 import fr.lillite.partage.networks.NetworkCatalog
@@ -82,6 +83,10 @@ object HealthCenter {
         val internet: fr.lillite.partage.core.net.NoInternet? = null,
         /** CM-3: personal documents shared without the user having chosen so. */
         val exposed: Int = 0,
+        /** LH-11: Tribler is switched on in the settings (with BitTorrent). */
+        val triblerOn: Boolean = false,
+        /** LH-11: the Tribler node as « Connexion avancée » shows it; null while not read. */
+        val tribler: fr.lillite.partage.tribler.TriblerView? = null,
     )
 
     /** The safe repairs of « Tout réparer » (OA-51): none changes a setting, each can be done again. */
@@ -115,7 +120,7 @@ object HealthCenter {
     /** OA-50: every line, in the order of the cahier. */
     fun lines(i: Input): List<Line> = with(HealthLines) {
         listOfNotNull(
-            HealthFiles.internet(i), networks(i), bittorrent(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i),
+            HealthFiles.internet(i), networks(i), bittorrent(i), tribler(i), emule(i), ports(i), vpn(i), space(i), HealthFiles.folders(i),
             HealthFiles.exposed(i), battery(i), permissions(i), app(i), HealthFiles.backup(i), HealthFiles.damaged(i), crashes(i),
         )
     }
@@ -176,6 +181,38 @@ private object HealthLines {
         }
         val why = i.btAdvice.ifBlank { if (level == BtReach.Level.STOPPED) appText(R.string.rx_healthcenter_reseaux_sont_demarres) else "" }
         return Line("bittorrent", light, "BitTorrent", level.label, why, "bt-reglages")
+    }
+
+    /**
+     * LH-11: Tribler, only when it is switched on with BitTorrent: green with peers, or held by a
+     * choice of the user (proxy, anonymous mode: nothing to fix); orange while it starts (BitTorrent
+     * starting included, which its own line tells), finds nobody yet, waits for the chosen interface
+     * or for the VPN; red when the phone stops it (no IPv4 address, port taken).
+     */
+    fun tribler(i: Input): Line? {
+        if (!i.triblerOn || !i.btOn) return null
+        val title = appText(R.string.rx_healthcenter_tribler)
+        val route = "bt-connexion-avancee"
+        val v = i.tribler ?: return Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_etat_cours_lecture), "", route)
+        val s = v.status
+        val b = v.block
+        return when {
+            s != null && s.peers > 0 -> Line("tribler", Light.GREEN, title, appPlural(R.plurals.rx_healthcenter_tribler_pairs, s.peers, s.peers), appText(R.string.rx_healthcenter_tribler_aide), route)
+
+            s != null -> Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_aucun_pair), appText(R.string.rx_healthcenter_tribler_aucun_pair_pourquoi), route)
+
+            b == null || b.kind == fr.lillite.partage.tribler.TriblerStopKind.BT_STOPPED ->
+                Line("tribler", Light.ORANGE, title, appText(R.string.rx_healthcenter_tribler_demarrage), "", route)
+
+            else -> {
+                val light = when (b.kind) {
+                    fr.lillite.partage.tribler.TriblerStopKind.NO_IPV4, fr.lillite.partage.tribler.TriblerStopKind.PORT_BUSY -> Light.RED
+                    fr.lillite.partage.tribler.TriblerStopKind.SETTINGS -> Light.GREEN
+                    else -> Light.ORANGE
+                }
+                Line("tribler", light, title, appText(R.string.rx_healthcenter_tribler_arrete), fr.lillite.partage.ui.triblerStopWords(b), route)
+            }
+        }
     }
 
     fun emule(i: Input): Line {

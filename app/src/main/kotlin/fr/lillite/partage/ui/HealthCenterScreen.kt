@@ -121,6 +121,8 @@ internal suspend fun readHealth(vm: MainViewModel, ctx: android.content.Context,
                 folders = vm.engines.folderProblems.value.values.toList(),
                 internet = vm.internet.state.value,
                 exposed = fr.lillite.partage.files.ShareGuard.exposed(vm.engines.shareGuard.places.value).values.sumOf { it.found.count },
+                triblerOn = runCatching { vm.btSettings().tribler }.getOrDefault(false),
+                tribler = runCatching { vm.engines.triblerView() }.getOrNull(),
             ),
         )
     }
