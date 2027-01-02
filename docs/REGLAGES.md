@@ -244,6 +244,7 @@ téléphone récent ; profil Équilibré sous 3 Go de mémoire ou 4 cœurs). Cat
 | `shareExclude` | `List<String>` | `emptyList()` | personnel | Fichiers exclus | Modèles de noms jamais partagés (* et ?), en plus des fichiers temporaires toujours exclus. |
 | `shareIncomplete` | `Boolean` | `true` | personnel | Partager les fichiers en cours | Les parties déjà vérifiées d'un téléchargement sont envoyées aux autres, comme eMule : cela aide les fichiers rares à circuler. |
 | `hashOnlyCharging` | `Boolean` | `false` | personnel | Hacher seulement sur chargeur | Le calcul des empreintes lit chaque nouveau fichier partagé en entier ; activé, il attend que le téléphone soit branché. |
+| `recheckSharedDays` | `Int` | `30` | personnel | Revérifier les fichiers partagés | Jours entre deux vérifications du contenu d'un fichier partagé, un fichier à la fois et seulement sur chargeur. Un fichier abîmé est retiré du partage. 0 = jamais. |
 | `uploadEnabled` | `Boolean` | `true` | technique | Envoi activé | Les autres peuvent télécharger chez toi. Envoyer te donne des crédits eMule : tu passes devant dans leurs files, donc tu télécharges plus vite. |
 | `uploadOnMobile` | `Boolean` | `true` | personnel | Envoi en données mobiles | Envoyer aussi en 4G/5G : plus de crédits, mais du forfait consommé. |
 | `uploadLimitWifi` | `Int` | `AUTO_LIMIT` | technique | Limite d'envoi en Wi-Fi | Débit d'envoi maximal en Wi-Fi. Automatique : 80 % de la capacité mesurée de ta ligne, pour que ta connexion reste fluide. |
@@ -549,6 +550,7 @@ Où : Réglages › BitTorrent ; champ `bt` de UserSettings. Code : `net-bittorr
 | `vuzeDhtIpv6` | `Boolean` | `true` | DHT Vuze en IPv6 | Rejoint aussi le réseau IPv6 de la DHT Vuze (si le téléphone a une adresse IPv6). |
 | **LF-10 : torrents mutables (BEP 46)** | | | | |
 | `mutableCheckMinutes` | `Int` | `30` | — | Minutes between two readings of each BEP 46 link followed (BEP 44 items live about two hours in the DHT). |
+| `mutableKeepAlive` | `Boolean` | `true` | — | LF-27: the signed item of each link followed is put again in the DHT every hour, so that it outlives an absent publisher. |
 | **LF-15 : fusion d'essaims (BiglyBT)** | | | | |
 | `swarmMerge` | `Boolean` | `true` | — | Two torrents of the list holding the same file share the pieces already checked (each piece checked again by libtorrent). |
 | `swarmMergeAllCopies` | `Boolean` | `false` | — | Fills the copies of the file a torrent does not download too (priority « skip »), so that every copy is complete. |

@@ -106,7 +106,8 @@ fun EmuleSharedTab(vm: MainViewModel) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        if (h.paused) appText(R.string.em_emulesharingtabs_hachage_pause_attente) else appText(R.string.em_emulesharingtabs_hachage, h.name),
+                        if (h.paused) appText(R.string.em_emulesharingtabs_hachage_pause_attente)
+                        else if (h.checking) appText(R.string.em_partages_verification, h.name) else appText(R.string.em_emulesharingtabs_hachage, h.name),
                         style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (h.size > 0) LinearProgressIndicator({ (h.done.toFloat() / h.size).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
@@ -114,10 +115,12 @@ fun EmuleSharedTab(vm: MainViewModel) {
                         appText(R.string.em_emulesharingtabs_text, Format.size(h.done), Format.size(h.size)) + if (h.waiting > 0) appText(R.string.em_emulesharingtabs_fichier_attente, h.waiting) else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (h.stoppable) TextButton({ vm.stopRecheckShared() }) { Text(appText(R.string.em_partages_arreter)) }
                 }
             }
         }
         SharePrivacyBanner(vm)
+        DamagedFiles(vm)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 appText(R.string.em_emulesharingtabs_fichiers, Format.count(files.size.toLong()), Format.size(files.sumOf { it.known.size })) +
@@ -126,7 +129,8 @@ fun EmuleSharedTab(vm: MainViewModel) {
             )
             TextButton({ vm.rescanShared() }) { Text(appText(R.string.em_emulesharingtabs_analyser)) }
         }
-        if (files.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp)) {
+        if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            TextButton({ vm.recheckShared(files.map { it.source.path }) }) { Text(appText(R.string.em_partages_tout_verifier)) }
             TextButton({ copyAll = true }) { Text(appText(R.string.em_emulesharingtabs_copier_liens)) }
             TextButton({ makeCollection.launch(appText(R.string.em_emulesharingtabs_partage_emulecollection)) }) { Text(appText(R.string.em_emulesharingtabs_creer_collection)) }
         }
@@ -164,6 +168,36 @@ fun EmuleSharedTab(vm: MainViewModel) {
     }
 
     open?.let { f -> SharedDialog(vm, f) { open = null } }
+}
+
+/** ED-98: files found damaged and no longer shared; nothing is deleted. */
+@Composable
+private fun DamagedFiles(vm: MainViewModel) {
+    val damaged by vm.damagedFiles.collectAsState()
+    if (damaged.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().clickable { open = true }) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(appText(R.string.em_partages_abimes, damaged.size), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.em_partages_abimes_appuie), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(appText(R.string.em_partages_abimes, damaged.size)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(appText(R.string.em_partages_abimes_aide), style = MaterialTheme.typography.bodySmall)
+                damaged.forEach { f ->
+                    Text(f.name, Modifier.padding(top = 10.dp), fontWeight = FontWeight.SemiBold)
+                    Text(appText(R.string.em_partages_abime_parties, f.badParts, f.parts, Format.size(f.size)), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ vm.recheckShared(listOf(f.path)) }) { Text(appText(R.string.em_partages_reverifier)) }
+                    TextButton({ vm.shareDamagedAsNew(f.path) }) { Text(appText(R.string.em_partages_tel_quel)) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ open = false }) { Text(appText(R.string.em_emuledownloads_fermer)) } },
+    )
 }
 
 @Composable
@@ -239,6 +273,7 @@ private fun autoLabel(f: SharedEntry) = when {
 @Composable
 private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
     val ctx = LocalContext.current
+    @Suppress("UNUSED_VARIABLE") val tick = ticker(2_000) // a check may end while this is open
     val k = f.known
     var priority by remember { mutableStateOf(k.priority) }
     var rating by remember { mutableStateOf(k.rating) }
@@ -259,6 +294,11 @@ private fun SharedDialog(vm: MainViewModel, f: SharedEntry, close: () -> Unit) {
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (k.checked > 0) Text(
+                    appText(R.string.em_partages_verifie_le, java.text.DateFormat.getDateInstance().format(java.util.Date(k.checked * 1000))),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton({ vm.recheckShared(listOf(f.source.path)) }) { Text(appText(R.string.em_partages_verifier)) }
                 val settings by vm.settings.collectAsState()
                 val power = k.md4Hex.lowercase() in settings.emule.powerShare
                 Row(Modifier.fillMaxWidth().toggleable(power, role = Role.Switch, onValueChange = { vm.setPowerShare(k.md4Hex, it) }).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,6 +419,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
     val link by vm.link.collectAsState()
     val e = settings.emule
+    val friends = vm.friends.collectAsState().value.mapNotNull { it.userHash }.toSet()
     val mobile = link == fr.lillite.partage.Link.MOBILE
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -401,7 +442,7 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             Text(appText(R.string.em_emulesharingtabs_envois_cours), Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         if (up.uploads.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_cours), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        uploadRows(up.uploads, vm::flagOf)
+        uploadRows(up.uploads, friends, vm::flagOf)
         item {
             Text(appText(R.string.em_emulescreen_file_attente), Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(
@@ -411,6 +452,6 @@ fun EmuleUploadsTab(vm: MainViewModel) {
             )
         }
         if (up.queue.isEmpty()) item { Text(appText(R.string.em_emulesharingtabs_personne_attente), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        waitingRows(up.queue, vm::flagOf)
+        waitingRows(up.queue, friends, vm::flagOf)
     }
 }

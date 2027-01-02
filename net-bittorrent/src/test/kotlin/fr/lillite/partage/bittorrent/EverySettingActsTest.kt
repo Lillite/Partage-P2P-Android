@@ -52,6 +52,7 @@ class EverySettingActsTest {
         "crossSeed" to "TorrentEngine : recherche de cross-seed des torrents finis (LF-16)",
         "crossSeedAuto" to "TorrentEngine : ajout du cross-seed sans demander",
         "mutableCheckMinutes" to "TorrentEngine : relecture des liens BEP 46 suivis (LF-10)",
+        "mutableKeepAlive" to "TorrentEngine : liens BEP 46 suivis remis dans la DHT (LF-27)",
         "dhtPassiveHarvest" to "TorrentEngine.onPassiveHash : alertes dht_get_peers / dht_announce",
         "dhtCrawlBoost" to "TorrentEngine.crawlBoosted : rythme du robot et récupérations parallèles",
         "dhtScrape" to "TorrentEngine.scrapeSoon / dhtScrape : scrape BEP 33 de l'index",

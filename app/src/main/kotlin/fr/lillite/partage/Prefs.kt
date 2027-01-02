@@ -127,6 +127,8 @@ data class EmuleSettings(
     val shareIncomplete: Boolean = true,
     /** Hash new shared files only while charging (MD4 + AICH reads the whole file). */
     val hashOnlyCharging: Boolean = false,
+    /** ED-98: days between two checks of a shared file's content, on the charger (0: never). */
+    val recheckSharedDays: Int = 30,
     val uploadEnabled: Boolean = true,
     /** Upload on mobile data (eMule credits: who sends gets more). */
     val uploadOnMobile: Boolean = true,

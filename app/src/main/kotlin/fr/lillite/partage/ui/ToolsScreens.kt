@@ -465,11 +465,12 @@ fun IpFilterScreen(vm: MainViewModel) {
     var paste by rememberSaveable { mutableStateOf("") }
     var size by remember { mutableIntStateOf(0) }
     var bans by remember { mutableStateOf(emptyList<String>()) }
+    var forNow by remember { mutableStateOf(emptyList<fr.lillite.partage.bittorrent.TemporaryBan>()) }
     WhileVisible {
         while (true) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { vm.bt.ipFilterSize() to vm.bt.bannedPeers() }.getOrNull()
-            }?.let { (s, b) -> size = s; bans = b }
+                runCatching { Triple(vm.bt.ipFilterSize(), vm.bt.bannedPeers(), vm.bt.temporaryBans()) }.getOrNull()
+            }?.let { (s, b, t) -> size = s; bans = b; forNow = t }
             delay(2000)
         }
     }
@@ -497,6 +498,22 @@ fun IpFilterScreen(vm: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(ip, Modifier.weight(1f), fontFamily = FontFamily.Monospace)
                 TextButton({ vm.background { vm.bt.unbanPeer(ip) } }) { Text(appText(R.string.outils_ecran_debannir)) }
+            }
+        }
+        // LD-45: those our own rules keep out for a while
+        Text(appText(R.string.outils_ecran_pairs_bannis_moment), style = MaterialTheme.typography.titleSmall)
+        Text(
+            appText(if (forNow.isEmpty()) R.string.outils_ecran_aucun_banni_moment else R.string.outils_ecran_banni_moment_aide),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val time = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
+        forNow.forEach { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(b.address, fontFamily = FontFamily.Monospace)
+                    Text(appText(R.string.outils_ecran_banni_jusqu, time.format(java.util.Date(b.until)), b.reason), style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton({ forNow = forNow - b; vm.background { vm.bt.liftTemporaryBan(b.address) } }) { Text(appText(R.string.outils_ecran_debannir)) }
             }
         }
     }

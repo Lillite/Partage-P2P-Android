@@ -197,6 +197,8 @@ class Ed2kEngine(
     private val ownShares: (List<ShareSource>, (ShareSource) -> Boolean) -> List<ShareSource> = { files, _ -> files },
     /** False pauses hashing (the app says so off the charger when the user wants it). */
     hashAllowed: () -> Boolean = { true },
+    /** ED-98: days between two checks of a shared file, 0 while none may run. */
+    shareRecheckDays: () -> Int = { 0 },
     /** Upload settings; read every few seconds (Wi-Fi / mobile data). */
     private val uploadConfig: () -> UploadConfig = { UploadConfig() },
     /** Most files offered to each server (servers refuse long lists). */
@@ -431,7 +433,7 @@ class Ed2kEngine(
     )
     private val credits = Credits(File(dataDir, "clients.met"))
     /** Files we share, hashed once and kept in known.met. */
-    val shared = SharedFiles(dataDir, ::shareSources, hashAllowed)
+    val shared = SharedFiles(dataDir, ::shareSources, hashAllowed, recheckDays = shareRecheckDays)
     private val uploads = Ed2kUploads(shared, credits)
     private val queueFile = File(dataDir, "file-attente.tsv")
     /** ipfilter.dat, loaded at start, updated from the configured address. */
@@ -2202,9 +2204,22 @@ class Ed2kEngine(
         writeParams(id, atp)
         val h = s.addTransfer(atp)
         newMeta(id, pm.name ?: target.name, pm.size, opts.copy(paused = opts.paused ?: pm.paused), h)
+        if (pm.lastSeenComplete > 0) updateMeta(id) { it.copy(lastSeenComplete = pm.lastSeenComplete * 1000) }
         if (h.isFinished) finishing.putIfAbsent(id, System.currentTimeMillis()) // jed2k only tells it for a last part received
         Journal.i(TAG, "Import de ${Journal.hidden(pm.name)} : $complete partie(s) complète(s) vérifiée(s) sur ${trd.pieces.size()}")
         id
+    }
+
+    private val seenComplete = SeenComplete()
+
+    /** ED-97: whether the download can be finished with the sources known now; the date is kept with it. */
+    private fun wholeNow(id: String, h: TransferHandle): Boolean {
+        val whole = seenComplete.now(id) { since -> h.with { t -> t.everyPartSeen(since) } ?: false }
+        if (whole) synchronized(metaLock) {
+            val m = metas[id] ?: return@synchronized
+            metas[id] = m.copy(lastSeenComplete = System.currentTimeMillis()).also { if (seenComplete.toSave(id)) saveMeta(it) }
+        }
+        return whole
     }
 
     private fun publishDownloads() {
@@ -2222,6 +2237,7 @@ class Ed2kEngine(
             } ?: continue
             val (data, eff) = view
             val (parts, avail, src) = data
+            val whole = wholeNow(id, h)
             list += Ed2kDownload(
                 id = id, name = m.name, size = h.size, done = st.totalDone, downRate = st.downloadPayloadRate.toLong(),
                 status = m.status, finished = h.isFinished, error = problem(id),
@@ -2234,6 +2250,7 @@ class Ed2kEngine(
                 added = m.added, finishedAt = 0, etaSeconds = st.eta.takeIf { it in 1 until Long.MAX_VALUE / 2 },
                 previewable = parts.isNotEmpty() && parts[0] == 2.toByte(), path = h.file?.absolutePath,
                 maxSources = m.maxSources, dropNoNeeded = m.dropNoNeeded, forbiddenCount = m.forbidden.size,
+                wholeNow = whole, lastSeenComplete = metas[id]?.lastSeenComplete ?: 0,
             )
         }
         for (m in listed.finished) {
@@ -2254,6 +2271,7 @@ class Ed2kEngine(
                 parts = emptyList(), availability = emptyList(), added = m.added, finishedAt = 0, etaSeconds = null, previewable = false, path = null,
             )
         }
+        seenComplete.keep(handles.keys)
         _downloads.value = list.sortedWith(compareBy<Ed2kDownload> { it.finished }.thenBy { it.added })
     }
 
@@ -2325,6 +2343,7 @@ class Ed2kEngine(
                     failures = r.failCount,
                     lastSeen = r.lastSeen,
                     reached = r.answered,
+                    askedParts = r.askedParts.toList(),
                 )
             }
         }.orEmpty()

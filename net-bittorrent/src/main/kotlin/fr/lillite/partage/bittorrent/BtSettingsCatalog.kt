@@ -334,6 +334,11 @@ object BtSettingsCatalog {
             "min", 5, 1440, { it.mutableCheckMinutes }, { b, v -> b.copy(mutableCheckMinutes = v) },
         )
         bool(
+            "mutableKeepAlive", S.DISCOVERY, "Torrents mutables : entretenir les liens suivis",
+            "Toutes les heures, chaque lien « btpk » suivi est remis dans la DHT tel que son auteur l'a signé : il reste lisible même si l'auteur est absent.",
+            { it.mutableKeepAlive }, { b, v -> b.copy(mutableKeepAlive = v) },
+        )
+        bool(
             "vuzeChat", S.DISCOVERY, "Chat BiglyBT",
             "Salons de discussion de BiglyBT sur la DHT Vuze : un salon par torrent public et les salons généraux, " +
                 "rejoints seulement quand vous les ouvrez. Jamais pour un torrent privé ou I2P. Suit la DHT Vuze.",

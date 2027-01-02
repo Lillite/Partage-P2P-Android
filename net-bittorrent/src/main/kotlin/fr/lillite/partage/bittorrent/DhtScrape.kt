@@ -50,6 +50,7 @@ object Bep33 {
 /** A DHT node: its id (null while unknown, for a starting point) and its UDP address. */
 data class DhtNode(val id: ByteArray?, val host: String, val port: Int) {
     val key get() = "$host:$port"
+    val isV6 get() = ':' in host
     override fun equals(other: Any?) = other is DhtNode && other.key == key
     override fun hashCode() = key.hashCode()
 }

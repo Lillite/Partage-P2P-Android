@@ -9,15 +9,19 @@ import fr.lillite.partage.bittorrent.importer.ImportedTorrent
 import fr.lillite.partage.bittorrent.importer.QbtBackup
 import fr.lillite.partage.bittorrent.mutable.Bep44
 import fr.lillite.partage.bittorrent.mutable.FolderLook
+import fr.lillite.partage.bittorrent.mutable.KeepAnswer
+import fr.lillite.partage.bittorrent.mutable.KeepResult
 import fr.lillite.partage.bittorrent.mutable.MutableFolder
 import fr.lillite.partage.bittorrent.mutable.MutableFolders
 import fr.lillite.partage.bittorrent.mutable.MutableHost
+import fr.lillite.partage.bittorrent.mutable.MutableKeeper
 import fr.lillite.partage.bittorrent.mutable.MutableLink
 import fr.lillite.partage.bittorrent.mutable.MutablePublication
 import fr.lillite.partage.bittorrent.mutable.MutablePublications
 import fr.lillite.partage.bittorrent.mutable.MutableRead
 import fr.lillite.partage.bittorrent.mutable.MutableTorrents
 import fr.lillite.partage.bittorrent.mutable.MutableValue
+import fr.lillite.partage.bittorrent.mutable.SignedItem
 import fr.lillite.partage.core.Due
 import fr.lillite.partage.core.EngineStatus
 import fr.lillite.partage.core.Format
@@ -602,7 +606,7 @@ class TorrentEngine(
                     // LF-16: a cross-seed candidate waits for this check to be judged
                     if (h.isValid) crossChecks[idOf(h)]?.complete(Unit)
                 }
-                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> if (scraper.owns(alert.userdata())) onScrapeAnswer(alert) else onPingAnswer(alert)
+                is org.libtorrent4j.alerts.DhtDirectResponseAlert -> onDirectAnswer(alert)
                 is TrackerReplyAlert -> onTrackerReply(alert)
                 is TrackerErrorAlert -> onTrackerError(alert)
                 is TorrentErrorAlert -> onTorrentError(alert)
@@ -1254,7 +1258,7 @@ class TorrentEngine(
         val f = org.libtorrent4j.swig.ip_filter()
         val blocked = org.libtorrent4j.swig.ip_filter.access_flags.blocked.swigValue().toLong()
         val rules = (if (settings.ipFilterEnabled) ranges() else emptyList()) +
-            (bannedPeers() + tempBans.keys).mapNotNull { IpFilterParser.parseLine(it) } +
+            (bannedPeers() + tempBans.addresses).mapNotNull { IpFilterParser.parseLine(it) } +
             automationRanges()
         for (r in rules) {
             val ec = error_code()
@@ -2577,7 +2581,9 @@ class TorrentEngine(
     @Volatile private var liveNodesAskedAt = 0L
 
     private fun onDhtStats(a: org.libtorrent4j.alerts.DhtStatsAlert) {
-        if (!settings.dhtIndexer && !(settings.dhtScrape && liveTableWanted)) return
+        val forKeeping = System.currentTimeMillis() - keepTableAt < KEEP_TABLE_MS
+        val forCounting = settings.dhtScrape && liveTableWanted
+        if (!settings.dhtIndexer && !forKeeping && !forCounting) return
         val nid = org.libtorrent4j.swig.sha1_hash(a.swig().nid)
         if (nid.is_all_zeros()) return
         scope.launch(Dispatchers.IO) { synchronized(sessionLock) { if (session.isRunning) runCatching { session.swig().dht_live_nodes(nid) } } }
@@ -6375,7 +6381,7 @@ class TorrentEngine(
     }
 
     /** Addresses banned for a while by [checkOverDownloaders], with the end of the ban. */
-    private val tempBans = ConcurrentHashMap<String, Long>()
+    private val tempBans = TemporaryBans()
 
     /**
      * CX-22: notes how fast each peer sends each public torrent that is still downloading (payload
@@ -6439,8 +6445,7 @@ class TorrentEngine(
      * us anything is never touched: it is a source, and losing a source costs more than an upload.
      */
     private fun checkOverDownloaders() {
-        val now = System.currentTimeMillis()
-        var changed = tempBans.entries.removeIf { it.value < now }
+        var changed = tempBans.dropEnded()
         if (settings.banOverDownloaders) forEachHandle { h ->
             val size = h.status().total()
             if (size <= 0) return@forEachHandle
@@ -6449,7 +6454,7 @@ class TorrentEngine(
                 if (p.totalDownload() > 0) continue
                 if (p.totalUpload() > size + size / 2 + 16L * 1024 * 1024 && p.progress() < 0.5f) {
                     val ip = hostOf(p.ip())
-                    if (tempBans.put(ip, now + 3 * 3_600_000L) == null) {
+                    if (tempBans.add(ip, Texts.get("bt.temporaryBans.tropRecu", (p.progress() * 100).toInt()))) {
                         changed = true
                         Journal.i(TAG, "Pair $ip banni 3 h : ${p.totalUpload() / 1048576} Mio reçus de nous pour un torrent de ${size / 1048576} Mio, et il annonce ${(p.progress() * 100).toInt()} %")
                     }
@@ -6460,7 +6465,12 @@ class TorrentEngine(
     }
 
     /** Peers banned for a while by the anti-leech rule, with the end of their ban (ms). */
-    fun temporaryBans(): Map<String, Long> = tempBans.toMap()
+    fun temporaryBans(): List<TemporaryBan> = tempBans.list()
+
+    /** LD-45: lets a peer back in before the end of its ban. */
+    fun liftTemporaryBan(address: String) {
+        if (tempBans.lift(address)) reapplyIpFilter()
+    }
 
     // libtorrent4j writes endpoints as « tcp://1.2.3.4:6881 »: the scheme goes first
     private fun hostOf(endpoint: String): String = endpoint.removePrefix("tcp://").let { e ->
@@ -7026,6 +7036,61 @@ class TorrentEngine(
         override fun currentId(id: String): String? = withHandle(id) { idOf(it) }
 
         override fun running(): Boolean = session.isRunning
+
+        override suspend fun keep(link: MutableLink, item: SignedItem): KeepResult? = keeper.keep(link, item)
+    }
+
+    /** LF-27: puts the items of the links followed again, through libtorrent's own DHT socket. */
+    internal val keeper = MutableKeeper(
+        get = { n, target, seq -> sendKeep(n, "get", seq) { it.set("target", Vectors.bytes2byte_vector(target)) } },
+        put = { n, token, link, item, seq ->
+            sendKeep(n, "put", seq) { a ->
+                a.set("k", Vectors.bytes2byte_vector(link.publicKey))
+                if (link.salt.isNotEmpty()) a.set("salt", Vectors.bytes2byte_vector(link.salt))
+                a.set("seq", item.seq)
+                a.set("sig", Vectors.bytes2byte_vector(item.signature))
+                a.set("token", Vectors.bytes2byte_vector(token))
+                a.set("v", org.libtorrent4j.Entry.bdecode(item.value).swig())
+            }
+        },
+        startNodes = ::keepStart,
+    )
+
+    /** LF-27: our routing table was asked for at this time, the index and the source counts switched off or not. */
+    @Volatile private var keepTableAt = 0L
+
+    /** The nodes of each family we know closest to [target]: IPv4 and IPv6 are two DHTs. */
+    private fun keepStart(target: ByteArray): List<DhtNode> {
+        keepTableAt = System.currentTimeMillis()
+        scrapeStart(target)
+        val (v6, v4) = synchronized(liveTable) { liveTable.values.toList() }.partition { it.isV6 }
+        return ScrapeLookup.closest(v4, target, SCRAPE_START_NODES) + ScrapeLookup.closest(v6, target, SCRAPE_START_NODES)
+    }
+
+    private fun sendKeep(node: DhtNode, q: String, seq: Long, args: (org.libtorrent4j.swig.entry) -> Unit): Boolean = synchronized(sessionLock) {
+        if (!session.isRunning || !settings.dht) return false
+        val e = org.libtorrent4j.swig.entry()
+        e.set("q", q)
+        val a = org.libtorrent4j.swig.entry(org.libtorrent4j.swig.entry.data_type.dictionary_t)
+        args(a)
+        e.set("a", a)
+        session.swig().dht_direct_request(org.libtorrent4j.UdpEndpoint(node.host, node.port).swig(), e, seq)
+        true
+    }
+
+    private fun onDirectAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) = when {
+        scraper.owns(a.userdata()) -> onScrapeAnswer(a)
+        keeper.owns(a.userdata()) -> onKeepAnswer(a)
+        else -> onPingAnswer(a)
+    }
+
+    private fun onKeepAnswer(a: org.libtorrent4j.alerts.DhtDirectResponseAlert) {
+        val seq = a.userdata()
+        val response = a.response()
+        val answer = readKeepAnswer(response.swig())
+        // the nodes read above point into this object's memory: kept reachable until they are copied
+        scrapeResponseHeld = response
+        keeper.onAnswer(seq, answer)
     }
 
     /**
@@ -7063,11 +7128,13 @@ class TorrentEngine(
         var crossJob: kotlinx.coroutines.Job? = null
         var rootsJob: kotlinx.coroutines.Job? = null
         var stunJob: kotlinx.coroutines.Job? = null
+        var keepJob: kotlinx.coroutines.Job? = null
         while (true) {
             if (session.isRunning && mutables.subscriptions.value.isNotEmpty()) {
                 runCatching { mutables.checkDue(settings.mutableCheckMinutes) }
                 runCatching { mutables.settle() }
             }
+            keepJob = keepLinks(keepJob)
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
             if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
@@ -7080,6 +7147,10 @@ class TorrentEngine(
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
     }
+
+    /** LF-27: the links followed put again when their hour came, beside the loop. */
+    private fun kotlinx.coroutines.CoroutineScope.keepLinks(running: kotlinx.coroutines.Job?): kotlinx.coroutines.Job? =
+        if (session.isRunning && settings.dht && settings.mutableKeepAlive) aside(running) { mutables.keepDue() } else running
 
     /** [work] started beside the loop unless [running] still runs; the job that runs it now. */
     private fun kotlinx.coroutines.CoroutineScope.aside(running: kotlinx.coroutines.Job?, work: suspend () -> Unit): kotlinx.coroutines.Job =
@@ -7816,7 +7887,7 @@ class TorrentEngine(
      * earlier end only loses a later answer, read again at the next pass.
      */
     fun readMutable(link: MutableLink, timeoutS: Int = MUTABLE_TIMEOUT_S): MutableRead? =
-        readMutableRaw(link.publicKey, link.salt, timeoutS)?.let { (value, seq) -> MutableValue.infoHash(value)?.let { MutableRead(Bep44.hex(it), seq) } }
+        readSigned(listOf(link.publicKey to link.salt), timeoutS).first()?.let { i -> MutableValue.infoHash(i.value)?.let { MutableRead(Bep44.hex(it), i.seq, i) } }
 
     /**
      * The BEP 44 item of [publicKey] and [salt] with the highest sequence number heard until an
@@ -7829,8 +7900,12 @@ class TorrentEngine(
      * Several BEP 44 items asked at once, with one deadline for all: each the same as
      * [readMutableRaw] gives, in the order of [items]. Ends as soon as every lookup is over.
      */
-    internal fun readMutableMany(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int = MUTABLE_TIMEOUT_S): List<Pair<ByteArray, Long>?> {
-        val best = Array<java.util.concurrent.atomic.AtomicReference<Pair<ByteArray, Long>?>>(items.size) { java.util.concurrent.atomic.AtomicReference(null) }
+    internal fun readMutableMany(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int = MUTABLE_TIMEOUT_S): List<Pair<ByteArray, Long>?> =
+        readSigned(items, timeoutS).map { i -> i?.let { it.value to it.seq } }
+
+    /** [readMutableMany] with the signatures, for the items put again (LF-27). */
+    private fun readSigned(items: List<Pair<ByteArray, ByteArray>>, timeoutS: Int): List<SignedItem?> {
+        val best = Array<java.util.concurrent.atomic.AtomicReference<SignedItem?>>(items.size) { java.util.concurrent.atomic.AtomicReference(null) }
         val ended = BooleanArray(items.size)
         val over = java.util.concurrent.CountDownLatch(items.size)
         val listener = object : AlertListener {
@@ -7842,7 +7917,7 @@ class TorrentEngine(
                 if (i < 0) return
                 val (pk, salt) = items[i]
                 val read = runCatching { verifiedRaw(a.item().bencode(), a.signature(), a.seq(), pk, salt) }.getOrNull()
-                if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.second > old.second)) new else old }
+                if (read != null) best[i].accumulateAndGet(read) { old, new -> if (old == null || (new != null && new.seq > old.seq)) new else old }
                 if (a.swig().authoritative) synchronized(ended) { if (!ended[i]) { ended[i] = true
                     over.countDown() } }
             }
@@ -7862,10 +7937,10 @@ class TorrentEngine(
     }
 
     /** The item when its size and its ed25519 signature are right (BEP 44). */
-    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): Pair<ByteArray, Long>? {
+    private fun verifiedRaw(value: ByteArray, sig: ByteArray?, seq: Long, publicKey: ByteArray, salt: ByteArray): SignedItem? {
         val ok = value.size <= Bep44.MAX_VALUE && sig?.size == Bep44.SIGNATURE_SIZE &&
             runCatching { org.libtorrent4j.Ed25519.verify(sig, Bep44.signedBuffer(value, seq, salt), publicKey) }.getOrDefault(false)
-        return if (ok) value to seq else null
+        return if (ok && sig != null) SignedItem(value, seq, sig) else null
     }
 
     /** LF-11: a publication whose torrent left the list: nothing is put until it is pointed elsewhere. */
@@ -8755,7 +8830,6 @@ class TorrentEngine(
         val a = settings.automation
         val rules = ClientBans.compile(a.clientBans)
         if (!a.leechBan && rules.isEmpty()) { peerSeen.clear(); return }
-        val now = System.currentTimeMillis()
         val seenNow = HashSet<String>()
         var changed = false
         forEachHandle { h ->
@@ -8768,12 +8842,12 @@ class TorrentEngine(
                 seenNow += key
                 val cur = LeechRule.Seen(p.client().orEmpty(), p.progress(), p.totalDownload(), p.totalUpload())
                 val why = when {
-                    ClientBans.banned(cur.client, rules) && cur.gaveUs == 0L -> "client banni par la liste personnelle"
+                    ClientBans.banned(cur.client, rules) && cur.gaveUs == 0L -> Texts.get("bt.temporaryBans.listePersonnelle")
                     a.leechBan -> LeechRule.judge(cur, peerSeen[key], size)?.label
                     else -> null
                 }
                 peerSeen[key] = cur
-                if (why != null && tempBans.put(ip, now + 3 * 3_600_000L) == null) {
+                if (why != null && tempBans.add(ip, why)) {
                     changed = true
                     Journal.i(TAG, "Pair $ip banni 3 h : $why (${cur.client})")
                 }
@@ -9176,10 +9250,27 @@ internal fun readScrapeAnswer(msg: org.libtorrent4j.swig.bdecode_node): ScrapeAn
     )
 }
 
+/** LF-27: what a node answered to our « get » or « put »; null for a silent one (an empty answer). */
+internal fun readKeepAnswer(msg: org.libtorrent4j.swig.bdecode_node): KeepAnswer? {
+    if (!isAnswer(msg)) return null
+    val r = msg.dict_find_dict_ex("r")
+    // an error (« e »: old token, older version…) has no « r »
+    if (r.type() != org.libtorrent4j.swig.bdecode_node.type_t.dict_t) return KeepAnswer(refused = true)
+    fun bytes(key: String): ByteArray = Vectors.byte_vector2bytes(libtorrent.bdecode_string_bytes_ex(r.dict_find_string_ex(key)))
+    return KeepAnswer(
+        nodes = parseCompactNodes(bytes("nodes"), v6 = false) + parseCompactNodes(bytes("nodes6"), v6 = true),
+        token = bytes("token").takeIf { it.isNotEmpty() },
+        seq = r.dict_find_int_value_ex("seq", -1).takeIf { it >= 0 },
+    )
+}
+
 /** RS-10: routing-table nodes kept for the scrapes, refresh of that copy, starting nodes of one scrape. */
 private const val LIVE_TABLE_MAX = 3000
 private const val LIVE_TABLE_REFRESH_MS = 5 * 60_000L
 private const val SCRAPE_START_NODES = 16
+
+/** LF-27: how long after a keeping round asked for our routing table its answer is read. */
+private const val KEEP_TABLE_MS = 15_000L
 
 /** RS-10: a swarm read less than 6 h ago is kept; scrapes at least 2 s apart; search results first. */
 internal const val SCRAPE_FRESH_MS = 6 * 3_600_000L

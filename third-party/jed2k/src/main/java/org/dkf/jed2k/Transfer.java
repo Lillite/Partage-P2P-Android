@@ -988,6 +988,8 @@ public class Transfer {
         /** Live connection only: speed (bytes/s) and bytes received. */
         public long downloadRate;
         public long downloaded;
+        /** Live connection only: the parts asked from it now. */
+        public int[] askedParts = new int[0];
         /** Live connection only: obfuscated, and the client's software. */
         public boolean obfuscated;
         /** The source is asked for another file now (A4AF). */
@@ -1027,6 +1029,7 @@ public class Transfer {
                 r.downloadRate = (long) c.statistics().downloadPayloadRate();
                 r.downloaded = c.statistics().totalPayloadDownload();
                 r.obfuscated = c.isObfuscated();
+                r.askedParts = c.askedParts();
                 if (c.remoteName() != null) r.clientName = c.remoteName();
                 if (c.software() != null) r.software = c.software();
                 if (c.remotePiecesOrNull() != null) r.parts = c.remotePiecesOrNull();
@@ -1106,6 +1109,26 @@ public class Transfer {
     /** Sources having each part (connected ones). */
     public int[] availability() {
         return hasPicker() ? picker.availabilitySnapshot() : new int[numPieces];
+    }
+
+    /**
+     * Partage P2P (ED-97): every part is here or at a source that answered since {@code since} (ms by the
+     * calendar). Unlike {@link #availability()}, the sources that wait for their turn without a connection count.
+     */
+    public boolean everyPartSeen(long since) {
+        if (!hasPicker()) return true;
+        boolean[] seen = havePieces();
+        int left = 0;
+        for (boolean b : seen) if (!b) ++left;
+        for (Peer p : policy) {
+            if (left == 0) return true;
+            BitField parts = p.parts;
+            if (parts == null || (p.getConnection() == null && p.lastSeen < since)) continue;
+            for (int i = 0; i < seen.length; ++i) {
+                if (!seen[i] && PiecePicker.remoteHas(parts, i)) { seen[i] = true; --left; }
+            }
+        }
+        return left == 0;
     }
 
     /** Download order of this file. */

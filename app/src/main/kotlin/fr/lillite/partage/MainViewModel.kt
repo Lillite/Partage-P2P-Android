@@ -141,6 +141,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         background { engines.ed2k.setSharePriority(md4Hex, p) }
     }
 
+    val damagedFiles get() = app.engines.ed2k.shared.damaged
+
+    /** ED-98: reads these shared files again now. */
+    fun recheckShared(paths: List<String>) {
+        background { engines.ed2k.shared.recheck(paths) }
+        _message.value = appText(R.string.zf_mvm_verification_lancee)
+    }
+
+    fun stopRecheckShared() = engines.ed2k.shared.stopRecheck()
+
+    fun shareDamagedAsNew(path: String) = background { engines.ed2k.shared.shareAsNew(path) }
+
     fun rescanShared() {
         engines.ed2k.rescanShared()
         _message.value = appText(R.string.zf_mvm_nouvelle_analyse_fichiers)
