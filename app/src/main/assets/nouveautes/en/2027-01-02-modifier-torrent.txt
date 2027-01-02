@@ -1,0 +1,3 @@
+## 2027-01-02
+# Editing a .torrent file
+- Each file opened shows its own fields, even after another file or when the screen is turned
