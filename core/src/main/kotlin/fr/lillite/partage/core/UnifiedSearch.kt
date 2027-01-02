@@ -72,6 +72,10 @@ data class SearchSnapshot(
     val sources: Map<String, SourceState>,
     /** The per-search safety cap was reached: further pages are not fetched. */
     val capped: Boolean = false,
+    /** RS-192: the last round of « Chercher encore plus »; null before the first. */
+    val further: FurtherState? = null,
+    /** RS-191: results this search may hold for now. */
+    val limit: Int = UnifiedSearch.MAX_HITS,
 ) {
     val finished: Boolean get() = sources.values.none { it == SourceState.Running || it is SourceState.Fetching }
     /** Some source still has pages that were not fetched yet. */
@@ -123,6 +127,8 @@ class UnifiedSearch(
      * (the sites reached over I2P: counting from the phone's address would tell what is looked at there).
      */
     private val notCountable: Set<String> = emptySet(),
+    /** RS-191: whether the phone has memory left for a list longer than [maxHits]. */
+    private val memoryRoom: () -> Boolean = FurtherRounds::memoryRoom,
 ) {
     private val carefulTitles = carefulTitles.coerceIn(1, SearchSource.CAREFUL_TITLES_MAX)
 
@@ -133,8 +139,16 @@ class UnifiedSearch(
      * With [live], the search stays alive: each source that answered is asked again every
      * [SearchSource.liveEveryMillis] times the value of [live] (1 on Wi-Fi, more on mobile data), and
      * whatever it did not give before goes into the list in its place. 0 pauses it (screen closed).
+     *
+     * With [further] (RS-183), the search stays open too: each [SearchFurther.ask] sends the sources
+     * further than they went by themselves.
      */
-    fun run(query: SearchQuery, demand: StateFlow<Int>? = null, live: StateFlow<Int>? = null): Flow<SearchSnapshot> = callbackFlow {
+    fun run(
+        query: SearchQuery,
+        demand: StateFlow<Int>? = null,
+        live: StateFlow<Int>? = null,
+        further: SearchFurther? = null,
+    ): Flow<SearchSnapshot> = callbackFlow {
         val lock = Mutex()
         val merger = Merger(query, maxHits, inspector, hideFakes)
         val blocked = blockedWords.map { normalize(it) }.filter { it.isNotEmpty() }
@@ -148,11 +162,13 @@ class UnifiedSearch(
         // the ticker outside the lock, written under it. It follows the cost of the last real ordering:
         // a snapshot that reuses the list (a source's state alone) does not bring the fast pace back
         val pace = java.util.concurrent.atomic.AtomicLong(publishEveryMillis)
+        var rounds: FurtherRounds? = null
         suspend fun publish() {
             dirty = false
             val hits = merger.sorted()
-            pace.set(publishPace(publishEveryMillis, merger.orderingMillis))
-            send(SearchSnapshot(query, hits, states.toMap(), capped = merger.full))
+            // RS-191: a list past the usual limit takes longer to order: its snapshots come further apart
+            pace.set(maxOf(publishPace(publishEveryMillis, merger.orderingMillis), if (hits.size > MAX_HITS) merger.orderingMillis * 3 else 0))
+            send(SearchSnapshot(query, hits, states.toMap(), capped = merger.full, further = rounds?.shown(hits.size), limit = merger.maxHits))
         }
 
         publish()
@@ -179,21 +195,25 @@ class UnifiedSearch(
             // the counting ends after the sources (and their pages), with nothing left to count;
             // a live search keeps it (its new results are counted too) until the screen closes it
             remaining++
-            val queue = CountQueue(lock, toCount, counted, keptPrivate, wake, { privateAnswering > 0 }) { remaining <= 1 && live == null }
+            val queue = CountQueue(lock, toCount, counted, keptPrivate, wake, { privateAnswering > 0 }) { remaining <= 1 && live == null && further == null }
             launch {
                 countSources(counting, queue, merger) { found -> if (found) dirty = true }
                 lock.withLock {
                     // the last counted sources are shown before the search ends
                     if (dirty) publish()
-                    if (--remaining == 0 && live == null) { ticker.cancel(); close() }
+                    if (--remaining == 0 && live == null && further == null) { ticker.cancel(); close() }
                 }
             }
         }
         val gate = if (parallel in 1 until sources.size) kotlinx.coroutines.sync.Semaphore(parallel) else null
         Journal.i("Recherche", "${Journal.hidden(query.text)} (${query.category}) sur ${sources.size} sources" + (gate?.let { ", $parallel à la fois (processeur limité)" } ?: ""))
         val t0 = System.currentTimeMillis()
-        for (source in sources) launch {
+        val asked = further?.asked ?: MutableStateFlow(0)
+        if (further != null) rounds = FurtherRounds(further, query, merger, lock, states, gate, pageTimeoutMillis, memoryRoom, { dirty = true }) { publish() }
+            .also { r -> sources.mapTo(r.tracks) { SourceTrack(it) } }
+        for ((index, source) in sources.withIndex()) launch {
             var count = 0
+            val track = rounds?.tracks?.get(index)
             val countableHere = source.countable && source.name !in notCountable
 
             // catalogues that only take words get the text without operators
@@ -218,14 +238,16 @@ class UnifiedSearch(
             }
 
             // OE-5: each result is checked against the search that found it
-            fun acceptFor(by: SearchQuery): suspend (SearchHit) -> Unit = accept@{ hit ->
+            fun acceptFor(by: SearchQuery, strict: Boolean = false): suspend (SearchHit) -> Unit = accept@{ hit ->
                 // a private hash is known as such even when the filters hide its result
                 val kept = if (counting != null) SourceCounting.keptPrivate(hit, source, countableHere) else null
                 if (kept != null) lock.withLock { keptPrivate += kept }
-                if (!keep(hit, by)) return@accept
+                if (!keep(hit, by) || (strict && !FurtherWords.matches(query, hit.title))) return@accept
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
-                    val added = merger.add(hit, private = source.withAccount)
+                    val had = merger.size
+                    val added = merger.add(hit, private = source.withAccount, shy = !countableHere)
+                    if (track != null && merger.size > had) track.gained++
                     // RS-147: a copy naming one more server is not one more result of this source
                     if (!merger.copy) count++
                     if (added) { dirty = true; have.value = merger.size }
@@ -233,6 +255,7 @@ class UnifiedSearch(
                 }
             }
             val accept = acceptFor(query)
+            track?.ready(::forSource, ::acceptFor) { count }
             var fresh = 0
             // Files published since: in their place by relevance, not after the pages already loaded.
             val acceptLive: suspend (SearchHit) -> Unit = accept@{ hit ->
@@ -241,7 +264,7 @@ class UnifiedSearch(
                 if (!keep(hit, query)) return@accept
                 val hex = if (counting != null) SourceCounting.countable(hit, source, countableHere) else null
                 lock.withLock {
-                    val added = merger.add(hit, live = true, private = source.withAccount)
+                    val added = merger.add(hit, live = true, private = source.withAccount, shy = !countableHere)
                     if (added && !merger.copy) fresh++
                     if (added) { dirty = true; have.value = merger.size }
                     if (added && hex != null) queueCount(hex, hit, toCount, counted, keptPrivate, wake)
@@ -286,7 +309,10 @@ class UnifiedSearch(
                 lock.withLock { states[source.name] = end; publish() }
             }
             val every = source.liveEveryMillis
-            if (live != null && every != null && first is SourceState.Done) launch {
+            // RS-184: a source that failed may answer a later push, and is refreshed from then on
+            val mayLive = first is SourceState.Done || track != null
+            if (live != null && every != null && mayLive) launch {
+                if (first !is SourceState.Done) track?.recovered?.await()
                 var last = System.currentTimeMillis()
                 while (true) {
                     val factor = live.first { it > 0 }
@@ -312,10 +338,12 @@ class UnifiedSearch(
             // only when it answered the main title (a site down or asking for a check would only fail again).
             // A title that fails (check asked, settings, error) stops the others: the site would only refuse again.
             var stop = false
+            var titlesAsked = 0
             if (first is SourceState.Done) for ((i, other) in others.withIndex()) {
                 // OE-45: a site with an account gets the next title only when the ones before found nothing
                 val carefulDone = source.withAccount && count > 0
                 if (stop || carefulDone || lock.withLock { merger.full }) break
+                titlesAsked = i + 1
                 lock.withLock { states[source.name] = SourceState.Fetching(count, i + 2, titles); publish() }
                 kotlinx.coroutines.delay(if (source.withAccount) SearchSource.CAREFUL_GAP_MS else SearchSource.TITLE_GAP_MS)
                 val vq = forSource(other)
@@ -349,8 +377,9 @@ class UnifiedSearch(
             var page = 1
             var note: String? = null
             while (pagers.isNotEmpty() && demand != null) {
-                combine(demand, have) { d, h -> d > h || merger.full }.first { it }
-                if (lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
+                combine(demand, have, asked) { d, h, a -> d > h || merger.full || a > 0 }.first { it }
+                // RS-183: « Chercher encore plus » reads the pages left itself
+                if (asked.value > 0 || lock.withLock { merger.full }) { end = SourceState.Done(count, more = false); break }
                 lock.withLock {
                     // one new « wave » per rise of the demand: its results go after those already shown
                     val d = demand.value
@@ -361,13 +390,17 @@ class UnifiedSearch(
                 page++
                 val current = pagers.removeFirst()
                 try {
-                    if (withTimeout(pageTimeoutMillis) { current.first.next(current.second) }) pagers.addLast(current)
+                    if (withTimeout(pageTimeoutMillis) { current.first.next(if (track != null) FurtherRounds.whole(current.second) else current.second) }) pagers.addLast(current)
+                    else if ((current.first as? ExtendablePager)?.canExtend == true) track?.pending?.addLast(Resume(current.first, current.second))
                     note = null
                 } catch (_: TimeoutCancellationException) {
+                    // RS-185: kept, for « Chercher encore plus » to ask this page again
+                    track?.pending?.addLast(Resume(current.first, current.second))
                     note = Texts.get("unified.pageTimeout", page)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    track?.pending?.addLast(Resume(current.first, current.second))
                     note = "page $page : " + (e.message ?: e.javaClass.simpleName)
                 }
                 end = SourceState.Done(count, pagers.isNotEmpty(), if (pagers.isEmpty()) note else null)
@@ -375,15 +408,24 @@ class UnifiedSearch(
                 else Journal.d("Recherche", "${source.name} : page $page, $count résultats")
                 lock.withLock { states[source.name] = end; publish() }
             }
+            if (track != null) {
+                pagers.forEach { (p, take) -> track.pending.addLast(Resume(p, take)) }
+                track.asked += TitleVariants.key(query.text)
+                others.take(titlesAsked).forEach { track.asked += TitleVariants.key(it.text) }
+                track.failed = first !is SourceState.Done
+                track.lastAsked = FurtherRounds.now()
+            }
             lock.withLock {
                 states[source.name] = end
                 publish()
                 // a live search stays open (the screen closes it); otherwise done when all sources are
                 if (source.network == NetworkId.BITTORRENT && !countableHere) privateAnswering--
-                if (--remaining == 0 && live == null) { ticker.cancel(); close() }
+                if (--remaining == 0 && live == null && further == null) { ticker.cancel(); close() }
                 wake.trySend(Unit)
             }
+            track?.mainDone?.complete(Unit)
         }
+        rounds?.let { r -> launch { r.run() } }
         awaitClose()
     }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // merging and sorting never run on the screen's thread
 
@@ -492,6 +534,9 @@ class UnifiedSearch(
         /** Merged results kept per search at most. */
         const val MAX_HITS = 15_000
 
+        /** RS-191: results one search may reach by « Chercher encore plus », memory allowing. */
+        const val MAX_HITS_EVER = 100_000
+
         /** PF-C16: ordering the list takes at most this share of one processor core (1 in [PACE_FACTOR]). */
         const val PACE_FACTOR = 5L
 
@@ -568,9 +613,10 @@ private fun addedTo(list: MutableList<SearchHit>, hit: SearchHit): Added {
 /** RS-147: [hit], placed as [placed], is a result already listed given again by an eD2k server (see [Merger.copy]). */
 private fun isServerCopy(placed: Added, hit: SearchHit): Boolean = placed == Added.SERVERS || (placed == Added.NOTHING && hit.via.isNotEmpty())
 
+@Suppress("TooManyFunctions") // one list, each function a way in or out of it
 internal class Merger(
     private val query: SearchQuery,
-    private val maxHits: Int,
+    maxHits: Int,
     private val inspector: HitInspector? = null,
     private val hideFakes: Boolean = false,
 ) {
@@ -584,6 +630,34 @@ internal class Merger(
     /** Merged result per group, rebuilt only when the group changed. */
     private val merged = HashMap<String, MergedHit>()
     private val relevanceCache = HashMap<String, Double>()
+
+    /** RS-187: results of sources whose names are told to no other site (personal indexers, I2P sites). */
+    private val shyLinks = HashSet<Pair<String, String>>()
+
+    /** RS-191: room for [UnifiedSearch.MAX_HITS] more results, [UnifiedSearch.MAX_HITS_EVER] at most. */
+    fun raise() {
+        closed = false
+        maxHits = maxOf(maxHits, minOf(UnifiedSearch.MAX_HITS_EVER, groups.size + UnifiedSearch.MAX_HITS))
+    }
+
+    /** RS-191: results kept at most, for now. */
+    var maxHits = maxHits
+        private set
+
+    /** RS-191: [close] was called since the last [raise]. */
+    var closed = false
+        private set
+
+    /** RS-191: no memory left: the list stays as long as it is. */
+    fun close() {
+        closed = true
+        maxHits = groups.size
+    }
+
+    /** RS-187: one name per result that a public source gave, [max] of them about, taken all along the list. */
+    fun openTitles(max: Int = Int.MAX_VALUE): List<String> = groups.values.filterIndexed { i, _ -> i % (groups.size / max + 1) == 0 }.mapNotNull { list ->
+        list.firstOrNull { h -> (h.origin to h.link).let { it !in privateLinks && it !in shyLinks } }?.title
+    }
 
     /** RS-62: the key of a version (its own hash) → the key of the group of its content. */
     private val alias = HashMap<String, String>()
@@ -625,7 +699,7 @@ internal class Merger(
      * a magnet naming a private tracker, its group is never fused with the other network's results
      * nor hinted (RS-15, RS-16).
      */
-    fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false): Boolean {
+    fun add(hit: SearchHit, live: Boolean = false, private: Boolean = false, shy: Boolean = false): Boolean {
         val own = hit.id?.key
         val group = hit.groupKey
         val joined = noteVersion(own, group)
@@ -641,6 +715,7 @@ internal class Merger(
             copy = isServerCopy(placed, hit)
             if (placed == Added.NOTHING) return joined
         }
+        if (shy) shyLinks += hit.origin to hit.link
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
         } else {

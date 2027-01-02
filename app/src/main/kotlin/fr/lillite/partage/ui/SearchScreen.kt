@@ -500,6 +500,8 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                                         (if (!s.finished) appText(R.string.rq_searchscreen_liste_complete_direct) else if (settings.liveSearch) appText(R.string.rq_searchscreen_direct_nouveaux_fichiers) else ""),
                                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium,
                                 )
+                                // RS-183: in sight at once, whatever the length of the list
+                                SearchFurtherBar(s, "haut", { vm.searchFurther(current.id) }, { vm.stopFurther(current.id) })
                                 if (s.hits.isNotEmpty()) SortAndOwnedRow(vm)
                             }
                             items(hits, key = { it.key }) { hit ->
@@ -515,16 +517,19 @@ fun SearchScreen(vm: MainViewModel, modifier: Modifier) {
                             }
                             item(key = "suite") {
                                 val text = when {
-                                    s.capped -> appText(R.string.rq_searchscreen_limite_resultats_atteinte, fr.lillite.partage.core.UnifiedSearch.MAX_HITS)
+                                    s.capped -> appText(if (s.limit < fr.lillite.partage.core.UnifiedSearch.MAX_HITS_EVER) R.string.recherche_plus_limite else R.string.rq_searchscreen_limite_resultats_atteinte, s.limit)
                                     s.hasMore -> appText(R.string.rq_searchscreen_autres_resultats_existent)
                                     !s.finished -> appText(R.string.rq_searchscreen_recherche_cours)
+                                    s.further?.pagesLeft == true -> appText(R.string.rq_searchscreen_autres_resultats_existent)
                                     s.hits.isNotEmpty() -> appText(R.string.rq_searchscreen_tous_resultats_sources)
                                     else -> null
                                 }
                                 if (text != null) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                     Text(text, style = MaterialTheme.typography.bodySmall)
-                                    if (s.hasMore) TextButton({ vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
+                                    val left = s.further?.pagesLeft == true && furtherOffered(s)
+                                    if (s.hasMore || left) TextButton({ if (left) vm.searchFurther(current.id) else vm.wantResults(current.id, Int.MAX_VALUE) }) { Text(appText(R.string.rq_searchscreen_tout_charger)) }
                                 }
+                                SearchFurtherBar(s, "bas", { vm.searchFurther(current.id) }, { vm.stopFurther(current.id) })
                             }
                         }
                         // New results that went in above the row being read: said, not forced on screen.
@@ -1009,6 +1014,7 @@ private fun SearchOptionsDialog(vm: MainViewModel, sourcesFirst: Boolean = false
                     appText(R.string.rq_searchscreen_tant_ecran_recherche),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                FurtherQueriesSetting(settings.furtherQueries, vm::setFurtherQueries)
                 OutlinedTextField(
                     hours, { hours = it.filter { c -> c.isDigit() }.take(3) }, Modifier.fillMaxWidth().padding(top = 8.dp),
                     label = { Text(appText(R.string.rq_searchscreen_verifier_recherches_enregistrees)) }, singleLine = true,

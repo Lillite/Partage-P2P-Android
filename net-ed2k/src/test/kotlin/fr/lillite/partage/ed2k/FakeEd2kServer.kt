@@ -42,6 +42,9 @@ class FakeEd2kServer(
     /** Searches (0x16) and « more » requests (0x21) received. */
     val searches = java.util.concurrent.atomic.AtomicInteger()
     val moreRequests = java.util.concurrent.atomic.AtomicInteger()
+
+    /** RS-185: takes the searches without a word. */
+    @Volatile var mute = false
     /** Logged-on clients: ID → (output stream, address, listen port). */
     private class Login(val out: OutputStream, val ip: InetAddress, val port: Int)
     private val logged = ConcurrentHashMap<Int, Login>()
@@ -109,7 +112,7 @@ class FakeEd2kServer(
     }
 
     /** OP_SEARCHRESULT for page [page] (count, files with name and size tags, « more » flag). */
-    private fun sendSearchPage(out: OutputStream, page: Int) = send(out, 0x33) {
+    private fun sendSearchPage(out: OutputStream, page: Int) = if (mute) Unit else send(out, 0x33) {
         val n = if (page < searchPages) searchPageSize else 0
         putInt(n)
         for (i in 0 until n) {

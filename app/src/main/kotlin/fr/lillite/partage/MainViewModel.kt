@@ -1056,6 +1056,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val searchJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
     /** Results each tab wants available: raised as the user moves through the pages, so the next ones load. */
     private val searchDemand = java.util.concurrent.ConcurrentHashMap<Long, MutableStateFlow<Int>>()
+
+    /** RS-183: « Chercher encore plus » of each tab. */
+    private val searchFurther = java.util.concurrent.ConcurrentHashMap<Long, fr.lillite.partage.core.SearchFurther>()
     private var nextTabId = 1L
     /** The search screen is on view (app in front): only then does the shown tab stay live. */
     private val searchScreenOpen = MutableStateFlow(false)
@@ -1124,10 +1127,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchTabs.value.map { it.id }.toSet().let { live ->
             searchJobs.keys.filter { it !in live }.forEach { searchJobs.remove(it)?.cancel() }
             searchDemand.keys.retainAll(live)
+            searchFurther.keys.retainAll(live)
         }
         _currentSearch.value = id
         searchJobs.remove(id)?.cancel()
         val demand = MutableStateFlow(INITIAL_DEMAND).also { searchDemand[id] = it }
+        val further = fr.lillite.partage.core.SearchFurther(settings.value.furtherQueries).also { searchFurther[id] = it }
         searchJobs[id] = viewModelScope.launch {
             // Building the sources can load the DHT index from disk: off the main thread.
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engines.search(q, emule, bittorrent, mode, i2p, count = true) }
@@ -1136,7 +1141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!st.liveSearch || !open || cur != id || link == Link.NONE) 0 else if (link == Link.MOBILE) 3 else 1
             }.stateIn(this, kotlinx.coroutines.flow.SharingStarted.Eagerly, 0)
             var noted = false
-            s.run(q, demand, live).collect { snap ->
+            s.run(q, demand, live, further).collect { snap ->
                 _searchTabs.update { tabs -> tabs.map { if (it.id == id) it.copy(snapshot = snap) else it } }
                 // RS-37: each search counts once in « Où je cherche », when its first round is over
                 if (!noted && snap.finished) {
@@ -1294,9 +1299,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun wantResults(id: Long, count: Int) { searchDemand[id]?.update { maxOf(it, count) } }
 
+    /** RS-183: the sources of the search tab [id] are sent further than they went by themselves. */
+    fun searchFurther(id: Long) { searchFurther[id]?.ask() }
+
+    /** RS-194: ends what [searchFurther] started; the results found stay. */
+    fun stopFurther(id: Long) { searchFurther[id]?.stop() }
+
+    /** RS-196: taken by the searches started from now on. */
+    fun setFurtherQueries(n: Int) = app.prefs.update { it.copy(furtherQueries = n.coerceIn(1, fr.lillite.partage.core.SearchFurther.QUERIES_MAX)) }
+
     fun closeSearchTab(id: Long) {
         searchJobs.remove(id)?.cancel()
         searchDemand.remove(id)
+        searchFurther.remove(id)
         val tabs = _searchTabs.value
         val i = tabs.indexOfFirst { it.id == id }
         _searchTabs.value = tabs.filterNot { it.id == id }
