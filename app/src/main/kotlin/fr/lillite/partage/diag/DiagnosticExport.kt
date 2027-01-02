@@ -23,6 +23,7 @@ import fr.lillite.partage.core.Journal
 import fr.lillite.partage.core.JournalExport
 import fr.lillite.partage.core.PrivateMask
 import fr.lillite.partage.core.ReportScrubber
+import fr.lillite.partage.files.openToReplace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,8 +155,7 @@ class DiagnosticExport(private val app: PartageApp) {
 
     /** Opens [uri] for writing from the start; some document providers refuse « wt », « w » then. */
     fun openForWriting(uri: Uri): java.io.OutputStream =
-        runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
-            ?: app.contentResolver.openOutputStream(uri, "w") ?: error("écriture refusée")
+        app.contentResolver.openToReplace(uri) ?: error("écriture refusée")
 
     /** Where the saved file, or each of its pieces, went, in words the user knows (JD-17). */
     data class Saved(val uris: List<Uri>, val where: String) {
@@ -178,7 +178,7 @@ class DiagnosticExport(private val app: PartageApp) {
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Téléchargements inaccessible")
             Target(uri, delete = { resolver.delete(uri, null, null) }) {
-                resolver.openOutputStream(uri)?.use { DiagnosticFile.copy(f, it) } ?: error("écriture refusée")
+                resolver.openToReplace(uri)?.use { DiagnosticFile.copy(f, it) } ?: error("écriture refusée")
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
         }

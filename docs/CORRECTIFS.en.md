@@ -49,6 +49,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0027-flush-a-copied-file-before-its-original-goes | +76 / −0 | `copy_file.cpp`, `test_copy_file.cpp` | data: C++ tests `test_copy_file` (`native/tests/tests-libtorrent.sh`, Linux engine CI) (DG-71) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
 | i2pd 0003-sam-datagrams-in-destination-thread | +22 / −7 | `SAM.cpp`, `Datagram.cpp` | native crash: `native/tests/fils-i2pd.sh` (ThreadSanitizer, Linux engine CI) |
@@ -523,6 +524,17 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   announce, in the same lookup, so that the uTP port stays known; IPv6 ones keep the listen port. With `announce_port` at 0, only (1) changes anything.
 - **Check.** `PortSansBoxBtTest`: STUN connections leaving from the listen port, public port received by a
   local tracker and DHT node, uTP announce still there, original port announced again afterwards.
+- **Upstream.** Not proposed.
+
+### 0027-flush-a-copied-file-before-its-original-goes
+
+- **Problem.** A torrent moved to another storage is copied, then its originals are deleted. A full storage
+  may only say so once the cache is written out: the copy had the right name and size, wrong content, and
+  the original was gone.
+- **Fix.** `copy_file` writes the copy out to the storage (`fsync`) before returning; an error stops the
+  move and the originals stay.
+- **Check.** `test_copy_file`, case `storage_full_when_flushed`: storage found full at the last moment, and
+  a file system without `fsync`.
 - **Upstream.** Not proposed.
 
 ## i2pd

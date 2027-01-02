@@ -327,6 +327,18 @@ class VueFichiersTest {
         assertEquals(1, unreadable)
     }
 
+    /** Le filtre de protection des noms vaut aussi pour la liste d'un autre client. */
+    @Test fun aFilteredNameIsNeverShownInAnotherClientsList() {
+        val c = Community(File(root, "filtre").apply { mkdirs() }, { emptyList() }, { null }, { 0 }, { 0 })
+        // the same name the classifier's own test refuses
+        val refused = entry("0123456789abcdef0123456789abcdef", "something pthc something.avi", 10)
+        val good = entry("fedcba9876543210fedcba9876543210", "deux.txt", 20)
+        val body = ByteBuffer.allocate(4 + refused.size + good.size).order(ByteOrder.LITTLE_ENDIAN).putInt(2).put(refused).put(good).array()
+        val (files, unreadable) = c.parseSharedList(body)
+        assertEquals(listOf("deux.txt"), files.map { it.name })
+        assertEquals(0, unreadable)
+    }
+
     /** VF-3 : notre liste s'arrête avant 2 000 000 octets, la limite d'eMule et d'aMule. */
     @Test fun ourListFitsInOnePacketEmuleAccepts() {
         val parts = List(30) { ByteArray(100_000) }

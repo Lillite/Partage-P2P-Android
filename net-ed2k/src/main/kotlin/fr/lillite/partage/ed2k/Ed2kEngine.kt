@@ -16,6 +16,7 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.TransferState
+import fr.lillite.partage.core.files.Seal
 import fr.lillite.partage.core.files.TMP_PREFIX
 import fr.lillite.partage.core.files.TMP_SUFFIX
 import fr.lillite.partage.core.files.writeAtomically
@@ -1212,6 +1213,8 @@ class Ed2kEngine(
         val started = System.currentTimeMillis()
         val notes = kadAsk { l -> k.searchNotes(hash, size, l) }
             .distinctBy { it.kid.toString() }.mapNotNull { e -> KadNote.of(e) }
+            // the name an author gave can differ from the result's: the protection filter holds for both
+            .filterNot { fr.lillite.partage.core.Classifier.isBanned(it.fileName) || fr.lillite.partage.core.Classifier.isBanned(it.comment) }
         recordKadSearch(KadSearchInfo("Notes", shared.files.value.firstOrNull { it.known.md4Hex == md4Hex }?.known?.name ?: md4Hex, notes.size, started, false))
         notes
     }
@@ -1734,6 +1737,24 @@ class Ed2kEngine(
     /** Where a finished download's file is now (after a rename or a move), or null while it downloads. */
     fun finishedFile(id: String): File? = metas[id]?.takeIf { it.finishedAt > 0 }?.path?.let(::File)
 
+    /** « Mes fichiers »: the finished downloads still on the disk, those taken off the list included. */
+    fun finishedFiles(): List<File> {
+        // only its name is known: a file of another size is another one
+        val listed = metas.values.filter { it.finishedAt > 0 }.mapNotNull { m -> m.path?.let(::File)?.takeIf { m.size <= 0 || it.length() == m.size } }
+        val before = _history.value.filter { it.path.isNotEmpty() }.map { File(it.path) to it.size }.filter { (f, size) -> f.length() == size }.map { it.first }
+        return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
+    }
+
+    /** The list and its file change together. */
+    private val historyLock = Any()
+
+    /** The history follows a finished file the app renames or moves. */
+    private fun movedInHistory(id: String, from: File, to: File) = synchronized(historyLock) {
+        if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
+        _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
+        store.rewriteHistory(_history.value.reversed())
+    }
+
     /** Renames a download (applied to the file once complete) or a finished file. */
     fun rename(id: String, name: String) {
         val safe = Links.safeName(name)
@@ -1744,6 +1765,7 @@ class Ed2kEngine(
             if (f.renameTo(to)) {
                 store.marks.keep(listOf(to.name to m.size))
                 updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+                movedInHistory(id, f, to)
             }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
@@ -1766,7 +1788,10 @@ class Ed2kEngine(
             val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
             dir.mkdirs()
             val to = uniqueFile(f.name, dir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+                movedInHistory(id, f, to)
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(folder = clean) }
@@ -1797,13 +1822,13 @@ class Ed2kEngine(
         publishDownloads()
     }
 
-    fun removeHistory(md4: String) {
+    fun removeHistory(md4: String): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
-    fun clearHistory() {
+    fun clearHistory(): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
@@ -2038,7 +2063,7 @@ class Ed2kEngine(
         dir.mkdirs()
         // Killed after the move, before the end was recorded: the file is already in its place.
         val inPlace = m.movingTo == src.absolutePath || src.canonicalFile == File(dir.canonicalFile, m.name)
-        flushFile(src)
+        if (!flushFile(src)) return null // not all on the storage: tried again, its resume data kept
         return if (inPlace) src else moveNoted(m, src, uniqueFile(m.name, dir))
     }
 
@@ -2067,10 +2092,10 @@ class Ed2kEngine(
         return false
     }
 
-    private fun remember(e: HistoryEntry): Boolean {
-        if (!store.addHistory(e)) return false
+    private fun remember(e: HistoryEntry): Boolean = synchronized(historyLock) {
+        if (!store.addHistory(e)) return@synchronized false
         _history.value = listOf(e) + _history.value.filter { it.md4 != e.md4 }
-        return true
+        true
     }
 
     /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */
@@ -2112,18 +2137,23 @@ class Ed2kEngine(
     private fun moveWhole(src: File, dest: File): File {
         if (src.renameTo(dest)) return dest
         return runCatching {
-            dest.writeAtomically { out -> src.inputStream().use { it.copyTo(out, 1 shl 20) } }
-            // The original goes only once the copy is really on the other storage.
-            dest.inputStream().use { it.fd.sync() }
-            if (src.isFile && dest.length() != src.length()) {
-                dest.delete()
-                error("copie incomplète")
-            }
+            // The original goes only once the copy is really on the other storage, and read back the same (DG-71).
+            copyProven(src, dest)
             src.delete()
             dest
         }.getOrElse {
             Journal.w(TAG, "Déplacement impossible de ${Journal.hidden(src.name)} vers ${Journal.hidden(dest.parent)}", it)
             src
+        }
+    }
+
+    /** A move to another storage never fills it. */
+    private fun copyProven(src: File, dest: File) {
+        val dir = dest.absoluteFile.parentFile
+        check(dir == null || !dir.isDirectory || freeSpaceOf(dir) >= src.length() + MOVE_KEPT_FREE) { "pas assez de place" }
+        var written: Seal? = null
+        dest.writeAtomically(verify = { check(written == Seal.of(it) && it.length() == src.length()) { "copie différente de l'original" } }) { out ->
+            written = src.inputStream().use { Seal.copy(it, out) }
         }
     }
 
@@ -2150,7 +2180,10 @@ class Ed2kEngine(
         val (trd, complete) = pm.resumeData(data)
         val target = uniqueFile(pm.name ?: "$id.bin")
         if (data.canonicalPath != target.canonicalPath) {
-            if (!data.renameTo(target)) { data.copyTo(target); data.delete() }
+            if (!data.renameTo(target)) {
+                copyProven(data, target)
+                data.delete()
+            }
         }
         val atp = AddTransferParams(hash, System.currentTimeMillis(), pm.size, target, false)
         atp.resumeData.setData(trd)
@@ -4000,13 +4033,11 @@ class Ed2kEngine(
         if (id in removedIds) return
         // The parts are on the disk before the resume data says so: after a power cut nothing is
         // declared received that is not there.
-        flushFile(File(atp.filepath.asString()))
-        writeParams(id, atp)
+        if (flushFile(File(atp.filepath.asString()))) writeParams(id, atp)
     }
 
-    private fun flushFile(f: File) {
-        if (f.isFile) runCatching { f.inputStream().use { it.fd.sync() } }
-    }
+    private fun flushFile(f: File): Boolean = !f.isFile ||
+        runCatching { f.inputStream().use { it.fd.sync() } }.onFailure { Journal.w(TAG, "${Journal.hidden(f.name)} pas encore écrit sur le stockage", it) }.isSuccess
 
     private fun writeParams(id: String, atp: AddTransferParams) {
         synchronized(resumeLock) { if (id !in removedIds) swapParams(id, atp) }
@@ -4215,6 +4246,8 @@ class Ed2kEngine(
     }
 
     companion object {
+        private const val MOVE_KEPT_FREE = 16L * 1024 * 1024
+
         /** TM-11: a port lost for this long is given up, and the server told. */
         private const val LOST_PORT_WAIT = 600_000L
 

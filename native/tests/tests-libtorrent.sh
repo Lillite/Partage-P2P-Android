@@ -9,6 +9,7 @@
 #   test_dht_storage         : anti-inondation de la DHT par un meme prefixe IPv6 (amont 6089cdee)
 #   test_ip_filter           : le filtre lui-meme
 #   test_webtorrent_transfer : filtre d'IP applique aux pairs WebRTC (amont 4e0cd613), en local
+#   test_copy_file           : correctif 0027 (copie vers un stockage plein, DG-71)
 # Usage : native/tests/tests-libtorrent.sh [test_...]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,7 +20,7 @@ B=$WORK/bin/linux-x86_64
 OSSL=$WORK/openssl-install-linux-x86_64
 SRC=$WORK/libtorrent-$LT
 TESTS=("$@")
-[ ${#TESTS[@]} -gt 0 ] || TESTS=(test_peer_list test_dht test_dht_storage test_ip_filter test_webtorrent_transfer)
+[ ${#TESTS[@]} -gt 0 ] || TESTS=(test_peer_list test_dht test_dht_storage test_ip_filter test_webtorrent_transfer test_copy_file)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 # memes definitions que la compilation de libtorrent (third-party/libtorrent4j/swig/Jamfile)
