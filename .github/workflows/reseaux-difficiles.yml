@@ -1,0 +1,55 @@
+name: Réseaux difficiles
+# Cahier RD (2 janv. 2027) : DNS menteur, DNS muet, portail de Wi-Fi d'hôtel, réseaux lents,
+# coupures, bascule Wi-Fi vers mobile, rejoués dans un laboratoire hors ligne sur la machine du
+# robot (.github/scripts/reseaux-difficiles). Chaque nuit, à la main, et sur une PR prête qui
+# touche le réseau. Un test RD ignoré fait échouer le robot (verifier-tests-joues.py).
+on:
+  schedule:
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'search/**'
+      - 'core/src/main/kotlin/fr/lillite/partage/core/net/**'
+      - '.github/scripts/reseaux-difficiles/**'
+      - '.github/workflows/reseaux-difficiles.yml'
+      - 'config/reseaux-difficiles.txt'
+permissions:
+  contents: read
+concurrency:
+  group: reseaux-difficiles-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  jvm:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Laboratoire, recherche et DNS (JVM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: NDK de l'extension RAR (plusieurs essais)
+        uses: ./.github/actions/ndk
+      - name: Tests des pièces du laboratoire
+        run: python3 -m unittest discover -s .github/scripts/tests -p 'test_labo_reseaux.py' -v
+      # Tout est compilé ici, avec Internet : dans le laboratoire, Gradle tourne hors ligne.
+      - name: Compilation des tests
+        run: ./gradlew :search:testClasses
+      - name: Tests RD dans le laboratoire
+        run: .github/scripts/reseaux-difficiles/lancer-jvm.sh :search:test 'fr.lillite.partage.search.rd.*' search/build/test-results/test
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reseaux-difficiles-jvm
+          path: search/build/test-results/test/
+          retention-days: 14
+          if-no-files-found: ignore
