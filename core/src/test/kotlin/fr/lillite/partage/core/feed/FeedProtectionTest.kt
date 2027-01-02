@@ -1,7 +1,9 @@
 package fr.lillite.partage.core.feed
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,24 +27,48 @@ class FeedProtectionTest {
         assertEquals(1, store.size)
     }
 
-    @Test fun whatWasReceivedBeforeIsTakenOutOnceAndForGood() {
+    @Test fun theLogOfAnEarlierVersionIsFilteredAsItIsTakenIn() {
         val file = dir.newFile("flux.jsonl")
         // written as the log of an earlier version, which let every name in
         FeedLog(file).add(listOf(item(refused), item("Big.Buck.Bunny")))
         val store = FeedStore(file)
+        assertNull(store.get(refused))
+        assertEquals(1, store.size)
+    }
+
+    /** A base written before the filter: [FeedDb.add] itself does not filter, as the Flux did then. */
+    private fun oldBase(file: java.io.File) {
+        val db = FeedDb.open(file) { 1L }
+        assertNotNull("SQLite intégré", db)
+        db!!.add(listOf(item(refused), item("Big.Buck.Bunny")))
+    }
+
+    @Test fun whatWasReceivedBeforeIsTakenOutOnceAndForGood() {
+        val file = java.io.File(dir.root, "flux.jsonl")
+        oldBase(file)
+        val store = FeedStore(file)
+        assertTrue(store.onDisk)
         assertEquals(2, store.size)
         assertEquals(1, store.sweepBanned())
         assertNull(store.get(refused))
         assertEquals(1, store.size)
-        assertEquals(0, FeedStore(file).sweepBanned())
+        val again = FeedStore(file)
+        assertNull(again.get(refused))
+        assertEquals(0, again.sweepBanned())
     }
 
     @Test fun aCollectionTakesThemOutWithoutBeingAsked() {
-        val file = dir.newFile("flux.jsonl")
-        FeedLog(file).add(listOf(item(refused), item("Big.Buck.Bunny")))
+        val file = java.io.File(dir.root, "flux.jsonl")
+        oldBase(file)
         val hub = FeedHub(FeedStore(file), FeedBook(java.io.File(dir.root, "flux.json"))) { emptyList() }
         hub.collectFull()
         assertNull(hub.store.get(refused))
         assertEquals(1, hub.store.size)
+    }
+
+    @Test fun theCheapCheckSaysWhatTheClassifierSays() {
+        for (name in listOf(refused, "something.pthc.something", "Big.Buck.Bunny.1080p", "")) {
+            assertEquals(name, fr.lillite.partage.core.Classifier.classify(name).banned, fr.lillite.partage.core.Classifier.isBanned(name))
+        }
     }
 }

@@ -883,6 +883,8 @@ internal class FeedDb private constructor(
             }
 
             fun item(line: FeedItem) {
+                // a log of an earlier version, a backup put back: the protection filter holds here too
+                if (fr.lillite.partage.core.Classifier.isBanned(line.title)) return
                 val i = if (merging) withCurrent(line) else line
                 upsert.reset()
                 upsert.bindText(1, i.key)

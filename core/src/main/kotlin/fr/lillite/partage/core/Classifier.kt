@@ -107,6 +107,16 @@ object Classifier {
         return r
     }
 
+    /**
+     * Whether [name] falls under the protection filter, without the rest of [classify] and without
+     * its cache: cheap enough for every name of a list or a whole Flux.
+     */
+    fun isBanned(name: String): Boolean =
+        BANNED.containsMatchIn(Normalizer.normalize(name, Normalizer.Form.NFC).trim().replace(SEPARATORS, " ").replace(SPACES, " "))
+
+    private val SEPARATORS = Regex("[._]+")
+    private val SPACES = Regex("\\s+")
+
     // ---- word lists (bitmagnet's, plus French and current formats) ----
 
     private val AUDIO = setOf("mp3", "wav", "flac", "aac", "ogg", "opus", "m4a", "m4b", "mid", "dsf", "ape", "wma", "alac")

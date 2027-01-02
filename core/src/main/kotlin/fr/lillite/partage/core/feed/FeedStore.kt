@@ -40,18 +40,20 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      */
     fun add(incoming: List<FeedItem>): List<FeedItem> =
         // a name of the protection filter never enters the Flux, whatever the source (no setting)
-        backend.add(incoming.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned })
+        backend.add(incoming.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) })
 
     /**
      * Takes out, once, the items with a name of the protection filter received before the Flux
-     * checked them (it is kept forever); a file beside the Flux says it was done. Returns the items gone.
+     * checked them (it is kept forever); a file beside the Flux says it was done. Only the base on
+     * disk needs it: the log is filtered as it is read, and so is what a base takes in from a log.
+     * The file is written once every such item is really gone. Returns the items gone.
      */
     fun sweepBanned(): Int {
         val done = File(file.path + ".filtre-v1")
-        if (done.exists()) return 0
-        val banned = walk(null).filter { fr.lillite.partage.core.Classifier.classify(it.title).banned }.map { it.key }.toList()
+        if (!onDisk || done.exists()) return 0
+        val banned = walk(null).filter { fr.lillite.partage.core.Classifier.isBanned(it.title) }.map { it.key }.toList()
         banned.forEach { backend.remove(it) }
-        runCatching { done.writeText("1\n") }
+        if (banned.all { backend.get(it) == null }) runCatching { done.writeText("1\n") }
         return banned.size
     }
 

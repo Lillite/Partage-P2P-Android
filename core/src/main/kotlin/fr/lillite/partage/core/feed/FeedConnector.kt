@@ -49,7 +49,11 @@ class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: 
     @Synchronized fun collectFull(): Collected {
         val incoming = connectors().flatMap { runCatching { it.latest() }.getOrDefault(emptyList()) }
         // the items received before the Flux checked names, looked at once (per start, and once for good)
-        if (!swept) swept = runCatching { store.sweepBanned() }.isSuccess
+        // once per start: the file left missing tries again at the next one
+        if (!swept) {
+            swept = true
+            runCatching { store.sweepBanned() }
+        }
         val fresh = store.add(incoming)
         purge()
         return Collected(book.checkAlerts(fresh), fresh)

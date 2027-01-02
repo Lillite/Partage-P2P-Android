@@ -269,7 +269,8 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
                 lines.forEach { line ->
                     if (line.isBlank()) return@forEach
                     logLines++
-                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()?.let { items[it.key] = lean(it) }
+                    runCatching { json.decodeFromString(FeedItem.serializer(), line) }.getOrNull()
+                        ?.takeUnless { fr.lillite.partage.core.Classifier.isBanned(it.title) }?.let { items[it.key] = lean(it) }
                 }
             }
         }

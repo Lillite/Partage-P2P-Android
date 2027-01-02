@@ -364,7 +364,8 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
             // A private feed counts as read once asked, even if it fails: never asked again before its interval.
             if (private) noteAsked(feed.url, now + turn, elapsed + turn)
             val started = System.currentTimeMillis()
-            val answer = runCatching { read(feed, private, siteRecent) }
+            // a name of the protection filter is never kept, counted, shown, matched by a rule nor handed on
+            val answer = runCatching { read(feed, private, siteRecent)?.filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) } }
             // asked once its turn came (its site busy, the phone asleep): the interval counts from there
             val end = Elapsed.source() - begun
             if (private && end - turn > LATE_MS) noteAsked(feed.url, now + end, elapsed + end)
@@ -383,9 +384,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                     // Only the feed's name: its address may hold a key.
                     fr.lillite.partage.core.Journal.w("RSS", "Flux ${fr.lillite.partage.core.Journal.hidden(feed.name)} illisible : ${fr.lillite.partage.core.Journal.redact(it.message.orEmpty())}")
                 }
-                .getOrNull()
-                // a name of the protection filter is never kept, shown, matched by a rule nor handed on
-                ?.filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned } ?: continue
+                .getOrNull() ?: continue
             readCount++; itemCount += list.size
             // DG-30: nothing in common with the last reading: items may have been missed in between
             if (!private) noteGap(feed, items[feed.url], list)
@@ -513,7 +512,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
         } catch (e: java.io.IOException) {
             throw java.io.IOException(fr.lillite.partage.core.Journal.redact(e.message.orEmpty().replace(clean, "(adresse)")), e)
         }
-        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).filterNot { fr.lillite.partage.core.Classifier.classify(it.title).banned }.take(10), private, RssParser.ttlMinutes(xml))
+        return Preview(FeedProbe.kind(xml), FeedProbe.title(xml), RssParser.parse(xml).filterNot { fr.lillite.partage.core.Classifier.isBanned(it.title) }.take(10), private, RssParser.ttlMinutes(xml))
     }
 
     /**
