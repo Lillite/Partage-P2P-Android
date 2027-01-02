@@ -1734,6 +1734,24 @@ class Ed2kEngine(
     /** Where a finished download's file is now (after a rename or a move), or null while it downloads. */
     fun finishedFile(id: String): File? = metas[id]?.takeIf { it.finishedAt > 0 }?.path?.let(::File)
 
+    /** « Mes fichiers »: the finished downloads still on the disk, those taken off the list included. */
+    fun finishedFiles(): List<File> {
+        // only its name is known: a file of another size is another one
+        val listed = metas.values.filter { it.finishedAt > 0 }.mapNotNull { m -> m.path?.let(::File)?.takeIf { m.size <= 0 || it.length() == m.size } }
+        val before = _history.value.filter { it.path.isNotEmpty() }.map { File(it.path) to it.size }.filter { (f, size) -> f.length() == size }.map { it.first }
+        return (listed + before).distinctBy { it.absolutePath }.filter { it.isFile }
+    }
+
+    /** The list and its file change together. */
+    private val historyLock = Any()
+
+    /** The history follows a finished file the app renames or moves. */
+    private fun movedInHistory(id: String, from: File, to: File) = synchronized(historyLock) {
+        if (_history.value.none { it.md4 == id && it.path == from.absolutePath }) return@synchronized
+        _history.value = _history.value.map { if (it.md4 == id && it.path == from.absolutePath) it.copy(path = to.absolutePath) else it }
+        store.rewriteHistory(_history.value.reversed())
+    }
+
     /** Renames a download (applied to the file once complete) or a finished file. */
     fun rename(id: String, name: String) {
         val safe = Links.safeName(name)
@@ -1744,6 +1762,7 @@ class Ed2kEngine(
             if (f.renameTo(to)) {
                 store.marks.keep(listOf(to.name to m.size))
                 updateMeta(id) { it.copy(name = to.name, path = to.absolutePath) }
+                movedInHistory(id, f, to)
             }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
@@ -1766,7 +1785,10 @@ class Ed2kEngine(
             val dir = if (clean.isNullOrEmpty()) downloadDir else File(downloadDir, clean)
             dir.mkdirs()
             val to = uniqueFile(f.name, dir)
-            if (f.renameTo(to)) updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+            if (f.renameTo(to)) {
+                updateMeta(id) { it.copy(folder = clean, path = to.absolutePath) }
+                movedInHistory(id, f, to)
+            }
             scope.launch(Dispatchers.IO) { shared.rescan() }
         } else {
             updateMeta(id) { it.copy(folder = clean) }
@@ -1797,13 +1819,13 @@ class Ed2kEngine(
         publishDownloads()
     }
 
-    fun removeHistory(md4: String) {
+    fun removeHistory(md4: String): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.filter { it.md4 == md4 }.map { it.name to it.size })
         _history.value = _history.value.filter { it.md4 != md4 }
         store.rewriteHistory(_history.value.reversed())
     }
 
-    fun clearHistory() {
+    fun clearHistory(): Unit = synchronized(historyLock) {
         store.marks.keep(_history.value.map { it.name to it.size })
         _history.value = emptyList()
         store.rewriteHistory(emptyList())
@@ -2067,10 +2089,10 @@ class Ed2kEngine(
         return false
     }
 
-    private fun remember(e: HistoryEntry): Boolean {
-        if (!store.addHistory(e)) return false
+    private fun remember(e: HistoryEntry): Boolean = synchronized(historyLock) {
+        if (!store.addHistory(e)) return@synchronized false
         _history.value = listOf(e) + _history.value.filter { it.md4 != e.md4 }
-        return true
+        true
     }
 
     /** Storage full to the last byte: nothing is forgotten while the end cannot be written, tried again in a minute. */
