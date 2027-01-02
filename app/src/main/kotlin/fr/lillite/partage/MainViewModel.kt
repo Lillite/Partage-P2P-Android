@@ -1240,7 +1240,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // LD-41: the app's page reaches the Internet only; an I2P site is never opened there
         if (fr.lillite.partage.search.I2pSites.isI2pUrl(url)) { _message.value = getApplication<Application>().getString(fr.lillite.partage.R.string.recherche_i2p_pas_de_page); return }
         feedChecks.stop()
-        _verify.value = url
+        // DG-73: an address with a key is neither opened nor shown
+        _verify.value = fr.lillite.partage.search.pageToOpen(url)
     }
     fun closeVerification() {
         _verify.value = null

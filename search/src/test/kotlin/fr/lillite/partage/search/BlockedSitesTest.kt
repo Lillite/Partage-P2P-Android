@@ -33,6 +33,28 @@ class BlockedSitesTest {
         }
     }
 
+    /** DG-72: what the app's web page asks when a site did not open by the phone's own answer. */
+    @Test fun anotherWayOnlyWhenEncryptedDnsKnowsOne() {
+        fun asked(phone: Dns, encrypted: String?, name: String = "site.example"): Boolean = MockWebServer().use { doh ->
+            doh.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest) =
+                    if (encrypted != null && request.url.queryParameter("type") == "A") MockResponse.Builder().body(dohAnswer(encrypted)).build()
+                    else MockResponse.Builder().body("{\"Status\":0}").build()
+            }
+            doh.start()
+            FallbackDns(listOf(doh.url("/dns-query").toString()), phone).otherWay(name)
+        }
+        fun says(ip: String) = Dns { listOf(InetAddress.getByName(ip)) }
+        assertTrue("the phone itself", asked(says("127.0.0.1"), "203.0.113.7"))
+        assertTrue("no address", asked(Dns { throw UnknownHostException(it) }, "203.0.113.7"))
+        assertTrue("the operator's own server", asked(says("192.0.2.9"), "203.0.113.7"))
+        assertFalse("the same address: the site itself is down", asked(says("203.0.113.7"), "203.0.113.7"))
+        assertFalse("nothing better", asked(says("127.0.0.1"), null))
+        assertFalse("an address, not a name", asked(says("127.0.0.1"), "203.0.113.7", "192.168.1.20"))
+        assertFalse("the phone's own name", asked(says("127.0.0.1"), "203.0.113.7", "localhost"))
+        assertFalse("never asked of a DNS server", asked(says("127.0.0.1"), "203.0.113.7", "site.i2p"))
+    }
+
     @Test fun sinkholeAnswerIsNotTrusted() {
         MockWebServer().use { doh ->
             doh.enqueue(MockResponse.Builder().body(dohAnswer("198.51.100.4")).build())

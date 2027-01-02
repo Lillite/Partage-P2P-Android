@@ -91,6 +91,18 @@ class FallbackDns(
         return false
     }
 
+    /**
+     * DG-72: the app's web page could not reach [hostname] by the phone's own answer: whether
+     * encrypted DNS gives another way (a sinkhole, no answer, or an operator's own server).
+     */
+    fun otherWay(hostname: String): Boolean {
+        if (neverAsked(hostname) || isIpLiteral(hostname) || fr.lillite.partage.core.LocalHosts.isLocalHost(hostname)) return false
+        if ((distrusted[hostname] ?: 0L) > clock()) return true
+        val phone = runCatching { system.lookup(hostname) }.getOrNull().orEmpty()
+        if (phone.isNotEmpty() && phone.none(::sinkhole)) return distrust(hostname)
+        return runCatching { lookup(hostname) }.getOrNull().orEmpty().let { a -> a.isNotEmpty() && a.none(::sinkhole) }
+    }
+
     /** JSON DNS (Cloudflare, Google and Quad9 all serve it): A then AAAA. */
     private fun resolve(endpoint: String, host: String): Pair<List<InetAddress>, Long>? {
         val out = ArrayList<InetAddress>()

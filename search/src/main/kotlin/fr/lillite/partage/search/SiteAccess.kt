@@ -182,6 +182,10 @@ object SiteAccess {
     private const val CLEARANCE = "cf_clearance"
 }
 
+/** DG-73: what may be opened in a web page for [url]: itself, or its site's front page when it may hold a key. */
+fun pageToOpen(url: String): String =
+    if (RssAutomation.looksPrivate(url) || runCatching { java.net.URI(url).rawUserInfo }.getOrNull() != null) frontPage(url) ?: "about:blank" else url
+
 /** FX-28: the front page of the site of [url], without the rest of the address nor a name and password in it. */
-internal fun frontPage(url: String): String? = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }
+fun frontPage(url: String): String? = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.host != null }
     ?.let { "${it.scheme}://${it.host}${if (it.port > 0) ":${it.port}" else ""}/" }

@@ -115,6 +115,13 @@ class RssVerificationTest {
         assertEquals("http://$host:${site.port}/", (said as NeedsVerification).url)
     }
 
+    @Test fun aPageToOpenNeverHoldsAKey() {
+        assertEquals("https://site.example/", pageToOpen("https://site.example/api/torznab?apikey=abcdef0123456789&t=search"))
+        assertEquals("https://site.example/", pageToOpen("https://site.example/rss/12.abcdefghijklmnopqrstuvwxyz012345"))
+        assertEquals("https://site.example/", pageToOpen("https://nom:secret@site.example/"))
+        assertEquals("https://site.example/login.php", pageToOpen("https://site.example/login.php"))
+    }
+
     @Test fun aUsualErrorAsksForNoCheck() {
         site.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(code = 404) }
         val feed = rss.addFeed(site.url("/rss").toString(), "Site", account = false)
