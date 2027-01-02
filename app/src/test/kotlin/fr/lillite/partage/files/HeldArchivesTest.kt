@@ -93,6 +93,19 @@ class HeldArchivesTest {
         assertTrue("à l'utilisateur", archive.exists())
     }
 
+    /** PN-36 : le torrent est dirigé vers une copie de l'utilisateur, du même nom et de la même taille. */
+    @Test fun aCopyFoundElsewhereMayBeTheUsers() {
+        held().unpacked(listOf(archive))
+        val copy = File(dir, "ailleurs/pack.zip").apply { parentFile!!.mkdirs() }.apply { writeText("zip") }
+        archive.delete()
+        used = mapOf(copy.absolutePath to false)
+        mine = false
+        held().sweep()
+        used = emptyMap()
+        held().sweep()
+        assertTrue(copy.exists())
+    }
+
     @Test fun anArchiveNoTorrentUsesGoesAtOnce() {
         used = emptyMap()
         held().unpacked(listOf(archive))

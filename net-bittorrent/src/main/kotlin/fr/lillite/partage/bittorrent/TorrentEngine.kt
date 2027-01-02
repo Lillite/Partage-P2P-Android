@@ -3383,6 +3383,7 @@ class TorrentEngine(
             EndAction.NOTHING -> return
             EndAction.PAUSE -> pause(id)
             EndAction.REMOVE -> remove(id, false)
+
             EndAction.REMOVE_FILES -> {
                 // libtorrent counts what came once a second: a torrent just finished is asked again (on its own thread)
                 var ours = allReceivedHere(id)
@@ -3395,6 +3396,7 @@ class TorrentEngine(
                 if (!ours) Journal.i(TAG, "Fichiers de $id gardés : certains étaient peut-être déjà là avant")
                 remove(id, ours)
             }
+
             EndAction.SUPER_SEED -> setSuperSeeding(id, true)
         }
         Journal.i(TAG, "Action « ${action.label} » sur $id ($why)")
@@ -4021,15 +4023,23 @@ class TorrentEngine(
     } ?: false
 
     /**
-     * Whether the torrents that use one of [paths] brought their files themselves ([allReceivedHere]); null when it
-     * cannot be told now: no torrent of the session uses them, or BitTorrent is stopped.
+     * Whether all of [paths] were brought by torrents ([allReceivedHere]); null when it cannot be told now: no torrent
+     * of the session uses any of them, or BitTorrent is stopped.
      */
     fun receivedHere(paths: Collection<String>): Boolean? = synchronized(sessionLock) {
         if (!session.isRunning) return null
-        val names = paths.flatMapTo(HashSet()) { listOf(it, runCatching { File(it).canonicalPath }.getOrDefault(it)) }
-        val users = ArrayList<String>()
-        forEachHandle(anonymousToo = true) { h -> if (pathsOf(h).any { it in names }) users += idOf(h) }
-        if (users.isEmpty()) null else users.all(::allReceivedHere)
+        // each file, under both its names, with whether one of its torrents brought it
+        val names = paths.map { setOf(it, runCatching { File(it).canonicalPath }.getOrDefault(it)) }
+        val brought = arrayOfNulls<Boolean>(names.size)
+        forEachHandle(anonymousToo = true) { h ->
+            val its = pathsOf(h)
+            val mine = names.indices.filter { i -> names[i].any { it in its } }
+            if (mine.isNotEmpty()) {
+                val all = allReceivedHere(idOf(h))
+                mine.forEach { brought[it] = all || brought[it] == true }
+            }
+        }
+        if (brought.all { it == null }) null else brought.all { it == true }
     }
 
     /** The files of [id] are not those it had: looked at again after the check that follows. */

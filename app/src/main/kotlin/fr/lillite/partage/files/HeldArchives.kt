@@ -121,7 +121,7 @@ class HeldArchives(
     private fun elsewhere(h: Held, used: Map<String, Boolean>): Held? = used.entries.asSequence()
         .map { (path, private) -> File(path) to private }
         .firstOrNull { (f, _) -> f.length() == h.size && (f.name == File(h.path).name || f.lastModified() == h.date) }
-        ?.let { (f, private) -> stamp(f, private, h.waiting, h.brought) }
+        ?.let { (f, private) -> stamp(f, private, h.waiting, received(listOf(f))) } // asked again: it may be another copy, the user's
         ?: h.copy(lostAt = if (h.lostAt == 0L) now() else h.lostAt).takeIf { now() - it.lostAt < FORGET_MS }
 
     /** To the trash, once the torrents that use [f] have let it go. */

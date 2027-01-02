@@ -327,14 +327,22 @@ class OrganizeEngineTest {
                     waitFor(120, { leecher.transfers.value.toString() }) { leecher.transfers.value.any { it.id == id && it.state == TransferState.SEEDING } }
                     val room = AutoRemove(minFreeMiB = 1L shl 40, withFiles = true)
                     if (age == null) waitFor(20) { leecher.autoRemovePreview(room).size == 1 }
-                    else { delay(2_500); assertEquals("âge $age", emptyList<Any>(), leecher.autoRemovePreview(room)) }
+                    else {
+                        delay(2_500)
+                        assertEquals("âge $age", emptyList<Any>(), leecher.autoRemovePreview(room))
+                    }
                     assertEquals("âge $age", age == null, leecher.receivedHere(listOf(a.path)))
                     assertEquals(null, leecher.receivedHere(listOf(File(dl, "autre").path)))
+                    // one of them in no torrent: the user's
+                    assertEquals(false, leecher.receivedHere(listOf(a.path, File(dl, "autre").path)))
                     assertEquals("âge $age", age == null, leecher.meta[id].startedEmpty)
                     leecher.endAction(id, EndAction.REMOVE_FILES, "essai")
                     waitFor(20) { leecher.transfers.value.none { it.id == id } }
                     if (age == null) waitFor(20) { !a.exists() && !File(dl, "pack/b.bin").exists() }
-                    else { delay(1_500); assertTrue("âge $age", a.readBytes().contentEquals(pack.a)) }
+                    else {
+                        delay(1_500)
+                        assertTrue("âge $age", a.readBytes().contentEquals(pack.a))
+                    }
                 } finally {
                     leecher.close()
                 }
