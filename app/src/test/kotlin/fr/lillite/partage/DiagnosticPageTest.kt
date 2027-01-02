@@ -205,7 +205,7 @@ class DiagnosticPageTest {
     /** JR-15 : le journal du routeur I2P est une partie du diagnostic, toujours masqué (I2pdLog). */
     @Test fun i2pRouterLogIsAPart() {
         val sections = src("diag/DiagnosticSections.kt")
-        assertTrue(sections.contains("DiagnosticFile.Section(Part.I2P_ROUTER) { w -> writeI2pRouterLog(w, cleaner) }"))
+        assertTrue(sections.contains("DiagnosticFile.Section(Part.I2P_ROUTER) { w -> writeI2pRouterLog(app.filesDir, w, cleaner) }"))
         assertTrue(sections.contains("fr.lillite.partage.core.I2pdLog.tail(f, cleaner).forEach { line -> w(if (cleaner != null) JournalExport.CLEANED + line else line) }"))
         assertTrue(DiagnosticFile.Part.I2P_ROUTER in DiagnosticFile.Preset.ALL.parts)
     }
