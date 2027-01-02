@@ -232,6 +232,36 @@ internal class FeedLog(private val file: File, private val clock: () -> Long = S
         return gone.size
     }
 
+    @Synchronized override fun trimSources(cap: Int): Int {
+        if (cap <= 0) return 0
+        val bySource = HashMap<String, MutableList<FeedItem>>()
+        // oldest received first, then in the order they came (the order of the map)
+        items.values.sortedBy { it.received }.forEach { i ->
+            i.seen.map { it.sourceId }.distinct().forEach { bySource.getOrPut(it) { ArrayList() } += i }
+        }
+        var gone = 0
+        var changed = false
+        for ((source, list) in bySource) {
+            var extra = list.size - cap
+            for (old in list) {
+                if (extra <= 0) break
+                val i = items[old.key] ?: continue
+                if (i.favorite || i.later) continue
+                extra--
+                changed = true
+                val rest = i.seen.filter { it.sourceId != source }
+                if (rest.isEmpty()) {
+                    items.remove(i.key)
+                    gone++
+                } else {
+                    items[i.key] = i.copy(seen = rest)
+                }
+            }
+        }
+        if (changed) compact()
+        return gone
+    }
+
     /** Forgets every item (from the settings, after a confirmation). */
     @Synchronized override fun clear(): Boolean {
         items.clear()

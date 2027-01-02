@@ -38,7 +38,28 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * its read and favourite states stay. Returns the releases never received before, for the
      * alerts (one that was purged or cleared and comes back is listed again, not returned).
      */
-    fun add(incoming: List<FeedItem>): List<FeedItem> = backend.add(incoming)
+    fun add(incoming: List<FeedItem>): List<FeedItem> {
+        if (!roomLeft()) {
+            // RS-178: under the room an import leaves, the Flux stops growing; what it holds still gains its new sources
+            full = true
+            return backend.add(incoming.filter { backend.get(it.key) != null })
+        }
+        full = false
+        return backend.add(incoming)
+    }
+
+    /**
+     * RS-178: whether the phone still has the room an import leaves (ImportSpace: 1 Gio or 5 %);
+     * false stops the Flux growing. Always true until the app gives it.
+     */
+    @Volatile var roomLeft: () -> Boolean = { true }
+
+    /** RS-178: the last items were refused for the room (shown by the screen). */
+    @Volatile var full = false
+        private set
+
+    /** RS-178: the items of each source (an item of several sources counts for each). */
+    fun countBySource(): Map<String, Int> = backend.countUnder("")
 
     /** Changes the state of some items (read, favourite, later, hidden). */
     fun change(keys: Collection<String>, f: (FeedItem) -> FeedItem) = backend.change(keys, f)
@@ -87,6 +108,9 @@ class FeedStore(private val file: File, clock: () -> Long = System::currentTimeM
      * Favourites and « à voir plus tard » always stay (FX-7).
      */
     fun purge(retentionDays: Int): Int = backend.purge(retentionDays)
+
+    /** RS-177: at most [cap] items of each source (0: no limit, the default), favourites and « plus tard » kept. */
+    fun trimSources(cap: Int): Int = backend.trimSources(cap)
 
     /** Forgets every item (from the settings, after a confirmation). False when a damaged base is only emptied at the next start. */
     fun clear(): Boolean = backend.clear().also {

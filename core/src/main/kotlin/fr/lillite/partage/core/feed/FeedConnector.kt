@@ -59,5 +59,5 @@ class FeedHub(val store: FeedStore, val book: FeedBook, private val connectors: 
     }
 
     /** Keeps the history within the user's choice (FX-16; forever by default). */
-    fun purge() = store.purge(book.settings.retentionDays)
+    fun purge() = store.purge(book.settings.retentionDays) + store.trimSources(book.settings.perSource)
 }

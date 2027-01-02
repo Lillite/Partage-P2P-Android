@@ -173,6 +173,10 @@ internal class FeedDb private constructor(
 
     @Synchronized override fun countUnder(prefix: String): Map<String, Int> {
         val out = HashMap<String, Int>()
+        if (prefix.isEmpty()) {
+            db.prepare("SELECT source, count(*) FROM seen GROUP BY source").use { s -> while (s.step()) out[s.getText(0)] = s.getLong(1).toInt() }
+            return out
+        }
         // a range of the index seen_source, not a LIKE: the prefix ends before its last character + 1
         db.prepare("SELECT source, count(*) FROM seen WHERE source >= ? AND source < ? GROUP BY source").use { s ->
             s.bindText(1, prefix)
@@ -204,6 +208,64 @@ internal class FeedDb private constructor(
         if (retentionDays <= 0) return 0
         val limit = clock() - retentionDays * FeedStore.DAY_MS
         return delete("received < ? AND favorite = 0 AND later = 0", listOf(limit))
+    }
+
+    @Synchronized override fun trimSources(cap: Int): Int {
+        if (cap <= 0) return 0
+        val over = ArrayList<Pair<String, Long>>()
+        db.prepare("SELECT source, count(*) FROM seen GROUP BY source HAVING count(*) > ?").use { s ->
+            s.bindLong(1, cap.toLong())
+            while (s.step()) over += s.getText(0) to s.getLong(1) - cap
+        }
+        var gone = 0
+        for ((source, extra) in over) {
+            var left = extra
+            while (left > 0) {
+                val ids = ArrayList<Long>()
+                db.prepare(
+                    "SELECT i.id FROM seen s JOIN items i ON i.id = s.item WHERE s.source = ? AND i.favorite = 0 AND i.later = 0 " +
+                        "ORDER BY i.received, i.id LIMIT ?",
+                ).use { s ->
+                    s.bindText(1, source)
+                    s.bindLong(2, minOf(left, TRIM_BATCH.toLong()))
+                    while (s.step()) ids += s.getLong(0)
+                }
+                if (ids.isEmpty()) break
+                gone += dropSource(source, ids)
+                left -= ids.size
+            }
+        }
+        if (over.isNotEmpty()) version++
+        return gone
+    }
+
+    /**
+     * RS-177: the provenance of [source] off [ids], the items no source holds any more gone; in one
+     * transaction. The item keeps its other sources, in its row as in `seen`.
+     */
+    private fun dropSource(source: String, ids: List<Long>): Int {
+        val rows = byIdMap(ids)
+        var gone = 0
+        transaction {
+            for ((id, i) in rows) {
+                val rest = i.seen.filter { it.sourceId != source }
+                if (rest.isEmpty()) {
+                    db.prepare("DELETE FROM seen WHERE item = ?").use { s ->
+                        s.bindLong(1, id)
+                        s.step()
+                    }
+                    db.prepare("DELETE FROM items WHERE id = ?").use { s ->
+                        s.bindLong(1, id)
+                        s.step()
+                    }
+                    gone++
+                } else {
+                    update(id, i.copy(seen = rest))
+                }
+            }
+        }
+        count -= gone
+        return gone
     }
 
     @Synchronized override fun clear(): Boolean {
@@ -623,6 +685,7 @@ internal class FeedDb private constructor(
 
         /** Rows read or written by one statement. */
         private const val BATCH = 500
+        private const val TRIM_BATCH = 5_000
 
         private const val ORDER_BY_ID = "id"
 

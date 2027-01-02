@@ -28,6 +28,13 @@ internal interface FeedBackend {
     fun categories(): List<String>
     fun purge(retentionDays: Int): Int
 
+    /**
+     * RS-177: keeps at most [cap] items of each source, the oldest received leaving first; a
+     * favourite or « à voir plus tard » always stays. An item of several sources only loses the
+     * provenance of the source over its part, and goes once no source holds it. Returns the items gone.
+     */
+    fun trimSources(cap: Int): Int
+
     /** False when the base is too damaged for it now: done at the next start (PN-6). */
     fun clear(): Boolean
     fun remove(key: String): Boolean
