@@ -1,4 +1,3 @@
 ## 2027-01-02
 # More stable with large torrents
 - The app could suddenly stop while reading the description of a torrent with many files: fixed
-- “My files” also shows downloads added with a magnet link, which could be missing

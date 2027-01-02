@@ -52,7 +52,7 @@ def non_gardes(texte: str) -> list[str]:
     restes, methode = [], ""
     for ligne in texte.splitlines():
         if re.match(r"  (public|protected|private|static) ", ligne):
-            methode = ligne
+            methode = "" if " class " in ligne else ligne
         elif " static " in f" {methode}":
             continue
         elif re.search(r"\bnew [\w.]+\(.*, false\);", ligne):
