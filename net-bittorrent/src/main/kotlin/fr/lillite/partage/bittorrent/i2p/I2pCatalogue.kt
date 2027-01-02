@@ -41,7 +41,10 @@ class I2pCatalogue(
         var reply: FullScrape.Reply? = null
         runCatching { peeked(withDeadline(openShortOrLong(open, url).also { reply = it }, now() + ANSWER_MAX_MS, now)) }
             .onSuccess { (r, start) -> answers[host] = "HTTP ${r.code}" + if (start.isEmpty()) "" else ", « $start »" }
-            .onFailure { answers[host] = it.javaClass.simpleName; runCatching { reply?.body?.close() } }
+            .onFailure {
+                answers[host] = it.javaClass.simpleName
+                runCatching { reply?.body?.close() }
+            }
             .getOrThrow()
             .first
     }
@@ -53,61 +56,26 @@ class I2pCatalogue(
     /** Hashes waiting for their metadata: hash -> score (complete sources, or 1 when heard). */
     private val queue = LinkedHashMap<String, Int>()
 
-    /**
-     * Hashes already tried and when (ms), so a dead or private torrent is not asked again (bounded;
-     * under the queue's lock). Kept in [triedFile] across restarts, forgotten after [TRIED_DAYS].
-     */
-    private val tried = object : LinkedHashMap<String, Long>(TRIED_MAX, 0.75f, false) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > TRIED_MAX
-    }
-    private val triedFile = File(dir, "essayees.txt")
-    @Volatile private var triedLoaded = false
-    private var triedLines = 0
+    /** Hashes already tried, kept across restarts (used under the queue's lock). */
+    private val tried = TriedHashes(File(dir, "essayees.txt"), now)
 
     /** The tracker that gave each queued hash in its full scrape: its magnet asks it first (under the queue's lock). */
     private val origins = HashMap<String, String>()
 
     /** Read rounds that found nothing in a row, and the time before which none is due (ms). */
     private var emptyRounds = 0
+
     @Volatile private var readsAt = 0L
 
     /** Loads the hashes tried before this start (once, off the DHT's thread: [next] calls it). */
     private fun loadTried() {
-        if (triedLoaded) return
+        if (tried.loaded) return
         synchronized(queue) {
-            if (triedLoaded) return
-            triedLoaded = true
-            val oldest = now() - TRIED_DAYS * DAY_MS
-            runCatching {
-                if (triedFile.isFile) triedFile.forEachLine { line ->
-                    val h = line.substringBefore('\t')
-                    val at = line.substringAfter('\t', "").toLongOrNull() ?: return@forEachLine
-                    if (at >= oldest && HEX.matches(h)) tried[h] = at
-                    triedLines++
-                }
-            }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées illisible (${it.javaClass.simpleName})") }
-            for (h in tried.keys) { queue.remove(h); origins.remove(h) }
-            // rewritten when mostly stale, so the file never grows past about twice the kept list
-            if (triedLines > 2 * tried.size + TRIED_SLACK) writeTried()
+            if (tried.load()) for (h in tried.keys()) {
+                queue.remove(h)
+                origins.remove(h)
+            }
         }
-    }
-
-    private fun writeTried() {
-        runCatching {
-            val tmp = File(dir, "essayees.txt.tmp")
-            tmp.bufferedWriter().use { w -> tried.forEach { (h, at) -> w.write("$h\t$at\n") } }
-            if (!tmp.renameTo(triedFile)) { triedFile.delete(); tmp.renameTo(triedFile) }
-            triedLines = tried.size
-        }.onFailure { Journal.w(TAG, "Catalogue I2P : liste des empreintes essayées non écrite (${it.javaClass.simpleName})") }
-    }
-
-    private fun saveTried(hashes: List<String>, at: Long) {
-        if (hashes.isEmpty()) return
-        runCatching {
-            dir.mkdirs()
-            triedFile.appendText(hashes.joinToString("") { "$it\t$at\n" })
-            triedLines += hashes.size
-        }.onFailure { Journal.w(TAG, "Catalogue I2P : empreintes essayées non enregistrées (${it.javaClass.simpleName})") }
     }
 
     private val scraped = AtomicInteger()
@@ -174,22 +142,27 @@ class I2pCatalogue(
     fun offer(hash: String, score: Int, tracker: String? = null): Boolean {
         val h = hash.lowercase().takeIf { HEX.matches(it) } ?: return false
         synchronized(queue) {
-            if (tried.containsKey(h)) return false
             val old = queue[h]
             if (old != null) {
                 if (score > old) queue[h] = score
                 if (tracker != null) origins.putIfAbsent(h, tracker)
-                return false
             }
-            if (queue.size >= QUEUE_MAX) {
-                val weakest = queue.minByOrNull { it.value } ?: return false
-                if (weakest.value >= score) return false
-                queue.remove(weakest.key)
-                origins.remove(weakest.key)
+            val room = old == null && !tried.contains(h) && roomFor(score)
+            if (room) {
+                queue[h] = score
+                if (tracker != null) origins[h] = tracker
             }
-            queue[h] = score
-            if (tracker != null) origins[h] = tracker
+            return room
         }
+    }
+
+    /** Whether a new hash of [score] fits: the queue has room, or its weakest (then dropped) is weaker. Under the queue's lock. */
+    private fun roomFor(score: Int): Boolean {
+        if (queue.size < QUEUE_MAX) return true
+        val weakest = queue.minByOrNull { it.value }
+        if (weakest == null || weakest.value >= score) return false
+        queue.remove(weakest.key)
+        origins.remove(weakest.key)
         return true
     }
 
@@ -235,10 +208,10 @@ class I2pCatalogue(
                 val best = queue.entries.sortedByDescending { it.value }.take(n - out.size).map { it.key }
                 for (h in best) {
                     queue.remove(h)
-                    tried[h] = t
+                    tried.add(h, t)
                     origins.remove(h)?.let { takenOrigins[h] = it }
                 }
-                saveTried(best, t)
+                tried.save(best, t)
                 best
             }
             if (batch.isEmpty()) break
@@ -270,17 +243,20 @@ class I2pCatalogue(
         const val MAX_ENTRIES = 100_000
         const val QUEUE_MAX = 5_000
         const val TRIED_MAX = 50_000
+
         /** Tried hashes are forgotten after this many days: a swarm may come back. */
         const val TRIED_DAYS = 30L
-        private const val TRIED_SLACK = 1_000
-        private const val DAY_MS = 86_400_000L
+
         /** A full scrape answer must be read whole within this time (ms). */
         const val ANSWER_MAX_MS = 20 * 60_000L
+
         const val BACKOFF_BASE_MS = 30_000L
         const val BACKOFF_MAX_MS = 15 * 60_000L
         private const val BACKOFF_STEPS = 6
+
         /** With nothing queued, the next look is this much later (ms). */
         const val EMPTY_QUEUE_WAIT_MS = 60_000L
+
         private const val READS_IN_FLIGHT_MAX = 64
         const val SCRAPE_KEEP = 5_000
         const val SCRAPE_MAX_BYTES = 16L shl 20
@@ -340,10 +316,10 @@ class I2pCatalogue(
          * Null for anything else, or a host that is not on I2P.
          */
         fun scrapeUrl(announce: String): String? {
-            val u = runCatching { URI(announce.trim()) }.getOrNull() ?: return null
-            val host = u.host?.lowercase()?.takeIf { it.endsWith(".i2p") } ?: return null
-            if (u.scheme != "http" || u.rawQuery != null || u.rawUserInfo != null) return null
-            val tail = PATHS_I2P[u.rawPath.orEmpty()] ?: return null
+            val u = runCatching { URI(announce.trim()) }.getOrNull()?.takeIf { it.scheme == "http" && it.rawQuery == null && it.rawUserInfo == null }
+            val host = u?.host?.lowercase()?.takeIf { it.endsWith(".i2p") }
+            val tail = u?.let { PATHS_I2P[it.rawPath.orEmpty()] }
+            if (u == null || host == null || tail == null) return null
             val port = if (u.port > 0 && u.port != 80) ":${u.port}" else ""
             return "http://$host$port$tail"
         }
