@@ -1036,7 +1036,7 @@ class Ed2kEngine(
             val seen = ConcurrentHashMap.newKeySet<String>()
             harvest.pace.userSearched()
             // RS-7: the servers that did not answer get the request once more
-            val handle = srv.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { id, entries ->
+            val handle = srv.searches.globalSearch(request, resend, { searchGains.udpSecondSend.incrementAndGet() }) { id, entries ->
                 // RS-76: UDP answers carry no request id: while a harvest UDP search runs, its answers are left out
                 val mine = if (harvestGlobalWord == null) entries else entries.filter { e -> Ed2kHarvest.matchesAll(query.text, e.fileName ?: "") }
                 // RS-147: each (file, server) once; a file already shown, given by one more server, names it too
@@ -1050,7 +1050,7 @@ class Ed2kEngine(
             // counted once the search is really open (globalSearch throws when it is off or without UDP)
             userGlobalOpen.incrementAndGet()
             // RS-7: the second send's answers too
-            launch { delay(GLOBAL_SEARCH_WAIT + Ed2kServers.globalSendSpan(srv.globalSearchTargets, resend))
+            launch { delay(GLOBAL_SEARCH_WAIT + Ed2kServers.globalSendSpan(srv.searches.globalSearchTargets, resend))
                 channel.close() }
             awaitClose {
                 handle.close()
@@ -3698,9 +3698,9 @@ class Ed2kEngine(
         onServer = { h -> onServerSeen?.let { f -> runCatching { f(h) } } },
         // RS-74: the semaphore keeps the slot count it was made with; the user keeps 3 of them
         kadInFlightMax = { kadSlotCount - Ed2kHarvest.USER_KAD_SLOTS },
-        roundTargets = { srv.harvestTargets },
+        roundTargets = { srv.searches.harvestTargets },
         round = ::harvestRound,
-        roundOpen = { session != null && userGlobalOpen.get() == 0 && srv.harvestRoundOpen },
+        roundOpen = { session != null && userGlobalOpen.get() == 0 && srv.searches.harvestRoundOpen },
         knownServers = { srv.list.servers.value.map { it.id } },
         serverMore = { harvestServer("", more = true) },
         // RS-146: the connected server still holds the harvest's search (no search of the user since)
@@ -3863,7 +3863,7 @@ class Ed2kEngine(
         val found = ConcurrentHashMap<String, SearchHit>()
         harvestGlobalWord = word
         val handle = runCatching {
-            srv.globalSearch(serverRequest(SearchQuery(word))) { id, entries ->
+            srv.searches.globalSearch(serverRequest(SearchQuery(word))) { id, entries ->
                 // answers of a search of the user that starts meanwhile are theirs, not the harvest's
                 // RS-147: a file given by several servers names them all
                 entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }
@@ -3892,7 +3892,7 @@ class Ed2kEngine(
         val found = ConcurrentHashMap<String, ConcurrentHashMap<String, SearchHit>>()
         harvestGlobalWord = words.values.firstOrNull()
         val handle = runCatching {
-            srv.harvestRound(words.mapValues { serverRequest(SearchQuery(it.value)) }) { id, entries ->
+            srv.searches.harvestRound(words.mapValues { serverRequest(SearchQuery(it.value)) }) { id, entries ->
                 val word = words[id] ?: return@harvestRound
                 val mine = found.getOrPut(id) { ConcurrentHashMap() }
                 entries.filter { e -> Ed2kHarvest.matchesAll(word, e.fileName ?: "") }

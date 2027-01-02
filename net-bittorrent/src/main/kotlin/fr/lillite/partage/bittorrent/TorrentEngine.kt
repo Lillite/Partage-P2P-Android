@@ -7491,7 +7491,7 @@ class TorrentEngine(
             keepJob = keepLinks(keepJob)
             if (session.isRunning) runCatching { republishDue() }
             if (session.isRunning) folderJob = aside(folderJob) { shareFoldersDue() }
-            if (session.isRunning && settings.swarmMerge) runCatching { mergeSwarmsOnce() }
+            runCatching { mergeSwarmsDue() }
             // candidates already added are judged even once the setting is off
             if (session.isRunning) crossJob = aside(crossJob) { if (settings.crossSeed) crossSeedDue() else crossPendingJudge() }
             if (session.isRunning) runCatching { reviewsDue() }
@@ -7500,6 +7500,10 @@ class TorrentEngine(
             if (session.isRunning) stunJob = aside(stunJob) { stunDue() }
             kotlinx.coroutines.delay(MUTABLE_PACE_MS)
         }
+    }
+
+    private fun mergeSwarmsDue() {
+        if (session.isRunning && settings.swarmMerge) mergeSwarmsOnce()
     }
 
     /** LF-27: the links followed put again when their hour came, beside the loop. */

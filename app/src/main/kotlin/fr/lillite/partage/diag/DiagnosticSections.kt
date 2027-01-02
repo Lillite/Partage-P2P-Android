@@ -219,8 +219,6 @@ internal class DiagnosticSections(private val app: PartageApp) {
         }
     }
 
-    private fun mask(v: String) = if (v.isBlank()) v else "***"
-
     private fun writeSettings(w: (String) -> Unit, clean: Boolean) {
         // the e-mail addresses and the Telegram conversation of the remote notifications stay out (LE-51)
         val s = app.prefs.settings.value.let { it.copy(smtpUser = mask(it.smtpUser), mailFrom = mask(it.mailFrom), mailTo = mask(it.mailTo), telegramChat = if (it.telegramChat != 0L) 1L else 0L) }
@@ -253,6 +251,9 @@ internal class DiagnosticSections(private val app: PartageApp) {
         p.waitFor()
     }
 }
+
+/** What is set, without its value. */
+private fun mask(v: String) = if (v.isBlank()) v else "***"
 
 /** The last lines, from memory, of the period (JD-36). */
 private fun recent(period: DiagnosticPeriod) = Journal.ring().filter { it.wall in period || it.session == period.session }.takeLast(1_500)

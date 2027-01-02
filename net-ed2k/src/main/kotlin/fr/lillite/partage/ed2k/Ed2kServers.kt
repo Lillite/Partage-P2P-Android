@@ -16,7 +16,6 @@ import org.dkf.jed2k.exception.ErrorCode
 import org.dkf.jed2k.protocol.Endpoint
 import org.dkf.jed2k.protocol.Hash
 import org.dkf.jed2k.protocol.SearchEntry
-import org.dkf.jed2k.protocol.server.search.SearchRequest
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -136,7 +135,9 @@ internal class Ed2kServers(
     private var lastPrune = 0L
     private var lastSave = 0L
     private val messages = CopyOnWriteArrayList<String>()
-    private val searchListeners = CopyOnWriteArrayList<(String, List<SearchEntry>) -> Unit>()
+    /** The searches by UDP: a global one, and the rounds of the harvest. */
+    val searches = ServerUdpSearches(list, policy, { udp }, now)
+
     /**
      * Links closed on purpose, counted by server (ticket #202): the same server opened twice in a
      * row closes two of its links, and each close takes one mark.
@@ -846,17 +847,7 @@ internal class Ed2kServers(
         if (pingQueue.isEmpty()) {
             // Servers in quarantine are asked every few minutes so that a real one is used soon;
             // excluded ones (usurpers, dead addresses kept by the user) are not asked at all.
-            pingQueue = ArrayDeque(
-                list.servers.value.filter {
-                    if (it.link == ServerLinkChoice.NEVER) return@filter false // SV-32
-                    val last = lastPing[it.id] ?: 0
-                    val why = if (it.origin in ServerTrust.QUARANTINED && !it.forced) list.quarantine(it) else null
-                    val every = if (why != null && it.answers < ServerTrust.ANSWERS_NEEDED) QUARANTINE_PING_EVERY else PING_EVERY
-                    // SV-16: less safe ones (excluded, IP filter) only when the user wants their figures.
-                    ((ServerTrust.excluded(it) == null && !list.ipFiltered(it)) || it.origin == ServerOrigin.USER || it.static || it.forced || list.rules.statusOfRisky) &&
-                        kotlin.math.abs(last) < t - every
-                },
-            )
+            pingQueue = ArrayDeque(list.servers.value.filter { pingDue(list, it, lastPing[it.id] ?: 0, t) })
         }
         // SV-16: the servers the user asked about go first (asked from the interface thread).
         val asked = ArrayList<ServerEntry>()
@@ -909,77 +900,6 @@ internal class Ed2kServers(
             .distinctBy { udp?.addressOf(it.id) ?: it.id }.filter { udp?.addressOf(it.id)?.let(mine::contains) != true }
     }
 
-    /**
-     * Global search: the request goes to every server of the list; results arrive as they come.
-     * RS-7 ([resend]): [RESEND_AFTER_MS] after the last send, the servers that did not answer get it
-     * once more (a lost UDP packet), never more than 2 sends per server and search; [onLateServer]
-     * is told of each server that answered only then.
-     */
-    fun globalSearch(
-        request: SearchRequest,
-        resend: Boolean = false,
-        onLateServer: () -> Unit = {},
-        onResults: (String, List<SearchEntry>) -> Unit,
-    ): AutoCloseable {
-        if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
-        val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
-        val answered = ConcurrentHashMap.newKeySet<String>()
-        val resent = ConcurrentHashMap.newKeySet<String>()
-        val listener: (String, List<SearchEntry>) -> Unit = { id, entries ->
-            if (answered.add(id) && id in resent) onLateServer()
-            onResults(id, entries)
-        }
-        searchListeners += listener
-        val targets = list.candidates().filter { it.fails < BACKOFF_FAILS }
-        val open = java.util.concurrent.atomic.AtomicBoolean(true)
-        val since = now() - UDP_ANSWERER_KEEP
-        // RS-7: a second send only to the servers seen answering UDP searches lately (silence from the
-        // others may just mean « no file »: they are never asked twice)
-        val answerer = { e: ServerEntry -> (udpSearchAnswerers[e.id] ?: 0L) >= since }
-        Thread({
-            globalSends(targets, { udp != null && open.get() }, { e -> u.search(e, request) }, answered, resent, resend, Thread::sleep, answerer)
-        }, "ed2k-global-search").apply { isDaemon = true; start() }
-        return AutoCloseable {
-            open.set(false)
-            searchListeners -= listener
-        }
-    }
-
-    /**
-     * RS-140: one round of the harvest: each server of [requests] (server id to request) gets its own
-     * UDP search, once, [GLOBAL_SEND_GAP_MS] apart; [onResults] gets the answers of those servers only.
-     */
-    fun harvestRound(requests: Map<String, SearchRequest>, onResults: (String, List<SearchEntry>) -> Unit): AutoCloseable {
-        if (!policy().globalSearch) error(Texts.get("ed2k.ed2kServers.rechercheGlobaleDesactivee"))
-        val u = udp ?: error(Texts.get("ed2k.ed2kServers.canalUdpServeurs"))
-        val listener: (String, List<SearchEntry>) -> Unit = { id, entries -> if (id in requests) onResults(id, entries) }
-        searchListeners += listener
-        val targets = requests.keys.mapNotNull { list.get(it) }
-        val open = java.util.concurrent.atomic.AtomicBoolean(true)
-        Thread({
-            for (e in targets) {
-                if (udp == null || !open.get()) break
-                requests[e.id]?.let { u.search(e, it) }
-                Thread.sleep(GLOBAL_SEND_GAP_MS)
-            }
-        }, "ed2k-harvest-round").apply { isDaemon = true; start() }
-        return AutoCloseable {
-            open.set(false)
-            searchListeners -= listener
-        }
-    }
-
-    /** RS-140: a harvest round can go out now (global search allowed, UDP channel up). */
-    val harvestRoundOpen: Boolean get() = policy().globalSearch && udp != null
-
-    /** RS-140: the servers a harvest round may ask, in the list's order (as a global search). */
-    val harvestTargets: List<String> get() = list.candidates().filter { it.fails < BACKOFF_FAILS }.map { it.id }
-
-    /** RS-7: when each server last answered a UDP search (any search, harvest included). */
-    private val udpSearchAnswerers = ConcurrentHashMap<String, Long>()
-
-    val globalSearchTargets: Int get() = list.candidates().count { it.fails < BACKOFF_FAILS }
-
     private val listener = object : ServerUdpListener {
         override fun onStatus(serverId: String, status: ServerUdpStatus) {
             trials.answered()
@@ -997,8 +917,7 @@ internal class Ed2kServers(
         }
 
         override fun onSearchResults(serverId: String, entries: List<SearchEntry>) {
-            udpSearchAnswerers[serverId] = now()
-            searchListeners.forEach { it(serverId, entries) }
+            searches.answered(serverId, entries)
         }
 
         override fun onLowIdSources(serverId: String, hash: ByteArray, lowIds: List<Int>) {
@@ -1135,4 +1054,14 @@ internal class ClosingLinks {
     fun forget(id: String) { count.remove(id) }
 
     fun clear() = count.clear()
+}
+
+/** Whether [e] is to be asked for its status at [t], [last] (negative: unanswered) being when it was asked last. */
+private fun pingDue(list: ServerList, e: ServerEntry, last: Long, t: Long): Boolean {
+    if (e.link == ServerLinkChoice.NEVER) return false // SV-32
+    val why = if (e.origin in ServerTrust.QUARANTINED && !e.forced) list.quarantine(e) else null
+    val every = if (why != null && e.answers < ServerTrust.ANSWERS_NEEDED) Ed2kServers.QUARANTINE_PING_EVERY else Ed2kServers.PING_EVERY
+    // SV-16: less safe ones (excluded, IP filter) only when the user wants their figures.
+    val shown = (ServerTrust.excluded(e) == null && !list.ipFiltered(e)) || e.origin == ServerOrigin.USER || e.static || e.forced || list.rules.statusOfRisky
+    return shown && kotlin.math.abs(last) < t - every
 }
