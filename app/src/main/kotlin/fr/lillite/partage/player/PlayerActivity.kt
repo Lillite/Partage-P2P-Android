@@ -63,10 +63,7 @@ class PlayerActivity : ComponentActivity() {
     private var request: PlayRequests.Request? = null
     private var openTv by mutableStateOf(false)
     private var settings by mutableStateOf(PlayerSettings())
-
-    /** Kept with the player, not with this screen: a screen made again still asks. */
-    private var resume: ResumeOffer? by PlayerSaver::asked
-
+    private var resume by mutableStateOf<ResumeOffer?>(null)
     private var externalFor: PlayItem? = null
 
     private val external = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -123,10 +120,12 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** « Reprendre à … » answered: jump there, or stay at the start. */
-    private fun resumeAnswer(yes: Boolean) {
+    /** « Reprendre à … » answered: jump there, or stay at the start. Null: no answer in time, the place is not given up yet. */
+    private fun resumeAnswer(yes: Boolean?) {
         val r = resume ?: return
         resume = null
+        if (yes == null) return
+        PlayerSaver.asked = null
         val p = player ?: return
         if (yes && p.currentMediaItem?.mediaId == r.key) p.seekTo(r.positionMs)
     }
@@ -245,6 +244,7 @@ class PlayerActivity : ComponentActivity() {
         }.build()
         val at = saved?.positionMs ?: 0
         resume = if (at > 0 && !settings.resumeWithoutAsking) ResumeOffer(key, at) else null
+        PlayerSaver.asked = resume
         return if (settings.resumeWithoutAsking) at else 0
     }
 
