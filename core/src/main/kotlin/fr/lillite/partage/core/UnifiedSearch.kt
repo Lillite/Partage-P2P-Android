@@ -59,8 +59,12 @@ data class MergedHit(
     /**
      * The link to download first: the one with the most sources. A counted report (RS-26, RS-27)
      * gives its sources to the result, never its link: a site's own link (a private one too) wins.
+     * A torrent that a site with an account has is taken from that site, whatever the other copies.
      */
-    val best: SearchHit get() = links.filterNot { it.counted }.maxByOrNull { it.sources } ?: links.maxBy { it.sources }
+    val best: SearchHit get() {
+        val own = links.filterNot { it.counted }
+        return own.filter { it.closed && it.selfSufficient }.maxByOrNull { it.sources } ?: own.maxByOrNull { it.sources } ?: links.maxBy { it.sources }
+    }
 
     /** The newest publication date a source gave for this file, if any (CF-37). */
     val published: Long? get() = links.mapNotNull { it.published }.maxOrNull()
@@ -600,13 +604,14 @@ internal class Merger(
         val group = hit.groupKey
         val joined = noteVersion(own, group)
         val key = group ?: own?.let { alias[it] ?: it } ?: ("link:" + hit.link)
+        val kept = alone(hit, private)
         val list = groups[key]
         if (list == null) {
             if (groups.size >= maxHits) return false
-            groups[key] = mutableListOf(hit)
+            groups[key] = mutableListOf(kept)
             if (epoch > 0 && !live) waves[key] = epoch
         } else if (list.none { it.origin == hit.origin && it.link == hit.link }) {
-            list += hit
+            list += kept
         } else return joined
         if (private || SearchProofs.privateMagnet(hit)) {
             privateLinks += hit.origin to hit.link
@@ -824,3 +829,7 @@ internal class Merger(
 
 /** RS-63: how far a dead result sinks in the merged list (below the living, above the fakes). */
 private const val DEAD_PENALTY = 20.0
+
+/** [hit] marked as its site's own when it comes from a site with an account or names a private tracker. */
+private fun alone(hit: SearchHit, private: Boolean): SearchHit =
+    if (!hit.closed && (private || SearchProofs.privateMagnet(hit))) hit.copy(closed = true) else hit

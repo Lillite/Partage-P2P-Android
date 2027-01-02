@@ -22,6 +22,7 @@ import fr.lillite.partage.core.SearchSource
 import fr.lillite.partage.core.TransferEngine
 import fr.lillite.partage.core.TransferInfo
 import fr.lillite.partage.core.UnifiedSearch
+import fr.lillite.partage.core.feed.torrentLink
 import fr.lillite.partage.core.files.writeAtomically
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.core.receivedLastHour
@@ -3035,7 +3036,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     /** Shared, downloading, downloaded or fake (eMule), and torrents we already have. */
     private val presentInspector = fr.lillite.partage.core.HitInspector { links ->
         // public trackers of the magnets found (tested before any use)
-        runCatching { torrent.harvestLinks(links.map { it.link }) }
+        runCatching { torrent.harvestLinks(links.filterNot { it.closed }.map { it.link }) }
         val e = runCatching { ed2k.searchInspector.inspect(links) }.getOrDefault(fr.lillite.partage.core.HitCheck())
         val ids = links.mapNotNull { (it.id as? fr.lillite.partage.core.ContentId.BtInfoHash)?.hex }.toSet()
         if (ids.isEmpty()) return@HitInspector e
@@ -3696,7 +3697,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
             fr.lillite.partage.core.feed.RuleAction.FAVORITE -> runCatching { flux.store.change(listOf(item.key)) { it.copy(favorite = true) } }
             fr.lillite.partage.core.feed.RuleAction.NOTIFY -> FeedAlerts.notifyRule(context, t, null)
             fr.lillite.partage.core.feed.RuleAction.DOWNLOAD, fr.lillite.partage.core.feed.RuleAction.DOWNLOAD_PAUSED -> {
-                val link = item.magnet ?: item.torrentUrl ?: item.infoHash?.let { "magnet:?xt=urn:btih:$it" }
+                val link = item.torrentLink()
                 if (link == null || !prefs.settings.value.bittorrent) {
                     fluxRules.untake(item.key, t.rule.id) // not taken: a later copy stays welcome
                     FeedAlerts.notifyRule(context, t, if (link == null) "pas de lien torrent : à ouvrir dans le Flux" else "BitTorrent est coupé")
@@ -3825,11 +3826,14 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // Parsing and saving the feeds is real work: off the caller's thread (the UI calls this too).
         val matches = kotlinx.coroutines.withContext(Dispatchers.IO) {
             rss.refresh(force = force, foreground = appVisible, siteRecent = ::siteRecent)
-                .also { _ -> runCatching { torrent.harvestLinks(rss.items.values.flatten().mapNotNull { it.magnet }) } }
+                .also { _ -> runCatching { torrent.harvestLinks(rss.feeds.flatMap { f -> rss.items[f.url].orEmpty().filterNot { rss.closed(f, it) } }.mapNotNull { it.magnet }) } }
                 .also { _ -> runCatching { noteSeenFeeds() } }
         }
         for (m in matches) {
-            val link = m.link ?: continue
+            val link = m.link ?: run {
+                Journal.w("RSS", "${Journal.hidden(m.item.title)} pas ajouté : son flux ne donne ni .torrent ni magnet")
+                continue
+            }
             val opts = fr.lillite.partage.bittorrent.AddOptions(
                 savePath = m.rule.savePath.ifBlank { null }, category = m.rule.category,
                 startPaused = m.rule.startPaused, tags = setOf("rss"),

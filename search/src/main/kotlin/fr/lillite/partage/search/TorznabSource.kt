@@ -114,6 +114,8 @@ class TorznabSource(
                 ?: item.selectFirst("link")?.text()?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             val parsed = Links.parse(link) ?: return@mapNotNull null
+            val closed = siteType(item)?.endsWith("private") == true
+            if (closed) fr.lillite.partage.core.PrivateTrackers.keepClosed(link)
             val id = (parsed as? ParsedLink.Magnet)?.infoHash ?: attrs["infohash"]?.let { Links.btih(it) }
             val seeders = attrs["seeders"]?.toIntOrNull() ?: 0
             val peers = attrs["peers"]?.toIntOrNull() ?: seeders
@@ -123,6 +125,7 @@ class TorznabSource(
                 link = link,
                 network = NetworkId.BITTORRENT,
                 origin = name,
+                closed = closed,
                 id = id,
                 sources = maxOf(seeders, peers),
                 completeSources = seeders,
@@ -133,6 +136,10 @@ class TorznabSource(
     }
 
     companion object {
+        /** Jackett (<type>) and Prowlarr (type="") say what kind of site an item comes from: public, private, semi-private; null otherwise. */
+        internal fun siteType(item: org.jsoup.nodes.Element): String? =
+            (item.selectFirst("prowlarrindexer")?.attr("type")?.ifBlank { null } ?: item.selectFirst("type")?.text())?.trim()?.lowercase()
+
         const val PAGE = 100
 
         /** Standard Newznab/Torznab top-level categories. */

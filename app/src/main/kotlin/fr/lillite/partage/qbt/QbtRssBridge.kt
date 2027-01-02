@@ -6,6 +6,8 @@ import fr.lillite.partage.bittorrent.web.HttpError
 import fr.lillite.partage.core.files.writeTextAtomically
 import fr.lillite.partage.search.RssAutomation
 import fr.lillite.partage.search.RssFeed
+import fr.lillite.partage.search.RssMatch
+import fr.lillite.partage.search.RssRule
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -173,7 +175,7 @@ private fun feedJson(rss: RssAutomation, f: RssFeed, withData: Boolean, read: Se
                     put("title", i.title)
                     put("author", "")
                     put("description", "")
-                    put("torrentURL", (i.magnet ?: i.torrentUrl).orEmpty())
+                    put("torrentURL", RssMatch(f, i, RssRule(""), rss.closed(f, i)).link.orEmpty())
                     put("link", i.page.orEmpty())
                     put("isRead", readKey(f, i.guid) in read)
                 },

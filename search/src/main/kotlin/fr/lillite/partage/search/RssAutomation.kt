@@ -59,8 +59,17 @@ data class RssRule(
 )
 
 /** An item that a rule says to download. */
-data class RssMatch(val feed: RssFeed, val item: RssItem, val rule: RssRule) {
-    val link: String? get() = item.magnet ?: item.torrentUrl ?: item.infoHash?.let { PublicSources.magnet(it, item.title) }
+data class RssMatch(
+    val feed: RssFeed,
+    val item: RssItem,
+    val rule: RssRule,
+    /** The feed is private: only what it gives, its .torrent first, never a magnet made from the hash. */
+    val closed: Boolean = false,
+) {
+    val link: String? get() = when {
+        closed -> (item.torrentUrl ?: item.magnet)?.also(fr.lillite.partage.core.PrivateTrackers::keepClosed)
+        else -> item.magnet ?: item.torrentUrl ?: item.infoHash?.let { PublicSources.magnet(it, item.title) }
+    }
 }
 
 @Serializable
@@ -252,10 +261,17 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     }
 
     /** Private feed: marked so, or an address with a key in it. */
-    fun isPrivate(f: RssFeed): Boolean = f.account || f.url.startsWith(SEALED) || (realUrl(f)?.let(::looksPrivate) ?: false)
+    fun isPrivate(f: RssFeed): Boolean = keyed(f) || f.headers.isNotEmpty() ||
+        realUrl(f)?.let { u -> fr.lillite.partage.core.PrivateTrackers.hostOf(u)?.let(fr.lillite.partage.core.PrivateTrackers::isKnownPrivateHost) } == true
+
+    /** [i] comes from a site with an account: its feed is private, and does not say that this one is public (Jackett, Prowlarr). */
+    fun closed(f: RssFeed, i: RssItem): Boolean = isPrivate(f) && !i.public
+
+    /** Private by its address or by the user's word: what the rules' default and the seen items' form have always gone by. */
+    private fun keyed(f: RssFeed): Boolean = f.account || f.url.startsWith(SEALED) || (realUrl(f)?.let(::looksPrivate) ?: false)
 
     /** Whether the rules may download from [f]: by the user's choice, otherwise only from public feeds. */
-    fun autoDownloads(f: RssFeed): Boolean = f.autoDownload ?: !isPrivate(f)
+    fun autoDownloads(f: RssFeed): Boolean = f.autoDownload ?: !keyed(f)
 
     /**
      * Minutes between two readings of [f]: the user's choice, never below the feed's <ttl> nor the
@@ -330,7 +346,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
     @Volatile var siteIdForHost: ((String) -> String?)? = null
 
     /** What is remembered of an item: for a private feed a hash, as private GUIDs often hold the passkey. */
-    private fun seenKey(f: RssFeed, guid: String): String = if (isPrivate(f)) hashGuid(guid) else guid
+    private fun seenKey(f: RssFeed, guid: String): String = if (keyed(f)) hashGuid(guid) else guid
 
     /**
      * Fetches the feeds that are due (or all with [force]) and returns what the rules
@@ -538,7 +554,7 @@ class RssAutomation(private val file: File, private val client: OkHttpClient = H
                     if (!batch.getOrPut(rule.name) { mutableSetOf() }.add(ep)) continue // another release, kept for a retry
                 }
             }
-            out += RssMatch(feed, item, rule)
+            out += RssMatch(feed, item, rule, closed(feed, item))
         }
         state = state.copy(
             seen = state.seen + (feed.url to seen.takeLast(2000)),

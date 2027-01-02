@@ -65,6 +65,7 @@ class LiveFeedConnector(
                 seeders = h.sources.takeIf { it > 0 } ?: -1,
                 // RS-43: a site with an account, a source that keeps its hashes private, a private tracker's magnet
                 noCount = i.origin == FeedOrigin.ACCOUNTS || h.origin in notCountable || FeedEnrich.privateMagnet(h.link),
+                closed = h.closed,
                 seen = listOf(FeedSeen(sourceId(i.origin), Texts.get("live.connector", i.origin.label), i.at, h.pageUrl)),
             )
         }

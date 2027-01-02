@@ -20,6 +20,7 @@ class MsgSyncRoomTest {
         val entries = Collections.synchronizedList(ArrayList<Pair<VuzeContact, ByteArray>>())
         val rooms = HashMap<VuzeContact, MsgSyncRoom>()
         var calls = 0
+        var now = System.currentTimeMillis()
 
         fun net(n: Int): MsgSyncNet = object : MsgSyncNet {
             override val self = VuzeContact(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(10, 0, 0, n.toByte())), 6881), 55)
@@ -39,7 +40,7 @@ class MsgSyncRoomTest {
 
         fun room(n: Int, name: ByteArray, got: MutableList<String>? = null): MsgSyncRoom {
             val net = net(n)
-            return MsgSyncRoom(name, net, MsgSyncRoom.Identity.create()) { m -> got?.add(ChatPayload.decode(m.content)!!.message) }.also { rooms[net.self] = it }
+            return MsgSyncRoom(name, net, MsgSyncRoom.Identity.create(), { now }) { m -> got?.add(ChatPayload.decode(m.content)!!.message) }.also { rooms[net.self] = it }
         }
     }
 
@@ -66,8 +67,12 @@ class MsgSyncRoomTest {
         b.checkDht()
         assertEquals(MsgSyncRoom.Sent.SENT, a.say("de A"))
         assertEquals(MsgSyncRoom.Sent.SENT, b.say("de B"))
-        b.syncAll()
-        a.syncAll()
+        // a filter may say by mistake (0.3 %) that a message is already there: the next one, 30 s later, is made anew
+        repeat(5) {
+            b.syncAll()
+            a.syncAll()
+            w.now += 31_000
+        }
         assertTrue("A reçoit B : $gotA", "de B" in gotA)
         assertTrue("B reçoit A : $gotB", "de A" in gotB)
         assertTrue("le message d'A arrivé chez B est marqué livré chez A", a.messages().first { it.mine }.delivered || b.messages().any { !it.mine })

@@ -101,6 +101,129 @@ class PrivateTorrentTest {
 
     @Test fun knownPrivateTrackerWithoutTheFlag() = checkPrivate("tracker", flag = false, tracker = privateTracker)
 
+    private fun magnetOf(hash: String, vararg trackers: String) = "magnet:?xt=urn:btih:$hash" + trackers.joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") }
+
+    /** A private torrent first known by a magnet naming public trackers: its .torrent brings its own and takes them off. */
+    @Test fun theTorrentFileTakesThePublicTrackersOfTheMagnetOff() = runBlocking {
+        engine.start()
+        val known = fr.lillite.partage.core.PrivateTrackers.MADE_WITH.first()
+        val bytes = torrent("prive-apres-magnet", private = true, tracker = publicTracker)
+        val hash = engine.preview(bytes).v1Hash!!
+        val id = engine.addMagnet(magnetOf(hash, known)).id
+        waitFor("magnet ajouté") { engine.detail(id) != null }
+        assertTrue(engine.addTorrentBytesEx(bytes, AddOptions()).duplicate)
+        waitFor("trackers du .torrent") { publicTracker in trackersOf(id) && known !in trackersOf(id) }
+    }
+
+    /** Without any tracker of its own, the public ones are all a private torrent has: they stay. */
+    @Test fun publicTrackersStayWhenThereIsNoOther() = runBlocking {
+        engine.start()
+        val known = fr.lillite.partage.core.PrivateTrackers.MADE_WITH.first()
+        val bytes = torrent("prive-public-seul", private = true, tracker = known)
+        val id = engine.addMagnet(magnetOf(engine.preview(bytes).v1Hash!!, known)).id
+        waitFor("magnet ajouté") { engine.detail(id) != null }
+        engine.addTorrentBytes(bytes)
+        Thread.sleep(1_000)
+        assertEquals(listOf(known), trackersOf(id))
+    }
+
+    /** What the history knows private comes back private, even without its .torrent; never merged with another swarm. */
+    @Test fun aPrivateTorrentComesBackPrivateAndIsNeverMerged() = runBlocking {
+        engine.start()
+        val bytes = torrent("prive-historique", private = true, tracker = publicTracker)
+        val id = engine.addTorrentBytes(bytes)
+        waitFor("torrent ajouté") { engine.detail(id) != null }
+        assertTrue(engine.mergeFiles().none { it.torrent == id })
+        val hash = "0123456789abcdef0123456789abcdef0c0ffee1"
+        engine.history.recordAdd(engine.history[id]!!.copy(id = hash, v1Hash = hash), null)
+        engine.addFromHistory(hash)
+        waitFor("repris de l'historique") { engine.detail(hash) != null }
+        assertTrue(engine.hasPrivateFlags(hash))
+    }
+
+    /**
+     * Neither the flag nor the tracker says it: only the site it comes from, or the history. Still private for
+     * another launch of the app, its public tracker kept (it has no other); the same hash from elsewhere is not.
+     */
+    @Test fun whatASiteWithAnAccountGaveStaysPrivateAfterARestart() = runBlocking {
+        engine.start()
+        val known = fr.lillite.partage.core.PrivateTrackers.MADE_WITH.first()
+        val own = magnetOf("0123456789abcdef0123456789abcdef0c0ffee0", known)
+        fr.lillite.partage.core.PrivateTrackers.keepClosed(own)
+        val closed = engine.addMagnet(own).id
+        val public = engine.addMagnet(magnetOf("0123456789abcdef0123456789abcdef0c0ffee2", known)).id
+        waitFor("magnets ajoutés") { engine.detail(closed) != null && engine.detail(public) != null }
+        assertTrue(engine.hasPrivateFlags(closed))
+        assertFalse(engine.hasPrivateFlags(public))
+        assertTrue(engine.history[closed]!!.isPrivate)
+        val again = "0123456789abcdef0123456789abcdef0c0ffee3"
+        engine.history.recordAdd(engine.history[closed]!!.copy(id = again, v1Hash = again), null)
+        engine.addFromHistory(again)
+        waitFor("repris de l'historique") { engine.detail(again) != null }
+        engine.close()
+        val next = TorrentEngine(File(root, "data"), File(root, "dl"), BtSettings(
+            listenPort = TestPorts.free(), dht = false, lsd = false, upnp = false, natpmp = false,
+        ))
+        try {
+            next.start()
+            waitFor("torrents repris") { listOf(closed, public, again).all { next.detail(it) != null } }
+            for (id in listOf(closed, again)) {
+                assertTrue(next.isPrivate(id))
+                assertTrue(next.hasPrivateFlags(id))
+                assertEquals(listOf(known), next.detail(id)!!.trackers.map { it.url })
+            }
+            assertFalse(next.isPrivate(public))
+        } finally { next.close() }
+    }
+
+    /** Taken from a public page first, with a tracker no list of the app has: the site's tracker replaces it. */
+    @Test fun aPublicTorrentTurnedPrivateKeepsOnlyItsSitesTracker() = runBlocking {
+        engine.start()
+        val hash = "0123456789abcdef0123456789abcdef0c0ffee5"
+        val unknown = "udp://inconnu.public.invalid:6969/announce"
+        val id = engine.addMagnet(magnetOf(hash, unknown, publicTracker)).id
+        waitFor("magnet public ajouté") { engine.detail(id) != null }
+        assertFalse(engine.hasPrivateFlags(id))
+        // the user may have turned all of it off by hand: it was public all the same
+        TorrentEngine.Source.entries.forEach { assertTrue(engine.setSource(id, it, false)) }
+        val site = "https://annonce.site.invalid/announce"
+        val link = magnetOf(hash, site)
+        fr.lillite.partage.core.PrivateTrackers.keepClosed(link)
+        engine.addMagnet(link)
+        waitFor("tracker du site seul") { trackersOf(id) == listOf(site) }
+        assertTrue(engine.hasPrivateFlags(id))
+    }
+
+    /** Removed, then taken from a public page: the same hash is not private for ever. */
+    @Test fun aRemovedTorrentLeavesNothingPrivateBehind() = runBlocking {
+        engine.start()
+        val hash = "0123456789abcdef0123456789abcdef0c0ffee6"
+        val link = magnetOf(hash, "https://annonce.site.invalid/announce")
+        fr.lillite.partage.core.PrivateTrackers.keepClosed(link)
+        val id = engine.addMagnet(link).id
+        waitFor("magnet ajouté") { engine.detail(id) != null }
+        assertTrue(engine.isPrivate(id))
+        engine.remove(id, false)
+        waitFor("torrent retiré") { engine.detail(id) == null }
+        engine.addMagnet(magnetOf(hash, publicTracker))
+        waitFor("magnet public ajouté") { engine.detail(id) != null }
+        assertFalse(engine.isPrivate(id))
+        assertFalse(engine.hasPrivateFlags(id))
+    }
+
+    /** The same torrent on two private sites: it goes on with the first one's tracker only. */
+    @Test fun aSecondPrivateSiteNeverJoinsTheFirst() = runBlocking {
+        engine.start()
+        val other = "https://autre.prive.invalid/fedcba9876543210fedcba9876543210/announce"
+        val newKey = privateTracker.replace("0123456789abcdef0123456789abcdef", "aaaa456789abcdef0123456789abcdef")
+        val hash = "0123456789abcdef0123456789abcdef0c0ffee4"
+        val id = engine.addMagnet(magnetOf(hash, privateTracker)).id
+        waitFor("magnet ajouté") { engine.detail(id) != null }
+        engine.addMagnet(magnetOf(hash, other, newKey))
+        waitFor("nouvelle clé du même site") { newKey in trackersOf(id) }
+        assertFalse(other in trackersOf(id))
+    }
+
     @Test fun magnetOfAPrivateTrackerIsPrivateFromTheStart() = runBlocking {
         engine.start()
         val hash = "0123456789abcdef0123456789abcdef01234567"

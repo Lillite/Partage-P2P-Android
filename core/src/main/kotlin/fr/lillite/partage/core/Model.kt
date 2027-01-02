@@ -215,7 +215,18 @@ data class SearchHit(
     val groupKey: String? = null,
     /** RS-26, RS-27: a report of the sources counted on the trackers and the DHT, never the link to download first. */
     val counted: Boolean = false,
-)
+    /** Given by a source whose hashes stay with it (a site with an account): its link comes before a public copy's. */
+    val closed: Boolean = false,
+) {
+    /** A link that leads to the torrent without the DHT: a .torrent, or a magnet with its trackers. */
+    val selfSufficient: Boolean get() = !link.startsWith("magnet:", ignoreCase = true) || namesATracker(link)
+
+    companion object {
+        private val TRACKER = Regex("[?&]tr[.=]", RegexOption.IGNORE_CASE)
+
+        fun namesATracker(magnet: String): Boolean = TRACKER.containsMatchIn(magnet)
+    }
+}
 
 enum class TransferState { QUEUED, METADATA, CHECKING, DOWNLOADING, STALLED, SEEDING, PAUSED, FINISHED, ERROR }
 

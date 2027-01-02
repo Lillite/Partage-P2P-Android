@@ -62,12 +62,15 @@ object FeedAuth {
 
     /** LD-33: a redirect to another host never carries the feed's cookies and headers. */
     fun sameHostOnly(client: OkHttpClient, url: String, names: Set<String>): OkHttpClient {
+        if (names.isEmpty()) return client
         val host = url.toHttpUrlOrNull()?.host ?: return client
         return client.newBuilder().addNetworkInterceptor { chain ->
             val req = chain.request()
-            chain.proceed(if (req.url.host.equals(host, ignoreCase = true)) req else req.newBuilder().apply { names.forEach { removeHeader(it) } }.build())
+            chain.proceed(if (bare(req.url.host) == bare(host)) req else req.newBuilder().apply { names.forEach { removeHeader(it) } }.build())
         }.build()
     }
+
+    private fun bare(host: String): String = host.lowercase().removePrefix("www.")
 
     /** Cookies typed as « a=1; b=2 » or one per line, as one Cookie header value. */
     fun cookieHeader(text: String): String = text.split(';', '\n').map { it.trim() }.filter { '=' in it }.joinToString("; ")

@@ -79,6 +79,42 @@ object PrivateTrackers {
         return isKnownPrivateHost(host) || hasPersonalKey(url)
     }
 
+    /** Trackers the app gives to the magnets it makes from a bare hash, so peers are found without DHT too. */
+    val MADE_WITH = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://open.demonii.com:1337/announce",
+    )
+
+    /** This magnet was made by the app from a hash: its source did not give it. */
+    fun madeHere(magnet: String): Boolean = (Links.parse(magnet) as? ParsedLink.Magnet)?.trackers?.toSet() == MADE_WITH.toSet()
+
+    /** Links given by sites with an account (the latest [CLOSED_MAX]), word for word. */
+    private val closed: MutableSet<String> = java.util.Collections.synchronizedSet(
+        java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > CLOSED_MAX
+        }),
+    )
+    private const val CLOSED_MAX = 20_000
+
+    /**
+     * A link given by a site with an account: the torrent added from that very link is private from the
+     * start, before its file list says so; the same torrent taken from a public copy is not concerned. A
+     * magnet is left as it is without any tracker (nothing but the DHT could find it) or on I2P.
+     */
+    fun keepClosed(link: String) {
+        if (link.startsWith("magnet:", ignoreCase = true)) {
+            val trackers = (Links.parse(link) as? ParsedLink.Magnet)?.trackers.orEmpty()
+            if (trackers.isEmpty() || trackers.any { hostOf(it)?.endsWith(".i2p") == true }) return
+        }
+        closed += link.trim()
+    }
+
+    /** [link] was given by a site with an account ([keepClosed]). */
+    fun isClosed(link: String): Boolean = link.trim() in closed
+
     /** A torrent with this flag and these trackers is private: it talks to its own trackers only. */
     fun isPrivate(privateFlag: Boolean, trackers: Iterable<String>): Boolean =
         privateFlag || trackers.any(::isPrivateTracker)
