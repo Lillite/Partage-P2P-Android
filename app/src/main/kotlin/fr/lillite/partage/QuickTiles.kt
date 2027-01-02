@@ -65,7 +65,11 @@ class BittorrentTile : SettingTile() {
  */
 class ClipboardTile : TileService() {
     override fun onStartListening() {
-        qsTile?.apply { state = Tile.STATE_INACTIVE; label = appText(R.string.sv_ajouter_lien_copie); updateTile() }
+        qsTile?.apply {
+            state = Tile.STATE_INACTIVE
+            label = appText(R.string.sv_ajouter_lien_copie)
+            updateTile()
+        }
     }
 
     // The Intent form is the only one before Android 14; the PendingIntent one is used from 14 on.
