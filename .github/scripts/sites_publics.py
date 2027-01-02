@@ -57,6 +57,8 @@ SITES_APPLI = [
     {"id": "dontorrent", "name": "DonTorrent", "type": "public", "language": "es-ES", "links": ["https://dontorrent.bargains/"]},
     {"id": "tamilmv", "name": "TamilMV", "type": "public", "language": "ta-IN", "links": ["https://www.1tamilmv.ch/"]},
     {"id": "anilibria", "name": "AniLibria", "type": "public", "language": "ru-RU", "links": ["https://aniliberty.top/"]},
+    {"id": "torlock", "name": "TorLock", "type": "public", "language": "en-US", "links": ["https://www.torlock.com/"]},
+    {"id": "bt4g", "name": "BT4G", "type": "public", "language": "en-US", "links": ["https://bt4gprx.com/"]},
 ]
 
 

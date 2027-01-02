@@ -200,7 +200,45 @@ class CardigannSource(
 
     // ---- fetching ----
 
+    /** RS-216: the site's own access for programs, before its pages or when they ask for a check ([OfficialFeeds]). */
     private suspend fun fetch(query: SearchQuery, page: Int): List<SearchHit> {
+        val feed = OfficialFeeds.of(def.id)
+        val path = feed?.path?.invoke(query) ?: return fetchPages(query, page)
+        if (feed.first) return if (page > 0) emptyList() else try {
+            official(feed, path)
+        } catch (_: java.io.IOException) {
+            fetchPages(query, page)
+        }
+        return try {
+            fetchPages(query, page)
+        } catch (e: java.io.IOException) {
+            // « slow down » or a failure of the site: it is left alone
+            if (page > 0 || !(e is NeedsVerification || e.message.orEmpty().startsWith("HTTP 403"))) throw e
+            try { official(feed, path) } catch (_: java.io.IOException) { throw e }
+        }
+    }
+
+    private suspend fun official(feed: OfficialFeeds.Feed, path: String): List<SearchHit> {
+        val key = def.id + "\u0000GET" + site + path
+        SitePolicy.cached(key)?.let { return it }
+        val body = polite { Http.fetch(client, site + path, "GET", emptyList(), emptyMap(), Charsets.UTF_8).first }
+        val hits = feed.parse(body, this).onEach { fr.lillite.partage.search.SearchDownloads.remember(it.link, this) }
+        SitePolicy.remember(key, hits)
+        return hits
+    }
+
+    /** One request by the rules of [SitePolicy]. */
+    private suspend fun <T> polite(request: suspend () -> T): T = SitePolicy.exclusive(def.id, careful) {
+        pace()
+        try {
+            request().also { SitePolicy.succeeded(def.id) }
+        } catch (e: java.io.IOException) {
+            SitePolicy.failed(def.id, careful, e)
+            throw e
+        }
+    }
+
+    private suspend fun fetchPages(query: SearchQuery, page: Int): List<SearchHit> {
         val missing = def.requiredFields.filter { str(config[it]).isNullOrBlank() }
         if (missing.isNotEmpty())
             throw NeedsSettings(def.id, Texts.get("search.cardigann.enter", def.name, missing.joinToString(", ")))

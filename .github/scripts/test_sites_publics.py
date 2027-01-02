@@ -64,7 +64,8 @@ class Sonde(unittest.TestCase):
         sites = sp.avec_sites_appli(sp.sites_publics([{"id": "tamilmv", "name": "T", "type": "public", "links": ["https://a.example/"]}]))
         self.assertEqual(len(sp.SITES_APPLI), len(sites))
         self.assertEqual("https://a.example/", sites[0]["lien"])
-        code = (pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers/PublicSites.kt").read_text(encoding="utf-8")
+        dossier = pathlib.Path(__file__).parents[2] / "search/src/main/kotlin/fr/lillite/partage/search/trackers"
+        code = "".join((dossier / f).read_text(encoding="utf-8") for f in ("PublicSites.kt", "OfficialSites.kt"))
         for s in sp.SITES_APPLI:
             self.assertIn(f'id = "{s["id"]}"', code)
             self.assertIn(f'listOf("{s["links"][0]}")', code)

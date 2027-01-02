@@ -54,6 +54,8 @@ abstract class NativeTracker : SiteInfo {
     open val delayMs: Long = 0
     /** False for sites that only give one page of results. */
     open val pageable: Boolean = true
+    /** False for a site without a list of its latest uploads: never offered as a feed. */
+    open val news: Boolean = true
     /** True when only the user can download, on the site's page: never offered to the automatic rules. */
     open val byHand: Boolean = false
     override fun defaultConfig(): Map<String, Any?> = settings.associate { (it["name"] as String) to it["default"] }

@@ -13,6 +13,8 @@ object NativeTrackers {
         RevolutionTT, TorrentBytes, BitHDTV, Shazbat, PixelHD, Anidub, Anidex,
         // public sites written for this app (RS-151, RS-153, RS-154)
         DivxTotal, EpubLibre, DonTorrent, TamilMv, Anilibria,
+        // through the access the sites offer to programs (RS-211, RS-213)
+        Torlock, Bt4g,
     )
     private val byId = ALL.associateBy { it.id }
     fun get(id: String): NativeTracker? = byId[id]
