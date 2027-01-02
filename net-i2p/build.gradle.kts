@@ -26,6 +26,13 @@ tasks.test {
     }
     inputs.files(desktopNative).withPropertyName("desktopNative")
     systemProperty("i2pd4j.jni.path", desktopNative.absolutePath)
+    // Robot AddressSanitizer (asan.yml) : le détecteur, puis libstdc++, chargés avant tout le reste
+    // quand le routeur instrumenté est testé ; ramasse-miettes série qui passe sans arrêt (objets
+    // natifs libérés trop tôt côté Java), comme dans net-bittorrent.
+    System.getenv("PARTAGE_ASAN_PRELOAD")?.takeIf { p -> p.isNotBlank() }?.let { p ->
+        environment("LD_PRELOAD", p)
+        jvmArgs("-XX:+UseSerialGC", "-Xmn2m")
+    }
     // i2pd starts once per process: one test class per process (I2pReseedTimeoutTest needs its own).
     forkEvery = 1
     testLogging { events("started", "passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }

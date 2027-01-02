@@ -12,7 +12,15 @@ repo=$(dirname "$here")
 prop() { sed -n "s/^$1=//p" "$here/versions.properties" | tr -d '\r'; }
 LT=$(prop libtorrent); BOOST=$(prop boost); OSSL=$(prop openssl); NDK=$(prop ndk)
 WORK=${WORK:-$here/work}
-OUT=$here/out/$target
+# SANITIZER=address (linux-x86_64 seulement, robot AddressSanitizer asan.yml) : libtorrent4j.so et
+# libi2pd4j.so instrumentées, avec leurs symboles, dans native/out-address/ (jamais native/out,
+# jamais dans l'APK), puis arrêt : le moteur des tunnels (Rust) n'est pas instrumenté.
+SANITIZER=${SANITIZER:-}
+case "$SANITIZER:$target" in
+  :*|address:linux-x86_64) ;;
+  *) echo "SANITIZER=$SANITIZER : seulement « address », pour linux-x86_64" >&2; exit 2 ;;
+esac
+OUT=$here/out${SANITIZER:+-$SANITIZER}/$target
 JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK" "$OUT"
 cd "$WORK"
@@ -138,6 +146,19 @@ export BOOST_ROOT=$WORK/boost-$BOOST OPENSSL_ROOT=$ossl_prefix LIBTORRENT_ROOT=$
 if [ -n "$triple" ]; then
   export CXX=$ANDROID_TOOLCHAIN/bin/${triple}${API}-clang++ CC=$ANDROID_TOOLCHAIN/bin/${triple}${API}-clang
 fi
+bin=$WORK/bin/$target
+b2_args=(--user-config="config/$jam" lto=on)
+if [ -n "$SANITIZER" ]; then
+  # Sans optimisation à l'édition des liens ni retrait des symboles (piles lisibles), avec les
+  # contrôles de bornes de la bibliothèque C++. libstdc++ et libgcc partagées : liées en statique,
+  # les exceptions C++ échappent au détecteur (constaté par le fil de la vitesse, 31 déc.).
+  bin=$WORK/bin-$SANITIZER/$target
+  sed -e '/-static-libstdc++/d' -e '/-static-libgcc/d' "$repo/third-party/libtorrent4j/swig/config/$jam" > "$WORK/$SANITIZER-$jam"
+  b2_args=(--user-config="$WORK/$SANITIZER-$jam" debug-symbols=on "$SANITIZER-sanitizer=on")
+  # Copies de usrsctp/libjuice d'un essai raté : refaites (même réparation que la ligne rm ci-dessous).
+  rm -f "${bin:?}"/libusrsctp.a "${bin:?}"/libjuice-*.a
+  PREFIX_MAP="$PREFIX_MAP -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS"
+fi
 # libdatachannel builds usrsctp and libjuice with CMake in fixed folders of the libtorrent tree
 # (deps/usrsctp/build-release, deps/libjuice/build-openssl-release), the same for every target. A
 # CMake cache left there by another target keeps that target's compiler: in one tree building
@@ -156,14 +177,14 @@ cd "$repo/third-party/libtorrent4j/swig"
 # lld (Android) also folds identical functions.
 lto_link="-Wl,--gc-sections -Wl,--exclude-libs,ALL"
 case "$target" in android-*) lto_link="$lto_link -Wl,--icf=all" ;; esac
-"$BOOST_ROOT/b2" -j"$JOBS" --user-config="config/$jam" variant=release toolset="$toolset" \
-  target-os="${target%%-*}" location="$WORK/bin/$target" iostream=on \
-  lto=on "cxxflags=-ffunction-sections -fdata-sections $PREFIX_MAP" "cflags=$PREFIX_MAP" "linkflags=$lto_link"
+"$BOOST_ROOT/b2" -j"$JOBS" "${b2_args[@]}" variant=release toolset="$toolset" \
+  target-os="${target%%-*}" location="$bin" iostream=on \
+  "cxxflags=-ffunction-sections -fdata-sections $PREFIX_MAP" "cflags=$PREFIX_MAP" "linkflags=$lto_link"
 # Every Java_* entry point of the bindings must survive the dead-code removal.
 want=$(grep -c '^SWIGEXPORT .*JNICALL Java_' libtorrent_jni.cpp)
-got=$("$NM" -D --defined-only "$WORK/bin/$target/libtorrent4j.so" | grep -c ' Java_')
+got=$("$NM" -D --defined-only "$bin/libtorrent4j.so" | grep -c ' Java_')
 [ "$got" -ge "$want" ] || { echo "Points d'entrée JNI perdus : $got sur $want" >&2; exit 1; }
-so=$WORK/bin/$target/libtorrent4j.so
+so=$bin/libtorrent4j.so
 # No Boost symbol may be left for the dynamic loader: Boost is linked statically, so one left
 # undefined means a compiled Boost library is missing, and the app would only crash at launch
 # (seen with Boost 1.93, Boost.JSON needing Boost.Charconv).
@@ -175,8 +196,20 @@ manque_boost() {
   [ -z "$m" ] || { echo "Symboles Boost non définis dans $(basename "$1") (bibliothèque Boost compilée manquante) :" >&2; echo "$m" >&2; exit 1; }
 }
 manque_boost "$so"
-"$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
-"$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
+# Bibliothèque instrumentée copiée telle quelle (symboles gardés) ; le contrôle lit la sortie de nm
+# en entier avant grep -q (sinon nm peut recevoir SIGPIPE et l'erreur serait fausse).
+instrumentee() { # bibliothèque
+  local u
+  cp "$1" "$OUT/$(basename "$1")"
+  u=$("$NM" -D --undefined-only "$OUT/$(basename "$1")")
+  grep -q ' __asan_' <<<"$u" || { echo "$(basename "$1") n'est pas instrumentée par $SANITIZER" >&2; exit 1; }
+}
+if [ -n "$SANITIZER" ]; then
+  instrumentee "$so"
+else
+  "$OBJCOPY" --only-keep-debug "$so" "$OUT/libtorrent4j.so.debug"
+  "$STRIP" --strip-unneeded -x "$so" -o "$OUT/libtorrent4j.so"
+fi
 ls -la "$OUT"
 # ---- i2pd (I2P router built into the app), same Boost and OpenSSL ----
 I2PD=$(prop i2pd)
@@ -187,12 +220,14 @@ if [ ! -d "i2pd-$I2PD" ]; then
 fi
 # Our fixes to i2pd (native/patches/i2pd, explained in native/README.md).
 apply_patches "i2pd-$I2PD" "$here/patches/i2pd"
-boost_libs=$WORK/boost-libs-$target
+# Instrumenté : Boost d'i2pd à part, pour que les drapeaux du détecteur (PREFIX_MAP) n'entrent
+# jamais dans les bibliothèques de la compilation normale, qui partage ce dossier de travail.
+boost_libs=$WORK/boost-libs-$target${SANITIZER:+-$SANITIZER}
 if [ ! -f "$boost_libs/lib/libboost_program_options.a" ]; then
   (cd "$BOOST_ROOT" && ./b2 -j"$JOBS" --user-config="$repo/third-party/libtorrent4j/swig/config/$jam" \
     toolset="$toolset" target-os="${target%%-*}" link=static runtime-link=shared variant=release \
     "cxxflags=-fPIC $PREFIX_MAP" "cflags=-fPIC $PREFIX_MAP" --with-filesystem --with-program_options --with-atomic \
-    --build-dir="$WORK/boost-build-$target" --stagedir="$boost_libs" stage >/dev/null)
+    --build-dir="$WORK/boost-build-$target${SANITIZER:+-$SANITIZER}" --stagedir="$boost_libs" stage >/dev/null)
 fi
 cmake_args=()
 case "$target" in
@@ -206,12 +241,27 @@ if [ -n "$triple" ]; then
 fi
 # Paths rewritten through CFLAGS/CXXFLAGS (added to the toolchain's own flags): passing
 # -DCMAKE_C_FLAGS would replace the NDK defaults (-DANDROID, stack protector, FORTIFY...).
+# Instrumentée : dossier CMake à part, détecteur à la compilation et à l'édition des liens, avec
+# symboles (PREFIX_MAP porte déjà -fno-omit-frame-pointer et -D_GLIBCXX_ASSERTIONS).
+i2build=$WORK/i2pd-build-$target
+if [ -n "$SANITIZER" ]; then
+  i2build=$WORK/i2pd-build-$target-$SANITIZER
+  # CMake ne relit CFLAGS/CXXFLAGS qu'à la création de son cache : cache refait à chaque passage.
+  rm -f "${i2build:?}/CMakeCache.txt"
+  cmake_args+=(-DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=$SANITIZER")
+  PREFIX_MAP="$PREFIX_MAP -fsanitize=$SANITIZER -g"
+fi
 CFLAGS="${CFLAGS:+$CFLAGS }$PREFIX_MAP" CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$PREFIX_MAP" \
-cmake -S "$here/i2pd" -B "$WORK/i2pd-build-$target" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
+cmake -S "$here/i2pd" -B "$i2build" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}" \
   -DI2PD_SRC="$WORK/i2pd-$I2PD" -DBOOST_ROOT="$BOOST_ROOT" -DBOOST_LIBS="$boost_libs/lib" -DOPENSSL_ROOT="$ossl_prefix" >/dev/null
-cmake --build "$WORK/i2pd-build-$target" -j"$JOBS"
-i2so=$WORK/i2pd-build-$target/libi2pd4j.so
+cmake --build "$i2build" -j"$JOBS"
+i2so=$i2build/libi2pd4j.so
 manque_boost "$i2so"
+if [ -n "$SANITIZER" ]; then
+  instrumentee "$i2so"
+  ls -la "$OUT"
+  exit 0
+fi
 "$OBJCOPY" --only-keep-debug "$i2so" "$OUT/libi2pd4j.so.debug"
 "$STRIP" --strip-unneeded -x "$i2so" -o "$OUT/libi2pd4j.so"
 ls -la "$OUT"

@@ -306,7 +306,7 @@ void dht_put_item_cb(libtorrent::entry& e, std::array<char, 64>& sig, std::int64
 lt::add_torrent_params read_resume_data_ex(std::vector<std::int8_t> const& buffer
     , lt::error_code& ec, lt::load_torrent_limits const& cfg = {})
 {
-    return lt::read_resume_data({(char const*)&buffer[0], static_cast<long>(buffer.size())}, ec, cfg);
+    return lt::read_resume_data({(char const*)buffer.data(), static_cast<long>(buffer.size())}, ec, cfg);
 }
 
 std::vector<std::int8_t> write_resume_data_buf_ex(lt::add_torrent_params const& atp)

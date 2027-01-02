@@ -8,6 +8,9 @@ libtorrent4j de Maven Central, restés sur un instantané de libtorrent antérie
   hebdomadaire (`veille-natif.yml`) ouvre un ticket quand une version plus récente sort.
 - `build-native.sh <cible>` : compile `libtorrent4j.so` pour `android-arm64`, `android-arm`,
   `android-x86_64` (APK) ou `linux-x86_64` (tests JVM). Sortie : `native/out/<cible>/`.
+  `SANITIZER=address build-native.sh linux-x86_64` : `libtorrent4j.so` et `libi2pd4j.so` seules,
+  instrumentées par AddressSanitizer, avec leurs symboles, dans `native/out-address/linux-x86_64/` (robot `asan.yml`,
+  jamais dans l'APK).
 - `patches/libtorrent/` : nos correctifs de libtorrent, appliqués par le script après le
   téléchargement des sources (de même `patches/i2pd/`). Une empreinte de la série appliquée est
   gardée dans le `.git` des sources : si elle change (correctif ajouté ou modifié, sources
