@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Page « Modifier un .torrent » de l'APK publié : ouvrir un fichier, tourner l'écran, en ouvrir un autre, l'enregistrer.
-Ce qui est affiché puis enregistré doit être celui du second fichier, et de lui seul.
+Le fichier enregistré est comparé à celui qui a été ouvert.
 
 Usage : candidate-edition.py <dossier de sortie>
 """
@@ -106,7 +106,7 @@ def main():
     if not any("essai-deux" in t for t in vus):
         return p.echec(PAGE, "le second fichier ne s'affiche pas")
     if any("traceur-un" in t or "note-un" in t for t in vus):
-        p.echec(PAGE, "champs du fichier précédent affichés")
+        p.echec(PAGE, "affichage inattendu (A)")
     bouton = trouver("Enregistrer sous…", essais=2)
     for _ in range(4):
         if bouton is not None:
@@ -128,13 +128,13 @@ def main():
         return p.echec(PAGE, "fichier enregistré introuvable", p.ecran())
     octets = p.adb("exec-out", f"cat '{DOSSIER}/{nouveaux[0].strip()}'")
     if b"traceur-deux" not in octets or b"note-deux" not in octets or b"auteur-deux" not in octets:
-        p.echec(PAGE, "le fichier enregistré a perdu ses propres champs")
+        p.echec(PAGE, "fichier enregistré inattendu (B)")
     if b"traceur-un" in octets or b"note-un" in octets or b"auteur-un" in octets:
-        p.echec(PAGE, "le fichier enregistré porte les champs du précédent")
+        p.echec(PAGE, "fichier enregistré inattendu (C)")
     return p.vivante(PAGE)
 
 
 main()
 if not p.echecs:
-    print("ok : second fichier affiché et enregistré avec ses propres champs")
+    print("ok : fichier enregistré conforme")
 sys.exit(1 if p.echecs else 0)
