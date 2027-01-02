@@ -2,6 +2,7 @@ package fr.lillite.partage.diag
 
 import fr.lillite.partage.PartageApp
 import fr.lillite.partage.UserSettings
+import fr.lillite.partage.WebPages
 import fr.lillite.partage.bittorrent.ActiveLimits
 import fr.lillite.partage.core.DiagnosticFile
 import fr.lillite.partage.core.DiagnosticFile.Part
@@ -204,6 +205,8 @@ internal class DiagnosticSections(private val app: PartageApp) {
     private fun writeSettings(w: (String) -> Unit, clean: Boolean) {
         // the e-mail addresses and the Telegram conversation of the remote notifications stay out (LE-51)
         val s = app.prefs.settings.value.let { it.copy(smtpUser = mask(it.smtpUser), mailFrom = mask(it.mailFrom), mailTo = mask(it.mailTo), telegramChat = if (it.telegramChat != 0L) 1L else 0L) }
+            // the sites the user visits stay out: only how many have an exception (AF-34)
+            .let { it.copy(webPages = WebPages.withoutSites(it.webPages)) }
         val doc = app.prefs.toJson(s)
         // cleaned: the user's names, addresses, folders and lists are only said to be changed
         val shown = if (clean) PublicSettings.publicDocument(app.prefs.toJson(fr.lillite.partage.freshSettings()), doc) else PublicSettings.withoutSecrets(doc)

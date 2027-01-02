@@ -12,6 +12,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.File
@@ -28,7 +29,15 @@ import java.util.concurrent.ConcurrentHashMap
 object SiteAccess {
     /** What the in-app page left for one site: its cookies (name=value) and the browser identity they are bound to. */
     @Serializable
-    data class Pass(val host: String, val cookies: Map<String, String>, val userAgent: String, val savedAt: Long)
+    data class Pass(val host: String, val cookies: Map<String, String>, val userAgent: String, val savedAt: Long) {
+        /**
+         * FX-31: why this access may be refused, for the log: its age (Cloudflare's own lasts 30 minutes
+         * unless the site chose otherwise) and whether it holds Cloudflare's cookie. Never a cookie's value.
+         */
+        internal fun refused(check: String, now: Long = System.currentTimeMillis()): String =
+            "$host : $check redemandée, accès enregistré il y a ${((now - savedAt) / 60_000).coerceAtLeast(0)} min, " +
+                (if (CLEARANCE in cookies) "avec" else "sans") + " le cookie de Cloudflare"
+    }
 
     private val passes = ConcurrentHashMap<String, Pass>()
     private val _sites = MutableStateFlow<List<Pass>>(emptyList())
@@ -134,6 +143,9 @@ object SiteAccess {
         }
     }
 
+    /** DG-79: on a request made with the open page's own cookies and identity, newer than those of the pass. */
+    object AsThePage
+
     /**
      * Sends the browser identity of the pass (Cloudflare ties its cookie to it), and turns a check
      * page into [NeedsVerification] instead of « HTTP 403 ».
@@ -141,14 +153,15 @@ object SiteAccess {
     val interceptor = Interceptor { chain ->
         val req = chain.request()
         val p = pass(req.url.host)
-        val out = if (p != null) req.newBuilder().header("User-Agent", p.userAgent).build() else req
+        val out = if (p != null && req.tag(AsThePage::class.java) == null) req.newBuilder().header("User-Agent", p.userAgent).build() else req
         val res = chain.proceed(out)
         val check = challenge(res)
         if (check != null) {
             res.close()
-            val site = req.url.newBuilder().encodedPath("/").query(null).build().toString()
+            if (p != null) Journal.i(TAG, p.refused(check))
             throw NeedsVerification(
-                req.url.toString().takeIf { req.method == "GET" } ?: site,
+                // FX-28: an address with a key in it is never opened in the web page
+                req.url.toString().takeIf { req.method == "GET" && !RssAutomation.looksPrivate(it) } ?: frontPage(req.url.toString()).orEmpty(),
                 if (p == null) Texts.get("search.access.once", check) else Texts.get("search.access.again", check),
             )
         }
@@ -170,4 +183,19 @@ object SiteAccess {
     }
 
     private const val TAG = "Accès sites"
+    private const val CLEARANCE = "cf_clearance"
 }
+
+/** DG-73: what may be opened in a web page for [url]: itself, or its site's front page when it may hold a key. */
+fun pageToOpen(url: String): String {
+    val u = url.toHttpUrlOrNull() ?: return "about:blank"
+    val named = u.username.isNotEmpty() || u.password.isNotEmpty()
+    return if (named || RssAutomation.looksPrivate(url)) frontPage(url) ?: "about:blank" else url
+}
+
+/** FX-28: the front page of the site of [url], without the rest of the address nor a name and password in it. */
+fun frontPage(url: String): String? =
+    url.toHttpUrlOrNull()?.newBuilder()?.username("")?.password("")?.encodedPath("/")?.query(null)?.fragment(null)?.build()?.toString()
+
+/** The site of a web address, read as leniently as the web page does; null when it is not one. */
+fun siteOf(url: String?): String? = url?.toHttpUrlOrNull()?.host

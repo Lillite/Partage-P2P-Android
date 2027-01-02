@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="page_site_echec">La page de %1$s ne s\'est pas ouverte</string>
+    <string name="page_site_introuvable">Le réseau ne trouve pas l\'adresse de ce site.</string>
+    <string name="page_site_refusee">La connexion au site a été refusée ou coupée.</string>
+    <string name="page_site_delai">Le site n\'a pas répondu à temps.</string>
+    <string name="page_site_certificat">Le serveur n\'a pas prouvé qu\'il est bien ce site. La page reste fermée pour protéger ton mot de passe.</string>
+    <string name="page_site_autre">Le moteur web du téléphone n\'a pas pu afficher la page.</string>
+    <string name="page_site_bloque">Ton réseau semble bloquer ce site : le DNS chiffré donne une autre adresse.</string>
+    <string name="page_site_moteur">Mets à jour « Android System WebView » dans le Play Store : l\'appli pourra alors ouvrir ce site par l\'autre adresse.</string>
+    <string name="page_site_recherche">Recherche d\'une autre adresse pour ce site…</string>
+    <string name="page_site_detail">Détail : %1$s</string>
+    <string name="page_site_reessayer">Réessayer</string>
+    <string name="page_site_navigateur">Ouvrir dans mon navigateur</string>
+    <string name="page_site_navigateur_aide">Ton navigateur permet de vérifier que le site marche, mais une connexion faite là-bas ne se transmet pas à l\'appli.</string>
+    <string name="page_site_chercher">Recherche sur le site</string>
+    <string name="page_site_fermer">Fermer</string>
+    <string name="page_site_chercher_aide">Touche un lien magnet ou un fichier .torrent : l\'appli te demandera confirmation avant de l\'ajouter.</string>
+</resources>

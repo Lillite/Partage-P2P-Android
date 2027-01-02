@@ -750,6 +750,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token: Long = 0,
         /** LH-14: through the Tribler tunnels with this many relays (0: in the clear); its file list is asked through them too. */
         val anonymousHops: Int = 0,
+        /** DG-79: opened by a web page, which chose the moment: the first instants of the sheet take no touch meant for the page. */
+        val fromPage: Boolean = false,
     )
 
     /** LH-14: the hops a new torrent starts with (Réglages › BitTorrent: « Nouveaux torrents anonymes »). */
@@ -804,6 +806,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // LF-10: a BEP 46 link (« xs=urn:btpk: »), opened, shared, pasted or sent in a message, is followed
         val mutable = fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link)
         if (mutable != null) followMutable(mutable) else openAddOtherLink(link, label, origin, originDetail)
+    }
+
+    /** DG-77: a link touched in the page of [site]: only a magnet whose add screen asks first; those that would start at once are left alone. */
+    fun openPageMagnet(link: String, site: String) {
+        // never in place of what the user is about to confirm
+        if (_addRequest.value != null) return
+        val magnet = fr.lillite.partage.core.Links.parse(link) is fr.lillite.partage.core.ParsedLink.Magnet
+        if (magnet && fr.lillite.partage.bittorrent.mutable.MutableLink.parse(link) == null) {
+            openAddLink(link, originDetail = site)
+            markFromPage()
+        }
+    }
+
+    private fun markFromPage() = _addRequest.update { it?.copy(fromPage = true) }
+
+    /** The .torrent of a page being read: one at a time, whatever the page offers meanwhile. */
+    private var pageJob: Job? = null
+
+    /** DG-79: a .torrent touched in the page of [site], read with that page's own access; the add screen then asks as always. */
+    fun openPageTorrent(link: String, cookies: String?, userAgent: String, site: String) {
+        if (_addRequest.value != null || pageJob?.isActive == true) return
+        _message.value = appText(R.string.zf_mvm_lecture_page_site)
+        pageJob = viewModelScope.launch {
+            runCatching { fr.lillite.partage.search.SearchDownloads.fromPage(link, cookies, userAgent) }
+                .onSuccess { r ->
+                    _message.value = null
+                    when (r) {
+                        is fr.lillite.partage.search.SearchDownloads.Result.Magnet -> openPageMagnet(r.uri, site)
+
+                        is fr.lillite.partage.search.SearchDownloads.Result.Torrent -> if (_addRequest.value == null) {
+                            openAddFile(r.bytes, siteOrigin(fr.lillite.partage.bittorrent.TorrentOrigin.LINK), site)
+                            markFromPage()
+                        }
+                    }
+                }
+                .onFailure { e -> _message.value = appText(R.string.zf_mvm_echec2) + (e.message ?: appText(R.string.zf_mvm_lien_illisible)) }
+        }
     }
 
     /** A details page of a search result, read with the site's cookies, then opened as its magnet or .torrent. */
@@ -911,7 +950,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (coroutineContext[Job]?.isActive == false) return@launch
             // Only if the sheet is still this one (not cancelled or replaced meanwhile).
-            updateAdd(token) { r }
+            updateAdd(token) { r.copy(fromPage = it.fromPage) }
         }
     }
 
@@ -1239,14 +1278,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openVerification(url: String) {
         // LD-41: the app's page reaches the Internet only; an I2P site is never opened there
         if (fr.lillite.partage.search.I2pSites.isI2pUrl(url)) { _message.value = getApplication<Application>().getString(fr.lillite.partage.R.string.recherche_i2p_pas_de_page); return }
-        _verify.value = url
+        feedChecks.stop()
+        // DG-73: an address with a key is neither opened nor shown
+        _verify.value = fr.lillite.partage.search.pageToOpen(url)
     }
-    fun closeVerification() { _verify.value = null }
+    fun closeVerification() {
+        _verify.value = null
+        feedChecks.stop()
+    }
+
+    /** FX-28, FX-30: the checks the feeds of the Flux wait for, one site after the other. */
+    val feedChecks = FeedChecks(app) { _message.value = it }
+
+    fun verifyFeeds(checks: List<FeedCheck>) { _verify.value = feedChecks.start(checks) }
+
+    /** FX-30: leaves this site for later and opens the next one. */
+    fun skipVerification(check: FeedCheck) { if (feedChecks.step.value?.check == check) _verify.value = feedChecks.next() }
 
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
+        if (feedChecks.step.value != null) {
+            _verify.value = feedChecks.passed(url, cookies, userAgent)
+            return
+        }
         _verify.value = null
-        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
+        val host = fr.lillite.partage.search.siteOf(url) ?: return
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
         _message.value = appText(R.string.zf_mvm_acces_enregistre, host)

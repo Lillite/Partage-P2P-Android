@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="flux_verif_faire">Faire la vérification</string>
+    <string name="flux_verif_faire_pour">Faire la vérification de %1$s</string>
+    <plurals name="flux_verif_toutes">
+        <item quantity="one">Faire la vérification</item>
+        <item quantity="other">Faire les %1$d vérifications, l\'une après l\'autre</item>
+    </plurals>
+    <string name="flux_verif_lecture">Lecture du flux en cours</string>
+    <string name="flux_verif_etape">Site %1$d sur %2$d : %3$s</string>
+    <string name="flux_verif_passer">Passer ce site</string>
+    <string name="flux_verif_relu">Flux relu : %1$s.</string>
+    <string name="flux_verif_refuse">Vérification encore demandée juste après : %1$s. Si la page du site s\'affichait bien, ce site refuse la lecture par l\'appli.</string>
+    <string name="flux_verif_echec">%1$s : %2$s.</string>
+    <string name="flux_verif_sans_acces">Aucun accès reçu, flux pas relu : %1$s. Attends que la page du site s\'affiche avant de toucher « J\'ai fini ».</string>
+    <string name="flux_verif_hors_ligne">Accès enregistré, flux pas encore relu faute de réseau : %1$s.</string>
+</resources>

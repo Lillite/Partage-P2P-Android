@@ -1,0 +1,7 @@
+## 2027-01-02
+# Signing in to sites: pages that open at last
+- A site blocked by the network opens in the sign-in page as it does in the search, with nothing to set
+- If a page does not open, the app says why, with "Try again" and "Open in my browser"
+- An address holding a personal key is never opened nor shown any more
+- The top of the page is no longer hidden under the header
+- A magnet link or a .torrent file touched in a site's page opens the app's own torrent screen

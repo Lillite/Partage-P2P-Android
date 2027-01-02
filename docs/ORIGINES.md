@@ -42,7 +42,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | Famille | Source |
 |---|---|
 | [AE](#ae) | Cahier « Améliorer encore eMule », AE-1 et AE-6 (accepté le 31 déc. 2026) |
-| [AF](#af) | Personnaliser l'affichage, AF-1 à AF-30 (accepté d'avance le 10 déc. 2026) |
+| [AF](#af) | Personnaliser l'affichage, AF-1 à AF-35 (accepté d'avance le 10 déc. 2026) |
 | [AL](#al) | Cahier « Premier lancement et accessibilité », AL-1 à AL-11 (30 déc. 2026) |
 | [BB](#bb) | Barre du bas configurable et bouton Plus, BB-1 à BB-7 (validé le 9 déc. 2026) |
 | [BD](#bd) | Tableau de bord des réseaux, BD-8 et BD-13 (accepté le 31 déc. 2026) |
@@ -56,7 +56,7 @@ Catégories, les mêmes que sur la page « Origines » de l'appli, qui recompte 
 | [DG](#dg) | Cahier du rapport de diagnostic du 10 déc. 2026, DG-1 à DG-33 (accepté d'avance le 10 déc. 2026) |
 | [ED](#ed) | Cahier eMule (eD2k + Kad), ED-01 à ED-78 et exigences non fonctionnelles (validé le 8 déc. 2026) |
 | [EM](#em) | Cahier « eMule prêt à l'emploi », EM-1 à EM-36 (accepté d'avance le 10 déc. 2026) |
-| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-27 (validé le 9 déc. 2026, FX-27 ajouté le 30 déc. 2026) |
+| [FX](#fx) | Cahier de l'onglet Flux, FX-1 à FX-32 (validé le 9 déc. 2026, FX-27 ajouté le 30 déc. 2026, FX-28 à FX-32 le 2 janv. 2027) |
 | [JD](#jd) | Cahier « un seul onglet pour journaux, plantages et rapports », JD-1 à JD-47 (accepté d'avance le 14 déc. 2026, JD-31 à JD-33 ajoutés le 26 déc. 2026, JD-34 à JD-47 le 30 déc. 2026) |
 | [JR](#jr) | Cahier du journal et de la détection des bugs, JR-1 à JR-62 (validé d'avance le 9 déc. 2026) |
 | [LA](#la) | Cahier du lot 1a, l'onglet BitTorrent, LA-1 à LA-24 (accepté d'avance le 10 déc. 2026) |
@@ -374,7 +374,7 @@ Fonctions pour lesquelles aucune source écrite ne nomme de modèle. Elles sont 
 | RE | RE-16, RE-20, RE-21, RE-23, RE-28 | 5 |
 | CF | CF-1, CF-2, CF-3, CF-5, CF-7, CF-8, CF-9, CF-10, CF-11, CF-12, CF-13, CF-14, CF-15, CF-16, CF-17, CF-18, CF-19, CF-20, CF-21, CF-22, CF-23, CF-24, CF-25, CF-27, CF-28, CF-29, CF-36, CF-37, CF-38, CF-39, CF-40, CF-41, CF-43, CF-46, CF-47, CF-48, CF-49, CF-53, CF-54, CF-55, CF-56, CF-57, CF-58, CF-59, CF-60, CF-65, CF-66, CF-67, CF-68, CF-69, CF-70, CF-71, CF-74, CF-76, CF-78, CF-79, CF-80, CF-81, CF-82, CF-84, CF-85, CF-86, CF-87, CF-89, CF-90 | 65 |
 | JR | JR-2, JR-6, JR-7, JR-10, JR-11, JR-12, JR-17, JR-18, JR-19, JR-20, JR-21, JR-25, JR-27, JR-29, JR-31, JR-34, JR-35, JR-36, JR-37, JR-38, JR-39, JR-40, JR-41, JR-42, JR-45, JR-46, JR-47, JR-48, JR-49, JR-50, JR-51, JR-52, JR-54, JR-55, JR-57, JR-58, JR-59, JR-60, JR-61, JR-62 | 40 |
-| FX | FX-24, FX-26, FX-27 | 3 |
+| FX | FX-24, FX-26, FX-27, FX-28, FX-29, FX-30, FX-31, FX-32 | 8 |
 | PR | PR-3, PR-5, PR-10, PR-15, PR-16 | 5 |
 
 Les familles ED et BT (cahiers d'origine) décrivent souvent une fonction de base du protocole (eD2k, Kad, BitTorrent) sans nommer de client : leur origine est alors le protocole lui-même, indiqué dans la colonne Protocoles.

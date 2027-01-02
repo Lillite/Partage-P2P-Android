@@ -29,6 +29,8 @@ data class FeedSourceInfo(
     val lastMillis: Long = 0,
     val itemCount: Int = 0,
     val error: String? = null,
+    /** FX-28: [error] is a check a person must pass (Cloudflare, captcha, sign-in): the page to open for it. */
+    val verifyUrl: String? = null,
     /** An anti-overload pause in progress (429/503), until this time. */
     val pausedUntil: Long = 0,
 )

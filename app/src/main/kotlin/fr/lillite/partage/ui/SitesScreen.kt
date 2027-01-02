@@ -7,10 +7,12 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,44 +60,65 @@ import kotlinx.coroutines.withContext
  * The app's own page for a site that wants a human first: Cloudflare's check, a captcha, or a
  * sign-in. The user does it here; "J'ai fini" keeps the site's cookies and this page's browser
  * identity, which the searches then reuse. Nothing is filled in or clicked for the user.
+ * [toSearch]: the page is there to search on the site itself (DG-79): no access to keep, only a page to close.
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
-fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit) {
+fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String, cookies: String?, userAgent: String) -> Unit, onCancel: () -> Unit, toSearch: Boolean = false) {
     var progress by remember { mutableIntStateOf(0) }
     var current by remember { mutableStateOf(url) }
     val agent = remember { arrayOf(fr.lillite.partage.search.Http.BROWSER_UA) }
+    val prefs by vm.settings.collectAsState()
+    val pages = prefs.webPages
+    val look = remember { WebPageLook() }
+    val page = remember { SitePage(url) }
+    DisposableEffect(page) { onDispose(page::close) }
+    LaunchedEffect(page) { page.watch() }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val dark = appIsDark()
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(appText(R.string.ui_sitesscreen_verification_site), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            runCatching { java.net.URI(current).host }.getOrNull() ?: current,
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onCancel) { Text(appText(R.string.ui_searchextras_annuler)) }
-                    TextButton({
+                    Text(appText(if (toSearch) R.string.page_site_chercher else R.string.ui_sitesscreen_verification_site), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onCancel) { Text(appText(if (toSearch) R.string.page_site_fermer else R.string.ui_searchextras_annuler)) }
+                    if (!toSearch) TextButton({
                         val page = current
                         CookieManager.getInstance().flush()
                         onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
                     }) { Text(appText(R.string.ui_sitesscreen_fini)) }
                 }
+                FeedCheckStep(vm)
+                // the site's address on a line of its own: always readable before typing a password
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        fr.lillite.partage.search.siteOf(current).orEmpty(), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    WebPageMenu(current, look.isCheck, pages) { change -> vm.update { it.copy(webPages = change(it.webPages)) } }
+                }
                 Text(
-                    appText(R.string.ui_sitesscreen_passe_verification_connecte),
+                    appText(if (toSearch) R.string.page_site_chercher_aide else R.string.ui_sitesscreen_passe_verification_connecte),
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                 )
-                if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                // DG-75: its room is kept when it goes, so that the page under it never moves
+                Box(Modifier.fillMaxWidth().height(8.dp), contentAlignment = Alignment.BottomCenter) {
+                    if (page.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
+                }
                 // VP-5: this page goes to the Internet by itself: closed while everything is held, opened again after
                 val held by produceState(fr.lillite.partage.core.net.NetGuard.why()) {
-                    while (true) { value = fr.lillite.partage.core.net.NetGuard.why(); kotlinx.coroutines.delay(500) }
+                    while (true) {
+                        value = fr.lillite.partage.core.net.NetGuard.why()
+                        page.followPhoneProxy()
+                        kotlinx.coroutines.delay(500)
+                    }
                 }
-                held?.let { Text(it, Modifier.padding(16.dp)) } ?: AndroidView(
-                    modifier = Modifier.fillMaxSize().padding(top = 4.dp),
+                if (held == null && page.searching) Text(appText(R.string.page_site_recherche), Modifier.padding(16.dp))
+                held?.let { Text(it, Modifier.padding(16.dp)) } ?: page.shownFailure?.let { SitePageFailure(it, page::retry) }
+                if (held == null) AndroidView(
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
                     factory = { ctx ->
-                        val view = WebView(ctx)
+                        val view = look.create(ctx, pages, dark, url)
                         view.readableByServices()
                         // Settings set on the view itself, by explicit calls, so that code analysis follows them.
                         view.getSettings().setAllowContentAccess(false)
@@ -109,25 +135,66 @@ fun SiteVerificationDialog(url: String, onDone: (url: String, cookies: String?, 
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
                         view.webViewClient = object : WebViewClient() {
-                            // Stays in this page, except for other kinds of links (magnet:, intent:…), which are ignored.
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+                            // Stays in this page. Other kinds of links (intent:…) are ignored, except a magnet the user
+                            // touched (DG-77): it opens the app's own add screen, which asks before anything is downloaded.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                val ignored = !(request.url.scheme == "https" || request.url.scheme == "http") || fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host)
+                                if (request.hasGesture()) page.followed()
+                                if (!ignored) page.going(request)
+                                else if (request.hasGesture() && page.wanted()) vm.openPageMagnet(request.url.toString(), fr.lillite.partage.search.siteOf(view.url).orEmpty())
+                                return ignored
+                            }
 
                             // LD-41: this page goes straight to the Internet: nothing on I2P (scripts and images included),
                             // which would be asked of a DNS server and reached without the router.
-                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? =
-                                if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host) && fr.lillite.partage.core.net.NetGuard.why() == null) null
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+                                look.requested(request)
+                                page.requested(request)
+                                return if (!fr.lillite.partage.core.LocalHosts.isI2pHost(request.url.host) && fr.lillite.partage.core.net.NetGuard.why() == null) null
                                 else android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
-                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) { u?.let { current = it } }
-                            override fun onPageFinished(view: WebView, u: String?) { u?.let { current = it } }
+                            }
+                            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: android.webkit.WebResourceResponse) { look.failed(request) }
+
+                            // DG-74: the engine's own error page shows the whole address: the app's message takes its place
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) = page.failed(request, error)
+                            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                                handler.cancel() // never accepted: a password may be typed here
+                                page.refusedCertificate(error)
+                            }
+                            override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) {
+                                look.started(u)
+                                u?.let { current = it }
+                            }
+                            override fun onPageCommitVisible(view: WebView, u: String?) = page.drawn()
+                            override fun onPageFinished(view: WebView, u: String?) {
+                                look.finished(u)
+                                page.drawn()
+                                u?.let { current = it }
+                            }
                         }
                         view.webChromeClient = object : android.webkit.WebChromeClient() {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                         }
-                        view.loadUrl(url)
+                        view.setOnTouchListener { _, e ->
+                            if (e.actionMasked == android.view.MotionEvent.ACTION_UP) page.touched()
+                            false // only seen on its way: the page gets every touch
+                        }
+                        // DG-79: a .torrent file goes to the app's add screen; any other download stays ignored
+                        view.setDownloadListener { link, _, disposition, type, _ ->
+                            if (fr.lillite.partage.search.SearchDownloads.isTorrent(link, disposition, type) && page.wanted()) {
+                                vm.openPageTorrent(link, CookieManager.getInstance().getCookie(link), agent[0], fr.lillite.partage.search.siteOf(view.url).orEmpty())
+                            }
+                        }
+                        page.open(view)
                         view
                     },
+                    update = { v ->
+                        look.apply(pages, dark)
+                        v.visibility = if (!page.hidden) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                    },
                     onRelease = { v ->
+                        look.released()
+                        page.released()
                         // Already off since creation; repeated here because code analysis looks at each WebView on its own.
                         v.getSettings().setAllowContentAccess(false)
                         v.stopLoading()
