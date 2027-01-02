@@ -1,5 +1,6 @@
 package fr.lillite.partage.bittorrent
 
+import fr.lillite.partage.bittorrent.qbtapi.QbtContext
 import fr.lillite.partage.bittorrent.qbtapi.QbtPaths
 import fr.lillite.partage.bittorrent.web.Caller
 import fr.lillite.partage.bittorrent.web.HttpRequest
@@ -196,14 +197,14 @@ internal object WebUiPage {
         return disk to f.path.substringAfterLast('/')
     }
 
-    /** The routes only the page needs (LE-28..LE-35). [settings] null: the settings are not served. */
-    fun routes(engine: TorrentEngine, auth: WebAuth, shares: WebShares?, settings: ((BtSettings) -> Unit)?, emule: Boolean): List<Route> = listOfNotNull(
+    /** The routes only the page needs (LE-28..LE-35). [context] null: the settings are not served. */
+    fun routes(engine: TorrentEngine, auth: WebAuth, shares: WebShares?, context: QbtContext?, emule: Boolean): List<Route> = listOfNotNull(
         Route(Router.GET, "/ui/", Right.PUBLIC, prefix = true) { r, _ -> file(r, r.path.removePrefix("/ui/")) },
-        Route(Router.GET, "/api/ui/session", Right.READ) { _, c -> session(c, settings != null, emule, shares != null) },
-        settings?.let { apply ->
+        Route(Router.GET, "/api/ui/session", Right.READ) { _, c -> session(c, context != null, emule, shares != null) },
+        context?.let { ctx ->
             Route(Router.GET_POST, "/api/ui/settings", Right.ADMIN) { r, _ ->
-                if (r.method == "POST") apply(change(engine.settings, r.param("key").orEmpty(), r.param("value").orEmpty()))
-                settings(engine.settings, r.param("lang") ?: Texts.language)
+                if (r.method == "POST") ctx.changeSettings { change(it, r.param("key").orEmpty(), r.param("value").orEmpty()) }
+                settings(ctx.settings, r.param("lang") ?: Texts.language)
             }
         },
         // a link is a key to a file: who may only read (guest, read-only key) never sees one

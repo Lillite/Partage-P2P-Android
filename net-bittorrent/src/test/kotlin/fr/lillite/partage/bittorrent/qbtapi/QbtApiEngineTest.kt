@@ -37,9 +37,18 @@ class QbtApiEngineTest {
     private var saved: BtSettings? = null
     private lateinit var sid: String
 
+    /** The user's own settings when a test gives them, as the app does; the engine may run on others. */
+    @Volatile private var user: BtSettings? = null
+
     private val hooks = object : QbtHooks {
         override fun settingsChanged(s: BtSettings) {
             saved = s
+        }
+
+        override val userSettings: BtSettings? get() = user
+
+        override fun changeUserSettings(change: (BtSettings) -> BtSettings) {
+            user = change(user!!)
         }
     }
 
@@ -147,6 +156,41 @@ class QbtApiEngineTest {
         assertEquals(403, post("/api/v2/app/setPreferences", "json=%7B%7D", guest).code)
         assertEquals(200, post("/api/v2/auth/logout").code)
         assertEquals(403, get("/api/v2/torrents/info").code)
+    }
+
+    /** The engine slowed down for the moment (poor link, mobile data): a change saves only what it changes. */
+    @Test fun settingsOfTheMomentAreNeverSaved() {
+        val mine = engine.settings.copy(downloadLimit = 7_000, connectionsLimit = 900, altSpeed = false)
+        user = mine
+        engine.apply(mine.copy(altSpeed = true, connectionsLimit = 60, downloadLimit = 1_000))
+        assertEquals(7_000, json("/api/v2/app/preferences").jsonObject["dl_limit"]!!.jsonPrimitive.int)
+        // what a client reads, and may send back unchanged, is the saved limit
+        engine.apply(engine.settings.copy(altSpeed = false))
+        assertEquals("7000", get("/api/v2/transfer/downloadLimit").body)
+        engine.apply(engine.settings.copy(altSpeed = true))
+        // the turtle that the client sees turned on is turned off
+        assertEquals(200, post("/api/v2/transfer/toggleSpeedLimitsMode").code)
+        assertEquals(mine, user)
+        assertEquals(200, post("/api/v2/app/setPreferences", "json=" + java.net.URLEncoder.encode("""{"dht":true}""", "UTF-8")).code)
+        assertEquals(mine.copy(dht = true), user)
+    }
+
+    /** A hybrid torrent has padding files between its files: the file chosen by the client is the one changed. */
+    @Test fun theChosenFileIsTheOneChanged() {
+        val (hash, bytes) = torrent()
+        assertAddedOne(addFile(bytes, "stopped" to "true", "filePriorities" to "1,0"))
+        fun priorities() = json("/api/v2/torrents/files?hash=$hash").jsonArray.associate { f ->
+            f.jsonObject["name"]!!.jsonPrimitive.content.substringAfterLast('/') to f.jsonObject["priority"]!!.jsonPrimitive.int
+        }
+        waitFor(30, "priorités de l'ajout") { priorities() == mapOf("a.bin" to 1, "b.bin" to 0) }
+        val files = json("/api/v2/torrents/files?hash=$hash").jsonArray.associate { f ->
+            f.jsonObject["name"]!!.jsonPrimitive.content.substringAfterLast('/') to f.jsonObject["index"]!!.jsonPrimitive.int
+        }
+        assertTrue("$files : pas de fichier de remplissage, l'essai ne prouve rien", files.getValue("b.bin") > 1)
+        assertEquals(200, post("/api/v2/torrents/filePrio", "hash=$hash&id=${files["b.bin"]}&priority=6").code)
+        // at once after: the first change is not undone by the second
+        assertEquals(200, post("/api/v2/torrents/filePrio", "hash=$hash&id=${files["a.bin"]}&priority=0").code)
+        waitFor(30, "priorités changées") { priorities() == mapOf("a.bin" to 0, "b.bin" to 6) }
     }
 
     /** LE-18..LE-21: add a .torrent with options, read it back in every form, act on it, categories and tags. */

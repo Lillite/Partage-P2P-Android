@@ -7,7 +7,11 @@
   // ---------- Outils ----------
   const $ = (sel, root) => (root || document).querySelector(sel);
   const store = {
-    get: (k, d) => { try { const v = localStorage.getItem('pp.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    // un texte enregistré sans guillemets par une ancienne page (thème) est lu tel quel
+    get: (k, d) => {
+      let v = null;
+      try { v = localStorage.getItem('pp.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return v && typeof d === 'string' ? v : d; }
+    },
     set: (k, v) => { try { localStorage.setItem('pp.' + k, JSON.stringify(v)); } catch (e) { /* navigation privée */ } },
   };
 
@@ -24,7 +28,7 @@
       else if (k in e && typeof v !== 'string') e[k] = v;
       else e.setAttribute(k, v === true ? '' : v);
     }
-    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) e.append(kid instanceof Node ? kid : String(kid));
+    for (const kid of kids.flat(Infinity)) if (kid !== null && kid !== undefined && kid !== false) e.append(kid instanceof Node ? kid : String(kid));
     return e;
   }
 
@@ -102,7 +106,6 @@
   function applyTheme() {
     const th = store.get('theme', 'system');
     document.documentElement.dataset.theme = th;
-    localStorage.setItem('pp.theme', th);
     $('#theme').value = th;
   }
 
@@ -492,8 +495,9 @@
     dialog(x.name || hash, el('div', {}, tabs, el('div', { id: 'detail-body', role: 'tabpanel', 'aria-live': 'off' })), actions, () => { S.detail = null; });
     renderDetail();
   }
-  async function renderDetail() {
-    if (!S.detail) return;
+  /** [auto] : refaite toute seule pour suivre le téléphone, jamais par-dessus une saisie. */
+  async function renderDetail(auto) {
+    if (!S.detail || (auto === true && typing())) return;
     const { hash, tab } = S.detail;
     const body = $('#detail-body');
     if (!body) return;
@@ -515,6 +519,8 @@
         body.replaceChildren(el('dl', { class: 'props' }, rows.map(([k, v]) => [el('dt', { text: t(k) }), el('dd', { text: v })])));
       } else if (tab === 'trackers') {
         const list = await api('/api/v2/torrents/trackers', { hash }, { method: 'GET' });
+        // commencée pendant l'attente de la réponse
+        if (auto === true && typing()) return;
         body.replaceChildren(table(['trUrl', 'trStatus', 'trTier', 'trPeers', 'trSeeds', 'trLeeches', 'trMessage'],
           list.map(x => [x.url, t('tracker_' + x.status), x.tier, x.num_peers, x.num_seeds, x.num_leeches, x.msg])),
         S.session.write ? addTrackers(hash) : null);
@@ -557,7 +563,7 @@
   function addTrackers(hash) {
     const ta = el('textarea', { id: 'new-trackers', 'aria-label': t('addTrackers'), placeholder: t('addTrackersHint') });
     return el('div', { class: 'card' }, el('label', { for: 'new-trackers', text: t('addTrackers') }), ta,
-      el('button', { type: 'button', text: t('add'), onclick: () => act('/api/v2/torrents/addTrackers', { hash, urls: ta.value }).then(renderDetail) }));
+      el('button', { type: 'button', text: t('add'), onclick: () => act('/api/v2/torrents/addTrackers', { hash, urls: ta.value }).then(() => { ta.value = ''; renderDetail(); }) }));
   }
 
   /** Les fichiers en arbre de dossiers, avec priorité, renommage et lien temporaire pour un fichier fini (LE-35). */
@@ -658,12 +664,17 @@
       S.failures = 0;
       if (S.tab === 'torrents') renderTorrents();
       if (S.tab === 'emule') renderEmule();
-      if (S.detail && ['general', 'peers', 'speed', 'trackers'].includes(S.detail.tab)) renderDetail();
+      if (S.detail && ['general', 'peers', 'speed', 'trackers'].includes(S.detail.tab)) renderDetail(true);
     } catch (e) {
       S.failures++;
       if (S.failures === 3) toast(t('connectionLost'), true);
     }
     S.timer = setTimeout(tick, S.failures ? Math.min(30000, 2000 * S.failures) : 2000);
+  }
+  /** Des trackers en cours de saisie : la fiche n'est pas refaite, elle effacerait le texte. */
+  function typing() {
+    const ta = $('#new-trackers');
+    return !!ta && (ta === document.activeElement || ta.value !== '');
   }
   function refreshSoon() { clearTimeout(S.timer); S.timer = setTimeout(tick, 300); }
 

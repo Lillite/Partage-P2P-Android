@@ -87,7 +87,8 @@ class WebUiServer(
     )
 
     /** The qBittorrent API of this server, when served (its context holds the sync states). */
-    val qbtApi: QbtApi? = qbt?.let { QbtApi(QbtContext(engine, it.hooks, it.stateDir), auth) }
+    private val context: QbtContext? = qbt?.let { QbtContext(engine, it.hooks, it.stateDir) }
+    val qbtApi: QbtApi? = context?.let { QbtApi(it, auth) }
 
     private val server = WebServer(
         port, bindAll, auth,
@@ -95,8 +96,7 @@ class WebUiServer(
             pageRoutes() + qbtApi?.routes.orEmpty() + WebUiPage.routes(
                 engine, auth, shares,
                 // LE-31: a setting changed from the page is saved like one changed through the API
-                settings = qbt?.let { q -> { s: BtSettings -> engine.apply(s)
-                    q.hooks.settingsChanged(s) } },
+                context,
                 emule = others.isNotEmpty(),
             ),
         ),
@@ -157,7 +157,8 @@ class WebUiServer(
         },
         Route(Router.POST, "/api/action", Right.WRITE) { r, _ -> action(r.param("id").orEmpty(), r.param("do")) },
         Route(Router.POST, "/api/turtle", Right.WRITE) { r, _ ->
-            engine.apply(engine.settings.copy(altSpeed = r.param("on") == "1"))
+            val on = r.param("on") == "1"
+            context?.changeSettings { it.copy(altSpeed = on) } ?: engine.apply(engine.settings.copy(altSpeed = on))
             HttpResponse.text(200, "ok")
         },
     )

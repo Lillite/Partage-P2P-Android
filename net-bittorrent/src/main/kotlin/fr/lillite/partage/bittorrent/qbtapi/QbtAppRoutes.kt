@@ -70,14 +70,14 @@ object QbtAppRoutes {
     )
 
     private fun preferences(ctx: QbtContext): JsonObject = QbtPrefs.read(
-        ctx.engine.settings,
+        ctx.settings,
         mapOf(
             "save_path" to JsonPrimitive(ctx.engine.downloadDir.path),
             "locale" to JsonPrimitive("fr"),
             "web_ui_upnp" to JsonPrimitive(false),
             "bypass_local_auth" to JsonPrimitive(false),
             "use_https" to JsonPrimitive(false),
-            "auto_tmm_enabled" to JsonPrimitive(ctx.engine.settings.organize.categoryFolders.isNotEmpty()),
+            "auto_tmm_enabled" to JsonPrimitive(ctx.settings.organize.categoryFolders.isNotEmpty()),
             "torrent_content_layout" to JsonPrimitive("Original"),
             "add_stopped_enabled" to JsonPrimitive(false),
             "start_paused_enabled" to JsonPrimitive(false),
@@ -102,7 +102,8 @@ object QbtAppRoutes {
             HttpResponse.text(200, if (ctx.engine.settings.altSpeed) "1" else "0")
         },
         Route(Router.POST, "$API/transfer/toggleSpeedLimitsMode", Right.WRITE) { _, _ ->
-            ctx.changeSettings { it.copy(altSpeed = !it.altSpeed) }
+            // the opposite of what the client sees
+            ctx.changeSettings { it.copy(altSpeed = !ctx.engine.settings.altSpeed) }
             HttpResponse.empty(200)
         },
         Route(Router.POST, "$API/transfer/setSpeedLimitsMode", Right.WRITE) { r, _ ->
@@ -126,12 +127,13 @@ object QbtAppRoutes {
         },
     )
 
-    /** The limit in force: the reduced one while the turtle is on, like qBittorrent. */
+    /** The limit as saved, which a client may send back: the reduced one while the turtle is on, like qBittorrent. */
     private fun current(ctx: QbtContext, down: Boolean): Int {
-        val s = ctx.engine.settings
+        val s = ctx.settings
+        val alt = ctx.engine.settings.altSpeed
         return when {
-            s.altSpeed && down -> s.altDownloadLimit
-            s.altSpeed -> s.altUploadLimit
+            alt && down -> s.altDownloadLimit
+            alt -> s.altUploadLimit
             down -> s.downloadLimit
             else -> s.uploadLimit
         }.coerceAtLeast(0)
@@ -139,10 +141,11 @@ object QbtAppRoutes {
 
     private fun setLimit(ctx: QbtContext, down: Boolean, limit: Long) {
         val v = limit.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        val alt = ctx.engine.settings.altSpeed
         ctx.changeSettings { s ->
             when {
-                s.altSpeed && down -> s.copy(altDownloadLimit = v)
-                s.altSpeed -> s.copy(altUploadLimit = v)
+                alt && down -> s.copy(altDownloadLimit = v)
+                alt -> s.copy(altUploadLimit = v)
                 down -> s.copy(downloadLimit = v)
                 else -> s.copy(uploadLimit = v)
             }

@@ -1,0 +1,5 @@
+## 2027-01-02
+# Web page and remote control more accurate
+- A setting changed from the web page or a remote control no longer saves the limits of the moment (mobile data, poor link)
+- Choosing a file to download or to skip always reaches the right file, in hybrid and v2 torrents too
+- The theme and the language chosen are kept, sign-in page included; a tracker being typed is no longer erased; the General tab of a torrent is shown correctly

@@ -148,12 +148,13 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // its own lock, not the engines' one: start() can hold that for long, and no engine thread waits on this one
         synchronized(cpuApply) {
             if (!started) return
-            runCatching { torrent.apply(torrentSettings(link)) }.onFailure { Journal.w("Processeur", "Palier BitTorrent : ${it.message}") }
+            runCatching { applyBitTorrent() }.onFailure { Journal.w("Processeur", "Palier BitTorrent : ${it.message}") }
             runCatching { ed2k.reconfigure(ed2kOptions()) }.onFailure { Journal.w("Processeur", "Palier eMule : ${it.message}") }
         }
     }
 
     private val cpuApply = Any()
+    private val btApply = Any()
 
     /**
      * The app's own folder on shared storage (Android/data/…): where downloads went before
@@ -742,7 +743,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         // applied even before the engines started (a fixed port answers at once): BitTorrent keeps the settings, applyI2p checks started
         if (now.bittorrent != before.bittorrent) {
             Journal.i("Réseaux", "BitTorrent " + (now.bittorrent?.let { "écoute sur le port $it donné par le VPN" } ?: "reprend son port habituel"))
-            torrent.apply(torrentSettings(link))
+            applyBitTorrent()
         }
         if (now.i2p != before.i2p) {
             Journal.i("I2P", "Routeur I2P " + (now.i2p?.let { "sur le port $it donné par le VPN" } ?: "sur son port habituel"))
@@ -2088,7 +2089,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun applyLink(l: Link) {
         if (l != link) Journal.i("Réseaux", "Connexion : $link → $l")
         link = l
-        torrent.apply(torrentSettings(l))
+        applyBitTorrent()
         // port mapping follows the link at once (no box on mobile data), without a restart
         ed2k.reconfigure(ed2kOptions())
         applyEd2kLink()
@@ -2361,7 +2362,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         vpnPorts = fr.lillite.partage.ed2k.VpnPorts.of(target, vpnRaw)
         portsOverride = vpnPorts.emule
         applyI2p()
-        torrent.apply(torrentSettings(link))
+        applyBitTorrent()
         ed2k.reconfigure(ed2kOptions())
         applyLanCast()
         runCatching { applyLsdLock() }
@@ -3761,7 +3762,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
 
     /** RS-55: the app opened or left: the index's mobile-data rule depends on it. */
     private fun onVisibilityChanged() {
-        scope.launch(Dispatchers.IO) { runCatching { torrent.apply(torrentSettings(link)) } }
+        scope.launch(Dispatchers.IO) { runCatching { applyBitTorrent() } }
     }
 
     /** The latest uploads of a site the app searches (« site:<id> » feeds), as RSS items; null when it is off or unknown. */
@@ -3924,6 +3925,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         ensureStarted()
         return torrent.addTorrentBytes(bytes, fr.lillite.partage.bittorrent.AddOptions(origin = fr.lillite.partage.bittorrent.TorrentOrigin.FILE))
     }
+
+    /** BitTorrent takes its settings of the moment: read and applied under one lock, so that an older copy never lands last. */
+    fun applyBitTorrent() = synchronized(btApply) { torrent.apply(torrentSettings(link)) }
 
     /**
      * On mobile data, or when the user says the link is poor, the connection and queue
