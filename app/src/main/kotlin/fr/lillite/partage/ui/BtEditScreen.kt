@@ -120,7 +120,10 @@ private fun TorrentEditorForm(vm: MainViewModel, original: ByteArray, id: String
             color = MaterialTheme.colorScheme.error,
         )
 
-        else -> p.getOrThrow().let { (fields, name) -> EditorFields(vm, original, id, fields, name) }
+        else -> p.getOrThrow().let { (fields, name) ->
+            // the answer of « save under » too is for this torrent only
+            key(original.contentHashCode()) { EditorFields(vm, original, id, fields, name) }
+        }
     }
 }
 
